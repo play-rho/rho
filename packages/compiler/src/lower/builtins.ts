@@ -2,6 +2,7 @@
 
 import {
   CallExpr,
+  Expr,
   FieldExpr,
   IdentExpr,
   InterpStringExpr,
@@ -40,6 +41,52 @@ import type { LowererCtor } from "./core.js";
 
 export function WithBuiltins<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
+  /**
+   * One print operand, through its own channel: the direct helper for an
+   * integer, byte or char (its digits write into the runtime's print scratch
+   * and reach the host through one fd_write — no heap string, no formatter
+   * call, no drop; the newline rides the helper's own argument), a Show
+   * dispatch for a type that carries one (the checker recorded it), and the
+   * text path for everything else (floats need the bignum scratch, bools
+   * print a static immortal word, strings are themselves). The write closes
+   * with `rho_print(fd, text, newline)`; a show-less string consumes there.
+   */
+  writePrintOperand(arg: Expr, argType: RhoType | undefined, fd: IrLocal, newlineIndex: number): void {
+    const show = argType !== undefined ? this.check.showCalls.get(arg) : undefined;
+    if (show === undefined) {
+      const direct = printDirectHelper(this.typeOf(arg));
+      if (direct !== undefined) {
+        const value = this.evalToTemp(arg, "print.value");
+        if (value !== undefined) {
+          this.emit({ k: "call", func: direct, args: [fd.index, value.index, newlineIndex] });
+          return;
+        }
+      }
+    }
+    let text: IrLocal | undefined;
+    if (show !== undefined) {
+      const self = this.evalToTemp(arg, "print.self");
+      if (self !== undefined) {
+        text = this.newTemp(STRING_TYPE, "print.show");
+        if (show.kind === "fn") {
+          this.emit({ k: "call", dst: text.index, func: show.name, args: [self.index] });
+        } else {
+          // The box rides the env slot only (the thunk's first parameter is
+          // the box itself), like a `.show()` call.
+          this.emitCallIndirect(self, [], [], STRING_TYPE, text, show.methodIndex);
+        }
+      }
+    } else {
+      text = this.evalAsText(arg, "print");
+    }
+    if (text === undefined) {
+      const entry = this.addString("");
+      text = this.newTemp(STRING_TYPE, "print.empty");
+      this.emit({ k: "loadStaticString", dst: text.index, dataOffset: entry.offset, len: entry.len });
+    }
+    this.emit({ k: "call", func: "rho_print", args: [fd.index, text.index, newlineIndex] });
+  }
+
   lowerBuiltinCall(expr: CallExpr, info: BuiltinCallInfo, dst: IrLocal | undefined): void {
     const evalArgs = (): IrLocal[] => {
       const out: IrLocal[] = [];
@@ -53,7 +100,6 @@ return class extends Base {
       }
       return out;
     };
-
     const emitCall = (
       func: string,
       args: number[],
@@ -143,56 +189,56 @@ return class extends Base {
         const name = (expr.callee as IdentExpr).name;
         const fd = this.emitConstI32(name.charAt(0) === "e" ? 2 : 1, "fd");
         const newline = this.emitConstI32(name.endsWith("ln") ? 1 : 0, "newline");
-        let text: IrLocal | undefined;
-        if (expr.args.length === 1) {
-          const arg = expr.args[0]!;
-          // Show path: the checker resolved a non-scalar argument through the
-          // Show trait (a user impl or a compiler-provided default printer;
-          // `dyn Show` through the vtable). The call's string goes straight
-          // to rho_print, which consumes it — nothing else to drop.
-          const show = this.check.showCalls.get(arg);
-          if (show !== undefined) {
-            if (show.kind === "fn") {
-              const self = this.evalToTemp(arg, "print.self");
-              if (self !== undefined) {
-                text = this.newTemp(STRING_TYPE, "print.show");
-                this.emit({ k: "call", dst: text.index, func: show.name, args: [self.index] });
-              }
-            } else {
-              const self = this.evalToTemp(arg, "print.self");
-              if (self !== undefined) {
-                text = this.newTemp(STRING_TYPE, "print.show");
-                // The box rides the env slot only (the thunk's first
-                // parameter is the box itself), like a `.show()` call.
-                this.emitCallIndirect(self, [], [], STRING_TYPE, text, show.methodIndex);
-              }
+        // The heterogeneous law: each argument reaches the output buffer
+        // through its own channel, in written order — one write per operand,
+        // a static space between operands, the newline at the end. Nothing
+        // packs: no argument list materializes, no joined string is built,
+        // and a scalar operand never leaves the direct helper's scratch.
+        const argTypes = info.argTypes ?? (info.argType !== undefined ? [info.argType] : []);
+        // The runtime's rho_print returns on a null string (it writes
+        // nothing, newline included), so every write hands it a real string:
+        // the static empty one for a text-less slot. `println`'s own newline
+        // rides it — with no arguments at all the call is just the newline.
+        const emptyString = (): number => {
+          const entry = this.addString("");
+          const empty = this.newTemp(STRING_TYPE, "print.empty");
+          this.emit({ k: "loadStaticString", dst: empty.index, dataOffset: entry.offset, len: entry.len });
+          return empty.index;
+        };
+        if (expr.args.length > 1) {
+          const noNl = this.emitConstI32(0, "print.mid").index;
+          for (let i = 0; i < expr.args.length; i++) {
+            if (i > 0) {
+              const entry = this.addString(" ");
+              const space = this.newTemp(STRING_TYPE, "print.space");
+              this.emit({ k: "loadStaticString", dst: space.index, dataOffset: entry.offset, len: entry.len });
+              emitCall("rho_print", [fd.index, space.index, noNl]);
             }
-          } else {
-            // Fast path: an integer, byte or char argument rides a raw word into
-            // the direct print helper, which writes its digits (or its UTF-8
-            // bytes) into the runtime's print scratch and reaches the host
-            // through one fd_write — no heap string, no formatter call, no drop.
-            // Floats and bools keep the text path: the float formatter needs its
-            // bignum scratch, and a bool prints a static immortal word.
-            const direct = printDirectHelper(this.typeOf(arg));
-            if (direct !== undefined) {
-              const value = this.evalToTemp(arg, "print.value");
-              if (value !== undefined) {
-                emitCall(direct, [fd.index, value.index, newline.index]);
-                return;
-              }
-            }
-            text = this.evalAsText(arg, "print");
+            this.writePrintOperand(expr.args[i]!, argTypes[i], fd, noNl);
           }
+          // println's newline is its own final write after the operands.
+          if (name.endsWith("ln")) {
+            emitCall("rho_print", [fd.index, emptyString(), newline.index]);
+          }
+          return;
         }
-        if (text === undefined) text = this.emitConstI32(0, "noText");
-        emitCall("rho_print", [fd.index, text.index, newline.index]);
+        if (expr.args.length === 1) {
+          this.writePrintOperand(expr.args[0]!, argTypes[0], fd, newline.index);
+          return;
+        }
+        emitCall("rho_print", [fd.index, emptyString(), newline.index]);
         return;
       }
       case "read_line": {
-        // The runtime helper returns a fresh string; at statement position the
-        // emitter drops the value the callee left behind.
-        emitCall("rho_read_line", []);
+        // The runtime helper builds the line's Option[string] — Some of a
+        // fresh string, None exactly at end-of-file — over the option type
+        // the checker instantiates for this call site (the same pair
+        // rho_weak_upgrade and the strict from_bytes carry). At statement
+        // position the emitter drops the value the callee left behind.
+        const opt = info.optionType!;
+        const typeId = this.emitConstI32(opt.def.typeId, "readLineOptTypeId");
+        const size = this.emitConstI32(opt.def.size, "readLineOptSize");
+        emitCall("rho_read_line", [typeId.index, size.index]);
         return;
       }
       case "extern_bound": {
@@ -353,7 +399,8 @@ return class extends Base {
       case "raw_store64":
       case "raw_store8":
       case "raw_mem_size":
-      case "raw_mem_grow": {
+      case "raw_mem_grow":
+      case "raw_bytes_ptr": {
         const args = evalArgs();
         emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
         return;

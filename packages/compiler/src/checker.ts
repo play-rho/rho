@@ -17,6 +17,7 @@ import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.j
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
+import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
 import { WithImpls } from "./checker/impls.js";
 import { WithTypes } from "./checker/types.js";
@@ -83,6 +84,7 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
+  WithVariadics(
   WithDefaults(
   WithImpls(
   WithTypes(
@@ -106,6 +108,7 @@ const CheckerFull =
   WithPatterns(
   WithStatements(
     Checker,
+  )
   )
   )
   )
@@ -213,6 +216,11 @@ export function checkModule(
   // printer bodies it queued check with everything else in this drain.
   checker.ensureMainErrShow();
   checker.processPendingInstances();
+  // The variadic refinement: every body (and every queued instance) has
+  // checked, so the per-callee "never stores rest" fact is complete and the
+  // refined signatures' rest rows flip to the borrowing view the lowering
+  // reads.
+  checker.refineVariadicRests();
   // The declaration-level lints that need every resolved layout: the
   // struct-reference-cycle check reads the final field types of the whole
   // (merged) module's concrete structs.
@@ -253,6 +261,7 @@ export function checkModule(
     loopValueTypes: checker.loopValueTypes,
     tryInfos: checker.tryInfos,
     genericCalls: checker.genericCalls,
+    variadicCalls: checker.variadicCalls,
     closureSites: checker.closureSites,
     fnValues: checker.fnValues,
     fnCalls: checker.fnCalls,

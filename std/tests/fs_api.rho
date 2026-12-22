@@ -1,0 +1,174 @@
+// std/fs test driver: the file seam over the host's preview1 shim — the
+// write/read round trip, the File as a Reader (readLines over a real
+// descriptor) and as a Seek, the append law, the metadata helpers
+// (stat/exists/mkdir/mkdirAll/listDir/rename/remove), and the positioned
+// refusals: NotFound on a missing path, IsDir on a directory opened for
+// write, BadFd on every call past a close. JS asserts the exact lines
+// over a seeded temporary root it removes.
+import "../fs";
+import "../io";
+
+// A Result's text for the law table: the value, or ERR(reason) — the
+// failure never hides.
+fn show(v: Result[string, io.IoError]) -> string {
+  match v {
+    Result.Ok(t) => t,
+    Result.Err(e) => "ERR(${io.errMsg(e)})",
+  }
+}
+
+fn showErr(e: io.IoError) -> string {
+  "${io.errMsg(e)}@${io.errPos(e)}"
+}
+
+fn main() -> i32 {
+  // The round trip: write answers the host's count, readText returns
+  // exactly those bytes, readFile the same length as Bytes.
+  let text = "alpha\nbeta\ngamma\n";
+  let written = match fs.writeFile("fs_api_notes.txt", text.intoBytes()) {
+    Result.Ok(n) => n,
+    Result.Err(e) => {
+      println("write ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  println("w=${written}");
+  match fs.readText("fs_api_notes.txt") {
+    Result.Ok(t) => println("t=${t.len()}:${show(Result.Ok(t))}"),
+    Result.Err(e) => println("t ERR ${showErr(e)}"),
+  }
+  match fs.readFile("fs_api_notes.txt", 1000000) {
+    Result.Ok(b) => println("b=${b.len()}:${b[0]},${b[5]}"),
+    Result.Err(e) => println("b ERR ${showErr(e)}"),
+  }
+
+  // The File feeds the generic free functions: readLines over one open
+  // descriptor — the same shape a bytesReader serves — then a seek back
+  // and a read from the middle.
+  let mut f = match fs.openRead("fs_api_notes.txt") {
+    Result.Ok(fh) => fh,
+    Result.Err(e) => {
+      println("open ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  match io.readLines[fs.File](f) {
+    Result.Ok(ls) => println("ls=${ls.len()}:${ls[0]}:${ls[1]}:${ls[2]}"),
+    Result.Err(e) => println("ls ERR ${showErr(e)}"),
+  }
+  match f.seek(6) {
+    Result.Ok(at) => println("seek=${at}"),
+    Result.Err(e) => println("seek ERR ${showErr(e)}"),
+  }
+  let mut buf = io.buffer(4);
+  match f.read(buf) {
+    Result.Ok(n) => {
+      let got = string.fromBytesLossy(io.slice(buf, 0, n));
+      println("mid=${got}");
+    },
+    Result.Err(e) => println("mid ERR ${showErr(e)}"),
+  }
+  match f.close() {
+    Result.Ok(_) => println("closed"),
+    Result.Err(e) => println("close ERR ${showErr(e)}"),
+  }
+  // Past the close, every call on the handle refuses BadFd — position 0.
+  match f.read(buf) {
+    Result.Err(e) => println("after-read=${showErr(e)}"),
+    Result.Ok(_) => println("after-read=BAD"),
+  }
+  match f.write("x".intoBytes()) {
+    Result.Err(e) => println("after-write=${showErr(e)}"),
+    Result.Ok(_) => println("after-write=BAD"),
+  }
+  match f.seek(0) {
+    Result.Err(e) => println("after-seek=${showErr(e)}"),
+    Result.Ok(_) => println("after-seek=BAD"),
+  }
+
+  // The append law: the bytes land at the end, the count is the host's.
+  match fs.appendFile("fs_api_notes.txt", "tail\n".intoBytes()) {
+    Result.Ok(n) => println("a=${n}"),
+    Result.Err(e) => println("a ERR ${showErr(e)}"),
+  }
+  match fs.readText("fs_api_notes.txt") {
+    Result.Ok(t) => println("t2=${t.len()}:${show(Result.Ok(t))}"),
+    Result.Err(e) => println("t2 ERR ${showErr(e)}"),
+  }
+
+  // The metadata helpers: stat answers the size and the File kind,
+  // exists mirrors it, a directory lists its own entries.
+  match fs.stat("fs_api_notes.txt") {
+    Result.Ok(s) => println("st=${s.size}:${show(Result.Ok("${s.size}"))}"),
+    Result.Err(e) => println("st ERR ${showErr(e)}"),
+  }
+  println("ex=${fs.exists("fs_api_notes.txt")} ex2=${fs.exists("nope.txt")}");
+  match fs.mkdir("fs_api_dir") {
+    Result.Ok(_) => println("mkdir ok"),
+    Result.Err(e) => println("mkdir ERR ${showErr(e)}"),
+  }
+  match fs.mkdirAll("fs_api_deep/inner") {
+    Result.Ok(_) => println("mkdirAll ok"),
+    Result.Err(e) => println("mkdirAll ERR ${showErr(e)}"),
+  }
+  match fs.listDir(".") {
+    Result.Ok(es) => {
+      // Membership, not order: the directory's entry order is the host's
+      // (readdir's), never a law the pin could hold.
+      let mut dirSeen = false;
+      let mut deepSeen = false;
+      let mut notesSeen = false;
+      for e in es {
+        if e.name == "fs_api_dir" {
+          dirSeen = true;
+        }
+        if e.name == "fs_api_deep" {
+          deepSeen = true;
+        }
+        if e.name == "fs_api_notes.txt" {
+          notesSeen = true;
+        }
+      }
+      println("ld=${es.len()} dir=${dirSeen} deep=${deepSeen} notes=${notesSeen}");
+    },
+    Result.Err(e) => println("ld ERR ${showErr(e)}"),
+  }
+  match fs.rename("fs_api_notes.txt", "fs_api_moved.txt") {
+    Result.Ok(_) => println("mv ok"),
+    Result.Err(e) => println("mv ERR ${showErr(e)}"),
+  }
+  println("ex3=${fs.exists("fs_api_moved.txt")} ex4=${fs.exists("fs_api_notes.txt")}");
+
+  // The positioned refusals: a missing path is NotFound (position 0),
+  // a directory opened for write is IsDir, a read of a missing file is
+  // NotFound, listDir over a file refuses NotDir.
+  match fs.openRead("nope.txt") {
+    Result.Err(e) => println("ref1=${showErr(e)}"),
+    Result.Ok(_) => println("ref1=BAD"),
+  }
+  match fs.readFile("nope.txt", 100) {
+    Result.Err(e) => println("ref2=${showErr(e)}"),
+    Result.Ok(_) => println("ref2=BAD"),
+  }
+  match fs.openWrite("fs_api_dir") {
+    Result.Err(e) => println("ref3=${showErr(e)}"),
+    Result.Ok(_) => println("ref3=BAD"),
+  }
+  match fs.listDir("fs_api_moved.txt") {
+    Result.Err(e) => println("ref4=${showErr(e)}"),
+    Result.Ok(_) => println("ref4=BAD"),
+  }
+
+  // The cleanup: remove the moved file and the directories — each removal
+  // leaves exists false; removing a missing path is NotFound.
+  match fs.remove("fs_api_moved.txt") {
+    Result.Ok(_) => println("rm ok"),
+    Result.Err(e) => println("rm ERR ${showErr(e)}"),
+  }
+  println("ex5=${fs.exists("fs_api_moved.txt")}");
+  match fs.remove("nope.txt") {
+    Result.Err(e) => println("ref5=${showErr(e)}"),
+    Result.Ok(_) => println("ref5=BAD"),
+  }
+  0
+}

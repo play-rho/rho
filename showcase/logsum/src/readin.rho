@@ -1,16 +1,11 @@
 /// readin — stdin reading and the byte image, the logsum entry's front
 /// porch.
 //
-/// THE READER. rho's `readLine()` answers "" for a blank line AND at end
-/// of input, so the two are indistinguishable at the moment of the call
-/// (the spec's own caveat). The reader therefore does not act on an empty
-/// result at once: it counts the empties and keeps reading. A non-empty
-/// line proves the empties were blank lines and flushes them before
-/// itself; at true end of input the empties never stop, the count climbs
-/// to the blank-run bound, and the read ends. Trailing blank lines are
-/// dropped by the same law (they carry no events), and a mid-input
-/// blank-line run longer than the bound would truncate there — no real
-/// log does.
+/// THE READER. rho's `readLine()` answers the line protocol: Some("") is
+/// a blank line, None is exactly end of input (the split item 90 made).
+/// The loop pushes every Some line — blank ones included — and stops at
+/// the first None; a blank run never truncates, and trailing blank lines
+/// ride along like any other line (they carry no events).
 //
 /// THE BYTE IMAGE. The std parsers scan bytes, not lines: csv.parse
 /// takes the whole document. `imageOf` rebuilds that document from the
@@ -24,26 +19,19 @@
 /// Deterministic behavior: pure functions of their input; no input
 /// traps; the same input always yields the same lines.
 
-/// How many consecutive empty readLine() results the reader tolerates
-/// while deciding whether the empties were blank lines or end of input;
-/// see the module header.
-fn blankRunMax() -> i32 {
-  64
-}
-
 /// Read stdin to end of input as lines, blank lines preserved as "".
 pub fn readAllLines() -> Array[string] {
   let mut lines: Array[string] = Array.new();
-  let mut blanks = 0;
-  while blanks < blankRunMax() {
-    let line = readLine();
-    if line == "" {
-      blanks += 1;
-    } else {
-      for _ in 0..blanks {
-        lines.push("");
-      }
-      blanks = 0;
+  let mut done = false;
+  while done == false {
+    let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => {
+        done = true;
+        ""
+      },
+    };
+    if done == false {
       lines.push(line);
     }
   }

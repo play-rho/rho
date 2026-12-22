@@ -85,6 +85,7 @@ export type TokenKind =
   | "Dot"
   | "DotDot"
   | "DotDotEq"
+  | "Ellipsis"
   | "Comma"
   | "Colon"
   | "Semi"
@@ -1130,9 +1131,12 @@ export function tokenize(
         break;
       case 46: // '.'
         // '..=' and '..' before '.': maximal munch, so `1..5` lexes as
-        // IntLit(1), DotDot, IntLit(5) and never as a float.
+        // IntLit(1), DotDot, IntLit(5) and never as a float. Three dots are
+        // the variadic marker (`rest: T...` on a parameter, `xs...` on a call
+        // argument) — the Ellipsis token wins over the range pair.
         if (next === 46) {
-          if (peek(2) === 61) pushOp("DotDotEq", 3);
+          if (peek(2) === 46) pushOp("Ellipsis", 3);
+          else if (peek(2) === 61) pushOp("DotDotEq", 3);
           else pushOp("DotDot", 2);
         } else {
           pushOp("Dot", 1);
