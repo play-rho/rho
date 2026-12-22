@@ -1053,6 +1053,7 @@ registry disagree, so the page cannot drift from the probes.
 - `opt/signfix-fires`
 - `opt/accfuse-fires`
 - `opt/acc-transfer-refused`
+- `opt/alloc-field-read-fresh`
 - `opt/acc-interleave-refused`
 - `opt/condinvert-fires`
 - `opt/condinvert-nan-refused`
