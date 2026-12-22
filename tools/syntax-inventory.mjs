@@ -370,6 +370,21 @@ export const SYNTAX_INVENTORY = [
     sections: ["Composite types"],
   },
   {
+    file: "associated-types.rho",
+    group: "composite",
+    spellings: [
+      "trait Iter { type Item; }",
+      "impl Iter for Counter { type Item = i32; }",
+      "const CAP: i32 = 4;",
+      "fn drive[T: Iter[Item = i32]](it: T)",
+      "let mut p: T.Page",
+      "[f32; T.CAP]",
+    ],
+    spec: ["associated types", "associated const", "binds each member", "the projection resolves per instantiation"],
+    readme: [],
+    sections: ["Associated types and consts"],
+  },
+  {
     file: "dyn-trait.rho",
     group: "composite",
     spellings: ["dyn Shape", "Array[dyn Shape]"],

@@ -40,6 +40,11 @@ import {
   LetStmt,
   MatchArm,
   MatchExpr,
+  AssocConstBinding,
+  AssocConstDecl,
+  AssocConstraint,
+  AssocTypeBinding,
+  AssocTypeDecl,
   ConstDecl,
   Module,
   OrPat,
@@ -1003,7 +1008,7 @@ class Parser {
       if (!tok) break;
       params.push(tok.text);
       if (this.eat("Colon")) {
-        const traits: { name: string; nameSpan: Span }[] = [];
+        const traits: { name: string; nameSpan: Span; assoc?: AssocConstraint[] }[] = [];
         while (!this.at("RBracket") && !this.atEof()) {
           const traitTok = this.expect("Ident", "trait name in bound");
           if (traitTok) {
@@ -1020,7 +1025,36 @@ class Parser {
               name = `${name}.${seg.text}`;
               nameSpan = mergeSpans(nameSpan, seg.span);
             }
-            traits.push({ name, nameSpan });
+            // Associated-type constraints ride the bound's brackets:
+            // `T: Iter[Item = i32]` pins the binding every satisfying impl
+            // must make. Inside the brackets the grammar is `Name = Type`
+            // pairs — a trait takes no ordinary type arguments, so a type
+            // expression there is the constraint misspelling and is refused
+            // with the pair shape named.
+            let assoc: AssocConstraint[] | undefined;
+            if (this.at("LBracket")) {
+              this.advance(); // '['
+              assoc = [];
+              while (!this.at("RBracket") && !this.atEof()) {
+                const memberTok = this.expect("Ident", "associated type name in the bound's constraint");
+                if (!memberTok) break;
+                if (!this.eat("Eq")) {
+                  this.error(
+                    `a bound's associated-type constraint is 'Name = Type': write 'Iter[${memberTok.text} = i32]' — a trait takes no plain type arguments, so a bare type names nothing here`,
+                    this.peek().span,
+                  );
+                }
+                const constraintType = this.parseTypeExpr();
+                assoc.push({
+                  name: memberTok.text,
+                  nameSpan: memberTok.span,
+                  type: constraintType,
+                });
+                if (!this.eat("Comma")) break;
+              }
+              this.expect("RBracket", "']' after the bound's constraints");
+            }
+            traits.push(assoc !== undefined && assoc.length > 0 ? { name, nameSpan, assoc } : { name, nameSpan });
           }
           if (!this.eat("Plus")) break;
         }
@@ -1196,9 +1230,72 @@ class Parser {
     const nameSpan = nameTok?.span ?? this.peek().span;
     this.expect("LBrace", "'{'");
 
+    const assocTypes: AssocTypeDecl[] = [];
+    const assocConsts: AssocConstDecl[] = [];
     const methods: TraitMethodSig[] = [];
     while (!this.at("RBrace") && !this.atEof()) {
       const before = this.pos;
+      // The trait body's non-method members: the associated type (`type
+      // Item;`) and the associated const (`const CAP: i32;`). Both are
+      // REQUIREMENTS — the impls bind them (`type Item = i32;`, `const CAP:
+      // i32 = 64;`), so the trait's own spelling takes no value and no `=`
+      // of any kind: an initializer here is refused with the impl-side
+      // spelling named, one diagnostic, and the member parses on.
+      if (this.at("Ident") && this.peek().text === "type" && this.peek(1).kind === "Ident") {
+        const kw = this.advance(); // 'type'
+        const nameTok = this.expect("Ident", "associated type name");
+        const name = nameTok?.text ?? RECOVERY_NAME;
+        const nameSpan = nameTok?.span ?? kw.span;
+        if (this.at("Eq")) {
+          this.error(
+            "an associated type in a trait body takes no default — every impl of the trait binds it: write 'type " + name + ";' here and 'type " + name + " = <the type>;' in the impl",
+            this.peek().span,
+          );
+          this.advance();
+          if (!this.at("Semi") && !this.at("RBrace")) this.parseTypeExpr();
+        }
+        const semi = this.eat("Semi");
+        if (semi === undefined) {
+          this.error(`expected ';' after the associated type declaration`, this.peek().span);
+        }
+        assocTypes.push({
+          kind: "AssocTypeDecl",
+          name,
+          nameSpan,
+          span: mergeSpans(kw.span, semi?.span ?? this.prev().span),
+        });
+        if (this.pos === before) this.advance();
+        continue;
+      }
+      if (this.at("Const")) {
+        const kw = this.advance(); // 'const'
+        const nameTok = this.expect("Ident", "associated const name");
+        const name = nameTok?.text ?? RECOVERY_NAME;
+        const nameSpan = nameTok?.span ?? kw.span;
+        this.expect("Colon", "':' after the associated const name");
+        const memberType = this.parseTypeExpr();
+        if (this.at("Eq")) {
+          this.error(
+            "an associated const in a trait body takes no value — the impls set it: write 'const " + name + ": <type>;' here and 'const " + name + ": <type> = <value>;' in the impl",
+            this.peek().span,
+          );
+          this.advance();
+          if (!this.at("Semi") && !this.at("RBrace")) this.parseExpr(true);
+        }
+        const semi = this.eat("Semi");
+        if (semi === undefined) {
+          this.error(`expected ';' after the associated const declaration`, this.peek().span);
+        }
+        assocConsts.push({
+          kind: "AssocConstDecl",
+          name,
+          nameSpan,
+          type: memberType,
+          span: mergeSpans(kw.span, semi?.span ?? this.prev().span),
+        });
+        if (this.pos === before) this.advance();
+        continue;
+      }
       const fnTok = this.expect("Fn", "'fn' in trait declaration");
       if (!fnTok) {
         this.advance();
@@ -1246,6 +1343,8 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (assocTypes.length > 0) decl.assocTypes = assocTypes;
+    if (assocConsts.length > 0) decl.assocConsts = assocConsts;
     if (attributes.length > 0) decl.attributes = attributes;
     return decl;
   }
@@ -1274,10 +1373,78 @@ class Parser {
     }
 
     this.expect("LBrace", "'{'");
+    const assocTypes: AssocTypeBinding[] = [];
+    const assocConsts: AssocConstBinding[] = [];
     const methods: FnDecl[] = [];
     while (!this.at("RBrace") && !this.atEof()) {
       const before = this.pos;
       const mStart = this.peek().span;
+      // The impl body's non-method members: the associated type binding
+      // (`type Item = U;`) and the associated const binding (`const CAP: i32
+      // = 64;`). Both answer the trait's requirements of the same name, so
+      // the binding form REQUIRES the `= ...` — a bare member is refused with
+      // the binding spelling named. `pub` on a member is read and refused by
+      // the checker (a binding is not a surface of its own); the parse reads
+      // it so recovery stays pointed.
+      if (this.at("Ident") && this.peek().text === "type" && this.peek(1).kind === "Ident") {
+        const kw = this.advance(); // 'type'
+        const nameTok = this.expect("Ident", "associated type name");
+        const name = nameTok?.text ?? RECOVERY_NAME;
+        const nameSpan = nameTok?.span ?? kw.span;
+        if (!this.at("Eq")) {
+          this.error(
+            "an associated type in an impl body must be bound: write 'type " + name + " = <the type>;' — the bare 'type " + name + ";' spelling belongs to the trait body, where the requirement is declared",
+            this.peek().span,
+          );
+        } else {
+          this.advance(); // '='
+        }
+        const boundType = this.parseTypeExpr();
+        const semi = this.eat("Semi");
+        if (semi === undefined) {
+          this.error(`expected ';' after the associated type binding`, this.peek().span);
+        }
+        assocTypes.push({
+          kind: "AssocTypeBinding",
+          name,
+          nameSpan,
+          type: boundType,
+          span: mergeSpans(kw.span, semi?.span ?? this.prev().span),
+        });
+        if (this.pos === before) this.advance();
+        continue;
+      }
+      if (this.at("Const")) {
+        const kw = this.advance(); // 'const'
+        const nameTok = this.expect("Ident", "associated const name");
+        const name = nameTok?.text ?? RECOVERY_NAME;
+        const nameSpan = nameTok?.span ?? kw.span;
+        this.expect("Colon", "':' after the associated const name");
+        const memberType = this.parseTypeExpr();
+        if (!this.at("Eq")) {
+          this.error(
+            "an associated const in an impl body must carry its value: write 'const " + name + ": <type> = <value>;' — the value-less spelling belongs to the trait body, where the requirement is declared",
+            this.peek().span,
+          );
+        } else {
+          this.advance(); // '='
+        }
+        const init = this.parseExpr(true);
+        const semi = this.eat("Semi");
+        if (semi === undefined) {
+          this.error(`expected ';' after the associated const binding`, this.peek().span);
+        }
+        assocConsts.push({
+          kind: "AssocConstBinding",
+          name,
+          nameSpan,
+          type: memberType,
+          init,
+          span: mergeSpans(kw.span, semi?.span ?? this.prev().span),
+        });
+        if (this.pos === before) this.advance();
+        continue;
+      }
       // A method's `#[...]` attributes ride above it, exactly like a
       // top-level item's; the same three forms, the same refusals.
       const methodAttributes = this.parseAttributeList(false);
@@ -1320,6 +1487,8 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (assocTypes.length > 0) decl.assocTypes = assocTypes;
+    if (assocConsts.length > 0) decl.assocConsts = assocConsts;
     if (attributes.length > 0) decl.attributes = attributes;
     if (traitName !== undefined) {
       decl.traitName = traitName;
@@ -1549,9 +1718,31 @@ class Parser {
           return { kind: "ErrorType", span: mergeSpans(start, this.prev().span) };
         }
         const lenTok = this.peek();
+        // The length is a plain integer literal, or the associated-const
+        // projection `T.CAP` — a type parameter naming a bound trait's const,
+        // resolved per instantiation by the checker (the associated-consts
+        // law). Any other spelling keeps the literal-shape refusal.
+        const proj =
+          lenTok.kind === "Ident" && this.peek(1).kind === "Dot" && this.peek(2).kind === "Ident"
+            ? { head: lenTok.text, headSpan: lenTok.span, member: this.peek(2).text, memberSpan: this.peek(2).span }
+            : undefined;
+        if (proj !== undefined) {
+          this.advance();
+          this.advance();
+          this.advance();
+          const rbP = this.expect("RBracket", "']' after the fixed-array length");
+          return {
+            kind: "ArrayTypeExpr",
+            elem,
+            lengthText: "",
+            length: 0,
+            lengthProj: proj,
+            span: mergeSpans(start, rbP?.span ?? this.prev().span),
+          };
+        }
         if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
           this.error(
-            "the length of a fixed-array type must be a plain positive integer literal: write '[T; N]', e.g. '[i32; 4]'",
+            "the length of a fixed-array type must be a plain positive integer literal, or an associated-const projection 'T.CAP' over a bounded type parameter: write '[T; N]', e.g. '[i32; 4]' or '[f32; T.CAP]'",
             lenTok.span,
           );
           while (!this.at("RBracket") && !this.atEof()) this.advance();
@@ -3597,7 +3788,7 @@ class Parser {
   private parseArrayLitExpr(): Expr {
     const start = this.advance().span; // '['
     const elems: Expr[] = [];
-    let repeat: { count: number } | undefined;
+    let repeat: { count: number; countProj?: { head: string; headSpan: Span; member: string; memberSpan: Span } } | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
       elems.push(this.parseExpr(true));
       if (!this.eat("Comma")) break;
@@ -3611,10 +3802,23 @@ class Parser {
     if (this.at("Semi")) {
       if (elems.length === 1) {
         this.advance(); // ';'
+        // The count is a plain integer literal, or the associated-const
+        // projection `T.CAP` — a type parameter naming a bound trait's const,
+        // which the checker resolves per instantiation (the associated-consts
+        // law). Any other spelling keeps the literal-shape refusal.
         const lenTok = this.peek();
-        if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
+        const proj =
+          lenTok.kind === "Ident" && this.peek(1).kind === "Dot" && this.peek(2).kind === "Ident"
+            ? { head: lenTok.text, headSpan: lenTok.span, member: this.peek(2).text, memberSpan: this.peek(2).span }
+            : undefined;
+        if (proj !== undefined) {
+          this.advance();
+          this.advance();
+          this.advance();
+          repeat = { count: 0, countProj: proj };
+        } else if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
           this.error(
-            "the repeat count of a '[v; N]' literal must be a plain positive integer literal: write '[0.0; 16]', e.g. sixteen slots of 0.0",
+            "the repeat count of a '[v; N]' literal must be a plain positive integer literal, or an associated-const projection 'T.CAP' over a bounded type parameter: write '[0.0; 16]' or '[0.0; T.CAP]'",
             lenTok.span,
           );
           while (!this.at("RBracket") && !this.atEof()) this.advance();

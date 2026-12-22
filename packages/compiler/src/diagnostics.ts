@@ -922,6 +922,23 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0236",
+    name: "unbound-associated-member",
+    phase: "type checker",
+    family: "associated types and consts",
+    summary:
+      "an impl that omits (or invents, or duplicates) a binding for one of its trait's associated members — `type Item;` / `const CAP: i32;` are requirements the impl answers with `type Item = i32;` / `const CAP: i32 = 64;`",
+    cause:
+      "a trait declared an associated type or const (`type Item;`, `const CAP: i32;`) and an `impl` of that trait does not bind it, binds a name the trait does not declare, binds one member twice, declares an associated const of a non-integer type, or carries an associated binding in an impl that declares no trait at all — the projection (`T.Item`, `[f32; T.CAP]`) reads the binding the impl makes, so an unbound member leaves every use site without an answer",
+    fix: "bind the member in the impl with the impl-side spelling — `type Item = <the type>;` or `const CAP: <type> = <value>;` — drop the binding if no trait declares it, and keep one binding per member",
+    example:
+      "unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl",
+    repro: {
+      source:
+        "trait Iter { type Item; fn next(mut self) -> Option[Item]; }\nstruct Counter { n: i32 }\nimpl Iter for Counter { fn next(mut self) -> Option[i32] { Option.None } }\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1211,8 +1228,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0235 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration) and the next checker family takes the table's next code",
-    next: "E0236",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0236 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law) and the next checker family takes the table's next code",
+    next: "E0237",
   },
   {
     prefix: "E03",

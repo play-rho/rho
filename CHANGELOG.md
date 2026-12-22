@@ -156,6 +156,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no included helper held one: +172 on the bare module).
 
 ### Added
+- **associated types and consts** — a trait names its own members and the
+  impls bind them. `trait Iter { type Item; fn next(mut self) ->
+  Option[Item]; }` declares an associated type (an associated const,
+  `const CAP: i32;`, works the same with an integer type), the impl binds
+  each member exactly once (`type Item = i32;`, `const CAP: i32 = 64;` — a
+  generic impl's binding may name its own parameters, and an impl that
+  omits, invents or duplicates a binding refuses with E0236, the errors
+  page's unbound-associated-member law), and a generic body bounded by the
+  trait reads the binding through the projection — `T.Item`, `Self.Item`
+  inside an impl — in every type position, with a fixed-array length or a
+  repeat-literal count reading an associated const per instantiation
+  (`[f32; T.CAP]`, `[0.0; T.CAP]`; the resolved value rides the ordinary
+  literal fields, so the lowering sees the fixed array it always did). A
+  bound may constrain the member (`fn drive[T: Iter[Item = i32]](it: T)`
+  accepts only impls binding `Item` exactly as `i32`), and a trait with
+  associated members has no `dyn` form (a flat vtable needs every
+  signature concrete; a member is a per-impl name). The LSP renames,
+  references, highlights and go-to-definition through the projection off
+  the checker's own use records. std/iter's lazy view is rewritten over
+  the new `View` trait — the pipeline's element types are the trait's
+  associated members (`type Item = U; type Raw = T;` bound once, the
+  requirement signatures spelling `Self.Item`), the method bodies, mangled
+  names, fused-loop cost shape and every driver output byte-identical.
+  The formatter prints the members in written order and round-trips the
+  constraints and projected lengths (fmt∘fmt fixed point); the syntax
+  index registers the construct (tests/syntax/associated-types.rho), the
+  tree-sitter grammar, its highlights, the VS Code tmLanguage and the
+  playground highlighter keep step, and spec/reference/generics.md carries
+  the law.
 - **slice follow-ups — bulk fill and copy over slice windows, slice SIMD
   windows, and the scope-end un-move** (item 66) — the four named
   slice follow-ups land together. The bulk fill/copy recognitions key on

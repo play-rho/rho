@@ -38,7 +38,7 @@
   "fn" "let" "mut" "struct" "enum" "match" "if" "else"
   "while" "loop" "for" "in" "return" "break" "continue" "defer"
   "pub" "import" "as" "const" "trait" "impl" "extern"
-  "dyn" "value"
+  "dyn" "value" "type"
 ] @keyword
 
 "self" @keyword.builtin
@@ -70,6 +70,13 @@
 (struct_declaration name: (identifier) @type)
 (enum_declaration name: (identifier) @type)
 (trait_declaration name: (identifier) @type)
+
+; An associated type's member name is a type name; an associated const's is
+; a constant, like the top-level declaration's.
+(associated_type name: (identifier) @type)
+(associated_type_binding name: (identifier) @type)
+(associated_const name: (identifier) @constant)
+(associated_const_binding name: (identifier) @constant)
 
 ; ---- Functions and methods ------------------------------------------------------
 

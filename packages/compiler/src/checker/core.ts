@@ -86,7 +86,9 @@ import {
   wideningTarget,
 } from "../types.js";
 import { OverloadMember, OverloadSet } from "./overload-types.js";
-import { VariadicCallInfo } from "./records.js";
+import {
+  ConstScalarValue,
+ VariadicCallInfo } from "./records.js";
 import {
   AssignmentFlow,
   BuiltinCallInfo,
@@ -586,6 +588,48 @@ export class Checker {
    * a generic inherent impl method.
    */
   genericTraitImpls = new Map<string, Map<string, ImplDecl>>();
+  /**
+   * Associated TYPE bindings of concrete trait impls, resolved once at the
+   * impl's collection: trait name -> target type name -> member name -> the
+   * bound type. A projection (`T.Item`, `Self.Item`) reads the table for the
+   * head's concrete type; a generic impl template's bindings materialize per
+   * instantiation and cache here under the instance's own key.
+   */
+  assocTypeBindings = new Map<string, Map<string, Map<string, RhoType>>>();
+  /**
+   * Associated CONST bindings of concrete trait impls: trait name -> target
+   * type name -> member name -> the binding's declared type, its initializer
+   * and (once first read) the folded compile-time scalar value. The value
+   * folds lazily at the first projection so a constant-expression
+   * initializer sees the full top-level constant registry (impls collect
+   * before `collectConsts` runs).
+   */
+  assocConstBindings = new Map<
+    string,
+    Map<string, Map<string, { type: RhoType; init: Expr; value?: ConstScalarValue }>>
+  >();
+  /**
+   * The trait whose requirement signatures are being resolved: per-impl
+   * completeness and per-instance materialization set it so a bare
+   * associated name (`Item`) and the `Self.Item` spelling inside the trait's
+   * own signatures resolve through this trait's members and the impl's
+   * bindings. Undefined everywhere else.
+   */
+  assocTraitContext: string | undefined = undefined;
+  /**
+   * The trait bounds of the generic declaration whose signatures or body are
+   * being resolved: a projection `T.Item` reads the traits bounding `T` from
+   * here. Set wherever `typeBindings` takes an instantiation's bindings
+   * (instance bodies, struct/enum field fills, method materializations);
+   * undefined outside them.
+   */
+  activeBounds: TypeParamBound[] | undefined = undefined;
+  /**
+   * The associated-member uses recorded so far (the editor queries' answer
+   * table; see `AssocUse`), keyed for the per-instantiation dedupe.
+   */
+  assocUses: import("./records.js").AssocUse[] = [];
+  assocUseSeen = new Set<string>();
   /** Current `Self` type when resolving inside an `impl` block. */
   currentSelfType: RhoType | undefined;
 
@@ -1170,7 +1214,7 @@ export interface Checker {
   enumUnderCarryingVariant(head: string, variant: string): string | undefined;
   moduleNotAnEnumRow(name: string, variant?: string): string | undefined;
   checkGenericDecl(name: string, nameSpan: Span, typeParams: string[]): boolean;
-  validateTypeExprInScope(te: TypeExpr, params: string[], where: string): void;
+  validateTypeExprInScope(te: TypeExpr, params: string[], where: string, bounds?: TypeParamBound[]): void;
   requireParamsUsed(
     name: string,
     nameSpan: Span,
@@ -1178,9 +1222,39 @@ export interface Checker {
     memberTypes: TypeExpr[],
     what: string,
   ): void;
-  validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string): void;
+  validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string, params?: string[]): void;
   hasTraitImpl(trait: string, type: RhoType): boolean;
   checkBoundsSatisfied(
+    bounds: TypeParamBound[] | undefined,
+    bindings: Map<string, RhoType>,
+    span: Span,
+    declName: string,
+  ): void;
+  validateTraitAssocMembers(trait: TraitDecl): void;
+  assocMemberOf(trait: TraitDecl, member: string): "type" | "const" | undefined;
+  collectImplAssocBindings(
+    decl: ImplDecl,
+    traitName: string,
+    traitDecl: TraitDecl,
+    templateParams: string[] | undefined,
+  ): void;
+  refuseAssocOnInherentImpl(decl: ImplDecl): void;
+  withAssocTraitContext<T>(traitName: string, fn: () => T): T;
+  resolveSelfAssocProjection(member: string, span: Span): RhoType | undefined;
+  tryResolveAssocProjection(te: { name: string; span: Span }): RhoType | undefined;
+  materializeAssocType(
+    traitName: string,
+    member: string,
+    concrete: RhoType,
+    span: Span,
+  ): RhoType | undefined;
+  assocConstValue(head: string, member: string, span: Span): number | undefined;
+  validateAssocConstraints(
+    bounds: TypeParamBound[] | undefined,
+    params: string[],
+    declName: string,
+  ): void;
+  checkAssocConstraintsSatisfied(
     bounds: TypeParamBound[] | undefined,
     bindings: Map<string, RhoType>,
     span: Span,
@@ -1227,6 +1301,7 @@ export interface Checker {
   instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number): FnSignature;
   processPendingInstances(): void;
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType;
+  checkGenericFnCallInner(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType;
   variadicParamOf(params: readonly Param[]): Param | undefined;
   introduceVariadicTypeParam(decl: FnDecl): void;
   variadicMarkerOf(declParams: readonly Param[], sigParams: { type: RhoType }[]): VariadicSig | undefined;
