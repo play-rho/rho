@@ -115,9 +115,8 @@ function renameReads(instr: IrInstr, from: number, to: number): number {
       for (let i = 0; i < instr.args.length; i++) instr.args[i] = r(instr.args[i]!);
       break;
     case "if":
-      instr.cond = r(instr.cond);
-      break;
     case "while":
+    case "switch":
       instr.cond = r(instr.cond);
       break;
     case "return":
@@ -229,6 +228,7 @@ function coalesceFunc(fn: IrFunc): void {
         break;
       case "if":
       case "while":
+      case "switch":
         bump(instr.cond);
         break;
       case "return":
