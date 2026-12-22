@@ -112,6 +112,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **slice follow-ups — bulk fill and copy over slice windows, slice SIMD
+  windows, and the scope-end un-move** (item 66) — the four named
+  slice follow-ups land together. The bulk fill/copy recognitions key on
+  slice windows: a fill loop whose bound is the view's own length and
+  whose value traces to a producer outside the loop rewrites to ONE
+  `memory.fill` through the view's owner word, a copy loop over two
+  windows to ONE `memory.copy` (the loop-invariant view words
+  materialized where the rewrite's splice needs them; the counting law's
+  deleted check groups or the `*Unchecked` names are the proof, exactly
+  as for collections; a rebind of the view inside the loop keeps the
+  scalar spelling). The pre-sizing pass accepts a view's length as the
+  bound: a fresh-array push loop whose condition reads the view's len
+  word (inline snapshot or hoisted `let n = s.len()`) pre-allocates that
+  capacity, refusing when the view or its root is written between the
+  hoisted read and the loop. The SIMD windows join the slice surface:
+  `loadF32x4(i)`/`storeF32x4(i, v)` and the `i32x4` twins plus their
+  `*Unchecked` hatches — an element view indexes 4-element windows, a
+  `Slice[byte]` view indexes 16-byte windows and carries both lane
+  families (an element view wants its own, E0206), each checked against
+  the view's own length with the element check's record, riding the
+  array/bytes helpers over the view's owner word — no new runtime
+  functions; stores refuse through a `let` view (E0218) and through a
+  view whose root is moved (E0200), and a pinned emit test holds the
+  slice twin's window bytes identical to the array twin's. And the move
+  learned to end: the scope-end un-move — the scope that created a view
+  ends with the root's restore, so after the block the owner is an
+  ordinary mutable binding again (writes, `push`, reassignment, a fresh
+  root view) while a use inside the view's scope still refuses (E0200,
+  the moved-into-a-view voice); a view bound further out holds the
+  silence to the shallowest live view's scope, a caller-side freeze
+  lifting the same way at the statement's scope. The pass also caught a
+  real wrong-code bug on the way: the slice `*Unchecked` hatch's helper
+  calls rode an unmarked receiver, so rc-insert dropped the owner per
+  call and a rolled loop freed the owner mid-flight — the freed block's
+  link byte landed in slot 0 (any fill/copy loop past the unroller's
+  bound computed garbage, on master since the hatch landed); the calls
+  now spell `borrowRecv` exactly as the indexed access does, and three
+  value pins hold the hatch's rolled-loop values exact. Real numbers: a
+  4 KB window fill saves 1.67 µs per operation against its element-loop
+  twin (a 1.6x median ratio) and a window copy 1.72 µs (1.22x), both
+  legs sharing the same buffer-setup shape so the delta is the
+  operation's own saving (lab/results/slice-window-ab.json, interleaved
+  same-process rounds, load averages recorded in the record);
+  tools/examples.test.mjs compiles and runs every example on the union,
+  the compiler package's suite is 5178 pass / 0 fail with the new pins
+  (presize 4, bulkcopy 5, simd 10, slices 6 + 3 hatch pins, the
+  tests/syntax/slices.rho tour section extended), and the `slices/*`
+  claimcheck probes stay green.
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two
   monotonic counters (head, the items ever pushed; tail, the items ever

@@ -613,3 +613,159 @@ describe("bulkcopy: strides refuse, the scalar loop stands", () => {
     assert.equal(live, 0);
   });
 });
+
+describe("bulkcopy: slice windows", () => {
+  /** The 4 KB paint over a byte view whose bounds the analysis proves. */
+  const sliceFill = (n: number): string => `fn main() -> i32 {
+  let mut buf = Bytes.new();
+  let mut k = 0;
+  while k < ${n + 16} { buf.push(1); k += 1; }
+  let mut s = buf[16..16 + ${n}];
+  let n2 = s.len();
+  let paint: i32 = 7;
+  let mut i = 0;
+  while i < n2 { s[i] = paint; i += 1; }
+  let mut bad = 0;
+  let mut j = 0;
+  while j < ${n} {
+    if s[j] as i32 != 7 { bad += 1; }
+    if buf[16 + j] as i32 != 7 { bad += 1; }
+    j += 1;
+  }
+  let mut head = 0;
+  while head < 16 {
+    if buf[head] as i32 != 1 { bad += 1; }
+    head += 1;
+  }
+  return bad;
+}
+`;
+
+  it("fires the 4 KB fill over a byte view as one __rho_bytes_fill (memory.fill)", async () => {
+    const source = sliceFill(4096);
+    assert.deepEqual(fired(source), ["__rho_bytes_fill"], "the fill over the view is one bulk helper call");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 0, "every window byte painted exactly, the buffer outside untouched");
+    assert.equal(live, 0);
+  });
+
+  it("fires the mixed shape: a view copies into a collection receiver (one memory.copy each way)", async () => {
+    const n = 64;
+    const source = `fn main() -> i32 {
+  let mut src = Bytes.new();
+  let mut k = 0;
+  while k < ${n + 4} { src.push(k as byte); k += 1; }
+  let mut dst = Bytes.new();
+  let mut f = 0;
+  while f < ${n} { dst.push(255); f += 1; }
+  let a = src[2..2 + ${n}];
+  let n2 = a.len();
+  let mut i = 0;
+  while i < n2 { dst.setUnchecked(i, a.getUnchecked(i)); i += 1; }
+  let mut bad = 0;
+  let mut j = 0;
+  while j < ${n} {
+    if dst[j] as i32 != j + 2 { bad += 1; }
+    j += 1;
+  }
+  return bad;
+}
+`;
+    assert.deepEqual(fired(source), ["__rho_bytes_copy"], "collection <- slice is the same one-call rewrite");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 0);
+    assert.equal(live, 0);
+  });
+
+  it("fires view <- view through the unchecked hatch (the hatch leaves no trap promise to keep)", async () => {
+    const n = 48;
+    const source = `fn main() -> i32 {
+  let mut src = Bytes.new();
+  let mut k = 0;
+  while k < 64 { src.push(k as byte); k += 1; }
+  let mut dst = Bytes.new();
+  let mut f = 0;
+  while f < ${n} { dst.push(255); f += 1; }
+  let a = src[3..3 + ${n}];
+  let mut b = dst[0..${n}];
+  let mut i = 0;
+  while i < ${n} { b.setUnchecked(i, a.getUnchecked(i)); i += 1; }
+  let mut bad = 0;
+  let mut j = 0;
+  while j < ${n} {
+    if b[j] as i32 != j + 3 { bad += 1; }
+    j += 1;
+  }
+  return bad;
+}
+`;
+    assert.deepEqual(fired(source), ["__rho_bytes_copy"]);
+    const { value, live } = await runMain(source);
+    assert.equal(value, 0);
+    assert.equal(live, 0);
+  });
+
+  it("keeps the scalar loop when the view's words move inside the body (a rebind)", async () => {
+    const n = 32;
+    // The rebind spells through a helper returning a view (a second root
+    // view of an outer binding refuses inside a loop — the loop rule), so
+    // the moving-bound shape is exactly `s = pick(...)` inside the body: the
+    // groupInit into the view slot is a write the recognition's write-set
+    // sees.
+    const source = `fn pick(a: Slice[byte], b: Slice[byte], t: i32) -> Slice[byte] {
+  if t == 0 { a } else { b }
+}
+fn main() -> i32 {
+  let mut buf = Bytes.new();
+  let mut k = 0;
+  while k < ${n + 16} { buf.push(1); k += 1; }
+  let mut other = Bytes.new();
+  let mut g = 0;
+  while g < ${n} { other.push(9); g += 1; }
+  let v = other[0..${n}];
+  let v1 = v;
+  let v2 = v[0..${n}];
+  let mut s = buf[16..16 + ${n}];
+  let n2 = s.len();
+  let paint: i32 = 7;
+  let mut i = 0;
+  while i < n2 {
+    s[i] = paint;
+    if i == 4 { s = pick(v1, v2, 1); }
+    i += 1;
+  }
+  return s[0] as i32;
+}
+`;
+    assert.deepEqual(fired(source), [], "a view whose words move inside the loop keeps its element loop");
+    const { value, live } = await runMain(source);
+    // After the rebind `s` views `other`, whose slot 0 holds 9; the five
+    // writes before the rebind landed in `buf`'s window (the first view).
+    assert.equal(value, 9, "the scalar semantics: the rebinding view's own slot 0");
+    assert.equal(live, 0);
+  });
+
+  it("keeps the checked spelling element-wise (the unchecked names ARE the proof)", async () => {
+    // A bound the analysis cannot pin to the view's length keeps the checks,
+    // and the checks refuse the rewrite exactly as a checked collection loop
+    // does.
+    const n = 32;
+    const source = `fn paint(data: Bytes, start: i32, len: i32) -> i32 {
+  let mut s = data[start..start + len];
+  let mut i = 0;
+  while i < len { s[i] = 7; i += 1; }
+  return s[0] as i32;
+}
+fn main() -> i32 {
+  let mut buf = Bytes.new();
+  let mut k = 0;
+  while k < 64 { buf.push(1); k += 1; }
+  paint(buf, 8, 16)
+}
+`;
+    assert.deepEqual(fired(source), [], "a parameter-bound window keeps its checks and its loop");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 7);
+    assert.equal(live, 0);
+  });
+});

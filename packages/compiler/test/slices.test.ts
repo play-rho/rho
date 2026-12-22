@@ -2124,3 +2124,172 @@ describe("slices: returns through the phase-2 parameter law", () => {
     );
   });
 });
+
+describe("slices: the move ends at the view's scope", () => {
+  it("a root is usable again after the view's scope: push, write, reassign, a new root view", async () => {
+    const { ret, liveObjects } = await run(`fn main() -> i32 {
+  let mut xs: Array[i32] = Array.new();
+  xs.push(1); xs.push(2); xs.push(3);
+  {
+    let s = xs[0..2];
+    if s.len() != 2 { return 1; }
+    if s[1] != 2 { return 2; }
+  }
+  // Every mutating or moving use the view's scope refused is legal again.
+  xs.push(4);
+  xs.set(0, 9);
+  xs[1] = 8;
+  // The whole-binding reassignment: no view is live, the binding is ordinary.
+  xs = Array.new[i32]();
+  xs.push(7);
+  xs.push(8);
+  let t = xs[0..2];
+  return t.len() * 10 + xs.len() + t[1];
+}`);
+    // t = [7, 8]: len 2; xs.len() 2; t[1] = 8.
+    assert.equal(ret, 30);
+    assert.equal(liveObjects, 0, "the rebound binding drops exactly what it owns");
+  });
+
+  it("a use inside the view's scope still refuses with the slice law and its fix", () => {
+    expectError(
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  xs.push(2);\n  return s.len();\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+    expectError(
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  xs = Array.new();\n  return s.len();\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+  });
+
+  it("a view bound into an outer binding keeps the root silenced past the creating block", () => {
+    // The outlives law makes this binding legal (the root's scope contains
+    // the target's), so the silence follows the view chain's life: the
+    // shallowest live view decides.
+    expectError(
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let t: Slice[i32];\n  if true {\n    t = xs[0..2];\n  }\n  xs.push(3);\n  return 0;\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+    // ...and the silence ends when THAT binding's scope ends: the function
+    // body's pop. A same-scope second view still refuses first.
+    expectError(
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let t: Slice[i32];\n  if true {\n    t = xs[0..2];\n  }\n  let u = xs[1..2];\n  return 0;\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+  });
+
+  it("a re-slice bound shallower than the root view's scope extends the silence", () => {
+    expectError(
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2); xs.push(3);\n  let t: Slice[i32];\n  {\n    let s = xs[0..3];\n    t = s[1..3];\n  }\n  xs.push(4);\n  return 0;\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+  });
+
+  it("a slice-valued call's freeze lifts at the call's scope", () => {
+    const row = "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\n";
+    expectError(
+      row + "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let a = row(xs, 1, 0);\n  xs.push(2);\n  return a.len();\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+    // The same call inside a block: the block's pop is the view's scope.
+    const compiled = compile(row + "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  {\n    let a = row(xs, 1, 0);\n    if a.len() != 1 { return 1; }\n  }\n  xs.push(3);\n  let b = row(xs, 1, 1);\n  return b.len() * 10 + xs.len();\n}");
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics.map((d) => d.message)));
+  });
+
+  it("a loop body's root view un-moves per iteration shape: a body-declared owner works", async () => {
+    // The loop rule keeps outer bindings refused inside the loop; a binding
+    // declared in the body owns its views per iteration, and the un-move at
+    // the body scope's pop is exactly the per-iteration reset.
+    const { ret, liveObjects } = await run(`fn main() -> i32 {
+  let mut total = 0;
+  let mut k = 0;
+  while k < 3 {
+    let mut xs: Array[i32] = Array.new();
+    xs.push(10 * k + 1);
+    xs.push(10 * k + 2);
+    {
+      let s = xs[0..2];
+      total = total * 100 + s[0] + s[1];
+    }
+    xs.push(3);
+    total += xs.len();
+    k += 1;
+  }
+  return total;
+}`);
+    // The ring per iteration (10*k+1, 10*k+2 — 1,2 then 11,12 then 21,22):
+    // total = total*100 + (s0 + s1), then += the length (3) read after the
+    // view's block: 3+3=6; 6*100+23+3=626; 626*100+43+3=62646.
+    assert.equal(ret, 62646, `the per-iteration reset gave ${ret}`);
+    assert.equal(liveObjects, 0);
+  });
+});
+
+describe("slices: the unchecked hatch keeps the owner alive through a rolled loop", () => {
+  // A trip count past the unroller's bound keeps the loop rolled, and the
+  // hatch's owner word is a groupGet temp — no loadLocal sandwich for
+  // rc-insert to cancel — so the helper calls must spell borrowRecv or every
+  // iteration drops the owner and the freed block's link byte lands in the
+  // data. The values below are exact, slot 0 included.
+  it("a byte view's setUnchecked loop paints every slot exactly", async () => {
+    const { ret, liveObjects } = await run(`fn main() -> i32 {
+  let mut dst = Bytes.new();
+  let mut f = 0;
+  while f < 16 { dst.push(255); f += 1; }
+  let mut b = dst[0..16];
+  let mut i = 0;
+  while i < 16 { b.setUnchecked(i, 7); i += 1; }
+  let mut t = 0;
+  let mut j = 0;
+  while j < 16 { t += dst[j] as i32; j += 1; }
+  return t;
+}`);
+    assert.equal(ret, 112, `the owner read back ${ret}, not sixteen 7s`);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a byte view<-view copy loop carries every byte exactly", async () => {
+    const { ret, liveObjects } = await run(`fn main() -> i32 {
+  let mut src = Bytes.new();
+  let mut k = 0;
+  while k < 80 { src.push(k as byte); k += 1; }
+  let mut dst = Bytes.new();
+  let mut f = 0;
+  while f < 64 { dst.push(255); f += 1; }
+  let a = src[16..80];
+  let mut b = dst[0..64];
+  let mut i = 0;
+  while i < 64 { b.setUnchecked(i, a.getUnchecked(i)); i += 1; }
+  let mut t = 0;
+  let mut j = 0;
+  while j < 64 { t += b[j] as i32; j += 1; }
+  return t;
+}`);
+    // src bytes 16..80 wrap mod 256: the window's sum is sum(16..79) = 3040.
+    assert.equal(ret, 3040, `the window read back ${ret}`);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("an i32 view's setUnchecked/getUnchecked loop rounds every slot exactly", async () => {
+    const { ret, liveObjects } = await run(`fn main() -> i32 {
+  let mut arr: Array[i32] = Array.new();
+  let mut f = 0;
+  while f < 16 { arr.push(9); f += 1; }
+  let mut b = arr[0..16];
+  let mut i = 0;
+  while i < 16 { b.setUnchecked(i, 5); i += 1; }
+  let mut t = 0;
+  let mut j = 0;
+  while j < 16 { t += b.getUnchecked(j); j += 1; }
+  return t;
+}`);
+    assert.equal(ret, 80, `the view read back ${ret}, not sixteen 5s`);
+    assert.equal(liveObjects, 0);
+  });
+});

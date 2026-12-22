@@ -286,7 +286,7 @@ export interface BuiltinCallInfo {
    */
   simdLane?: number;
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
-  simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked";
+  simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
   arithOp?: CheckedArithOp;
   /** For int_bits: which bit intrinsic the call names. */

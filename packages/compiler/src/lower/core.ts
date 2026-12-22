@@ -689,6 +689,7 @@ export interface Lowerer {
   lowerSliceExpr(expr: SliceExpr, dst: IrLocal | undefined): void;
   lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void;
   emitSliceAccessParts(slice: IrLocal, idx: IrLocal, span: Span, checked: boolean): { owner: IrLocal; addr: IrLocal };
+  emitSliceWindowParts(slice: IrLocal, idx: IrLocal, span: Span, width: number, checked: boolean): { owner: IrLocal; addr: IrLocal };
   lowerSliceIndexAssign(stmt: AssignStmt, target: IndexTarget, objType: SliceType): void;
   lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void;
   lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void;

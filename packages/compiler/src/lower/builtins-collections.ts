@@ -660,23 +660,31 @@ return class extends Base {
       case "slice_get_unchecked": {
         // The explicit hatch: no view check — the owner array's header stays
         // the truth about the region (documented contract). The borrowed
-        // receiver leaves the view's words and the owner's refcount alone.
+        // receiver leaves the view's words and the owner's refcount alone:
+        // the calls spell `borrowRecv` exactly as the indexed access does,
+        // because the owner word is a groupGet temp here — no loadLocal
+        // sandwich for rc-insert to cancel — and an unmarked receiver makes
+        // every call drop the owner, freeing it mid-loop (observed live: a
+        // 16-slot fill loop scribbled the freed block's link byte over slot
+        // 0).
         const args = evalArgs();
         const recv = args[0]!;
         const idx = args[1]!;
         const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
         const { owner, addr } = this.emitSliceAccessParts(recv, idx, expr.span, false);
         if (isByteType(elem)) {
-          emitCall("rho_bytes_get_unchecked", [owner.index, addr.index], undefined, undefined, expr.span);
+          const call: IrInstr =
+            dst !== undefined && dst.wasm !== "none"
+              ? { k: "call", dst: dst.index, func: "rho_bytes_get_unchecked", args: [owner.index, addr.index], borrowRecv: true, span: expr.span }
+              : { k: "call", func: "rho_bytes_get_unchecked", args: [owner.index, addr.index], borrowRecv: true, span: expr.span };
+          this.emit(call);
         } else {
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
-          emitCall(
-            `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
-            [owner.index, addr.index, heapFlag.index],
-            undefined,
-            this.f32ResultConv(elem),
-            expr.span,
-          );
+          const call: IrInstr =
+            dst !== undefined && dst.wasm !== "none"
+              ? { k: "call", dst: dst.index, func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: expr.span }
+              : { k: "call", func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: expr.span };
+          this.emit(call);
         }
         return;
       }
@@ -688,16 +696,17 @@ return class extends Base {
         const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
         const { owner, addr } = this.emitSliceAccessParts(recv, idx, expr.span, false);
         if (isByteType(elem)) {
-          emitCall("rho_bytes_set_unchecked", [owner.index, addr.index, value.index], undefined, undefined, expr.span);
+          this.emit({ k: "call", func: "rho_bytes_set_unchecked", args: [owner.index, addr.index, value.index], borrowRecv: true, span: expr.span });
         } else {
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
-          emitCall(
-            `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
-            [owner.index, addr.index, value.index, heapFlag.index],
-            [undefined, undefined, this.f32ArgConv(elem)],
-            undefined,
-            expr.span,
-          );
+          this.emit({
+            k: "call",
+            func: `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
+            args: [owner.index, addr.index, value.index, heapFlag.index],
+            argConv: [undefined, undefined, this.f32ArgConv(elem)],
+            borrowRecv: true,
+            span: expr.span,
+          });
         }
         return;
       }
