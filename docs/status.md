@@ -495,7 +495,7 @@ registry disagree, so the page cannot drift from the probes.
 - `op/cmp-sign-only`
 - `op/cmp-string-no-leak`
 - `op/cmp-generic-bound`
-- `op/tuple-ordering-reject`
+- `op/tuple-ordering-runs`
 - `op/cmp-primitive-reject`
 - `op/cmp-return-non-i32-reject`
 - `op/compound-add-local`

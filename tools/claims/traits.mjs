@@ -432,8 +432,11 @@ fn main() -> i32 {
   ["op/cmp-string-no-leak", 'struct S {\n  name: string\n}\nimpl Cmp for S {\n  fn cmp(self, other: S) -> i32 {\n    if self.name.len() < other.name.len() {\n      return -1;\n    }\n    if self.name.len() > other.name.len() {\n      return 1;\n    }\n    return 0;\n  }\n}\nfn main() -> i32 {\n  let a = S { name: "ab" };\n  let b = S { name: "abcd" };\n  if a < b && b > a && a <= a {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   // A Cmp bound admits the ordering operators on the type parameter.
   ["op/cmp-generic-bound", 'struct V {\n  n: i32\n}\nimpl Cmp for V {\n  fn cmp(self, other: V) -> i32 {\n    if self.n < other.n {\n      return -1;\n    }\n    if self.n > other.n {\n      return 1;\n    }\n    return 0;\n  }\n}\nfn bigger[T: Cmp](x: T, y: T) -> T {\n  if y > x {\n    return y;\n  }\n  return x;\n}\nfn main() -> i32 {\n  let r = bigger(V { n: 4 }, V { n: 9 });\n  return r.n;\n}\n', "", 9],
-  // Tuples are equality-only: no ordering on them, with or without intent.
-  ["op/tuple-ordering-reject", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (3, 4);\n  if a < b {\n    return 1;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  // Tuples order through the synthesized structural walk since eqcmp60
+  // (the former equality-only refusal is retired with that landing): the
+  // walk is lexicographic in member order — the first member decides, the
+  // second breaks a tie — and a false comparison takes no branch.
+  ["op/tuple-ordering-runs", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (3, 4);\n  let c = (1, 9);\n  let d = (2, 0);\n  let mut acc = 0;\n  if a < b {\n    acc += 1;\n  }\n  if c < d {\n    acc += 10;\n  }\n  if b < a {\n    acc = 99;\n  }\n  return acc;\n}\n', "", 11],
   // Primitives keep their built-in comparisons: impl Cmp for i32 is rejected.
   ["op/cmp-primitive-reject", 'impl Cmp for i32 {\n  fn cmp(self, other: i32) -> i32 {\n    return self - other;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
   // The Cmp contract is cmp(self, other: T) -> i32; another return type is

@@ -6,7 +6,8 @@
  * filesystem exactly as the CLI resolves it), the wasm binary is emitted as
  * a build asset, and the import resolves to generated ES-module glue that
  * instantiates the module once at import time (top-level await) and exports
- * one function per `pub fn` plus `main`, `liveObjects` and `setWrite`.
+ * one function per `pub fn` plus `main`, `trapState`, `liveObjects` and
+ * `setWrite`.
  *
  *   import { twice, main } from "./app.rho";
  *   twice(21);   // the wasm export, arguments validated in JS
@@ -462,6 +463,11 @@ function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], 
   for (const method of methods) {
     lines.push(`export const ${method} = __module.${method};`);
   }
+  // The trap law's answer: the glue's module object carries `trapState`
+  // and the shared declaration writer declares it, so the epilogue binds
+  // it — a declared export the module does not serve is the drift the
+  // re-export surface pin exists to catch.
+  lines.push(`export const trapState = __module.trapState;`);
   lines.push(`export const liveObjects = __module.liveObjects;`);
   return `${lines.join("\n")}\n`;
 }
