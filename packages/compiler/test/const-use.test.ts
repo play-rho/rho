@@ -199,7 +199,10 @@ describe("const-at-use: the measured size pin", () => {
     // landing (4444 + 198, measured on the ABI v8 composite): the
     // allocator's static-immortal guard — a pointer below the heap base
     // never enters the free lists — is one compare per push body, and
-    // this module's sixteen pushes carry it.
+    // this module's sixteen pushes carry it. +101 on the constant-time
+    // character access landing: rho_drop's string branch (the side-index
+    // slot's raw buffer release) rides every module's disposal walk, this
+    // string-free one included.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -236,8 +239,20 @@ describe("const-at-use: the measured size pin", () => {
     // +166 on item 125 slice 2 chunk 1's `rho_trap`: the specification
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
-    // main and _start carry).
-    assert.equal(wasm.length, 5879);
+    // main and _start carry). +101 on the constant-time character access
+    // landing: rho_drop's string branch (the side-index slot's raw buffer
+    // release) rides every module's disposal walk; -9 more on item 100's
+    // division-verdict landing (5879 → 5870 on its union): the
+    // multiply-high constant-divisor reduction kept only its power-of-two
+    // window (it measured 1.1-2.0x slower than the native division; see
+    // lab/results/i64-div-strength.json), so this probe's non-power-of-two
+    // constant divisors ride the plain `div_s` — one instruction where the
+    // magic sequence had ten; +13 more on the [host] wasi recording
+    // (5980 → 5993 on its union): the capability list records the tiers
+    // the import section carries, and this module's status main carries
+    // the `_start` wrapper's `proc_exit` — one count byte plus the
+    // 12-char `wasi-streams` name.
+    assert.equal(wasm.length, 5984);
   });
 });
 
@@ -522,8 +537,17 @@ describe("set-value reposition: the measured size pin", () => {
     // +42 on the record grammar's reshaping, +87 more on the trap-law
     // composite; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
     // +166 on item 125 slice 2 chunk 1's `rho_trap` (the same shape the
-    // luma pin's note names).
-    assert.equal(wasm.length, 5555);
+    // luma pin's note names). +101 on the constant-time character access
+    // landing (the same drop-walk string branch the luma pin's note
+    // names); -6 more on item 100's division-verdict landing (5555 → 5549
+    // on its union), the same mover as the luma pin above: the probe's
+    // non-power-of-two constant divisors ride the plain `div_s` since the
+    // magic reduction's removal; +13 more on the [host] wasi recording
+    // (5656 → 5669 on its union): the capability list records the tiers
+    // the import section carries, and this module's status main carries
+    // the `_start` wrapper's `proc_exit` — one count byte plus the
+    // 12-char `wasi-streams` name.
+    assert.equal(wasm.length, 5663);
   });
 });
 

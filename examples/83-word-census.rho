@@ -2,7 +2,7 @@
 
 // A census over a page of prose. The tokenization is the only eager
 // array in the program: maximal letter runs, built once. Every question
-// after it is a lazy view — `.filter` on the raw words, `lazyMap`
+// after it is a lazy view — `.filter` on the raw words, `.map`
 // projecting to the number the question totals — and each terminal runs
 // ONE fused loop, so no intermediate array exists anywhere: the rare-word
 // filter drops most of the page and never materializes what it drops.
@@ -41,18 +41,17 @@ fn main() -> i32 {
   let tokens = words(doc);
   let total = tokens.len();
 
-  // One fused loop per question. The letter totals ride lazyMap because
-  // the stage changes the element type — that cross-type projection is
-  // the free function; the fluent `.map` composes same-type stages only.
-  let letters = iter.lazyMap(iter.lazy(tokens), fn(w: string) -> i32 {
+  // One fused loop per question. The letter totals ride `.map`, whose
+  // own type parameter carries the cross-type projection: word -> length.
+  let letters = iter.lazy(tokens).map(fn(w: string) -> i32 {
     w.len()
   }).sum();
   let rare = iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 9
   }).count();
-  let rareLetters = iter.lazyMap(iter.lazy(tokens).filter(fn(w: string) -> bool {
+  let rareLetters = iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 9
-  }), fn(w: string) -> i32 {
+  }).map(fn(w: string) -> i32 {
     w.len()
   }).sum();
 

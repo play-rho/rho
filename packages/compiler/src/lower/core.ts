@@ -158,6 +158,12 @@ export class Lowerer {
    * `IrModule.coverage`.
    */
   readonly coverageSites: { start: number; end: number }[] = [];
+  /**
+   * The division-by-constant strength reduction's switch (see the
+   * constructor's parameter for the law). Read by the two lowering sites
+   * that would otherwise rewrite `x / const` and `x % const`.
+   */
+  readonly strengthDivRem: boolean;
 
   /**
    * The IR name of the function currently lowering (the sig's mangled name
@@ -185,7 +191,7 @@ export class Lowerer {
   readonly sourceText: string | undefined;
   readonly displayPath: string | undefined;
   readonly poolBytes: number[] = [];
-  readonly poolEntries = new Map<string, { offset: number; len: number }>();
+  readonly poolEntries = new Map<string, { offset: number; len: number; idxOff?: number }>();
   /**
    * Aggregate-constant mentions awaiting their static addresses. A mention
    * of a heap-shaped constant (an array, heap struct or boxed enum declared
@@ -338,10 +344,20 @@ export class Lowerer {
      * debug build does, with no other debug instrument joining.
      */
     overflowTraps = false,
+    /**
+     * The division-by-constant strength reduction's internal switch (default
+     * on): the multiply-high + shift rewrite of `x / const` and `x % const`
+     * (lower/binary.ts). The off value exists for the lab A/B harness, so
+     * both sides of the i64-division record ride one compiler — the item's
+     * law: the reduction is kept only where it wins against the native
+     * division.
+     */
+    strengthDivRem = true,
   ) {
     this.check = check;
     this.debugEnabled = debugEnabled || debugFull;
     this.overflowTraps = overflowTraps;
+    this.strengthDivRem = strengthDivRem;
     this.debugFull = debugFull;
     this.covOn = coverage;
     this.poolBase = poolBase;
@@ -474,7 +490,7 @@ export class Lowerer {
     return temp;
   }
 
-  addString(value: string): { offset: number; len: number } {
+  addString(value: string): { offset: number; len: number; idxOff?: number } {
     const existing = this.poolEntries.get(value);
     if (existing !== undefined) return existing;
     const encoded = Array.from(new TextEncoder().encode(value));
@@ -482,8 +498,8 @@ export class Lowerer {
     // strong-rc header carries the immortal sentinel: dup and drop are no-ops
     // on it and in-place concat refuses it, so the literal never heap-freys
     // and every mention shares one copy. Layout mirrors the heap object:
-    // strong_rc, weak_rc, type tag, len, capacity, then the UTF-8 bytes,
-    // padded so the next object starts 4-byte aligned.
+    // strong_rc, weak_rc, type tag, len, capacity, the side-index slot, then
+    // the UTF-8 bytes, padded so the next object starts 4-byte aligned.
     const offset = this.poolBytes.length;
     const immortal: number[] = [
       ...i32LeBytes(IMMORTAL_RC),
@@ -491,8 +507,29 @@ export class Lowerer {
       ...i32LeBytes(STRING_TYPE_TAG),
       ...i32LeBytes(encoded.length),
       ...i32LeBytes(encoded.length), // capacity
+      0, 0, 0, 0, // side-index slot: 0 = not built; patched below for non-ASCII
       ...encoded,
     ];
+    // A literal that holds a non-ASCII scalar carries its side index in the
+    // pool too: the scalar-count word, then the byte offset of each scalar
+    // (strictly increasing), appended after the object and patched into the
+    // slot at emit time (the datasection pass, once poolBase is known).
+    // Nothing builds at run time for a literal. An all-ASCII literal leaves
+    // the slot 0 — its character index IS the byte index.
+    let idxOff: number | undefined;
+    if (encoded.some((b) => b >= 0x80)) {
+      while (immortal.length % 4 !== 0) immortal.push(0);
+      idxOff = offset + immortal.length;
+      const offsets: number[] = [];
+      let i = 0;
+      while (i < encoded.length) {
+        offsets.push(i);
+        const b = encoded[i]!;
+        i += b < 0x80 ? 1 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4;
+      }
+      immortal.push(...i32LeBytes(offsets.length));
+      for (const off of offsets) immortal.push(...i32LeBytes(off));
+    }
     while (immortal.length % 4 !== 0) immortal.push(0);
     // Copy in bounded chunks: spreading `immortal` into push() passes every
     // byte as a call argument, and a large literal (~100KB and up) overflows
@@ -500,7 +537,8 @@ export class Lowerer {
     for (let i = 0; i < immortal.length; i += POOL_PUSH_CHUNK) {
       this.poolBytes.push(...immortal.slice(i, i + POOL_PUSH_CHUNK));
     }
-    const entry = { offset, len: encoded.length };
+    const entry: { offset: number; len: number; idxOff?: number } = { offset, len: encoded.length };
+    if (idxOff !== undefined) entry.idxOff = idxOff;
     this.poolEntries.set(value, entry);
     return entry;
   }
@@ -694,6 +732,7 @@ export interface Lowerer {
   emitFixArrayMemoryRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void;
   emitFixArraySwitchRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void;
   emitSliceAccessParts(slice: IrLocal, idx: IrLocal, span: Span, checked: boolean): { owner: IrLocal; addr: IrLocal };
+  emitSliceWindowParts(slice: IrLocal, idx: IrLocal, span: Span, width: number, checked: boolean): { owner: IrLocal; addr: IrLocal };
   lowerSliceIndexAssign(stmt: AssignStmt, target: IndexTarget, objType: SliceType): void;
   lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void;
   lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void;

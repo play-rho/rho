@@ -62,7 +62,8 @@ function boundaryHost(ex) {
     // A rich value is the object pointer; the length sits in the object
     // header at +12 (rho_abi_alloc(len, kind) wrote it, the callee reads
     // it). kind is the section's own code: 1 string, 2 Bytes, 3
-    // Array[byte]. A string's payload is inline at ptr+20; a Bytes
+    // Array[byte]. A string's payload is inline at ptr+24 (the header
+    // carries the side-index slot at +20); a Bytes
     // payload lives behind the data pointer at obj+20, byte-packed; an
     // Array[byte] payload is byte-packed the same way — one byte per
     // element behind the same pointer (the allocator zeroed the
@@ -70,7 +71,7 @@ function boundaryHost(ex) {
     pass: (bytes, kind) => {
       const ptr = ex.rho_abi_alloc(bytes.length, kind);
       const u8 = new Uint8Array(ex.memory.buffer);
-      const at = kind === 1 ? ptr + 20 : new DataView(ex.memory.buffer).getUint32(ptr + 20, true);
+      const at = kind === 1 ? ptr + 24 : new DataView(ex.memory.buffer).getUint32(ptr + 20, true);
       u8.set(bytes, at);
       return ptr;
     },
@@ -81,8 +82,10 @@ function boundaryHost(ex) {
     readText: (ptr) => {
       const dv = new DataView(ex.memory.buffer);
       const len = dv.getUint32(ptr + 12, true);
-      return decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 20, ptr + 20 + len)).length > 0 || len === 0
-        ? { text: decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 20, ptr + 20 + len)), len, free: () => ex.rho_abi_free(ptr, len) }
+      // A string's bytes are inline at +24 (the header carries the
+      // side-index slot at +20).
+      return decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 24, ptr + 24 + len)).length > 0 || len === 0
+        ? { text: decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 24, ptr + 24 + len)), len, free: () => ex.rho_abi_free(ptr, len) }
         : { text: "", len, free: () => ex.rho_abi_free(ptr, len) };
     },
     copyBuffer: (ptr) => {
@@ -1412,11 +1415,11 @@ for (const [name, src, wantOut, wantRet] of P) {
       // +20) and pins the exact payload the host may quote.
       if (wantRet.indexNonzero === true && index <= 0) why.push("index " + index + ", want a nonzero payload address");
       if (wantRet.payloadText !== undefined) {
-        if (index <= 0 || index + 20 + view.getUint32(index + 12, true) > record.exports.memory.buffer.byteLength) {
+        if (index <= 0 || index + 24 + view.getUint32(index + 12, true) > record.exports.memory.buffer.byteLength) {
           why.push("payload address " + index + " unreadable");
         } else {
           const plen = view.getUint32(index + 12, true);
-          const ptext = new TextDecoder().decode(new Uint8Array(record.exports.memory.buffer, index + 20, plen));
+          const ptext = new TextDecoder().decode(new Uint8Array(record.exports.memory.buffer, index + 24, plen));
           if (plen !== wantRet.payloadText.length || ptext !== wantRet.payloadText) {
             why.push("payload " + JSON.stringify(ptext) + ", want " + JSON.stringify(wantRet.payloadText));
           }
@@ -2313,14 +2316,15 @@ for (const [name, src, wantOut, wantRet] of P) {
           let ptr = 0;
           let checked = 0;
           for (;;) {
-            if (ptr + 20 > segSize) break; // past the pool bytes
+            if (ptr + 24 > segSize) break; // past the pool bytes
             const rc = dv.getUint32(ptr, true);
             if (rc !== IMMORTAL_RC) break; // past the pool
             const len = dv.getUint32(ptr + 12, true);
             const capWord = dv.getUint32(ptr + 16, true);
+            const idxSlot = dv.getUint32(ptr + 20, true);
             let ascii = true;
             for (let i = 0; i < len; i++) {
-              if (dv.getUint8(ptr + 20 + i) >= 0x80) {
+              if (dv.getUint8(ptr + 24 + i) >= 0x80) {
                 ascii = false;
                 break;
               }
@@ -2330,7 +2334,19 @@ for (const [name, src, wantOut, wantRet] of P) {
               return `literal #${checked} (len ${len}): flag ${flag ? "set" : "clear"}, bytes ${ascii ? "all ASCII" : "not ASCII"}`;
             }
             checked++;
-            ptr += 20 + len;
+            // The object's bytes, then the build-time side index a
+            // non-ASCII literal carries (slot != 0, patched to its absolute
+            // pool address at emit; count word + one offset word per
+            // scalar) — skipped so the walk lands on the next header.
+            ptr += 24 + len;
+            if (idxSlot !== 0) {
+              const idxOff = idxSlot - STRING_POOL_BASE;
+              const n = dv.getUint32(idxOff, true);
+              if (n > len) {
+                return `literal #${checked} (len ${len}): side index count ${n} exceeds the byte length`;
+              }
+              ptr += 4 * (n + 1);
+            }
             while (ptr % 4 !== 0) ptr += 1;
           }
           return checked === 4 ? null : `expected 4 literals, checked ${checked}`;
@@ -2596,9 +2612,10 @@ for (const [name, src, wantOut, wantRet] of P) {
         if (ptr === 0) {
           why.push("record carries no payload string address");
         } else {
-          // A rho string keeps its bytes INLINE: len at +12, data at +20.
+          // A rho string keeps its bytes INLINE: len at +12, data at +24
+          // (the header carries the side-index slot at +20).
           const len = dv.getUint32(ptr + 12, true);
-          const bytes = new Uint8Array(instance.exports.memory.buffer, ptr + 20, len);
+          const bytes = new Uint8Array(instance.exports.memory.buffer, ptr + 24, len);
           const got = new TextDecoder().decode(bytes);
           if (got !== "n must be positive") why.push("payload bytes " + JSON.stringify(got));
         }
@@ -4559,8 +4576,12 @@ for (const [name, src, wantOut, wantRet] of P) {
 
 // THE WASI SEAM'S ABI RECORD: a module whose sources declare preview1's
 // fd functions through std/stream records the `wasi-streams` tier, an
-// fs-tier program records `wasi-fs`, and a pure program records neither —
-// the capability list a host reads to refuse a tier by name.
+// fs-tier program records both tiers, and a pure program records neither
+// — the capability list a host reads to refuse a tier by name. The
+// tiers are the import section's, the fixed imports included: these
+// probes' status mains carry the `_start` wrapper's proc_exit, so each
+// also records `wasi-streams` (the [host] wasi setting's recording law);
+// the none-tier recording is pinned by the packages' own suites.
 {
   const name = "io/abi-tiers";
   const fsSrc = 'import "std/fs";\n\nfn main() -> i32 {\n  if fs.exists("x") { 1 } else { 0 }\n}\n';
@@ -4568,9 +4589,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   const pureSrc = "fn main() -> i32 { 0 }\n";
   const why = [];
   for (const [label, src, want] of [
-    ["fs", fsSrc, ["wasi-fs"]],
+    ["fs", fsSrc, ["wasi-fs", "wasi-streams"]],
     ["stream", streamSrc, ["wasi-streams"]],
-    ["pure", pureSrc, []],
+    ["pure", pureSrc, ["wasi-streams"]],
   ]) {
     const pc = compileProject(src, {
       path: join(claimDir, "tier-probe.rho"),
@@ -4593,7 +4614,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> rho_abi records wasi-fs for an fs-tier program, wasi-streams for a stream-tier one, neither for a pure one");
+    console.log("OK  " + name + " -> rho_abi records wasi-fs + wasi-streams for an fs-tier program, wasi-streams for a stream-tier one, and the wrapper's wasi-streams for a status-main-only one (the fixed imports record their tier)");
   }
 }
 

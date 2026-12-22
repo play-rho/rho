@@ -145,6 +145,7 @@ module.exports = grammar({
         $.enum_declaration,
         $.trait_declaration,
         $.impl_declaration,
+        $.ext_declaration,
       ),
 
     // `#[cfg(simd)]`, `#[cfg(not(simd))]`, `#[requires(threads)]` — the
@@ -301,7 +302,7 @@ module.exports = grammar({
         field("name", $.identifier),
         optional($.type_parameters),
         "{",
-        repeat($.trait_method_signature),
+        repeat(choice($.trait_method_signature, $.associated_type, $.associated_const)),
         "}",
       ),
 
@@ -313,6 +314,16 @@ module.exports = grammar({
         optional(seq("->", field("return_type", $._type_expression))),
         ";",
       ),
+
+    // An associated type a trait requires (`type Item;`) — the impls bind
+    // it, the projections read the binding.
+    associated_type: ($) =>
+      seq("type", field("name", $.identifier), ";"),
+
+    // An associated const a trait requires (`const CAP: i32;`) — no value
+    // in the trait body; the impls set it.
+    associated_const: ($) =>
+      seq("const", field("name", $.identifier), ":", field("type", $._type_expression), ";"),
 
     // `impl Type { ... }` is an inherent impl; `impl Trait for Type { ... }`
     // implements a trait, and either side may carry type arguments
@@ -329,8 +340,37 @@ module.exports = grammar({
           ),
         ),
         "{",
+        repeat(choice($.method_declaration, $.associated_type_binding, $.associated_const_binding)),
+        "}",
+      ),
+
+    // `ext[T] Seq[T] { ... }` — an extension block: methods added to a
+    // type from any module, the block's own parameters binding the target's
+    // positionally. The body carries the impl blocks' method shape.
+    ext_declaration: ($) =>
+      seq(
+        "ext",
+        optional($.type_parameters),
+        field("type", $._type_expression),
+        "{",
         repeat($.method_declaration),
         "}",
+      ),
+
+    // The impl's answer to a trait's associated type (`type Item = i32;`).
+    associated_type_binding: ($) =>
+      seq("type", field("name", $.identifier), "=", field("type", $._type_expression), ";"),
+
+    // The impl's answer to a trait's associated const (`const CAP: i32 = 64;`).
+    associated_const_binding: ($) =>
+      seq(
+        "const",
+        field("name", $.identifier),
+        ":",
+        field("type", $._type_expression),
+        "=",
+        field("value", $._simple_expression),
+        ";",
       ),
 
     // An impl block's method: the same shape as a function declaration, plus
@@ -399,9 +439,12 @@ module.exports = grammar({
         "[",
         field("element", $._type_expression),
         ";",
-        field("length", $.integer_literal),
+        field("length", choice($.integer_literal, $.associated_length)),
         "]",
       ),
+
+    // The length spelled as an associated-const projection (`[f32; T.CAP]`).
+    associated_length: ($) => seq($.identifier, ".", $.identifier),
 
     parenthesized_type_expression: ($) =>
       seq("(", field("type", $._type_expression), ")"),
@@ -419,7 +462,22 @@ module.exports = grammar({
       ),
 
     trait_bounds: ($) =>
-      seq($._path_type, repeat(seq("+", $._path_type))),
+      seq($.bounded_path, repeat(seq("+", $.bounded_path))),
+
+    // A bound's trait path, optionally carrying its associated-type
+    // constraints (`Iter[Item = i32]`) — `Name = Type` pairs inside the
+    // brackets, one per pinned member.
+    bounded_path: ($) =>
+      seq($._path_type, optional($.associated_constraints)),
+
+    associated_constraints: ($) =>
+      seq(
+        "[",
+        commaSep1(
+          seq(field("member", $.identifier), "=", field("binding", $._type_expression)),
+        ),
+        "]",
+      ),
 
     /**
      * A named path in a type, trait bound, impl head or variant pattern.
@@ -757,6 +815,11 @@ module.exports = grammar({
         seq(field("function", $._simple_expression), field("arguments", $.arguments)),
       ),
 
+    // The call-site spread: `maxOf(xs...)` — the last argument gathers into
+    // the callee's rest parameter (the variadics section owns the law).
+    spread_argument: ($) =>
+      prec.left(PREC.CALL, seq(field("source", $._expression), "...")),
+
     // Explicit type arguments on a call head: `id[i32](5)`, `Map.new[K, V]()`.
     typed_call_expression: ($) =>
       prec(
@@ -846,7 +909,22 @@ module.exports = grammar({
     spread_argument: ($) => seq(field("argument", $._expression), "..."),
 
     array_literal: ($) =>
-      seq("[", optionalCommaSepTrailing1(field("element", $._expression)), "]"),
+      seq(
+        "[",
+        optionalCommaSepTrailing1(field("element", $._expression)),
+        // The repeat spelling `[v; N]` — the count a plain integer literal,
+        // or the associated-const projection `[v; T.CAP]`.
+        optional(
+          seq(
+            ";",
+            field(
+              "count",
+              choice($.integer_literal, $.associated_length),
+            ),
+          ),
+        ),
+        "]",
+      ),
 
     // `{}` in expression position reads as the empty map (higher precedence
     // than the block), exactly like the compiler's collection-literal look.

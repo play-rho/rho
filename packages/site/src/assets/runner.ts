@@ -27,6 +27,9 @@ export interface RunRequestMessage {
   input?: Uint8Array | undefined;
   /** The program text the wasm was compiled from; locates a trap's record. */
   source?: string | undefined;
+  /** The in-memory file root the run binds (the playground's fs shim):
+   * the seeded names a file-reading program opens. */
+  fsFiles?: Record<string, string> | undefined;
 }
 
 /**
@@ -96,6 +99,9 @@ export function runInWorker(
   limitMs: number = DEFAULT_LIMIT_MS,
   input?: Uint8Array,
   source?: string,
+  fsFiles?: Record<string, string>,
 ): Promise<ExecutionResult> {
-  return viaWorker(wasm, limitMs, { input, source }, () => executeProgram(wasm, input, source));
+  return viaWorker(wasm, limitMs, { input, source, fsFiles }, () =>
+    executeProgram(wasm, input, source, fsFiles),
+  );
 }

@@ -28,7 +28,15 @@ them is the package version.
   1.0 reader skips whole, and the variadic-exports record (kind 12
   below), the variadic exports' name list a 1.0 reader skips whole —
   both optional annotations carrying clear must-understand bits, written
-  only when their content stands.
+  only when their content stands. The second addition rides **1.2**: the
+  VALUE-kind alphabet's growth — the tuple and the table-backed
+  collection kinds (edge codes 15..19, chapter 2's edge table), written
+  inline by every build whose boundary signatures reach them. An
+  alphabet addition is not a skippable annotation: an edge is unframed
+  (its extent is the kind's own payload law), so a pre-1.2 reader
+  meeting edge code 15..19 refuses naming the code — that refusal is
+  the gate the minor rise announces, and the reason a host reads the
+  prologue's `abiMinor` before it parses a single edge.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
@@ -217,21 +225,33 @@ An **EDGE** is one inline leaf or one pool reference:
 | 3 | array-byte | nothing |
 | 8..13 | array-i32, array-i64, array-f32, array-f64, array-bool, array-char | nothing — the element type IS the kind |
 | 14 | type-ref | `u32 node id` — the referenced pool node's shape |
+| 15 | tuple | `name`, `size:u32`, `tag:u32`, `count:u32`, then `count` × (`offset:u32` EDGE) — the anonymous positional struct, its layout spelled like a struct's (chapter 4), elements named `"0"`, `"1"`, ... |
+| 16 | array-string | nothing — `Array[string]`, the heap-element array over string objects |
+| 17 | array-ref | EDGE — the element type: a `type-ref` into the pool for a named struct, or an inline `tuple` |
+| 18 | map | EDGE EDGE — the key type, then the value type (the key law, chapter 5) |
+| 19 | set | EDGE — the element type (the map key law) |
 
 The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
 POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
 then the fields or variants with their recorded absolute offsets, every
 composite child riding an EDGE. A signature's composite value is a
 type-ref into the pool — the shape is recorded once, referenced by id.
-The VALUE-kind alphabet is frozen at this ABI major: 0..15 assigned
-(today 0..14), 16..127 reserved, 128..255 refused; a reader meeting a
-reserved or refused code in edge position refuses naming the number,
-because an unframed edge cannot be skipped.
+The element-walking kinds (15..19) never join the pool: each payload is
+self-delimiting (a tuple's element count, an array-ref's one edge, a
+map's two, a set's one), so the kinds parse inline in edge position —
+a tuple interned once would deduplicate an anonymous shape the source
+spells fresh at every site, and the walking kinds' inner `type-ref`s
+still obey the pool's smaller-id law through the pool node whose body
+they ride in. The VALUE-kind alphabet is frozen at this ABI major:
+0..19 assigned (1.2 added 15..19), 20..127 reserved, 128..255 refused;
+a reader meeting a reserved or refused code in edge position refuses
+naming the number, because an unframed edge cannot be skipped.
 
 **The DAG law.** Node id = index in the pool. A by-value edge — a struct
-field, an enum payload slot, an option's inner, a result's ok or err —
-references only SMALLER ids, so a by-value cycle is detected in O(1) and
-refuses, naming both node ids. A cycle in a shape goes through a
+field, an enum payload slot, an option's inner, a result's ok or err, a
+tuple's element, an array-ref's element, a map's key or value, a set's
+element — references only SMALLER ids, so a by-value cycle is detected in
+O(1) and refuses, naming both node ids. A cycle in a shape goes through a
 type-ref leaf at a HANDLE position — the `by: value|handle` attribute's
 spelling — which may reference any id; *in flight:* the handle attribute
 lands with the canonical-boundary slices, and until it does today's
@@ -510,7 +530,11 @@ its id space, and cross-module calls do not exist (chapter 6).
 
 **Tuples** are structs: anonymous, positional fields named `"0"`, `"1"`,
 ..., same heap layout, same reference-counting, same disposal walk; the
-canonical name is the spelled type (`"(i32, string)"`). A **value struct**
+canonical name is the spelled type (`"(i32, string)"`). On the boundary a
+tuple rides its own VALUE kind (edge 15, chapter 2) — the layout spelled
+like a struct's (this chapter's layout law), the JavaScript side the
+fixed-length array `[T0, T1, ...]`, element j at position j (chapter 5's
+table). A **value struct**
 is not a heap object at all — it rides one wasm local per scalar member,
 laid out in field-declaration order, and never crosses the host boundary as
 a composite (the checker refuses it with the rest of the non-boundary
@@ -532,7 +556,8 @@ width-dependent placement (an 8-byte inner keeps its natural alignment at
 ## 5 · Values across the host boundary {#values}
 
 A boundary value is one of the shapes this table maps; anything else (an
-array of non-boundary elements, a Map, a Set, a function type, a value
+array of non-boundary elements, a Map or Set keyed or elemented outside
+the key law below, a function type, a value
 struct, a weak reference, a recursive composite) is outside the boundary set
 and the checker refuses a signature that carries one. One table, every cell
 round-trip-tested by the glue's suite:
@@ -553,6 +578,11 @@ round-trip-tested by the glue's suite:
 | Array[f32] / Array[f64] | number[] \| Float32Array/Float64Array in; copied or viewed (the exact class) | Float32Array / Float64Array |
 | Array[bool] | boolean[] both ways (no view: JS has no boolean typed array) | boolean[] |
 | Array[char] | number[] \| Uint32Array (code points) in; copied or viewed | Uint32Array |
+| (T0, T1, ...) — a tuple | fixed-length array `[t0, t1, ...]`, position j is element j; a wrong arity refuses naming the tuple | `[T0, T1, ...]` |
+| Array[string] | string[] in; copied out element by element (no view: the elements are heap objects) | string[] |
+| Array[S] over an exported struct or tuple | the element's own array (S[] / tuple arrays), converted element by element, a wrong element named at its index | S[] |
+| Map[K, V] | Map in (built through the module's table doors), Map out (read in the table's own slot order) | Map\<K, V\> |
+| Set[T] | Set in and out, under the map's law with elements where keys live | Set\<T\> |
 | struct S | plain object, field by field, nested included | interface S |
 | enum E | payload-less variant: the variant name as a string; payload variant: a tagged object `{ tag: "name", f0, f1 }` (payload fields are positional — rho payloads carry no names) | discriminated union |
 | Option[T] | Some → T, None → null | T \| null |
@@ -580,6 +610,53 @@ double `drop` in rho would. The boundary's refusals keep the round trips
 honest: a nested Result stays outside the set (an Err has no throw to ride
 inside an object), an Option does not wrap an Option (both arms would read
 as null).
+
+**The collection law.** The element-walking kinds cross under one copy
+rule and one validation rule. The copy rule: every crossing is a DEEP
+COPY element by element — a result's elements are read out of linear
+memory into fresh JavaScript values (the string array's strings, the
+struct array's plain objects, the table's entries), a parameter's
+elements are allocated into the module's memory one object at a time —
+and no view ever exists over a collection (the typed scalar arrays'
+`[web.views]` mode is theirs alone; a collection's elements are heap
+objects, and a view over the slot array would alias objects the
+module's RC may free). The validation rule: the whole tree is checked
+before the first allocation (reading law 1), and a wrong element is
+NAMED at its position — an array's `[j]`, a tuple's `.j`, a table
+entry's `#N` with the key spelled `#N.key` before its value — so a
+wrong tree costs one `TypeError`, never a half-built table.
+
+**The key law.** A Map's keys and a Set's elements ride the module's
+hash-table insert, so they must be kinds the table can hash and
+compare by content: the integer scalars, `bool`, `char`, `string`,
+`Bytes`. A composite key has no equality the insert door can carry —
+rho hashes by content, JavaScript identity is reference equality — so
+a Map or Set keyed (or elemented) by a struct, tuple, enum, Option,
+Result, another table, a float (the float keys' equality is not the
+table's), or an array refuses (E0228's clause, the fix spelled: key
+the entries by a scalar or a string, or export the pairs as a plain
+struct). Map VALUES and Set-shaped anything else face no key law: any
+boundary value recurses, a `Map[string, Point]` as legal as a
+`Map[i64, i32]`.
+
+**The table doors.** A table PARAMETER is built through the module's
+own hash-table machinery — never re-made in the host. The build
+allocates each key or value object through `rho_abi_alloc` (the
+ownership law: the fresh objects enter the table at strong RC 1), then
+calls `rho_abi_table_new(tag, wide)` once for the shell — the tag
+picking the table's key/value heap shapes (chapter 3's tags 4..7 maps,
+8..9 sets), the wide bit the wide-value slot stride — and one
+`rho_abi_table_insert(obj, kLo, kHi, vLo, vHi, kStr)` per entry, the
+insertion in the host Map's order; the table's own hash, probe, growth
+and modification counter are the module's, and rho's later iteration
+of that table answers the table's slot order (hash order, deliberately
+unspecified — NOT the insertion order the JS side spelled). A result
+table walks the live slots in that same slot order. Both doors are
+specification exports (chapter 7's frozen list), present exactly when
+a signature carries a Map or a Set; the door's guards trap with the
+kind-13 record (a tag outside 4..9, a wide bit past 1, a wide set) —
+the generated glue never meets them, it validates the same shapes on
+its side and refuses as a `TypeError`.
 
 **The flat boundary.** The composite law above is the default wire. The
 manifest's `[abi] canonical = "flat"` moves a class of crossings to the
@@ -627,12 +704,15 @@ on its side (the reading laws above) and a wrong call refuses as a
 `TypeError` without crossing; a raw host that skips the checks meets
 the trap record instead of a silently corrupted read.
 
-**The extern side reads the same table.** A composite or typed-scalar-array
-PARAMETER of an extern (chapter 8) crosses as the same heap object the
+**The extern side reads the same table.** A composite, typed-scalar-array
+or collection PARAMETER of an extern (chapter 8) crosses as the same heap
+object the
 export side produces — the section's import row spells the kind, the host
 decodes through the same layout: a struct a plain object field by field,
 an enum the variant name or the tagged object, an Option the inner value
-or null, a typed scalar array its exact class over the data region. The
+or null, a typed scalar array its exact class over the data region, a
+tuple the fixed-length array, a collection its JavaScript Map/Set/array
+read from the live table or array. The
 decode is a borrow (chapter 8's ownership law): the objects recycle once
 the call returns, so the host reads during the call; whether a wrapper
 hands the array's live view or a fresh copy is the wrapper's mode above
@@ -652,7 +732,11 @@ of them, stated once here:
 - **Owned heap reference** — a composite value (struct, enum, Option,
   Result) whose pointer the receiver owns under the ordinary
   reference-counting law: the composite law above is this class's
-  boundary spelling. A handle (an exported instance held by a JS class,
+  boundary spelling. The collection kinds ride the same class — a tuple
+  is the heap object its layout spells, an element-walking array or a
+  table the heap object its kind spells — with the collection law's
+  copy rule above saying what ownership transfers element by element. A
+  handle (an exported instance held by a JS class,
   the handle face of `#[export]`) is the same class held longer — the
   instance lives until its explicit release (`rho_release`, the handle
   surface's name for the same one-release law) instead of until one call
@@ -764,14 +848,21 @@ The export surface has three classes, and the law separates them:
   cap) -> len` (the trap record's read side, chapter 3 — every module) and
   `__rho_live_objects` (every module), with the trap-law twin
   `__rho_trap_leaked` and the memory statistics' six getters (chapter 3's
-  allocator — every module) beside them. Presence follows the boundary's
+  allocator — every module) beside them, and the table doors
+  `rho_abi_table_new(tag, wide)` / `rho_abi_table_insert(obj, kLo, kHi,
+  vLo, vHi, kStr)` (chapter 5's table doors — the Map/Set parameter
+  build path, the module's own hash-table machinery; the doors' guards
+  trap with the kind-13 record). Presence follows the boundary's
   needs where this list says so: the boundary allocators
   are present exactly when the boundary needs
   them: a signature carrying a rich or composite value, or the exported-type
   table below (a table with any row exports `rho_abi_alloc_obj`; an
   annotated type with a rich member — a string, Bytes or buffer field or
   payload — exports the plain pair too; a dynamic module re-exports the
-  core instance's pair under these names) — `rho_abi_reset()` (heap-reset
+  core instance's pair under these names) — and the table doors are
+  present exactly when a signature carries a Map or a Set (an import row
+  carrying one needs no doors: the decode reads the shape records only,
+  the doors are the parameter BUILD path, an export-side need) — `rho_abi_reset()` (heap-reset
   builds; the whole-heap reset requires an **outstanding count of zero**:
   while a trap record is pending AND the trapped call's surviving
   allocations are nonzero — the difference `__rho_trap_leaked()` answers —
@@ -831,8 +922,9 @@ members. The refusals spell the path that reaches the trouble —
 `decode → Image.pixels → Slice[byte]`, one segment per container crossing,
 the offending member last: E0227 for a reached type that is not pub, E0228
 for a member outside the boundary set (a closure or fn value, a trait
-object, a slice view, a Map/Set, a weak reference, an array over heap
-values, a nested Result, an Option inside an Option, a recursive shape),
+object, a slice view, a weak reference, an array over enum values, a table
+keyed or elemented outside the key law, a nested Result, an Option inside
+an Option, a recursive shape),
 E0214 for the inline groups (a value struct, a fixed array, an inline enum
 — groups of wasm locals with no heap object to record).
 
@@ -886,8 +978,12 @@ the module alone.
 scalars, string, Bytes, Array[byte] and unit — the kinds a host can
 produce through `rho_abi_alloc` alone. An extern's PARAMETERS carry the
 export side's set (chapter 5's table): the flat kinds, the typed scalar
-arrays, and the composite kinds — structs, enums, Option and the tuples-as-
-structs, decoded per the composite law read on the import side. The
+arrays, and the composite kinds — structs, enums, Option, the tuples
+under their own kind, and the element-walking collections (Array[string],
+an array over an exported struct, a Map, a Set — a table parameter
+decodes BORROWED, its entries read from the live table during the call,
+no doors involved: the doors build a table, an import row only reads
+one). The
 checker refuses the rest with the path named: a parameter's shape whose
 boundary closure reaches a private type or a boundary-crossing shape
 refuses like an export's (the privacy voice and the boundary voice), and
@@ -962,17 +1058,35 @@ run with the status, never returning. A hand-written import object of these
 three functions is the whole host a static program needs — chapter 10's
 conformance leg (a) is exactly that host.
 
-*In flight:* the manifest's `[host]` table (`wasi = "none" | "streams" |
-"fs" | "full"`) has not landed; the `none` tier (which makes `print`
-a compile error naming the setting) and the glue's generated-for-the-declared-
-subset law are that work's next steps. What stands: preview1's functions
-are declared `extern "wasi_snapshot_preview1"` in exactly two std units —
-`std/stream` (fd 0/1/2) and `std/fs` (the path functions and the file
-`fd_*`) — and the section's capability list records the two tiers
-(`wasi-streams`, `wasi-fs`, the same names the capability matrix carries),
-so a host binding no fs shim refuses the module by name at instantiate
-and never as a bare missing-import trap. Extern groups stay declared in
-source in every tier.
+**The host tiers.** The manifest's `[host]` table names the surface the
+build's host offers: `wasi = "none" | "streams" | "fs" | "full"` (an
+absent table or key is `full` — byte-identical to the shape before the
+key existed). `none` offers no WASI; `streams` the fd 0/1/2 tier; `fs`
+that plus the file functions; `full` everything the seam declares —
+today the fs set, the spelling naming the whole surface so a future
+tier lands without a new word. The compiler enforces the named surface
+at every need (E0238): `print`/`println`/`eprint`/`eprintln` and
+`readLine` refuse at their call sites under `none` (their emitted
+`fd_write`/`fd_read`), a status-returning `main` refuses at the entry
+point under `none` (its `_start` wrapper imports `proc_exit`; a unit
+main's wrapper imports nothing and compiles, and a library build — no
+wrapper at all — keeps its main), and a `wasi_snapshot_preview1` extern
+declaration refuses at the declaration when its tier is withheld — the
+file functions under `streams`, any preview1 function under `none`. A
+module built under `none` instantiates from the empty import object.
+The section's capability list records the tiers the import section
+carries, fixed imports included (print's `fd_write` records
+`wasi-streams` in a module that declares no extern at all; a status
+main's `proc_exit` does the same), so a host binding no fs shim refuses
+the module by name at instantiate — `RhoFsUnavailable`, naming the fs
+functions and the cure (bind a shim over `wasi_snapshot_preview1`:
+node:fs on Node, the Origin-Private File System or an in-memory map on
+a page) — on `rho run`'s own load path and on the shared loader's
+(`@play-rho/runtime`'s `instantiateModule`) alike, and never as a bare
+missing-import trap. The glue's wasi shims are generated for exactly
+the declared subset (the streams trio, each emitted only when the
+module imports it), and extern groups stay declared in source in every
+tier.
 
 ## 9 · Loading paths {#loading}
 
@@ -1121,10 +1235,7 @@ CLI suite's `packages/cli/test/lib-build.test.mjs`).
   anything instantiates, so a refused load leaves the offered core
   untouched.
 
-*In flight:* the `[host]` build tiers of chapter 8 (`wasi = "none"`
-making `print` a compile error naming the setting) have not landed; the
-tiers stand as recorded capabilities (chapter 8), and leg (a)'s
-import-section assertion is the artifact-level form of the placement law. What stands: `@play-rho/core`
+What stands: `@play-rho/core`
 exists at the toolchain's version, the embedded runtime is its documented
 surface (`packages/core/SURFACE.md`, generated from the emitter's
 registry), the method surface's rho source rides every compile

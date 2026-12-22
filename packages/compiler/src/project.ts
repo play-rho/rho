@@ -104,6 +104,7 @@ import {
   BlockExpr,
   DestructurePattern,
   Expr,
+  ExtDecl,
   FnDecl,
   ImplDecl,
   ImportDecl,
@@ -221,6 +222,14 @@ export interface ProjectOptions {
    */
   readOnlyCallOpt?: boolean;
   /**
+   * Internal switch for the division-by-constant strength reduction (default
+   * on): the multiply-high + shift rewrite of `x / const` and `x % const`
+   * (lower/binary.ts). Test code and the lab A/B harness pass false to keep
+   * the native division, so both sides of the i64-division record ride one
+   * compiler.
+   */
+  strengthDivRemOpt?: boolean;
+  /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
    * the linear-memory shape (initial pages, maximum, fixed-size mode), the
    * feature gates (the SIMD builtin surface), plus the module name and
@@ -228,6 +237,21 @@ export interface ProjectOptions {
    * OOM through the trap record, 1 initial page, no maximum, SIMD available.
    */
   build?: EmitOptions;
+  /**
+   * The optimization level (`rho run --opt`, `rho build --opt`). `"speed"`
+   * (the default) is today's release pipeline, byte for byte; `"size"` runs
+   * the same pipeline with the unroll passes off and the inline budgets at
+   * half; `"none"` skips every optimizing IR pass and keeps only the
+   * semantically required shape (lowering, the tail-call rewrite behind the
+   * language's constant-stack recursion law, the deterministic RC
+   * insertion, the balance verifier) — the level a compiler bug is
+   * debugged against.
+   * The levels decide only which passes run: a program's observable result
+   * is the same at every level (the corpus identity pins hold it), and the
+   * level is orthogonal to the debug/release profile (item 53's build
+   * configuration), which decides what the passes emit, not which run.
+   */
+  opt?: "none" | "size" | "speed";
   /**
    * The lint voice (see LintOptions): which modules the documentation and
    * style lints run over. `rho lint` names its per-file targets; the LSP
@@ -1436,6 +1460,9 @@ function rewriteModule(
     } else if (item.kind === "ImplDecl") {
       rewriteImplDecl(item, ctx);
       out.push(item);
+    } else if (item.kind === "ExtDecl") {
+      rewriteExtDecl(item, ctx);
+      out.push(item);
     }
   }
   emitShadowLints(ctx);
@@ -1490,6 +1517,11 @@ function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
 
 function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   rewriteTypeExpr(decl.targetType, ctx);
+  // The impl's own module, recorded for the impl-ownership law: the merged
+  // header names no origin (a third module's `impl pair.Pair` and the pair
+  // module's own `impl Pair` spell the same merged target), so the law's
+  // evidence rides the declaration.
+  decl.originModule = ctx.mod.prefix;
   if (decl.traitName !== undefined) {
     if (!decl.traitName.includes(".") && ctx.mod.traits.has(decl.traitName)) {
       decl.traitName = ctx.mod.prefix + decl.traitName;
@@ -1497,6 +1529,17 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
       decl.traitName = rewriteQualifiedHead(decl.traitName, ctx);
     }
   }
+  for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
+}
+
+function rewriteExtDecl(decl: ExtDecl, ctx: RewriteContext): void {
+  // The target type rewrites like an impl header's; the block's own type
+  // parameters are plain names with no rewrite (a target argument is one of
+  // them by the header law, and a type parameter never collides with a
+  // module type this law accepts). The ext carries its origin module like an
+  // impl does — the rho doc listing and the diagnostic voices read it.
+  rewriteTypeExpr(decl.targetType, ctx);
+  decl.originModule = ctx.mod.prefix;
   for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
 }
 
@@ -2127,12 +2170,14 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         errorAt(state.diagnostics, "main is only valid in the program's root file", item.nameSpan);
         continue;
       }
-      if (item.kind === "ImplDecl") {
+      if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
         const target = selectionTargetTypeName(item);
         // The impl's own run decides first: a cfg'd-out impl is the dropped
         // variant of the whole block, and every method it carries joins the
         // dropped table (keyed `T.m`, the way the checker's method
-        // resolution spells a miss) before the block disappears.
+        // resolution spells a miss) before the block disappears. An ext
+        // block selects the same way — its methods join the type's surface
+        // exactly like an impl's.
         const implVariant = firstFailingCfg(item.attributes, state.features);
         if (implVariant !== undefined) {
           if (target !== undefined) {
@@ -2188,7 +2233,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
   for (const { info, mod, file, kept } of plans) {
     const withoutOrphanImpls: Item[] = [];
     for (const item of kept) {
-      if (item.kind === "ImplDecl") {
+      if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
         const target = selectionTargetMergedName(item, mod, file);
         if (target !== undefined && droppedTypeNames.has(target)) {
           for (const method of item.methods) {
@@ -2229,7 +2274,7 @@ function selectionItemName(item: Item): string | undefined {
  * drops use (`prefix + T.m`, the merged spelling for a bare target and the
  * qualified one for a header that names the module).
  */
-function selectionTargetTypeName(item: ImplDecl): string | undefined {
+function selectionTargetTypeName(item: ImplDecl | ExtDecl): string | undefined {
   const target = item.targetType;
   return target.kind === "NamedType" ? target.name : undefined;
 }
@@ -2240,7 +2285,7 @@ function selectionTargetTypeName(item: ImplDecl): string | undefined {
  * not). The orphan pass compares against the project's kept type names.
  */
 function selectionTargetMergedName(
-  item: ImplDecl,
+  item: ImplDecl | ExtDecl,
   mod: ModuleScope,
   file: FileScope,
 ): string | undefined {
@@ -2423,6 +2468,11 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
     ...(options.build?.define !== undefined ? { define: options.build.define } : {}),
+    // The host-surface gate: the build's `[host] wasi` setting (the
+    // manifest's `[host]` table, the compiler option's spelling) and the
+    // library flag (a library's main has no `_start` wrapper to refuse).
+    ...(options.build?.host?.wasi !== undefined ? { hostWasi: options.build.host.wasi } : {}),
+    ...(options.build?.library === true ? { libraryBuild: true } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

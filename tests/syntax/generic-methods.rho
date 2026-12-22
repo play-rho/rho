@@ -1,0 +1,107 @@
+// title: generic methods — a method's own type parameters, partial impls, generic functions as values
+
+import "std/test";
+
+// A method of a generic impl may declare type parameters of its own: the
+// instance binds the impl's parameters, the call's arguments (or an
+// explicit list) bind the method's own, and the instance materializes per
+// call site under the monomorphizer's budget.
+pub struct View[T, U] {
+  data: Array[T],
+  f: (T) -> U,
+}
+
+impl View[T, U] {
+  fn project[V](self, g: (U) -> V) -> View[T, V] {
+    let old = self.f;
+    View[T, V] { data: self.data, f: fn(x: T) -> V {
+      g(old(x))
+    } }
+  }
+
+  fn last(self) -> Option[U] {
+    let n = self.data.len();
+    if n > 0 {
+      Option.Some(self.f(self.data[n - 1]))
+    } else {
+      Option.None
+    }
+  }
+}
+
+// Impl ownership: an inherent impl may fix some of the type's parameters —
+// `impl View[T, i32]` beside the all-parameter impl — and a call resolves
+// to the most specific matching impl. Two equally specific impls of one
+// pattern are refused (E0200, naming both).
+impl View[T, i32] {
+  fn sum(self) -> i32 {
+    let data = self.data;
+    let f = self.f;
+    let mut total = 0;
+    for x in data {
+      total += f(x);
+    }
+    total
+  }
+}
+
+fn idOf[T](x: T) -> T {
+  x
+}
+
+fn applyTwice(f: (i32) -> i32, v: i32) -> i32 {
+  f(f(v))
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let ints = View[i32, i32] { data: [1, 2, 3], f: fn(x: i32) -> i32 {
+    x
+  } };
+  // The own type parameter infers from the closure argument and answer.
+  let texts = ints.project(fn(v: i32) -> string {
+    "${v}!"
+  });
+  let s = test.eqStr(
+    s,
+    "the cross-type projection rides the method",
+    texts.last().unwrapOr("?"),
+    "3!",
+  );
+  // The explicit list pins the parameter (`xs.project[string](...)`).
+  let pinned = ints.project[string](fn(v: i32) -> string {
+    "${v}?"
+  });
+  let s = test.eqStr(
+    s,
+    "the explicit list pins the method's parameter",
+    pinned.last().unwrapOr("?"),
+    "3?",
+  );
+
+  // The most-specific law: the fixed-parameter impl's `sum` answers on
+  // View[i32, i32]; the all-parameter impl's methods answer everywhere.
+  let s = test.eqI32(s, "the fixed impl's method resolves", 6, ints.sum());
+  let flags = View[i32, bool] { data: [1, 1], f: fn(x: i32) -> bool {
+    x > 0
+  } };
+  let s = test.eqBool(
+    s,
+    "the all-parameter impl answers beside it",
+    true,
+    flags.last().unwrapOr(false),
+  );
+
+  // A generic function named with its type arguments is a fn value.
+  let f = idOf[i32];
+  let s = test.eqI32(s, "id[i32] passes as fn(i32) -> i32", 7, f(7));
+  let s = test.eqI32(s, "the value dispatches through a fn parameter", 3, applyTwice(idOf[i32], 3));
+  // The expected fn type infers the instantiation where it binds every
+  // parameter.
+  let g: (string) -> string = idOf;
+  let s = test.eqStr(s, "the expected fn type infers the instantiation", g("ok"), "ok");
+
+  println(test.report(s));
+  test.exitCode(s)
+}

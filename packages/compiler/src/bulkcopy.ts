@@ -54,6 +54,17 @@
  *   the loop: the local the helper reads was fixed before the first
  *   iteration, so painting it once stores what every scalar iteration
  *   stored.
+ * - SLICE WINDOWS ride the same two shapes: the receiver `s` of a
+ *   `s[i] = v` / `s[i] = t[j]` loop may be a `Slice[byte]` VIEW — the
+ *   per-iteration owner/word reads (`groupGet`s of the view's members) are
+ *   pure reads of a loop-invariant three-word value, so the rewrite hoists
+ *   them to the call site (one materialized temp per word the helper needs)
+ *   and the helpers move exactly the bytes the scalar loop moved: the
+ *   `_unchecked` proofs are the view's own bounds law, the index forms
+ *   carry the view's start as an invariant atom, and a rebind of the view
+ *   inside the loop (a `groupInit`/`storeLocal` the write-set sees) refuses.
+ *   The mixed shapes compose: a slice window copies from or into a
+ *   collection receiver with the same helper pair.
  * - Trap parity on zero iterations: the helpers return before any address
  *   computation touches memory when `n <= 0` — a zero-iteration scalar loop
  *   dereferenced nothing. On `n > 0` the bounds law makes every touched byte
@@ -67,6 +78,7 @@
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
 import { collectWrites, readCount, scalarKind, walkInstrs, writerOf } from "./irwalk.js";
+import { isSlice } from "./types.js";
 
 /** Byte-slot reads the pass may turn into one memory.copy source walk. */
 const BYTE_GETS: ReadonlySet<string> = new Set(["rho_bytes_get", "rho_array_get1"]);
@@ -110,12 +122,16 @@ function intTypeName(t: { kind: string; name?: string }): string | undefined {
 /**
  * An index form `coef * counter + atoms... + c`: `coef` is the counter's
  * coefficient (the recognition requires exactly 1), the atoms are
- * loop-invariant i32 locals (verified: none written inside the loop), `c` the
- * constant with headroom checked at every fold.
+ * loop-invariant i32 locals (verified: none written inside the loop) — or a
+ * SLICE VIEW's owner/start word, carried as the root local plus the member
+ * and materialized once before the helper call (a slice access's
+ * per-iteration `groupGet`s are pure reads of a loop-invariant view, so the
+ * words hoist like any invariant atom) — `c` the constant with headroom
+ * checked at every fold.
  */
 interface IndexForm {
   coef: number;
-  atoms: number[];
+  atoms: (number | { slice: number; member: number })[];
   c: number;
 }
 
@@ -140,15 +156,38 @@ function rewriteFunc(fn: IrFunc): void {
   });
 
   /**
+   * Chase a per-iteration slice-word temp (`groupGet` of member 0 or 1) back
+   * to its SLICE root local: the temp's producer must be the word read, its
+   * source must chase through write-once copies to a root that is a
+   * slice-typed local, never written inside the loop, with its single
+   * producer (the view's declare) outside the loop's own lists — the same
+   * root law `chaseOut` applies to a collection receiver. The view's words
+   * are a value struct's members no store inside the loop can reach (a rebind
+   * writes the GROUP, which the write-set sees), so the word hoists: the
+   * rewrite materializes it once and the per-iteration reads it splices away
+   * read the same value every iteration read.
+   */
+  const sliceWordRoot = (local: number, member: number, loop: Extract<IrInstr, { k: "while" }>, inLoopWrites: Set<number>): number | undefined => {
+    const ins = counts[local] === 1 ? producerOf.get(local) : undefined;
+    if (ins?.k !== "groupGet" || ins.member !== member || ins.wasm !== "i32") return undefined;
+    const root = chaseOut(ins.src, loop, inLoopWrites);
+    if (root === undefined) return undefined;
+    const desc = fn.locals[root];
+    if (desc === undefined || !isSlice(desc.type)) return undefined;
+    return root;
+  };
+
+  /**
    * Resolve `local`'s index form over the counter. Write-once copy edges
    * (loadLocal / declareLocal / storeLocal) compose; add/sub over resolvable
    * sides composes; the counter is the unit term; a write-once i32 const
-   * folds; any other producer makes the local an invariant ATOM (the helper
-   * reads the local at the call site — the caller's inLoopWrites check pins
-   * it). Undefined when the form leaves this family (a mul, a negated
+   * folds; a slice view's owner/start word is an invariant atom keyed by its
+   * root local; any other producer makes the local an invariant ATOM (the
+   * helper reads the local at the call site — the caller's inLoopWrites check
+   * pins it). Undefined when the form leaves this family (a mul, a negated
    * counter, a counter coefficient above 1, a heap or non-i32 atom).
    */
-  const resolveForm = (local: number, counter: number, inLoopWrites: Set<number>, depth: number): IndexForm | undefined => {
+  const resolveForm = (local: number, counter: number, inLoopWrites: Set<number>, depth: number, loop: Extract<IrInstr, { k: "while" }> | undefined): IndexForm | undefined => {
     if (depth > counts.length + 1) return undefined;
     if (local === counter) return { coef: 1, atoms: [], c: 0 };
     const ins = counts[local] === 1 ? producerOf.get(local) : undefined;
@@ -156,8 +195,8 @@ function rewriteFunc(fn: IrFunc): void {
       return { coef: 0, atoms: [], c: ins.value };
     }
     if (ins?.k === "binop" && ins.wasm === "i32" && (ins.op === "add" || ins.op === "sub")) {
-      const l = resolveForm(ins.lhs, counter, inLoopWrites, depth + 1);
-      const r = resolveForm(ins.rhs, counter, inLoopWrites, depth + 1);
+      const l = resolveForm(ins.lhs, counter, inLoopWrites, depth + 1, loop);
+      const r = resolveForm(ins.rhs, counter, inLoopWrites, depth + 1, loop);
       if (l === undefined || r === undefined) return undefined;
       if (ins.op === "add") {
         const coef = l.coef + r.coef;
@@ -173,9 +212,17 @@ function rewriteFunc(fn: IrFunc): void {
       if (c > NUM_LIMIT || c < -NUM_LIMIT) return undefined;
       return { coef: l.coef, atoms: [...l.atoms, ...r.atoms], c };
     }
-    if (ins?.k === "loadLocal") return resolveForm(ins.src, counter, inLoopWrites, depth + 1);
-    if (ins?.k === "declareLocal" && ins.init !== undefined) return resolveForm(ins.init, counter, inLoopWrites, depth + 1);
-    if (ins?.k === "storeLocal") return resolveForm(ins.src, counter, inLoopWrites, depth + 1);
+    if (ins?.k === "loadLocal") return resolveForm(ins.src, counter, inLoopWrites, depth + 1, loop);
+    if (ins?.k === "declareLocal" && ins.init !== undefined) return resolveForm(ins.init, counter, inLoopWrites, depth + 1, loop);
+    if (ins?.k === "storeLocal") return resolveForm(ins.src, counter, inLoopWrites, depth + 1, loop);
+    // A slice view's owner (member 0) or start (member 1) word: the atom is
+    // the view's word, materialized from its root local at the call site. A
+    // word read that is not an invariant slice view's falls through, and the
+    // plain-atom law refuses it (the per-iteration temp is written in-loop).
+    if (loop !== undefined && ins?.k === "groupGet" && (ins.member === 0 || ins.member === 1)) {
+      const root = sliceWordRoot(local, ins.member, loop, inLoopWrites);
+      if (root !== undefined) return { coef: 0, atoms: [{ slice: root, member: ins.member }], c: 0 };
+    }
     // An atom: a local whose producer is not a form instruction. The helper
     // reads it at the call site, so its value must be fixed for the whole
     // loop — no write inside the loop's body or condition.
@@ -225,8 +272,9 @@ function rewriteFunc(fn: IrFunc): void {
     whilePos: number;
     initPos: number; // the counter's init write, -1 when not found
     kind: "copy" | "fill";
-    dst: number;
-    src: number; // copy only
+    /** The receiver: a collection root local, or a slice view's owner word. */
+    dst: number | { slice: number };
+    src: number | { slice: number }; // copy only
     dOff: IndexForm;
     sOff: IndexForm | undefined; // copy only
     val: number; // fill only
@@ -294,7 +342,7 @@ function rewriteFunc(fn: IrFunc): void {
     const inLoopWrites = new Set<number>();
     collectWrites(loop.body, inLoopWrites);
     collectWrites(loop.condInstrs, inLoopWrites);
-    const zero = resolveForm(initVal, counter, inLoopWrites, 0);
+    const zero = resolveForm(initVal, counter, inLoopWrites, 0, loop);
     if (zero === undefined || zero.coef !== 0 || zero.atoms.length !== 0 || zero.c !== 0) return;
 
     // -- body: flat scalar code, at most one get + one set (byte slots,
@@ -339,10 +387,10 @@ function rewriteFunc(fn: IrFunc): void {
     const bin = producerOf.get(stepSrc);
     if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") return;
     const isOne = (l: number): boolean => {
-      const c = resolveForm(l, counter, inLoopWrites, 0);
+      const c = resolveForm(l, counter, inLoopWrites, 0, loop);
       return c !== undefined && c.coef === 0 && c.atoms.length === 0 && c.c === 1;
     };
-    const isCounter = (l: number): boolean => resolveForm(l, counter, inLoopWrites, 0)?.coef === 1;
+    const isCounter = (l: number): boolean => resolveForm(l, counter, inLoopWrites, 0, loop)?.coef === 1;
     if (!(isOne(bin.rhs) && isCounter(bin.lhs)) && !(isOne(bin.lhs) && isCounter(bin.rhs))) return;
 
     // The counter must be dead outside the rewritten region: dropping its
@@ -360,12 +408,17 @@ function rewriteFunc(fn: IrFunc): void {
 
     // -- the set's index form: coefficient exactly 1, offset carried to the
     //    helper as a runtime argument. ---------------------------------------
-    const setForm = resolveForm(set.args[1]!, counter, inLoopWrites, 0);
+    const setForm = resolveForm(set.args[1]!, counter, inLoopWrites, 0, loop);
     if (setForm === undefined || setForm.coef !== 1) return;
 
-    // -- the set's receiver: chase to a root fixed before the loop. ----------
-    const dst = chaseOut(set.args[0]!, loop, inLoopWrites);
-    if (dst === undefined) return;
+    // -- the set's receiver: a collection root fixed before the loop, or the
+    //    owner word of a slice view whose root is (the window shape's own
+    //    receiver spelling — the per-iteration owner temp resolves through
+    //    its word read to the invariant view local). -------------------------
+    const setRecvSlice = sliceWordRoot(set.args[0]!, 0, loop, inLoopWrites);
+    const chasedDst = setRecvSlice !== undefined ? { slice: setRecvSlice } : chaseOut(set.args[0]!, loop, inLoopWrites);
+    if (chasedDst === undefined) return;
+    const dst: Job["dst"] = chasedDst;
 
     if (get === undefined) {
       // ---- FILL: the stored value must be fixed before the loop. The arg
@@ -420,9 +473,11 @@ function rewriteFunc(fn: IrFunc): void {
       if (val === get.dst) traces = true;
     }
     if (!traces) return;
-    const src = chaseOut(get.args[0]!, loop, inLoopWrites);
-    if (src === undefined) return;
-    const getForm = resolveForm(get.args[1]!, counter, inLoopWrites, 0);
+    const getRecvSlice = sliceWordRoot(get.args[0]!, 0, loop, inLoopWrites);
+    const chasedSrc = getRecvSlice !== undefined ? { slice: getRecvSlice } : chaseOut(get.args[0]!, loop, inLoopWrites);
+    if (chasedSrc === undefined) return;
+    const src: Job["src"] = chasedSrc;
+    const getForm = resolveForm(get.args[1]!, counter, inLoopWrites, 0, loop);
     if (getForm === undefined || getForm.coef !== 1) return;
     jobs.push({ list, whilePos: list.indexOf(loop), initPos, kind: "copy", dst, src, dOff: setForm, sOff: getForm, val: -1, n: nLocal, nConst });
   });
@@ -434,41 +489,52 @@ function rewriteFunc(fn: IrFunc): void {
   for (const job of jobs) {
     const replacement: IrInstr[] = [];
     /** One fresh i32 temp holding `form`'s value at the call site. */
-    const materialize = (form: IndexForm): number => {
-      const pushTemp = (): number => {
-        const index = fn.locals.length;
-        fn.locals.push({
-          index,
-          name: "$bulk.off",
-          type: { kind: "prim", name: "i32", wasm: "i32", heap: false },
-          wasm: "i32",
-          heap: false,
-          isParam: false,
-          isTemp: true,
-        });
-        return index;
-      };
-      const acc = pushTemp();
-      replacement.push({ k: "const", dst: acc, wasm: "i32", value: form.c });
-      for (const atom of form.atoms) {
-        const load = pushTemp();
-        replacement.push({ k: "loadLocal", dst: load, src: atom, wasm: "i32" });
-        replacement.push({ k: "binop", dst: acc, op: "add", wasm: "i32", lhs: acc, rhs: load });
-      }
-      return acc;
-    };
-    // The const-bound spelling rides a fresh const temp as the byte count.
-    const count = job.nConst !== undefined ? (() => {
-      const t = fn.locals.length;
+    const pushTemp = (name: string): number => {
+      const index = fn.locals.length;
       fn.locals.push({
-        index: t,
-        name: "$bulk.n",
+        index,
+        name,
         type: { kind: "prim", name: "i32", wasm: "i32", heap: false },
         wasm: "i32",
         heap: false,
         isParam: false,
         isTemp: true,
       });
+      return index;
+    };
+    // One materialized slice-word temp per (root, member) pair of the job:
+    // the owner/start reads the rewritten loop performed per iteration,
+    // hoisted to the call site (the view local is fixed there — the
+    // recognition's root law refused every write inside the loop).
+    const words = new Map<string, number>();
+    const wordOf = (word: { slice: number; member: number }): number => {
+      const key = `${word.slice}:${word.member}`;
+      const known = words.get(key);
+      if (known !== undefined) return known;
+      const t = pushTemp("$bulk.view");
+      replacement.push({ k: "groupGet", dst: t, src: word.slice, member: word.member, wasm: "i32" });
+      words.set(key, t);
+      return t;
+    };
+    const recvOf = (recv: number | { slice: number }): number =>
+      typeof recv === "number" ? recv : wordOf({ slice: recv.slice, member: 0 });
+    const materialize = (form: IndexForm): number => {
+      const acc = pushTemp("$bulk.off");
+      replacement.push({ k: "const", dst: acc, wasm: "i32", value: form.c });
+      for (const atom of form.atoms) {
+        const load = pushTemp("$bulk.off");
+        if (typeof atom === "number") {
+          replacement.push({ k: "loadLocal", dst: load, src: atom, wasm: "i32" });
+        } else {
+          replacement.push({ k: "loadLocal", dst: load, src: wordOf(atom), wasm: "i32" });
+        }
+        replacement.push({ k: "binop", dst: acc, op: "add", wasm: "i32", lhs: acc, rhs: load });
+      }
+      return acc;
+    };
+    // The const-bound spelling rides a fresh const temp as the byte count.
+    const count = job.nConst !== undefined ? (() => {
+      const t = pushTemp("$bulk.n");
       replacement.push({ k: "const", dst: t, wasm: "i32", value: job.nConst });
       return t;
     })() : job.n;
@@ -478,7 +544,7 @@ function rewriteFunc(fn: IrFunc): void {
       replacement.push({
         k: "call",
         func: "__rho_bytes_copy",
-        args: [job.dst, job.src, dOff, sOff, count],
+        args: [recvOf(job.dst), recvOf(job.src), dOff, sOff, count],
         borrowArgs: true,
       });
     } else {
@@ -486,7 +552,7 @@ function rewriteFunc(fn: IrFunc): void {
       replacement.push({
         k: "call",
         func: "__rho_bytes_fill",
-        args: [job.dst, dOff, job.val, count],
+        args: [recvOf(job.dst), dOff, job.val, count],
         borrowArgs: true,
       });
     }

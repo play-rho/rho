@@ -45,7 +45,7 @@ function compileRepro(repro) {
     : repro.simd !== undefined
       ? { simd: repro.simd }
       : {};
-  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}) };
+  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}), ...(repro.host !== undefined ? { host: repro.host } : {}) };
   const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
     const result = check(repro.source, {

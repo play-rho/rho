@@ -30,8 +30,8 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
-import type { ProjectDependency } from "@play-rho/compiler";
+import { isWasiSettingName, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
+import type { ProjectDependency, WasiSetting } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml, TomlValue } from "./toml.js";
 
@@ -241,6 +241,24 @@ export interface BuildConfig {
 }
 
 /**
+ * The `[host]` section of rho.toml: the host surface the project's builds
+ * name. Today one key — `wasi`, the WASI preview1 tiers the module's host
+ * offers, spelled `"none" | "streams" | "fs" | "full"`. The compiler
+ * enforces the named surface at every need (the E0236 gate): `print` and
+ * `readLine` need the streams tier, a status-returning `main`'s `_start`
+ * wrapper imports `proc_exit` (the same tier), and std/fs's file functions
+ * need the fs tier — a need the setting withholds refuses at its site,
+ * naming the setting, and a module built under `none` instantiates from
+ * the empty import object. Absent (the whole table or the key): `"full"` —
+ * the surface every build offered before the key existed, so no build
+ * changes shape or bytes.
+ */
+export interface HostConfig {
+  /** The WASI preview1 tiers the build's host offers (`"none" | "streams" | "fs" | "full"`; absent = `"full"`). */
+  wasi?: WasiSetting;
+}
+
+/**
  * One resolved `[profiles.<name>]` table: the build configuration it spells
  * (the same shape `[build]` resolves to, defaults filled) plus the keys the
  * table explicitly spelled — a profile layers over `[build]` key by key, so
@@ -328,6 +346,12 @@ export interface Manifest {
   profiles: Record<string, ProfileTable>;
   /** The resolved `[web]` section: per-export glue configuration; absent keys keep the defaults. */
   web: WebConfig;
+  /**
+   * The resolved `[host]` section: the host surface the project's builds
+   * name. `{}` when the table is absent — every key keeps its default
+   * (`wasi`: `"full"`).
+   */
+  host: HostConfig;
   /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
   dependencies: ManifestDependency[];
   /**
@@ -422,9 +446,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "abi" && key !== "web" && key !== "dependencies" && key !== "profiles") {
+    if (key !== "package" && key !== "build" && key !== "abi" && key !== "host" && key !== "web" && key !== "dependencies" && key !== "profiles") {
       throw new ManifestError(
-        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -494,6 +518,37 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
+  // The `[host]` table: the host surface the project's builds name. Today
+  // one key — `wasi`, the WASI preview1 tiers the module's host offers
+  // ("none" | "streams" | "fs" | "full"; absent = "full"). The compiler
+  // enforces the named surface at every need (a print under "none", an
+  // fs-tier declaration under "streams" refuse at their sites, naming the
+  // setting), and the module's rho_abi section records the tiers the
+  // import section carries either way — the setting names the surface, the
+  // recording states what the module itself needs.
+  let host: HostConfig = {};
+  if (root["host"] !== undefined) {
+    const hostTable = root["host"];
+    if (typeof hostTable !== "object" || hostTable === null || Array.isArray(hostTable)) {
+      throw new ManifestError(`${disp(filePath)}: '[host]' must be a table`);
+    }
+    for (const key of Object.keys(hostTable as Record<string, TomlValue | undefined>)) {
+      const value = (hostTable as Record<string, TomlValue | undefined>)[key];
+      if (key === "wasi") {
+        if (typeof value !== "string" || !isWasiSettingName(value)) {
+          throw new ManifestError(
+            `${disp(filePath)}: '[host] wasi' must be "none", "streams", "fs" or "full", found ${typeName(value)}`,
+          );
+        }
+        host.wasi = value;
+      } else {
+        throw new ManifestError(
+          `${disp(filePath)}: unknown '[host]' key '${key}' — known keys: wasi`,
+        );
+      }
+    }
+  }
+
   // `[profiles.<name>]` tables: named build configurations. The section is a
   // table of tables — the toml parser folds the dotted headers into one
   // nested table — and each named table parses with the same key parser the
@@ -557,7 +612,7 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, profiles, web, dependencies, stdDisabled };
+  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled };
 }
 
 /**

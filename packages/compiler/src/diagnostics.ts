@@ -17,7 +17,6 @@
  *   a hand copy, so documentation and tooling agree by construction.
  *
  * Allocation policy (mirrored in `spec/overview.md` under "Diagnostics"):
- *
  * - Codes are grouped by phase into blocks (`DIAGNOSTIC_BLOCKS` below):
  *   `E0001`-`E0011` lexing, `E0100` parsing, `E02xx` type checking and the
  *   project driver, `E03xx` capabilities and features, `E04xx` reserved,
@@ -115,6 +114,12 @@ export interface DiagnosticRepro {
    * Absent: no overrides.
    */
   define?: Record<string, string>;
+  /**
+   * The build's host surface for the repro's compile, spelled exactly as
+   * `EmitOptions.host` takes it (the manifest's `[host]` table). Absent: the
+   * default (`wasi = "full"` — the gate never fires).
+   */
+  host?: { wasi?: "none" | "streams" | "fs" | "full" };
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -335,13 +340,13 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "export boundary",
     summary: "a `pub fn` export violates the export contract",
     cause:
-      "a root file's `pub fn` — the compiled module's export surface — takes or returns a type the host ABI does not carry (only scalars, bool, char, string, Bytes and the boundary's arrays cross)",
-    fix: "keep the exported signature inside the boundary's type set, or pass the value as one of the carried shapes (an `Array[byte]`, a string)",
+      "a root file's `pub fn` — the compiled module's export surface — takes or returns a type the host ABI does not carry (the scalars, bool, char, string, Bytes, the boundary's arrays, the tuples and the element-walking collections cross)",
+    fix: "keep the exported signature inside the boundary's type set, or pass the value as one of the carried shapes (an `Array[byte]`, a string, a `Map` keyed by a boundary key kind)",
     example:
-      "exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      "exported function 'f' takes a 'Array[Array[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far",
     repro: {
       source:
-        "pub fn f(m: Map[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
+        "pub fn f(m: Array[Array[i32]]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
     },
   },
   {
@@ -351,13 +356,13 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "extern boundary",
     summary: "an `extern` declaration violates the host ABI boundary",
     cause:
-      "an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)",
+      "an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays, the element-walking collections and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)",
     fix: "keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim",
     example:
-      "extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
+      "extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
     repro: {
       source:
-        'extern "env" fn f(xs: Array[string]);\nfn main() -> i32 { 0 }',
+        'pub enum E { A(string) }\nextern "env" fn f(xs: Array[E]);\nfn main() -> i32 { 0 }',
     },
   },
   {
@@ -791,16 +796,16 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "the export closure (the boundary)",
     summary:
-      "a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])",
+      "a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Weak reference, an array over enum or array elements, a table keyed outside the boundary key kinds, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])",
     cause:
       "the export closure walks every composite an exported signature touches, member by member, and one member has no host ABI kind: the section spells each field's and payload's shape inline, so a member outside the boundary value set (or a recursive shape with no finite record) refuses with the path named",
     fix:
       "keep the offending member inside the module's own (non-exported) types, or replace it with a boundary shape — a plain struct field over the entries, the owning array instead of a view, a strong value instead of a weak reference; the diagnostic's clause names the shape's own workaround",
     example:
-      "exported function 'decode' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.pixels → Map[i32, i32] — a Map/Set is a runtime table with no host ABI kind — export the entries as a plain struct, or flatten the pairs into scalar parameters",
+      "exported function 'draw' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.sprites → Array[Sprite] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields",
     repro: {
       source:
-        "pub fn decode() -> Image { Image { pixels: Bytes.new() } }\npub struct Image { pixels: Map[i32, i32] }\nfn main() -> i32 { 0 }",
+        "pub fn draw() -> Image { Image { sprites: Array.new() } }\npub enum Sprite { P(string) }\npub struct Image { sprites: Array[Sprite] }\nfn main() -> i32 { 0 }",
     },
   },
   {
@@ -809,15 +814,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "generic declarations & methods",
     summary:
-      "the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)",
+      "the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name (on a fn, a struct or an ext block — a method's own parameters may shadow nothing of their owner), a trait impl method declaring its own type parameters (the trait's requirement signature is concrete), and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)",
     cause:
-      "a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a generic impl's methods take the impl's parameters (nested parameter lists would shadow per instance), or the program instantiates recursively without bound so no finite instance set exists",
-    fix: "rename the offending parameter, drop the method's own `[T]` list (the impl's parameters are in scope), or break a runaway recursion by making the recursion's types concrete at a finite depth",
+      "a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a trait impl's method must match the trait's concrete requirement signature, or the program instantiates recursively without bound so no finite instance set exists",
+    fix: "rename the offending parameter, move the own-parameter method into an inherent impl or an ext block (a trait impl's method carries exactly the trait's concrete signature), or break a runaway recursion by making the recursion's types concrete at a finite depth",
     example:
-      "methods of a generic impl cannot declare their own type parameters",
+      "method 'get' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter",
     repro: {
       source:
-        "struct P[T] { v: T }\nimpl P[T] { fn get[U](self) -> T { return self.v; } }\nfn main() -> i32 { let p: P[i32] = P { v: 1 }; return p.get(); }",
+        "struct P[T] { v: T }\nimpl P[T] { fn get[T](self) -> T { return self.v; } }\nfn main() -> i32 { let p: P[i32] = P { v: 1 }; return p.get(); }",
     },
   },
   {
@@ -826,12 +831,12 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "closure inference",
     summary:
-      "a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet",
+      "a light `=>` closure whose bare parameters cannot take a type: no expected fn type exists at the site and the body pins nothing (a parameter no use gives a type to, two uses naming two different types, a receiver method no builtin surface carries), or the expectation the site carries is not a fn type",
     cause:
-      "the `=>` spelling takes its parameter types from the expected fn type (a parameter annotation, a call's declared parameter), and the site carries no such expectation — a `let` with no annotation, or an expected type that is not a fn type",
-    fix: "use the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; inside a generic call the declared fn parameter supplies the types",
+      "the `=>` spelling takes its parameter types from the expected fn type where one exists (a parameter annotation, a call's declared parameter); without one, the body's own uses must agree — a binary or comparison operand beside a typed operand, the parameter as a method-call receiver racing the concrete builtin surfaces in the table's order, the tail's own type for the return — and a parameter no use pins, two uses disagreeing on one type, or a method no builtin surface carries leaves the type unnamed; the body never checks, so the refusal is the closure's one diagnostic and a call on the refused binding stays silent",
+    fix: "write the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; make the body's uses of the parameter agree on one type",
     example:
-      "a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)",
+      "closure parameter 'x' has nothing to pin its type — no use in the body gives it a type; write the typed form 'fn(x: T) -> R { ... }' or bind the closure where a fn type is expected",
     repro: {
       source:
         "fn main() -> i32 {\n  let f = fn(x) => x;\n  return f(1);\n}",
@@ -919,6 +924,61 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration",
     repro: {
       source: "fn main() -> i32 {\n  setPanicHook(fn(t: TrapInfo) { let _ = t.kind; });\n  0\n}",
+    },
+  },
+  {
+    code: "E0236",
+    name: "unbound-associated-member",
+    phase: "type checker",
+    family: "associated types and consts",
+    summary:
+      "an impl that omits (or invents, or duplicates) a binding for one of its trait's associated members — `type Item;` / `const CAP: i32;` are requirements the impl answers with `type Item = i32;` / `const CAP: i32 = 64;`",
+    cause:
+      "a trait declared an associated type or const (`type Item;`, `const CAP: i32;`) and an `impl` of that trait does not bind it, binds a name the trait does not declare, binds one member twice, declares an associated const of a non-integer type, or carries an associated binding in an impl that declares no trait at all — the projection (`T.Item`, `[f32; T.CAP]`) reads the binding the impl makes, so an unbound member leaves every use site without an answer",
+    fix: "bind the member in the impl with the impl-side spelling — `type Item = <the type>;` or `const CAP: <type> = <value>;` — drop the binding if no trait declares it, and keep one binding per member",
+    example:
+      "unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl",
+    repro: {
+      source:
+        "trait Iter { type Item; fn next(mut self) -> Option[Item]; }\nstruct Counter { n: i32 }\nimpl Iter for Counter { fn next(mut self) -> Option[i32] { Option.None } }\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
+    code: "E0237",
+    name: "impl-ownership-error",
+    phase: "type checker",
+    family: "impl ownership & extension methods",
+    summary:
+      "the impl-ownership and ext-header laws: an inherent impl written outside the type's own module (the reader of one module resolves every inherent call from the type's own source), a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — `ext[T] List[T]` — because a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare",
+    cause:
+      "the cross-module method surface needs one owner per name: an inherent impl is the type's own module's law, a trait impl may sit only beside its trait or its type, an ext block extends a user type from any module but never specializes it, and an ext method cannot shadow a method the type already declares",
+    fix: "move the impl into the module that owns the type (or the trait), or spell the method as an ext block (`ext[T] List[T] { ... }`) — and rename the ext method when the type's own impls already declare that name",
+    example:
+      "an inherent impl of 'pair.Pair' must be written in the type's own module 'pair' — this block sits in the root module; move the block into pair's source, or spell the method as an 'ext' block (an ext adds methods to a type from any module)",
+    repro: {
+      source:
+        'import "pair";\nimpl pair.Pair { fn sum(self) -> i32 { return self.a + self.b; } }\nfn main() -> i32 { let p = pair.Pair { a: 1, b: 2 }; return p.sum(); }',
+      files: {
+        "pair.rho": "pub struct Pair { a: i32, b: i32 }",
+      },
+    },
+  },
+  {
+    code: "E0238",
+    name: "host-surface",
+    phase: "type checker",
+    family: "the host surface's wasi-tier gate",
+    summary:
+      "a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, a status-returning `main` under `none` — refused at its site, naming the setting",
+    cause:
+      "the manifest's `[host] wasi` key names the WASI preview1 tiers the module's host offers (`none | streams | fs | full`; the default `full` offers every tier), and the source reached past it: the print family and `readLine` lower to the streams tier's `fd_write`/`fd_read` imports, a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration IS the import need — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs. A build whose setting withholds the tier would emit an import the host surface does not offer, so the need refuses where it is written",
+    fix:
+      "raise the `[host] wasi` key to a spelling that offers the tier — 'streams' for the fd 0/1/2 surface, 'fs' or 'full' for the file functions — or drop the refused use (under 'none' the module instantiates from the empty import object: no print, no readLine, no status main, no preview1 declaration anywhere in its reach)",
+    example:
+      "'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = \"none\" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call",
+    repro: {
+      source: 'fn main() {\n  print("hello");\n}',
+      host: { wasi: "none" },
     },
   },
   {
@@ -1211,8 +1271,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0235 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration) and the next checker family takes the table's next code",
-    next: "E0236",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate) and the next checker family takes the table's next code",
+    next: "E0239",
   },
   {
     prefix: "E03",

@@ -523,16 +523,26 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
     });
   });
 
-  it("a heap-element array stays outside the boundary set", async () => {
+  it("an array over enum elements stays outside the boundary set", async () => {
+    // Array[string] and Array over an exported struct cross element by
+    // element now (the element-walking kinds); an enum element has no
+    // element kind and keeps the boundary set's refusal.
     await inScratch(async (dir) => {
-      const source = "fn main() -> i32 { 0 }\npub fn joinAll(parts: Array[string]) -> i32 { parts.len() }\n";
+      const source = [
+        "pub enum Tag {",
+        "  A(string),",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "pub fn joinAll(parts: Array[Tag]) -> i32 { parts.len() }",
+        "",
+      ].join("\n");
       const rhoFile = join(dir, "mod.rho");
       writeFileSync(rhoFile, source);
       const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"));
-      assert.equal(build.status, 1, "Array[string] is refused");
+      assert.equal(build.status, 1, "Array[Tag] is refused");
       assert.match(
         `${build.stdout}${build.stderr}`,
-        /takes a 'Array\[string\]' parameter.*exported parameters support/,
+        /takes a 'Array\[Tag\]' parameter.*exported parameters support/,
         "the refusal names the type and the supported set",
       );
     });
@@ -569,7 +579,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       assert.equal(build.status, 1, "the extern result is refused");
       assert.match(
         `${build.stdout}${build.stderr}`,
-        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the composite kinds and the typed scalar arrays are parameter-side only\)/,
+        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only\)/,
         "the refusal names the result and the parameter-side-only law",
       );
     });

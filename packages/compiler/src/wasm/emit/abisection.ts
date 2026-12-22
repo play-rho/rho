@@ -59,6 +59,14 @@ export interface AbiSectionInput {
   exports: AbiExportEntry[];
   /** The reachable externs, in declaration order (the import table). */
   keptExterns: IrFunc[];
+  /**
+   * The FIXED preview1 imports the emitter decided on its own (print's
+   * `fd_write`, readLine's `fd_read`, a status main's `proc_exit`): their
+   * seam tiers join the capability recording beside the declared externs',
+   * so the section's capability list is the whole import section's tiers.
+   * Empty for a module with none.
+   */
+  fixedWasiImports: { module: string; name: string }[];
   /** The kept functions: their `#[requires(...)]` contracts join the recorded feature set. */
   keptFuncs: IrFunc[];
   /** Whether the emitted code carries v128 (the `simd` tier's body-inferred mark). */
@@ -104,7 +112,7 @@ export interface AbiSectionInput {
  * canonical LEB — the byte identity law (spec/abi.md chapter 2).
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion, hookPath } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion, hookPath, fixedWasiImports } = input;
   const abiPayload = new ByteWriter();
 
   // The prologue: four fixed-width u16s, no LEB.
@@ -207,32 +215,103 @@ export function emitAbiSection(input: AbiSectionInput): void {
   /**
    * One pool edge, interned: a leaf value rides inline (its own kind byte
    * plus payload), a composite value references its pool node through a
-   * `type-ref` leaf. The returned spelling is the edge's canonical text —
-   * the part of the node's canonical encoding its children contribute.
+   * `type-ref` leaf, and the element-walking kinds (tuple, array-string,
+   * array-ref, map, set) ride inline with their element edges interned
+   * beside them — the wire's payload is self-delimiting, and no pool node is
+   * minted for the anonymous or built-in shapes (a tuple never carries the
+   * `#[export]` mark, and the collections are runtime families, so neither
+   * ever joins the exported-type table or the registry). The structured
+   * spelling carries what both the wire writer and the canonical text need.
    */
-  type EdgeSpelling = string;
+  type EdgeSpelling =
+    | { readonly t: "ref"; readonly id: number }
+    | { readonly t: "scalar"; readonly name: string }
+    | { readonly t: "plain"; readonly kind: keyof typeof ABI_VALUE_KIND_CODES }
+    | {
+        readonly t: "tuple";
+        readonly name: string;
+        readonly size: number;
+        readonly tag: number;
+        readonly elems: readonly { readonly offset: number; readonly edge: EdgeSpelling }[];
+      }
+    | { readonly t: "single"; readonly kind: "array-ref" | "set"; readonly elem: EdgeSpelling }
+    | { readonly t: "pair"; readonly key: EdgeSpelling; readonly value: EdgeSpelling };
+
   const internEdge = (value: RhoAbiValueType): EdgeSpelling => {
     if (
       value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result"
     ) {
       const id = internComposite(value);
-      return `ref(${id})`;
+      return { t: "ref", id };
     }
-    if (value.kind === "scalar") return `scalar:${value.name ?? ""}`;
-    return value.kind;
+    if (value.kind === "scalar") return { t: "scalar", name: value.name ?? "" };
+    if (value.kind === "tuple") {
+      return {
+        t: "tuple",
+        name: value.name,
+        size: value.size,
+        tag: value.tag,
+        elems: value.elems.map((e) => ({ offset: e.offset, edge: internEdge(e.value) })),
+      };
+    }
+    if (value.kind === "array-string") return { t: "plain", kind: "array-string" };
+    if (value.kind === "array-ref") return { t: "single", kind: "array-ref", elem: internEdge(value.elem) };
+    if (value.kind === "map") return { t: "pair", key: internEdge(value.key), value: internEdge(value.value) };
+    if (value.kind === "set") return { t: "single", kind: "set", elem: internEdge(value.elem) };
+    return { t: "plain", kind: value.kind };
   };
 
-  /** Write one interned edge's wire bytes: the leaf, or the type-ref leaf. */
+  /** The canonical text one edge contributes to its node's encoding. */
+  const edgeText = (spelling: EdgeSpelling): string => {
+    switch (spelling.t) {
+      case "ref":
+        return `ref(${spelling.id})`;
+      case "scalar":
+        return `scalar:${spelling.name}`;
+      case "plain":
+        return spelling.kind;
+      case "tuple":
+        return (
+          `tuple ${JSON.stringify(spelling.name)} ${spelling.size} ${spelling.tag} [` +
+          spelling.elems.map((e) => `${e.offset}=${edgeText(e.edge)}`).join(",") +
+          "]"
+        );
+      case "single":
+        return `${spelling.kind}(${edgeText(spelling.elem)})`;
+      case "pair":
+        return `map(${edgeText(spelling.key)}=${edgeText(spelling.value)})`;
+    }
+  };
+
+  /** Write one interned edge's wire bytes: the leaf, the type-ref, or the walking kind's payload. */
   const writeEdge = (out: ByteWriter, spelling: EdgeSpelling): void => {
-    if (spelling.startsWith("ref(")) {
-      out.byte(ABI_VALUE_KIND_CODES["type-ref"]).u32(Number(spelling.slice(4, -1)));
-      return;
+    switch (spelling.t) {
+      case "ref":
+        out.byte(ABI_VALUE_KIND_CODES["type-ref"]).u32(spelling.id);
+        return;
+      case "scalar":
+        out.byte(ABI_VALUE_KIND_CODES.scalar).name(spelling.name);
+        return;
+      case "plain":
+        out.byte(ABI_VALUE_KIND_CODES[spelling.kind]);
+        return;
+      case "tuple":
+        out.byte(ABI_VALUE_KIND_CODES.tuple).name(spelling.name).u32(spelling.size).u32(spelling.tag).u32(spelling.elems.length);
+        for (const e of spelling.elems) {
+          out.u32(e.offset);
+          writeEdge(out, e.edge);
+        }
+        return;
+      case "single":
+        out.byte(ABI_VALUE_KIND_CODES[spelling.kind]);
+        writeEdge(out, spelling.elem);
+        return;
+      case "pair":
+        out.byte(ABI_VALUE_KIND_CODES.map);
+        writeEdge(out, spelling.key);
+        writeEdge(out, spelling.value);
+        return;
     }
-    if (spelling.startsWith("scalar:")) {
-      out.byte(ABI_VALUE_KIND_CODES.scalar).name(spelling.slice(7));
-      return;
-    }
-    out.byte(ABI_VALUE_KIND_CODES[spelling as keyof typeof ABI_VALUE_KIND_CODES]);
   };
 
   // The `#[export]`-annotated types intern first, in the deterministic
@@ -320,12 +399,18 @@ export function emitAbiSection(input: AbiSectionInput): void {
   if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
-    keptExterns.map((fn) => {
-      const ext = fn.extern!;
-      // The tier derives from the WASM field name — the name the import
-      // section carries (preview1 binds by the plain declared name).
-      return { module: ext.module, name: ext.wasmName ?? ext.name };
-    }),
+    [
+      ...keptExterns.map((fn) => {
+        const ext = fn.extern!;
+        // The tier derives from the WASM field name — the name the import
+        // section carries (preview1 binds by the plain declared name).
+        return { module: ext.module, name: ext.wasmName ?? ext.name };
+      }),
+      // The fixed preview1 imports record their tiers too: print's
+      // `fd_write` makes the module a streams-tier module to every host
+      // reading the capability list, exactly as a declared extern would.
+      ...fixedWasiImports,
+    ],
     policies,
   );
   const capabilitiesRecord = new ByteWriter();

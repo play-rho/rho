@@ -973,6 +973,8 @@ const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
 /** The build-option flags that take one value, same commands. */
 const BUILD_VALUE_FLAGS = ["--initial-pages", "--max-pages", "--stack-budget"];
+/** The build-family value flags plus the optimization level: the compile commands. */
+const COMPILE_VALUE_FLAGS = ["--opt", ...BUILD_VALUE_FLAGS];
 
 /**
  * Run the offline `wasm-opt` pass over a compiled module when the build
@@ -1065,6 +1067,8 @@ interface BuildFlagOverrides {
   define?: Record<string, string>;
   /** `--build-id <none|content|hash|string>`, mapped onto the compiler's EmitOptions.buildId. */
   buildId?: string;
+  /** `--opt <none|size|speed>`, mapped onto the compiler's ProjectOptions.opt. */
+  opt?: "none" | "size" | "speed";
 }
 
 /**
@@ -1116,6 +1120,22 @@ function buildIdFlagValue(values: Map<string, string>): string | undefined {
   return raw;
 }
 
+/**
+ * The `--opt` spelling, mapped onto the compiler's `ProjectOptions.opt`:
+ * `none` skips every optimizing IR pass (the level a compiler bug is
+ * debugged against), `size` runs the shrink passes with the unrolls off and
+ * the inline budgets at half, `speed` (the default when the flag is absent)
+ * is today's release pipeline. Orthogonal to `--profile`/`--debug`, which
+ * shape what the passes emit, not which of them run.
+ */
+function optLevelFlagValue(values: Map<string, string>): "none" | "size" | "speed" | undefined {
+  const raw = values.get("--opt");
+  if (raw === undefined) return undefined;
+  if (raw === "none" || raw === "size" || raw === "speed") return raw;
+  console.error(`error: --opt expects none, size, or speed, found '${raw === "" ? "no value" : raw}'`);
+  process.exit(1);
+}
+
 /** Read the command's build-option flags out of a parsed argument set. */
 function buildFlagOverrides(
   flags: Set<string>,
@@ -1135,6 +1155,8 @@ function buildFlagOverrides(
   if (define !== undefined) overrides.define = define;
   const buildId = buildIdFlagValue(values);
   if (buildId !== undefined) overrides.buildId = buildId;
+  const opt = optLevelFlagValue(values);
+  if (opt !== undefined) overrides.opt = opt;
   return overrides;
 }
 
@@ -1753,7 +1775,12 @@ function unitsToModules(units: Array<{ path: string; base: number; source: strin
   })) as unknown as ProjectModuleInfo[];
 }
 
-function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "json"): ProjectCompileResult {
+function compileManifestEntry(
+  manifest: Manifest,
+  build: EmitOptions,
+  json?: "json",
+  opt?: "none" | "size" | "speed",
+): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
   const manifestScopes = compilerScopes(manifest);
@@ -1774,7 +1801,14 @@ function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "js
       path: entryDisplay,
       modulePath: manifest.entry,
       resolve,
-      build,
+      // The `[host]` table rides the compile options beside the `[build]`
+      // ones: the host-surface setting (`wasi = "none" | "streams" | "fs" |
+      // "full"`) gates the WASI needs at their sites, naming the setting.
+      build:
+        manifest.host.wasi !== undefined
+          ? { ...build, host: manifest.host }
+          : build,
+      ...(opt !== undefined ? { opt } : {}),
       // The `[dependencies]` graph, walked and validated: a bad dependency
       // (missing directory, bad nested manifest) is a manifest error here.
       scopes: manifestScopes,
@@ -1987,6 +2021,17 @@ function stdinSource(): () => Uint8Array | null {
  * rides every variant that reached instantiation — the leak report walks the
  * module's memory and live counter after `main` is done with them (an
  * `imports` failure never instantiated, so it carries none). */
+/**
+ * The time-to-first-result sink the bench's start-up columns read: the wall
+ * time the engine spent instantiating the module and the wall time the
+ * first `main()` call spent (first result). Both optional — a caller that
+ * passes no sink pays no timing stamps.
+ */
+interface RunTimings {
+  instantiateMs?: number;
+  firstCallMs?: number;
+}
+
 type MainRun =
   | {
       ok: true;
@@ -2519,12 +2564,18 @@ function traceLine(
  * (ok) main call — the run report's counter read, which wants the exported
  * memory while the instance is alive — and its throw propagates.
  */
-function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, afterMain?: (instance: WebAssembly.Instance) => void): MainRun {
+function callModuleMain(
+  instance: WebAssembly.Instance,
+  printed: () => boolean,
+  afterMain?: (instance: WebAssembly.Instance) => void,
+  timings?: RunTimings,
+): MainRun {
   const main = instance.exports["main"];
   if (typeof main !== "function") {
     return { ok: false, kind: "no-main", reason: "does not define a 'main' function", instance };
   }
   let ret: unknown;
+  const callStart = timings !== undefined ? performance.now() : 0;
   try {
     ret = (main as () => unknown)();
   } catch (err) {
@@ -2574,6 +2625,7 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, 
     }
     throw err;
   }
+  if (timings !== undefined) timings.firstCallMs = performance.now() - callStart;
   if (afterMain !== undefined) afterMain(instance);
   return { ok: true, ret, printed: printed(), instance };
 }
@@ -2593,12 +2645,13 @@ function resultErrWhat(instance: WebAssembly.Instance, trap: TrapRecord): string
     trap.index + 24 <= memory.buffer.byteLength
   ) {
     const view = new DataView(memory.buffer);
-    // A rho string keeps its bytes INLINE: len at +12, data at +20.
+    // A rho string keeps its bytes INLINE: len at +12, data at +24 (the
+    // header carries the side-index slot at +20).
     const len = view.getUint32(trap.index + 12, true);
-    if (trap.index + 20 + len <= memory.buffer.byteLength) {
+    if (trap.index + 24 + len <= memory.buffer.byteLength) {
       try {
         payload = new TextDecoder("utf-8", { fatal: false }).decode(
-          new Uint8Array(memory.buffer, trap.index + 20, len),
+          new Uint8Array(memory.buffer, trap.index + 24, len),
         );
       } catch {
         payload = undefined;
@@ -2701,6 +2754,7 @@ async function runMainText(
   webgpu?: WebgpuTranscript[],
   root?: string,
   env?: RhoEnvSnapshot,
+  timings?: RunTimings,
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
@@ -2802,6 +2856,7 @@ async function runMainText(
           },
         } as typeof host);
   try {
+    const instantiateStart = timings !== undefined ? performance.now() : 0;
     instance = await instantiateRho(
       wasm,
       (text, fd) => {
@@ -2811,6 +2866,7 @@ async function runMainText(
       read,
       effectiveHost,
     );
+    if (timings !== undefined) timings.instantiateMs = performance.now() - instantiateStart;
     // The canvas, audio, serial, webcodecs, webgl and webgpu groups'
     // attach hands their functions the instance's memory views (the clock
     // needs no instance; the canvas reads and writes module memory during
@@ -2834,7 +2890,7 @@ async function runMainText(
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
     throw err;
   }
-  return callModuleMain(instance, () => printed);
+  return callModuleMain(instance, () => printed, undefined, timings);
 }
 
 /**
@@ -4857,13 +4913,13 @@ async function runCommand(): Promise<void> {
       "--build-id",
       ...(libMode ? ["--lib", "--out", "--names"] : []),
       ...BUILD_FLAG_FLAGS,
-      ...BUILD_VALUE_FLAGS,
+      ...COMPILE_VALUE_FLAGS,
     ];
     const { input, flags, values, multiValues } = parseArgs(
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --set NAME=value, --build-id <none|content|hash|string>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -4874,7 +4930,7 @@ async function runCommand(): Promise<void> {
         "--wasm-opt",
         "--set",
         "--build-id",
-        ...BUILD_VALUE_FLAGS,
+        ...COMPILE_VALUE_FLAGS,
       ],
       false,
       true,
@@ -4973,7 +5029,7 @@ async function runCommand(): Promise<void> {
           names: flags.has("--names"),
           onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
         };
-        const project = compileManifestEntry(manifest, buildOpts, json);
+        const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
         wasm = project.result.wasm!;
         wasm = wasmOptPass(wasm, {
           level: wasmOptLevelValue,
@@ -4992,7 +5048,7 @@ async function runCommand(): Promise<void> {
       if (reportValue !== undefined || comparePath !== undefined) {
         // A reporting build compares emission facts the cache does not
         // carry — it always compiles.
-        compiled = compileManifestEntry(manifest, buildOpts, json);
+        compiled = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
       } else {
         // The shared compile cache: identity inputs (source, manifest,
         // resolved build) hash into the key, the recorded import closure
@@ -5010,7 +5066,7 @@ async function runCommand(): Promise<void> {
           mode: "build",
           build: buildOpts,
           compile: () => {
-            const project = compileManifestEntry(manifest, buildOpts, json);
+            const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
             return { ok: true, wasm: project.result.wasm, modules: project.modules };
           },
         });
@@ -5089,7 +5145,13 @@ async function runCommand(): Promise<void> {
             // project commands do: the builtin steps aside and a std import
             // names the key that removed it.
             resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
-            build: buildOpts,
+            // File mode honors the manifest's `[host]` table the same way:
+            // the wasi setting gates the module's WASI needs at their sites.
+            build:
+              fileManifest?.host.wasi !== undefined
+                ? { ...buildOpts, host: fileManifest.host }
+                : buildOpts,
+            ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
             // The scopes: the file's project when a manifest sits above it, the
             // builtin-std single-file shape otherwise.
             scopes: buildScopes,
@@ -5113,6 +5175,16 @@ async function runCommand(): Promise<void> {
           mode: "build",          build: buildOpts,
           compile: () => {
             const project = runStandalone();
+            // A failed compile exits HERE, with the compiler's own words —
+            // the standalone runner's failure contract, which the cache's
+            // ok:false spelling below only ever spells for the type.
+            if (!project.result.ok || project.result.wasm === undefined) {
+              printProjectDiagnostics(project.result.diagnostics, project.modules, input);
+              if (json === "json") {
+                console.log(projectDiagnosticsJson(project.result.diagnostics, project.modules, input));
+              }
+              process.exit(1);
+            }
             return { ok: true, wasm: project.result.wasm, modules: project.modules };
           },
         });
@@ -5237,9 +5309,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
-      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", ...COMPILE_VALUE_FLAGS],
       false,
       true,
       ["--extern", "--set"],
@@ -5406,7 +5478,7 @@ async function runCommand(): Promise<void> {
       if (wantRunReport) runReportBuild = buildOpts;
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
-      project = compileManifestEntry(manifest, buildOpts);
+      project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt);
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
       const out = buildArtifactPath(manifest);
@@ -5481,7 +5553,13 @@ async function runCommand(): Promise<void> {
           // project commands do: the builtin steps aside and a std import
           // names the key that removed it.
           resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
-          build: runBuildOpts,
+          // File mode honors the manifest's `[host]` table the same way:
+          // the wasi setting gates the module's WASI needs at their sites.
+          build:
+            fileManifest?.host.wasi !== undefined
+              ? { ...runBuildOpts, host: fileManifest.host }
+              : runBuildOpts,
+          ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
           // The scopes: the file's project when a manifest sits above it, the
           // builtin-std single-file shape otherwise.
           scopes: runScopes,
@@ -5999,10 +6077,15 @@ async function runCommand(): Promise<void> {
           fileModeNote = base;
         }
       }
-      const buildOpts = resolveBuildOptions(
+      const resolvedTestBuild = resolveBuildOptions(
         activeBuildBase(manifest, values, flags, fileModeNote !== undefined ? { name: "test", fileMode: fileModeNote } : { name: "test" }),
         overrides,
       );
+      // The `[host]` table rides the group's compile options: the wasi
+      // setting gates each test file's WASI needs at their sites, the same
+      // shape a build or run of the project gets.
+      const buildOpts =
+        manifest?.host.wasi !== undefined ? { ...resolvedTestBuild, host: manifest.host } : resolvedTestBuild;
       if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       const files = new Set<string>();
       if (stats.isDirectory()) {
@@ -6273,7 +6356,7 @@ async function runCommand(): Promise<void> {
           fileModeNote = base;
         }
       }
-      const buildOpts = resolveBuildOptions(
+      const resolvedBenchBuild = resolveBuildOptions(
         activeBuildBase(
           manifest,
           values,
@@ -6282,6 +6365,10 @@ async function runCommand(): Promise<void> {
         ),
         overrides,
       );
+      // The `[host]` table rides the group's compile options, the same
+      // shape a build or run of the project gets.
+      const buildOpts =
+        manifest?.host.wasi !== undefined ? { ...resolvedBenchBuild, host: manifest.host } : resolvedBenchBuild;
       const files = new Set<string>();
       if (stats.isDirectory()) {
         for (const file of discoverBenchFiles(base)) files.add(resolve(file));
@@ -6380,6 +6467,7 @@ async function runCommand(): Promise<void> {
     const kernelOwners = new Map<string, string>();
     const collected: BenchKernelStats[] = [];
     const collectedFiles: string[] = [];
+    const startupRows: Array<{ file: string; engine: string; instantiate_ms: number; first_call_ms: number }> = [];
     let stoppedBefore: string | undefined;
 
     for (const task of tasks) {
@@ -6424,8 +6512,9 @@ async function runCommand(): Promise<void> {
       // round), call main once, capture its stdout, require its return to
       // be 0 and its heap to come back clean — a leaking kernel slows as
       // it runs, so its numbers are refused, not reported.
-      const runOnce = async (runLabel: string): Promise<string> => {
+      const runOnce = async (runLabel: string): Promise<{ out: string; timings: RunTimings }> => {
         let out = "";
+        const timings: RunTimings = {};
         let run: MainRun;
         try {
           run = await runMainText(
@@ -6435,6 +6524,13 @@ async function runCommand(): Promise<void> {
             },
             () => null,
             oomHook,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            timings,
           );
         } catch (err) {
           failWithStdout(`error: '${label}' (${runLabel}) trapped: ${err instanceof Error ? err.message : String(err)}`, out);
@@ -6470,7 +6566,7 @@ async function runCommand(): Promise<void> {
             `error: '${label}' (${runLabel}) left ${live} heap object(s) live after main() returned — a bench run must end on a clean heap (a leaking kernel slows as it runs, so its numbers would be a drift, not a measurement)`,
           );
         }
-        return out;
+        return { out, timings };
       };
 
       const parseRun = (out: string, runLabel: string): BenchSample[] => {
@@ -6497,8 +6593,21 @@ async function runCommand(): Promise<void> {
       // order and the counts every timed round must repeat. Its readings
       // are discarded — the first run pays the engine's warm-up, which says
       // nothing about rho.
-      const warmOut = await runOnce("warm-up");
+      const warmRun = await runOnce("warm-up");
+      const warmOut = warmRun.out;
       const warmSamples = parseRun(warmOut, "warm-up");
+      // The start-up columns ride the warm-up run: its instantiation is the
+      // file's one instantiation-from-nothing and its main() call the
+      // process's first — the time-to-first-result the record keeps, named
+      // per engine (the built-in engine today; --wasmtime is not a bench
+      // engine). Each timed round re-instantiates fresh and reports its own
+      // timings into its own sink; only the warm-up's are kept.
+      startupRows.push({
+        file: label,
+        engine: "builtin",
+        instantiate_ms: warmRun.timings.instantiateMs ?? Number.NaN,
+        first_call_ms: warmRun.timings.firstCallMs ?? Number.NaN,
+      });
       if (warmSamples.length === 0) {
         fail(
           `error: '${label}' speaks no bench lines — a bench file's main runs std/bench's bench() per kernel and prints one summarize line per kernel ('name: batches=N iters=M min=Xms median=Yms')`,
@@ -6518,8 +6627,8 @@ async function runCommand(): Promise<void> {
       for (const sample of warmSamples) perKernel.set(sample.name, []);
 
       for (let round = 1; round <= BENCH_ROUNDS; round++) {
-        const out = await runOnce(`round ${round}`);
-        const samples = parseRun(out, `round ${round}`);
+        const roundRun = await runOnce(`round ${round}`);
+        const samples = parseRun(roundRun.out, `round ${round}`);
         if (samples.length !== warmSamples.length) {
           fail(
             roundShapeMessage(label, round, `${samples.length} result line${samples.length === 1 ? "" : "s"} vs the warm-up's ${warmSamples.length}`),
@@ -6545,6 +6654,12 @@ async function runCommand(): Promise<void> {
       }
 
       console.log(`bench ${label}`);
+      if (Number.isFinite(startupRows[startupRows.length - 1]?.instantiate_ms)) {
+        const startup = startupRows[startupRows.length - 1]!;
+        console.log(
+          `  start-up: instantiate ${fmtMs(startup.instantiate_ms)} first call ${fmtMs(startup.first_call_ms)} — time to first result (${startup.engine} engine, the warm-up run)`,
+        );
+      }
       for (const warm of warmSamples) {
         const stat = aggregateKernel(warm.name, label, perKernel.get(warm.name)!);
         collected.push(stat);
@@ -6577,6 +6692,7 @@ async function runCommand(): Promise<void> {
     // the output's one machine-readable payload.
     if (jsonPath !== undefined) {
       const record = buildBenchRecord({
+        startup: startupRows,
         gate,
         files: collectedFiles,
         kernels: collected,
@@ -7311,9 +7427,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values } = parseArgs(
       "package",
       args.slice(1),
-      ["--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--profile", ...BUILD_VALUE_FLAGS],
+      ["--profile", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
+      "accepted flags: --profile <name>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--profile", ...COMPILE_VALUE_FLAGS],
       false,
       true,
     );
@@ -7329,7 +7445,7 @@ async function runCommand(): Promise<void> {
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const base = activeBuildBase(manifest, values, flags, { name: "package" });
     const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values));
-    const project = compileManifestEntry(manifest, buildOpts);
+    const project = compileManifestEntry(manifest, buildOpts, undefined, buildFlagOverrides(flags, values).opt);
     // `[build] wasm-opt = true` ships the archive's module optimized, the
     // same pass `rho build` runs — the artifact-producing commands honor the
     // key; run and test are dev loops and build plain.

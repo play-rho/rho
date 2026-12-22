@@ -470,6 +470,66 @@ return class extends Base {
   }
 
   /**
+   * The slice view's SIMD-window pieces: the view's own bounds check with
+   * the window's width (`0 <= i && i <= s.len - width` — the subtraction
+   * form keeps every compare exact without an overflow lane: `len - width`
+   * ranges over [-width, max-width] for a length the creation check proved
+   * non-negative, so the signed pair answers the mathematical `i + width <=
+   * len` at every i32 point), the kind-1 record carrying (index = i,
+   * length = s.len, the site's offset) — the same record the element check
+   * fills — then the owner word and the element/byte index `start + i` the
+   * unchecked window helpers consume (element units for the array-family
+   * names, byte units for the bytes-family names — each helper scales by
+   * its own stride at emission).
+   */
+  emitSliceWindowParts(
+    slice: IrLocal,
+    idx: IrLocal,
+    span: Span,
+    width: number,
+    checked: boolean,
+  ): { owner: IrLocal; addr: IrLocal } {
+    let lenT: IrLocal | undefined;
+    if (checked) {
+      lenT = this.newTemp(I32_TYPE, "sliceLen");
+      this.emit({ k: "groupGet", dst: lenT.index, src: slice.index, member: 2, wasm: "i32" });
+      const widthT = this.emitConstI32(width, "sliceWin");
+      const roomT = this.newTemp(I32_TYPE, "sliceRoom");
+      this.emit({ k: "binop", dst: roomT.index, op: "sub", wasm: "i32", lhs: lenT.index, rhs: widthT.index });
+      const zero = this.emitConstI32(0, "sliceZero");
+      const neg = this.newTemp(I32_TYPE, "sliceNeg");
+      this.emit({ k: "binop", dst: neg.index, op: "lt", wasm: "i32", lhs: idx.index, rhs: zero.index });
+      const over = this.newTemp(I32_TYPE, "sliceOver");
+      this.emit({ k: "binop", dst: over.index, op: "gt", wasm: "i32", lhs: idx.index, rhs: roomT.index });
+      const bad = this.newTemp(I32_TYPE, "sliceBad");
+      this.emit({ k: "binop", dst: bad.index, op: "or", wasm: "i32", lhs: neg.index, rhs: over.index });
+      const trap = (): Extract<IrInstr, { k: "call" }> => {
+        const kind = this.emitConstI32(TRAP_KIND_INDEX_OOB, "slice.trapKind");
+        return {
+          k: "call",
+          func: "__rho_trap",
+          args: [
+            kind.index,
+            idx.index,
+            lenT!.index,
+            this.emitConstI32(span.start, "slice.trapOffset").index,
+            this.emitConstI32(0, "slice.trapNoMsg").index,
+            this.emitConstI32(0, "slice.trapNoLen").index,
+          ],
+        };
+      };
+      this.emit({ k: "if", cond: bad.index, then: [trap()], else: [] });
+    }
+    const ownerT = this.newTemp(I32_TYPE, "sliceOwner");
+    this.emit({ k: "groupGet", dst: ownerT.index, src: slice.index, member: 0, wasm: "i32" });
+    const startT = this.newTemp(I32_TYPE, "sliceStart");
+    this.emit({ k: "groupGet", dst: startT.index, src: slice.index, member: 1, wasm: "i32" });
+    const addr = this.newTemp(I32_TYPE, "sliceAddr");
+    this.emit({ k: "binop", dst: addr.index, op: "add", wasm: "i32", lhs: startT.index, rhs: idx.index });
+    return { owner: ownerT, addr };
+  }
+
+  /**
    * `s[i] = v` / `s[i] op= v` on a slice view. The plain form is the view's
    * check (unless the caller is the unchecked hatch) plus the existing
    * `*_unchecked` write helper over (owner, start + i) with a borrowed

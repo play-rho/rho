@@ -247,11 +247,11 @@ function lenAt(instance, ptr) {
   return new DataView(instance.exports.memory.buffer).getUint32(ptr + 12, true);
 }
 
-/** Read a string object the module handed over (payload inline at +20). */
+/** Read a string object the module handed over (payload inline at +24; the +20 slot is the side-index pointer, unbuilt — 0 — for a string the host stored or a result the module built without indexing). */
 function readString(instance, ptr) {
   const len = lenAt(instance, ptr);
   const text = new TextDecoder().decode(
-    new Uint8Array(instance.exports.memory.buffer, ptr + 20, len),
+    new Uint8Array(instance.exports.memory.buffer, ptr + 24, len),
   );
   instance.exports.rho_abi_free(ptr); // the result leaves host-owned: free exactly once
   return text;
@@ -261,7 +261,7 @@ function readString(instance, ptr) {
 function allocString(instance, text) {
   const bytes = new TextEncoder().encode(text);
   const ptr = instance.exports.rho_abi_alloc(bytes.length, 1); // kind 1: string
-  new Uint8Array(instance.exports.memory.buffer, ptr + 20, bytes.length).set(bytes);
+  new Uint8Array(instance.exports.memory.buffer, ptr + 24, bytes.length).set(bytes);
   return ptr;
 }
 
@@ -290,7 +290,7 @@ function readSlot(instance, ptr, slot) {
     const inner = view.getUint32(ptr + slot.offset, true);
     const len = lenAt(instance, inner);
     const text = new TextDecoder().decode(
-      new Uint8Array(instance.exports.memory.buffer, inner + 20, len),
+      new Uint8Array(instance.exports.memory.buffer, inner + 24, len),
     );
     return text;
   }
@@ -941,13 +941,16 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // abi 1.0 / core 1.0 with the record grammar; the bare compile records
     // no compiler version and no build id, a pure module records no feature
     // and no capability, and the core pair is the core counter's own.
-    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 1 }, "the numbering restarted at 1.0 with the record grammar; 1.1 is the panic-hook record, the grammar's first addition");
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 2 }, "the numbering restarted at 1.0 with the record grammar; 1.2 is the tuple and element-walking collection kinds (1.1 was the panic-hook and variadic-exports records)");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 0 }, "the core counter restarts at 1.0 beside it");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
     assert.deepEqual(FIXTURE_ABI.features, []);
-    assert.deepEqual(FIXTURE_ABI.capabilities, []);
+    // The fixture's status main carries the `_start` wrapper, whose
+    // proc_exit import records the streams tier (the fixed imports record
+    // their tier beside the declared externs).
+    assert.deepEqual(FIXTURE_ABI.capabilities, ["wasi-streams"]);
     assert.equal(FIXTURE_ABI.hookPath, false, "a build that registers no hook records no panic-hook row");
     // The whole section, parser against the compiler's own reader: the
     // grammar and the artifact cannot drift apart silently.
@@ -1021,8 +1024,8 @@ describe("abi conformance (spec/abi.md leg a)", () => {
       () => instantiateRho(foreign),
       (error) => {
         assert.ok(error instanceof RhoAbiMismatch);
-        assert.deepEqual(error.moduleVersion, { major: 2, minor: 1 }, "the foreign module carries the fixture's own minor beside its raised major");
-        assert.deepEqual(error.hostVersion, { major: 1, minor: 1 }, "this reader implements 1.1 — the panic-hook record's minor");
+        assert.deepEqual(error.moduleVersion, { major: 2, minor: 2 }, "the foreign module carries the fixture's own minor beside its raised major");
+        assert.deepEqual(error.hostVersion, { major: 1, minor: 2 }, "this reader implements 1.2 — the collection kinds' minor");
         assert.match(error.message, /recompile the module/);
         return true;
       },
@@ -1148,7 +1151,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
         0x00, ...leb(framed.length), ...framed,
       ]);
     };
-    for (const code of [15, 42, 200]) {
+    for (const code of [42, 200]) {
       const edgeRefusals = [];
       const withEdge = moduleWithPayload(payloadWithForeignEdge(code));
       assert.equal(readRhoAbi(withEdge, { refuse: (r) => edgeRefusals.push(r) }), undefined, `edge kind ${code}`);
@@ -1167,8 +1170,10 @@ describe("abi conformance (spec/abi.md leg a)", () => {
       const [start, end] = findRhoAbiSection(CLOCK_WASM);
       return { instance: clockInstance, host: shims, abi: parseRhoAbiPayload(CLOCK_WASM, start, end) };
     })();
-    // The capability list records the host group, canonical name (chapter 8).
-    assert.deepEqual(abi.capabilities, ["rho_clock"]);
+    // The capability list records the host group, canonical name (chapter
+    // 8), beside the wrapper tier the fixture's status main carries (the
+    // fixed imports record their tier).
+    assert.deepEqual(abi.capabilities, ["rho_clock", "wasi-streams"]);
     assert.deepEqual(abi.features, []);
     // The import table carries the reachable extern's boundary signature.
     assert.deepEqual(abi.imports, [
@@ -1252,12 +1257,13 @@ describe("abi conformance: the application build (rho build)", () => {
     const built = rhoIn(project, "build");
     assert.equal(built.status, 0, `rho build failed:\n${built.stderr}`);
     const wasm = readFileSync(join(project, "target", "hookbuild", "hookbuild.wasm"));
-    // The spec-only parser walks the section: the pair reads 1.1 (the
-    // panic-hook record is the grammar's first addition), and the record
-    // itself — one byte after the imports record — reads 1. The same
-    // parser read the plain fixture's section above and found no row.
+    // The spec-only parser walks the section: the pair reads 1.2 (the
+    // tuple and collection kinds are the grammar's latest addition; the
+    // panic-hook record at 1.1 was the first), and the record itself — one
+    // byte after the imports record — reads 1. The same parser read the
+    // plain fixture's section above and found no row.
     const parsed = parseRhoAbiPayload(wasm, ...findRhoAbiSection(wasm));
-    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 1 });
+    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 2 });
     assert.equal(parsed.hookPath, true, "a registering build records the panic-hook row");
     assert.equal(readRhoAbi(wasm)?.hookPath, true, "the compiler's reader answers the same");
   });

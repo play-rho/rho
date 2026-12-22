@@ -10,7 +10,7 @@ import { compositeEqCallType, emitCompositeMapGetBody, emitCompositeMapGetInline
 import { emitFmtIntBody, emitRhoAllocStringBody, emitRhoBytesCmpBorrowBody, emitRhoBytesEqBorrowBody, emitRhoFmtCharBody, emitRhoStrCharsBody, emitRhoStrConcatBody, emitRhoStrConcatScalarBody, emitRhoStrEqBody, emitRhoStrEqBorrowBody, emitRhoStrLenBody } from "./strings.js";
 import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody, emitGcPushBody, emitGcResetBody, emitGcTrailerBody, emitGcWalkBody } from "./gc.js";
 import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBody, emitHtSlotLoad, emitRhoHashBody, emitRhoMapGetBody, emitRhoMapGetInlineBody, emitRhoMapHasBody, emitRhoMapRemoveBody, emitRhoMapSetBody, emitRhoSetAddBody, emitRhoSetHasBody, emitRhoSetRemoveBody } from "./hashtable.js";
-import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "../abiwrappers.js";
+import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody, emitRhoAbiTableInsertBody, emitRhoAbiTableNewBody } from "../abiwrappers.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
 import { emitRhoStatsAllocBody, emitRhoStatsAllocsBody, emitRhoStatsFreeBody, emitRhoStatsFreesBody, emitRhoStatsHighWaterBody, emitRhoStatsHistBody, emitRhoStatsLiveBytesBody, emitRhoStatsPagesBody } from "./stats.js";
 import { emitRhoAssertTemplateBody, emitRhoPanicDispatchBody, emitRhoPanicHookSetBody, emitRhoTrapBody, emitRhoTrapLeakedBody, emitRhoTrapReadBody } from "./traps.js";
@@ -18,7 +18,7 @@ import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitR
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
 import { emitRhoLiveObjectsBody, emitRhoPrintBody, emitRhoPrintCharBody, emitRhoPrintIntBody, emitRhoReadLineBody } from "./io.js";
 import { emitRhoRawAllocBody, emitRhoWeakDropBody, emitRhoWeakDupBody, emitRhoWeakNewBody, emitRhoWeakUpgradeBody } from "./objects.js";
-import { emitRhoStrCharAtBody, emitRhoStrCharAtInlineBody, emitRhoStrCharsCountBody, emitRhoStrDecodeAtBody, emitRhoStrFromBytesBody, emitRhoStrIntoBytesBody } from "./strbytes.js";
+import { emitRhoStrByteAtBody, emitRhoStrCharAtBody, emitRhoStrCharAtInlineBody, emitRhoStrCharIndexAtBody, emitRhoStrCharsCountBody, emitRhoStrDecodeAtBody, emitRhoStrFromBytesBody, emitRhoStrIndexBuildBody, emitRhoStrIntoBytesBody, emitRhoStrSliceBytesBody } from "./strbytes.js";
 import { emitRhoTracePushBody } from "./trace.js";
 import { floatHelpers } from "../fmt_float.js";
 import { moduleHasDropHooks } from "./gcshape.js";
@@ -245,6 +245,16 @@ export function buildRuntimeDefs() {
     // beside the fire path itself.
     ["__rho_panic_hook_set", [I], [], false],
     ["__rho_panic_dispatch", [I, I], [], false],
+    // The table doors (ordinals 98/99, appended so the existing ordinals
+    // never move): the boundary map/set kinds' parameter builders. The new
+    // door takes the requested table tag (guarded to 4..9, the six table
+    // shapes) and the wide bit (the wide-value slot stride; sets are
+    // word-only); the insert door takes (obj, keyLo, keyHi, valueLo, valueHi,
+    // keyMode) and dispatches on the receiver's tag and slot-byte size to
+    // the borrowed insert family — the set twins carry no value halves and
+    // the wide twins assemble the one i64 the 8-byte value slot stores.
+    ["rho_abi_table_new", [I, I], [I], true],
+    ["rho_abi_table_insert", [I, I, I, I, I, I], [], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -328,8 +338,8 @@ export function buildTextHelpers() {
       name: "rho_str_char_at",
       params: [I, I, I, I],
       results: [I],
-      calls: ["rho_alloc", "rho_drop"],
-      body: () => emitRhoStrCharAtBody(),
+      calls: ["rho_alloc", "rho_drop", "rho_str_index_build"],
+      body: (indexOf) => emitRhoStrCharAtBody(indexOf("rho_str_index_build")),
     },
     {
       name: "rho_str_chars_count",
@@ -337,6 +347,45 @@ export function buildTextHelpers() {
       results: [I],
       calls: ["rho_drop"],
       body: () => emitRhoStrCharsCountBody(),
+    },
+    // The side index's one builder (see emitRhoStrIndexBuildBody): the cold
+    // path every constant-time character reader shares — a count walk, one
+    // exact raw allocation, a fill walk, the slot store. Called only through
+    // a reader whose slot answered "not built".
+    {
+      name: "rho_str_index_build",
+      params: [I],
+      results: [I],
+      calls: ["rho_raw_alloc"],
+      body: () => emitRhoStrIndexBuildBody(),
+    },
+    // s.byteAt(i): one UTF-8 byte read, bounds-checked with the element
+    // access's kind-1 record (the call site staged in g_trap_offset).
+    {
+      name: "rho_str_byte_at",
+      params: [I, I],
+      results: [I],
+      calls: ["rho_drop", "__rho_trap"],
+      body: () => emitRhoStrByteAtBody(),
+    },
+    // s.sliceBytes(a, b): the byte window copied verbatim into a fresh
+    // string, validated at creation with the slice sugar's own law.
+    {
+      name: "rho_str_slice_bytes",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_alloc", "rho_drop", "__rho_trap"],
+      body: () => emitRhoStrSliceBytesBody(),
+    },
+    // s.charIndexAt(b): the byte offset's character index — the side
+    // index's reverse mapping, binary-searched; the offset is bounds-checked
+    // inclusive (b == len answers the scalar count).
+    {
+      name: "rho_str_char_index_at",
+      params: [I, I],
+      results: [I],
+      calls: ["rho_drop", "__rho_trap", "rho_str_index_build"],
+      body: (indexOf) => emitRhoStrCharIndexAtBody(indexOf("rho_str_index_build")),
     },
     // string.from_bytes / string.from_bytes_lossy: one decoder, two laws —
     // strict=1 answers Option[string] (None on any ill-formed byte), strict=0
@@ -683,7 +732,7 @@ export function buildInlineEnumDefs() {
     { name: "rho_map_get_o", params: [I, I, I, I, I], results: [I, I], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(WORD_SLOT) },
     { name: "rho_map_get8_o", params: [I, I, I, I, I], results: [I, J], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(WIDE_SLOT) },
     { name: "rho_map_get8f_o", params: [I, I, I, I, I], results: [I, F], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(F64_SLOT) },
-    { name: "rho_str_char_at_o", params: [I, I], results: [I, I], calls: ["rho_drop"], body: () => emitRhoStrCharAtInlineBody() },
+    { name: "rho_str_char_at_o", params: [I, I], results: [I, I], calls: ["rho_drop", "rho_str_index_build"], body: (indexOf) => emitRhoStrCharAtInlineBody(indexOf("rho_str_index_build")) },
     // The borrowed-receiver twins (rc-insert's scan-proven rewrite composes
     // the blind `_b` suffix): the identical lookup, the receiver's reference
     // left with the caller.
@@ -846,6 +895,14 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     // variant (the old body's bytes, unchanged).
     () => emitRhoPanicHookSetBody((name) => funcIndices.get(name)!),
     () => emitRhoPanicDispatchBody(() => types.intern([I, I], [])),
+    // The table doors (ordinals 98/99, appended so the existing ordinals
+    // never move): the boundary map/set parameter builders — the fresh-table
+    // door hands `rho_map_new` through its tag guard, the insert door
+    // dispatches to the borrowed insert family the door's own seed pulled
+    // in (see the table scan in emitWasm). The demand-family indices resolve
+    // through the same lazy map every boundary body reads.
+    () => emitRhoAbiTableNewBody((name) => funcIndices.get(name)!),
+    () => emitRhoAbiTableInsertBody((name) => funcIndices.get(name)!),
   ];
   return fixedBodyEmitters;
 }
@@ -974,6 +1031,8 @@ export const RUNTIME_DEPS: number[][] = [
   /* 95 rho_trap */ [], // reads the fixed trap record and the caller's buffer; calls nothing
   /* 96 __rho_panic_hook_set */ [2], // the previous registration's release walks its captures
   /* 97 __rho_panic_dispatch */ [], // one header load and the indirect dispatch, calls no fixed helper
+  /* 98 rho_abi_table_new */ [20, 38], // rho_map_new (and the wide twin through its own seed) hands through; the tag guard reports through __rho_trap
+  /* 99 rho_abi_table_insert */ [38], // the tag guard reports through __rho_trap; the borrowed insert family rides its own seed's calls chains
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

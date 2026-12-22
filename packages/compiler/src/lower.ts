@@ -162,6 +162,8 @@ export function lowerModule(
     coverage?: boolean;
     /** The release build's overflow-check opt-in (`EmitOptions.overflow`). */
     overflow?: "wrap" | "trap";
+    /** The division-by-constant strength reduction's switch (default on). */
+    strengthDivRem?: boolean;
     source?: string;
     path?: string;
     poolBase?: number;
@@ -187,6 +189,10 @@ export function lowerModule(
     // stamps the source-level i32/i64 arithmetic sites exactly as a debug
     // build does, with no other debug instrument joining.
     opts?.overflow === "trap",
+    // The division-by-constant strength reduction's switch (default on; the
+    // off value is the lab A/B harness's side of the i64-division record —
+    // one compiler, both sides).
+    opts?.strengthDivRem !== false,
   );
   const funcs: IrFunc[] = [];
 
@@ -222,10 +228,13 @@ export function lowerModule(
     for (const fn of funcs) {
       if (traceNames.has(fn.name)) continue;
       const entry = lowerer.addPoolString(fn.name);
-      // +20 skips the pool string object's header (strong_rc, weak_rc, type
-      // tag, len, capacity — the layout addString lays out) to the UTF-8
-      // bytes the trace entry names.
-      traceNames.set(fn.name, { ptr: lowerer.poolBase + entry.offset + 20, len: entry.len });
+      // +STATIC_STRING_DATA_OFFSET skips the pool string object's header
+      // (strong_rc, weak_rc, type tag, len, capacity, side-index slot — the
+      // layout addString lays out) to the UTF-8 bytes the trace entry names.
+      traceNames.set(fn.name, {
+        ptr: lowerer.poolBase + entry.offset + STATIC_STRING_DATA_OFFSET,
+        len: entry.len,
+      });
     }
   }
 
@@ -320,7 +329,12 @@ export function lowerModule(
       entries: new Map(
         Array.from(lowerer.poolEntries.entries()).map(([value, entry]) => [
           value,
-          { offset: entry.offset, len: entry.len, bytes: [] as number[] },
+          {
+            offset: entry.offset,
+            len: entry.len,
+            bytes: [] as number[],
+            ...(entry.idxOff !== undefined ? { idxOff: entry.idxOff } : {}),
+          },
         ]),
       ),
     },

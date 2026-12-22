@@ -207,7 +207,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       }
     } else {
       for (const item of parsed.module.items) {
-        if (item.kind === "ImplDecl") {
+        if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
           const target = item.targetType.kind === "NamedType" ? item.targetType.name : undefined;
           // The impl's own run decides first: a cfg'd-out impl is the
           // dropped variant of the whole block, and every method it carries
@@ -273,6 +273,11 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       simdDisabled: !simdSurfaceEnabled(opts?.build),
       features,
       ...(opts?.build?.define !== undefined ? { define: opts.build.define } : {}),
+      // The host-surface gate rides the single-file path exactly as the
+      // project driver applies it: the build's `[host] wasi` setting gates
+      // the WASI needs at their sites. (A single file is a program build —
+      // a status-returning main carries the `_start` wrapper.)
+      ...(opts?.build?.host?.wasi !== undefined ? { hostWasi: opts.build.host.wasi } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
@@ -379,18 +384,35 @@ function compileChecked(
      * stored enters `borrowedRecv` and every dup-shaped call site names the
      * source local under `borrowRecv` (rcborrow.ts) — `self.report()` inside
      * a mut body costs no retain/release pair. Test code and the lab A/B
-     * harness pass false to keep the owned pairs, so both sides of the
-     * record ride one compiler.
+     * harness pass false to keep the owned pairs, so both sides of the record
+     * ride one compiler.
      */
     readOnlyCallOpt?: boolean;
     path?: string;
     modulePath?: string;
     build?: EmitOptions;
+    /** The optimization level (see ProjectOptions.opt); the default is "speed". */
+    opt?: "none" | "size" | "speed";
+    /** The division-by-constant strength reduction's switch (default on). */
+    strengthDivRemOpt?: boolean;
     /** The root source, for the Result-main Err site suffix (see lowerModule). */
     source?: string;
   } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
+  // The level law: "speed" (absent) runs every pass — today's release bytes;
+  // "size" keeps the shrink passes and drops the growth passes (the unrolls,
+  // the unswitch, the vectorizer) with the inline budgets at half;
+  // "none" keeps only the semantically required shape — the lowering, the
+  // tail-call rewrite (the language's constant-stack recursion law: deep
+  // tail recursion is guaranteed to run, and at none the loop is the only
+  // shape that holds it), the deterministic RC insertion and the balance
+  // verifier — because the RC discipline is the memory model, not an
+  // optimization. Every level runs the verifier over whatever shape its
+  // passes left.
+  const opt = opts?.opt ?? "speed";
+  const skipOpts = opt === "none";
+  const sizeMode = opt === "size";
   // The build's debug flag decides whether debug_assert checks lower at all
   // (off: the call compiles to nothing, its condition never evaluated). The
   // instrumented `"full"` spelling implies the plain debug instruments and
@@ -404,6 +426,7 @@ function compileChecked(
     // lowering bakes every literal address with it; the emitter segments and
     // lays out the heap with the same number).
     ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
+    ...(opts?.strengthDivRemOpt !== undefined ? { strengthDivRem: opts.strengthDivRemOpt } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
@@ -421,55 +444,71 @@ function compileChecked(
     eliminateTailRecursion(ir);
   }
   // User-function inlining: see inline.ts for the pipeline-position argument
-  // and the eligibility/budget laws.
-  inlineFunctions(ir);
+  // and the eligibility/budget laws. The size level runs the same pass with
+  // the budgets at half (the item's "inline budgets down" — the per-caller
+  // growth cap floors to 1, the global budget to half).
+  if (!skipOpts) {
+    inlineFunctions(ir, sizeMode ? 0.5 : 1);
+  }
   // Closure devirtualization: see devirt.ts for the position argument (the
   // inliner's argument transfers expose caller-created closure objects as the
   // inlined bodies' plain locals, whose indirect calls are then statically
   // dispatchable) and the loop-stability/slot-shape laws.
-  devirtualizeCalls(ir);
+  if (!skipOpts) {
+    devirtualizeCalls(ir);
+  }
   // Scalar constant folding/propagation + block-local GVN: see constprop.ts
   // for the position argument (after inlining exposed the constants, before
   // the range analysis that reads folded producers) and the safety laws
   // (trap shapes never fold; only non-heap scalars are rewritten; the
   // balance verifier re-checks the module after it, like after every IR pass).
-  propagateConstants(ir);
+  if (!skipOpts) {
+    propagateConstants(ir);
+  }
   // Elision runs before rc-insert: the shapes it matches are the lowerer's,
   // and rc-insert treats the renamed `*_unchecked` calls like any other
   // element access when picking borrowed variants. The bulk-fill rewrite
   // also matches lowerer shapes and produces an ordinary heap-producing call
   // for rc-insert to see, so it sits between the two for the same reason.
-  elideBoundsChecks(ir);
-  rewriteBulkFills(ir);
-  // The bulk copy/fill rewrite matches post-elision shapes (the `_unchecked`
-  // names ARE its bounds proof) and emits an ordinary borrowed runtime call
-  // for rc-insert, so it sits in the same window as the bulk-fill rewrite.
-  rewriteBulkCopies(ir);
-  // Computed-fill pre-sizing trades a counting push loop's doubling sequence
-  // for one exact-capacity constructor plus bounds-proven element stores
-  // (see presize.ts). It runs AFTER the bulk-fill rewrite (a uniform-constant
-  // fill keeps its one-instruction memory.fill; the computed shapes this pass
-  // takes are exactly the ones bulkfill refuses) and BEFORE rc-insert, whose
-  // borrowed-call fold treats the rewritten stores like any elided set.
-  presizeComputedFills(ir);
-  unrollLcgRecurrences(ir);
-  // Loop unswitching sits before rc-insert (like the loop rewrites it
-  // neighbors): the two specialized copies it emits are ordinary code to
-  // rc-insert, and the hoist, strength-reduction and coalescing passes
-  // annotate and fold each copy independently afterwards.
-  unswitchInvariantLoops(ir);
-  // Element-wise loop vectorization rides the SIMD tier's own emitter
-  // machinery (the std/simd window calls and v128 lane ops are ordinary IR
-  // to everything downstream), so it runs only where the tier is on — an
-  // off-tier build is untouched, byte for byte. Its rewrite (a windowed main
-  // loop plus the original scalar body as the tail) is ordinary code to
-  // rc-insert like the rewrites above; see vec.ts for the firing law.
-  vectorizeElementwiseLoops(ir, simdSurfaceEnabled(opts?.build));
-  // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
-  // the two body copies are ordinary code to rc-insert, and the hoist,
-  // strength-reduction and coalescing passes annotate and fold each copy
-  // independently afterwards.
-  unrollCountingLoops(ir);
+  if (!skipOpts) {
+    elideBoundsChecks(ir);
+    rewriteBulkFills(ir);
+    // The bulk copy/fill rewrite matches post-elision shapes (the `_unchecked`
+    // names ARE its bounds proof) and emits an ordinary borrowed runtime call
+    // for rc-insert, so it sits in the same window as the bulk-fill rewrite.
+    rewriteBulkCopies(ir);
+    // Computed-fill pre-sizing trades a counting push loop's doubling sequence
+    // for one exact-capacity constructor plus bounds-proven element stores
+    // (see presize.ts). It runs AFTER the bulk-fill rewrite (a uniform-constant
+    // fill keeps its one-instruction memory.fill; the computed shapes this pass
+    // takes are exactly the ones bulkfill refuses) and BEFORE rc-insert, whose
+    // borrowed-call fold treats the rewritten stores like any elided set.
+    presizeComputedFills(ir);
+  }
+  // The growth passes (the LCG rewrite, the unswitch, the vectorizer, the
+  // counting-loop unroll) are the size level's casualties: each duplicates
+  // code for speed, so a size build runs without them and a none build with
+  // none of the passes above.
+  if (!skipOpts && !sizeMode) {
+    unrollLcgRecurrences(ir);
+    // Loop unswitching sits before rc-insert (like the loop rewrites it
+    // neighbors): the two specialized copies it emits are ordinary code to
+    // rc-insert, and the hoist, strength-reduction and coalescing passes
+    // annotate and fold each copy independently afterwards.
+    unswitchInvariantLoops(ir);
+    // Element-wise loop vectorization rides the SIMD tier's own emitter
+    // machinery (the std/simd window calls and v128 lane ops are ordinary IR
+    // to everything downstream), so it runs only where the tier is on — an
+    // off-tier build is untouched, byte for byte. Its rewrite (a windowed main
+    // loop plus the original scalar body as the tail) is ordinary code to
+    // rc-insert like the rewrites above; see vec.ts for the firing law.
+    vectorizeElementwiseLoops(ir, simdSurfaceEnabled(opts?.build));
+    // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
+    // the two body copies are ordinary code to rc-insert, and the hoist,
+    // strength-reduction and coalescing passes annotate and fold each copy
+    // independently afterwards.
+    unrollCountingLoops(ir);
+  }
   // Escape promotion dissolves every non-escaping struct constructor into
   // plain frame slots before rc-insert runs: the allocation and the
   // whole-object drop disappear, the fields become ordinary locals whose
@@ -478,26 +517,30 @@ function compileChecked(
   // against the lowerer's pre-insert shapes (see escape.ts for the
   // qualification law), so it sits in the pre-insert window like the loop
   // rewrites above it.
-  promoteNonEscapingStructs(ir);
+  if (!skipOpts) {
+    promoteNonEscapingStructs(ir);
+  }
   insertRc(ir);
   // The loop hoist reads `borrowRecv`, so it sits after rc-insert and before
   // the balance verifier, which re-checks the module including the hoists'
   // two plain non-heap field loads per receiver. Strength reduction reads the
   // hoist's annotations as its loop qualification and adds only plain non-heap
   // i32 computation, so the same verifier re-check covers it.
-  hoistInvariantAccess(ir);
-  reduceInductionAddresses(ir);
-  // Temp-local coalescing folds the lowerer's write-once copy chains at the
-  // IR level (non-heap operands only, so no RC interaction); the balance
-  // verifier re-checks the module after it, like after every IR pass.
-  coalesceTempLocals(ir);
+  if (!skipOpts) {
+    hoistInvariantAccess(ir);
+    reduceInductionAddresses(ir);
+    // Temp-local coalescing folds the lowerer's write-once copy chains at the
+    // IR level (non-heap operands only, so no RC interaction); the balance
+    // verifier re-checks the module after it, like after every IR pass.
+    coalesceTempLocals(ir);
+  }
   // Borrow-sandwich elision deletes the paired dup/drop around borrow-only
   // reads of heap locals (field/tag reads, storeField bases, borrowed call
   // arguments) — pure RC traffic the read never needed. The balance
   // verifier re-checks the module after it, like after every IR pass.
   // Default on; the off switch exists for the lab A/B harness and the
   // off-build pin (rcborrow.test.ts), not as a user feature.
-  if (opts?.borrowSandwichOpt !== false) {
+  if (!skipOpts && opts?.borrowSandwichOpt !== false) {
     elideBorrowSandwiches(ir);
   }
   // The indexed-element read's retained window (the sandwich's shape over
@@ -506,7 +549,7 @@ function compileChecked(
   // pins the array slot. Default on; the off switch exists for the lab A/B
   // harness and the byte-identity pins (element-read-elision.test.ts), not
   // as a user feature.
-  if (opts?.elementGetBorrowOpt !== false) {
+  if (!skipOpts && opts?.elementGetBorrowOpt !== false) {
     elideIndexedElementRetains(ir);
   }
   // The read-only user call's borrowed rewrite rides the same position: the
@@ -516,7 +559,7 @@ function compileChecked(
   // after it — a borrowed parameter is its existing borrowed-receiver law.
   // Default on; the off switch exists for the lab A/B harness and the
   // off-build pin (rcborrow.test.ts), not as a user feature.
-  if (opts?.readOnlyCallOpt !== false) {
+  if (!skipOpts && opts?.readOnlyCallOpt !== false) {
     elideReadOnlyCallRetains(ir);
   }
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
@@ -862,8 +905,8 @@ function runResultErrPayload(instance: WebAssembly.Instance, ptr: number): strin
   const mem = runMemory(instance);
   if (mem === undefined) return undefined;
   const len = mem.view.getUint32(ptr + 12, true);
-  if (len <= 0 || ptr + 20 + len > mem.bytes.length) return undefined;
-  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 20, ptr + 20 + len));
+  if (len <= 0 || ptr + 24 + len > mem.bytes.length) return undefined;
+  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 24, ptr + 24 + len));
 }
 
 /** One shadow-stack frame a debug build left behind: the calling function's name and the call site's source offset. */
@@ -1279,7 +1322,7 @@ export type { ParseResult };
 export { format, formatResult, formatConstDefault } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
-export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
+export type { AssocUse, CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
 export { reviveCheckResult } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
@@ -1292,7 +1335,7 @@ export { elideReadOnlyCallRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readSharedMemoryImport, readMemoryLimits, trapState, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, RhoFsUnavailable, simdSupported, readSharedMemoryImport, readMemoryLimits, trapState, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports, RhoTrapState } from "./host.js";
 export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
 export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";
@@ -1311,16 +1354,16 @@ export type { RecordedCall, WebglTranscript, WebglContext, WebglContextMaker } f
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
-export type { HostGroupName, BuildPolicyName } from "./capabilities.js";
+export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
-export { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, ABI_RECORD, ABI_VALUE_KIND_CODES, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, isObjectValue, isArrayValue } from "./abi.js";
+export { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, ABI_RECORD, ABI_VALUE_KIND_CODES, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, isObjectValue, isArrayValue, isCollectionValue } from "./abi.js";
 export { hostFunctionBridge, bridgeValType } from "./hostbridge.js";
 export { OPTIONAL_TABLE_EXPORT } from "./wasm/emit/exportsurface.js";
 export type { BridgeValType } from "./hostbridge.js";
-export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";
+export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind, RhoAbiCollectionKind } from "./abi.js";
 export { generateAbiJson } from "./abijson.js";
 export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
 export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";

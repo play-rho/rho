@@ -32,6 +32,9 @@ the sugar's lowering, and no snake spelling resolves anywhere.
 | `str_chars(s)` | `rho_str_chars` | `s.chars()` |
 | `str_char_at(s, i)` | `rho_str_char_at` | `s.charAt(i)` |
 | `str_chars_count(s)` | `rho_str_chars_count` | `s.charsCount()` |
+| `str_byte_at(s, i)` | `rho_str_byte_at` | `s.byteAt(i)` |
+| `str_slice_bytes(s, a, b)` | `rho_str_slice_bytes` | `s.sliceBytes(a, b)` |
+| `str_char_index_at(s, b)` | `rho_str_char_index_at` | `s.charIndexAt(b)` |
 | `str_from_bytes(b)` | `rho_str_from_bytes` | `string.fromBytes(b)` |
 | `str_from_bytes_lossy(b)` | `rho_str_from_bytes` (lossy flag) | `string.fromBytesLossy(b)` |
 | `str_into_bytes(s)` | `rho_str_into_bytes` | `string.intoBytes(s)` or `s.intoBytes()` |

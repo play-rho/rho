@@ -230,11 +230,20 @@ describe("inline enums: the two-layout law", () => {
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
     // main and _start carry).
+    // +113 on the constant-time character access landing: rho_drop's
+    // string branch (the side-index slot's raw buffer release) rides the
+    // disposal walk, and this module's charAt Option body consults the
+    // slot beside it.
     // −4 on item 96's temp-IR diet (5874 → 5870): find's compare/return
     // and main's eq/br_if pairs each lose their `local.set T; local.get T`
     // to the adjacent stack ride (the while fold's straight-line twin) —
-    // two bytes per pair on the two pairs this module spells.
-    assert.equal(result.wasm!.length, 5870);
+    // two bytes per pair on the two pairs this module spells. +13 on the
+    // [host] wasi recording (5983 → 5996 on this union): the capability
+    // list records the tiers the import section carries, and this
+    // module's status main carries the `_start` wrapper's `proc_exit` —
+    // one count byte plus the 12-char `wasi-streams` name.
+    assert.equal(result.wasm!.length, 5996);
+
     await runMain(src, 4);
   });
 

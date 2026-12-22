@@ -37,6 +37,7 @@ import {
   EnumDecl,
   ExternDecl,
   Expr,
+  ExtDecl,
   FnDecl,
   IfExpr,
   ImplDecl,
@@ -405,7 +406,13 @@ function formatTypeExpr(t: TypeExpr): string {
       return `(${t.elems.map(formatTypeExpr).join(", ")})`;
     case "ArrayTypeExpr":
       // The fixed-array type prints exactly as written: element, semicolon,
-      // length — one space on each side of the semicolon.
+      // length — one space on each side of the semicolon. A length written
+      // as an associated-const projection (`[f32; T.CAP]`) prints the
+      // projection back — the resolved value is the checker's, never the
+      // formatter's.
+      if (t.lengthProj !== undefined) {
+        return `[${formatTypeExpr(t.elem)}; ${t.lengthProj.head}.${t.lengthProj.member}]`;
+      }
       return `[${formatTypeExpr(t.elem)}; ${t.lengthText}]`;
     case "ErrorType":
       return "_";
@@ -495,7 +502,14 @@ function formatTypeParams(typeParams?: string[], bounds?: TypeParamBound[]): str
   const printed = typeParams.map((p) => {
     const bound = byParam.get(p);
     if (bound === undefined) return p;
-    return `${p}: ${bound.traits.map((t) => t.name).join(" + ")}`;
+    const traitText = bound.traits
+      .map((t) =>
+        t.assoc !== undefined && t.assoc.length > 0
+          ? `${t.name}[${t.assoc.map((c) => `${c.name} = ${formatTypeExpr(c.type)}`).join(", ")}]`
+          : t.name,
+      )
+      .join(" + ");
+    return `${p}: ${traitText}`;
   });
   return `[${printed.join(", ")}]`;
 }
@@ -966,7 +980,10 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       // never-lose-a-comment law). The repeat spelling `[v; N]` keeps its
       // one value and the count after the semicolon.
       if (expr.repeat !== undefined) {
-        return `[${formatExpr(ctx, expr.elems[0]!, level)}; ${expr.repeat.count}]`;
+        const count = expr.repeat.countProj !== undefined
+          ? `${expr.repeat.countProj.head}.${expr.repeat.countProj.member}`
+          : `${expr.repeat.count}`;
+        return `[${formatExpr(ctx, expr.elems[0]!, level)}; ${count}]`;
       }
       return `[${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")}]`;
     case "MapLitExpr":
@@ -1081,7 +1098,10 @@ function fmtW(
       // The repeat spelling `[v; N]` has one value and a count — nothing to
       // break, so it prints flat even on the breaking path.
       if (expr.repeat !== undefined) {
-        out = `[${formatExpr(ctx, expr.elems[0]!, level)}; ${expr.repeat.count}]`;
+        const count = expr.repeat.countProj !== undefined
+          ? `${expr.repeat.countProj.head}.${expr.repeat.countProj.member}`
+          : `${expr.repeat.count}`;
+        out = `[${formatExpr(ctx, expr.elems[0]!, level)}; ${count}]`;
         break;
       }
       // falls through: the ordinary element list
@@ -1334,17 +1354,35 @@ function formatEnumDecl(ctx: FormatContext, e: EnumDecl): string {
 
 function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
   const pub = t.isPub ? "pub " : "";
-  const methods: Printable[] = t.methods.map((m) => ({
-    span: m.span,
-    print: () => {
-      const ret = m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : "";
-      return `fn ${m.name}(${formatParams(m.params)})${ret};`;
-    },
-  }));
+  // The associated requirements print with the methods, in written order
+  // (the two member families interleave freely in the source, so the list
+  // sorts by span — the written order). A `type Item;` / `const CAP: i32;`
+  // requirement rides its own span like a method's, so a comment above it
+  // stays placed (the never-lose-a-comment law).
+  const members: Printable[] = [
+    ...(t.assocTypes ?? []).map((at) => ({
+      span: at.span,
+      print: () => `type ${at.name};`,
+    })),
+    ...(t.assocConsts ?? []).map((ac) => ({
+      span: ac.span,
+      print: () => `const ${ac.name}: ${formatTypeExpr(ac.type)};`,
+    })),
+  ];
+  members.sort((a, b) => a.span.start - b.span.start);
+  for (const m of t.methods) {
+    members.push({
+      span: m.span,
+      print: () => {
+        const ret = m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : "";
+        return `fn ${m.name}(${formatParams(m.params)})${ret};`;
+      },
+    });
+  }
   return printBraced(
     ctx,
     `${pub}trait ${t.name} `,
-    methods,
+    members,
     t.nameSpan.end,
     t.span.end,
     0,
@@ -1354,7 +1392,22 @@ function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
 
 function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
   const target = formatTypeExpr(im.targetType);
-  const methods: Printable[] = im.methods.map((m) => ({
+  // The associated bindings print ahead of the methods, in written order
+  // (the two families interleave freely in the source, so the list sorts by
+  // span): `type Item = U;` / `const CAP: i32 = 64;` on their own spans, so
+  // a comment above a binding stays placed like a method's.
+  const methods: Printable[] = [
+    ...(im.assocTypes ?? []).map((at) => ({
+      span: at.span,
+      print: () => `type ${at.name} = ${formatTypeExpr(at.type)};`,
+    })),
+    ...(im.assocConsts ?? []).map((ac) => ({
+      span: ac.span,
+      print: () => `const ${ac.name}: ${formatTypeExpr(ac.type)} = ${formatExpr(ctx, ac.init, 0)};`,
+    })),
+  ];
+  methods.sort((a, b) => a.span.start - b.span.start);
+  methods.push(...im.methods.map((m) => ({
     span: m.span,
     // A method's `#[...]` attributes print above it exactly like a top-level
     // item's (`formatItem`): dropping them would silently rewrite the
@@ -1372,7 +1425,7 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
         `${ind(level)}${fnText(ctx, m, level)}`,
       ].join("\n");
     },
-  }));
+  })));
   // The trait header prints its type arguments when written (`From[ParseErr]`
   // — the `?` conversion impl); other traits carry none.
   const traitArgs =
@@ -1389,6 +1442,41 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
     methods,
     im.targetType.span.end,
     im.span.end,
+    0,
+    "blank",
+  );
+}
+
+/**
+ * An extension block prints like an impl block with the `ext` header: the
+ * block's own type parameters ride the keyword (`ext[T, U]`), the target
+ * type follows, and the methods print exactly like impl methods (their
+ * attributes above them, bodies whole). The formatter never loses a comment:
+ * the printUnits walk places each method's lead comments by span, same as an
+ * impl's.
+ */
+function formatExtDecl(ctx: FormatContext, ex: ExtDecl): string {
+  const target = formatTypeExpr(ex.targetType);
+  const methods: Printable[] = ex.methods.map((m) => ({
+    span: m.span,
+    print: (level: number) => {
+      const attrs = m.attributes ?? [];
+      if (attrs.length === 0) return fnText(ctx, m, level);
+      const attrLines = attrs.map((a) => formatAttributes([a]).trimEnd());
+      return [
+        attrLines[0]!,
+        ...attrLines.slice(1).map((line) => `${ind(level)}${line}`),
+        `${ind(level)}${fnText(ctx, m, level)}`,
+      ].join("\n");
+    },
+  }));
+  const params = ex.typeParams !== undefined && ex.typeParams.length > 0 ? `[${ex.typeParams.join(", ")}]` : "";
+  return printBraced(
+    ctx,
+    `ext${params} ${target} `,
+    methods,
+    ex.targetType.span.end,
+    ex.span.end,
     0,
     "blank",
   );
@@ -1491,6 +1579,8 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl>): st
       return formatTraitDecl(ctx, item);
     case "ImplDecl":
       return formatImplDecl(ctx, item);
+    case "ExtDecl":
+      return formatExtDecl(ctx, item);
     case "ExternDecl":
       return formatExternDecl(item);
     case "ConstDecl":

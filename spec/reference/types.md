@@ -96,7 +96,10 @@ carries it as an immediate — so a runtime lane is a compile error, not a loop.
 Window loads and stores move whole vectors between memory and locals:
 `Array[f32].loadF32x4(i)` / `Array[i32].loadI32x4(i)` index ELEMENTS (one 4-element
 window per access), the `Bytes` twins index BYTES (one 16-byte window), and each
-store is the same law in reverse. Checked windows trap exactly like element access
+store is the same law in reverse. The slice views ride the same windows:
+a `Slice[f32]`/`Slice[i32]` element view indexes 4-element windows, a `Slice[byte]`
+view indexes 16-byte windows (and carries both lane families — its elements are
+bytes), each checked against the view's own length with the same record. Checked windows trap exactly like element access
 when the whole window does not fit (`i + 4 <= len`, `b + 16 <= lenBytes` — same trap
 kind, the failing index and the length in the record), and the ordinary range
 analysis elides the check where a loop proves the whole window in range (sliding
@@ -517,8 +520,9 @@ the same value `.get(i)` and `.getUnchecked(i)` answer); writes on both — a `B
 compound form wraps at the byte edge exactly as `push` does. Like `set`, an index write
 needs no `mut` on the binding holding the collection: the array or buffer object itself
 is what mutates. Maps, sets and strings take no index: the diagnostics name their
-accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in` or
-`s.charAt(i)`), and indexing any other type is rejected outright.
+accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in`,
+`s.charAt(i)` for one character or `s.byteAt(i)` for one byte), and indexing any other
+type is rejected outright.
 
 *Landed 2026-12-18 (the indexed place): a field write through an index path
 compiles. `items[0].n = 5` over a `let mut items: Array[Item]` is a real
@@ -840,7 +844,18 @@ the re-slice spelling as the way back) — while the binding keeps holding
 its owned reference: rc-insert still sees an ordinary owned slot and
 drops it exactly once at scope end, so the reference count cannot reach
 zero while `s` lives and the balance checker needs zero changes. The
-observing reads stay legal: `xs.len()`, `xs[i]`, `xs.get(i)` read the
+silence is scoped: the scope that created the view ends with an un-move —
+the pending restore is the scope's parting act — so after the block `xs`
+is an ordinary mutable binding again (writes, `push`, reassignment and a
+fresh root view are all legal), while a use inside the view's scope still
+refuses with the moved-into-a-view voice. A view bound further out — an
+assignment into a `let mut t` whose scope is shallower than the creating
+block's — holds the silence to the shallowest live view's scope, because
+the chain's outlives law permits bindings shallower than the intermediate
+views and the shallowest one's scope is the honest reset point; a
+caller-side freeze (a function returning a view over its parameter) lifts
+the same way, at the statement's scope. The observing reads stay legal:
+`xs.len()`, `xs[i]`, `xs.get(i)` read the
 header or one element through the binding's own slot — they extend
 nothing, move nothing, and neither the leak check nor the balance checker
 changes (a read inside a closure body still refuses: the closure object
@@ -867,8 +882,10 @@ slots stay writable), exactly like the binding view's reads. The freeze
 is SCOPED: it ends when the view's scope ends, so a loop body can take a
 fresh per-iteration view of an outer root
 (`for row in 0..img.h { let v = img.data[row * img.w..row * img.w + img.w]; }`)
-with no loop rule of its own — the binding loop rule exists because the
-binding's silence is permanent; the field-path freeze is not. One field
+with no loop rule of its own — the binding loop rule exists because a
+second iteration would take a second root view of an already-moved
+binding (one binding, one root view), whatever the silence's span; the
+field-path freeze has no such second view to fear. One field
 path yields one root view (a second live view over the SAME path refuses;
 re-slice the view instead); sibling fields can hold views at the same
 time. The outlives law rides the shared machinery, with the field-path view's
@@ -957,16 +974,34 @@ included, since a callee receives copies — is length-neutral for it), so
 sites whose index interval stays inside `[0, len)` lose their check
 groups under the same deletion fixpoint, and a loop whose every tracked
 receiver is a view keeps the view's own body law (a heap law beside a
-slice bound stays strict: a foreign call could reach the array). Still
-waiting: the pre-sizing pass never meets a slice (it fills fresh arrays
-by push), and the bulk fill/copy recognitions still refuse slice-store
-loops (their flat-body law and receiver chase are keyed on collections,
-not views, and a rewrite would need to materialize the view words the
-loop splice removes; fill/copy over a slice window is named follow-up).
+slice bound stays strict: a foreign call could reach the array). The
+same counting law reached the passes that used to key on collections
+only. The pre-sizing pass accepts a slice view's length as the bound: a
+fresh-array push loop whose condition reads the view's own len word (a
+`while i < s.len()` condition snapshot, or its hoisted `let n = s.len()`
+form) pre-allocates exactly that capacity, refusing on any write to the
+view or its root between the hoisted read and the loop. The bulk fill
+and copy recognitions key on slice windows too: a fill loop whose bound
+is the view's own length and whose value traces to a producer outside
+the loop becomes ONE `memory.fill` through the view's owner word, and a
+copy loop over two windows becomes ONE `memory.copy` — the same
+proofs as the collections (the counting law's deleted check groups, or
+the explicit `*Unchecked` names), with the loop-invariant view words
+materialized where the rewrite's splice needs them; a rebind of the
+view inside the loop keeps the scalar spelling. The SIMD windows joined
+the surface: a `Slice[f32]`/`Slice[i32]` element view's
+`loadF32x4(i)`/`loadI32x4(i)` index 4-element windows and a byte view's
+index 16-byte windows, checked against the view's own length with the
+element check's record, riding the same unchecked helpers over the
+view's owner word (no new runtime functions) — a byte view carries both
+lane families (its elements are bytes), an element view wants its own
+(E0206 names the family), stores refuse through a `let` view (E0218)
+and through a view whose root is moved (E0200), and the pinned bytes
+match the array twin's. And the move itself learned to end: the
+scope-end un-move above is the reset the first slice lacked — the root
+is usable again after the view's scope, and still refused inside it.
 Outside a proven loop every slice access keeps its check, and the
-explicit `*Unchecked` hatch is unchanged. SIMD windows over slices and
-scope-end un-move are out of scope for 0.1.x too: named follow-ups, not
-commitments.
+explicit `*Unchecked` hatch is unchanged.
 
 ### Inline enums: the two-layout law
 
@@ -1274,8 +1309,9 @@ requires a mutable root. The write surface: a field write (`p.x = v`),
 a builtin mutator call (`push`, `pop`, `set`, `setUnchecked`, `insert`,
 `removeAt`, `clear`, `truncate` on an `Array`; `push`, `set`,
 `setUnchecked` on `Bytes`; `set`, `remove` on a `Map`; `add`, `remove` on
-a `Set`; `setUnchecked` on a `Slice`; the SIMD window stores
-`storeF32x4`/`storeI32x4` and their `*Unchecked` twins), an index write
+a `Set`; `setUnchecked` and the SIMD window stores (`storeF32x4`/
+`storeI32x4` and their `*Unchecked` twins) on a `Slice` — the same window
+stores the `Array` and `Bytes` surfaces already carry), an index write
 (`a[i] = v` and its compound forms, over an `Array`, `Bytes`, a fixed
 array or a slice), and a `mut self` call (`c.bump()`). Each refuses with
 E0218 when the receiver's root binding is a `let`, in the mut-self voice
@@ -1291,7 +1327,7 @@ xs.push(1)` compiled — the one place the law did not reach.
 
 Readers stay free on `let`: `get`, `getUnchecked`, `len`, `has`, `keys()`,
 `values()`, `getOr`, `contains`, `indexOf`, `first`/`last`, `chars()`, the
-snapshot and slice reads — iteration included, because `for (k, v) in m`
+SIMD window loads, the snapshot and slice reads — iteration included, because `for (k, v) in m`
 snapshots the table at loop entry, so iterating a `let` map is a read, not
 a write.
 

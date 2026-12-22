@@ -14,7 +14,12 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * only, one `fn drop(mut self)`, no return value, no generic-parameter
  * form, no `dyn Drop`, no re-declared trait). The byte pins hold the
  * release build to the pre-hook shape for Drop-free programs: the hashes
- * were captured from master f501a32c's compiler and must not move.
+ * were captured from master f501a32c's compiler and re-captured whenever a
+ * deliberate whole-module shape lands (last: the constant-time character
+ * access landing — the string header's side-index slot moved every string
+ * object's layout and rho_drop gained the side-index release branch, so
+ * every Drop-free hash moved; trivial, which carries no drop walk delta,
+ * held).
  */
 
 function errorsOf(source: string): { code: string; message: string }[] {
@@ -534,16 +539,35 @@ describe("drop hooks: the byte-identity law", () => {
   // addition, the panic-hook record): one byte per module — the minor
   // half-word's low byte — with the sizes and the codegen untouched, and
   // the four hashes re-recorded on the composite with that mover named.
-  // Item 96's temp-IR diet then shaved each allocating pin (structs −4
-  // 6581 → 6577, weak −4 5181 → 5177, strings −12 8738 → 8726): the
+  // The tuple/collection boundary kinds then bumped it to 1.2 (the reserved
+  // band's first allocations, the same one-byte prologue mover): the sizes
+  // hold and the four hashes re-record on the composite with that mover.
+  // Item 96's temp-IR diet then shaved each allocating pin (structs −4,
+  // weak −4, strings −12): the
   // adjacent fold pairs `local.set T; local.get T` for the if/store/return
   // shapes away (the producer rides the operand stack into its consumer,
   // the while-condition fold's straight-line twin), two bytes per pair on
   // each site the pins' bodies spell — trivial stays byte-exact (its body
   // has no producer-consumer pair). Hashes recomputed over the same
-  // sources, mover named.
+  // sources on the union, both movers named. The constant-time character
+  // access landing then re-captured three pins on its union (structs
+  // 6686, weak 5278, strings 8831 — rho_drop's string branch, the
+  // side-index slot's raw buffer release, riding every module's disposal
+  // walk), and the [host] wasi recording adds +13 to every pin on this
+  // final union (structs 6686 → 6699, weak 5278 → 5291, strings 8831 →
+  // 8844): the capability list records the tiers the import section
+  // carries, and each pin's status main carries the `_start` wrapper's
+  // `proc_exit` — one count byte plus the 12-char `wasi-streams` name;
+  // trivial holds its 1374 (1361 + the same 13). Hashes recomputed on
+  // the composite with every mover named. The [host] wasi recording
+  // then added +13 to every pin (1361 → 1374, 6577 → 6590, 5177 → 5190,
+  // 8726 → 8739): the capability list records the tiers the import
+  // section carries, and each pin's status main carries the `_start`
+  // wrapper's `proc_exit` — one count byte plus the 12-char
+  // `wasi-streams` name — the same +13 on all four, hashes recomputed on
+  // the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1361, sha256: "ba378ce113b35a53dc5bd6466307111ae906ef91b8e3ed4bce48a6fc30459cf8" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "d954f7d27aeb8a750fa049a715ae2c801ab7fe851fb359acb39662af2ca42000" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -560,7 +584,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6577, sha256: "b3be700cbc843d87eb7fc50d659f00fc13ef506fb7089b6709e24633a7d8d52b" },
+`, bytes: 6699, sha256: "dedfdaba7f6a70cb94faf4be4b71e14cbca1a67e929c95c452816088fabe88da" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -570,7 +594,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5177, sha256: "6846a8e8d866b0da5c39e5a6356a2dfbdff6b7d9711971919319ccd1ce19646a" },
+`, bytes: 5291, sha256: "93c684b6f0008e004720e24aad5b9b4c28a291e796fd3c74a36f8ece66b3bea5" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -588,7 +612,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8726, sha256: "df930eb30e01557e865439be7f2ad995384a255384ed52129c1515cfc11200d5" },
+`, bytes: 8844, sha256: "d8306a7d82f07b002ffe515bdbe83a1a278bf8ea8d94f11dab6e45bf18015ef9" },
   ];
 
   for (const pin of PINS) {

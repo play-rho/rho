@@ -104,14 +104,20 @@ sub-module's page; the pages' signatures and doc comments are generated
 from the package's sources as the std pages' are; the site's test pins
 the libraries' pages and their search entries.
 
-## 52. The ABI — phases 4 to 6
+## 52. The ABI — phases 4 and 5
 
 **Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
 conformance leg (a), core is a package whose bytes are identical to the
 emitted runtime's, core.builtins is rho source and `std = false` is proven.
 What the spec marks *in flight* is still open: the dynamic library
-artifacts, cross-module linking, the bootstrap set and the declared host
-surface.
+artifacts and cross-module linking. (Phase 6 landed: the `[host] wasi`
+setting — `none | streams | fs | full`, the manifest spelling over the
+tier recording — with `none` making `print` a compile error naming the
+setting (E0237), the declared subset recorded in `rho_abi` with the
+fixed imports riding it, and a host binding no fs shim refusing by name
+at instantiate on `rho run`'s loader and the shared runtime loader
+alike; the bootstrap module itself is `packages/core/no_core`, landed
+whole.)
 
 **Change.** (4) `rho build --lib`'s dynamic shape — `<name>.wasm` importing
 `rho.core` and the modules it uses, `<name>.js` (a one-function loader),
@@ -134,20 +140,15 @@ does not reach has its body replaced with `unreachable` (no index remap,
 no instruction decoded), every
 unreferenced data segment is dropped whole, from the per-function callee
 and segment lists the section carries — and module and section are
-rewritten together. (6) The `no_core` bootstrap module.
-`[host] wasi = "none" | "streams" | "fs" | "full"`
-names the manifest spelling over the tier recording that stands
-(`wasi-streams`/`wasi-fs` in `rho_abi`, preview1 declared in exactly
-`std/stream` and `std/fs`, a host binding no fs shim refusing by name at
-instantiate): `none` makes `print` a compile error naming the setting.
+rewritten together.
 
 **Acceptance.** The conformance test's legs (b) and (c): a dynamic module
 loads against a core instance from plain JavaScript with no rho package on
 the page, and a module whose `coreMajor` differs, or whose required
 `coreMinor` the running core does not meet, is refused with a
-`TypeError` naming both. `[host] wasi = "none"` makes `print` a compile
-error naming the setting. The
-release artifact of a dynamic library has no name section and, besides its
+`TypeError` naming both. The
+release artifact of a dynamic library has no name section and, besides
+its
 `#[export]` names, only `$`-prefixed link exports. A library's `.d.ts`
 contains no `rho_*` identifier and constructs every exported type through
 `Type.new`. A consumer that reaches two of a binary dependency's forty
@@ -250,51 +251,6 @@ item 118's matrix names the engines whose default is `unwind`.
 
 ## Language
 
-### 58. Generic methods' own type parameters, partial impls, generic functions as values
-
-**Why.** `impl Lazy[T, U] { pub fn map[V](…) }` is refused — "methods of a
-generic impl cannot declare their own type parameters" — so `map`,
-`andThen` and every combinator that changes a type parameter is a free
-function and the chain breaks (`lab/notes/std-iter-lazy.md`'s "compiler
-roadmap feed"); `impl Lazy[T, i32]` is refused, so a specialization is a
-different type; and `fn id[T]` is not a value, so a generic function
-cannot be passed where a fn type is expected.
-
-**Change.** (1) A method may declare type parameters of its own,
-instantiated per call site under the monomorphizer's existing budget (the
-method's key becomes `Impl[T…].method[V…]`). (2) *Impl ownership*, four
-laws — what lets a reader resolve a call by looking at one module, and a
-package author extend a type without owning it: an inherent `impl` is
-written only in the type's own module; an inherent impl may fix some of
-the type's parameters (`impl List[T] { … }` and `impl List[i32] { … }`)
-and a call resolves to the most specific inherent impl whose parameters
-all match — two equally specific ones are E0200 naming both; two trait
-impls of one trait for one type never overlap (coherence, the same
-E0200); and a trait impl is written only in the trait's module or the
-type's, never in a third one (the orphan law). (3) *Extension methods* are
-the openness the orphan law would otherwise cost: `ext[T] List[T] { pub fn
-sum() -> T; }` in any module adds methods to a type it does not own —
-static dispatch, found by the ordinary method lookup, listed by `rho doc`
-under the type; an `ext` of a parameterized instance (`ext List[i32]`) is
-refused — specialization belongs to inherent impls. (4) A reference to a
-generic function without type arguments is a type error naming the
-instantiation to write (`id[i32]` as a value), with the inference from the
-expected fn type where one is given. Nothing is inferred from an impl's
-existence: a type argument comes from the call site or the expected type.
-These laws land in `spec/reference/generics.md`; across a binary package
-the boundary is the decisions table's (a generic item is a source-package
-item).
-
-**Acceptance.** `std/iter`'s lazy view gains `map`/`andThen` as methods and
-its driver's pins hold byte-for-byte on output; a `List[i32]`-only method
-compiles beside the generic impl and the ambiguity is pinned; `id[i32]`
-passes as `fn(i32) -> i32`; the LSP's hover shows the method's own
-parameters; the `.d.ts` of an exported generic function names the
-instantiation; an inherent `impl` in a third module is refused by name
-and the same method written as an `ext` compiles; two overlapping trait
-impls are E0200 naming both; `ext` methods appear in completion and in
-`rho doc`.
-
 ### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
 
 **Why.** A `dyn Shape` cannot be downcast to its concrete type or upcast to
@@ -366,9 +322,9 @@ type word, a value struct's fields in place) becomes a first-class
 *element* layout: `Array[T]`, fixed arrays, struct fields and tuple
 elements may hold an inline enum or value struct with no header per
 element; the element read answers a copy (the group's existing value
-semantics); a closure may capture one; and the boundary carries it
-(item 79's wire kinds). The escape pass's boxed-enum widening (item 99)
-and this item share the layout record.
+semantics); a closure may capture one; and the boundary carries it (the
+landed tuple and collection wire kinds). The escape pass's boxed-enum
+widening (item 99) and this item share the layout record.
 
 **Acceptance.** `Array[Option[i32]]` of 100k entries allocates one object
 (the alloc-log pin), reads and writes correct through `for`, `push` and
@@ -376,62 +332,6 @@ and this item share the layout record.
 inside an array round-trips; a closure capturing an inline enum compiles
 and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
 layout record names the element layout.
-
-### 64. Constant-time character access, and `string.byteAt`
-
-**Why.** `charAt(i)` decodes from the start — O(1) only on ASCII strings
-through the ASCII flag (3 ns/call); a non-ASCII string indexed in a loop
-is quadratic. And there is no byte-level read on a string at all: `s[0]`
-is E0200 with a hint, and byte-wise work must go through `intoBytes()`.
-
-**Change.** (1) A string carries an optional side index (scalar index →
-byte offset) that `charAt`, `charsCount`-relative access and the new
-`charIndexAt(byteOffset)` consult. Its owner is the string object: the
-header reserves one slot for it in every form, the slot is part of the
-layouts record, and a null slot means "not built". A *static* string — a
-literal or a constant-pool string — that holds a non-ASCII scalar gets
-its index at build time as a data segment, so nothing is built at run
-time. A *heap* string builds it lazily on its first non-ASCII indexed
-read; an ASCII string never builds one. The index moves with the string
-and can never go stale, because a string is immutable (the types
-reference): a retain shares it, and a concatenation or any other
-operation that produces a new string answers an unbuilt slot.
-(2) `s.byteAt(i) -> byte` (traps with a
-located record out of range), `s.byteLen()` (today's `len()`), and
-`s.sliceBytes(a, b) -> string` validated at creation. The encoding
-library stays `std/text`'s (`codePointAt`, `utf8Width`, `Utf8Feed`,
-UTF-16, Latin-1) — the string type gains indexing, not a second encoder.
-
-**Acceptance.** A 10k-scalar CJK string indexed 10k times reads in linear
-time (the lab record states the ns/call against the ASCII number); the
-side index is built at most once per heap string, at run time never for a
-literal, and never for ASCII; `byteAt`
-pins the UTF-8 bytes of a mixed string; the memory cost is recorded (the
-index is 4 bytes per scalar, built once).
-
-### 66. Slice follow-ups: bulk fill and copy, SIMD windows, scope-end un-move
-
-**Why.** A slice window over an `Array` or `Bytes` is a move-based view
-with stated laws; three named follow-ups are open (`spec/reference/types.md`:
-821–830): a fill or copy over a slice window is not recognized as a bulk
-operation (the loop stays element-wise), the pre-sizing pass ignores
-slices, no SIMD window reads a slice, and a sliced binding stays moved
-until it dies even when the view is already gone.
-
-**Change.** (1) `bulkfill.ts`/`bulkcopy.ts` recognize `fill`/`copy` over
-slice windows (`memory.fill`/`memory.copy` under the same thresholds);
-presize treats a slice's length as a bound. (2) `slice.loadF32x4(i)` /
-`storeF32x4` and the `i32x4` twin (the same window machinery the array
-and `Bytes` surfaces have). (3) Scope-end un-move: a slice's move of its
-root ends at the scope where the last view dies (the lifetime analysis
-the move rules already carry), so the root is usable after the view's
-scope.
-
-**Acceptance.** The fill/copy over a 4 KB slice emits one `memory.fill`
-(pinned in the emit tests) and runs faster than the element loop in the
-lab record; the slice SIMD window's pins match the array twin's bytes;
-a root used after the view's scope compiles and a use inside it is still
-E0219 with its fix.
 
 ### 69. Path aliases and `#[cfg(target(…))]`
 
@@ -449,26 +349,6 @@ law that every `cfg` arm has a fallback or the build refuses by name.
 **Acceptance.** An example aliases a three-deep path and the formatter and
 LSP rename respect it; a file with browser/node/wasmtime arms compiles
 under each target and the capability page shows which arm built.
-
-### 70. Closure parameter inference without an expected type
-
-**Why.** `let f = fn(x) => x * 2;` is E0207 ("no inference for untyped
-closures yet") followed by a second, cascading E0205 (`'<error>' is not
-callable`) — the first is a language gap (Rust and TypeScript both infer
-from the body), the second is noise.
-
-**Change.** An untyped closure's parameters are inferred from the body
-when every use of the parameter agrees: a binary operator with a typed
-operand, a method call on a typed receiver, a return of a typed value, a
-comparison; a disagreement is E0207 naming the two uses. Where inference
-has nothing to go on the parameter stays an error — with one diagnostic,
-never a cascade. The expected-type path (a closure passed to a typed
-parameter) is unchanged.
-
-**Acceptance.** `let f = fn(x) => x * 2;` infers `fn(i32) -> i32` and
-`fn(s) => s.len()` infers `string`; a conflicting use is one error naming
-both; the cascade is gone (pinned as "exactly one diagnostic"); the LSP
-hover shows the inferred type.
 
 ### 73. Variadics
 
@@ -501,24 +381,6 @@ the formatter and the syntax index carry the forms.
 (`fn f(a: i32...)` called with a string) are pinned; the alloc-free
 variant's alloc-log reads zero; the exported form's `.d.ts` and glue
 round-trip through the Chrome leg.
-
-### 75. Associated types and constants
-
-**Why.** `std/iter`'s `Lazy[T, U]` carries two parameters because a trait
-cannot name its element type; a trait cannot offer a constant its impls
-set (`trait Buf { const CAP: i32; }`). Second wave, after items 58, 60
-and 61; item 62's `Index` names its element through it.
-
-**Change.** `trait Iter { type Item; fn next(mut self) -> Option[Item]; }`
-— an associated type, bound in the impl (`type Item = i32;`), usable as
-`T.Item` where `T: Iter`, and an associated `const` with the same binding
-law; generic bounds may constrain the associated type (`T: Iter<Item =
-i32>`).
-
-**Acceptance.** `std/iter`'s lazy view is rewritten over an associated
-`Item` with its driver's output unchanged; an associated const feeds an
-array length; the LSP renames through the projection; the errors page
-pins the unbound-type refusal.
 
 ### 76. Compile-time evaluation, opt-in
 
@@ -612,32 +474,6 @@ function instantiates at 4,096 without unrolling; the compile-scaling
 pins hold; the reference states the law.
 
 ## The JavaScript boundary
-
-### 79. Tuples and heap-element collections across the boundary
-
-**Why.** A tuple crosses an export today only because the ABI reads it as
-a struct with fields `0`, `1`, … — TypeScript sees `{ 0: number, 1: string
-}` where rho wrote `(count, name)`, and there is no tuple kind to build
-on — and `Array[string]`, `Map` and `Set` of heap elements have no
-element-by-element mapping (E0228 names them): a function answering a
-list of strings cannot be exported at all.
-
-**Change.** The ABI gains a tuple kind (a fixed-length array mapping,
-position-based) and the element-walking kinds: `Array[string]` ↔
-`string[]`, `Array[T]` of an exported struct ↔ the class's array, `Map[K,
-V]` ↔ a `Map` (insertion order documented), `Set[T]` ↔ a `Set`, with the
-copy law (a deep copy on the way out, converted element by element; views
-do not apply) and the validation law on the way in (every element checked
-before anything crosses, errors naming the index). The `.d.ts` carries
-the TS types; the wire layout is the ABI's existing array and table
-layouts walked by the runtime package; the kinds take numbers from the
-record grammar's reserved range (item 125).
-
-**Acceptance.** The boundary value table's round-trip tests cover each
-new kind (out and in), the boundary fuzz covers them, and the validation
-errors name the element; `spec/abi.md`'s chapter 4 states the cells; the
-`.d.ts` of an export answering a tuple and a `Map[string, i32]` is
-strict-tsc clean.
 
 ### 80. Closures out, opaque JS references, and `extern "ns" class`
 
@@ -818,7 +654,8 @@ their types twice.
 **Change.** `rho externs from <pkg> [-- members …]` reads a package's
 `.d.ts` and emits `extern "ns" class …` declarations (item 80) for the
 members the project uses — functions, methods, accessors, constructors —
-mapping TS types to rho's (item 79's kinds; unsupported members are
+mapping TS types to rho's boundary kinds (the landed table's kinds;
+unsupported members are
 skipped and named). The output is an ordinary `.rho` file the project
 edits and commits.
 
@@ -855,8 +692,9 @@ JSON-shaped host object, an untyped event payload — has no rho type:
 the typed host, not the untyped one.
 
 **Change.** First the cheaper answer: a JSON-shaped host value converted
-at the boundary into `std/json`'s `JsonValue` — an element-walking kind
-for a host `object` (item 79) — is tried and recorded; it answers most of
+at the boundary into `std/json`'s `JsonValue` — the boundary's landed
+element-walking kinds
+for a host `object` — is tried and recorded; it answers most of
 the need with no new type. The `dynamic` value type is built only for
 what remains: a JS value held opaque, with `dyn.get("x")`,
 `dyn.set("x", v)`, `dyn.call("m", args)`, `dyn.index(i)`,
@@ -973,34 +811,6 @@ on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
 push-built kernel, the enum-churn kernel); every refusal that stays
 refused keeps its byte-identical pin; the compile-scaling pins hold.
 
-### 100. The numeric and optimization-level levers
-
-**Why.** No fused multiply-add (DSP's FIR/IIR and `nn` multiply-add per
-tap), no rounding-mode family outside `decimal`'s, no `--opt` levels with
-defined semantics, no time-to-first-result column in `rho bench` (the
-start-up record under `lab/results/` measured it once, by hand), vtables
-duplicated across same-layout instantiations, and the i64 constant
-division lowering has not been measured against the native `i64.div_s`.
-
-**Change.** `std/math.fma(a, b, c)` — software, correctly rounded
-(Veltkamp/Dekker split), portable; the rounding-mode family lifted from
-`decimal` into `std/math` (`div`, `sqrt` and the conversions under a
-`RoundMode`); `--opt none|size|speed` with results bit-identical across
-levels (`none` for debugging the compiler, `size` favoring the unroll and
-inline budgets down, `speed` today's release), orthogonal to the
-debug/release profile; `rho bench` records instantiate and first-call
-time per engine (time-to-first-result); vtables shared between
-instantiations with identical layout, through the type-id registry's
-deduplication (item 52(5)); the i64 strength reduction measured against
-the native division and kept only where it wins.
-
-**Acceptance.** `fma` is bit-exact against the reference on the recorded
-corners (the kernel suite's triple-implementation law); the rounding
-family's pins; the three levels' outputs are bit-identical on the corpus
-and the size report states the bytes; the bench record carries the new
-columns; the shared-vtable A/B on the instance-heavy fixture; the i64
-division record with its verdict.
-
 ### 101. The reserved tiers: `memory64`, `js-promise-integration`, wide arithmetic
 
 **Why.** Two tiers are reserved in `features.ts` with a probe and no
@@ -1098,7 +908,8 @@ below a configurable size.
 it can: string-pool reachability (a data-segment walk from the live
 functions); `[unit.features]`-style switches (a unit's optional surface
 compiled in or out by feature); shared code for same-layout
-instantiations (with item 100's shared vtables); string-pool dedup; the
+instantiations (the registry's content-keyed layout interning, landed);
+string-pool dedup; the
 size analyzer — per
 function, per unit, per data block, with the chain of reasons an item
 was kept (`rho build --report=why:<symbol>`); the bundler-shakeable
@@ -1322,7 +1133,7 @@ Chrome; the engine-startup bench leg for JSC (the macOS runner's JavaScriptCore)
 recorded per commit as the regression flags read them, and for
 SpiderMonkey only where Mozilla ships an official prebuilt `jsshell` for
 the runner — a nightly bench, never a build of the engine; the interop
-round-trip legs of item 79–88 under the three browsers. Slow legs stay
+round-trip legs of the boundary value items under the three browsers. Slow legs stay
 separate scripts and separate workflow jobs; the fast suite stays
 wall-clock-free.
 
@@ -1828,6 +1639,25 @@ Landed — 96's emitter half: the signed narrow reductions are one
   pins in the compiler suite's instruction-coverage.test.ts, the
   families' state in lab/notes/opcode-coverage.md.
 
+Landed — 79: tuples and the heap-element collections cross the host
+  boundary — the tuple as the fixed-length array, Array[string], an
+  array over an exported struct, Map and Set with the deep-copy,
+  element-naming and key laws, the two table doors
+  (`rho_abi_table_new`/`rho_abi_table_insert`) joining chapter 7's
+  frozen specification list, the section's VALUE alphabet at 0..19
+  (abi 1.2), the law in spec/abi.md chapters 1, 2, 4, 5, 7 and 8.
+
+Landed — 66 slice follow-ups: bulk fill and copy over slice windows
+  (one memory.fill / memory.copy through the view's owner word, the view
+  words materialized for the splice), presize's slice-len bound, the
+  slice SIMD windows (the element view's 4-element windows, the byte
+  view's 16-byte ones, the byte view carrying both lane families), and
+  the scope-end un-move (the root usable again after the view's scope,
+  an outer binding holding the silence to the shallowest live view) —
+  the hatch's per-call owner drop the work exposed is fixed too
+  (borrowRecv, three value pins), the A/B in
+  lab/results/slice-window-ab.json.
+
 In flight (lanes)
   73's Chrome leg — the variadic-export round-trip through
   tools/browser-contract.test.mjs (the item's section stays until it runs)
@@ -1837,25 +1667,25 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   125 slices 3–4 (the link, the spec rewrite)
 
 Wave 2 — the boundary
-  52 (5–6) with link-time pruning · 79 tuples and collections ·
+  52 (5) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
   82 exceptions and results as values · 84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·
-  115 source maps · 126 the component face (after 79 and 81 settle the
-  kinds)
+  115 source maps · 126 the component face (the landed tuple and
+  collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  58 generic methods, impl ownership, extension methods · 75 associated
-  types · 62 Index and conversion · 61 the trait system · 63 inline
-  collections · 64 char access · 66 slices · 69 aliases and cfg(target) ·
-  70 closure
-  inference · 73 variadics · 129 unwinding traps (after 74) ·
-  76 comptime · 130 packed layout (after 63) · 131 const generics
-  (after 75) · 132 dynamic (after 80 and 85)
+  62 Index and
+  conversion (its `Index` names its element through the landed associated
+  types) · 61 the trait system · 63 inline
+  collections · 69 aliases and cfg(target) · 73 variadics ·
+  129 unwinding traps (after 74) ·
+  76 comptime · 130 packed layout (after 63) · 131 const generics ·
+  132 dynamic (after 80 and 85)
 
 Wave 4 — performance
   96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
-  100 numeric levers · 101 reserved tiers · 102 threads 2.5–4 ·
+  101 reserved tiers · 102 threads 2.5–4 ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation

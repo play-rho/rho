@@ -233,6 +233,29 @@ return class extends Base {
   }
 
   /**
+   * The fixed-array `.show()` call, resolved where a method call resolves.
+   * A user `impl Show for [T; N]` cannot exist — the printed spelling
+   * reaches no impl header — so the compiler-provided printer is the only
+   * impl, synthesized on demand when the element carries Show (the
+   * eligibility law refuses heap elements, so the printer's recursion
+   * terminates). The call registers in `methodCalls` exactly where a user
+   * method call registers: the receiver is the array value itself (the
+   * flattened members), the printer's `self` parameter exactly.
+   */
+  fixArrayShowCall(recvType: RhoType, expr: CallExpr, callee: FieldExpr): RhoType {
+    const sig = this.ensureShowDefault(recvType, callee.fieldSpan);
+    if (sig === undefined) {
+      this.error(
+        `cannot put a value of type '${typeName(recvType)}' in a string; implement 'Show' (fn show(self) -> string) to print it`,
+        callee.fieldSpan,
+      );
+      return { kind: "error" };
+    }
+    this.methodCalls.set(expr, sig.name);
+    return this.ctx.string;
+  }
+
+  /**
    * The Result-main epilogue's Show reachability: when `main` returns a
    * `Result[T, E]` whose error type carries a Show printer, resolve (or
    * materialize) it and record the function's name in `mainErrShow`, so the

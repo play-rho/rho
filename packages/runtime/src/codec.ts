@@ -62,10 +62,10 @@ export function makeImportCodec(env: ImportCodecEnv): ImportCodec {
       // The span law: the object header and the payload span it names are
       // checked against the memory's size before the first byte moves — a
       // corrupt length refuses naming the import, never truncates silently.
-      checkSpan(size, ptr, 20, who + ": the borrowed string at " + ptr);
+      checkSpan(size, ptr, 24, who + ": the borrowed string at " + ptr);
       const len = view.getUint32(ptr + 12, true);
-      checkSpan(size, ptr + 20, len, who + ": the borrowed string at " + ptr);
-      return DECODER.decode(bytes.subarray(ptr + 20, ptr + 20 + len));
+      checkSpan(size, ptr + 24, len, who + ": the borrowed string at " + ptr);
+      return DECODER.decode(bytes.subarray(ptr + 24, ptr + 24 + len));
     },
     readBytes(who: string, ptr: number): Uint8Array {
       const { view, bytes, size } = views();
@@ -103,7 +103,7 @@ export function makeImportCodec(env: ImportCodecEnv): ImportCodec {
         throw new TypeError(`${who}: the result must be a string of at most ${MAX_BYTES} bytes`);
       }
       const p = alloc(e.length, 1);
-      views().bytes.set(e, p + 20);
+      views().bytes.set(e, p + 24);
       return p;
     },
     storeBytes(who: string, value: unknown, kind: "bytes" | "array-byte"): number {

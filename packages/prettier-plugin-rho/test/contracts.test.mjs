@@ -54,6 +54,15 @@ async function formatThroughPrettier(source) {
 const CORPUS = [
   { tree: "examples", files: rhoFiles("examples") },
   { tree: "std", files: rhoFiles("std") },
+  // The new-construct fixtures: the extension blocks and the generic
+  // methods ride the plugin exactly as rho fmt spells them.
+  {
+    tree: "ext methods and generic methods",
+    files: [
+      join(REPO, "tests", "syntax", "ext-methods.rho"),
+      join(REPO, "tests", "syntax", "generic-methods.rho"),
+    ],
+  },
 ];
 
 describe("the formattable corpus", () => {

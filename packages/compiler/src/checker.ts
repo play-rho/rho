@@ -11,15 +11,18 @@
 // file keeps the module path every compiler import site uses.
 
 import { Module } from "./ast.js";
+import type { WasiSetting } from "./capabilities.js";
 import { Checker } from "./checker/core.js";
 import { CheckResult } from "./checker/records.js";
 import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.js";
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
+import { WithGenMethods } from "./checker/genmethods.js";
 import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
 import { WithImpls } from "./checker/impls.js";
+import { WithAssoc } from "./checker/assoc.js";
 import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
@@ -36,12 +39,14 @@ import { WithBuiltinCalls } from "./checker/builtin-calls.js";
 import { WithTypeargs } from "./checker/typeargs.js";
 import { WithMethodValues } from "./checker/method-values.js";
 import { WithLiterals } from "./checker/literals.js";
+import { WithClosureInference } from "./checker/closure-infer.js";
 import { WithClosures } from "./checker/closures.js";
 import { WithBlocks } from "./checker/blocks.js";
 import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
 
 export type {
+  AssocUse,
   TryInfo,
   OptionResultMethod,
   BuiltinCallInfo,
@@ -84,9 +89,11 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
+  WithGenMethods(
   WithVariadics(
   WithDefaults(
   WithImpls(
+  WithAssoc(
   WithTypes(
   WithExpressions(
   WithShow(
@@ -103,6 +110,7 @@ const CheckerFull =
   WithTypeargs(
   WithMethodValues(
   WithLiterals(
+  WithClosureInference(
   WithClosures(
   WithBlocks(
   WithPatterns(
@@ -133,7 +141,11 @@ const CheckerFull =
   )
   )
   )
+  )
+  )
+  )
   );
+
 
 /**
  * Type check a parsed module. Never throws; collects diagnostics.
@@ -148,6 +160,10 @@ export function checkModule(
     cfgDropped?: ReadonlyMap<string, string>;
     /** The build's constant overrides (`EmitOptions.define`); see checker/builddefine.ts. */
     define?: Readonly<Record<string, string>>;
+    /** The build's `[host] wasi` setting (EmitOptions.host.wasi; absent = "full") — the E0238 host-surface gate. */
+    hostWasi?: WasiSetting;
+    /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
+    libraryBuild?: boolean;
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);
@@ -252,6 +268,7 @@ export function checkModule(
     enumCtors: checker.enumCtors,
     patternInfo: checker.patternInfo,
     methodCalls: checker.methodCalls,
+    assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
     indexSites: checker.indexSites,

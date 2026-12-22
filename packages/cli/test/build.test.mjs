@@ -408,7 +408,7 @@ describe("rho build options", () => {
         ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],
         [
           "[builds]\n",
-          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
         ],
       ];
       // Manifest-level refusals render after "error: rho.toml: "; the
@@ -468,7 +468,10 @@ describe("rho build options", () => {
       const built = rhoIn(project, "build");
       assert.equal(built.status, 0, built.stderr);
       const wasm = new Uint8Array(readFileSync(join(project, "target", "ovt", "ovt.wasm")));
-      assert.deepEqual(readRhoAbi(wasm)?.capabilities, ["overflow-trap"], "the opt-in rides the rho_abi record");
+      // The wrapper's tier rides the record too (the fixed imports record
+      // their tier beside the policies): the status main's `_start`
+      // wrapper imports proc_exit.
+      assert.deepEqual(readRhoAbi(wasm)?.capabilities, ["wasi-streams", "overflow-trap"], "the opt-in rides the rho_abi record");
       const trapped = await instantiateRho(wasm, () => {});
       assert.throws(() => trapped.exports["main"](), "the release build's arithmetic traps");
 
@@ -478,7 +481,7 @@ describe("rho build options", () => {
       const plainBuilt = rhoIn(plain, "build");
       assert.equal(plainBuilt.status, 0, plainBuilt.stderr);
       const plainWasm = new Uint8Array(readFileSync(join(plain, "target", "ovw", "ovw.wasm")));
-      assert.deepEqual(readRhoAbi(plainWasm)?.capabilities, []);
+      assert.deepEqual(readRhoAbi(plainWasm)?.capabilities, ["wasi-streams"]);
       const wrapped = await instantiateRho(plainWasm, () => {});
       assert.equal(wrapped.exports["main"](), -2147483648, "the default build wraps silently");
     }));
@@ -797,5 +800,101 @@ describe("rho build options", () => {
       assert.equal(rhoIn(plain, "package").status, 0);
       const bare = zipEntries(readFileSync(join(plain, "target", "package", "unshipped-0.1.0.zip")));
       assert.ok(!bare.some((e) => e.name.endsWith(".d.ts")), "no declarations without dts = true");
+    }));
+
+  it("--opt none|size|speed compiles the same program three ways, the report states the bytes", () =>
+    inScratch((dir) => {
+      // A loop-bearing program the growth passes move: the unroll doubles a
+      // counting loop's body and the vectorizer rewrites a float sum, so the
+      // levels land on different bytes; the program's result stays one.
+      const file = join(dir, "levels.rho");
+      writeFileSync(
+        file,
+        [
+          "fn main() -> i32 {",
+          "  let mut acc = 0.0;",
+          "  for i in 0..1000 {",
+          "    acc = acc + (i as f64) * 0.5;",
+          "  }",
+          "  println(acc);",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const bytes = {};
+      const outs = {};
+      for (const level of ["none", "size", "speed"]) {
+        const out = join(dir, `levels-${level}.wasm`);
+        const result = rho("build", file, "-o", out, `--opt=${level}`);
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(result.stdout, new RegExp(`wrote .*levels-${level}\\.wasm \\(\\d+ bytes\\)`),
+          `the size report states the bytes: ${result.stdout}`);
+        bytes[level] = readFileSync(out).length;
+        const ran = rho("run", file, `--opt=${level}`);
+        assert.equal(ran.status, 0, ran.stderr);
+        outs[level] = ran.stdout;
+      }
+      assert.equal(outs.none, outs.speed, "none's result must equal speed's");
+      assert.equal(outs.size, outs.speed, "size's result must equal speed's");
+      assert.ok(bytes.size <= bytes.speed, `size (${bytes.size}) must not exceed speed (${bytes.speed})`);
+
+      // The flag's bad spelling refuses cleanly, before any compile.
+      const bad = rho("build", file, "--opt=faster");
+      assert.equal(bad.status, 1);
+      assert.match(bad.stderr, /--opt expects none, size, or speed/);
+      assert.ok(!existsSync(join(dir, "levels-faster.wasm")), "nothing built for a refused spelling");
+
+      // The bare flag is a usage error (a value flag with no value).
+      const bare = rho("build", file, "--opt");
+      assert.equal(bare.status, 1);
+    }));
+});
+
+describe("rho build on a failing program", () => {
+  // The compile cache's failure contract: a failing compile exits with the
+  // compiler's own positioned words, never the cache's bare ok:false
+  // spelling ("answered no module"). The single-file path once answered no
+  // module instead of the diagnostic (the cache's compile callback returned
+  // the failed result as data and nothing printed it); the exit lives in
+  // the callback now, and these pins hold both cache hosts — the
+  // single-file build and the manifest project's entry build — to the
+  // contract, so the regression cannot return silently.
+  const BAD = 'fn main() {\n  let x: i32 = "nope";\n}\n';
+
+  it("a single-file build prints the positioned diagnostic, exit 1", () =>
+    inScratch((dir) => {
+      const file = join(dir, "bad.rho");
+      writeFileSync(file, BAD);
+      const result = rho("build", file, "-o", join(dir, "out.wasm"));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /bad\.rho:2:16: error\[E0200\]: initializing 'x': expected 'i32', found 'string'/);
+      assert.ok(!result.stderr.includes("answered no module"), "the cache's ok:false spelling must stay unreachable");
+      assert.ok(!existsSync(join(dir, "out.wasm")), "a failed build writes no module");
+    }));
+
+  it("a project build prints the positioned diagnostic, exit 1", () =>
+    inScratch((dir) => {
+      const project = join(dir, "proj");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "proj"\n');
+      writeFileSync(join(project, "src", "main.rho"), BAD);
+      const result = rhoIn(project, "build");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /main\.rho:2:16: error\[E0200\]/);
+      assert.ok(!result.stderr.includes("answered no module"), "the cache's ok:false spelling must stay unreachable");
+    }));
+
+  it("--diagnostics=json answers the compile's diagnostics through the cache path", () =>
+    inScratch((dir) => {
+      const file = join(dir, "bad.rho");
+      writeFileSync(file, BAD);
+      const result = rho("build", file, "-o", join(dir, "out.wasm"), "--diagnostics=json");
+      assert.equal(result.status, 1);
+      const list = JSON.parse(result.stdout);
+      assert.equal(list.length, 1);
+      assert.equal(list[0].code, "E0200");
+      assert.equal(list[0].line, 2);
+      assert.equal(list[0].col, 16);
     }));
 });

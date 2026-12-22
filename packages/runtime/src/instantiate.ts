@@ -16,11 +16,59 @@
  * engine's stream answers — a differing `abiMajor` (or, when the caller
  * requires the section, its absence) refuses with `RhoAbiMismatch`, naming
  * both numbers; a higher `abiMinor` loads, its unknown clear-bit records
- * never reaching a wrapper.
+ * never reaching a wrapper. The host groups' named-refusal law applies on
+ * the same gates: a module whose import section names preview1 fs-tier
+ * functions (`path_*`, the file `fd_*`) and an import object that binds
+ * none of them refuses with `RhoFsUnavailable`, naming the functions and
+ * the shim cure, instead of the engine's bare missing-import error.
  */
 
-import { RhoAbiMismatch } from "./errors.js";
+import { RhoAbiMismatch, RhoFsUnavailable } from "./errors.js";
 import { RHO_ABI_MAJOR, RHO_ABI_MINOR, moduleAbiVersion, readRhoAbiVersion, type AbiIdentity } from "./gate.js";
+
+/**
+ * The fs-tier preview1 functions the seam's fs unit declares (spec/abi.md
+ * chapter 8's two tiers: the streams trio below is the other tier, and
+ * every OTHER function the seam names is the fs tier — the path set and
+ * the remaining file `fd_*`). The list is the ABI's frozen vocabulary, the
+ * same set the compiler's capability recording and `rho run`'s named
+ * refusal read; a name outside it rides the import table like any raw
+ * extern and never trips this gate.
+ */
+const WASI_FS_FUNCTIONS: ReadonlySet<string> = new Set([
+  "fd_close",
+  "fd_seek",
+  "fd_filestat_get",
+  "fd_prestat_get",
+  "fd_prestat_dir_name",
+  "fd_readdir",
+  "path_open",
+  "path_filestat_get",
+  "path_create_directory",
+  "path_remove_directory",
+  "path_unlink_file",
+  "path_rename",
+]);
+
+/**
+ * The named fs-shim refusal, one import list at a time: every fs-tier
+ * preview1 function the module imports that the caller's import object
+ * does not bind is collected in import order and refused BY NAME
+ * (RhoFsUnavailable) before instantiation is attempted — the same law the
+ * host groups keep, applied to the file-system tier. An import object that
+ * binds even the needed subset instantiates; a module with no fs-tier
+ * import never trips the scan.
+ */
+function refuseMissingFsShim(module: WebAssembly.Module, imports: WebAssembly.Imports): void {
+  const bound = imports.wasi_snapshot_preview1 as Record<string, unknown> | undefined;
+  const wanted: string[] = [];
+  for (const imp of WebAssembly.Module.imports(module)) {
+    if (imp.kind !== "function" || imp.module !== "wasi_snapshot_preview1") continue;
+    if (!WASI_FS_FUNCTIONS.has(imp.name)) continue;
+    if (bound === undefined || !Object.hasOwn(bound, imp.name)) wanted.push(imp.name);
+  }
+  if (wanted.length > 0) throw new RhoFsUnavailable(wanted);
+}
 
 export interface InstantiateOptions {
   /**
@@ -77,11 +125,19 @@ export async function instantiateModule(
     const raw = resolved instanceof ArrayBuffer ? new Uint8Array(resolved) : resolved instanceof Uint8Array ? resolved : null;
     if (raw !== null) {
       gate(readRhoAbiVersion(raw), expected, required);
+      // The named fs-shim refusal rides the byte path too: compiling here
+      // (the instantiate below compiles anyway) buys the import scan, so an
+      // fs-tier module under a shim-less host refuses by name before the
+      // engine's bare missing-import error can.
+      const compiled = new WebAssembly.Module(raw as BufferSource);
+      refuseMissingFsShim(compiled, imports);
+      return WebAssembly.instantiate(compiled, imports);
     }
     return (await WebAssembly.instantiate(resolved as BufferSource, imports)).instance;
   }
   if (resolved instanceof WebAssembly.Module) {
     gate(moduleAbiVersion(resolved), expected, required);
+    refuseMissingFsShim(resolved, imports);
     return WebAssembly.instantiate(resolved, imports);
   }
   // The streamed path: compile and instantiate while the bytes download.
@@ -93,9 +149,11 @@ export async function instantiateModule(
     try {
       const { module, instance } = await WebAssembly.instantiateStreaming(resolved.clone(), imports);
       gate(moduleAbiVersion(module), expected, required);
+      refuseMissingFsShim(module, imports);
       return instance;
     } catch (err) {
       if (err instanceof RhoAbiMismatch) throw err;
+      if (err instanceof RhoFsUnavailable) throw err;
       // Any other streaming refusal — the content type, a mid-stream
       // engine error — falls through to the buffered path below.
     }
@@ -106,5 +164,6 @@ export async function instantiateModule(
   const bytes = await resolved.arrayBuffer();
   const module = new WebAssembly.Module(bytes);
   gate(moduleAbiVersion(module), expected, required);
+  refuseMissingFsShim(module, imports);
   return WebAssembly.instantiate(module, imports);
 }

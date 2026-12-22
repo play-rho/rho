@@ -17,6 +17,7 @@ import {
   RhoOOM,
   RhoAbiMismatch,
   RhoFeatureUnsupported,
+  RhoFsUnavailable,
   RhoRuntimeError,
   RHO_ABI_MAJOR,
   RHO_ABI_MINOR,
@@ -210,6 +211,68 @@ describe("compile once, instantiate many", () => {
   });
 });
 
+describe("the named fs-shim refusal", () => {
+  // An fs-tier module: the declared preview1 extern IS the import need
+  // (the file functions are the fs tier; fd 0/1/2 would be the streams
+  // tier), kept reachable through a pub export.
+  const FS_SOURCE = [
+    'extern "wasi_snapshot_preview1" fn path_open(fd: i32, dirflags: i32, path: i32, path_len: i32, oflags: i32, rights_base: i64, rights_inheriting: i64, fdflags: i32, opened: i32) -> i32;',
+    "#[export]",
+    "pub fn tryOpen() -> i32 {",
+    "  let mut slot: i32 = -1;",
+    "  let errno = path_open(3, 0, 0, 0, 0, 0, 0, 0, slot);",
+    "  if errno != 0 { errno } else { slot }",
+    "}",
+    "",
+  ].join("\n");
+
+  it("a host binding no fs shim refuses by name on every source shape", async () => {
+    // The bare helper would instantiate (and hit the engine's own
+    // missing-import error); the legs compile without binding and drive
+    // instantiateModule — the named refusal is the subject here.
+    const out = compile(FS_SOURCE);
+    assert.equal(out.ok, true, `fixture compile failed: ${out.diagnostics.map((d) => d.message).join("; ")}`);
+    const wasm = out.wasm;
+    const module = compileRhoModule(wasm);
+    // Raw bytes: the refusal names the module's fs functions and the cure.
+    await assert.rejects(() => instantiateModule(wasm, {}), (err) => {
+      assert.ok(err instanceof RhoFsUnavailable, String(err));
+      assert.deepEqual(err.wanted, ["path_open"]);
+      assert.match(err.message, /binds no fs shim/);
+      assert.match(err.message, /wasi_snapshot_preview1/);
+      return true;
+    });
+    // A compiled module: the same named refusal off its own import list.
+    await assert.rejects(() => instantiateModule(module, {}), (err) => {
+      assert.ok(err instanceof RhoFsUnavailable, String(err));
+      assert.deepEqual(err.wanted, ["path_open"]);
+      return true;
+    });
+    // A streamed Response lands on the buffered fallback, which scans too.
+    await assert.rejects(
+      () => instantiateModule(new Response(wasm, { headers: { "content-type": "application/wasm" } }), {}),
+      RhoFsUnavailable,
+    );
+  });
+
+  it("a bound fs shim instantiates: the refusal was the missing binding, not the module", async () => {
+    const out = compile(FS_SOURCE);
+    assert.equal(out.ok, true);
+    const wasm = out.wasm;
+    const shim = {
+      wasi_snapshot_preview1: {
+        path_open: () => 8,
+      },
+    };
+    const inst = await instantiateModule(wasm, shim);
+    // The shim answers 8 (EBADF) for the open: the call runs, the errno
+    // crosses back, the slot assignment hands it out. The refusal was the
+    // missing binding, never the module.
+    assert.equal(inst.exports.tryOpen(), 8);
+    assert.equal(inst.exports.__rho_live_objects(), 0);
+  });
+});
+
 describe("the WASI streams shims", () => {
   it("fd_write moves checked spans out; any lie answers EBADF 8", () => {
     const { memory, exports } = instantiate(PRINT_SOURCE);
@@ -326,13 +389,17 @@ describe("the import-boundary codec", () => {
     return { codec, memory, exports, views: makeViews(memory) };
   }
 
-  it("a stored string reads back through the header law (length at +12, bytes at +20); null crosses as 0", () => {
+  it("a stored string reads back through the header law (length at +12, bytes at +24, the side-index slot at +20 unbuilt); null crosses as 0", () => {
     const { codec, memory } = codecOver(RICH_SOURCE);
     const p = codec.storeString("m.f", "héllo");
     assert.notEqual(p, 0);
     const view = new DataView(memory.buffer);
     const len = view.getUint32(p + 12, true);
-    assert.equal(new TextDecoder().decode(new Uint8Array(memory.buffer, p + 20, len)), "héllo");
+    // The payload lives at +24 since the constant-time character access
+    // landing moved the header (the +20 slot is the side-index pointer,
+    // unbuilt — 0 — for a string the host stored directly).
+    assert.equal(view.getUint32(p + 20, true), 0, "the side-index slot starts unbuilt");
+    assert.equal(new TextDecoder().decode(new Uint8Array(memory.buffer, p + 24, len)), "héllo");
     assert.equal(codec.storeString("m.f", null), 0);
     assert.equal(codec.storeString("m.f", undefined), 0);
     assert.throws(() => codec.storeString("m.f", 42), /must be a string/);
