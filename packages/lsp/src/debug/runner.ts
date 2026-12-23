@@ -9,15 +9,16 @@
  *
  * The SAB cell layout (Int32Array indexes):
  *   0 CMD     0 idle; 1 resume-run; 2 resume stepOver; 3 resume stepIn;
- *             4 resume stepOut; 5 read memory; 6 set breakpoints
- *   1 ARG0    the read's address (read) — unused elsewhere
+ *             4 resume stepOut; 5 read memory; 6 set breakpoints;
+ *             7 write memory
+ *   1 ARG0    the write's absolute address (write memory)
  *   2 ARG1    the read's byte length (-1 = the whole memory), or the
- *             payload byte count (set breakpoints)
- *   3 SEQ     the request's sequence (read / breakpoints)
+ *             payload byte count (set breakpoints / write memory)
+ *   3 SEQ     the request's sequence (read / breakpoints / write)
  *   4 RES_SEQ the last completed request's sequence (0 = none yet)
  *   5 RES_LEN the payload bytes the worker wrote
  *   6 ERR     1 when the worker reported a request failure
- *   16..      payload region: breakpoints JSON, then read results
+ *   16..      payload region: breakpoints JSON, read results, write bytes
  */
 
 import { Worker } from "node:worker_threads";
@@ -121,6 +122,26 @@ export class WorkerRunner implements DebuggeeRunner {
     if (Atomics.load(this.cells, 6) === 1) return undefined;
     const len = Atomics.load(this.cells, 5);
     return new Uint8Array(this.sab.slice(PAYLOAD_OFFSET, PAYLOAD_OFFSET + len));
+  }
+
+  /**
+   * Write `bytes` at absolute address `addr` in the paused debuggee's
+   * linear memory (the control channel's write command, answered inside
+   * the worker's wait loop). False when no worker is running or the
+   * debuggee reported the write as refused.
+   */
+  async writeMemory(addr: number, bytes: Uint8Array): Promise<boolean> {
+    if (this.worker === undefined) return false;
+    if (bytes.length > PAYLOAD_BYTES) throw new Error("the write does not fit the control channel");
+    new Uint8Array(this.sab, PAYLOAD_OFFSET, bytes.length).set(bytes);
+    const seq = ++this.seq;
+    Atomics.store(this.cells, 1, addr);
+    Atomics.store(this.cells, 2, bytes.length);
+    Atomics.store(this.cells, 3, seq);
+    Atomics.store(this.cells, 0, 7);
+    Atomics.notify(this.cells, 0);
+    this.waitAck(seq);
+    return Atomics.load(this.cells, 6) !== 1;
   }
 
   onStopped(cb: (ev: { frame: number; stmt: number }) => void): void {
