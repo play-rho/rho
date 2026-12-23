@@ -18,6 +18,39 @@ const OP_BLOCK = 0x02;
 const OP_LOOP = 0x03;
 const OP_IF = 0x04;
 const OP_END = 0x0b;
+/**
+ * The exception-handling proposal's opcodes (item 129, an unwind build
+ * only): `try_table blocktype vec(catch)` — the handler region; `throw
+ * tagidx` — the raise (the trap tag's six record words or the exit tag's
+ * status word are the parameters); `throw_ref` — a landing pad's rethrow
+ * of the exnref it caught.
+ */
+const OP_THROW = 0x08;
+const OP_THROW_REF = 0x0a;
+const OP_TRY_TABLE = 0x1f;
+
+/**
+ * Skip a `try_table` header's catch-clause vector: the count LEB, then per
+ * clause the kind byte and its immediates (kinds 0/1 name a tag AND a
+ * label; kinds 2/3 a label alone). The labels resolve outside the
+ * try_table — label 0 is the immediately enclosing block.
+ */
+function skipTryTableClauses(b: Uint8Array, pc: number): number {
+  const [count, afterCount] = readU32(b, pc);
+  pc = afterCount;
+  for (let i = 0; i < count; i++) {
+    const kind = b[pc++]!;
+    if (kind <= 1) {
+      const [, afterTag] = readU32(b, pc);
+      const [, afterLabel] = readU32(b, afterTag);
+      pc = afterLabel;
+    } else {
+      const [, afterLabel] = readU32(b, pc);
+      pc = afterLabel;
+    }
+  }
+  return pc;
+}
 const OP_CALL = 0x10;
 const OP_CALL_INDIRECT = 0x11;
 /** The tail-call proposal's two opcodes: a call whose caller frame does not survive. */
@@ -114,6 +147,17 @@ export function scanBodyCalls(body: Uint8Array): number[] {
     if (op === OP_BLOCK || op === OP_LOOP || op === OP_IF) {
       const [, next] = readS32(b, pc); // block type
       pc = next;
+    } else if (op === OP_TRY_TABLE) {
+      // The unwind build's handler region: the block type (possibly a
+      // multi-byte positive s33 type index), then the catch clauses.
+      const [, next] = readS32(b, pc);
+      pc = skipTryTableClauses(b, next);
+    } else if (op === OP_THROW) {
+      // The raise: a tag index, no stack effect the call scan tracks.
+      const [, next] = readU32(b, pc);
+      pc = next;
+    } else if (op === OP_THROW_REF) {
+      // The rethrow: no immediate.
     } else if (op === OP_CALL) {
       const [target, next] = readU32(b, pc);
       pc = next;
@@ -622,9 +666,24 @@ export function scanBodyMaxStack(
   const note = (): void => {
     if (height > peak) peak = height;
   };
-  // Entry heights of the enclosing control blocks (void-typed: the emitter
-  // writes no value-carrying block type), plus the function body's own frame.
-  const entries: number[] = [0];
+  // Entry heights of the enclosing control blocks, plus the weight the
+  // block's own type adds at its end (the unwind build's landing blocks
+  // carry results — the trap landing delivers six i32 words, the exnref
+  // landings one reference; a void block adds nothing), and the function
+  // body's own frame.
+  const entries: { h: number; add: number }[] = [{ h: 0, add: 0 }];
+  // The blocktype's shape as the scanners spell it: -64 (0x40) is void; a
+  // negative s33 is a single valtype result (exnref -23, i32 -1 — weight
+  // one); a positive s33 is a type-section index, and its RESULTS are the
+  // block's end stack (the trap landing's `() -> (6 x i32)`).
+  const blockAdd = (v: number): number => {
+    if (v === -64) return 0;
+    if (v < 0) return 1;
+    const sig = indirectSig(v);
+    let add = 0;
+    for (const r of sig.results) add += weightOf(r);
+    return add;
+  };
   const end = b.length;
   while (pc < end) {
     const op = b[pc++]!;
@@ -636,24 +695,42 @@ export function scanBodyMaxStack(
     } else if (op === 0x01) {
       // nop
     } else if (op === 0x02 || op === 0x03) {
-      // block / loop (void block type)
-      entries.push(height);
-      const [, next] = readS32(b, pc);
+      // block / loop: the block type may carry results (an unwind build's
+      // landing blocks do); the end restores the entry height plus them.
+      const [v, next] = readS32(b, pc);
       pc = next;
+      entries.push({ h: height, add: blockAdd(v) });
     } else if (op === 0x04) {
-      // if (void): the condition pops first
+      // if: the condition pops first
       height -= 1;
-      entries.push(height);
+      entries.push({ h: height, add: 0 });
       const [, next] = readS32(b, pc);
       pc = next;
     } else if (op === OP_ELSE) {
       const top = entries[entries.length - 1];
       if (top === undefined) throw new Error("internal: the stack-depth scan met an else with no enclosing block");
-      height = top;
+      height = top.h;
+    } else if (op === OP_TRY_TABLE) {
+      // The unwind build's handler region (item 129): block type + catch
+      // clauses, the same entry/restore law a block's.
+      const [v, next] = readS32(b, pc);
+      pc = skipTryTableClauses(b, next);
+      entries.push({ h: height, add: blockAdd(v) });
+    } else if (op === OP_THROW) {
+      // The raise: the tag's parameters pop, the bytes after are
+      // unreachable to the block ends — the walk restarts from the floor
+      // the way `unreachable`'s case does.
+      const [, next] = readU32(b, pc);
+      pc = next;
+      height = 0;
+    } else if (op === OP_THROW_REF) {
+      // A landing pad's rethrow: the exnref pops, the rest is unreachable.
+      height = 0;
     } else if (op === 0x0b) {
-      const h = entries.pop();
-      if (h === undefined) throw new Error("internal: the stack-depth scan met an end with no enclosing block");
-      height = h;
+      const entry = entries.pop();
+      if (entry === undefined) throw new Error("internal: the stack-depth scan met an end with no enclosing block");
+      height = entry.h + entry.add;
+      note();
     } else if (op === 0x0c) {
       const [, next] = readU32(b, pc);
       pc = next;

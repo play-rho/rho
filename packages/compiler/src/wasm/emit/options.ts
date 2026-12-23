@@ -241,6 +241,20 @@ export interface EmitOptions {
    */
   overflow?: "wrap" | "trap";
   /**
+   * The panic mode (item 129): `"abort"` — today's behavior, a trap writes
+   * its record and stops the call with no cleanup (the default, and the
+   * floor decision's answer until every target engine carries the
+   * exception-handling proposal, `lab/results/exception-handling.json`) —
+   * or `"unwind"`: a trap and `std/process`'s exit throw the module's tags
+   * and unwind through `try_table` landing pads, so every `defer` and every
+   * RC drop between the trap and the export boundary runs in reverse order
+   * before the host sees the trap. An unwind build emits the
+   * `exception-handling` tier's bytes and records the tier (per-byte, like
+   * `tail-call`), so every host probes before instantiate and refuses by
+   * name; an abort build is byte-identical to the pre-item emitter.
+   */
+  panic?: "abort" | "unwind";
+  /**
    * Library build: the module's API is its `pub fn` exports alone. `main`
    * is NOT a reachability root and is not exported even when the source
    * defines it — no `main` export, no `_start` WASI-command wrapper, and no

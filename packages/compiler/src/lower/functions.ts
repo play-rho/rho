@@ -123,6 +123,23 @@ return class extends Base {
       }
     }
 
+    // The unwind build's pad content (item 129): the guarded replays, in
+    // reverse registration order — the pad's defers run before any frame's
+    // drops (the captured operands are still owned there), each behind its
+    // pad-flag guard so only the not-yet-run registrations execute. The
+    // replay lowers into a scratch list (intoList), exactly the way a
+    // natural exit's replay lowers, over the same captured substitutions.
+    let padDefers: IrInstr[] | undefined;
+    if (this.unwindMode && this.padRegs.length > 0) {
+      padDefers = [];
+      const regs = [...this.padRegs].reverse();
+      for (const { flag, reg } of regs) {
+        const branch: IrInstr[] = [{ k: "const", dst: flag, wasm: "i32", value: 0 }];
+        this.intoList(branch, () => this.emitDeferAction(reg));
+        padDefers.push({ k: "if", cond: flag, then: branch, else: [] });
+      }
+      this.padRegs = [];
+    }
     const fn: IrFunc = {
       name: sig.name,
       params,
@@ -131,6 +148,7 @@ return class extends Base {
       wasmRet,
       body: this.emitList,
       declSpan: decl.nameSpan,
+      ...(padDefers !== undefined ? { padDefers } : {}),
     };
     // A value-struct `mut self` method's writeback channel: the self
     // parameter's final member values ride every return path as the extra
@@ -1334,6 +1352,14 @@ return class extends Base {
    * effect over the captured operands, nothing else.
    */
   emitDeferAction(reg: DeferReg): void {
+    // The unwind build's pad flag disarms BEFORE the action runs: every
+    // natural replay site clears it, so the trap landing pad's guarded
+    // replay skips exactly the registrations whose natural exit already
+    // ran. (The pad's own branch clears it too — a trap DURING the action
+    // propagates out of the pad and no second replay exists anywhere.)
+    if (reg.padFlag !== undefined) {
+      this.emit({ k: "const", dst: reg.padFlag, wasm: "i32", value: 0 });
+    }
     const saved = this.deferReplay;
     this.deferReplay = reg.subst;
     this.lowerStmt(reg.stmt);

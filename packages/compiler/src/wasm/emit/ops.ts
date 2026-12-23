@@ -28,8 +28,35 @@ export const OP_RETURN_CALL_INDIRECT = 0x13;
 export const OP_DROP = 0x1a;
 export const OP_SELECT = 0x1b;
 
+/**
+ * `throw tagidx` — the exception-handling proposal's raise: the tag's
+ * parameters pop off the operand stack and the exception unwinds to the
+ * innermost enclosing handler that names the tag. The unwind build's trap
+ * path is exactly this: `__rho_trap` under `panic = "unwind"` throws the
+ * trap tag (its six record words are the payload) instead of writing the
+ * record and executing `unreachable`.
+ */
+export const OP_THROW = 0x08;
+/**
+ * `throw_ref` — rethrow the exnref operand: a landing pad's cleanup runs,
+ * then hands the SAME exception back to the next enclosing handler.
+ */
+export const OP_THROW_REF = 0x0a;
+/**
+ * `try_table blocktype vec(catch)` — the proposal's handler region. The
+ * catch clauses' labels resolve OUTSIDE the try_table itself: label 0 is
+ * the block immediately enclosing it (verified against V8/wasmtime).
+ */
+export const OP_TRY_TABLE = 0x1f;
+/** Catch clause kind byte: `catch tag label` — a typed catch delivering the tag's parameters. */
+export const CATCH_CATCH = 0x00;
+/** Catch clause kind byte: `catch_all_ref label` — the catch-everything clause delivering an exnref. */
+export const CATCH_CATCH_ALL_REF = 0x03;
+
 /** Reference type byte for the funcref table. */
 export const REFTYPE_FUNCREF = 0x70;
+/** The exception-handling proposal's `exnref` value type byte. */
+export const REFTYPE_EXNREF = 0x69;
 
 /** Offset of a closure object's funcref-table slot (after header + type tag). */
 export const CLOSURE_FN_SLOT_OFFSET = 12;

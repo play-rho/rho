@@ -174,6 +174,12 @@ export function lowerModule(
     source?: string;
     path?: string;
     poolBase?: number;
+    /**
+     * The unwind build's panic mode (`EmitOptions.panic === "unwind"`,
+     * item 129): allocates the `defer` registrations' pad flags and records
+     * the landing-pad facts the emitter's `try_table` wrapper reads.
+     */
+    panic?: boolean;
   },
 ): IrModule {
   const debugFull = opts?.debug === "full";
@@ -204,6 +210,10 @@ export function lowerModule(
     // the zero-code boundary stamps the emitter maps. No byte changes — the
     // lowering carries the statement spans, the emitter collects them.
     opts?.sourcemap === true,
+    // The panic mode's lowering switch (`EmitOptions.panic === "unwind"`,
+    // item 129): the defer registrations' pad flags and the recorded pad
+    // facts. An abort build passes false — today's lowering, today's bytes.
+    opts?.panic === true,
   );
   const funcs: IrFunc[] = [];
 

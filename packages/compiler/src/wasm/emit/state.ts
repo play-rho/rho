@@ -1,7 +1,7 @@
 // The emitter's module-level mutable state and index plumbing (fidx, rt, u32LebLength), moved verbatim from wasm/emit.ts. The trailing setters exist because ESM imports are read-only and the one writer, emitWasm, lives in module.ts; every other successor imports the variables directly.
 
 import { DEFAULT_STACK_BUDGET } from "./layout.js";
-import { DebugFrameInfo, IrInstr } from "../../ir.js";
+import { DebugFrameInfo, IrFunc, IrInstr } from "../../ir.js";
 
 /**
  * The stack-budget configuration of the module currently being emitted, read
@@ -202,6 +202,53 @@ export let gcEmit = false;
  * before another emit starts.
  */
 export let hookEmit = false;
+/**
+ * The panic mode of the module currently being emitted (item 129):
+ * `EmitOptions.panic === "unwind"`. An unwind build lowers `__rho_trap` to
+ * a `throw` of the module's trap tag, wraps every cleanup-carrying function
+ * in a `try_table` landing pad, converts the `std/process` exit import's
+ * call site to the exit tag's throw, and terminates the unwinding at the
+ * export boundary (record write + the ordinary `unreachable`). False (the
+ * default, and every floor-decided build until the engines measure clean):
+ * today's shapes, byte for byte.
+ */
+export let unwindEmit = false;
+/**
+ * The trap tag's tag-section index (an unwind build only; the tags sit in
+ * their own index space). The tag's signature carries the six record words
+ * as parameters — `__rho_trap` throws them, the boundary's typed catch
+ * receives them at its landing and writes the record from them.
+ */
+export let trapTagEmit = -1;
+/**
+ * The exit tag's tag-section index, or -1 when the module never throws it
+ * (no kept `rho_process.procExitHost` extern). The tag carries the exit
+ * status; the boundary's exit catch hands it to the same host import the
+ * source-level call would have.
+ */
+export let exitTagEmit = -1;
+/**
+ * The interned type index of the trap landing's block type — the
+ * multi-value blocktype `() -> (6 x i32)` the typed catch delivers. A
+ * positive s33 blocktype encoding (type-section index), unlike the valtype
+ * shorthands the other landings use.
+ */
+export let trapBlockTypeEmit = -1;
+/**
+ * The import index of the kept `rho_process.procExitHost` extern (the
+ * `std/process` exit handoff), or -1. The boundary's exit landing calls it
+ * — the ordinary host handoff, after the unwind ran the pads.
+ */
+export let fnProcExitHost = -1;
+/**
+ * The landing wrapper's outermost block type per function (an unwind build
+ * only): the function's own flattened results, as an interned type index —
+ * a multi-value blocktype. The block's end is what hands the wrapper's
+ * normal-completion state to the function frame, so it must carry exactly
+ * the function's results; single-result and unit functions use the valtype
+ * shorthand or void and need no entry here.
+ */
+export let unwindBlockTypesEmit: Map<IrFunc, number> | undefined = undefined;
 
 /**
  * The fire function's registered name — the core route's rho source lives in
@@ -355,6 +402,12 @@ export function setAllocLogEmit(v: boolean): void { allocLogEmit = v; }
 export function setDropHookIndices(v: Map<number, number>): void { dropHookIndices = v; }
 export function setGcEmit(v: boolean): void { gcEmit = v; }
 export function setHookEmit(v: boolean): void { hookEmit = v; }
+export function setUnwindEmit(v: boolean): void { unwindEmit = v; }
+export function setTrapTagEmit(v: number): void { trapTagEmit = v; }
+export function setExitTagEmit(v: number): void { exitTagEmit = v; }
+export function setTrapBlockTypeEmit(v: number): void { trapBlockTypeEmit = v; }
+export function setFnProcExitHost(v: number): void { fnProcExitHost = v; }
+export function setUnwindBlockTypesEmit(v: Map<IrFunc, number> | undefined): void { unwindBlockTypesEmit = v; }
 export function setHookFireName(v: string): void { hookFireName = v; }
 export function setGcCollectEmit(v: boolean): void { gcCollectEmit = v; }
 export function setGcShapesBase(v: number): void { gcShapesBase = v; }

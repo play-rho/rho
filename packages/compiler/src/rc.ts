@@ -569,6 +569,17 @@ class RcInserter {
   private fn: IrFunc;
   private frames: Frame[] = [];
   /**
+   * The ownership frames completed so far, in creation order (outermost
+   * first), each entry the frame's home-slot list in initialization order —
+   * the unwind build's landing-pad facts (item 129): `processFn` hands the
+   * list to `fn.unwindFrames`, and the pad's drop walk replays it reversed
+   * (innermost frame first, reverse-init order per frame), the exact shape
+   * the natural scope-end walks use. Always recorded: the lists are
+   * metadata (a few numbers per scope) and cost no byte anywhere; the pad
+   * only exists in an unwind build.
+   */
+  private readonly unwindFrames: number[][] = [];
+  /**
    * Whether any code in the module can observe reference-count timing: a
    * `weak_new`/`weak_upgrade` call anywhere (weak slots are created through
    * `weak_new`, so the call scan covers them). The last-use move must stay
@@ -592,9 +603,23 @@ class RcInserter {
     this.module = module;
     this.fn = fn;
     this.rcTimingObservable = rcTimingObservable;
+    // The unwind build's pad content (item 129) counts its mentions too: a
+    // defer capture's natural replay and the pad's guarded replay both read
+    // it, so the last-use moves and dead-temp decisions judge real totals —
+    // the body walk sees the pad's un-retired mentions and stays
+    // conservative (a dup where a move might have gone), and the pad walk's
+    // own final mention moves exactly (the capture's value is consumed into
+    // the guarded action).
     for (const instr of collectInstrs(fn.body)) {
       for (const m of instrLocalMentions(instr)) {
         this.remainingMentions.set(m, (this.remainingMentions.get(m) ?? 0) + 1);
+      }
+    }
+    if (fn.padDefers !== undefined) {
+      for (const instr of collectInstrs(fn.padDefers)) {
+        for (const m of instrLocalMentions(instr)) {
+          this.remainingMentions.set(m, (this.remainingMentions.get(m) ?? 0) + 1);
+        }
       }
     }
   }
@@ -683,6 +708,24 @@ class RcInserter {
     this.homed.add(index);
     this.frames[this.frames.length - 1]!.slots.push(index);
   }
+
+  /**
+   * Pop the innermost frame, recording its home-slot list for the unwind
+   * build's landing pad (see `unwindFrames`). The recorded lists are the
+   * pad's drop groups: scope-end semantics, captured as data.
+   */
+  private popFrameRecording(): Frame {
+    const frame = this.frames.pop()!;
+    // Only the BODY walk records: the pad walk's own branch frames (the
+    // guarded replays' `if`s) home no pad-relevant slots — the replays'
+    // temps are released by rc-insert's own drops inside the pad — and
+    // their recorded lists would put phantom drops in the pad.
+    if (this.recordingFrames) this.unwindFrames.push([...frame.slots]);
+    return frame;
+  }
+
+  /** Whether frame pops record (the body walk only — see popFrameRecording). */
+  private recordingFrames = true;
 
   /** Insert drops for all initialized slots whose home is the current frame. */
   private collectFrameEndDrops(state: Map<number, SlotState>): IrInstr[] {
@@ -1094,6 +1137,36 @@ class RcInserter {
     const out = [...result.instrs];
     // Function frame end: drop params and surviving top-level slots.
     out.push(...this.collectFrameEndDrops(state));
+    // The root frame's home list joins the recording (it never pops inside
+    // the walk — processFn closes it here): the function's parameters and
+    // top-level slots are the pad's outermost drop group.
+    this.unwindFrames.push([...this.frames[0]!.slots]);
+    // The pad walk runs with recording frozen (see popFrameRecording).
+    this.recordingFrames = false;
+    // The unwind build's pad content (item 129): the guarded defer replays
+    // process as a second body over a fresh root frame whose every heap
+    // slot enters `maybe` — the pad runs at an arbitrary trap point, where
+    // each slot is owned-or-already-zero. The reads dup like the natural
+    // exits' reads, the moves zero their sources, and the frame-end drops
+    // (also null-safe) stay: the composed pad's own drop walk re-reads
+    // zeroed slots as no-ops, never a second release.
+    if (this.fn.padDefers !== undefined) {
+      this.frames = [{ kind: "func", slots: [] }];
+      const padState = new Map<number, SlotState>();
+      for (const local of this.fn.locals) {
+        if (local.heap === true) padState.set(local.index, "maybe");
+      }
+      const padResult = this.walk(this.fn.padDefers, padState);
+      const padOut = [...padResult.instrs];
+      padOut.push(...this.collectFrameEndDrops(padState));
+      this.fn.padDefers = padOut;
+    }
+    // The landing pad's drop groups (see `unwindFrames`): the frames this
+    // function's walk completed, creation order, each frame's home slots in
+    // initialization order.
+    if (this.unwindFrames.length > 0) {
+      this.fn.unwindFrames = this.unwindFrames;
+    }
     return out;
   }
 
@@ -1653,7 +1726,7 @@ class RcInserter {
     switch (job.kind) {
       case "ifThen": {
         const thenDrops = this.collectFrameEndDrops(child.state);
-        this.frames.pop();
+        this.popFrameRecording();
 
         this.frames.push({ kind: "block", slots: [] });
         stack.push({
@@ -1676,7 +1749,7 @@ class RcInserter {
 
       case "ifElse": {
         const elseDrops = this.collectFrameEndDrops(child.state);
-        this.frames.pop();
+        this.popFrameRecording();
 
         const thenList = [...job.thenRes.instrs, ...job.thenDrops];
         const elseList = [...res.instrs, ...elseDrops];
@@ -1701,7 +1774,7 @@ class RcInserter {
         // The condition phase shares the parent's state map, so its drops
         // collect against the same map.
         const condDrops = this.collectFrameEndDrops(child.state);
-        this.frames.pop();
+        this.popFrameRecording();
 
         // Loop body frame: its slots are dropped every iteration.
         const entryState = cloneState(parent.state);
@@ -1725,7 +1798,7 @@ class RcInserter {
 
       case "whileBody": {
         const bodyDrops = this.collectFrameEndDrops(child.state);
-        this.frames.pop();
+        this.popFrameRecording();
 
         // Loop-carried states: a slot may hold the entry state (loop skipped)
         // or the exit state (after >= 1 iterations).
@@ -1749,7 +1822,7 @@ class RcInserter {
         // the way out. Control always reaches the parent list: the Wasm branch
         // lands after the block, so the enclosing frame never terminates here.
         const scopeDrops = this.collectFrameEndDrops(child.state);
-        this.frames.pop();
+        this.popFrameRecording();
         parent.out.push({ k: "blockScope", body: [...res.instrs, ...scopeDrops] });
         return;
       }
@@ -1760,7 +1833,7 @@ class RcInserter {
         // state (the `if`'s pairwise rules folded left across N+1 branches)
         // and rebuild the node with each body's drops appended.
         const armDrops = this.collectFrameEndDrops(child.state);
-        this.frames.pop();
+        this.popFrameRecording();
         const done = [...job.done, { res, state: child.state, drops: armDrops }];
         const arms = [...job.instr.cases.map((c) => c.body), job.instr.fallback];
         if (job.arm + 1 < arms.length) {
@@ -1814,13 +1887,25 @@ export interface RcVerifyResult {
 
 type FieldKey = string;
 
-class RcVerifier {
+export class RcVerifier {
   private readonly fn: IrFunc;
   private readonly state = new Map<number, SlotState>();
   private readonly fieldState = new Map<FieldKey, SlotState>();
   private readonly diagnostics: RcVerifyDiagnostic[] = [];
 
-  constructor(fn: IrFunc) {
+  constructor(
+    fn: IrFunc,
+    /**
+     * The initial per-slot states the walk starts from. Undefined (the
+     * ordinary entry check): parameters enter owned/borrowed, everything
+     * else uninit. The unwind build's pad verification seeds instead: every
+     * heap slot `maybe` — the pad runs at an arbitrary trap point, where
+     * each slot is owned-or-already-zero, and a drop of a maybe slot is the
+     * null-safe shape (rho_drop(0) is a no-op).
+     */
+    private readonly seedState?: ReadonlyMap<number, SlotState>,
+    private readonly list?: IrInstr[],
+  ) {
     this.fn = fn;
   }
 
@@ -2505,6 +2590,9 @@ class RcVerifier {
   }
 
   verify(): RcVerifyResult {
+    if (this.seedState !== undefined) {
+      for (const [slot, st] of this.seedState) this.state.set(slot, st);
+    }
     for (const param of this.fn.params) {
       if (this.isHeapSlot(param.index)) {
         // A mut method's borrowed receiver enters as it will leave: the
@@ -2514,15 +2602,23 @@ class RcVerifier {
       }
     }
 
-    const result = this.walk(this.fn.body);
+    const result = this.walk(this.list ?? this.fn.body);
 
     if (!result.terminated) {
+      // The pad verification's exit law (the seed present) differs in one
+      // state: a `maybe` slot at the pad's exit is the null-safe baseline —
+      // at a trap point every slot is owned-or-already-zero, and the
+      // composed pad's drop walk (which the verifier's caller checks
+      // structurally) releases whatever the guarded replays left. An
+      // `owned` slot still flags: the pad's own replay left a reference
+      // nothing releases. The body verification keeps today's law.
+      const maybeCounts = this.seedState === undefined;
       for (const [index, s] of this.state) {
         if (s === "owned") {
           this.error(
             `unbalanced RC: slot '${this.slotName(index)}' is never dropped or consumed at function exit`,
           );
-        } else if (s === "maybe") {
+        } else if (s === "maybe" && maybeCounts) {
           this.error(
             `unbalanced RC: slot '${this.slotName(index)}' has unresolved ownership at function exit`,
           );

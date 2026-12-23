@@ -1,0 +1,203 @@
+// FuncEmitter's unwind fragment (item 129): the try_table landing-pad
+// wrapper a panic="unwind" build wraps its function bodies in. The shapes
+// and their label arithmetic live in traps.ts's header (catch labels
+// resolve OUTSIDE the try_table — label 0 is the immediately enclosing
+// block); this fragment owns the FuncEmitter-side emission: the block
+// depths, the IR bodies and pads (emitList), and the instance-entry
+// boundary's record write, state restore and hook fire.
+
+import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_CALL, OP_DROP, OP_END, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_THROW_REF, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
+import { ByteWriter, valTypeByte, ValType } from "../encoder.js";
+import { IrFunc, IrInstr } from "../../ir.js";
+import { flattenWasmResults, groupTypeMembers } from "../../types.js";
+import { exitTagEmit, fnProcExitHost, hookFireName, stackEmit, traceEmit, trapBlockTypeEmit, trapTagEmit, unwindBlockTypesEmit, unwindEmit } from "./state.js";
+import { emitEntryRestore, emitHookFireFromScratch, emitRecordStoresFromScratch } from "./traps.js";
+import { FuncEmitterCtor } from "./funcemitter.js";
+
+// The fragment contract is a type-only interface merged into the class (see
+// funcemitter.ts); the mixin below carries the implementation, the scratch
+// locals the boundary landings pop the caught payloads into, and the
+// `usesTryTable` mark the `rho_abi` section's feature recording reads.
+export interface FuncEmitterUnwind {
+  readonly w: ByteWriter;
+  depth: number;
+  /** The absolute index of the wrapper's first scratch local (undefined outside an unwind build). */
+  padScratchBase: number | undefined;
+  funcIndices: Map<string, number>;
+  emitList(instrs: IrInstr[]): void;
+  /** Set once the body emitted inside a try_table wrapper (an unwind build only). */
+  usesTryTable: boolean;
+  /** The instance-entry flags (the same set the entry resets follow). */
+  resetStackBytes: boolean;
+  resetTraceCount: boolean;
+  /** The implicit-return path's frame discharge and shadow pop. */
+  popStackBytes(): void;
+  popTraceEntry(): void;
+  readonly fn: IrFunc;
+  readonly frameSlotUnits: number;
+  readonly localTypes: number[];
+  emitUnwindWrapper(pad: IrInstr[] | undefined, boundary: boolean): void;
+}
+
+export function WithUnwind<TBase extends FuncEmitterCtor>(Base: TBase) {
+  return class FuncEmitterWithUnwind extends Base {
+    declare padScratchBase: number | undefined;
+    declare usesTryTable: boolean;
+    readonly emitUnwindWrapper: (this: FuncEmitterUnwind, pad: IrInstr[] | undefined, boundary: boolean) => void = emitUnwindWrapperImpl;
+
+    constructor(...args: any[]) {
+      super(...args);
+      // The boundary landings pop their caught payloads into six scratch
+      // i32 slots appended after every assigned wasm local. The instance
+      // entries — `main` and every root-module `pub fn` export, the same
+      // set the entry resets follow — are the boundaries that terminate the
+      // unwinding; every other function only carries the intermediate
+      // wrapper when its pad exists, and needs no scratch.
+      if (unwindEmit && (this.fn.name === "main" || this.fn.exported === true)) {
+        this.padScratchBase = this.frameSlotUnits;
+        for (let i = 0; i < 6; i++) this.localTypes.push(valTypeByte("i32"));
+      }
+    }
+  };
+}
+
+/**
+ * The function's flattened result list — the same mirror the signature
+ * builder uses (declared results, then a value-struct `mut self` method's
+ * writeback members). The wrapper's outermost block carries exactly these:
+ * its end is what hands the normal-completion state to the function frame.
+ */
+function unwindResultsOf(fn: IrFunc): number[] {
+  const results = flattenWasmResults(fn.retType).map((w) => valTypeByte(w));
+  if (fn.extraResult !== undefined) {
+    const extra = fn.locals[fn.extraResult];
+    const members = extra !== undefined ? groupTypeMembers(extra.type) : undefined;
+    if (members !== undefined) {
+      for (const m of members) results.push(valTypeByte(m.wasm));
+    }
+  }
+  return results;
+}
+
+/** The outermost wrapper block's blocktype bytes for `results`. */
+function blockAResultsBytes(this: FuncEmitterUnwind, results: number[]): number[] {
+  if (results.length === 0) return [BLOCK_VOID];
+  if (results.length === 1) return [results[0]!];
+  const fn = this.fn;
+  const idx = unwindBlockTypesEmit?.get(fn);
+  if (idx === undefined) {
+    throw new Error(`internal: no interned block type for the unwind wrapper of '${fn.name}'`);
+  }
+  const w = new ByteWriter();
+  w.s32(idx);
+  return [...w.bytes];
+}
+
+export function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | undefined, boundary: boolean): void {
+  const w = this.w;
+  const scratch = this.padScratchBase!;
+  // The function's results shape the outermost block and the normal path:
+  // a unit function falls through the try_table, discharges its frame and
+  // branches out (the block's void end hands the empty stack on); a
+  // value-returning function's body always ends in a `return`, so the
+  // try_table's fall-through is dead — an explicit `unreachable` keeps the
+  // validation state consistent (the landings, at the block ends, carry the
+  // function's results out through the typed blocks).
+  const results = unwindResultsOf(this.fn);
+  const aBytes = blockAResultsBytes.call(this, results);
+  const normalBr = results.length === 0;
+  if (boundary) {
+    // The instance-entry boundary: the only landings that terminate the
+    // unwinding. The trap landing writes the record from the caught payload
+    // (kind last, the record contract) and executes `unreachable` — the
+    // host sees today's trap; the exit landing hands the status to the same
+    // host import the source-level call would have; the foreign-tag
+    // landing (never fired by rho's own throws) drops and terminates.
+    const hasExit = exitTagEmit >= 0 && fnProcExitHost >= 0;
+    w.byte(OP_BLOCK).raw(aBytes); // A — the function's own result stack
+    this.depth++;
+    if (hasExit) {
+      w.byte(OP_BLOCK).byte(ValType.I32); // B — the exit landing
+      this.depth++;
+    }
+    w.byte(OP_BLOCK).s32(trapBlockTypeEmit); // C — the trap landing (6 x i32)
+    this.depth++;
+    w.byte(OP_BLOCK).byte(REFTYPE_EXNREF); // D — the foreign-tag landing
+    this.depth++;
+    w.byte(OP_TRY_TABLE).byte(BLOCK_VOID); // the handler region
+    this.depth++;
+    w.u32(hasExit ? 3 : 2); // the typed clauses + the catch_all_ref
+    if (hasExit) w.byte(CATCH_CATCH).u32(exitTagEmit).u32(2); // exit -> B
+    w.byte(CATCH_CATCH).u32(trapTagEmit).u32(1); // trap -> C
+    w.byte(CATCH_CATCH_ALL_REF).u32(0); // everything else -> D
+    this.emitList(this.fn.body);
+    w.byte(OP_END); // end try_table
+    this.depth--;
+    // The normal path: the frame discharge (the same bytes the fall-off
+    // end emits in an abort build), then out of the wrapper — a unit
+    // function branches (the block end carries its empty stack); a
+    // value-returning one's fall-through is dead, and `unreachable` keeps
+    // the branch-typed block honest.
+    if (stackEmit.on) this.popStackBytes();
+    if (traceEmit) this.popTraceEntry();
+    if (normalBr) w.byte(OP_BR).u32(hasExit ? 3 : 2);
+    else w.byte(OP_UNREACHABLE);
+    this.depth--;
+    w.byte(OP_END); // end D — the landing carries the exnref
+    w.byte(OP_DROP);
+    w.byte(OP_UNREACHABLE);
+    this.depth--;
+    w.byte(OP_END); // end C — the landing carries the six record words
+    for (let i = 5; i >= 0; i--) w.byte(OP_LOCAL_SET).u32(scratch + i);
+    if (pad !== undefined) this.emitList(pad);
+    // The entry-time state restore: this entry's prologue reset both
+    // counters, and the unwind skipped every return path that would have
+    // discharged them — 0 is the entry-time value.
+    emitEntryRestore(w, stackEmit.on && this.resetStackBytes, traceEmit && this.resetTraceCount);
+    emitRecordStoresFromScratch(w, scratch);
+    emitHookFireFromScratch(w, (name) => this.funcIndices.get(name)!, hookFireName, scratch);
+    w.byte(OP_UNREACHABLE);
+    if (hasExit) {
+      this.depth--;
+      w.byte(OP_END); // end B — the landing carries the status word
+      w.byte(OP_LOCAL_SET).u32(scratch);
+      if (pad !== undefined) this.emitList(pad);
+      emitEntryRestore(w, stackEmit.on && this.resetStackBytes, traceEmit && this.resetTraceCount);
+      w.byte(OP_LOCAL_GET).u32(scratch);
+      w.byte(OP_CALL).u32(fnProcExitHost);
+      // proc_exit never returns on a process host; on an embedder the host
+      // shim throws RhoExit across this landing before the next byte runs.
+      w.byte(OP_UNREACHABLE);
+    }
+    this.depth--;
+    w.byte(OP_END); // end A — the normal path lands after here
+    return;
+  }
+  // The intermediate pad: catch everything this function's body throws, run
+  // the cleanup, rethrow the SAME exception to the next enclosing handler.
+  w.byte(OP_BLOCK).raw(aBytes); // A — the function's own result stack
+  this.depth++;
+  w.byte(OP_BLOCK).byte(REFTYPE_EXNREF); // D
+  this.depth++;
+  w.byte(OP_TRY_TABLE).byte(BLOCK_VOID);
+  this.depth++;
+  w.u32(1);
+  w.byte(CATCH_CATCH_ALL_REF).u32(0);
+  this.emitList(this.fn.body);
+  w.byte(OP_END); // end try_table
+  this.depth--;
+  // The normal path: the frame discharge, then out of the wrapper (a unit
+  // function branches; a value-returning one's fall-through is dead).
+  if (stackEmit.on) this.popStackBytes();
+  if (traceEmit) this.popTraceEntry();
+  if (normalBr) w.byte(OP_BR).u32(1);
+  else w.byte(OP_UNREACHABLE);
+  this.depth--;
+  w.byte(OP_END); // end D — the landing carries the exnref
+  this.emitList(pad!);
+  // `throw_ref` consumes the exnref itself: the pad ran balanced above it,
+  // and the rethrow hands the SAME exception to the next enclosing handler.
+  w.byte(OP_THROW_REF);
+  this.depth--;
+  w.byte(OP_END); // end A
+}

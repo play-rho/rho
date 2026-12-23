@@ -262,12 +262,14 @@ export function simdSurfaceEnabled(build?: { features?: string[]; simd?: boolean
 export function recordedWasmFeatures(
   usedSimd: boolean,
   usedTailCall: boolean,
+  usedEH: boolean,
   declared: readonly string[] | undefined,
   stated: readonly string[] = [],
 ): string[] {
   const recorded = new Set<string>();
   if (usedSimd) recorded.add("simd");
   if (usedTailCall) recorded.add("tail-call");
+  if (usedEH) recorded.add("exception-handling");
   if (declared !== undefined) {
     for (const feature of declared) {
       if (!isWasmFeatureName(feature)) {
