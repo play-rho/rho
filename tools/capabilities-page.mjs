@@ -63,6 +63,7 @@ export const ENGINE_GRID = [
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
+      "exception-handling": true,
       memory64: true,
     },
   },
@@ -73,6 +74,11 @@ export const ENGINE_GRID = [
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
+      // The floor measurement (lab/results/exception-handling.json): plain
+      // wasmtime 40 on the measuring machine refuses the probe. A panic =
+      // "unwind" build records the tier, so this row's refusal is what the
+      // glue names — and why the panic default stays abort.
+      "exception-handling": false,
       memory64: true,
     },
   },
@@ -83,6 +89,7 @@ export const ENGINE_GRID = [
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
+      "exception-handling": true,
       memory64: true,
     },
   },
@@ -94,6 +101,7 @@ const PROBEABLE = [
   "relaxed-simd",
   "threads",
   "tail-call",
+  "exception-handling",
   "memory64",
   "js-promise-integration",
 ];
