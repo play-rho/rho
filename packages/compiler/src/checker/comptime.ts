@@ -1268,6 +1268,11 @@ class ComptimeEngine {
       case "at":
         bindings.vars.set(info.name, { value, mutable: false });
         return this.matchPattern(info.inner, value, bindings, span);
+      case "typedBind":
+        throw new ComptimeAbort(
+          "matched a dyn downcast binding, which the compile-time evaluator does not carry — a comptime callee matches fixed shapes, variants and literals",
+          span,
+        );
       case "slice":
         throw new ComptimeAbort(
           "matched a slice pattern, which the compile-time evaluator does not carry — a comptime callee matches fixed shapes, variants and literals",

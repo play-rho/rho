@@ -1110,17 +1110,14 @@ export class Checker {
     define?: Readonly<Record<string, string>>;
     hostWasi?: WasiSetting;
     libraryBuild?: boolean;
-<<<<<<< HEAD
     /** The comptime budgets (`EmitOptions.comptime`); absent: the defaults. */
     comptime?: { maxSteps?: number; maxDepth?: number };
     /** The library build's `[lib.instantiate]` keys (see the seeding). */
     libInstantiate?: readonly string[];
     /** The link dependencies' generic items, by surface module internal name. */
     linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
-=======
     /** The build's `[abi] canonical = "flat"` policy: the flat boundary wire carries the inline groups. */
     canonicalFlat?: boolean;
->>>>>>> lane-inlcoll63
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
@@ -1133,12 +1130,9 @@ export class Checker {
     this.comptimeBudgets = opts?.comptime;
     this.hostWasi = opts?.hostWasi ?? DEFAULT_WASI_SETTING;
     this.libraryBuild = opts?.libraryBuild === true;
-<<<<<<< HEAD
     this.libInstantiateKeys = opts?.libInstantiate;
     this.linkDepGenericItems = opts?.linkDepGenericItems;
-=======
     this.canonicalFlat = opts?.canonicalFlat === true;
->>>>>>> lane-inlcoll63
   }
 
   /** The link dependencies' generic items, by surface module internal name. */

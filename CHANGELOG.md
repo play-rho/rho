@@ -8,7 +8,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-<<<<<<< HEAD
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -418,7 +417,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the boundary table: a trait object crosses no host boundary in 0.1 (the
   export refusal names the supported types), the law the ABI chapter
   states.
-=======
 - **inline collections: inline enums and value structs as elements, captures
   and exports** (item 63) — the inline group layout becomes a first-class
   element layout: an inline enum rides `Array[T]` and fixed-array slots
@@ -468,7 +466,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tests pin, and a glue that speaks the flat rows is the flat-boundary
   slice's own work.
 
->>>>>>> lane-inlcoll63
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range
