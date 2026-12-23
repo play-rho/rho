@@ -332,8 +332,13 @@ export function pruneLinkedModule(
   const doorByFunc = new Map<number, string>();
   for (const door of link.doors) doorByFunc.set(door.funcIndex, door.name);
   const work: number[] = [];
+  // The door index: one lookup per imported door instead of a record scan
+  // per import (a consumer importing a whole surface paid doors-times-doors).
+  // First-wins, the array .find() semantics the scan answered with.
+  const doorByName = new Map<string, RhoAbiLink["doors"][number]>();
+  for (const door of link.doors) if (!doorByName.has(door.name)) doorByName.set(door.name, door);
   const reachDoor = (name: string): void => {
-    const door = link.doors.find((d) => d.name === name);
+    const door = doorByName.get(name);
     if (door === undefined) throw new Error(`the program imports door '${name}', which the module's link record does not carry`);
     const internal = door.funcIndex - link.importFuncCount;
     if (internal < 0 || internal >= link.funcs.length) {
@@ -556,8 +561,13 @@ export function verifyLinkDoors(
     }
     return;
   }
+  // One name index over the record's doors: the check below looks each
+  // expected door up once instead of scanning the record per import
+  // (doors-times-expected on a whole-surface consumer).
+  const doorByName = new Map<string, RhoAbiLink["doors"][number]>();
+  for (const door of abi.link.doors) if (!doorByName.has(door.name)) doorByName.set(door.name, door);
   for (const [name, hash] of expected) {
-    const door = abi.link.doors.find((d) => d.name === name);
+    const door = doorByName.get(name);
     if (door === undefined) {
       throw new Error(`door '${name}' is missing from the dependency's link record — the shipped module does not offer the surface the program was checked against; rebuild against the dependency's current artifact`);
     }

@@ -8,6 +8,183 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **unwinding traps: `defer` and `Drop` run on the trap and exit paths**
+  (item 129) — `[build] panic = "abort" | "unwind"` joins the manifest
+  and the profiles (`abort` the default). Under `unwind` a trap — and a
+  `std/process` exit — throws the module's tags and unwinds through the
+  exception-handling proposal's `try_table`: every cleanup-carrying
+  function carries a landing pad that replays its not-yet-run defers
+  (one flag-guarded replay per registration, reverse registration order)
+  and drops its frames' slots (reverse initialization order, the slot
+  discipline making the walk replay-safe — a slot the body already
+  released reads 0 and `rho_drop(0)` does no memory work) before
+  rethrowing outward, so the unwinding visits the frames innermost call
+  first and each pad covers only its own frames. The only pads that
+  terminate the unwinding are the instance entries — the trap landing
+  writes the record from the caught payload, fires the panic hook under
+  the abort body's guards, and restores the frame budget to the pre-entry
+  value the entry's own prologue saved, so a host shim's recovery of a
+  re-entrant export's trap leaves every survivor with a sane counter —
+  and the plumbing doors' own typed catch. `std/process`'s exit throws
+  the module's exit tag at the call site instead of calling its host
+  import there (a host-side throw is one no `try_table` can catch); the
+  boundary's exit landing runs the same restore and hands the status to
+  the same import, so the host's `RhoExit` surfaces after every pad —
+  exit is not a trap: the record stays clean and the instance usable.
+  Under `abort` today's shape stands byte for byte (the unset/abort
+  agreement pinned), a cleanup-free function emits no wrapper and no pad,
+  and the unwind build records the `exception-handling` tier in its
+  `rho_abi` section so every host probes before instantiate and refuses
+  by name — the default stays `abort` because the floor measurement
+  (`lab/results/exception-handling.json`) found wasmtime 40 refusing the
+  proposal's bytes (the engine rows in `docs/engine-matrix.md`; the
+  matrix names the engines whose default is `unwind` the day every floor
+  answers yes). The pads compose after RC insert from facts the lowering
+  and rc-insert recorded on the IR, the pass moves nothing (trap parity
+  extends to the pads because a pad's instructions are the lowering's own
+  replay sequence and rc-insert's own recorded drops, never re-ordered),
+  the verifier refuses a bad pad with E0901 (the emit block's next code,
+  gap-free — both E09xx codes are compiler-internal), the inliner stays
+  out of pad-carrying callees, and the size cost is recorded once
+  (`lab/results/unwind-pads.json`: 116 bytes one-time per build, 546 over
+  nine cleanup-carrying functions, 8.3%) — Binaryen 125's
+  `--all-features -O2` composes, the CLI's wasm-opt suite holding an
+  optimized unwind build to the plain build's exact audit. The pins: the
+  compiler suite's `unwind.test.ts` (three nested scopes running their
+  defers and drops in reverse order with the zero exit check, the
+  exit-inside-a-defer handoff, the host re-entry unwinding to the correct
+  boundary and restoring the budget, the abort byte-identity, the happy
+  path costing nothing), the law in `spec/internals/memory.md`, and the
+  guide and spec pages carrying the user-visible rows.
+
+- **the site follows the placement; the libraries get their reference
+  pages** (items 55, 51) — the std index lists no host binding:
+  `webgl`, `webcodecs` and `webgpu` are units of `@rho-libs/web`
+  beside canvas, webaudio and serial, their taglines moved off the std
+  copy layer onto the web package's page, so a project depending on
+  nothing but std installs no host binding's source (the packages
+  test's acceptance project; the web package's manifest names its
+  units). The `@rho-libs` packages render as real site pages under
+  `/libs/` — the packages index, one page per package, and one
+  generated reference page per module and per sub-module — through the
+  same `rho doc` pipeline the std pages run: the signatures, doc
+  sections and the full source panel generate from the package sources
+  at build time, the search index carries every libs route plus one
+  exact-title entry per sub-module (`vec`, `png`, `histogram` land on
+  their pages), and a directory sub-module's page is a read-only
+  namespace slice of its parent (no playground door, no shipped
+  composite). The playground's std layer offers the library modules as
+  a dependency — a project importing `web/webgl` compiles — and its
+  `?std=` door opens a lib route. The site's docs carry the law
+  (`packages/site/README.md`), the site test pins the libraries' pages
+  and their search entries, and the capability page's host-group rows
+  stand unchanged. The landing also guards the run path's
+  `SharedArrayBuffer` reads through `globalThis` — a browser page the
+  COOP/COEP headers do not isolate has no such binding, and a bare
+  `instanceof` raised on every printing run there (the runtime's
+  `fd_write` decode and the trap message's decode now read the binding
+  safely).
+
+- **exceptions and results as values at the JavaScript boundary** (item
+  82) — two halves, one law: expected failures stop riding the throw
+  channel in either direction. `extern "dom" throws fn parse(s: string)
+  -> i32;` marks an extern group as the catch-at-the-boundary kind: the
+  checker wraps the declared return into the extern's own
+  `Result[T, JsError]` (the call site's `?`, `match` and `unwrap` see an
+  ordinary Result; the declared T stays inside the extern result's flat
+  set), the section's import row records the mark in a new trailing
+  `throws` cell beside the wrapped composite, and the boundary's wrapper —
+  the generated `--web` glue's import dispatch and the compiler package's
+  `typedExternImports` convenience layer alike — catches the host function's
+  exception and builds the Err arm: `JsError { name, message }`, a
+  compiler-provided struct carrying the thrown Error's constructor name and
+  message text, the two facts a rho `match` tells apart without parsing a
+  message. A group without the mark keeps the default law (the exception
+  propagates out of the export call uncaptured). The mark refuses beside
+  `optional` (the optional dispatch runs inside the module — no JS boundary
+  to catch at, E0247), beside a source-declared `Result` return (the wrap
+  is the mark's own doing — a double wrap refuses, E0246) and on a
+  unit-returning extern (a unit Ok arm has no boundary spelling, E0248 —
+  three new checker codes in the throws wrap's three families,
+  `docs/errors.md` regenerated). The declarations spell the plain Ok arm on the imports
+  interface (the host answers the value; the boundary catches) and intern
+  the `JsError` shape, and a throws group's module exports
+  `rho_abi_alloc_obj` (the shells the wrapper builds go through it). The
+  grammar carries the mark either order beside `optional`
+  (`extern "dom" throws optional fn` is legal source that the refusal
+  names), the formatter prints it in the canonical order, and the ABI
+  conformance parser reads the new cell. On the export side, the
+  manifest's `[web.results]` table moves a named export's Err off the
+  throw channel: `[web.results] name = "value"` (the only mode; the
+  default stays the throw law) makes that export answer the value union
+  `{ ok: true, value: T } | { ok: false, error: RhoError<E> }` instead of
+  throwing on the Err tag — the Err arm riding the same `RhoError`
+  carrier (`error.payload` is the converted Err value), so an expected
+  failure (a parse miss in a hot loop) reads as a value while the
+  boundary's own `TypeError` (a caller mistake) stays on the throw
+  channel, the two distinguishable by `instanceof` without parsing a
+  message. The generated declarations spell the union in the export's
+  signature and drop the `@throws`, the configuration validates against
+  the module's own signatures (a key naming no exported function, an
+  export whose result is not a Result, or any mode but `"value"` refuses
+  the build by name), and a host `TypeError` caught by a throws extern
+  forwards through a value-mode export with its facts intact
+  (`error.payload.name` reads `"TypeError"`).
+
+- **incremental and parallel builds over the compile cache (item 117)** —
+  the host-held `FunctionReuseCache` (compiler `incremental.ts`, passed as
+  `ProjectOptions.reuse`): the lowering stage fingerprints every function's
+  lowering inputs (its checked declaration, signature, the checker's
+  resolved view, and — recursively — every resolved callee's fingerprint)
+  and re-lowers only the functions whose inputs moved — an edited function
+  and its callers — replaying every other function's recorded delta
+  (pool interning, funcref-table claims, slot maps, hoisted thunks, closure
+  sites) against the running lowerer, verified by state markers and rolled
+  back to a fresh lowering on any mismatch. The rebuilt module is pinned
+  byte-identical to a from-scratch compile. The watch loop and the vite,
+  esbuild and webpack plugins hold one cache per project across rebuilds;
+  `rho dts` runs the declaration pass over a worker pool once a tree is big
+  enough (the plugins' build-start pass), printing the serial pass's exact
+  lines; `lab/incremental-scaling.mjs` records the 2,000-file numbers (the
+  record: one leaf edit re-lowered 3 of 22,002 functions, byte-identical),
+  and the fast suite's `incremental-scaling` gate watches them under the
+  wall-pins law.
+- **`rho api diff <from.wasm> <to.wasm>`: the public-API surface diff the
+  versioning policy calls for** (item 117) — the classifier diffs two builds'
+  `rho_abi` sections (the export, exported-type and import tables the one
+  reader decodes) and classifies every change by `spec/versions.md`'s
+  classes: breaking (an export removed or renamed — a rename reads as remove
+  plus add; a signature, parameter-name, callability or variadic-shape
+  change; an exported type removed or reshaped in any row; an import added
+  or signature-moved, the host's obligations growing), additive (an export
+  or exported type added; an import removed — the obligations shrinking),
+  patch (a trailing parameter's default value changed — invisible to a
+  caller that spells its arguments). One line per change, then a summary
+  tally; exit 0 only additive/patch, 1 breaking or a module without a
+  readable section, 2 the usage refusals — the gate the release checklist
+  runs before a version is called. The classification is pinned on modules
+  the real compiler built (`packages/cli/test/api-diff.test.mjs`: the four
+  breaking lines, the additive pair, the default-only patch, the rename as
+  remove + add, the zero tally, the no-section refusal, the usage law), and
+  the command's page joins the help surface's laws.
+- **the publishing runbooks in docs/release-gates.md** (item 117) — three
+  runbooks written as the steps that actually run, anchored to
+  `.github/workflows/release.yml`'s own steps: the program's `rho package`
+  zip (target/package/<name>-<version>.zip — the module, the sources, the
+  manifest and only the used `[dependencies]` sources at their
+  project-relative paths; `[build] dts = true` shipping the declarations;
+  the unpack-and-run law — no registry, no git resolution, no lockfile in
+  the archive), the toolchain's npm publication in the workflow's order (the
+  tag-against-every-manifest verification, the dist-tag law — a prerelease
+  version publishes `--tag alpha`, `latest` reserved for 0.1.0 — the eight
+  packages through `pnpm publish` because workspace:^ substitution is why
+  release tarballs are always pnpm-built, the tarball collection and the
+  GitHub Release; the freeze criterion and a clean `rho api diff` as the
+  pre-tag gates, the diff's output the evidence the changelog's
+  ### Breaking entry is the classification of record), and the editor's
+  package (the workflow's `vsce package` step landing the .vsix on the
+  GitHub Release; the Marketplace publish the owner's manual step at the
+  tag's version — nothing is uploaded by the flow itself).
 - **the CLI's machine-readable surface** (item 116) — the reporters, the
   exit-code law and the output flags: `rho test --reporter junit|json`
   writes the run's results (the same outcomes the verdict lines read — one
@@ -37,6 +214,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   on the committed reporters fixture (packages/cli/test/fixtures/
   reporters), and a CI workflow (.github/workflows/reporters.yml)
   produces and structurally checks the JUnit and SARIF documents.
+
 
 - **the SIMD library over item 96's families: the hot std routines' SIMD
   twins** (item 103's library row) — the FIR (`audio/dsp` `convolve`),
@@ -71,6 +249,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   routines, their determinism notes and the families the library refuses
   — the one-pole and biquad dependency chains, the FFT's two-array
   gather — with the refusal law that keeps them scalar).
+
 
 - **the security report policy and the Chrome re-probe** (item 119) —
   `SECURITY.md` beside the changelog: the private reporting channel (the
@@ -822,6 +1001,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the complexity survey's second pass fixes two more quadratic compile
+  paths** — the post-merge acquittal walk (the real-time proof, the
+  atomics/MPMC/cancellation row, the SIMD twins, the pass widenings, the
+  CLI reporters, the throws-wrap and `[web.results]` validation) flagged
+  two sites in the item-99 widenings and proved both with back-to-back
+  size pairs through the real compiled passes
+  (`lab/memsurvey/widen-judge.mjs`: pass-only measurement, a 10x pair
+  plus a 4x-step sweep, ratios only — never absolutes; the record rides
+  `lab/results/complexity-survey-2026-12-23.json`'s postMerge block).
+  Escape's branch-select merge recognition walked the whole function
+  body twice PER carrier — the bare-declare scan and the exactly-one
+  bindings count — so a merge-heavy body paid carriers-times-body twice
+  (sweep exponent 2.0 measured, 1.9 s at 2000 carriers in one pass
+  call); one index pass over the lists (the first bare declare per
+  local, the per-consumed-local binding count) now feeds the carrier
+  loop and the recognition reads two Maps. Hoist's stage-C judge
+  rescanned every judged call per qualifying receiver (sites x judged
+  alias checks per loop, 13.5x per 10x input on a type-disjoint shape);
+  the judged calls now build one inverted index in a single walk —
+  argument root nodes, unknown-root alias keys, the error kind's
+  wildcard flag — and the per-receiver judge is three set reads, the
+  old typesMayAlias law retired into the memoized canonical aliasKey
+  (the same-root rule drops the old type guard because the identity
+  chase is type-preserving at every step). Both passes read linear band
+  after their fixes (the sweep steps 2.9-6.6x per 4x, exponent ~1.0),
+  the reference-pipeline control compiles byte-identical (13024 /
+  94028 / 170035 wasm bytes), and the touched passes' checks stay green
+  (217 on the widened-pass set).
+
 - **the optimization passes take the shapes they refused** (item 99) —
   five widenings, each re-riding its pass's own soundness argument with
   every kept refusal pinned byte-identical
@@ -861,6 +1069,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   compile-scaling pins hold. The laws live in
   `spec/internals/pipeline.md` (the pass widenings) and
   `spec/internals/memory.md` (escape promotion).
+
+- **docs/errors.md regenerated from the merged registry** — the page is
+  generated, and the committed copy had the E0244 and E0245 (real-time)
+  sections interwoven: one example block carrying both codes' messages,
+  both reproducer programs inside one rho block with a brace missing. The
+  re-render also heals the freshness pin the garble red.
+
 
 - **the compiler devirtualizes across the call boundary by per-site
   specialization** (item 98) — the same-frame pass sees only the closure

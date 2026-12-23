@@ -92,7 +92,7 @@ describe("build gates: the SIMD tier off", () => {
     // emitter's option validation), not a diagnostic in source coordinates.
     assert.throws(
       () => compile(`fn main() -> i32 { 0 }`, { build: { features: ["warp-drive"] } }),
-      /unknown build feature 'warp-drive'.*known features: simd, relaxed-simd, threads, tail-call, memory64, js-promise-integration/,
+      /unknown build feature 'warp-drive'.*known features: simd, relaxed-simd, threads, tail-call, exception-handling, memory64, js-promise-integration/,
     );
   });
 });

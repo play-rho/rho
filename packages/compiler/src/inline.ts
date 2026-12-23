@@ -919,6 +919,15 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     // Result-main Err epilogue's Show printer, called on the trap path —
     // see IrFunc.noInline).
     if (fn.noInline === true) continue;
+    // An unwind build's pad facts (item 129) live beside the body: the
+    // callee's landing pad replays ITS registrations behind ITS pad-flag
+    // locals, and a splice remaps the body's stores to fresh caller slots
+    // while the pad (never spliced) would still read the callee's — the
+    // guard and the registration would disagree. The pad-carrying callee
+    // keeps its calls: its own try_table wrapper is exactly what makes its
+    // defers and frame slots run on the trap path, and an abort build
+    // (padDefers undefined everywhere) inlines exactly as before.
+    if (fn.padDefers !== undefined && fn.padDefers.length > 0) continue;
     if (cyclic.has(fn.name) || instrCount(fn.body) > INLINE_BODY_BUDGET) continue;
     // The instrumented build's step sites stay in their own frames (the
     // misattribution law on carriesStepSites); an unstamped body — every

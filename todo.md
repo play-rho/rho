@@ -86,24 +86,6 @@ column is the memory of the alternative, for the implementer only.
 | Source maps and DWARF | see Debugging | — |
 | The Deno target | not a target; the engines the matrix measures are Chrome, Firefox, Safari, Node, wasmtime (and JSC/SpiderMonkey in the lab) | a sixth host to shim, test and publish before five are measured |
 
-## 51. The site's pages for the libraries' modules
-
-**Why.** The site has no reference pages for `@rho-libs` modules — its
-unit pages cover the std tree — so a search for a sub-module name (`vec`,
-`png`, `histogram`) cannot land on a sub-module's page there, although
-`rho doc` already renders those pages (`rho doc graphics/linalg/vec`,
-`rho doc graphics/image/png`).
-
-**Change.** The site renders the libraries' module pages through the same
-module tree `rho doc` draws — naturally with item 55's site work, not as
-a stand-alone surface — and its search index carries the libraries'
-module names.
-
-**Acceptance.** A search for `vec`, `png` or `histogram` lands on that
-sub-module's page; the pages' signatures and doc comments are generated
-from the package's sources as the std pages' are; the site's test pins
-the libraries' pages and their search entries.
-
 ## 52. The ABI — phase 5
 
 **Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
@@ -158,58 +140,7 @@ package's `[lib.instantiate]` list is refused by code with both fixes in
 the message; a type described by two separately compiled modules
 resolves to one id. The spec's *in flight* notes are gone.
 
-## 55. The std's packages — the placement remainder
-
-**Why.** The package catalog is in the tree (`spec/versions.md` states the
-law), and the three host bindings have moved: `webgl`, `webcodecs` and
-`webgpu` are units of `@rho-libs/web` beside canvas, webaudio and serial,
-so a std-only project installs no host binding's source. What the move
-left behind is the site: the std index still carries the three as std
-units (their taglines are `std.unit.*` keys), the web package has no page
-of its own, and the playground's std layer names no web unit.
-
-**Change.** The site follows the move: the three taglines leave the std
-index for a web package page, the site's per-package chunks gain the web
-package, the playground's std layer offers the web units as a dependency,
-and the libraries' module pages render through the same module tree `rho
-doc` already draws — the clause item 51 leaves open.
-
-**Acceptance.** A project depending on nothing but std installs no host
-binding's sources (the packages test's acceptance project); the web
-package's manifest names its units; the site has a web package page
-carrying the three units and the std index no longer lists them; the
-playground compiles a program importing `web/webgl`; a sub-module of a
-library has a page on the site; the capability page's host-group rows are
-unchanged.
-
 ## Runtime and system services
-
-### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
-
-**Why.** With `abort` as the only panic mode a trap leaks every resource a
-local holds — an open file, a lock, a host handle — in every host, and
-`defer` cannot keep its promise on the one path that needs it most.
-
-**Change.** `[build] panic = "unwind" | "abort"`. The default follows the
-build's browser floors: `unwind` where every target engine carries the
-exception-handling proposal, `abort` otherwise — the floors are item
-118's to measure, and until they are measured the default is `abort`.
-Under `unwind` a trap unwinds through the proposal's `try_table`: there
-is no user-visible catch, the only landing pad is the export boundary,
-and every `defer` and `Drop` between the trap and it runs in reverse
-order; `exit` (item 127) unwinds the same way. The trap record, the
-shadow stack and the trap-parity and RC-balance verifiers keep their
-laws; only the functions with cleanup carry a landing pad, and the size
-cost is recorded once under `lab/results/`. Under `abort` today's
-behaviour stands. The law lands in `spec/internals/memory.md`.
-
-**Acceptance.** Under `unwind`: a trap below three nested scopes runs
-their defers and drops in reverse order and the exit check reads zero
-live objects; `exit` inside a `defer`-guarded block runs the defers; a
-trap in a callback re-entered from a host call unwinds to the correct
-boundary and restores the frame budget; under `abort` the bytes and the
-behaviour are today's; the size record states the landing pads' cost;
-item 118's matrix names the engines whose default is `unwind`.
 
 ## Language
 
@@ -350,29 +281,6 @@ disposes it and the live-object count returns to zero; a use after
 `dispose` is refused by name; a `using` block in TS (explicit resource
 management) releases it; the boundary fuzz covers the handle kind; the
 `.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
-
-### 82. JS exceptions as `Result`, `Result` as a value
-
-**Why.** A host function that throws ends the rho call with a bare JS
-exception the rho side cannot see; on the other side a `Result`'s `Err`
-always throws a `RhoError`, so an expected failure in a hot loop (a parse
-miss) pays an exception and a `try/catch` that cannot tell a `TypeError`
-(argument wrong) from a business error. (The `dynamic` value type this
-item once carried is item 132.)
-
-**Change.** (1) A declared extern's group may be `throws`-marked
-(`extern "dom" throws fn …`): a host exception is caught at the boundary
-and surfaces as the extern's `Result[T, JsError]`, with `JsError {
-name, message }` and a trap mode for groups that should not catch.
-(2) `[web.results] name = "value"` per export: `Err` answers
-`{ ok: true, value } | { ok: false, error }` instead of throwing; the
-default stays `"throw"`. The `dynamic` value type this item once carried
-is item 132, split out so this item lands whole.
-
-**Acceptance.** A throwing extern is caught into `Result` with the name
-and message; a `"value"`-mode export answers both arms and its `.d.ts`
-carries the union; a host `TypeError` and a business `Err` are
-distinguishable on the JS side without parsing a message.
 
 ### 83. Asynchronous calls
 
@@ -683,31 +591,6 @@ change re-publishing, completion with an import edit, a `relatedInformation`
 note, the Testing panel's run and debug in the VS Code integration test,
 a conditional breakpoint in the DAP test); the feature-parity test lists
 the new capabilities.
-
-### 117. Packaging: incremental builds, API stability, publishing
-
-**Why.** Builds are whole-project (a watch mode landed, no invalidation by
-file or function, no cache, no scaling test on a large code base); no
-tool diffs a package's public API between releases against semver; and
-the publish shape is built and tested but the flow — npm, the VS Code
-Marketplace — is unwritten (the word to publish is the owner's, section
-"Owner decisions"). Installing dependencies is npm's job and stays
-there: `rho.toml` carries no registry resolution, no git resolution and
-no lockfile (`manifest.ts` says so), and a binary package is a `*.wasm`
-and its section (the decisions table) — no intermediate form is shipped.
-
-**Change.** Incremental and parallel builds over the compile cache (item
-114) with invalidation by file and function and a scaling test on a
-synthetic 2,000-file project; `rho api diff <from> <to>` classifying each
-public-API change against `spec/versions.md`; the publishing runbooks
-(`rho package`'s tarball, the npm dist-tag law of `spec/versions.md`, the
-Marketplace package) in `docs/release-gates.md`.
-
-**Acceptance.** The scaling test's compile time is recorded and the
-regression gate watches it; an incremental rebuild after a one-function
-edit re-emits that function and its callers only; `rho api diff`
-classifies a sample of breaking, additive and patch changes correctly;
-the runbooks' steps are the ones the release workflow runs.
 
 ### 118. CI: the engine matrix as GitHub Actions legs
 
@@ -1029,6 +912,58 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 117: packaging — incremental builds, API stability, publishing.
+  The function-level reuse layer over the compile cache (item 114's
+  cache, compiler incremental.ts, ProjectOptions.reuse): a function's
+  lowering inputs fingerprint (its checked declaration, the checker's
+  resolved view, every resolved callee — recursively), an edit
+  re-lowers the edited function and its callers only and replays every
+  other function's recorded delta, and the rebuilt module is pinned
+  byte-identical to a from-scratch compile; the watch loop and the
+  vite, esbuild and webpack plugins hold one cache per project across
+  rebuilds, rho dts runs the declaration pass over a worker pool once a
+  tree is big enough printing the serial pass's exact lines, and
+  lab/incremental-scaling.mjs records the 2,000-file numbers (a leaf
+  edit re-lowers 3 of 22,002 functions, bytes identical) under the fast
+  suite's incremental-scaling gate. `rho api diff <from.wasm>
+  <to.wasm>` classifies two builds' rho_abi tables by the versioning
+  policy's classes — breaking, additive, patch — exit 0 only
+  additive/patch, the classification pinned on modules the real
+  compiler built, the policy's enforcement section stating the tool is
+  in (spec/versions.md). The publishing runbooks in
+  docs/release-gates.md — rho package's zip, the npm dist-tag law, the
+  Marketplace package — each written as the steps the release workflow
+  actually runs; the word to publish stays the owner's, nothing
+  uploaded by the flow.
+
+Landed — 129: unwinding traps — `[build] panic = "abort" | "unwind"`
+  joins the manifest and the profiles, `abort` the default (the floor
+  measurement, lab/results/exception-handling.json, found wasmtime 40
+  refusing the proposal's bytes; docs/engine-matrix.md carries the
+  decision and names the engines whose default is `unwind` the day every
+  floor answers yes). Under `unwind` a trap — and a `std/process` exit —
+  throws the module's tags and unwinds through the exception-handling
+  proposal's `try_table`: every cleanup-carrying function carries a
+  landing pad that replays its not-yet-run defers (flag-guarded, reverse
+  registration order) and drops its frames' slots (reverse
+  initialization order, replay-safe by the slot discipline) before
+  rethrowing outward; the unwinding terminates at the instance entries
+  (the trap landing writes the record, fires the hook, and restores the
+  frame budget to the pre-entry value the entry's prologue saved) and at
+  the plumbing doors' typed catch; `std/process`'s exit throws the
+  module's exit tag at the call site and the boundary's exit landing
+  hands the status to the host import after the pads, so `RhoExit`
+  surfaces with the record clean and the instance usable. Under `abort`
+  today's bytes stand (unset/abort agreement pinned). The law lives in
+  spec/internals/memory.md, the pins in the compiler suite's
+  unwind.test.ts plus the CLI wasmopt suite's composition leg (Binaryen
+  125, --all-features -O2, the optimized trap run's audit byte-equal),
+  the pads' verifier refuses with E0901 (the emit block's next code,
+  gap-free), and the size cost is recorded once in
+  lab/results/unwind-pads.json (116 bytes one-time, 546 over nine
+  cleanup-carrying functions, 8.3%).
+
+
 Landed — 99: the pass widenings. Hoist stages B+C (the header-neutral
   kinds, the per-receiver alias judge), the counting-loop unroll's init
   scan crossing the unswitch guard, vec's push-built tracking, the
@@ -1039,6 +974,7 @@ Landed — 99: the pass widenings. Hoist stages B+C (the header-neutral
   median 1.005x, reference parity byte-identical), the law in
   spec/internals/pipeline.md's "The pass widenings" section and
   spec/internals/memory.md's escape-promotion section.
+
 
 Landed — 103: the real-time, atomics, queue, cancellation and
   SIMD-library rows. `#[real_time]` proves a callback and its whole call
@@ -1113,19 +1049,38 @@ Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   (borrowRecv, three value pins), the A/B in
   lab/results/slice-window-ab.json.
 
+Landed — 55 and 51: the placement remainder, the site follows the
+  packages law. The std index lists no host binding: webgl, webcodecs
+  and webgpu are @rho-libs/web units beside canvas, webaudio and
+  serial, their taglines moved off the std copy layer, so a std-only
+  project installs no host binding's source (the packages test's
+  acceptance project, the web package's manifest naming its units).
+  The libraries have their own site surface: /libs/ indexes the
+  packages, /libs/<pkg>/ carries each package's modules, and every
+  module and sub-module renders a generated reference page through the
+  same rho doc pipeline the std pages run — the signatures, doc
+  sections and the full source panel generate from the package sources;
+  the search index carries every libs route plus one exact-title entry
+  per sub-module (vec, png, histogram land on their pages); a
+  sub-module page is a read-only namespace slice (no playground door,
+  no shipped composite). The playground's std layer offers the
+  @rho-libs modules as a dependency (a project importing web/webgl
+  compiles) and its ?std= door opens a lib route. The capability page's
+  host-group rows unchanged. The law in packages/site/README.md, the
+  pins in packages/site/test/site.test.mjs and tools/packages.test.mjs.
+
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code
 
 Wave 2 — the boundary
   52 (5) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
-  82 exceptions and results as values · 84 declaration polish ·
+  84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·
   126 the component face (the landed tuple and
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  129 unwinding traps (after 74) ·
   130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)
 
@@ -1134,8 +1089,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
-  55 the site follows the placement ·
-  112 LSP surface · 117 packaging · 118 CI matrix ·
+  112 LSP surface · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·
-  123's document pass · 51 the libraries' module pages
+  123's document pass
 ```

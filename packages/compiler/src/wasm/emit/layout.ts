@@ -106,6 +106,22 @@ export const DROP_STACK_CAP = 3872;
 /** Entries of the first drop-stack reservation (later steps double it). */
 export const DROP_STACK_INIT_CAP = 64;
 
+/**
+ * The unwind build's entry-save word (item 129): every instance entry's
+ * prologue stores `g_stack` here BEFORE its reset, and the entry's boundary
+ * landing restores the counter from it (`emitUnwindWrapper`'s landings, see
+ * fe-unwind.ts). The restored value is the counter the entry's prologue
+ * FOUND — not 0 — because the surviving caller frames still count on their
+ * own charges: a host shim that recovers a re-entrant export's trap lets
+ * that caller finish, and its exit discharge must subtract from a counter
+ * that still holds the charge. One word suffices although entries nest:
+ * each entry overwrites it at its prologue, and the only reader is the
+ * dying entry's own boundary — a survivor that traps later reads the word
+ * its own prologue wrote. Free cell: the hole between the entry-live count
+ * (3888) and the source name (3904).
+ */
+export const ENTRY_SAVED_STACK = 3892;
+
 // TRAP_ENTRY_LIVE (3888, from ir.ts): the trap law's entry word — the
 // live-object count the most recent crossing of an export entry recorded.
 // `main` and every `pub fn` export store `g_live_objects` there in their

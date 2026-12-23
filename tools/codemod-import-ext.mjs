@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * One-shot codemod for todo.md item 51 (phase a): an import names a module,
+ * One-shot codemod for the module law's migration: an import names a module,
  * never a file, so the `.rho` extension leaves every import literal in the
  * repository's own trees.
  *
@@ -26,7 +26,7 @@
  * skip too).
  *
  * Run from the repo root: `node tools/codemod-import-ext.mjs [--dry]`.
- * Kept as a tool: item 55's package-layout migration reuses the same
+ * Kept as a tool: the package-layout migration reuses the same
  * import-literal walk.
  */
 import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";

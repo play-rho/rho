@@ -489,11 +489,17 @@ export function mountDocsPage(copy: Copy, titleKey: string, quizzes?: Record<str
   renderTitles(initialLang());
 
   // The std page's unit taglines: the generated HTML carries the English
-  // text from the unit's own header; the copy layer localizes them.
+  // text from the unit's own header; the copy layer localizes them. The
+  // libraries' pages' cards carry the same shape under data-lib-unit, the
+  // keys reading lib.tagline.<pkg>/<module> (LIBS_COPY).
   const unitNodes = [...document.querySelectorAll<HTMLElement>("[data-std-unit]")];
+  const libUnitNodes = [...document.querySelectorAll<HTMLElement>("[data-lib-unit]")];
   const renderUnits = (): void => {
     for (const node of unitNodes) {
       node.textContent = t(`std.unit.${node.dataset["stdUnit"] ?? ""}`);
+    }
+    for (const node of libUnitNodes) {
+      node.textContent = t(`lib.tagline.${node.dataset["libUnit"] ?? ""}`);
     }
   };
   renderUnits();

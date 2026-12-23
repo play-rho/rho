@@ -400,7 +400,7 @@ describe("rho build options", () => {
         ],
         // The two TOML-level refusals carry the parser's own line:column.
         ["[build]\nfeatures = [1]\n", `4:13: only arrays of quoted strings are supported in rho.toml`],
-        ['[build]\nfeatures = ["warp-drive"]\n', `unknown feature 'warp-drive' — known features: simd, relaxed-simd, threads, tail-call, memory64, js-promise-integration`],
+        ['[build]\nfeatures = ["warp-drive"]\n', `unknown feature 'warp-drive' — known features: simd, relaxed-simd, threads, tail-call, exception-handling, memory64, js-promise-integration`],
         ['[build]\nfeatures = ["simd", "simd"]\n', `'features' names 'simd' twice`],
         ['[build]\nfeatures = ["simd"]\nsimd = true\n', `'simd' is the deprecated spelling of 'features' — spell one, not both: drop the 'simd' key from '[build]' and keep features = ["simd"]`],
         ['[build]\noverflow = true\n', `'overflow' must be "wrap" or "trap", found boolean`],

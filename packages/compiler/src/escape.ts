@@ -630,41 +630,49 @@ function promoteFunc(fn: IrFunc): void {
     typeId: number;
   }
   const mergesByHome = new Map<number, MergeShape>();
+  // The carrier loop's lookups, indexed once (one walk over the lists): the
+  // first bare declare per local, and per consumed local the count and the
+  // last-seen binding. The per-carrier scans this replaces walked the whole
+  // function body twice per carrier — a C-carrier merge-heavy body paid
+  // C x B twice, measured at 16.5x-24.8x per 10x input in the survey's
+  // probe (lab/memsurvey/widen-judge.mjs).
+  const bareDeclareOf = new Map<number, IrInstr>();
+  const bindingsOf = new Map<number, { count: number; binding?: IrInstr; kind?: PairKind }>();
+  for (const list of lists) {
+    for (const instr of list) {
+      if (instr.k === "declareLocal") {
+        if (instr.init === undefined) {
+          if (!bareDeclareOf.has(instr.local)) bareDeclareOf.set(instr.local, instr);
+        } else {
+          const entry = bindingsOf.get(instr.init) ?? { count: 0 };
+          entry.count += 1;
+          entry.binding = instr;
+          entry.kind = "declare";
+          bindingsOf.set(instr.init, entry);
+        }
+      } else if (instr.k === "storeLocal") {
+        const entry = bindingsOf.get(instr.src) ?? { count: 0 };
+        entry.count += 1;
+        entry.binding = instr;
+        entry.kind = "store";
+        bindingsOf.set(instr.src, entry);
+      }
+    }
+  }
   for (const [carrier, arms] of unpairedByDst) {
     if ((writeCounts.get(carrier) ?? 0) !== arms.length) continue; // something else writes it too
     // The homing position: the carrier's bare declare (a bare declareLocal
-    // writes no value, so it never enters the writer set — scan for it).
-    let bare: IrInstr | undefined;
-    for (const list of lists) {
-      for (const instr of list) {
-        if (instr.k === "declareLocal" && instr.local === carrier && instr.init === undefined) {
-          bare = instr;
-          break;
-        }
-      }
-      if (bare !== undefined) break;
-    }
+    // writes no value, so it never enters the writer set — the index holds
+    // the first one in list order).
+    const bare = bareDeclareOf.get(carrier);
     if (bare === undefined) continue; // the homing position must exist
     const typeId = arms[0]!.typeId;
     if (!arms.every((a) => a.typeId === typeId)) continue;
     // Exactly one binding of the carrier, to a home with no other pairing.
-    let binding: IrInstr | undefined;
-    let bindingKind: PairKind | undefined;
-    let bindings = 0;
-    for (const list of lists) {
-      for (const instr of list) {
-        if (instr.k === "declareLocal" && instr.init === carrier) {
-          bindings += 1;
-          binding = instr;
-          bindingKind = "declare";
-        } else if (instr.k === "storeLocal" && instr.src === carrier) {
-          bindings += 1;
-          binding = instr;
-          bindingKind = "store";
-        }
-      }
-    }
-    if (bindings !== 1 || binding === undefined || bindingKind === undefined) continue;
+    const entry = bindingsOf.get(carrier);
+    const binding = entry?.binding;
+    const bindingKind = entry?.kind;
+    if (entry === undefined || entry.count !== 1 || binding === undefined || bindingKind === undefined) continue;
     const home = bindingKind === "declare" ? (binding as Extract<IrInstr, { k: "declareLocal" }>).local : (binding as Extract<IrInstr, { k: "storeLocal" }>).dst;
     if (pairsByHome.has(home)) continue; // a mixed pairing+merge candidate refuses
     if (mergesByHome.has(home)) continue;

@@ -162,7 +162,7 @@ fn main() -> i32 { if even(6) { 1 } else { 0 } }
   it("an unknown feature name is refused with the known set named", () => {
     assert.throws(
       () => compile(`fn main() -> i32 { 0 }`, { build: { features: ["bogus"] } }),
-      /unknown build feature 'bogus' — known features: simd, relaxed-simd, threads, tail-call, memory64, js-promise-integration/,
+      /unknown build feature 'bogus' — known features: simd, relaxed-simd, threads, tail-call, exception-handling, memory64, js-promise-integration/,
     );
   });
 });
@@ -199,15 +199,15 @@ describe("feature tiers: the fallback path", () => {
 
 describe("feature tiers: the probes and the refusal", () => {
   it("every probeable tier validates on THIS engine, and the probe table is complete", () => {
-    // This engine (like every fast-suite engine) implements the five
+    // This engine (like every fast-suite engine) implements the six
     // probeable tiers; a tier it lacks skips cleanly below. The table
     // carries a row for every canonical name — the value may be undefined
     // (the import-shaped reserved tiers) but the KEY exists for each.
     const probeNames = WASM_FEATURES.filter((f) => wasmFeatureProbe(f) !== undefined);
     assert.deepEqual(
       probeNames,
-      ["simd", "relaxed-simd", "threads", "tail-call", "memory64"],
-      "the five validate-probeable tiers",
+      ["simd", "relaxed-simd", "threads", "tail-call", "exception-handling", "memory64"],
+      "the six validate-probeable tiers",
     );
     if (!simdSupported()) return; // a v128-less engine skips the true pins
     for (const name of probeNames) {

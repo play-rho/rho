@@ -385,6 +385,166 @@ describe("extern: checking (E0202)", () => {
   });
 });
 
+describe("extern: the throws mark (the boundary catch law)", () => {
+  it("parses the mark beside optional, in either order", () => {
+    const parsed = parse('extern "dom" throws fn parse(s: string) -> i32;');
+    assert.equal(parsed.diagnostics.length, 0);
+    const decl = parsed.module.items[0]!;
+    assert.ok(decl.kind === "ExternDecl");
+    assert.equal(decl.throws, true);
+    assert.equal(decl.optional, undefined);
+
+    const both = parse('extern "dom" throws optional fn f() -> i32;');
+    assert.equal(both.diagnostics.length, 0);
+    const bothDecl = both.module.items[0]!;
+    assert.ok(bothDecl.kind === "ExternDecl");
+    assert.equal(bothDecl.throws, true);
+    assert.equal(bothDecl.optional, true);
+
+    const flipped = parse('extern "dom" optional throws fn f() -> i32;');
+    assert.equal(flipped.diagnostics.length, 0);
+
+    const plain = parse('extern "dom" fn f() -> i32;');
+    assert.equal(plain.diagnostics.length, 0);
+    const plainDecl = plain.module.items[0]!;
+    assert.ok(plainDecl.kind === "ExternDecl");
+    assert.equal(plainDecl.throws, undefined);
+  });
+
+  it("prints the mark in the canonical order and formats back identically", () => {
+    const source = 'extern "dom" throws fn parse(s: string) -> i32;\nfn main() -> i32 { 0 }';
+    const formatted = format(source);
+    assert.ok(formatted.includes('extern "dom" throws fn parse(s: string) -> i32;'), formatted);
+    const again = format(formatted);
+    assert.equal(again, formatted, "fmt-of-fmt is the same text");
+    const both = format('extern "dom" optional throws fn f() -> i32;\nfn main() -> i32 { 0 }');
+    assert.ok(both.includes('extern "dom" throws optional fn f() -> i32;'), both);
+  });
+
+  it("refuses the double wrap: a throws extern whose return is already a Result (E0246)", () => {
+    expectDiagnostic(
+      'extern "dom" throws fn parse(s: string) -> Result[i32, string];\nfn main() -> i32 { 0 }',
+      "extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
+      "E0246",
+      "Result[i32, string]",
+    );
+  });
+
+  it("refuses the mark on an optional extern: no boundary exists to catch at (E0247)", () => {
+    expectDiagnostic(
+      'extern "dom" optional throws fn parse(s: string) -> i32;\nfn main() -> i32 { 0 }',
+      "extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
+      "E0247",
+      "parse",
+    );
+  });
+
+  it("refuses a unit-returning throws extern: the wrap has no Ok payload to spell (E0248)", () => {
+    expectDiagnostic(
+      'extern "dom" throws fn ping();\nfn main() -> i32 { 0 }',
+      "extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
+      "E0248",
+      "ping",
+    );
+  });
+
+  it("keeps the declared return's own boundary law: a non-flat T still refuses (E0202)", () => {
+    expectDiagnostic(
+      'pub enum E { A(string) }\nextern "dom" throws fn f(xs: Array[E]) -> i32;\nfn main() -> i32 { 0 }',
+      "extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
+      "E0202",
+      "xs",
+    );
+  });
+
+  it("types the call site as the wrapped Result: ? and match see Ok[T] and Err[JsError]", () => {
+    const source = [
+      'extern "dom" throws fn parse(s: string) -> i32;',
+      "fn probe() -> Result[i32, JsError] {",
+      "  let n = parse(\"hi\")?;",
+      "  Ok(n * 2)",
+      "}",
+      "fn main() -> i32 {",
+      "  match probe() {",
+      "    Ok(v) => v,",
+      "    Err(e) => -1,",
+      "  }",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => `${d.code} ${d.message}`)));
+    assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
+    // The section row: the import records the throws mark and the wrapped
+    // composite — Result[i32, JsError] — with the JsError struct's two
+    // string fields.
+    const abi = readRhoAbi(result.wasm!);
+    assert.ok(abi !== undefined);
+    const row = abi.imports.find((imp) => imp.module === "dom" && imp.name === "parse");
+    assert.ok(row !== undefined, "the throws extern is in the import table");
+    assert.equal(row.throws, true);
+    assert.ok(row.result !== undefined && row.result.kind === "result", JSON.stringify(row.result));
+    if (row.result.kind === "result") {
+      assert.deepEqual(row.result.ok, { kind: "scalar", name: "i32" });
+      assert.equal(row.result.err.kind, "struct");
+      if (row.result.err.kind === "struct") {
+        assert.equal(row.result.err.name, "JsError");
+        assert.deepEqual(
+          row.result.err.fields.map((f) => ({ name: f.name, kind: f.value.kind })),
+          [{ name: "name", kind: "string" }, { name: "message", kind: "string" }],
+        );
+      }
+    }
+  });
+
+  it("runs the catch: a thrown TypeError lands in Err with its name and message, leak-free", async () => {
+    const source = [
+      'extern "dom" throws fn parse(s: string) -> i32;',
+      "fn main() -> i32 {",
+      '  match parse("boom") {',
+      "    Ok(_) => 1,",
+      '    Err(e) => if e.name == "TypeError" && e.message == "bad input: boom" { 7 } else { -1 },',
+      "  }",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => `${d.code} ${d.message}`)));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      typedImports: {
+        dom: {
+          parse: (s: string) => {
+            throw new TypeError(`bad input: ${s}`);
+          },
+        },
+      },
+    });
+    // 7 pins the whole chain: the match took the Err arm and both JsError
+    // fields read back exactly — the host TypeError is distinguishable from
+    // any other failure without parsing anything but the fields themselves.
+    assert.equal((instance.exports["main"] as () => number)(), 7);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("runs the Ok arm too: the host's plain answer crosses wrapped, leak-free", async () => {
+    const source = [
+      'extern "dom" throws fn parse(s: string) -> i32;',
+      "fn main() -> i32 {",
+      '  let r = parse("hi");',
+      "  match r {",
+      "    Ok(v) => v,",
+      "    Err(_) => -1,",
+      "  }",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => `${d.code} ${d.message}`)));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      typedImports: { dom: { parse: (s: string) => s.length } },
+    });
+    assert.equal((instance.exports["main"] as () => number)(), 2, "the Ok arm carried the host's answer");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
 describe("extern: compile and run against a real host", () => {
   it("calls a JS-provided add and keeps the leak count at zero", async () => {
     const run = await runWithEnv(

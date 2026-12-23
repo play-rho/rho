@@ -131,6 +131,20 @@ export interface BuildConfig {
    * compiler's default applies.
    */
   overflow?: "wrap" | "trap";
+
+  /**
+   * The panic mode (`panic = "abort" | "unwind"`, item 129). `"abort"` (the
+   * default, and the floor decision's answer until every target engine
+   * carries the exception-handling proposal): a trap writes its record and
+   * stops the call, no cleanup. `"unwind"`: a trap and `std/process`'s
+   * exit throw the module's tags and unwind through `try_table` landing
+   * pads — every `defer` and every RC drop between the trap and the export
+   * boundary runs in reverse order before the host sees the trap. The
+   * build records the `exception-handling` wasm tier, so hosts probe
+   * before instantiate and refuse by name (the floor record,
+   * `lab/results/exception-handling.json`, is why this is opt-in).
+   */
+  panic?: "abort" | "unwind";
   /**
    * The source map, spelled as the `sourcemap` key: `"external"` (also what
    * a bare `--sourcemap` flag spells) writes `<output>.wasm.map` beside the
@@ -340,6 +354,18 @@ export interface WebConfig {
    * only value is `"string"`.
    */
   chars?: Record<string, string>;
+  /**
+   * The `[web.results]` table: exports whose `Result` answers the value
+   * union `{ ok: true, value } | { ok: false, error }` on the JavaScript
+   * boundary instead of throwing the `RhoError` — an expected failure (a
+   * parse miss in a hot loop) reads as a value, and a caller mistake (the
+   * boundary's TypeError) stays on the throw channel, the two channels
+   * distinguishable without parsing a message. The only value is
+   * `"value"`; the default stays the throw law. The Err arm rides the
+   * same `RhoError` carrier either way (`error.payload` is the converted
+   * Err value), so the arm's shape does not depend on the mode.
+   */
+  results?: Record<string, string>;
 }
 
 /**
@@ -1068,6 +1094,13 @@ function parseBuildTable(
         );
       }
       build.overflow = value;
+    } else if (key === "panic") {
+      if (value !== "abort" && value !== "unwind") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'panic' must be "abort" or "unwind", found ${typeName(value)}`,
+        );
+      }
+      build.panic = value;
     } else if (key === "alloc-log") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -1293,9 +1326,26 @@ function parseWebSection(filePath: string, table: Record<string, TomlValue | und
         chars[name] = mapping;
       }
       web.chars = chars;
+    } else if (key === "results") {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new ManifestError(`${disp(filePath)}: 'web.results' must be a table keyed by export name`);
+      }
+      const results: Record<string, string> = {};
+      for (const [name, mode] of Object.entries(value)) {
+        if (typeof mode !== "string") {
+          throw new ManifestError(
+            `${disp(filePath)}: 'web.results.${name}' must be the quoted string "value", found ${typeName(mode)}`,
+          );
+        }
+        if (mode !== "value") {
+          throw new ManifestError(`${disp(filePath)}: invalid 'web.results.${name}' '${mode}' — use "value"`);
+        }
+        results[name] = mode;
+      }
+      web.results = results;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars`,
+        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars, results`,
       );
     }
   }
@@ -1523,6 +1573,15 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       '# policy name). The default ("wrap") keeps the wasm wrapping law:',
       "# 2147483647 + 1 is -2147483648, silent, documented.",
       '# overflow = "wrap"',
+      '# The panic mode (item 129): "unwind" lowers traps and std/process',
+      "# exit to throws that unwind through try_table landing pads, so",
+      "# every defer and every RC drop between the trap and the export",
+      "# boundary runs in reverse order. Needs the exception-handling wasm",
+      "# tier on every engine the module runs under (the build records the",
+      "# tier and hosts refuse by name) — the floor record",
+      '# (lab/results/exception-handling.json) keeps the default "abort":',
+      "# today's behavior, a trap stops the call with no cleanup.",
+      '# panic = "abort"',
       "# The allocation log behind `rho run --leak-report`: every heap",
       "# allocation records its type and source line, and the report prints",
       "# the live-set histogram at exit. debug = true and debug = \"full\"",

@@ -808,7 +808,7 @@ describe("site docs: the pages only show code that is real", () => {
     // The units the runnable cards import were copied beside the assets. A
     // need is spelled the way the card's import spells it (`std/<name>`, the
     // builtin dependency's route, or `<pkg>/<module>` for a @rho-libs
-    // package — item 55's assets root holds both, the packages under
+    // package — the assets root holds both, the packages under
     // assets/std/<pkg>/<module>.rho).
     const needs = new Set(
       [...pages.values()].flatMap((p) =>

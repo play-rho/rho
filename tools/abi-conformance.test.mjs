@@ -687,13 +687,18 @@ function parseRhoAbiPayload(wasm, start, end) {
       const result = hasResult ? materialize(readEdge()) : undefined;
       // The optional cells: a 0 byte spells the hard import; a 1 byte
       // spells an `optional` extern, followed by its slot in the module's
-      // exported `rho_optional` table.
+      // exported `rho_optional` table. The throws cell rides after them:
+      // a 0 byte the default law, a 1 byte a `throws`-marked group whose
+      // boundary catches the host exception into the row's own Result.
       const optionalByte = byte();
       if (optionalByte !== 0 && optionalByte !== 1) fail(`unknown optional byte ${optionalByte}`);
       const optional = optionalByte ? { slot: u32() } : undefined;
+      const throwsByte = byte();
+      if (throwsByte !== 0 && throwsByte !== 1) fail(`unknown throws byte ${throwsByte}`);
       const entry = { module, name: field, params, paramNames };
       if (result !== undefined) entry.result = result;
       if (optional !== undefined) entry.optional = optional;
+      if (throwsByte) entry.throws = true;
       rows.push(entry);
     }
     return rows;

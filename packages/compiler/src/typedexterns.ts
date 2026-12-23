@@ -249,6 +249,125 @@ export function typedExternImports(
     return ptr;
   };
 
+  /** The module's `rho_abi_alloc_obj` (the composite shells a throws result builds), or the TypeError one needs named. */
+  const allocObj = (size: number, tag: number): number => {
+    const fn = instance?.exports["rho_abi_alloc_obj"];
+    if (typeof fn !== "function") {
+      throw new TypeError("the module exports no rho_abi_alloc_obj — a throws extern's Result cannot be built");
+    }
+    return (fn as (size: number, tag: number) => number)(size, tag);
+  };
+
+  /** Allocate one boundary string object and fill it (the allocator's kind-1 shape). */
+  const storeStringObj = (text: string): number => {
+    const encoded = encoder.encode(text);
+    const ptr = alloc(encoded.length, KIND_STRING);
+    views().bytes.set(encoded, ptr + 24);
+    return ptr;
+  };
+
+  /** One word of a composite being built, read fresh per write (a growth detaches the old buffer). */
+  const setU32 = (addr: number, v: number): void => views().view.setUint32(addr, v, true);
+
+  /**
+   * Build one slot of a `throws` extern's auto Result: the Ok arm is the
+   * extern result set's flat kinds (a scalar inline; a string or a buffer
+   * object allocated first, the pointer written into the cell).
+   */
+  const storeResultSlot = (obj: number, off: number, value: RhoAbiValueType, ret: unknown, key: string): void => {
+    if (value.kind === "scalar") {
+      const { view } = views();
+      switch (value.name) {
+        case "i32":
+          view.setInt32(obj + off, ret as number, true);
+          return;
+        case "i64":
+          view.setBigInt64(obj + off, typeof ret === "bigint" ? ret : BigInt(ret as number), true);
+          return;
+        case "f32":
+          view.setFloat32(obj + off, ret as number, true);
+          return;
+        case "f64":
+          view.setFloat64(obj + off, ret as number, true);
+          return;
+        case "byte":
+          view.setUint8(obj + off, ret as number);
+          return;
+        case "bool":
+          view.setUint32(obj + off, ret ? 1 : 0, true);
+          return;
+        default:
+          view.setUint32(obj + off, ret as number, true); // char: the code point
+          return;
+      }
+    }
+    if (value.kind === "string") {
+      if (typeof ret !== "string") throw resultTypeError(key, "a string");
+      setU32(obj + off, storeStringObj(ret));
+      return;
+    }
+    // bytes / array-byte: the buffer object, the payload behind its data pointer.
+    if (!(ret instanceof Uint8Array)) throw resultTypeError(key, "a Uint8Array");
+    const kind = value.kind === "bytes" ? KIND_BYTES : KIND_ARRAY_BYTE;
+    const ptr = alloc(ret.length, kind);
+    const v = views();
+    v.bytes.set(ret, v.view.getUint32(ptr + 20, true));
+    setU32(obj + off, ptr);
+  };
+
+  /**
+   * Build a `throws` extern's auto `Result[T, JsError]` from the host's
+   * answer: a plain value builds the Ok arm; a THROWN error builds the Err
+   * arm — `JsError { name, message }` carrying the exception's constructor
+   * name and message text, the two facts the rho side matches on without
+   * parsing anything. `null`/`undefined` keeps the pre-existing law: 0, the
+   * allocation-failure report the call site traps on. The Err arm is the
+   * section's own JsError shape (the record's err edge spells the struct
+   * shell's size, tag and field offsets), so a hand-built section saying
+   * anything else is refused, not misread.
+   */
+  const resultResult = (value: Extract<RhoAbiValueType, { kind: "result" }>, key: string, ret: unknown): number => {
+    if (ret === null || ret === undefined) return 0;
+    if (value.err.kind !== "struct" || value.err.fields.length !== 2) {
+      throw new TypeError(`${key}: the throws wrap's Err arm must spell the JsError struct (name, message)`);
+    }
+    const jsErr = value.err as Extract<RhoAbiValueType, { kind: "struct" }>;
+    const nameField = jsErr.fields[0]!;
+    const messageField = jsErr.fields[1]!;
+    // Every write re-reads the memory views: each allocation below (the
+    // shells, the strings) may grow the memory and detach the old buffer,
+    // the same refresh-per-allocation law the boundary walk lives by.
+    const setU32 = (addr: number, v: number): void => views().view.setUint32(addr, v, true);
+    const buildErrArm = (name: string, message: string): number => {
+      const obj = allocObj(value.size, value.tag);
+      setU32(obj + 8, value.tag | (1 << 16));
+      const jsShell = allocObj(jsErr.size, jsErr.tag);
+      setU32(obj + value.errOffset, jsShell);
+      setU32(jsShell + nameField.offset, storeStringObj(name));
+      setU32(jsShell + messageField.offset, storeStringObj(message));
+      return obj;
+    };
+    // The Err arm's payload: an Error carries its constructor name and
+    // message text; anything else a host throws spells "Error" and the
+    // thrown thing's string, the same words a generated glue answers.
+    if (ret instanceof Error) return buildErrArm(ret.name, ret.message);
+    // The Ok arm: the host's plain answer, one of the extern result set's
+    // flat kinds (a scalar, a string, a buffer).
+    if (
+      typeof ret === "string" ||
+      typeof ret === "number" ||
+      typeof ret === "boolean" ||
+      typeof ret === "bigint" ||
+      ret instanceof Uint8Array
+    ) {
+      const obj = allocObj(value.size, value.tag);
+      setU32(obj + 8, value.tag);
+      storeResultSlot(obj, value.okOffset, value.ok, ret, key);
+      return obj;
+    }
+    return buildErrArm("Error", String(ret));
+  };
+
   const imports: WebAssembly.Imports = {};
   const covered: string[] = [];
   /** One covered OPTIONAL extern: the table slot and its wrapper. */
@@ -276,9 +395,24 @@ export function typedExternImports(
         if (p.name === "bool") return (raw[i] as number) !== 0;
         return raw[i];
       });
-      const ret = fn(...args);
       const res = imp.result;
-      if (res === undefined) return undefined;
+      if (res === undefined) {
+        fn(...args);
+        return undefined;
+      }
+      // A `throws` row's auto Result: the catch law the generated glue
+      // lives by — a thrown error builds the Err arm (JsError name and
+      // message), a plain answer the Ok arm, null the allocation-failure 0.
+      if (res.kind === "result") {
+        let value: unknown;
+        try {
+          value = fn(...args);
+        } catch (e) {
+          return resultResult(res, key, e);
+        }
+        return resultResult(res, key, value);
+      }
+      const ret = fn(...args);
       if (res.kind === "scalar") {
         if (res.name === "bool") {
           if (typeof ret !== "boolean") {

@@ -129,6 +129,7 @@
  */
 
 import { isBuiltinImport } from "@play-rho/runtime";
+import { FunctionReuseCache } from "@play-rho/compiler";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -786,6 +787,12 @@ function stripViteModuleQuery(id: string): string | undefined {
  * See the module doc comment for the whole story.
  */
 export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
+  // The incremental-lowering caches, one per entry file, held across the dev
+  // server's rebuilds: a rebuild re-lowers only the functions whose lowering
+  // inputs moved (the edited function and its callers) and replays the rest,
+  // verified. A cache whose lowering flags moved drops itself (the compiler's
+  // options-key law), and a fresh server starts cold.
+  const reuseCaches = new Map<string, FunctionReuseCache>();
   if (typeof options !== "object" || options === null) {
     throw new Error(`rhoPlugin options must be an object, found ${typeof options}`);
   }
@@ -1030,6 +1037,15 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         };
         const project = compileProject(source, {
           path: file,
+          // One incremental-lowering cache per entry file (see reuseCaches).
+          reuse: (() => {
+            let cache = reuseCaches.get(file);
+            if (cache === undefined) {
+              cache = new FunctionReuseCache();
+              reuseCaches.set(file, cache);
+            }
+            return cache;
+          })(),
           // std: false refuses a std import naming the setting, before the
           // compiler can report a bare unresolved import — the host's own
           // option spelling, or the manifest's `[dependencies] std = false`

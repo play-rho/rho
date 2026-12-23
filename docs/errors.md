@@ -29,10 +29,10 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0246` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0249` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
-| `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
+| `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
 | `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0214` |
 
 ## The codes
@@ -1913,6 +1913,93 @@ fn main() -> i32 {
 main.rho:8:3: error[E0245]: #[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
 ```
 
+<a id="E0246"></a>
+
+### E0246 — throws-result-wrap
+
+`E0246` · type checker · the throws extern's Result wrap
+
+a `throws`-marked extern whose declared return is already a `Result` — the mark wraps the declared return into `Result[T, JsError]` itself, so a Result return would be wrapped twice
+
+**Cause.** the `throws` mark on an extern group (`extern "ns" throws fn ...;`) is the boundary's catch law: the declared return type becomes the extern's own `Result[T, JsError]` automatically, the Err arm built from the caught host exception (`JsError { name, message }`). A source-declared Result return leaves the mark nothing to do that it does not already do — the spelling the source wrote would be wrapped AGAIN, a Result whose Ok arm is itself a Result no boundary mapping answers
+
+**Fix.** declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, MyErr]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers
+
+**Example message.**
+
+```text
+extern 'parse' already returns 'Result[i32, MyErr]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "dom" throws fn parse(s: string) -> Result[i32, string];
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:44: error[E0246]: extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
+```
+
+<a id="E0247"></a>
+
+### E0247 — throws-optional-extern
+
+`E0247` · type checker · the throws extern (the optional dispatch)
+
+an extern marked both `optional` and `throws` — the optional dispatch runs inside the module, where no JavaScript boundary exists to catch a host exception at
+
+**Cause.** an `optional` extern (`extern "ns" optional fn ...;`) contributes no wasm import: its call sites dispatch through the module's exported `rho_optional` table via `call_indirect`, entirely inside the module. A `throws` mark needs the boundary's wrapper — the JavaScript side between the host function and the module — to catch the host exception and build the Err arm, and on the optional dispatch that wrapper does not exist: an exception unwinds the wasm frames uncaptured, exactly the law the mark exists to change
+
+**Fix.** drop one of the two marks: keep `optional` and let a host exception propagate (probe with `externBound` first instead), or drop `optional` so the import exists and the boundary can catch
+
+**Example message.**
+
+```text
+extern 'bonus' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "dom" optional throws fn parse(s: string) -> i32;
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:33: error[E0247]: extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
+```
+
+<a id="E0248"></a>
+
+### E0248 — throws-unit-return
+
+`E0248` · type checker · the throws extern (the unit return)
+
+a `throws`-marked extern whose declared return is unit — the Result wrap has no Ok payload to spell on the boundary (the section's value grammar carries no unit edge)
+
+**Cause.** the `throws` mark wraps the declared return into `Result[T, JsError]`, and the section's import row spells that composite whole — both arms as boundary values. A unit Ok arm has no boundary spelling (nothing crosses for `()` — the grammar's edge alphabet starts at the scalars), so the wrapped shape cannot be recorded and the boundary could not build the Ok arm it answers
+
+**Fix.** declare a value return the wrap can carry — `-> bool` answering true is the ordinary fire-and-forget spelling — or drop the mark and let the host exception propagate
+
+**Example message.**
+
+```text
+extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "dom" throws fn ping();
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:24: error[E0248]: extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
+```
+
 <a id="E0900"></a>
 
 ### E0900 — rc-balance-tripwire
@@ -1932,6 +2019,26 @@ internal RC balance error in 'f': slot 3 is consumed after its last use
 ```
 
 **Reproducer.** none — E0900 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
+
+<a id="E0901"></a>
+
+### E0901 — unwind-pad-verification
+
+`E0901` · emit · unwind landing pad verification
+
+internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts — a compiler bug, never caused by user input
+
+**Cause.** an internal invariant broke: the pads are composed after RC insert from facts the lowering and rc-insert recorded on the IR (the flag-guarded defer replays, the frame-end drop walk), and the verifier holds the pad defers as a second body over a maybe-seeded state and the walk structurally — every pad drop names a heap slot some completed frame homed, and no slot drops twice in one pad. No rho program can cause this — it is a compiler bug
+
+**Fix.** report it to the compiler's maintainers with the program that tripped it; a user workaround does not exist
+
+**Example message.**
+
+```text
+unwind landing pad in 'f': pad drops 'b' twice
+```
+
+**Reproducer.** none — E0901 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
 
 <a id="W0200"></a>
 

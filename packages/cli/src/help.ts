@@ -109,10 +109,10 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "build defaults to the release profile when the manifest defines [profiles.release]; the command's mode and the selection log one INFO line, and a release build with debug (or alloc-log, or coverage) on warns — RHO_STRICT=1 fails it instead.",
-      "[build] owns the keys — oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, allow-leaks (a bare simd key is a deprecated alias for features), define (the [build.define] constant overrides --set spells); the flags above override it, a selected profile layers over it, flags win last.",
+      "[build] owns the keys — oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, panic, sourcemap, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, allow-leaks (a bare simd key is a deprecated alias for features), define (the [build.define] constant overrides --set spells); the flags above override it, a selected profile layers over it, flags win last.",
       "A --set (or [build.define]) value is checked against the const's declared type — an int, float, bool or string literal; a mismatch is a compile error (E0233) and an override naming no declared const is a warning (W0213). Two builds with the same inputs, overrides included, are byte-identical.",
       "wasm-opt = true (or --wasm-opt) runs the offline Binaryen pass over the built module — the artifact, the glue, the declarations and the package archive all carry the optimized bytes, and the pass is a run-performance lever (the -O1/-O2/-O3 speed ladder only, never a byte-size lever); a failed pass is a build error and nothing is written. --report describes the compile's own emission, before the pass.",
-      'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process.',
+      'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process; panic = "abort" | "unwind" (abort the default) chooses what a trap — and a std/process exit — does to the frames it passes through: unwind lowers both to throws that run every defer and drop between the failure and the export boundary in reverse order before the host sees the trap or the exit status (the exception-handling tier recorded, so hosts probe before instantiate and refuse by name).',
       `features lists the wasm features the build uses: "simd" is the default, and a program calling a SIMD builtin without it fails E0213; a reserved tier (${RESERVED_TIERS}) records a run target every host probes for.`,
       "The project can be named, not just cd-ed into: a directory (or a rho.toml path) — 'rho build examples/app' — names the project the manifest at or above it describes; a directory with no manifest at or above it is refused, naming 'rho init' as the cure.",
     ],
@@ -124,6 +124,23 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho build --report=why:std/json.parse", comment: "the keep chain of one item — function or data block" },
     ],
     exit: "Exit status: 0 the module emitted; 1 a compile failure, an unreadable file, or a module-content refusal; 2 a usage refusal — an unknown flag, a bad flag value, an input or project that does not resolve.",
+  },
+  {
+    name: "api",
+    usage: "api diff <from.wasm> <to.wasm>",
+    summary: "Diff two builds' public API surfaces and classify every change against spec/versions.md",
+    options: [
+      { flag: "<from.wasm> <to.wasm>", text: "the two builds to compare — any rho modules with a readable rho_abi section" },
+    ],
+    notes: [
+      "The diff reads the section's export, type and import tables and classifies every change by the versioning policy's classes: breaking (an export removed, renamed or whose signature, parameter names, callability or variadic shape changed; an exported type removed or reshaped; an import added or signature-moved), additive (an export or exported type added; an import removed — the host's obligations shrink), patch (a trailing parameter's default value changed — invisible to a caller that spells its arguments).",
+      "One line per change, then a summary tally. Exit 0 when only additive/patch changes were found; exit 1 when a breaking change is present — the gate the release checklist runs before a version is called.",
+    ],
+    examples: [
+      { line: "rho api dist/app-0.1.0.wasm dist/app-0.2.0.wasm", comment: "classify the release-to-release surface changes" },
+      { line: "rho api old.wasm new.wasm", comment: "exit 0 only when nothing broke" },
+    ],
+    exit: "Exit status: 0 only additive/patch changes; 1 a breaking change or a module without a readable rho_abi section (named on stderr); 2 a usage refusal — an unknown flag, a missing or extra module, an unreadable file.",
   },
   {
     name: "abi",

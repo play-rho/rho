@@ -1,0 +1,224 @@
+{
+  "survey": "toolchain memory-footprint and algorithmic-complexity audit",
+  "date": "2026-12-23",
+  "tree": "lane-memsurvey @ 5135deaa (master 32a47101 merged: rtatomic103, simd103b, widen99, cliergo116, jsexception82)",
+  "method": "complexity by inspection over the recent landings' hot passes; every candidate proven by one back-to-back N=200 / N=2000 stress pair through the real compiled pass functions (direct drive) or the real pipeline (compile); machine heavily loaded (9 agents) so NO wall-clock absolutes stand — only the time RATIO of the same work under the same load, a quadratic site showing >= 5x per 10x input, plus peak heap (process.memoryUsage, gc before each measurement). Ratios ~1-3x per 10x acquit the site as linear-band.",
+  "loadNote": "9 concurrent agents; ratios only, never absolutes; each pair ran back-to-back in one process.",
+  "sites": [
+    {
+      "site": "packages/compiler/src/wasm/emit/strpool.ts planStringPoolSegments flushRun",
+      "complexity": "O(runs x spans) — the run flush rescanned the whole span list per maximal run; a tree-shaken pool of alternating live/dead literals makes every kept entry a run of one",
+      "stress": {
+        "before": { "n200_ms": 0.67, "n2000_ms": 6.07, "ratioPer10x": 9.12, "verdict": "SUPERLINEAR" },
+        "after": { "n200_ms": 0.96, "n2000_ms": 1.34, "ratioPer10x": 1.39, "verdict": "linear-band" },
+        "shape": "N pool entries contiguous, every other one rooted by main (the tree-shaking gap shape); dense control (all live, one run) stays linear"
+      },
+      "fix": "accumulate the in-flight run's spans as they merge (each span belongs to exactly one run — spans processed in start order, gaps separate runs); the flush copies only the accumulated list, same bytes in the same order",
+      "byteIdentity": "output bytes identical (pipeline control compile 94028 wasm bytes before and after; strpool-reach.test 76-test group green)"
+    },
+    {
+      "site": "packages/compiler/src/wasm/emit/constpool.ts planConstPoolSegments flushRun",
+      "complexity": "O(runs x liveObjects) — same rescan-per-run shape over the aggregate-constant pool's live ids",
+      "stress": {
+        "before": { "n200_ms": 0.91, "n2000_ms": 7.79, "ratioPer10x": 8.59, "verdict": "SUPERLINEAR" },
+        "after": { "n200_ms": 0.4, "n2000_ms": 1.22, "ratioPer10x": 3.05, "verdict": "linear-band" },
+        "shape": "N pool objects at contiguous offsets, every other one kept by a kept body's constAddr mention"
+      },
+      "fix": "accumulate the run's absorbed ids (each object belongs to exactly one run); the flush iterates the accumulated list with the original overlap filter kept",
+      "byteIdentity": "output bytes identical (const-pool-segment.test green; pipeline control compile byte sizes unchanged)"
+    },
+    {
+      "site": "packages/compiler/src/link.ts pruneLinkedModule reachDoor + verifyLinkDoors",
+      "complexity": "O(doors^2) — one link.doors.find scan per imported/expected door (a whole-surface consumer import paid doors-times-doors)",
+      "stress": {
+        "before": { "d200_ms": 0.61, "d2000_ms": 6.72, "ratioPer10x": 11.02, "verdict": "SUPERLINEAR" },
+        "after": { "d200_ms": 0.23, "d2000_ms": 0.66, "ratioPer10x": 2.87, "verdict": "linear-band" },
+        "shape": "verifyLinkDoors over D doors with D expected entries, all matching"
+      },
+      "fix": "one name-indexed Map over the record's doors per call (reachDoor) and per check (verifyLinkDoors); the missing-door and hash-mismatch errors are unchanged",
+      "byteIdentity": "error paths unchanged; link.test green"
+    },
+    {
+      "site": "packages/compiler/src/linkdeps.ts generateLinkDepSurface",
+      "complexity": "O(doors x exports) — one abi.exports.find per door; plus an O(generics^2) genericItems.includes dedupe",
+      "stress": "acquitted by scale (runs once per binary dependency at surface generation, door counts in the tens) — fixed anyway as the same one-map shape as verifyLinkDoors, first-door order kept via a Set beside the output list",
+      "fix": "exportByName Map built once per dependency; genericSeen Set for the dedupe",
+      "byteIdentity": "generated surface source unchanged (same lines, same order)"
+    },
+    {
+      "site": "packages/compiler/src/diagnostics.ts registryEntry",
+      "complexity": "O(rows) per lookup — a linear .find over the 71-row table per diagnostic code",
+      "stress": {
+        "before": { "l200_ms": 0.19, "l2000_ms": 0.53, "ratioPer10x": 2.85 },
+        "after": { "l200_ms": 0.15, "l2000_ms": 0.07, "ratioPer10x": 0.48 },
+        "bounded": "external callers are bounded by MAX_DIAGNOSTICS (100) and per-file dedupe, so the scan never dominated a compile — hygiene fix, as the audit brief directed (build a map)"
+      },
+      "fix": "REGISTRY_BY_CODE Map built once at module load; registryEntry answers O(1)",
+      "byteIdentity": "pure lookup change, not on any codegen path"
+    },
+    {
+      "site": "packages/compiler/src/checker/mono.ts processPendingInstances drain",
+      "complexity": "acquitted — already a head-cursor FIFO (the earlier O(I^2) shift drain carries its own comment); fix not needed",
+      "stress": "not re-run: the fix predates this survey and the drain's loop is inspection-linear"
+    },
+    {
+      "site": "packages/compiler/src/devirt-inter.ts Walker",
+      "complexity": "acquitted — the fact map is capped by the read-consume mechanism (countReads + consume drop dead entries; the header names the big-match quadratic this replaced); branch copies and merges are O(facts) with facts bounded; the pass loop is bounded by MAX_ROUNDS=8, MAX_INSTANCES_PER_FUNCTION=4, MAX_SPECIALIZATION_DEPTH=4 and the global instruction budget",
+      "stress": "not warranted: every nested walk terminates in a written budget"
+    },
+    {
+      "site": "packages/compiler/src/escape.ts promoteFunc",
+      "complexity": "acquitted — candidates indexed by local index, mention walks single-pass (the header names the candidates-times-size quadratic this shape replaced)",
+      "stress": "not warranted"
+    },
+    {
+      "site": "packages/compiler/src/rc.ts",
+      "complexity": "acquitted — branch/merge state copies are the ordinary dataflow shape (O(locals) per merge point, states keyed per local); frame-stack lookups scan nesting depth only; field lookups are def.fields.find over a struct's own fields",
+      "stress": "covered end-to-end by the pipeline pair (2.87x / 3.13x per 10x across the two runs — linear-band)"
+    },
+    {
+      "site": "packages/compiler/src/checker/comptime.ts runComptimeEvals queue",
+      "complexity": "acquitted — the queue drains once in declaration order, and each engine is step/depth budgeted (COMPTIME_DEFAULT_MAX_STEPS / MAX_DEPTH), so evaluation cannot scale superlinearly",
+      "stress": "not warranted"
+    },
+    {
+      "site": "packages/compiler/src/wasm/emit/module.ts reachability walk",
+      "complexity": "acquitted — worklist admits each function once (the !reachable.has guard precedes every push), so each body scans exactly once; linear in total IR size",
+      "stress": "covered by the pipeline pair"
+    },
+    {
+      "site": "packages/compiler/src/vec.ts vectorizeElementwiseLoops",
+      "complexity": "acquitted — MAX_VECTORIZES_PER_FUNC=8 bounds the plans per function and thus the per-plan list indexOf; the collect walk is an explicit linear frame stack",
+      "stress": "not warranted"
+    },
+    {
+      "site": "packages/compiler/src/checker/surfaces.ts SIMD surface tables",
+      "complexity": "acquitted — every surface table is a Map (SIMD_V128_METHODS, SIMD_SPLAT_METHODS, SIMD_ARRAY_METHODS, SIMD_BYTES_METHODS, SIMD_SLICE_METHODS); lookups are O(1)",
+      "stress": "not warranted"
+    },
+    {
+      "site": "checker seam placement (core.ts isSeamSite)",
+      "complexity": "acquitted — the seam-range list is per-module (one range per project file) and consulted only at CORE_ONLY_PRIMITIVES use sites; O(files) per use is a small constant in practice",
+      "stress": "not warranted"
+    },
+    {
+      "site": "checker real_time proof + thread patterns",
+      "complexity": "not on this tree — the #[real_time] checker (checker/realtime.ts) and the std/parallel thread work live on lane-rtatomic103, unmerged into master 930c9825; nothing to audit here",
+      "stress": "n/a"
+    }
+  ],
+  "retention": [
+    {
+      "finding": "no gross retention in the pipeline: the end-to-end pair's peak heap scales sublinearly (F=200: 41.0 MB peak heap; F=2000: 56.3 MB; dense F=2000: 69.9 MB) and per-measurement gc() returns the baseline each time — the passes release their per-function structures",
+      "evidence": "lab/memsurvey/stress.mjs pipeline rows, peakHeapMB"
+    },
+    {
+      "finding": "pruneLinkedModule assembles the rewritten module as a plain number[] pushed one byte at a time (link.ts out/codeOut/dataOut) — ~8 bytes of heap per module byte plus the final Uint8Array copy, so a multi-MB dependency links with a several-x module-size transient. Not fixed in this survey: the rewrite touches every writer helper in the pruning path and the win is CLI-side linking, not compile; recorded as the follow-up lever",
+      "evidence": "inspection; link.ts assembly section"
+    },
+    {
+      "finding": "the IR module, string pool (pool.bytes as number[]) and const-pool objects live for the whole emit by design (single lower-then-emit pipeline, no streaming); the devirt-inter siteIds map is pass-local; the diagnostics table is static. No per-function structure outlives its pass",
+      "evidence": "inspection of module.ts / strpool.ts / constpool.ts / devirt-inter.ts"
+    }
+  ],
+  "stressHarness": "lab/memsurvey/stress.mjs (direct drive of the compiled pass functions + public compile()); run once per candidate, pairs back-to-back",
+  "postMerge": {
+    "note": "the acquittal walk extended over the merged landings (rtatomic103's real-time proof/atomics/MPMC/cancellation, simd103b's library twins, widen99's pass widenings, cliergo116's reporters, jsexception82's throws-wrap and [web.results]); two new quadratic candidates flagged by inspection and proven with the extension probe, both fixed",
+    "extensionProbe": "lab/memsurvey/widen-judge.mjs — pass-only measurement (inputs pre-built outside the timed closure), a 100/1000 (200/2000) pair PLUS a 250/1000/4000 sweep of 4x steps; these two passes are thin walks with no fixed overhead, so a linear pass reads ~10x per 10x (or ~4x per 4x) and the verdict line sits at exponent 1.5 (8x per 4x); ratios only, never absolutes",
+    "acquittals": [
+      {
+        "site": "packages/compiler/src/checker/realtime.ts checkRealTimeFunctions (the #[real_time] transitive proof, E0245)",
+        "complexity": "acquitted — step 1 is one AST walk per function (O(total body size)); step 2's dirty fixpoint is a worklist that admits each function AT MOST ONCE (the !dirty.has guard precedes every push), so the fixpoint is O(V+E) at call-graph scale and bounded exactly as spelled; step 3's chain walk carries a visited set (one walk per refusal, one refusal per marked function) and the per-mark filter+sort stays inside the function's own site count",
+        "stress": "not warranted: every loop terminates in a written bound (visited sets, once-only pushes)"
+      },
+      {
+        "site": "std/parallel.rho queuePush / queuePop (the bounded MPMC queue's claim loops)",
+        "complexity": "acquitted — every non-winning loop iteration PARKS (atomic.pollI32) on the cell the next state change notifies (the owe-a-notify law), so an uncontended operation is one iteration and a contended one iterates once per racing party's observed state change — bounded by the parties, never by queue length or traffic; no busy spin. queueInit is O(cap) once per run; queueLen/queueCap are O(1)",
+        "stress": "not warranted (runtime parking discipline, not a compile-path walk)"
+      },
+      {
+        "site": "std/atomic.rho width matrix",
+        "complexity": "acquitted — each surface function is one wasm atomic instruction; the matrix is a function surface, nothing is walked at compile or run time",
+        "stress": "not warranted"
+      },
+      {
+        "site": "std/parallel.rho cancelRun / cancelRequested + the chunk loop's cancellation",
+        "complexity": "acquitted — one store, one load, checked once per chunk boundary; the copy kernels are linear in count",
+        "stress": "not warranted"
+      },
+      {
+        "site": "the simd103b library twins (dsp.rho FIR/convolve, audio resampler, yuv/mod.rho conversions)",
+        "complexity": "acquitted — monotone element stepping: the yuv conversions walk the image once with a 16-byte SIMD main loop and bounded scalar tails; the FIR/convolve walks are linear in outputs x taps, which is the algorithm's own complexity, not an accidental rescan",
+        "stress": "not warranted"
+      },
+      {
+        "site": "widen99's other widenings (unroll init scan crossing the unswitch guard, vec push-built tracking + min-bound pair, escape's five promotion shapes' mention walks, strength's frozen-value law)",
+        "complexity": "acquitted — the unroll init scan runs once per loop with chases bounded by the local count and one indexOf per loop visit; vec's plans stay under MAX_VECTORIZES_PER_FUNC=8 with O(1)-linked path nodes; escape's mention walks are the already-surveyed indexed shape; the frozen-value chase is bounded by the copy-chain length",
+        "stress": "not warranted — except the merge recognition below, which the walk flagged and the probe proved"
+      },
+      {
+        "site": "packages/cli/src/glue.ts [web.results] validation + the throws-wrap path",
+        "complexity": "acquitted — the validation builds one exportByName Map over the ABI's exports and answers each manifest entry with O(1) lookups (linear in exports + table rows); the throws-wrap ride in the generated glue is a Set lookup and a try/catch — per-call constant",
+        "stress": "not warranted"
+      },
+      {
+        "site": "packages/cli/src/reporters.ts (cliergo116's junit/json/sarif)",
+        "complexity": "acquitted — single .map/join passes over the outcomes and findings; the SARIF rules array maps the 73-row registry once per output",
+        "stress": "not warranted"
+      }
+    ],
+    "fixes": [
+      {
+        "site": "packages/compiler/src/escape.ts promoteFunc merge recognition",
+        "complexity": "O(carriers x body) x2 — per carrier, one bare-declare scan over allLists AND one full bindings walk (the exactly-one law must see everything), so a merge-heavy body paid carriers-times-body twice",
+        "stress": {
+          "before": {
+            "pair": "24.05x / 24.31x per 10x input (C=200 -> C=2000)",
+            "sweepPer4x": "15.6 then 16.3 (sample 1); 18.18 then 12.53 (sample 2) — exponent ~2.0, textbook quadratic",
+            "absolute": "1.9 s at C=4000 in one pass call (ratio-only law: the absolute names the pain, never a pin)"
+          },
+          "after": {
+            "pair": "11.69x / 23.43x per 10x (the small legs are sub-millisecond; load noise dominates them)",
+            "sweepPer4x": "4.02 then 2.88 (sample 1); 6.62 then 2.95 (sample 2) — the large step sits at exponent ~0.8-1.0, linear band",
+            "absolute": "~5.6 ms at C=4000 (~330x less work)"
+          },
+          "shape": "C merge carriers, each a bare declare + an if/else whose arm-final unpaired allocStruct writes the carrier (write count matches) + one binding declare; body ~10 x C instructions"
+        },
+        "fix": "one index pass over the lists before the carrier loop: the first bare declare per local (same allLists order, first hit kept) and per consumed local the binding count with the last-seen instruction and kind; the carrier loop's laws are unchanged (write-counts, exactly-one-binding, first-bare-declare position, the pairsByHome/mergesByHome refuses)",
+        "byteIdentity": "output bytes identical (pipeline control 13024 / 94028 / 170035 wasm bytes before and after); escape.test and the widened-pass set green"
+      },
+      {
+        "site": "packages/compiler/src/hoist.ts hoistLoop stage-C judge",
+        "complexity": "O(sites x judged x args) per loop — every qualifying receiver rescanned every judged call's heap arguments (memoized roots, but the rescan itself was per receiver)",
+        "stress": {
+          "before": {
+            "pair": "13.49x / 13.54x per 10x input (S=J=100 -> S=J=1000, type-disjoint shape that takes no poison short-cut)",
+            "sweepPer4x": "5.51 then 2.93 (the 4000-leg reads tier-up-noisy — the pair and the structural walk carry the verdict)",
+            "absolute": "12.6-22.1 ms at S=J=1000 across samples"
+          },
+          "after": {
+            "pair": "5.69x / 6.43x per 10x",
+            "sweepPer4x": "4.17 then 3.64 (sample 1); 2.88 then 3.99 (sample 2) — linear band",
+            "absolute": "1.8-2.4 ms at S=J=1000 (~7x less work, the judge loop itself gone)"
+          },
+          "shape": "one while loop with S rho_array_set sites on S distinct array params (borrowRecv set) and J user calls taking a struct-typed param — heap args, type-disjoint from every receiver"
+        },
+        "fix": "the judged calls build one inverted index per loop in one walk: every heap argument contributes its root node (same root = same object; the chase is type-preserving at every step — loadLocal/dup/declare/store copies — so same root implies identical, aliasing types, and the old guard's type check was implied), an unknown-root argument adds its canonical alias KEY, and a wildcard-kind (error) unknown-root argument sets the poisons-everything flag; the per-receiver judge is three set reads. typesMayAlias retires in favor of aliasKey (WeakMap-memoized canonical key; alias iff key equality, error the wildcard)",
+        "byteIdentity": "hoisting decisions unchanged (pipeline control byte-identical; hoist.test and the widened-pass set green — 217 checks)"
+      }
+    ],
+    "verification": {
+      "build": "pnpm build green on the merged tree, before and after the fixes",
+      "scopedTests": "hoist, escape, vec, unroll, strength, alloc-log, borrow, clone-synthesis, drop, rcborrow: 217/217; strpool-reach, const-pool-segment, link, diagnostics-codes, emit-demand, emit-report, emit-fallback-matrix: 76/76 post-merge; diagnostics-law, realtime, extern, abi: 113/113 (the first survey's pre-existing reds — the unmerged lanes' codes — are healed by the merge)",
+      "byteIdentity": "the original stress harness re-run on the merged, fixed tree: pipeline control compiles byte-identical (13024 / 94028 / 170035 wasm bytes) and the four original fixes still read linear band (3.47 / 3.97 / 1.32 / 1.28 per 10x, pipeline pair 2.82)"
+    }
+  },
+  "verification": {
+    "note": "the FIRST pass's record, on lane-memsurvey @ 930c9825 before the merge; the merged tree's verification lives in postMerge.verification",
+    "build": "pnpm build green (compiler rebuild clean, 0 type errors)",
+    "scopedTests": "strpool-reach, const-pool-segment, link, emit-demand, emit-report, emit-fallback-matrix, diagnostics-codes: all green (76/76 on the touched-pass set)",
+    "preExistingReds": "master 930c9825 itself is red in 6 subtests, verified by stash-rebuild-run on the clean tree: array-new 'the count must be a plain integer literal'; const-generics x3 ('a plain type parameter at a const slot…', 'a method cannot declare its own const parameter (E0244)', 'the [f64; N] length folds…'); diagnostics-law 'each open block's documented next code…: W0214 for warnings, E0244 for the checker'; gaps-negative 'a splat of the wrong lane family…'. The fixed tree shows exactly this set (166-test scoped batch: 160 pass / 6 fail, all six in the pre-existing files) — the E0244 drift reads as the unmerged lane-rtatomic103's codes meeting master's table",
+    "scalingPins": "scaling.test.js run alone on the fixed tree: 9 tests — 8 pass, 1 skipped (a wall pin's clean load skip), 0 fail",
+    "byteIdentity": "pipeline control compiles byte-identical (13024 / 94028 / 170035 wasm bytes before and after the fixes)"
+  }
+}

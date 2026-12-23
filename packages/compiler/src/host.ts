@@ -264,16 +264,15 @@ export function wasiImports(
    * whose buffer reads back as a SharedArrayBuffer — is refused by
    * decode's own law ("must not be shared"), so a span over one copies
    * before the decode. A plain memory's spans stay zero-copy subarrays.
+   * The check reads the `SharedArrayBuffer` binding through `globalThis`:
+   * a browser page the COOP/COEP headers do not isolate has no such
+   * binding at all, and a bare `instanceof` would raise a ReferenceError
+   * there — this shim rides the playground's run paths, every run of
+   * which decodes through it.
    */
+  const sharedTag = (globalThis as { SharedArrayBuffer?: typeof SharedArrayBuffer }).SharedArrayBuffer;
   const decodable = (bytes: Uint8Array<ArrayBufferLike>, start: number, end: number): Uint8Array<ArrayBuffer> =>
-    // The typeof guard first: browsers expose `SharedArrayBuffer` only to a
-    // cross-origin-isolated realm, so on a plain page or worker the very
-    // `instanceof` below would throw — every print would die on it. A realm
-    // without the global cannot hold a shared buffer, so the plain-subarray
-    // answer is the honest one there.
-    typeof SharedArrayBuffer === "function" && bytes.buffer instanceof SharedArrayBuffer
-      ? bytes.slice(start, end)
-      : bytes.subarray(start, end) as Uint8Array<ArrayBuffer>;
+    sharedTag !== undefined && bytes.buffer instanceof sharedTag ? bytes.slice(start, end) : bytes.subarray(start, end) as Uint8Array<ArrayBuffer>;
   // Views over the module's linear memory, cached across calls and refreshed
   // only when growing the memory replaces the buffer behind `memory.buffer`.
   let cachedBuffer: ArrayBuffer | undefined;
