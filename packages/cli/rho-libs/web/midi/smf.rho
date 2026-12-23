@@ -1,0 +1,755 @@
+/// smf — the Standard MIDI File: the MThd/MTrk container read and
+/// written byte-exactly, its delta times and events carried in both the
+/// typed view (midi's `Msg`) and the as-spelled bytes, over the message
+/// law web/midi speaks.
+///
+/// THE SHAPE. A file is one header and N tracks: the `MThd` chunk
+/// carries the format (0, 1 or 2), the track count and the time
+/// division (the raw 16-bit word — ticks per quarter when its high bit
+/// is clear, SMPTE when set; this unit carries it verbatim and asks no
+/// opinion); each `MTrk` chunk carries its declared byte length and the
+/// events. An event is a delta time — the SMF's own varint, big-endian
+/// 7-bit groups, at most 4 bytes, NOT the LEB128 binary/codec spells —
+/// then the event body as the file spells it: a channel voice message
+/// (status and data, a running-status spelling carrying no status byte
+/// of its own), a SysEx event (`F0` + varint length + payload ending in
+/// `F7`), an escape event (`F7` + length + raw bytes) or a meta event
+/// (`FF` + type + length + data).
+///
+/// THE TWO VIEWS, ONE EVENT. An `Event` carries the typed `Kind` —
+/// `Channel(midi.Msg)`, `SysExF0(payload)`, `SysExF7(bytes)`,
+/// `Meta(type, data)` — AND the body's exact bytes (`bytes()`). The
+/// reader records the as-spelled body, so a file that used running
+/// status round-trips BYTE-EXACTLY: `write(read(file))` is the file,
+/// byte for byte, whenever the file carries its end-of-track markers.
+/// The builder (`Track.push`) encodes the canonical body from the
+/// `Kind` — every channel message spelled with its status byte, nothing
+/// running — the spelling a fresh file carries. The two views agree:
+/// the body is never emitted untyped, and the typed view is never
+/// re-encoded past damage.
+///
+/// THE READER'S LAWS. `read` refuses a bad `MThd`/`MTrk` magic or a
+/// header length that is not 6 (`BadContainer`), a format past 2 or a
+/// zero track count (`Range`), a track whose events overrun or stop
+/// short of its declared length (`Truncated`/`BadContainer`), a delta
+/// varint wider than 4 bytes (`BadData`) or running past the file
+/// (`Truncated`), a channel event whose data bytes carry bit 7
+/// (`BadData`, by midi's decode), a system status that is no channel
+/// event (`BadStatus`), a running status with nothing running
+/// (`BadStatus`), and bytes trailing the last track (`Trailing` — one
+/// file per call, the honest round trip's shape). A track need not end
+/// with its end-of-track meta to read; the writer appends a delta-0
+/// `FF 2F 00` when the last event is not one.
+///
+/// THE WRITER'S LAW. `write` states the ranges (format 0..=2, division
+/// fitting 16 bits, deltas at most 28 bits — the SMF varint's own bound)
+/// and refuses the rest; the tracks' events go out as their bodies
+/// spell, the header's track count from the tracks actually carried.
+/// The twin is exact: `write(read(f)) == f` for every well-formed file,
+/// and `read(write(s)) == s` for every `Smf` the builder makes.
+///
+/// Deterministic behavior: every answer is a pure function of its
+/// bytes; no input traps — every refusal is midi's positioned `MidiErr`.
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   // A one-track format-0 file: tempo 500000, one note on, the
+///   // end-of-track. Write, read back, report.
+///   let mut t = midi.track();
+///   let _ = t.push(0, midi.metaTempo(500000));
+///   let _ = t.push(0, midi.Kind.Channel(midi.Msg.NoteOn(0, 60, 90)));
+///   let _ = t.push(480, midi.Kind.Channel(midi.Msg.NoteOff(0, 60, 0)));
+///   let _ = t.push(0, midi.metaEndOfTrack());
+///   let mut f = midi.newFile(0, 480);
+///   f.addTrack(t);
+///   let bytes = midi.write(f).unwrapOr(Bytes.new());
+///   println("file is ${bytes.len()} bytes");
+///   println(hex.encode(bytes, false));
+///   match midi.read(bytes) {
+///     Result.Ok(back) => {
+///       println("format ${back.format()} division ${back.division()} tracks ${back.trackCount()}");
+///       println("events ${back.tracks()[0].len()}");
+///     },
+///     Result.Err(e) => println("refused ${midi.errMsg(e)}"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `file is 32 bytes`, the file's own hex, then `format 0
+/// division 480 tracks 1`, then `events 4` — the builder's file, read
+/// back whole.
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+///
+/// fn main() -> i32 {
+///   // Not an SMF: the magic is wrong, and the refusal names it.
+///   let mut b = Bytes.new();
+///   b.push(0x4D);
+///   b.push(0x54);
+///   b.push(0x68);
+///   b.push(0x00);
+///   match midi.read(b) {
+///     Result.Ok(_) => println("read"),
+///     Result.Err(e) => println("refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `refused bad container at 0` — the header magic's refusal,
+/// positioned at the file's first byte.
+
+import "std/bytesio";
+
+// The meta type bytes the builders name.
+const META_TRACK_NAME: i32 = 0x03;
+
+const META_END_OF_TRACK: i32 = 0x2F;
+
+const META_TEMPO: i32 = 0x51;
+
+const META_TIME_SIGNATURE: i32 = 0x58;
+
+// The delta varint's own bound: four 7-bit groups.
+const VARLEN_MAX: i64 = 268435455;
+
+// ------------------------------------------------------------- types --
+
+/// One event's typed shape: the channel message (midi's `Msg`), the
+/// SysEx event's payload (the bytes between `F0` and the trailing `F7`),
+/// the escape event's raw bytes, or the meta event's type byte and data.
+pub enum Kind {
+  /// A channel voice message, typed — the body spells it with its
+  /// status byte (the reader keeps a running-status spelling in the
+  /// body; this view is the decoded message either way).
+  Channel(Msg),
+  /// A SysEx event: the payload between `F0` and its trailing `F7`.
+  SysExF0(Bytes),
+  /// An escape event: the raw bytes the declared length carries (the
+  /// shape a SysEx continuation or a non-MIDI block rides).
+  SysExF7(Bytes),
+  /// A meta event: the type byte and the data bytes.
+  Meta(i32, Bytes),
+}
+
+/// One event: the delta time, the typed `Kind` and the body's exact
+/// bytes — the reader records the file's own spelling, the builder
+/// encodes the canonical one. The fields are private by convention;
+/// `delta`, `kind` and `bytes` are the reads.
+pub struct Event {
+  delta: i64,
+  kind: Kind,
+  body: Bytes,
+}
+
+impl Event {
+  /// The delta time — the ticks since the previous event, on this
+  /// track's clock.
+  pub fn delta(self) -> i64 {
+    self.delta
+  }
+
+  /// The typed event.
+  pub fn kind(self) -> Kind {
+    self.kind
+  }
+
+  /// The body's exact bytes as the file spells (or the builder encoded)
+  /// them: status bytes and running-status spellings included.
+  pub fn bytes(self) -> Bytes {
+    self.body
+  }
+}
+
+/// One track's events, in file order. Build one with `track`; `push`
+/// appends an event, encoding its canonical body from the `Kind`.
+pub struct Track {
+  evs: Array[Event],
+}
+
+/// A fresh empty track.
+pub fn track() -> Track {
+  Track { evs: Array.new() }
+}
+
+impl Track {
+  /// Append an event: `delta` ticks after the previous one, `kind` the
+  /// typed shape — the body encodes canonically (channel messages with
+  /// their status byte, the SysEx envelope, the meta framing). `delta`
+  /// past the SMF varint's 28-bit bound, a channel value out of
+  /// midi's ranges, or a SysEx payload byte carrying bit 7 is the
+  /// positioned `Range` refusal; a refused push appends nothing.
+  ///
+  /// # Params
+  ///
+  /// - delta: the ticks since the previous event, 0..=0x0FFFFFFF
+  /// - kind: the typed event
+  ///
+  /// # Returns
+  ///
+  /// - `Ok` once the event is in, or the positioned refusal
+  pub fn push(mut self, delta: i64, kind: Kind) -> Result[unit, MidiErr] {
+    if delta < 0 || delta > VARLEN_MAX {
+      return Result.Err(MidiErr.Range(0));
+    }
+    let body = kindBody(kind)?;
+    self.evs.push(Event { delta: delta, kind: kind, body: body });
+    Result.Ok(())
+  }
+
+  /// The events, in file order.
+  pub fn events(self) -> Array[Event] {
+    self.evs
+  }
+
+  /// How many events the track carries.
+  pub fn len(self) -> i32 {
+    self.evs.len()
+  }
+
+  // The reader's append: the as-spelled body rides exactly.
+  fn pushRaw(mut self, delta: i64, kind: Kind, body: Bytes) {
+    self.evs.push(Event { delta: delta, kind: kind, body: body });
+  }
+}
+
+/// A Standard MIDI File: the format, the time division (the raw 16-bit
+/// word) and the tracks. Build one with `smf`; `write` spells it out.
+pub struct Smf {
+  fmt: i32,
+  division: i32,
+  trks: Array[Track],
+}
+
+/// A fresh file of `format` (0, 1 or 2) at `division` — the raw 16-bit
+/// time-division word (ticks per quarter when its high bit is clear) —
+/// and no tracks; `addTrack` fills it.
+///
+/// # Params
+///
+/// - format: 0 (one track), 1 (several synchronous tracks) or 2
+///   (independent tracks)
+/// - division: the raw 16-bit time-division word
+///
+/// # Returns
+///
+/// - the empty file
+pub fn newFile(format: i32, division: i32) -> Smf {
+  Smf { fmt: format, division: division, trks: Array.new() }
+}
+
+impl Smf {
+  /// Append a track.
+  pub fn addTrack(mut self, t: Track) {
+    self.trks.push(t);
+  }
+
+  /// The format: 0, 1 or 2.
+  pub fn format(self) -> i32 {
+    self.fmt
+  }
+
+  /// The raw 16-bit time-division word.
+  pub fn division(self) -> i32 {
+    self.division
+  }
+
+  /// The tracks, in file order.
+  pub fn tracks(self) -> Array[Track] {
+    self.trks
+  }
+
+  /// How many tracks the file carries.
+  pub fn trackCount(self) -> i32 {
+    self.trks.len()
+  }
+}
+
+// ------------------------------------------------------------ meta --
+
+/// The end-of-track meta: type 0x2F, no data — the event every track
+/// ends with (the builder names it explicitly; the writer appends a
+/// delta-0 one when a track's last event is not it).
+///
+/// # Returns
+///
+/// - the end-of-track `Kind`
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   let mut t = midi.track();
+///   let _ = t.push(0, midi.metaEndOfTrack());
+///   println(hex.encode(t.events()[0].bytes(), false));
+///   0
+/// }
+/// ```
+///
+/// Prints `00ff2f00` — delta 0, the meta framing, the empty data.
+pub fn metaEndOfTrack() -> Kind {
+  Kind.Meta(META_END_OF_TRACK, Bytes.new())
+}
+
+/// The tempo meta: type 0x51, three big-endian bytes — the
+/// microseconds per quarter note, 0..=0xFFFFFF.
+///
+/// # Params
+///
+/// - usPerQuarter: the microseconds per quarter note, 0..=0xFFFFFF
+///
+/// # Returns
+///
+/// - the tempo `Kind`
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   let mut t = midi.track();
+///   let _ = t.push(0, midi.metaTempo(500000));
+///   println(hex.encode(t.events()[0].bytes(), false));
+///   0
+/// }
+/// ```
+///
+/// Prints `00ff510307a120` — delta 0, the meta framing, the three
+/// tempo bytes (07 a1 20 is 500000).
+pub fn metaTempo(usPerQuarter: i64) -> Kind {
+  let mut data = Bytes.new(3);
+  data.push((usPerQuarter >> 16 & 0xFF) as i32);
+  data.push((usPerQuarter >> 8 & 0xFF) as i32);
+  data.push((usPerQuarter & 0xFF) as i32);
+  Kind.Meta(META_TEMPO, data)
+}
+
+/// The track-name meta: type 0x03, the name's UTF-8 bytes.
+///
+/// # Params
+///
+/// - name: the track's name
+///
+/// # Returns
+///
+/// - the track-name `Kind`
+pub fn metaTrackName(name: string) -> Kind {
+  Kind.Meta(META_TRACK_NAME, name.intoBytes())
+}
+
+/// The time-signature meta: type 0x58, four raw bytes — the numerator,
+/// the denominator as a power-of-two exponent, the MIDI clocks per
+/// metronome click, the number of notated 32nd notes per quarter note.
+///
+/// # Params
+///
+/// - nn: the numerator, 0..=255
+/// - dd: the denominator's power-of-two exponent, 0..=255
+/// - cc: the clocks per metronome click, 0..=255
+/// - bb: the 32nd notes per quarter, 0..=255
+///
+/// # Returns
+///
+/// - the time-signature `Kind`
+pub fn metaTimeSignature(nn: i32, dd: i32, cc: i32, bb: i32) -> Kind {
+  let mut data = Bytes.new(4);
+  data.push(nn);
+  data.push(dd);
+  data.push(cc);
+  data.push(bb);
+  Kind.Meta(META_TIME_SIGNATURE, data)
+}
+
+/// A meta event of any other type: the type byte and the data, carried
+/// verbatim — the forward-compatibility law the reader keeps (every
+/// meta type reads and re-writes byte-exactly, known or not).
+///
+/// # Params
+///
+/// - kind: the meta type byte, 0..=127
+/// - data: the data bytes
+///
+/// # Returns
+///
+/// - the meta `Kind`
+pub fn meta(kind: i32, data: Bytes) -> Kind {
+  Kind.Meta(kind, data)
+}
+
+// ------------------------------------------------------- the writer --
+
+/// The file's bytes, or the range refusal: a format past 2, a division
+/// outside 16 bits, a track count past 16 bits. The tracks go out as
+/// their events spell; a track whose last event is not an end-of-track
+/// gains a delta-0 one — the shape every reader expects.
+///
+/// # Params
+///
+/// - s: the file to spell
+///
+/// # Returns
+///
+/// - the file's bytes, or the positioned refusal
+pub fn write(s: Smf) -> Result[Bytes, MidiErr] {
+  if s.fmt < 0 || s.fmt > 2 {
+    return Result.Err(MidiErr.Range(0));
+  }
+  if s.division < 0 || s.division > 65535 {
+    return Result.Err(MidiErr.Range(4));
+  }
+  if s.trks.len() == 0 || s.trks.len() > 65535 {
+    return Result.Err(MidiErr.Range(6));
+  }
+  let mut out = Bytes.new(64);
+  out.push(0x4D);
+  out.push(0x54);
+  out.push(0x68);
+  out.push(0x64);
+  pushU32be(out, 6);
+  pushU16be(out, s.fmt);
+  pushU16be(out, s.trks.len());
+  pushU16be(out, s.division);
+  for t in s.trks {
+    let mut body = Bytes.new();
+    let mut endsEot = false;
+    let evs = t.evs;
+    for ev in evs {
+      if ev.delta < 0 || ev.delta > VARLEN_MAX {
+        return Result.Err(MidiErr.Range(8));
+      }
+      bytesio.extendFrom(body, varlenBytes(ev.delta));
+      bytesio.extendFrom(body, ev.body);
+      endsEot = isEndOfTrack(ev.kind);
+    }
+    if !endsEot {
+      body.push(0x00);
+      body.push(0xFF);
+      body.push(0x2F);
+      body.push(0x00);
+    }
+    out.push(0x4D);
+    out.push(0x54);
+    out.push(0x72);
+    out.push(0x6B);
+    pushU32be(out, body.len());
+    bytesio.extendFrom(out, body);
+  }
+  Result.Ok(out)
+}
+
+// True for the end-of-track meta (type 0x2F, any data — the law is the
+// type byte; the data is empty by construction).
+fn isEndOfTrack(k: Kind) -> bool {
+  match k {
+    Kind.Meta(t, _) => t == META_END_OF_TRACK,
+    Kind.Channel(_) => false,
+    Kind.SysExF0(_) => false,
+    Kind.SysExF7(_) => false,
+  }
+}
+
+// The SMF varint: the value's 7-bit groups, big-endian, continuation
+// bit 0x80 on every group but the last.
+fn varlenBytes(v: i64) -> Bytes {
+  let mut groups: Array[i32] = Array.new();
+  let mut x = v;
+  groups.push((x & 0x7F) as i32);
+  x = x >> 7;
+  while x > 0 {
+    groups.push((x & 0x7F | 0x80) as i32);
+    x = x >> 7;
+  }
+  let mut out = Bytes.new(groups.len());
+  let mut i = groups.len() - 1;
+  while i >= 0 {
+    out.push(groups[i]);
+    i -= 1;
+  }
+  out
+}
+
+// One event's canonical body from its typed shape: the encode law's
+// refusals carry (a channel value out of midi's ranges, a SysEx payload
+// byte with bit 7, a meta type past 127).
+fn kindBody(kind: Kind) -> Result[Bytes, MidiErr] {
+  match kind {
+    Kind.Channel(m) => encode(m),
+    Kind.SysExF0(p) => {
+      let mut body = Bytes.new(p.len() + 6);
+      body.push(0xF0);
+      for i in 0..p.len() {
+        if p[i] > 127 {
+          return Result.Err(MidiErr.Range(i));
+        }
+      }
+      bytesio.extendFrom(body, varlenBytes(p.len() + 1));
+      bytesio.extendFrom(body, p);
+      body.push(0xF7);
+      Result.Ok(body)
+    },
+    Kind.SysExF7(raw) => {
+      let mut body = Bytes.new(raw.len() + 5);
+      body.push(0xF7);
+      bytesio.extendFrom(body, varlenBytes(raw.len()));
+      bytesio.extendFrom(body, raw);
+      Result.Ok(body)
+    },
+    Kind.Meta(t, d) => {
+      if t < 0 || t > 127 {
+        return Result.Err(MidiErr.Range(0));
+      }
+      let mut body = Bytes.new(d.len() + 3);
+      body.push(0xFF);
+      body.push(t);
+      bytesio.extendFrom(body, varlenBytes(d.len()));
+      bytesio.extendFrom(body, d);
+      Result.Ok(body)
+    },
+  }
+}
+
+// The big-endian word pushes the header and chunk lengths ride.
+fn pushU16be(mut out: Bytes, v: i32) {
+  out.push(v >> 8 & 0xFF);
+  out.push(v & 0xFF);
+}
+
+fn pushU32be(mut out: Bytes, v: i32) {
+  out.push(v >> 24 & 0xFF);
+  out.push(v >> 16 & 0xFF);
+  out.push(v >> 8 & 0xFF);
+  out.push(v & 0xFF);
+}
+
+// ------------------------------------------------------- the reader --
+
+/// The file a byte buffer spells, or the positioned refusal: a bad
+/// `MThd`/`MTrk` magic or a header length that is not 6
+/// (`BadContainer`), a format past 2 or a zero track count (`Range`),
+/// tracks whose events disagree with their declared lengths
+/// (`Truncated`/`BadContainer`), a delta varint wider than 4 bytes
+/// (`BadData`), channel data carrying bit 7 (`BadData`), a system
+/// status that is no channel event (`BadStatus`), a running status with
+/// nothing running (`BadStatus`), and bytes trailing the last track
+/// (`Trailing`). A track need not end with its end-of-track meta to
+/// read.
+///
+/// # Params
+///
+/// - b: the file's bytes
+///
+/// # Returns
+///
+/// - the file, or the positioned refusal
+pub fn read(b: Bytes) -> Result[Smf, MidiErr] {
+  if b.len() < 14 || b[0] != 0x4D || b[1] != 0x54 || b[2] != 0x68 || b[3] != 0x64 {
+    return Result.Err(MidiErr.BadContainer(0));
+  }
+  let headerLen = u32beAt(b, 4);
+  if headerLen != 6 {
+    return Result.Err(MidiErr.BadContainer(4));
+  }
+  let fmt = u16beAt(b, 8);
+  let ntrks = u16beAt(b, 10);
+  let div = u16beAt(b, 12);
+  if fmt > 2 {
+    return Result.Err(MidiErr.Range(8));
+  }
+  if ntrks == 0 {
+    return Result.Err(MidiErr.Range(10));
+  }
+  let mut tracks: Array[Track] = Array.new();
+  let mut at = 14;
+  let mut t = 0;
+  while t < ntrks {
+    if at + 8 > b.len() || b[at] != 0x4D || b[at + 1] != 0x54 || b[at + 2] != 0x72 ||
+      b[at + 3] != 0x6B {
+      return Result.Err(MidiErr.BadContainer(at));
+    }
+    let declared = u32beAt(b, at + 4);
+    let start = at + 8;
+    let end = start + declared;
+    if end > b.len() {
+      return Result.Err(MidiErr.Truncated(start));
+    }
+    let trk = readTrack(b, start, end)?;
+    tracks.push(trk);
+    at = end;
+    t += 1;
+  }
+  if at != b.len() {
+    return Result.Err(MidiErr.Trailing(at));
+  }
+  Result.Ok(Smf { fmt: fmt, division: div, trks: tracks })
+}
+
+// One track's events over its declared span [start, end): the delta
+// varint, then the event body as spelled — channel messages decoded
+// through midi's law, metas and SysEx events carried raw, running
+// status honored and preserved in the body.
+fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
+  let mut trk = track();
+  let mut at = start;
+  let mut running = 0 - 1;
+  while at < end {
+    let d = varlenAt(b, at)?;
+    let delta = d.0;
+    at = d.1;
+    if at >= end {
+      return Result.Err(MidiErr.Truncated(at));
+    }
+    let st = b[at];
+    if st == 0xFF {
+      // The meta event: FF, the type byte, the varint length, the data.
+      let next = at + 2;
+      if next > end {
+        return Result.Err(MidiErr.Truncated(at));
+      }
+      let metaType = b[at + 1];
+      if metaType > 127 {
+        return Result.Err(MidiErr.BadData(at + 1));
+      }
+      let dl = varlenAt(b, next)?;
+      let dataAt = dl.1;
+      if dataAt + dl.0 > end {
+        return Result.Err(MidiErr.Truncated(dataAt));
+      }
+      let data = sliceOf(b, dataAt, dl.0);
+      let mut body = Bytes.new(dataAt + dl.0 - at);
+      body.push(0xFF);
+      body.push(metaType);
+      bytesio.extendFrom(body, varlenBytes(dl.0));
+      bytesio.extendFrom(body, data);
+      trk.pushRaw(delta, Kind.Meta(metaType, data), body);
+      at = dataAt + dl.0;
+      running = 0 - 1;
+    } else if st == 0xF0 {
+      // The SysEx event: F0, the varint length, the payload — its last
+      // byte the F7 terminator when the file carries it.
+      at += 1;
+      let sl = varlenAt(b, at)?;
+      let dataAt = sl.1;
+      if dataAt + sl.0 > end {
+        return Result.Err(MidiErr.Truncated(dataAt));
+      }
+      let data = sliceOf(b, dataAt, sl.0);
+      let payloadLen = if sl.0 > 0 && data[sl.0 - 1] == 0xF7 { sl.0 - 1 } else { sl.0 };
+      let payload = sliceOf(data, 0, payloadLen);
+      let mut body = Bytes.new(dataAt + sl.0 - at + 1);
+      body.push(0xF0);
+      bytesio.extendFrom(body, varlenBytes(sl.0));
+      bytesio.extendFrom(body, data);
+      trk.pushRaw(delta, Kind.SysExF0(payload), body);
+      at = dataAt + sl.0;
+      running = 0 - 1;
+    } else if st == 0xF7 {
+      // The escape event: F7, the varint length, the raw bytes.
+      at += 1;
+      let sl = varlenAt(b, at)?;
+      let dataAt = sl.1;
+      if dataAt + sl.0 > end {
+        return Result.Err(MidiErr.Truncated(dataAt));
+      }
+      let data = sliceOf(b, dataAt, sl.0);
+      let mut body = Bytes.new(dataAt + sl.0 - at + 1);
+      body.push(0xF7);
+      bytesio.extendFrom(body, varlenBytes(sl.0));
+      bytesio.extendFrom(body, data);
+      trk.pushRaw(delta, Kind.SysExF7(data), body);
+      at = dataAt + sl.0;
+      running = 0 - 1;
+    } else if st >= 0x80 {
+      // A channel message at full status. F1..FE are the system
+      // statuses no SMF event carries.
+      if st >= 0xF1 {
+        return Result.Err(MidiErr.BadStatus(at));
+      }
+      let n = dataBytes(st);
+      if at + 1 + n > end {
+        return Result.Err(MidiErr.Truncated(at));
+      }
+      let spelled = sliceOf(b, at, 1 + n);
+      let m = decode(spelled)?;
+      trk.pushRaw(delta, Kind.Channel(m), spelled);
+      at += 1 + n;
+      running = st;
+    } else {
+      // The running-status spelling: the last channel status speaks.
+      // The decode sees status + data; the body keeps the file's own
+      // short spelling — the write's byte-exact truth.
+      if running < 0 {
+        return Result.Err(MidiErr.BadStatus(at));
+      }
+      let n = dataBytes(running);
+      if at + n > end {
+        return Result.Err(MidiErr.Truncated(at));
+      }
+      let mut spelled = Bytes.new(1 + n);
+      spelled.push(running);
+      let mut k = 0;
+      while k < n {
+        spelled.push(b[at + k]);
+        k += 1;
+      }
+      let m = decode(spelled)?;
+      trk.pushRaw(delta, Kind.Channel(m), sliceOf(b, at, n));
+      at += n;
+    }
+  }
+  if at != end {
+    return Result.Err(MidiErr.BadContainer(at));
+  }
+  Result.Ok(trk)
+}
+
+// The SMF varint's read: the value (at most four 7-bit groups — the
+// 28-bit bound the format itself spells, an i32 by construction) and
+// the position after it.
+fn varlenAt(b: Bytes, at: i32) -> Result[(i32, i32), MidiErr] {
+  let mut v: i32 = 0;
+  let mut i = 0;
+  while i < 4 {
+    if at + i >= b.len() {
+      return Result.Err(MidiErr.Truncated(at));
+    }
+    let byte = b[at + i];
+    v = v << 7 | (byte & 0x7F) as i32;
+    if byte & 0x80 == 0 {
+      return Result.Ok((v, at + i + 1));
+    }
+    i += 1;
+  }
+  Result.Err(MidiErr.BadData(at))
+}
+
+fn u16beAt(b: Bytes, at: i32) -> i32 {
+  b[at] << 8 | b[at + 1] as i32
+}
+
+fn u32beAt(b: Bytes, at: i32) -> i32 {
+  b[at] << 24 | b[at + 1] << 16 | b[at + 2] << 8 | b[at + 3] as i32
+}
+
+fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(n);
+  let mut k = 0;
+  while k < n {
+    out.push(b[at + k]);
+    k += 1;
+  }
+  out
+}

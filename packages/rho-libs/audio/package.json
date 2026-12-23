@@ -32,8 +32,8 @@
     "audio.rho",
     "blocks.rho",
     "dsp.rho",
-    "wav.rho",
     "video.rho",
+    "wav.rho",
     "README.md",
     "LICENSE"
   ],

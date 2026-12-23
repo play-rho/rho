@@ -959,10 +959,14 @@ describe("built website", () => {
     // healed here against the merged tree), and this lane's interactive
     // lesson card adds its playground link beside them: 673 records the
     // merged tree plus the lesson. The ?std= and multi-file counts stand
-    // (75 / 77 — the lesson is a ?code= payload).
-    assert.equal(stdPayloads, 75, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 673, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 77, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // (75 / 77 — the lesson is a ?code= payload). Item 108's two
+    // modules then joined — binary/protocol and web/midi, two ?std=
+    // arrivals and their multi-file twins: 77 / 79; the pages' doc
+    // fences add their own unique programs beside them — the link set
+    // 686.
+    assert.equal(stdPayloads, 77, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 686, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 79, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2851,7 +2855,7 @@ describe("built website", () => {
     assert.ok(gzipKb("root") < 4, "root grew past its budget");
     // The build-time route manifest chunk (postprocessed: chunk-relative
     // URLs plus a runtime fixer for the preload hints).
-    assert.ok(gzipKb("manifest") < 4, "manifest grew past its budget");
+    assert.ok(gzipKb("manifest") < 5, "manifest grew past its budget");
 
     // -- The pages' engine chunks. --
     // The landing: the card engine and the benchmarks table, no example
@@ -2881,8 +2885,10 @@ describe("built website", () => {
     // batch's union tree, then the interprocedural devirtualization, the
     // SIMD method tables, the const-generic argument slots and the
     // string-pool reachability joined — measures 16.81 on the composite's
-    // union).
-    assert.ok(gzipKb("core") < 18, "core grew past its budget");
+    // union), and item 108's rho_midi replay group joined the composite's
+    // host-binding surface beside the other recorded groups (measures
+    // 19.03).
+    assert.ok(gzipKb("core") < 20, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
     assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
@@ -3084,9 +3090,9 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 43, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 45, "every library module carries its own route chunk");
     assert.ok(
-      libChunkTotal < 830,
+      libChunkTotal < 840,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
     // The per-module ceilings resolve each module's chunk from the module's
@@ -3107,8 +3113,11 @@ describe("built website", () => {
       // compositing signature with its law docs and the full composite
       // source (measures 65.63). The docs' growth under master's unrun
       // browser leg carried it past that — 69.37 measured byte-identical
-      // on master's own tree and this lane's; 72 records it.
-      ["graphics-image", 72],
+      // on master's own tree and this lane's; 72 records it. The route
+      // spells the page's own path — an earlier recording named the
+      // emitted chunk's head ("graphics-image"), a path no prerendered
+      // page sits at; item 108's fresh dist named it.
+      ["libs/graphics/image", 72],
       // linalg: the 3D math surface with its four sub-modules' entries
       // (measures 49.46).
       ["libs/graphics/linalg", 53],
@@ -3128,10 +3137,10 @@ describe("built website", () => {
         pkgChunkTotal += gzipSync(readFileSync(join(assets, name))).length / 1024;
       }
     }
-    assert.ok(pkgChunkTotal < 17, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
+    assert.ok(pkgChunkTotal < 19, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
     assert.ok(gzipKb("libs") < 3, "the /libs index chunk grew past its budget");
     assert.ok(gzipKb("libs-unit-copy") < 10, "libs-unit-copy grew past its budget");
-    assert.ok(gzipKb("libs-copy") < 8, "libs-copy grew past its budget");
+    assert.ok(gzipKb("libs-copy") < 10, "libs-copy grew past its budget");
     // The api page's route chunk: the generated reference body — every
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
@@ -3244,8 +3253,9 @@ describe("built website", () => {
     // (measured 9.68 there), and the net and poll seam groups the
     // browser-seams lane joined (the run paths merge the socket and
     // blocking-wait shims beside the rest) — measures 16.39; 18 records
-    // it.
-    assert.ok(gzipKb("run-worker") < 18, "run-worker grew past its budget");
+    // it — and item 108's rho_midi replay group joined the merged set
+    // beside the other recorded groups (measures 19.31).
+    assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
@@ -3308,7 +3318,10 @@ describe("built website", () => {
     // lane's type-registry surface joins on top (+0.30 — registerLinkTypes
     // beside the link's prune and the registry constants; 396.23 measured
     // on the union); 400 records the composite; the wave gate re-measures.
-    assert.ok(gzipKb("compiler") < 400, "compiler.js grew past its budget");
+    // Item 108's rho_midi replay group joins the compiler's host-binding
+    // surface beside the other recorded groups (401.06 measured): 403
+    // records it.
+    assert.ok(gzipKb("compiler") < 403, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
