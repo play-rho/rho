@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 import { pathToFileURL } from "node:url";
 import { rhoTsPrefix } from "@play-rho/compiler";
+import { RhoError } from "@play-rho/runtime";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
@@ -86,7 +87,7 @@ describe("the trap law in the web glue", () => {
       // A fresh module: no trap pending, no leak reported.
       assert.deepEqual(m.trapState(), { kind: 0, leaked: 0 });
       // The trap stops the call; the JS error carries it out of the glue.
-      assert.throws(() => m.grow(100000000), WebAssembly.RuntimeError);
+      assert.throws(() => m.grow(100000000), RhoError);
       const state = m.trapState();
       assert.equal(state.kind, 2, "the trap record names the out of memory");
       assert.ok(state.leaked >= 1, `the trapped call's survivors are counted (${state.leaked})`);
@@ -105,9 +106,9 @@ describe("the trap law in the web glue", () => {
   it("a second trapped call reports only its own allocations", async () =>
     inScratch(async (dir) => {
       const { m } = await load(dir);
-      assert.throws(() => m.grow(100000000), WebAssembly.RuntimeError);
+      assert.throws(() => m.grow(100000000), RhoError);
       const first = m.trapState();
-      assert.throws(() => m.grow(100000000), WebAssembly.RuntimeError);
+      assert.throws(() => m.grow(100000000), RhoError);
       const second = m.trapState();
       assert.equal(second.kind, 2);
       // The second call's entry recorded the first trap's survivors, so its
@@ -121,5 +122,44 @@ describe("the trap law in the web glue", () => {
       const { dts } = await load(dir);
       assert.ok(dts.includes("trapState(): { kind: number; leaked: number };"), "the d.ts declares trapState()");
       assert.ok(dts.includes("stateful kernel is re-instantiated"), "the d.ts states the re-instantiate rule");
+    }));
+});
+
+describe("the trap law's one carrier (declaration polish)", () => {
+  it("a debug build's glue rethrows RhoError with the trace and the structured location; a release build's carries the kind words and the at", async () =>
+    inScratch(async (dir) => {
+      const source = [
+        "fn boom(n: i32) -> i32 {",
+        "  let mut a: Array[i32] = Array.new();",
+        "  a.set(n, 1);",
+        "  a.get(0)",
+        "}",
+        "pub fn go(n: i32) -> i32 {",
+        "  boom(n)",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      // The DEBUG build: the record renders under the shadow call stack,
+      // and the record's source offset resolves to the file:line:col that
+      // rides the error's `at` — the same words `rho run` prints, with the
+      // location structured beside them.
+      writeFileSync(join(dir, "dbg.rho"), source);
+      const dbg = rhoIn(dir, "build", "dbg.rho", "--debug", "--web", "-o", "dbg.wasm");
+      assert.equal(dbg.status, 0, dbg.stderr);
+      const dbgGlue = await import(pathToFileURL(join(dir, "dbg.js")));
+      const m = await dbgGlue[`load${rhoTsPrefix("dbg")}`](readFileSync(join(dir, "dbg.wasm")));
+      let caught;
+      try {
+        m.go(5);
+        assert.fail("the export should have trapped");
+      } catch (err) {
+        caught = err;
+      }
+      assert.equal(caught.name, "RhoError", "the debug rethrow's class");
+      assert.match(caught.message, /index 5 out of bounds/, "the record's kind words");
+      assert.match(caught.message, /at dbg\.rho:3:\d+/, "the location in the message, as rho run prints it");
+      assert.match(caught.at ?? "", /^dbg\.rho:3:\d+$/, "the structured location, the record's offset resolved");
+      assert.equal(caught instanceof RhoError, true, "a consumer's instanceof answers");
     }));
 });

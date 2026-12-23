@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbi, rhoTsPrefix } from "@play-rho/compiler";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
+import { RhoError } from "@play-rho/runtime";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
@@ -1107,8 +1108,9 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       const m = await loadGlue(dir, "undef", { imports: { env: { boom: () => undefined } } });
       // The WRAP wrapper maps null AND undefined to 0, so the module sees the
       // allocation-failure report and traps with the kind-6 record; the glue
-      // method lets that trap surface as the runtime error it is.
-      assert.throws(() => m.kick(), WebAssembly.RuntimeError);
+      // method rethrows that trap as the runtime's RhoError — the one named
+      // carrier a consumer catches, every build flavor.
+      assert.throws(() => m.kick(), RhoError);
       assert.equal(m.liveObjects(), 0, "nothing was allocated, nothing stranded");
     });
   });

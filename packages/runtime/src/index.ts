@@ -14,12 +14,12 @@ export {
   RhoAbiMismatch,
   RhoFeatureUnsupported,
   RhoFsUnavailable,
-  RhoRuntimeError,
   RhoError,
 } from "./errors.js";
 export {
   parseWasmSourceMap,
   translateWasmStack,
+  topWasmFrameLocation,
   type WasmStackFrameTable,
 } from "./sourcemap.js";
 export { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbiVersion, moduleAbiVersion, checkAbiVersion, type AbiIdentity } from "./gate.js";

@@ -136,42 +136,38 @@ export class RhoFsUnavailable extends Error {
 }
 
 /**
- * The debug build's runtime error: a trap the compile instrumented (its
- * record carries the checked text and the source offset) renders as the
- * record's own words under the shadow call stack — the same rendering
- * `rho run` prints — wrapped in this class so a host can distinguish a
- * rendered rho failure from any other error crossing the boundary. An error
- * the compile did not instrument (a TypeError, an extern throw, a bare
- * engine trap with a zeroed record) passes through unwrapped.
- */
-export class RhoRuntimeError extends Error {
-  constructor(what: string, trace?: string) {
-    super(trace === undefined ? what : `${what}\n${trace}`);
-    this.name = "RhoRuntimeError";
-  }
-}
-
-/**
- * The source map's runtime error (`build.sourcemap`): a release build's trap
- * carries no shadow call stack to render, so the glue rethrows the engine's
- * `WebAssembly.RuntimeError` as this class with the trap record's words as
- * the message and — the whole point — `stack` rewritten: every wasm frame
- * that maps through the build's source map names its `.rho` line and column
- * (`at boom (/proj/src/main.rho:3:12)`), the frames that map nowhere (the
- * runtime helpers) staying as the engine spelled them. `stack` is the
- * TRANSLATED string (the constructor overrides the inherited property with
- * it — a JS Error's stack is write-own), so a host, a DevTools console or an
- * error panel reads rho locations without knowing a map exists. Built only
- * by a source-map glue; every other error path keeps its class.
+ * THE runtime error a consumer catches — every build flavor, one class. A
+ * trap the compile instrumented (its record carries the checked words and
+ * the source offset) rethrows the engine's bare `WebAssembly.RuntimeError`
+ * as this class: the trap record's own words as the message (the debug
+ * build's under its shadow call stack — the same rendering `rho run`
+ * prints), `stack` rewritten where a table can name the frames (a release
+ * build's source map: every wasm frame that maps names its `.rho` line and
+ * column, the runtime helpers' frames staying as the engine spelled them),
+ * and — the whole point — `at`: the rho source location as one
+ * `file:line:col` string, resolved from the trap record's offset through
+ * the debug carry's line table or, in release, through the source map's
+ * offset table (the top mapped frame of the translated stack). A release
+ * build carrying neither table still answers this class — the record's kind
+ * words, `at` undefined — so the error a host catches is named the same way
+ * everywhere, and an error the compile did not instrument (a TypeError, an
+ * extern throw, a bare engine trap with a zeroed record) passes through
+ * unwrapped: it is not a rho failure and keeps its own class.
  */
 export class RhoError extends Error {
-  constructor(message: string, stack: string) {
+  /** The trap's rho source location (`file:line:col`), when a table resolved it; undefined when the build carries no table. */
+  readonly at: string | undefined;
+
+  constructor(message: string, stack?: string, at?: string) {
     super(message);
     this.name = "RhoError";
+    this.at = at;
     // The translated stack IS the error's stack: the engine's raw frames
     // (`wasm-function[N]:0x…`) would undo the whole translation. Define —
     // not assign — because Error.prototype.stack is a getter on modern
     // engines.
-    Object.defineProperty(this, "stack", { value: stack, writable: true, configurable: true });
+    if (stack !== undefined) {
+      Object.defineProperty(this, "stack", { value: stack, writable: true, configurable: true });
+    }
   }
 }

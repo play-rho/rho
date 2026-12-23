@@ -19,7 +19,7 @@ import {
   RhoAbiMismatch,
   RhoFeatureUnsupported,
   RhoFsUnavailable,
-  RhoRuntimeError,
+  RhoError,
   RHO_ABI_MAJOR,
   RHO_ABI_MINOR,
   readRhoAbiVersion,
@@ -69,9 +69,14 @@ describe("the module-level error classes", () => {
     assert.ok(new RhoAbiMismatch("none", { major: 1, minor: 0 }) instanceof RhoAbiMismatch);
     assert.ok(new RhoFeatureUnsupported(["threads"]) instanceof RhoFeatureUnsupported);
     assert.deepEqual(new RhoFeatureUnsupported(["threads"]).missing, ["threads"]);
-    assert.ok(new RhoRuntimeError("boom", "at fn") instanceof RhoRuntimeError);
-    assert.equal(new RhoRuntimeError("boom", "at fn").message, "boom\nat fn");
-    assert.equal(new RhoRuntimeError("boom").message, "boom");
+    // The trap law's one carrier (declaration polish): every build flavor
+    // answers RhoError — message, optional translated stack, optional at.
+    assert.ok(new RhoError("boom", "at fn", "src/main.rho:3:12") instanceof RhoError);
+    assert.equal(new RhoError("boom", "at fn", "src/main.rho:3:12").message, "boom");
+    assert.equal(new RhoError("boom", "at fn", "src/main.rho:3:12").at, "src/main.rho:3:12");
+    assert.equal(new RhoError("boom").message, "boom");
+    assert.equal(new RhoError("boom").at, undefined);
+    assert.equal(new RhoError("boom").stack !== undefined, true, "an untranslated error keeps the engine's stack");
     // Distinguishing an OOM from an exit is the whole point of module-level
     // classes: the classes are mutually exclusive under instanceof.
     assert.equal(new RhoOOM() instanceof RhoExit, false);

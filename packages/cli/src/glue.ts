@@ -2133,15 +2133,18 @@ export function generateGlue(
   if (hasBuffers || hasTypeClasses) runtimeNames.push("checkSpan"); // the reads' span law
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
   if (hasOptionalImports) runtimeNames.push("wasmBridgeFunction", "bridgeValType");
-  if (opts?.debug !== undefined) runtimeNames.push("RhoRuntimeError");
-  // The source map's release rendering (`build.sourcemap`): the trap path
-  // throws the runtime's RhoError with the translated stack. The import is
-  // ALIASED — a glue whose Result surface carries the typed Err carrier
-  // named `RhoError` (an unnamed module's bare spelling) would collide
-  // textually; the alias keeps both classes in one file, each with its own
-  // constructor and its own `name` value at run time ("RhoError" both — the
-  // string-matching hosts see the same word).
-  if (opts?.sourceMap !== undefined) runtimeNames.push("RhoError as __rhoTrapError", "translateWasmStack");
+  // The trap law's one carrier (declaration polish): every flavor's trap
+  // path rethrows the engine's RuntimeError as the runtime's RhoError — the
+  // debug carry with the record's words and the shadow stack, the release
+  // source-map carry with the translated stack, and the plain release carry
+  // with the record's kind words. The import is ALIASED — a glue whose
+  // Result surface carries the typed Err carrier named `RhoError` (an
+  // unnamed module's bare spelling) would collide textually; the alias
+  // keeps both classes in one file, each with its own constructor and its
+  // own `name` value at run time ("RhoError" both — the string-matching
+  // hosts see the same word).
+  runtimeNames.push("RhoError as __rhoTrapError");
+  if (opts?.sourceMap !== undefined) runtimeNames.push("translateWasmStack", "topWasmFrameLocation");
   if (hasProcExit || importPairs.some(([m]) => m === "rho_process")) runtimeNames.push("RhoExit"); // the process surface's exit throws the same shape
   if (hasFeatureProbes) runtimeNames.push("RhoFeatureUnsupported");
   runtimeNames.push("instantiateModule", "compileRhoModule", "checkAbiVersion", "RhoOOM", "defaultBinding");
@@ -2797,7 +2800,7 @@ export function generateGlue(
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
     emit(`    const at = offset > 0 ? __LOC(offset) : undefined;`);
-    emit(`    return at === undefined ? what : what + " at " + at;`);
+    emit(`    return { text: what, at };`);
     emit(`  };`);
     emit(`  const __TRACE = () => {`);
     emit(`    const { view, bytes } = V();`);
@@ -2821,14 +2824,17 @@ export function generateGlue(
     emit(`    if (rest > 0) parts.push("... " + rest + " more");`);
     emit(`    return parts.length > 0 ? parts.join(" ← ") : undefined;`);
     emit(`  };`);
-    emit(`  // A runtime error from a module call renders as the checked trap text`);
-    emit(`  // under the shadow call stack; an error the compiler did not`);
-    emit(`  // instrument (kind 0, a TypeError, an extern throw) passes through.`);
+    emit(`  // A runtime error from a module call rethrows as the runtime's`);
+    emit(`  // RhoError: the checked trap text under the shadow call stack, the`);
+    emit(`  // record's source offset resolved to its file:line:col in the at`);
+    emit(`  // field; an error the compiler did not instrument (kind 0, a`);
+    emit(`  // TypeError, an extern throw) passes through unwrapped.`);
     emit(`  const __rhoRethrow = (err) => {`);
     emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
-    emit(`    const what = __TRAP();`);
-    emit(`    if (what === null) return err;`);
-    emit(`    throw new RhoRuntimeError(what, __TRACE());`);
+    emit(`    const trap = __TRAP();`);
+    emit(`    if (trap === null) return err;`);
+    emit(`    const what = trap.at === undefined ? trap.text : trap.text + " at " + trap.at;`);
+    emit(`    throw new __rhoTrapError(what, __TRACE(), trap.at);`);
     emit(`  };`);
     if (debugCarry.leakReport === true) {
       emit(`  // The dev build's page-unload leak report: the allocation-log walk`);
@@ -2892,7 +2898,8 @@ export function generateGlue(
   // mappings are a few hundred words for a real program, the sources' names
   // only (the sources' TEXT stays in the .map file, where DevTools reads it).
   const smCarry = opts?.sourceMap;
-  if (smCarry !== undefined && debugCarry === undefined) {
+  if (debugCarry === undefined) {
+    if (smCarry !== undefined) {
     emit(`  // The source map's release rendering: the trap record's kind words,`);
     emit(`  // and the engine's wasm frames translated to their .rho lines.`);
     emit(`  const __SM = {`);
@@ -2903,6 +2910,8 @@ export function generateGlue(
     }
     emit(`    ],`);
     emit(`  };`);
+    }
+    emit(`  // The trap record's kind words, read back off the module's memory.`);
     emit(`  const __TRAP = () => {`);
     emit(`    const { view } = V();`);
     emit(`    const kind = view.getUint32(${TRAP_RECORD_ADDR}, true);`);
@@ -2936,18 +2945,35 @@ export function generateGlue(
     emit(`      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`);
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
-    emit(`    return what;`);
+    emit(`    return { text: what };`);
     emit(`  };`);
+    if (smCarry !== undefined) {
     emit(`  // A runtime error from a module call rethrows as RhoError: the kind`);
-    emit(`  // words, and the stack's wasm frames translated to their .rho lines.`);
+    emit(`  // words, the stack's wasm frames translated to their .rho lines, and`);
+    emit(`  // the top mapped frame's file:line:col as the error's at — the`);
+    emit(`  // release source location, through the source map's offset table.`);
     emit(`  // An error the map does not describe (a TypeError, an extern throw)`);
     emit(`  // passes through unwrapped, exactly as before.`);
     emit(`  const __rhoRethrow = (err) => {`);
     emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
-    emit(`    const what = __TRAP();`);
-    emit(`    if (what === null) return err;`);
-    emit(`    throw new __rhoTrapError(what, translateWasmStack(err.stack ?? "", __SM));`);
+    emit(`    const trap = __TRAP();`);
+    emit(`    if (trap === null) return err;`);
+    emit(`    const stack = err.stack ?? "";`);
+    emit(`    throw new __rhoTrapError(trap.text, translateWasmStack(stack, __SM), topWasmFrameLocation(stack, __SM));`);
     emit(`  };`);
+    } else {
+    emit(`  // A runtime error from a module call rethrows as RhoError: the kind`);
+    emit(`  // words, named the same way every build names a rho failure — no`);
+    emit(`  // table rides in this build, so the location stays unset.`);
+    emit(`  // An error the compile did not instrument (a TypeError, an extern`);
+    emit(`  // throw) passes through unwrapped.`);
+    emit(`  const __rhoRethrow = (err) => {`);
+    emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
+    emit(`    const trap = __TRAP();`);
+    emit(`    if (trap === null) return err;`);
+    emit(`    throw new __rhoTrapError(trap.text);`);
+    emit(`  };`);
+    }
     emit("");
   }
 
@@ -3155,13 +3181,12 @@ export function generateGlue(
       })
       .join(", ");
     emit(`  const ${exp.name} = (${wrapperParams}) => {`);
-    // The debug carry wraps every method body: a checked trap renders as
-    // the record's text under the shadow call stack (the TypeError law is
-    // untouched — validation failures pass through the rethrower as they
-    // are). A source-map release carry wraps the same way: the rethrower
-    // translates the engine's wasm frames to their .rho lines. A plain
-    // release build wraps nothing.
-    if (debugCarry !== undefined || smCarry !== undefined) {
+    // Every flavor wraps the method body: a checked trap rethrows as the
+    // runtime's RhoError — the debug carry's rendering under the shadow
+    // stack, the release source-map carry's translated stack, the plain
+    // release's kind words (the TypeError law is untouched — validation
+    // failures pass through the rethrower as they are).
+    {
       emit("    try {");
     }
     // Validate everything first: no allocation, no crossing on a wrong call.
@@ -3578,9 +3603,7 @@ export function generateGlue(
         emit("    return out;");
       }
     }
-    if (debugCarry !== undefined || smCarry !== undefined) {
-      emit("    } catch (err) { throw __rhoRethrow(err); }");
-    }
+    emit("    } catch (err) { throw __rhoRethrow(err); }");
     emit("  };");
     emit("");
   }
