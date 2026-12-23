@@ -552,6 +552,20 @@ export interface ExternDecl {
    * `externBound("ns", "name")` lets the program take a rho fallback.
    */
   optional?: boolean;
+  /**
+   * Declared `throws` (`extern "dom" throws fn parse(s: string) -> i32;`):
+   * the group is the catch-at-the-boundary kind. A host exception does not
+   * end the rho call — the boundary's glue catches it and answers the
+   * extern's own `Result[T, JsError]` (the checker wraps the declared
+   * return automatically; `JsError { name, message }` carries the
+   * exception's constructor name and message text). A group without the
+   * mark keeps the default law: the exception propagates out of the export
+   * call uncaptured. Refused beside `optional` (the optional dispatch has
+   * no JS boundary to catch at) and beside a source-declared `Result`
+   * return (the wrap is the mark's own doing — a double wrap has no
+   * meaning).
+   */
+  throws?: boolean;
   name: string;
   /**
    * The wasm import's FIELD name when it differs from the merged function

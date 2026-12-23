@@ -126,7 +126,7 @@ function abiPayload(parts: {
   features?: string[];
   capabilities?: string[];
   exports: { name: string; kind: number; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
-  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType; /** Set to spell an optional row (the 1 byte plus the slot). */ optionalSlot?: number }[];
+  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType; /** Set to spell an optional row (the 1 byte plus the slot). */ optionalSlot?: number; /** Set to spell a throws-marked row (the trailing 1 byte). */ throws?: boolean }[];
   /** The exported types' composite shapes; the hand-built sections default to none. */
   types?: RhoAbiValueType[];
   /** Extra raw records: [kindByte, ...fixedU32LengthPrefixedPayload] appended after the standard ones. */
@@ -283,12 +283,15 @@ function abiPayload(parts: {
   for (const imp of imps) {
     importsPayload.push(...nameBytes(imp.module), ...nameBytes(imp.name), ...sig(imp.params, imp.paramNames, imp.result));
     // The optional cells: the hand-built rows are all hard imports (the 0
-    // byte); an optional row spells its slot through `optionalSlot`.
+    // byte); an optional row spells its slot through `optionalSlot`. The
+    // throws cell rides after them: the hand-built rows default to the
+    // propagate law (0), a `throws` row spells the mark through `throws`.
     if (imp.optionalSlot !== undefined) {
       importsPayload.push(1, ...u32(imp.optionalSlot));
     } else {
       importsPayload.push(0);
     }
+    importsPayload.push(imp.throws === true ? 1 : 0);
   }
   records.push(record(ABI_RECORD.imports, importsPayload));
   if (parts.hookPath === true) records.push([ABI_RECORD.panicHook, ...rawU32Bytes(1), 1]);

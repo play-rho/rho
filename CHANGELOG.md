@@ -8,6 +8,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **exceptions and results as values at the JavaScript boundary** (item
+  82) — two halves, one law: expected failures stop riding the throw
+  channel in either direction. `extern "dom" throws fn parse(s: string)
+  -> i32;` marks an extern group as the catch-at-the-boundary kind: the
+  checker wraps the declared return into the extern's own
+  `Result[T, JsError]` (the call site's `?`, `match` and `unwrap` see an
+  ordinary Result; the declared T stays inside the extern result's flat
+  set), the section's import row records the mark in a new trailing
+  `throws` cell beside the wrapped composite, and the boundary's wrapper —
+  the generated `--web` glue's import dispatch and the compiler package's
+  `typedExternImports` convenience layer alike — catches the host function's
+  exception and builds the Err arm: `JsError { name, message }`, a
+  compiler-provided struct carrying the thrown Error's constructor name and
+  message text, the two facts a rho `match` tells apart without parsing a
+  message. A group without the mark keeps the default law (the exception
+  propagates out of the export call uncaptured). The mark refuses beside
+  `optional` (the optional dispatch runs inside the module — no JS boundary
+  to catch at, E0247), beside a source-declared `Result` return (the wrap
+  is the mark's own doing — a double wrap refuses, E0246) and on a
+  unit-returning extern (a unit Ok arm has no boundary spelling, E0248 —
+  three new checker codes in the throws wrap's three families,
+  `docs/errors.md` regenerated). The declarations spell the plain Ok arm on the imports
+  interface (the host answers the value; the boundary catches) and intern
+  the `JsError` shape, and a throws group's module exports
+  `rho_abi_alloc_obj` (the shells the wrapper builds go through it). The
+  grammar carries the mark either order beside `optional`
+  (`extern "dom" throws optional fn` is legal source that the refusal
+  names), the formatter prints it in the canonical order, and the ABI
+  conformance parser reads the new cell. On the export side, the
+  manifest's `[web.results]` table moves a named export's Err off the
+  throw channel: `[web.results] name = "value"` (the only mode; the
+  default stays the throw law) makes that export answer the value union
+  `{ ok: true, value: T } | { ok: false, error: RhoError<E> }` instead of
+  throwing on the Err tag — the Err arm riding the same `RhoError`
+  carrier (`error.payload` is the converted Err value), so an expected
+  failure (a parse miss in a hot loop) reads as a value while the
+  boundary's own `TypeError` (a caller mistake) stays on the throw
+  channel, the two distinguishable by `instanceof` without parsing a
+  message. The generated declarations spell the union in the export's
+  signature and drop the `@throws`, the configuration validates against
+  the module's own signatures (a key naming no exported function, an
+  export whose result is not a Result, or any mode but `"value"` refuses
+  the build by name), and a host `TypeError` caught by a throws extern
+  forwards through a value-mode export with its facts intact
+  (`error.payload.name` reads `"TypeError"`).
+
 - **the CLI's machine-readable surface** (item 116) — the reporters, the
   exit-code law and the output flags: `rho test --reporter junit|json`
   writes the run's results (the same outcomes the verdict lines read — one
@@ -71,6 +117,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   routines, their determinism notes and the families the library refuses
   — the one-pole and biquad dependency chains, the FFT's two-array
   gather — with the refusal law that keeps them scalar).
+
 
 - **the security report policy and the Chrome re-probe** (item 119) —
   `SECURITY.md` beside the changelog: the private reporting channel (the
@@ -861,6 +908,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   compile-scaling pins hold. The laws live in
   `spec/internals/pipeline.md` (the pass widenings) and
   `spec/internals/memory.md` (escape promotion).
+
+- **docs/errors.md regenerated from the merged registry** — the page is
+  generated, and the committed copy had the E0244 and E0245 (real-time)
+  sections interwoven: one example block carrying both codes' messages,
+  both reproducer programs inside one rho block with a brace missing. The
+  re-render also heals the freshness pin the garble red.
+
 
 - **the compiler devirtualizes across the call boundary by per-site
   specialization** (item 98) — the same-frame pass sees only the closure

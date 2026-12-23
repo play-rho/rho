@@ -540,7 +540,14 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // bound host functions there after instantiation; a slot the loader
   // leaves null traps the call with the kind-12 record). An optional
   // extern contributes no wasm import — this record is where a host still
-  // sees its declaration.
+  // sees its declaration. After the optional cells rides the throws cell:
+  // a 0 byte for the default law (a host exception propagates out of the
+  // export call uncaptured), a 1 for a `throws`-marked group (`extern "ns"
+  // throws fn ...;`) — the boundary catches the host exception and answers
+  // the row's own result composite, `Result[T, JsError]`, whose Err arm
+  // carries the exception's constructor name and message text. A throws
+  // row's result is always that composite (the checker wrapped the declared
+  // return), so the cell and the result edge agree by construction.
   const importsRecord = new ByteWriter();
   importsRecord.u32(keptExterns.length);
   keptExterns.forEach((fn, k) => {
@@ -562,6 +569,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
     } else {
       importsRecord.byte(0);
     }
+    importsRecord.byte(ext.throws === true ? 1 : 0);
   });
   emitRecord(ABI_RECORD.imports, importsRecord);
 

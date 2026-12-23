@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0245` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0248` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the conversion impls (From, TryFrom) family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -96,7 +96,17 @@ The allocation policy:
   of the wrong family or out of the declared width, a constant division by
   zero), E0245 the real-time allocation law family (a `#[real_time]` function
   whose body — or something its call graph reaches — allocates or grows: the
-  refusal sits at the first allocating call and names the callee), and the
+  refusal sits at the first allocating call and names the callee), E0246 the
+  throws extern's Result wrap family (a `throws`-marked extern group —
+  `extern "ns" throws fn …;`, the boundary catch law whose declared return
+  wraps into `Result[T, JsError]` — whose declared return is already a
+  `Result`: the mark wraps it itself, a double wrap refuses), E0247 the
+  throws extern's optional-dispatch family (an extern marked both
+  `optional` and `throws` — the optional dispatch runs inside the module
+  through the `rho_optional` table, where no JavaScript boundary exists to
+  catch a host exception at), E0248 the throws extern's unit-return family
+  (a unit-returning `throws` extern — the wrap's Ok arm has no boundary
+  spelling on the section's edge alphabet), and the
   next checker family takes the next number after the highest allocated one
   (the designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -178,6 +188,9 @@ The allocation policy:
 | `E0243` | type checker | the link door boundary | a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling |
 | `E0244` | type checker | const generic arguments | a `const` parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the `[3, 4]` of `Mat[3, 4]`, the length of `[f64; N]`) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero; each distinct argument tuple instantiates its own copy (the mangled key spells the value), so the argument must fold to one number the declared width holds — a literal, a `const` item, a `const` parameter of the enclosing declaration, or arithmetic over those |
 | `E0245` | type checker | the real-time allocation law | a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it |
+| `E0246` | type checker | the throws extern's Result wrap | a `throws`-marked extern group (`extern "ns" throws fn …;`, the boundary catch law — the declared return wraps into `Result[T, JsError]`, the Err arm built from the caught host exception's constructor name and message) whose declared return is already a `Result`: the mark wraps it itself, so a `Result` return would be wrapped twice — declare the plain Ok type and let the mark add the Result |
+| `E0247` | type checker | the throws extern (the optional dispatch) | an extern marked both `optional` and `throws` — the optional dispatch runs inside the module through the `rho_optional` table (`call_indirect`), where no JavaScript boundary exists to catch a host exception at; drop one of the two marks |
+| `E0248` | type checker | the throws extern (the unit return) | a unit-returning `throws` extern — the wrap's Ok arm has no boundary spelling on the section's edge alphabet (nothing crosses for `()`), so the wrapped shape could not be recorded; declare a value return (`-> bool`, answering true), or drop the mark |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
