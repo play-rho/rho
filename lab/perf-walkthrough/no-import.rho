@@ -1,0 +1,10 @@
+// The same scan with no std import at all: the baseline the two
+// import variants are read against.
+fn main() -> i32 {
+  let names: Array[string] = ["a", "b", "c"];
+  let mut n = 0;
+  for name in names {
+    n += name.len();
+  }
+  return n;
+}

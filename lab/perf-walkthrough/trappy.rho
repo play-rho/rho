@@ -1,0 +1,72 @@
+// A call chain that walks off the end of its table: dispatch hands row 9
+// to readEntry, readEntry hands it to mix, mix's read walks off the end.
+// The bodies sit past the inliner's budget, so the chain stays a chain.
+fn mix(table: Array[i32], row: i32, w: i32) -> i32 {
+  let mut acc = table[row] + w;
+  let mut k = 0;
+  while k < 3 {
+    acc += w * k;
+    acc -= acc / 3;
+    acc += acc / 7;
+    acc -= acc / 11;
+    acc += acc / 13;
+    acc -= acc / 17;
+    acc += acc / 19;
+    acc -= acc / 23;
+    acc += acc / 29;
+    acc -= acc / 31;
+    acc += acc / 37;
+    acc -= acc / 41;
+    acc += acc / 43;
+    acc -= acc / 47;
+    acc += acc / 53;
+    acc -= acc / 59;
+    acc += acc / 61;
+    k += 1;
+  }
+  return acc;
+}
+
+fn readEntry(table: Array[i32], row: i32) -> i32 {
+  let mut acc = mix(table, row, 2);
+  acc += mix(table, row, 3);
+  acc += mix(table, row, 5);
+  acc += mix(table, row, 7);
+  acc += mix(table, row, 11);
+  acc += mix(table, row, 13);
+  acc += mix(table, row, 17);
+  acc += mix(table, row, 19);
+  return acc / 8191;
+}
+
+fn buildTable() -> Array[i32] {
+  let mut t: Array[i32] = Array.new();
+  t.push(10);
+  t.push(20);
+  t.push(30);
+  t.push(40);
+  t.push(50);
+  t.push(60);
+  t.push(70);
+  t.push(80);
+  return t;
+}
+
+fn dispatch(rows: i32) -> i32 {
+  let table = buildTable();
+  let mut i = 0;
+  let mut total = 0;
+  let mut scale = 1;
+  let mut acc2 = 0;
+  while i < rows {
+    total += readEntry(table, i);
+    acc2 += total * scale;
+    scale += 1;
+    i += 1;
+  }
+  return total + acc2 * 0;
+}
+
+fn main() -> i32 {
+  return dispatch(9);
+}

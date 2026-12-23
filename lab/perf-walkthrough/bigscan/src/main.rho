@@ -1,0 +1,19 @@
+// The bigscan main: one scan over a fixed table, spelled through the
+// numeric unit's kernels — the walkthrough's "why is my module large"
+// project (rho.toml beside src/, built with rho build bigscan).
+import "numeric";
+
+fn main() -> i32 {
+  let table = numeric.table();
+  let mut best = 0;
+  let mut bestAt = 0;
+  for i in 0..numeric.tableLen() - 11 {
+    let score = numeric.windowSum(table, i, 12);
+    if score > best {
+      best = score;
+      bestAt = i;
+    }
+  }
+  print("best window ${best} at row ${bestAt} of ${numeric.tableLen()}");
+  return 0;
+}
