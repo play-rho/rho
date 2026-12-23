@@ -11,6 +11,7 @@ import {
   rhoProcessGroupFor,
   rhoWebAudioGroupFor,
   softwareCanvasMaker,
+  wasiImports,
   wasiTierForFunction,
   TRAP_RECORD_ADDR,
   TRAP_KIND_NONE,
@@ -479,6 +480,166 @@ export async function executeProgram(
     // exactly the debug frames' shape (`at fn (line:col)`, innermost
     // first), the runtime helpers' frames (no mapping) staying out. No map,
     // no frames: the panel carries the trap's own located line alone.
+    const mappedFrames = error instanceof Error && sourceMap !== undefined
+      ? releaseStackFrames(error.stack ?? "", sourceMap)
+      : [];
+    return {
+      ok: false,
+      runtimeError: trap.text,
+      ...(mappedFrames.length > 0 ? { stackTrace: mappedFrames } : {}),
+    };
+  }
+}
+
+/**
+ * The JSPI API pair the interactive stdin path needs, typed loosely: the
+ * engine either carries both (`WebAssembly.Suspending` wrapping an import
+ * whose Promise result suspends the wasm call, `WebAssembly.promising`
+ * wrapping an export so the suspension can cross back into JavaScript) or
+ * carries neither — the feature ships as a pair. The proposal's old
+ * `WebAssembly.Suspender` name is gone from engines that ship the pair.
+ */
+interface JspiWebAssembly {
+  Suspending: new <T extends (...args: never[]) => unknown>(fn: T) => T;
+  promising: <F extends (...args: never[]) => unknown>(fn: F) => (...args: Parameters<F>) => Promise<unknown>;
+}
+
+/**
+ * Whether this engine can suspend a running module at `fd_read` through the
+ * WebAssembly JSPI pair: the detection every page runs before offering the
+ * interactive stdin flavor. Absent — most engines today — the page falls
+ * back to the pre-filled stdin form, and the same lesson runs both ways.
+ */
+export function jspiAvailable(): boolean {
+  const api = WebAssembly as unknown as Partial<JspiWebAssembly>;
+  return typeof api.promising === "function" && typeof api.Suspending === "function";
+}
+
+/**
+ * The interactive flavor of `executeProgram`: `readLine()` suspends the
+ * module through JSPI whenever stdin runs dry, and `waitForLine` answers
+ * the next line (without its newline; `null` closes stdin for good). The
+ * caller owns the wait — on a page, the terminal line a visitor types into.
+ * Bytes already handed over are served synchronously (no suspension), so a
+ * program reading from a full buffer never crosses into JavaScript, and a
+ * visitor who never types simply leaves the run parked at the shim — the
+ * page's time cap stops it there. Everything else — the host groups, the
+ * seeded fs root, the trap record's decode, the leak count — is the plain
+ * path's machinery, unchanged. Requires `jspiAvailable()`; the fd_read wrap
+ * through `WebAssembly.Suspending` is the only new host surface.
+ */
+export async function executeProgramInteractive(
+  wasm: Uint8Array,
+  waitForLine: (printed: string) => Promise<string | null>,
+  source?: string,
+  fsFiles?: FsSeedFiles,
+  sourceMap?: string,
+  memory?: WebAssembly.Memory,
+): Promise<ExecutionResult> {
+  if (!jspiAvailable()) {
+    // The caller gated on detection; the refusal here is the honest belt
+    // for a race (a feature-disabled worker, a flag flipped mid-session).
+    return { ok: false, runtimeError: "this engine cannot suspend a run at stdin (no WebAssembly JSPI)" };
+  }
+  const jspi = WebAssembly as unknown as JspiWebAssembly;
+  const runStart = performance.now();
+  let printed = "";
+  // The interactive buffer: lines the visitor has typed and not yet served.
+  // `feed` appends one line's bytes (the line, then its newline — exactly
+  // the bytes a piped `rho run` line carries); `take` serves only what is
+  // buffered and answers end-of-input otherwise, so the sync fd_read under
+  // the wrap never waits.
+  const buffered: Uint8Array[] = [];
+  const encoder = new TextEncoder();
+  let stdinClosed = false;
+  const feed = (line: string): void => {
+    const text = encoder.encode(`${line}\n`);
+    if (text.length > 0) buffered.push(text);
+  };
+  const take = (): Uint8Array | null => {
+    const next = buffered.shift();
+    return next === undefined ? null : next;
+  };
+  let instance: WebAssembly.Instance | undefined;
+  try {
+    let fsHost: ReturnType<typeof wasiFileRootImports> | undefined;
+    if (fsFiles !== undefined && declaresWasiFsTier(wasm)) {
+      fsHost = wasiFileRootImports(fsFiles, (text) => {
+        printed += text;
+      });
+    }
+    const host = hostRunOptions(wasm);
+    const options =
+      host === undefined && fsHost === undefined && memory === undefined
+        ? undefined
+        : {
+            ...(host ?? {}),
+            ...(fsHost === undefined
+              ? {}
+              : { imports: { ...(host?.imports ?? {}), ...fsHost.imports } }),
+            ...(memory !== undefined ? { memory } : {}),
+          };
+    const host2 = wasiImports((text) => {
+      printed += text;
+    }, take, options);
+    // The JSPI wrap, installed on the built shim before instantiation: a
+    // call that finds the buffer empty suspends the module (the wrapped
+    // function returned a Promise) until the next line lands, then re-reads
+    // synchronously. A closed stdin answers end-of-input from then on —
+    // the end is sticky, like a pipe's.
+    const wasiTable = host2.imports.wasi_snapshot_preview1 as Record<string, unknown>;
+    const syncRead = wasiTable["fd_read"] as
+      | ((fd: number, iovs: number, iovsLen: number, nread: number) => number)
+      | undefined;
+    if (syncRead !== undefined) {
+      wasiTable["fd_read"] = new jspi.Suspending((fd: number, iovs: number, iovsLen: number, nread: number) => {
+        if (fd !== 0 || stdinClosed) return syncRead(fd, iovs, iovsLen, nread);
+        return (async () => {
+          while (buffered.length === 0 && !stdinClosed) {
+            // The ask carries what the program wrote so far, so the page
+            // can show the prompt beside the terminal line it opens.
+            const line = await waitForLine(printed);
+            if (line === null) stdinClosed = true;
+            else feed(line);
+          }
+          return syncRead(fd, iovs, iovsLen, nread);
+        })();
+      });
+    }
+    // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
+    instance = await instantiateRho(new Uint8Array(wasm), (text) => {
+      printed += text;
+    }, take, host2);
+    // The canvas and audio groups' functions touch module memory during
+    // each pixel or capture call — hand them the instance before any
+    // module code runs. The fs shim's memory hook rides the same moment.
+    host?.attach?.(instance);
+    fsHost?.attach(instance);
+    host2.attach(instance);
+    const main = instance.exports["main"];
+    if (typeof main !== "function") {
+      return { ok: false, noMain: true };
+    }
+    // The promising wrap: main's body may suspend at the stdin shim, so the
+    // call returns a Promise that settles when the module's stack unwinds —
+    // page stays responsive the whole time, the suspension being the point.
+    const mainCall = jspi.promising(main as (...args: unknown[]) => unknown);
+    const value = (await mainCall()) as unknown;
+    const live = instance.exports["__rho_live_objects"] as (() => number) | undefined;
+    return {
+      ok: true,
+      value: formatValue(value),
+      ...(printed !== "" ? { printed } : {}),
+      runMs: performance.now() - runStart,
+      ...(typeof live === "function" ? { liveObjects: live() } : {}),
+    };
+  } catch (error) {
+    const fallback = error instanceof Error ? error.message : String(error);
+    if (instance === undefined) return { ok: false, runtimeError: fallback };
+    const trap = describeTrap(instance, fallback, source);
+    if (trap.frames.length > 0) {
+      return { ok: false, runtimeError: trap.text, stackTrace: trap.frames };
+    }
     const mappedFrames = error instanceof Error && sourceMap !== undefined
       ? releaseStackFrames(error.stack ?? "", sourceMap)
       : [];

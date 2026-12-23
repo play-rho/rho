@@ -29,7 +29,7 @@
  * shows.
  */
 
-import { callRhoExport, executeProgram } from "@play-rho/playground/core";
+import { callRhoExport, executeProgram, executeProgramInteractive } from "@play-rho/playground/core";
 
 interface RunRequest {
   id: number;
@@ -50,17 +50,68 @@ interface RunRequest {
 
   /** When present, call this export instead of running `main`. */
   call?: { name: string; params: string[]; result?: string; args: unknown[] };
+
+  /** The JSPI interactive flavor: `readLine()` suspends at the fd_read shim
+   * and the worker asks the page for each line ({kind: "line"} posts) until
+   * the run ends. The page answers each request with a line reply. */
+  interactive?: boolean;
+}
+
+/** A page's answer to a line request: the next stdin line, or EOF. */
+interface LineReply {
+  id: number;
+  kind: "line";
+  /** The line without its newline; null closes the program's stdin. */
+  text: string | null;
+}
+
+/** The worker's ask, carrying what the program wrote so far, so the page
+ * can show the prompt beside the terminal line it opens. */
+interface LineRequest {
+  id: number;
+  kind: "line";
+  printed: string;
 }
 
 // Typed by hand: this file is bundled for a worker, while the project's
 // library set describes a window.
 const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<RunRequest>) => void) | null;
+  onmessage: ((event: MessageEvent<RunRequest | LineReply>) => void) | null;
   postMessage(message: unknown): void;
 };
 
+/** The open line requests, per run id, in the order the program asked. */
+const lineWaiters = new Map<number, ((line: string | null) => void)[]>();
+
 scope.onmessage = (event) => {
-  const { id, wasm, input, source, fsFiles, sourceMap, memory, call } = event.data;
+  const data = event.data;
+  if ((data as LineReply).kind === "line") {
+    const reply = data as LineReply;
+    const waiter = lineWaiters.get(reply.id)?.shift();
+    if (waiter !== undefined) waiter(reply.text);
+    return;
+  }
+  const { id, wasm, input, source, fsFiles, sourceMap, memory, call, interactive } = data as RunRequest;
+  if (interactive === true) {
+    // The JSPI flavor: the run suspends whenever stdin runs dry, and each
+    // suspension asks the page for a line, carrying the program's output
+    // so far. One wait at a time per run — the module's single stack parks
+    // once — so the request's queue stays a FIFO of at most one.
+    const work = executeProgramInteractive(wasm, (printed) => {
+      const line = new Promise<string | null>((resolve) => {
+        const queue = lineWaiters.get(id) ?? [];
+        queue.push(resolve);
+        lineWaiters.set(id, queue);
+        scope.postMessage({ id, kind: "line", printed } satisfies LineRequest);
+      });
+      return line;
+    }, source, fsFiles, sourceMap, memory);
+    void work.then((result) => {
+      lineWaiters.delete(id);
+      scope.postMessage({ id, result });
+    });
+    return;
+  }
   const work =
     call === undefined
       ? executeProgram(wasm, input, source, fsFiles, sourceMap, memory)

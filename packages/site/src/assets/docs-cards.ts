@@ -33,12 +33,13 @@ import {
   compileProjectProgram,
   compileProgram,
   compilerUrl,
+  jspiAvailable,
   loadCompiler,
   withExecution,
   type CompilerApi,
   type RunResult,
 } from "@play-rho/playground/core";
-import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { DEFAULT_LIMIT_MS, runInWorker, runInteractiveInWorker } from "./runner.js";
 import { exampleTitle } from "./example-titles.js";
 import { fetchStdUnit } from "./std-units.js";
 import { attachCardTools } from "./card-tools.js";
@@ -66,14 +67,23 @@ function compiler(): Promise<CompilerApi> {
   return loading;
 }
 
-/** Compile here, execute in a worker: a program that never returns cannot freeze the page.
- * `input`, when given, is the program's stdin (the interactive lesson's form bytes). */
-async function run(source: string, fsFiles?: Record<string, string>, input?: Uint8Array): Promise<RunResult> {
-  const compiled = compileProgram(await compiler(), source);
-  return withExecution(
-    compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, input, source, fsFiles) : undefined,
-  );
+/** How one run gets its stdin: the pre-filled form's bytes (`input`) or the
+ * terminal line the visitor types into (`onLine`, the JSPI flavor). */
+interface RunOptions {
+  fsFiles?: Record<string, string>;
+  input?: Uint8Array;
+  onLine?: (printed: string) => Promise<string | null>;
+}
+
+/** Compile here, execute in a worker: a program that never returns cannot freeze the page. */
+async function run(source: string, opts: RunOptions = {}): Promise<RunResult> {
+  const compiled = await compileProgram(await compiler(), source);
+  const ran = compiled.ok
+    ? opts.onLine !== undefined
+      ? runInteractiveInWorker(compiled.wasm, { onLine: opts.onLine, source, fsFiles: opts.fsFiles })
+      : runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, opts.input, source, opts.fsFiles)
+    : undefined;
+  return withExecution(compiled, await ran);
 }
 
 /**
@@ -85,22 +95,23 @@ async function run(source: string, fsFiles?: Record<string, string>, input?: Uin
  * (the card's `data-fs-input`), so a file-reading card runs against the
  * same bytes here that `rho run` answers over its own root.
  */
-async function runWithStd(
-  source: string,
-  needs: string[],
-  fsFiles?: Record<string, string>,
-  input?: Uint8Array,
-): Promise<RunResult> {
+async function runWithStd(source: string, needs: string[], opts: RunOptions = {}): Promise<RunResult> {
   const files = new Map<string, string>([["main.rho", source]]);
   for (const unit of needs) {
     await fetchStdUnit(unit, files);
   }
   const project = compileProjectProgram(await compiler(), { files, main: "main.rho", std: files });
   const compiled = project.outcome;
-  return withExecution(
-    compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, input, project.composite, fsFiles) : undefined,
-  );
+  const ran = compiled.ok
+    ? opts.onLine !== undefined
+      ? runInteractiveInWorker(compiled.wasm, {
+          onLine: opts.onLine,
+          source: project.composite,
+          fsFiles: opts.fsFiles,
+        })
+      : runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, opts.input, project.composite, opts.fsFiles)
+    : undefined;
+  return withExecution(compiled, await ran);
 }
 
 /**
@@ -120,25 +131,78 @@ function cardProjectFiles(card: HTMLElement): Map<string, string> | undefined {
 }
 
 /** Compile a multi-file card as one project, `main.rho` the root. */
-async function runProject(files: Map<string, string>): Promise<RunResult> {
+async function runProject(files: Map<string, string>, opts: RunOptions = {}): Promise<RunResult> {
   const project = compileProjectProgram(await compiler(), { files, main: "main.rho", std: files });
   const compiled = project.outcome;
-  return withExecution(
-    compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, project.composite) : undefined,
-  );
+  const ran = compiled.ok
+    ? opts.onLine !== undefined
+      ? runInteractiveInWorker(compiled.wasm, { onLine: opts.onLine, source: project.composite })
+      : runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, opts.input, project.composite)
+    : undefined;
+  return withExecution(compiled, await ran);
 }
 
 /**
- * The interactive lesson's input: the pre-filled form's bytes, exactly as
- * the visitor sees them (the fallback door — the whole of stdin served as
- * one chunk, then end of input). Present only on a card the build rendered
- * with a `data-stdin` sample.
+ * The interactive lesson's two doors.
+ *
+ * `lessonInput` is the pre-filled form's bytes, exactly as the visitor sees
+ * them (the fallback door — the whole of stdin served as one chunk, then
+ * end of input). `askTerminal` is the JSPI door: it shows the card's
+ * terminal line — the program's output so far riding beside it — and
+ * resolves with the line the visitor submits (no trailing newline; the
+ * shim adds it, so the bytes the program reads are identical to the
+ * form's) or null when they press EOF, closing stdin.
+ *
+ * The `?selftest` walk answers every ask itself: once with the card's own
+ * sample line (the `data-stdin` attribute — the same string the form
+ * pre-fills, minus its newline), then end of input. That is the
+ * byte-equivalence the Chrome leg pins: the lesson runs both ways, the
+ * program reads the same bytes either way.
  */
 function lessonInput(card: HTMLElement): Uint8Array | undefined {
   if (card.dataset["stdin"] === undefined) return undefined;
   const form = card.querySelector<HTMLTextAreaElement>("textarea.stdin-form");
   return new TextEncoder().encode(form?.value ?? "");
+}
+
+/** Set by the `?selftest` walk; the terminal answers with the sample. */
+let selftestActive = false;
+
+function askTerminal(card: HTMLElement, printed: string): Promise<string | null> {
+  const line = card.querySelector<HTMLElement>(".stdin-line");
+  const input = card.querySelector<HTMLInputElement>("input.stdin-input");
+  const output = card.querySelector<HTMLElement>(".run-output");
+  const eof = card.querySelector<HTMLButtonElement>(".stdin-eof");
+  if (line === null || input === null) return Promise.resolve(null);
+  // The prompt the program already printed shows on the strip, then the
+  // terminal line opens under it.
+  if (output !== null && printed !== "") setDynamic(output, printed);
+  line.hidden = false;
+  if (selftestActive) {
+    // The walk's answer: the sample line once, then end of input — the
+    // same bytes the pre-filled form carries.
+    line.hidden = true;
+    return Promise.resolve(card.dataset["stdin"] ?? null);
+  }
+  input.value = "";
+  input.focus();
+  return new Promise<string | null>((resolve) => {
+    const done = (value: string | null): void => {
+      input.removeEventListener("keydown", onKey);
+      eof?.removeEventListener("click", onEof);
+      line.hidden = true;
+      resolve(value);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        done(input.value);
+      }
+    };
+    const onEof = (): void => done(null);
+    input.addEventListener("keydown", onKey);
+    eof?.addEventListener("click", onEof);
+  });
 }
 
 const ms = (value: number): string => `${value.toFixed(2)} ms`;
@@ -286,10 +350,17 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
       const program = cardProgram(card);
       if (program === undefined) return undefined;
       const needs = (card.dataset["needs"] ?? "").split(/\s+/).filter((unit) => unit !== "");
-      // The interactive lesson's door: the form's bytes (the sample, or
-      // whatever the visitor edited it to) ride the run as its stdin.
-      const input = lessonInput(card);
-      result = needs.length > 0 ? await runWithStd(program, needs, fsFiles, input) : await run(program, fsFiles, input);
+      // The interactive lesson's door. Where the engine carries the JSPI
+      // pair the run suspends at readLine() and the terminal line opens;
+      // everywhere else the pre-filled form's bytes ride the run as one
+      // chunk — the program reads the same bytes either way.
+      const opts: RunOptions = { fsFiles };
+      if (card.dataset["stdin"] !== undefined && jspiAvailable()) {
+        opts.onLine = (printed) => askTerminal(card, printed);
+      } else {
+        opts.input = lessonInput(card);
+      }
+      result = needs.length > 0 ? await runWithStd(program, needs, opts) : await run(program, opts);
     }
     cardResults.set(card, result);
     showRun(output, result);
@@ -335,6 +406,15 @@ export function mountDocsPage(copy: Copy, titleKey: string, quizzes?: Map<string
   };
   wireCards();
   wireQuizzes(quizzes);
+
+  // The interactive lesson's doors: where the engine carries the JSPI pair
+  // the terminal line takes over and the pre-filled form steps aside;
+  // where it does not, the form stays and the terminal never opens.
+  if (jspiAvailable()) {
+    for (const box of document.querySelectorAll<HTMLElement>("figure.code-card .stdin-box")) {
+      box.hidden = true;
+    }
+  }
 
   // The examples gallery's headings carry the file's own English title in
   // the HTML (the build wrote it from the example's `// title:` header);
@@ -402,6 +482,10 @@ interface CardReport {
  */
 async function selftestCards(): Promise<void> {
   const cards: CardReport[] = [];
+  // The walk answers the interactive lesson's asks itself — once with the
+  // card's sample line, then end of input — so the JSPI flavor runs
+  // deterministically in the browser leg.
+  selftestActive = true;
   for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
     await runCard(card);
     const output = card.querySelector<HTMLElement>(".run-output");

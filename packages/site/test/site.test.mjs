@@ -3203,6 +3203,32 @@ describe("website in a real browser", () => {
           `${card.name}: expected main() → ${want}, got ${card.output}`,
         );
       }
+      // The interactive lesson ran through one of its two stdin doors and
+      // greeted the walk's sample line; which door opened follows the
+      // engine's JSPI pair, and the card must show it. The corpus test
+      // pins the bytes both doors feed the program; this leg pins that the
+      // lesson completes under either door and that the chosen door is
+      // the one the markup offers.
+      const engineJspi = await page.evaluate(
+        "typeof WebAssembly.promising === 'function' && typeof WebAssembly.Suspending === 'function'",
+      );
+      const lesson = report.cards.find((card) => card.name === "hello-input.rho");
+      assert.ok(lesson !== undefined, "the interactive lesson card ran");
+      assert.match(lesson.output, /What is your name\?/, "the lesson's prompt must show");
+      assert.match(lesson.output, /Hello, Ada!/, "the lesson must greet the sample line");
+      if (engineJspi) {
+        assert.equal(
+          await page.evaluate("document.querySelector('[data-stdin] .stdin-box').hidden"),
+          true,
+          "under JSPI the pre-filled form steps aside for the terminal line",
+        );
+      } else {
+        assert.equal(
+          await page.evaluate("document.querySelector('[data-stdin] .stdin-box').hidden"),
+          false,
+          "without JSPI the pre-filled form stays",
+        );
+      }
       // The language switch translates the page's prose end to end — head,
       // section headings and body paragraphs — while the programs and the
       // cards' file names stay. Switching back restores the English.
