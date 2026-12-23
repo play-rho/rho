@@ -1,0 +1,116 @@
+// Lab kernel (lane-selfhost, the dogfooding census leg): the byte-assembly
+// and LEB128 encoding shape a self-hosted emitter needs, spelled in rho —
+// one growable Bytes (the runtime's amortized grow law) receiving 200,000
+// signed LEB128 i64 values and 200,000 unsigned LEB128 u32 lengths, framed
+// in sections (id byte, LEB length, one folded digest byte) exactly the way
+// the TypeScript emitter's ByteWriter assembles a module. The counting
+// channel is the output: byte count and the FNV-1a-64 digest over it, gated
+// byte-equal against the TS side. The deterministic allocation channel
+// rides the module's stats exports (allocations, high-water bytes, pages
+// grown), which the probe script reads after the run — load-independent.
+//
+// The values come from the lab's shared 32-bit LCG so both sides encode the
+// identical byte stream.
+
+fn fnvByte(mut h: i64, byte: i32) -> i64 {
+  (h ^ (byte & 255) as i64) * 16777619
+}
+
+fn lebS64(mut out: Bytes, v0: i64) {
+  let mut v = v0;
+  while true {
+    let b = (v & 0x7F) as i32;
+    v = v >> 7;
+    if v == 0 && b & 0x40 == 0 || v == -1 && b & 0x40 != 0 {
+      out.push(b as byte);
+      break;
+    } else {
+      out.push((b | 0x80) as byte);
+    }
+  }
+}
+
+fn lebU32(mut out: Bytes, v0: i64) {
+  let mut v = v0;
+  while true {
+    let b = (v & 0x7F) as i32;
+    v = v >> 7;
+    if v == 0 {
+      out.push(b as byte);
+      break;
+    } else {
+      out.push((b | 0x80) as byte);
+    }
+  }
+}
+
+fn values() -> i32 {
+  200000
+}
+
+fn main() -> i32 {
+  let count = values();
+  let mut out = Bytes.new(64);
+  let mut state: i32 = 12345;
+  let mut h: i64 = -3750763034362895579;
+  let mut i = 0;
+  while i < count {
+    // The shared LCG: state = state * 1664525 + 1013904223 (wrapping i32);
+    // two draws per value — one signed i64, one u32 length.
+    state = state * 1664525 + 1013904223;
+    let a = state;
+    state = state * 1664525 + 1013904223;
+    let b = state;
+    let v = a as i64 << 32 | b as i64 & 4294967295;
+    let len = lebLenS64(v);
+    lebS64(out, v);
+    lebU32(out, len as i64);
+    h = fnvByte(h, len);
+    // One section frame every 16 values: id, LEB payload length, one folded
+    // byte — the emitter's section framing shape.
+    if i % 16 == 15 {
+      out.push(0x01 as byte);
+      let frameLen = out.len() % 4096 + 16;
+      lebU32(out, frameLen as i64);
+      out.push((frameLen & 0xFF) as byte);
+    }
+    i += 1;
+  }
+  let n = out.len();
+  h = fnvByte(h, n);
+  h = fnvByte(h, n >> 8);
+  h = fnvByte(h, n >> 16);
+  h = fnvByte(h, n >> 24);
+  let mut digest = h;
+  // Fold the whole output so the digest covers every encoded byte.
+  digest = fnvBytesAll(digest, out);
+  println("out ${n}");
+  println("checksum ${digest}");
+  0
+}
+
+fn fnvBytesAll(mut h: i64, b: Bytes) -> i64 {
+  let n = b.len();
+  let mut i = 0;
+  while i < n {
+    h = fnvByte(h, b.getUnchecked(i) as i32);
+    i += 1;
+  }
+  h
+}
+
+// The LEB length the signed encoding will produce — both sides compute the
+// same lengths and fold them, so a wrong encoder shows in the checksum.
+fn lebLenS64(v0: i64) -> i32 {
+  let mut v = v0;
+  let mut len = 0;
+  while true {
+    let b = (v & 0x7F) as i32;
+    v = v >> 7;
+    len += 1;
+    if v == 0 && b & 0x40 == 0 || v == -1 && b & 0x40 != 0 {
+      break;
+    }
+  }
+  len
+}

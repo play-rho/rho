@@ -1477,6 +1477,32 @@
     ]
    },
    "note": "the core type registry's intern at scale (the optsurvey's row 7): the linear scan's whole quadratic totals 1.20 ms at the absolute 2048-entry capacity wall (2.1M entry checks, one-time at instantiation, beside a 3.97 ms provider instantiate floor) and 0.08 ms at the 40-shape corpus scale \u2014 the verdict row is a measured no-op (the bound keeps the scan trivial; the slot-hash rewrite stays refused)"
+  },
+  {
+   "record": "selfhost-remeasure.json",
+   "kind": "absolute",
+   "harness": "lab/selfhost-remeasure.mjs",
+   "engines": "the TS lexer and the rho lexer kernel in one interleaved same-process run (V8); the fs kernel under both hosts (rho run's Node shim, wasmtime 40 native preview1); the stack shapes under V8 in-process and wasmtime spawn; the census kernels against the emitter's ByteWriter and a JS Map twin \u2014 all same-process or two-host, interleaved rounds, the calibration reading and 1-minute load samples in the record's loadContext",
+   "retake": {
+    "command": [
+     "node",
+     "lab/selfhost-remeasure.mjs",
+     "--legs",
+     "all",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/selfhost-remeasure.json",
+    "headlines": [
+     "legs.lexer.walls.ratioRhoOverTsBest",
+     "legs.fs.gate.hostsAgree",
+     "legs.stack.shapes.paren.budget.v8.maxDepth",
+     "legs.census.leb.walls.ratioRhoOverTsBest",
+     "legs.census.intern.walls.ratioRhoOverTsBest"
+    ]
+   },
+   "note": "the self-hosting readiness re-measurement (the 12-12 session-report numbers are stale against today's tree): the lexer shape gate is the FNV digest over every token's (kind, start, end) with 336,086 tokens byte-gated before any wall; the deterministic channels carry the verdicts (the two-host FileKind divergence with the raw wat-probe filetype bytes; the engine-identical stack-budget depths; the census gates' identical digests), the interleaved ratios are the context and the machine's load is named beside every wall"
   }
  ]
 }

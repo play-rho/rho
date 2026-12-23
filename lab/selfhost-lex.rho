@@ -1,0 +1,1200 @@
+// Lab kernel (lane-selfhost, the 2026-12-24 re-measurement): a rho-written
+// lexer SHAPE over the same bytes the TypeScript lexer lexes — the
+// self-hosting readiness question's language-processing leg, re-measured on
+// today's compiler. The kernel mirrors the decisions of
+// packages/compiler/src/lexer.ts byte for byte over one input: whitespace,
+// line comments, nested block comments, ASCII identifiers with the keyword
+// table (a Map[Bytes, i32] — the TS side's null-prototype object), the
+// numeric literal law (hex/binary prefixes, '_' separators, the float
+// fraction/exponent, whole-word numeric suffixes), string literals with the
+// escape set and the ${...} interpolation skip (stringEnd/interpolationEnd/
+// rawStringEnd mirrored), raw triple-quoted strings, bytes literals, char
+// literals, the maximal-munch operator table, and the Invalid recovery for
+// anything else. What differs from the TS lexer is stated in the record's
+// basis: token text slices are not taken (the kernel stores (kind, start,
+// end) triples — the information a parser needs before it slices), and the
+// raw-string layout diagnostics (E0011) are not mirrored (the corpus is
+// formatted; both sides answer 0 there — the runner gates the counts equal).
+//
+// The counting channel is shared with the TS side: the FNV-1a-64 digest over
+// each token's (kind, start, end) as three little-endian u32s, offsets in
+// CORPUS BYTES (the TS side lexes a byte-per-unit latin1 view of the same
+// bytes, so its offsets are byte offsets too), with Eof excluded on both
+// sides. The runner refuses to record any wall unless tokens, diagnostics
+// and the checksum agree.
+//
+// Offsets note: the corpus is read as BYTES through std/fs and indexed with
+// getUnchecked, so the kernel never decodes text — the same one-byte-one-
+// decision the latin1 view gives the TS side.
+
+import "std/fs";
+
+// ---- token kinds: the TS TokenKind union's order, one code per kind ------
+// 0 Eof (never pushed), 1 Invalid, keywords 2..32, Ident 33, literals 34..39,
+// operators 40..72, punctuation 73..87. The runner carries the same table.
+
+const K_INVALID: i32 = 1;
+
+const K_FN: i32 = 2;
+
+const K_LET: i32 = 3;
+
+const K_MUT: i32 = 4;
+
+const K_STRUCT: i32 = 5;
+
+const K_ENUM: i32 = 6;
+
+const K_MATCH: i32 = 7;
+
+const K_IF: i32 = 8;
+
+const K_ELSE: i32 = 9;
+
+const K_WHILE: i32 = 10;
+
+const K_LOOP: i32 = 11;
+
+const K_RETURN: i32 = 12;
+
+const K_BREAK: i32 = 13;
+
+const K_CONTINUE: i32 = 14;
+
+const K_TRUE: i32 = 15;
+
+const K_FALSE: i32 = 16;
+
+const K_PUB: i32 = 17;
+
+const K_IMPORT: i32 = 18;
+
+const K_CONST: i32 = 19;
+
+const K_TRAIT: i32 = 20;
+
+const K_IMPL: i32 = 21;
+
+const K_FOR: i32 = 22;
+
+const K_AS: i32 = 23;
+
+const K_DYN: i32 = 24;
+
+const K_EXTERN: i32 = 25;
+
+const K_DEFER: i32 = 26;
+
+const K_DERIVE: i32 = 27;
+
+const K_USE: i32 = 28;
+
+const K_EXT: i32 = 29;
+
+const K_ASYNC: i32 = 30;
+
+const K_AWAIT: i32 = 31;
+
+const K_COMPTIME: i32 = 32;
+
+const K_IDENT: i32 = 33;
+
+const K_INT_LIT: i32 = 34;
+
+const K_FLOAT_LIT: i32 = 35;
+
+const K_STRING_LIT: i32 = 36;
+
+const K_RAW_STRING_LIT: i32 = 37;
+
+const K_BYTES_LIT: i32 = 38;
+
+const K_CHAR_LIT: i32 = 39;
+
+const K_PLUS: i32 = 40;
+
+const K_MINUS: i32 = 41;
+
+const K_STAR: i32 = 42;
+
+const K_STAR_EQ: i32 = 43;
+
+const K_SLASH: i32 = 44;
+
+const K_SLASH_EQ: i32 = 45;
+
+const K_PERCENT: i32 = 46;
+
+const K_PERCENT_EQ: i32 = 47;
+
+const K_EQ_EQ: i32 = 48;
+
+const K_BANG_EQ: i32 = 49;
+
+const K_LT: i32 = 50;
+
+const K_LT_EQ: i32 = 51;
+
+const K_GT: i32 = 52;
+
+const K_GT_EQ: i32 = 53;
+
+const K_AMP_AMP: i32 = 54;
+
+const K_PIPE_PIPE: i32 = 55;
+
+const K_AMP: i32 = 56;
+
+const K_PIPE: i32 = 57;
+
+const K_AT: i32 = 58;
+
+const K_CARET: i32 = 59;
+
+const K_SHL: i32 = 60;
+
+const K_SHR: i32 = 61;
+
+const K_AMP_EQ: i32 = 62;
+
+const K_PIPE_EQ: i32 = 63;
+
+const K_CARET_EQ: i32 = 64;
+
+const K_SHL_EQ: i32 = 65;
+
+const K_SHR_EQ: i32 = 66;
+
+const K_BANG: i32 = 67;
+
+const K_EQ: i32 = 68;
+
+const K_PLUS_EQ: i32 = 69;
+
+const K_MINUS_EQ: i32 = 70;
+
+const K_ARROW: i32 = 71;
+
+const K_FAT_ARROW: i32 = 72;
+
+const K_DOT: i32 = 73;
+
+const K_DOT_DOT: i32 = 74;
+
+const K_DOT_DOT_EQ: i32 = 75;
+
+const K_ELLIPSIS: i32 = 76;
+
+const K_COMMA: i32 = 77;
+
+const K_COLON: i32 = 78;
+
+const K_SEMI: i32 = 79;
+
+const K_LPAREN: i32 = 80;
+
+const K_RPAREN: i32 = 81;
+
+const K_LBRACE: i32 = 82;
+
+const K_RBRACE: i32 = 83;
+
+const K_LBRACKET: i32 = 84;
+
+const K_RBRACKET: i32 = 85;
+
+const K_QUESTION: i32 = 86;
+
+const K_HASH: i32 = 87;
+
+// The corpus file the host seeds (the runner rewrites nothing here; the
+// wasi-fs shim's root holds this one file).
+const CORPUS_PATH: string = "corpus.rho";
+
+// ---- lexer state ----------------------------------------------------------
+
+struct St {
+  b: Bytes,
+  n: i32,
+  pos: i32,
+  diags: i32,
+  cnt: i32,
+  kw: Map[Bytes, i32],
+  kinds: Array[i32],
+  starts: Array[i32],
+  ends: Array[i32],
+}
+
+fn peek(st: St, off: i32) -> i32 {
+  let idx = st.pos + off;
+  if idx < st.n {
+    st.b.getUnchecked(idx) as i32
+  } else {
+    -1
+  }
+}
+
+fn isWs(ch: i32) -> bool {
+  ch == 32 || ch == 9 || ch == 10 || ch == 13
+}
+
+fn isDigit(ch: i32) -> bool {
+  ch >= 48 && ch <= 57
+}
+
+fn isHexDigit(ch: i32) -> bool {
+  ch >= 48 && ch <= 57 || ch >= 65 && ch <= 70 || ch >= 97 && ch <= 102
+}
+
+fn hexVal(ch: i32) -> i32 {
+  if ch >= 48 && ch <= 57 {
+    ch - 48
+  } else if ch >= 65 && ch <= 70 {
+    ch - 55
+  } else {
+    ch - 87
+  }
+}
+
+fn isIdentStart(ch: i32) -> bool {
+  ch >= 65 && ch <= 90 || ch >= 97 && ch <= 122 || ch == 95
+}
+
+fn isIdentContinue(ch: i32) -> bool {
+  isIdentStart(ch) || isDigit(ch)
+}
+
+fn fnvByte(mut h: i64, byte: i32) -> i64 {
+  (h ^ (byte & 255) as i64) * 16777619
+}
+
+// The 12 digest bytes of one token: kind, start, end as little-endian u32s.
+fn fnvToken(mut h: i64, kind: i32, start: i32, end: i32) -> i64 {
+  h = fnvByte(h, kind);
+  h = fnvByte(h, kind >> 8);
+  h = fnvByte(h, kind >> 16);
+  h = fnvByte(h, kind >> 24);
+  h = fnvByte(h, start);
+  h = fnvByte(h, start >> 8);
+  h = fnvByte(h, start >> 16);
+  h = fnvByte(h, start >> 24);
+  h = fnvByte(h, end);
+  h = fnvByte(h, end >> 8);
+  h = fnvByte(h, end >> 16);
+  fnvByte(h, end >> 24)
+}
+
+fn emit(mut st: St, kind: i32, start: i32, end: i32) {
+  st.kinds.push(kind);
+  st.starts.push(start);
+  st.ends.push(end);
+  st.cnt += 1;
+}
+
+fn diag(mut st: St) {
+  st.diags += 1;
+}
+
+// A fresh copy of `b[at, at+n)` — the std seam's own slice helper's shape.
+fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(b.getUnchecked(at + i));
+    i += 1;
+  }
+  out
+}
+
+// The keyword table: the TS side's null-prototype object, spelled as the
+// rho-expressible shape — a byte-keyed map.
+fn kwTable() -> Map[Bytes, i32] {
+  let mut m: Map[Bytes, i32] = Map.new();
+  m.set("fn".intoBytes(), K_FN);
+  m.set("let".intoBytes(), K_LET);
+  m.set("mut".intoBytes(), K_MUT);
+  m.set("struct".intoBytes(), K_STRUCT);
+  m.set("enum".intoBytes(), K_ENUM);
+  m.set("match".intoBytes(), K_MATCH);
+  m.set("if".intoBytes(), K_IF);
+  m.set("else".intoBytes(), K_ELSE);
+  m.set("while".intoBytes(), K_WHILE);
+  m.set("loop".intoBytes(), K_LOOP);
+  m.set("return".intoBytes(), K_RETURN);
+  m.set("break".intoBytes(), K_BREAK);
+  m.set("continue".intoBytes(), K_CONTINUE);
+  m.set("true".intoBytes(), K_TRUE);
+  m.set("false".intoBytes(), K_FALSE);
+  m.set("pub".intoBytes(), K_PUB);
+  m.set("import".intoBytes(), K_IMPORT);
+  m.set("const".intoBytes(), K_CONST);
+  m.set("trait".intoBytes(), K_TRAIT);
+  m.set("impl".intoBytes(), K_IMPL);
+  m.set("for".intoBytes(), K_FOR);
+  m.set("as".intoBytes(), K_AS);
+  m.set("dyn".intoBytes(), K_DYN);
+  m.set("extern".intoBytes(), K_EXTERN);
+  m.set("defer".intoBytes(), K_DEFER);
+  m.set("derive".intoBytes(), K_DERIVE);
+  m.set("use".intoBytes(), K_USE);
+  m.set("ext".intoBytes(), K_EXT);
+  m.set("async".intoBytes(), K_ASYNC);
+  m.set("await".intoBytes(), K_AWAIT);
+  m.set("comptime".intoBytes(), K_COMPTIME);
+  m
+}
+
+// A whole-word numeric suffix at `pos`, its length, or 0. The TS helper's
+// suffix order and whole-word law (the character after the suffix is not an
+// identifier-continue character) mirrored over bytes.
+fn numericSuffixAt(b: Bytes, pos: i32, n: i32) -> i32 {
+  // byte, f32, f64, i32, i64, u32, u64, u16, i8, i16 — none a prefix of another.
+  if matchAt(b, pos, n, "byte") && !isIdentContinueAt(b, pos + 4, n) {
+    return 4;
+  }
+  if matchAt(b, pos, n, "f32") && !isIdentContinueAt(b, pos + 3, n) {
+    return 3;
+  }
+  if matchAt(b, pos, n, "f64") && !isIdentContinueAt(b, pos + 3, n) {
+    return 3;
+  }
+  if matchAt(b, pos, n, "i32") && !isIdentContinueAt(b, pos + 3, n) {
+    return 3;
+  }
+  if matchAt(b, pos, n, "i64") && !isIdentContinueAt(b, pos + 3, n) {
+    return 3;
+  }
+  if matchAt(b, pos, n, "u32") && !isIdentContinueAt(b, pos + 3, n) {
+    return 3;
+  }
+  if matchAt(b, pos, n, "u64") && !isIdentContinueAt(b, pos + 3, n) {
+    return 3;
+  }
+  if matchAt(b, pos, n, "u16") && !isIdentContinueAt(b, pos + 3, n) {
+    return 3;
+  }
+  if matchAt(b, pos, n, "i8") && !isIdentContinueAt(b, pos + 2, n) {
+    return 2;
+  }
+  if matchAt(b, pos, n, "i16") && !isIdentContinueAt(b, pos + 3, n) {
+    return 3;
+  }
+  0
+}
+
+fn matchAt(b: Bytes, pos: i32, n: i32, word: string) -> bool {
+  let w = word.intoBytes();
+  let m = w.len();
+  if pos + m > n {
+    return false;
+  }
+  let mut i = 0;
+  while i < m {
+    if b.getUnchecked(pos + i) != w.getUnchecked(i) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn isIdentContinueAt(b: Bytes, pos: i32, n: i32) -> bool {
+  if pos >= n {
+    return false;
+  }
+  isIdentContinue(b.getUnchecked(pos) as i32)
+}
+
+// ---- comments and whitespace ----------------------------------------------
+
+fn skipWsAndComments(mut st: St) {
+  while st.pos < st.n {
+    let ch = peek(st, 0);
+    if isWs(ch) {
+      st.pos += 1;
+      continue;
+    }
+    // Line comment: // ...
+    if ch == 47 && peek(st, 1) == 47 {
+      st.pos += 2;
+      while st.pos < st.n && peek(st, 0) != 10 {
+        st.pos += 1;
+      }
+      continue;
+    }
+    // Nested block comment: /* ... */
+    if ch == 47 && peek(st, 1) == 42 {
+      st.pos += 2;
+      let mut depth = 1;
+      while st.pos < st.n && depth > 0 {
+        if peek(st, 0) == 47 && peek(st, 1) == 42 {
+          depth += 1;
+          st.pos += 2;
+        } else if peek(st, 0) == 42 && peek(st, 1) == 47 {
+          depth -= 1;
+          st.pos += 2;
+        } else {
+          st.pos += 1;
+        }
+      }
+      if depth > 0 {
+        diag(st);
+      }
+      continue;
+    }
+    break;
+  }
+}
+
+// ---- string family helpers (stringEnd / interpolationEnd / rawStringEnd) --
+
+// Index just past the closing quote of the string whose opening quote is at
+// `open`, or -1.
+fn stringEnd(b: Bytes, open: i32, n: i32) -> i32 {
+  let mut pos = open + 1;
+  while pos < n {
+    let ch = b.getUnchecked(pos) as i32;
+    if ch == 34 {
+      return pos + 1;
+    }
+    if ch == 92 {
+      pos += 2;
+      continue;
+    }
+    if ch == 36 && pos + 1 < n && b.getUnchecked(pos + 1) as i32 == 123 {
+      pos = interpolationEnd(b, pos + 2, n);
+      if pos < 0 {
+        return -1;
+      }
+      continue;
+    }
+    if ch == 10 {
+      return -1;
+    }
+    pos += 1;
+  }
+  -1
+}
+
+fn rawStringEnd(b: Bytes, open: i32, n: i32) -> i32 {
+  let mut pos = open + 3;
+  while pos < n {
+    let ch = b.getUnchecked(pos) as i32;
+    if ch == 92 && pos + 3 < n && b.getUnchecked(pos + 1) as i32 == 34 &&
+      b.getUnchecked(pos + 2) as i32 == 34 &&
+      b.getUnchecked(pos + 3) as i32 == 34 {
+      pos += 2;
+      continue;
+    }
+    if ch == 34 && pos + 2 < n && b.getUnchecked(pos + 1) as i32 == 34 &&
+      b.getUnchecked(pos + 2) as i32 == 34 {
+      return pos + 3;
+    }
+    pos += 1;
+  }
+  -1
+}
+
+fn interpolationEnd(b: Bytes, pos0: i32, n: i32) -> i32 {
+  let mut pos = pos0;
+  let mut depth = 1;
+  while pos < n {
+    let ch = b.getUnchecked(pos) as i32;
+    if ch == 125 {
+      depth -= 1;
+      if depth == 0 {
+        return pos + 1;
+      }
+      pos += 1;
+      continue;
+    }
+    if ch == 123 {
+      depth += 1;
+      pos += 1;
+      continue;
+    }
+    if ch == 34 {
+      if pos + 2 < n && b.getUnchecked(pos + 1) as i32 == 34 &&
+        b.getUnchecked(pos + 2) as i32 == 34 {
+        pos = rawStringEnd(b, pos, n);
+        if pos < 0 {
+          return -1;
+        }
+        continue;
+      }
+      pos = stringEnd(b, pos, n);
+      if pos < 0 {
+        return -1;
+      }
+      continue;
+    }
+    if ch == 39 {
+      pos += 1;
+      while pos < n && b.getUnchecked(pos) as i32 != 39 && b.getUnchecked(pos) as i32 != 10 {
+        if b.getUnchecked(pos) as i32 == 92 {
+          pos += 2;
+        } else {
+          pos += 1;
+        }
+      }
+      if pos >= n {
+        return -1;
+      }
+      pos += 1;
+      continue;
+    }
+    if ch == 47 && pos + 1 < n && b.getUnchecked(pos + 1) as i32 == 47 {
+      while pos < n && b.getUnchecked(pos) as i32 != 10 {
+        pos += 1;
+      }
+      continue;
+    }
+    if ch == 47 && pos + 1 < n && b.getUnchecked(pos + 1) as i32 == 42 {
+      pos += 2;
+      while pos < n &&
+        !(b.getUnchecked(pos) as i32 == 42 && pos + 1 < n && b.getUnchecked(pos + 1) as i32 == 47) {
+        pos += 1;
+      }
+      if pos >= n {
+        return -1;
+      }
+      pos += 2;
+      continue;
+    }
+    pos += 1;
+  }
+  -1
+}
+
+// ---- the \u escape law (both E0005 and E0007 shapes) ----------------------
+
+fn scanUnicodeEscape(mut st: St) {
+  let afterU = st.pos;
+  if peek(st, 0) == 123 {
+    st.pos += 1;
+    let mut digits = 0;
+    let mut value: i64 = 0;
+    while st.pos < st.n && isHexDigit(peek(st, 0)) {
+      if digits < 6 {
+        value = value * 16 + hexVal(peek(st, 0)) as i64;
+      }
+      digits += 1;
+      st.pos += 1;
+    }
+    if digits == 0 {
+      diag(st);
+      return;
+    }
+    if peek(st, 0) != 125 {
+      diag(st);
+      return;
+    }
+    st.pos += 1;
+    if digits > 6 || value > 1114111 {
+      diag(st);
+    } else if value >= 55296 && value <= 57343 {
+      diag(st);
+    }
+    return;
+  }
+  if !isHexDigit(peek(st, 0)) {
+    diag(st);
+    return;
+  }
+  let mut seen = 0;
+  while seen < 4 && st.pos < st.n && isHexDigit(peek(st, 0)) {
+    seen += 1;
+    st.pos += 1;
+  }
+  if seen < 4 {
+    diag(st);
+  }
+}
+
+// ---- the literal lexers ----------------------------------------------------
+
+fn lexNumber(mut st: St) {
+  let start = st.pos;
+  let mut isFloat = false;
+
+  if peek(st, 0) == 48 && (peek(st, 1) == 120 || peek(st, 1) == 88) &&
+    (isHexDigit(peek(st, 2)) || peek(st, 2) == 95) {
+    // Hexadecimal integer: 0x...
+    st.pos += 2;
+    let mut hexDigits = 0;
+    while st.pos < st.n {
+      let ch = peek(st, 0);
+      if ch != 95 && !isHexDigit(ch) {
+        break;
+      }
+      // Maximal munch at suffix boundaries: a whole-word suffix ends the run
+      // once the run holds a digit.
+      if hexDigits > 0 && ch != 95 && numericSuffixAt(st.b, st.pos, st.n) != 0 {
+        break;
+      }
+      if ch != 95 {
+        hexDigits += 1;
+      }
+      st.pos += 1;
+    }
+    if hexDigits == 0 {
+      diag(st);
+    }
+  } else if peek(st, 0) == 48 && (peek(st, 1) == 98 || peek(st, 1) == 66) &&
+    (isDigit(peek(st, 2)) || peek(st, 2) == 95) {
+    // Binary integer: 0b...
+    st.pos += 2;
+    let mut binDigits = 0;
+    while st.pos < st.n {
+      let ch = peek(st, 0);
+      if ch != 48 && ch != 49 && ch != 95 {
+        break;
+      }
+      if ch != 95 {
+        binDigits += 1;
+      }
+      st.pos += 1;
+    }
+    if binDigits == 0 {
+      diag(st);
+    } else if isDigit(peek(st, 0)) {
+      while st.pos < st.n && (isDigit(peek(st, 0)) || peek(st, 0) == 95) {
+        st.pos += 1;
+      }
+      diag(st);
+    }
+  } else {
+    // Decimal integer or float
+    while st.pos < st.n && (isDigit(peek(st, 0)) || peek(st, 0) == 95) {
+      st.pos += 1;
+    }
+    if peek(st, 0) == 46 && isDigit(peek(st, 1)) {
+      isFloat = true;
+      st.pos += 1;
+      while st.pos < st.n && (isDigit(peek(st, 0)) || peek(st, 0) == 95) {
+        st.pos += 1;
+      }
+    }
+    if peek(st, 0) == 101 || peek(st, 0) == 69 {
+      isFloat = true;
+      st.pos += 1;
+      if peek(st, 0) == 43 || peek(st, 0) == 45 {
+        st.pos += 1;
+      }
+      let mut expDigits = 0;
+      while st.pos < st.n && (isDigit(peek(st, 0)) || peek(st, 0) == 95) {
+        if peek(st, 0) != 95 {
+          expDigits += 1;
+        }
+        st.pos += 1;
+      }
+      if expDigits == 0 {
+        diag(st);
+      }
+    }
+  }
+
+  // Optional numeric type suffix. The suffix's validity only decides
+  // diagnostics and the float flag; the token span is the same either way.
+  // The corpus is formatted, so the radix-prefix voices (a `0x` with no
+  // digits) never fire — and they answer one diagnostic, the same count the
+  // unknown-suffix voice answers, so the counting channel holds either way.
+  if isIdentStart(peek(st, 0)) {
+    let suffixStart = st.pos;
+    while st.pos < st.n && isIdentContinue(peek(st, 0)) {
+      st.pos += 1;
+    }
+    let sLen = st.pos - suffixStart;
+    let isF32 = sLen == 3 && matchAt(st.b, suffixStart, st.n, "f32");
+    let isF64 = sLen == 3 && matchAt(st.b, suffixStart, st.n, "f64");
+    let isByte = sLen == 4 && matchAt(st.b, suffixStart, st.n, "byte");
+    let isI8 = sLen == 2 && matchAt(st.b, suffixStart, st.n, "i8");
+    let isI16 = sLen == 3 && matchAt(st.b, suffixStart, st.n, "i16");
+    let isI32 = sLen == 3 && matchAt(st.b, suffixStart, st.n, "i32");
+    let isI64 = sLen == 3 && matchAt(st.b, suffixStart, st.n, "i64");
+    let isU16 = sLen == 3 && matchAt(st.b, suffixStart, st.n, "u16");
+    let isU32 = sLen == 3 && matchAt(st.b, suffixStart, st.n, "u32");
+    let isU64 = sLen == 3 && matchAt(st.b, suffixStart, st.n, "u64");
+    if isF32 || isF64 {
+      isFloat = true;
+    } else if isByte || isI8 || isI16 || isI32 || isI64 || isU16 || isU32 || isU64 {
+      // A known integer suffix: the token stays an IntLit.
+    } else {
+      diag(st);
+    }
+  }
+
+  let mut kind = K_INT_LIT;
+  if isFloat {
+    kind = K_FLOAT_LIT;
+  }
+  emit(st, kind, start, st.pos);
+}
+
+fn lexString(mut st: St) {
+  let start = st.pos;
+  st.pos += 1;
+  let mut terminated = false;
+
+  while st.pos < st.n {
+    let ch = peek(st, 0);
+    if ch == 34 {
+      st.pos += 1;
+      terminated = true;
+      break;
+    }
+    if ch == 36 && peek(st, 1) == 123 {
+      // Interpolation: skipped whole; the parser lexes its text again.
+      let after = interpolationEnd(st.b, st.pos + 2, st.n);
+      if after < 0 {
+        break;
+      }
+      st.pos = after;
+      continue;
+    }
+    if ch == 92 {
+      st.pos += 1;
+      if st.pos >= st.n {
+        break;
+      }
+      let esc = peek(st, 0);
+      if esc == 110 || esc == 114 || esc == 116 || esc == 92 || esc == 34 || esc == 39 ||
+        esc == 48 ||
+        esc == 36 {
+        st.pos += 1;
+      } else if esc == 120 {
+        st.pos += 1;
+        if isHexDigit(peek(st, 0)) && isHexDigit(peek(st, 1)) {
+          let value = hexVal(peek(st, 0)) * 16 + hexVal(peek(st, 1));
+          st.pos += 2;
+          if value >= 128 {
+            diag(st);
+          }
+        } else {
+          diag(st);
+        }
+      } else if esc == 117 {
+        st.pos += 1;
+        scanUnicodeEscape(st);
+      } else {
+        diag(st);
+        st.pos += 1;
+      }
+    } else if ch == 10 {
+      break;
+    } else {
+      st.pos += 1;
+    }
+  }
+
+  if !terminated {
+    diag(st);
+  }
+  emit(st, K_STRING_LIT, start, st.pos);
+}
+
+fn lexRawString(mut st: St) {
+  let start = st.pos;
+  st.pos += 3;
+  let mut terminated = false;
+  while st.pos < st.n {
+    let ch = peek(st, 0);
+    if ch == 34 {
+      if peek(st, 1) == 34 && peek(st, 2) == 34 {
+        st.pos += 3;
+        terminated = true;
+        break;
+      }
+      st.pos += 1;
+      continue;
+    }
+    if ch == 92 && peek(st, 1) == 34 && peek(st, 2) == 34 && peek(st, 3) == 34 {
+      st.pos += 2;
+      continue;
+    }
+    st.pos += 1;
+  }
+  if !terminated {
+    diag(st);
+  }
+  // The layout diagnostics (E0011) are not mirrored: the corpus is formatted
+  // and both sides answer 0 there (the runner gates the counts equal).
+  emit(st, K_RAW_STRING_LIT, start, st.pos);
+}
+
+fn lexBytesLit(mut st: St) {
+  let start = st.pos;
+  st.pos += 2;
+  let mut terminated = false;
+  while st.pos < st.n {
+    let ch = peek(st, 0);
+    if ch == 34 {
+      st.pos += 1;
+      terminated = true;
+      break;
+    }
+    if ch == 92 {
+      st.pos += 1;
+      if st.pos >= st.n {
+        break;
+      }
+      let esc = peek(st, 0);
+      if esc == 110 || esc == 114 || esc == 116 || esc == 92 || esc == 34 || esc == 48 {
+        st.pos += 1;
+      } else if esc == 120 {
+        st.pos += 1;
+        if isHexDigit(peek(st, 0)) && isHexDigit(peek(st, 1)) {
+          st.pos += 2;
+        } else {
+          diag(st);
+        }
+      } else {
+        diag(st);
+        st.pos += 1;
+      }
+    } else if ch == 10 {
+      break;
+    } else {
+      st.pos += 1;
+    }
+  }
+  if !terminated {
+    diag(st);
+  }
+  emit(st, K_BYTES_LIT, start, st.pos);
+}
+
+fn lexChar(mut st: St) {
+  let start = st.pos;
+  st.pos += 1;
+  let mut terminated = false;
+
+  if st.pos < st.n && peek(st, 0) == 92 {
+    st.pos += 1;
+    if st.pos < st.n {
+      let esc = peek(st, 0);
+      if esc == 120 && isHexDigit(peek(st, 1)) && isHexDigit(peek(st, 2)) {
+        st.pos += 3;
+      } else if esc == 120 {
+        diag(st);
+        st.pos += 1;
+      } else if esc == 117 {
+        st.pos += 1;
+        scanUnicodeEscape(st);
+      } else if esc == 110 || esc == 114 || esc == 116 || esc == 92 || esc == 34 || esc == 39 ||
+        esc == 48 ||
+        esc == 36 {
+        st.pos += 1;
+      } else {
+        diag(st);
+        st.pos += 1;
+      }
+    }
+  } else if st.pos < st.n && peek(st, 0) != 39 && peek(st, 0) != 10 {
+    // The TS side advances by full code point over its byte-per-unit view
+    // (never two units — nothing above U+FFFF exists in that view); the byte
+    // view advances one byte. The same decisions either way.
+    st.pos += 1;
+  }
+
+  if st.pos < st.n && peek(st, 0) == 39 {
+    st.pos += 1;
+    terminated = true;
+  } else {
+    while st.pos < st.n && peek(st, 0) != 39 && peek(st, 0) != 10 {
+      st.pos += 1;
+    }
+    if st.pos < st.n && peek(st, 0) == 39 {
+      st.pos += 1;
+      diag(st);
+      terminated = true;
+    }
+  }
+
+  if !terminated {
+    diag(st);
+  } else if st.pos - start == 2 {
+    diag(st);
+  }
+  emit(st, K_CHAR_LIT, start, st.pos);
+}
+
+fn lexIdent(mut st: St) {
+  let start = st.pos;
+  st.pos += 1;
+  while st.pos < st.n && isIdentContinue(peek(st, 0)) {
+    st.pos += 1;
+  }
+  let text = sliceOf(st.b, start, st.pos - start);
+  let kind = st.kw.getOr(text, K_IDENT);
+  emit(st, kind, start, st.pos);
+}
+
+// ---- the operator table (maximal munch, the TS switch's order) -------------
+
+fn lexOp(mut st: St) {
+  let start = st.pos;
+  let ch = peek(st, 0);
+  let nx = peek(st, 1);
+  let p2 = peek(st, 2);
+
+  if ch == 43 {
+    if nx == 61 {
+      st.pos += 2;
+      emit(st, K_PLUS_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_PLUS, start, st.pos);
+    }
+  } else if ch == 45 {
+    if nx == 62 {
+      st.pos += 2;
+      emit(st, K_ARROW, start, st.pos);
+    } else if nx == 61 {
+      st.pos += 2;
+      emit(st, K_MINUS_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_MINUS, start, st.pos);
+    }
+  } else if ch == 42 {
+    if nx == 61 {
+      st.pos += 2;
+      emit(st, K_STAR_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_STAR, start, st.pos);
+    }
+  } else if ch == 47 {
+    if nx == 61 {
+      st.pos += 2;
+      emit(st, K_SLASH_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_SLASH, start, st.pos);
+    }
+  } else if ch == 37 {
+    if nx == 61 {
+      st.pos += 2;
+      emit(st, K_PERCENT_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_PERCENT, start, st.pos);
+    }
+  } else if ch == 61 {
+    if nx == 61 {
+      st.pos += 2;
+      emit(st, K_EQ_EQ, start, st.pos);
+    } else if nx == 62 {
+      st.pos += 2;
+      emit(st, K_FAT_ARROW, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_EQ, start, st.pos);
+    }
+  } else if ch == 33 {
+    if nx == 61 {
+      st.pos += 2;
+      emit(st, K_BANG_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_BANG, start, st.pos);
+    }
+  } else if ch == 60 {
+    if nx == 60 && p2 == 61 {
+      st.pos += 3;
+      emit(st, K_SHL_EQ, start, st.pos);
+    } else if nx == 60 {
+      st.pos += 2;
+      emit(st, K_SHL, start, st.pos);
+    } else if nx == 61 {
+      st.pos += 2;
+      emit(st, K_LT_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_LT, start, st.pos);
+    }
+  } else if ch == 62 {
+    if nx == 62 && p2 == 61 {
+      st.pos += 3;
+      emit(st, K_SHR_EQ, start, st.pos);
+    } else if nx == 62 {
+      st.pos += 2;
+      emit(st, K_SHR, start, st.pos);
+    } else if nx == 61 {
+      st.pos += 2;
+      emit(st, K_GT_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_GT, start, st.pos);
+    }
+  } else if ch == 38 {
+    if nx == 38 {
+      st.pos += 2;
+      emit(st, K_AMP_AMP, start, st.pos);
+    } else if nx == 61 {
+      st.pos += 2;
+      emit(st, K_AMP_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_AMP, start, st.pos);
+    }
+  } else if ch == 124 {
+    if nx == 124 {
+      st.pos += 2;
+      emit(st, K_PIPE_PIPE, start, st.pos);
+    } else if nx == 61 {
+      st.pos += 2;
+      emit(st, K_PIPE_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_PIPE, start, st.pos);
+    }
+  } else if ch == 64 {
+    st.pos += 1;
+    emit(st, K_AT, start, st.pos);
+  } else if ch == 94 {
+    if nx == 61 {
+      st.pos += 2;
+      emit(st, K_CARET_EQ, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_CARET, start, st.pos);
+    }
+  } else if ch == 58 {
+    if nx == 58 {
+      diag(st);
+      st.pos += 2;
+      emit(st, K_INVALID, start, st.pos);
+    } else {
+      st.pos += 1;
+      emit(st, K_COLON, start, st.pos);
+    }
+  } else if ch == 46 {
+    if nx == 46 {
+      if p2 == 46 {
+        st.pos += 3;
+        emit(st, K_ELLIPSIS, start, st.pos);
+      } else if p2 == 61 {
+        st.pos += 3;
+        emit(st, K_DOT_DOT_EQ, start, st.pos);
+      } else {
+        st.pos += 2;
+        emit(st, K_DOT_DOT, start, st.pos);
+      }
+    } else {
+      st.pos += 1;
+      emit(st, K_DOT, start, st.pos);
+    }
+  } else if ch == 44 {
+    st.pos += 1;
+    emit(st, K_COMMA, start, st.pos);
+  } else if ch == 63 {
+    st.pos += 1;
+    emit(st, K_QUESTION, start, st.pos);
+  } else if ch == 35 {
+    st.pos += 1;
+    emit(st, K_HASH, start, st.pos);
+  } else if ch == 59 {
+    st.pos += 1;
+    emit(st, K_SEMI, start, st.pos);
+  } else if ch == 40 {
+    st.pos += 1;
+    emit(st, K_LPAREN, start, st.pos);
+  } else if ch == 41 {
+    st.pos += 1;
+    emit(st, K_RPAREN, start, st.pos);
+  } else if ch == 123 {
+    st.pos += 1;
+    emit(st, K_LBRACE, start, st.pos);
+  } else if ch == 125 {
+    st.pos += 1;
+    emit(st, K_RBRACE, start, st.pos);
+  } else if ch == 91 {
+    st.pos += 1;
+    emit(st, K_LBRACKET, start, st.pos);
+  } else if ch == 93 {
+    st.pos += 1;
+    emit(st, K_RBRACKET, start, st.pos);
+  } else {
+    diag(st);
+    st.pos += 1;
+    emit(st, K_INVALID, start, st.pos);
+  }
+}
+
+// ---- main ------------------------------------------------------------------
+
+fn main() -> i32 {
+  let data = match fs.readFile(CORPUS_PATH, 1073741824) {
+    Result.Ok(d) => d,
+    Result.Err(_) => {
+      println("corpus read failed");
+      return 1;
+    },
+  };
+  let mut st = St {
+    b: data,
+    n: data.len(),
+    pos: 0,
+    diags: 0,
+    cnt: 0,
+    kw: kwTable(),
+    kinds: Array.new(),
+    starts: Array.new(),
+    ends: Array.new(),
+  };
+  // The BOM law: a U+FEFF at byte 0 (its first UTF-8 byte is 0xEF in the
+  // byte view — the TS side sees 0xFEFF as the latin1 view's 0xEF) is an
+  // encoding mark, skipped once.
+  if st.n > 0 && st.b.getUnchecked(0) as i32 == 0xEF {
+    st.pos = 1;
+  }
+
+  while true {
+    skipWsAndComments(st);
+    if st.pos >= st.n {
+      break;
+    }
+    let ch = peek(st, 0);
+    if ch == 98 && peek(st, 1) == 34 && !(peek(st, 2) == 34 && peek(st, 3) == 34) {
+      lexBytesLit(st);
+      continue;
+    }
+    if isIdentStart(ch) {
+      lexIdent(st);
+      continue;
+    }
+    if isDigit(ch) {
+      lexNumber(st);
+      continue;
+    }
+    if ch == 34 {
+      if peek(st, 1) == 34 && peek(st, 2) == 34 {
+        lexRawString(st);
+      } else {
+        lexString(st);
+      }
+      continue;
+    }
+    if ch == 39 {
+      lexChar(st);
+      continue;
+    }
+    lexOp(st);
+  }
+
+  // The shared counting channel: FNV-1a-64 over each token's (kind, start,
+  // end) as three little-endian u32s, Eof excluded (never pushed).
+  let mut h: i64 = -3750763034362895579;
+  let mut i = 0;
+  while i < st.cnt {
+    h = fnvToken(h, st.kinds.getUnchecked(i), st.starts.getUnchecked(i), st.ends.getUnchecked(i));
+    i += 1;
+  }
+
+  println("tokens ${st.cnt}");
+  println("diags ${st.diags}");
+  println("checksum ${h}");
+  0
+}

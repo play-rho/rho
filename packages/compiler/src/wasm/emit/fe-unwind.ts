@@ -118,6 +118,74 @@ function restoreEntryState(this: FuncEmitterUnwind): void {
   }
 }
 
+/**
+ * The boundary landing's own work, guarded (item 129). The pad's replays
+ * and drops — and the panic hook's fire — are USER code, and the boundary
+ * is the LAST handler: a rho tag thrown there has no next enclosing
+ * handler, and an unguarded throw would escape the module as a host-side
+ * `WebAssembly.Exception` with no record written and no state restored —
+ * today's-trap contract broken at exactly the frame that promises it. The
+ * guard routes the two rho tags: a trap tag lands in the nested trap
+ * landing, which pops the INNER payload over the scratch (the record's
+ * kind stays the trapping operation's own — the abort build's natural
+ * replay answers the same way: the inner trap's record wins), restores the
+ * entry state, writes the record and ends at `unreachable` — no second
+ * pad, no second hook fire (the hook failure law: it never recurses). An
+ * exit tag (a deferred `process.exit` firing during the cleanup) lands in
+ * the nested exit landing and hands the status to the same host import —
+ * the last requested status wins, the record stays clean. A foreign tag
+ * (a host import's own exception, none of rho's throws) keeps today's
+ * shape: it escapes the boundary to the host that raised it, as an abort
+ * build's does. `tail` is the landing's own last work — the trap landing's
+ * record write and hook fire, the exit landing's host handoff.
+ */
+function emitGuardedLandingWork(
+  this: FuncEmitterUnwind,
+  scratch: number,
+  pad: IrInstr[] | undefined,
+  hasExit: boolean,
+  tail: () => void,
+): void {
+  const w = this.w;
+  w.byte(OP_BLOCK).byte(BLOCK_VOID); // M — the work's happy path
+  this.depth++;
+  if (hasExit) {
+    w.byte(OP_BLOCK).byte(ValType.I32); // B2 — the nested exit landing
+    this.depth++;
+  }
+  w.byte(OP_BLOCK).s32(trapBlockTypeEmit); // N — the nested trap landing (6 x i32)
+  this.depth++;
+  w.byte(OP_TRY_TABLE).byte(BLOCK_VOID);
+  this.depth++;
+  w.u32(hasExit ? 2 : 1);
+  if (hasExit) w.byte(CATCH_CATCH).u32(exitTagEmit).u32(1); // exit -> B2
+  w.byte(CATCH_CATCH).u32(trapTagEmit).u32(0); // trap -> N
+  if (pad !== undefined) this.emitList(pad);
+  restoreEntryState.call(this);
+  tail();
+  w.byte(OP_BR).u32(hasExit ? 3 : 2); // the work finished — out of M, past both landings
+  this.depth--;
+  w.byte(OP_END); // end try_table
+  w.byte(OP_UNREACHABLE); // the fall-through is dead — the tail never returns
+  this.depth--;
+  w.byte(OP_END); // end N — the nested trap landing carries the six payload words
+  for (let i = 5; i >= 0; i--) w.byte(OP_LOCAL_SET).u32(scratch + i);
+  restoreEntryState.call(this);
+  emitRecordStoresFromScratch(w, scratch);
+  w.byte(OP_UNREACHABLE);
+  if (hasExit) {
+    this.depth--;
+    w.byte(OP_END); // end B2 — the nested exit landing carries the status word
+    w.byte(OP_LOCAL_SET).u32(scratch);
+    restoreEntryState.call(this);
+    w.byte(OP_LOCAL_GET).u32(scratch);
+    w.byte(OP_CALL).u32(fnProcExitHost);
+    w.byte(OP_UNREACHABLE);
+  }
+  this.depth--;
+  w.byte(OP_END); // end M — the happy path lands here
+}
+
 export function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | undefined, boundary: boolean): void {
   const w = this.w;
   const scratch = this.padScratchBase!;
@@ -174,21 +242,24 @@ export function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | 
     this.depth--;
     w.byte(OP_END); // end C — the landing carries the six record words
     for (let i = 5; i >= 0; i--) w.byte(OP_LOCAL_SET).u32(scratch + i);
-    if (pad !== undefined) this.emitList(pad);
-    restoreEntryState.call(this);
-    emitRecordStoresFromScratch(w, scratch);
-    emitHookFireFromScratch(w, (name) => this.funcIndices.get(name)!, hookFireName, scratch);
+    // The landing's own work runs guarded (see emitGuardedLandingWork): the
+    // pad's replays and drops, and the hook's fire, are user code, and this
+    // boundary is the last handler.
+    emitGuardedLandingWork.call(this, scratch, pad, hasExit, () => {
+      emitRecordStoresFromScratch(w, scratch);
+      emitHookFireFromScratch(w, (name) => this.funcIndices.get(name)!, hookFireName, scratch);
+    });
     w.byte(OP_UNREACHABLE);
     if (hasExit) {
       this.depth--;
       w.byte(OP_END); // end B — the landing carries the status word
       w.byte(OP_LOCAL_SET).u32(scratch);
-      if (pad !== undefined) this.emitList(pad);
-      restoreEntryState.call(this);
-      w.byte(OP_LOCAL_GET).u32(scratch);
-      w.byte(OP_CALL).u32(fnProcExitHost);
-      // proc_exit never returns on a process host; on an embedder the host
-      // shim throws RhoExit across this landing before the next byte runs.
+      emitGuardedLandingWork.call(this, scratch, pad, hasExit, () => {
+        w.byte(OP_LOCAL_GET).u32(scratch);
+        w.byte(OP_CALL).u32(fnProcExitHost);
+        // proc_exit never returns on a process host; on an embedder the host
+        // shim throws RhoExit across this landing before the next byte runs.
+      });
       w.byte(OP_UNREACHABLE);
     }
     this.depth--;

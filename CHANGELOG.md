@@ -1695,6 +1695,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   crashed the ABI reader with a raw `TypeError` instead of the
   instantiation refusal naming the two fixes.
 
+- **two unwind-build defects the trap-in-cleanup audit cured** — an
+  `unwind` build whose `defer` calls a user function the inliner folded
+  away at the natural-replay site crashed emission with `internal: call
+  to 'fn' has no function index` (the landing pad's replay was the
+  callee's only remaining voucher and the reachability walk scanned
+  bodies alone; the walk drains the pads beside the bodies now), and a
+  rho tag raised INSIDE the export boundary's own landing — a deferred
+  action trapping during the pad replay, a `Drop` hook failing mid-walk,
+  a panic hook that traps or exits while it fires — escaped the module
+  as an uncaught `WebAssembly.Exception` with no record written and no
+  state restored, today's-trap contract broken at exactly the frame
+  that promises it; the landing's work runs guarded now (the trap tag
+  writes the inner payload's record — the kind word stays the trapping
+  operation's own — and restores the entry state, the exit tag hands its
+  status to the same host import, the hook never fires twice), and the
+  edge rows pin every answer: the trap-in-defer matrix, the exit
+  landing's own cleanup, the hook's failure, loops whose slots hold
+  heap values, the instrumented builds, and the E0901 refusal ladder's
+  four named refusals.
+
 - **the negative/combination audit over the newest language surfaces
   found and fixed four compiler bugs** (the slices, const generics, packed
   layouts and the surfaces they ride; every row a real program through the
