@@ -400,10 +400,11 @@ SIMD row states the floors.
 **Why.** Several entry points still share no runtime module.
 
 **Change.** One sub-item remains: several entry points over one runtime
-module — this rides the dynamic shape's link (the core instance several
-entries instantiate against). The source-side reachability walk this
-slice shares is landed, and the link-time pruning side is in flight on
-its own lane; the slice lands with that link.
+module — the core instance several entry modules instantiate against
+(the dynamic shape's link the binary-dependency lane landed: the core
+provider build, the `$name` doors, the link-time pruning this family's
+reachability walk serves). The slice shapes the several-entry build over
+that landed core.
 
 **Acceptance.** Two entries share one core instance.
 
