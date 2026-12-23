@@ -1,0 +1,71 @@
+// The threads tier's SPSC proof at the TIGHTEST capacity: one slot. The
+// 64-slot proof (ring-spsc.rho) parks the producer only when it runs 64
+// items ahead of the consumer; a capacity-1 ring parks the producer on
+// EVERY push after the first — push blocks until pop is not an occasional
+// path here but the loop's steady state, and the FIFO law holds across
+// two thousand such parked handoffs. Worker 0 pushes 0..N-1 in order;
+// worker 1 pops exactly N items, holds each against its position, and
+// accumulates the exact i64 sum; main pins count, order and sum after
+// both done flags.
+//
+// Layout (parallel.dataBase() onward): the ring at +0 (16 header bytes +
+// one slot = 20 bytes, padded to 24), the flags block at +24 — the
+// producer's done flag at +0, the consumer's at +4, the popped count at
+// +8, the out-of-order count at +12, the sum (i64) at +16. The block
+// starts 8-aligned, so the wide cell needs no shim.
+import "std/atomic";
+import "std/parallel";
+
+const N: i32 = 2000;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let ring = parallel.dataBase();
+  let flags = ring + 24;
+  if workerId == 0 {
+    let mut i = 0;
+    while i < N {
+      parallel.ringPush(ring, i);
+      i += 1;
+    }
+    parallel.signalDone(flags);
+  } else if workerId == 1 {
+    let mut got = 0;
+    let mut sum: i64 = 0;
+    let mut bad = 0;
+    while got < N {
+      let v = parallel.ringPop(ring);
+      if v != got {
+        bad += 1;
+      }
+      sum += v as i64;
+      got += 1;
+    }
+    atomic.storeI32(flags + 8, got);
+    atomic.storeI32(flags + 12, bad);
+    atomic.storeI64(flags + 16, sum);
+    parallel.signalDone(flags + 4);
+  }
+  0
+}
+
+fn main() -> i32 {
+  let ring = parallel.dataBase();
+  // The layout lands after the pool spawned: a party that started first
+  // parks on the capacity cell until this store-and-notify lands.
+  parallel.ringInit(ring, 1);
+  let flags = ring + 24;
+  parallel.waitDone(flags);
+  parallel.waitDone(flags + 4);
+  let count = atomic.loadI32(flags + 8);
+  let bad = atomic.loadI32(flags + 12);
+  let sum = atomic.loadI64(flags + 16);
+  let nn: i64 = N as i64;
+  let want = nn * (nn - 1) / 2;
+  let ok = bad == 0 && count == N && sum == want;
+  print("cap1=${ok} count=${count} sum=${sum}");
+  if !ok {
+    return 1;
+  }
+  0
+}

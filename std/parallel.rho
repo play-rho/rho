@@ -731,12 +731,19 @@ fn queueReady(base: i32) -> i32 {
 /// when its sequence reads the position that maps to it; readable at that
 /// position plus one). The capacity store lands LAST and wakes whoever
 /// parked on the still-fresh layout, because a party may have started
-/// before the program's main ran. `cap` below 1 answers 1, so every
-/// downstream law stays total. The per-slot stores run on the main thread
-/// before the pool exchanges — never concurrently with a party.
+/// before the program's main ran. `cap` below 2 answers 2 — the encoding's
+/// sound floor. One slot makes the publish marker (`seq = pos + 1`) and
+/// the freed value (`seq = head + cap`) the same word, so the next
+/// producer found the slot writable the moment the previous item was
+/// published — before its consumer had read it — and the consumer's
+/// freeing store then moved the sequence backward, deadlocking the parked
+/// pair (observed: a 1P+1C exchange of 400 items hangs). The floor keeps
+/// every downstream law total and correct. The per-slot stores run on the
+/// main thread before the pool exchanges — never concurrently with a
+/// party.
 #[cfg(threads)]
 pub fn queueInit(base: i32, cap: i32) {
-  let c = if cap < 1 { 1 } else { cap };
+  let c = if cap < 2 { 2 } else { cap };
   atomic.storeI32(base + 0, c);
   atomic.storeI32(base + 4, 0);
   atomic.storeI32(base + 8, 0);

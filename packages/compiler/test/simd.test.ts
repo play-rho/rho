@@ -1242,3 +1242,325 @@ describe("window loads and stores over slice views", () => {
     assert.equal(a[9], 0, "the result slot's index is the masked byte");
   });
 });
+
+// -- the newer families: shuffle, bitselect, trunc_sat, dot, narrow, extends --
+//
+// The f64x2/i16x8/i8x16/i64x2 landing (todo 96's remainder) shipped six
+// surfaces the earlier pins never executed: the 17-argument shuffle (one
+// V128 argument plus sixteen compile-time lane literals 0..31, 0..15 the
+// receiver's bytes, 16..31 the argument's), bitselect (the lane-blind
+// per-bit blend), the four trunc_sat conversions (NaN -> 0, the
+// saturation clamps, the f64 forms' zeroed high half), the i16x8 dot
+// product (the pair products exact in i32, the pair sum wrapping at 2^31),
+// the narrow pairs (the receiver's lanes the LOW half, the argument's the
+// HIGH half, saturation per signedness), and the extended loads (an 8-byte
+// window widened per byte/pair/word, sign- or zero-extended).
+
+/** Compile, run main, and assert the i64 answer and that nothing leaked. */
+async function runMainI64(source: string, want: number | bigint): Promise<void> {
+  const result = compile(source);
+  assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+  const instance = await instantiateRho(result.wasm!.slice(), () => {});
+  const value = (instance.exports["main"] as () => bigint | number)();
+  assert.equal(BigInt(value), BigInt(want));
+  assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "leaked objects");
+}
+
+describe("the shuffle: one V128 argument plus sixteen lane literals", () => {
+  it("permutes bytes from BOTH operands, out of order, with repeats", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut lo = (0).i8x16Splat();
+  lo = lo.i8x16ReplaceLane(0, 10);
+  lo = lo.i8x16ReplaceLane(1, 20);
+  let mut hi = (0).i8x16Splat();
+  hi = hi.i8x16ReplaceLane(0, 30);
+  // lane 0 comes from the argument's byte 0 (16 + 0), lane 1 the
+  // receiver's byte 1, lane 4 the receiver's byte 15 (zero), lane 5
+  // byte 0 again — the repeat is legal, the mix is the point.
+  let sh = lo.i8x16Shuffle(hi, 16, 1, 0, 16, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+  let a0 = sh.i8x16ExtractLaneU(0) as i64 * 100000;
+  let a1 = sh.i8x16ExtractLaneU(1) as i64 * 10000;
+  let a2 = sh.i8x16ExtractLaneU(2) as i64 * 1000;
+  let a3 = sh.i8x16ExtractLaneU(3) as i64 * 100;
+  let a4 = sh.i8x16ExtractLaneU(4) as i64 * 10;
+  let a5 = sh.i8x16ExtractLaneU(5) as i64;
+  a0 + a1 + a2 + a3 + a4 + a5
+}`,
+      3213010, // 30 20 10 30 0 10
+    );
+  });
+
+  it("refuses a lane literal past 31, a negative lane, and a non-literal lane (E0206)", () => {
+    for (const lane of ["32", "-1"]) {
+      const r = check(
+        `fn main() -> i32 { let a = (1.0f32).f32x4Splat(); let s = a.i8x16Shuffle(a, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,${lane}); return 0; }`,
+      );
+      assert.equal(r.ok, false);
+      assert.equal(r.diagnostics[0]!.code, "E0206");
+      assert.match(r.diagnostics[0]!.message, /sixteen compile-time integer literals in 0\.\.31/);
+    }
+    const nonLiteral = check(
+      `fn main() -> i32 { let a = (1.0f32).f32x4Splat(); let mut k = 16; let s = a.i8x16Shuffle(a, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,k); return 0; }`,
+    );
+    assert.equal(nonLiteral.ok, false);
+    assert.equal(nonLiteral.diagnostics[0]!.code, "E0206");
+    const arity = check(
+      `fn main() -> i32 { let a = (1.0f32).f32x4Splat(); let s = a.i8x16Shuffle(a, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14); return 0; }`,
+    );
+    assert.equal(arity.ok, false);
+    assert.match(arity.diagnostics[0]!.message, /expects 17 argument\(s\), found 16/);
+  });
+});
+
+describe("bitselect: the lane-blind per-bit blend", () => {
+  it("a nibble mask picks BITS, not lanes: lane 0 blends half a byte, the rest ride the second operand", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let a = (0xF0).i8x16Splat();
+  let b = (0x11).i8x16Splat();
+  let mut mask = (0).i8x16Splat();
+  mask = mask.i8x16ReplaceLane(0, 0x0F);
+  let sel = a.v128BitSelect(b, mask);
+  // lane 0: (F0 & 0F) | (11 & F0) = 10; lanes 1..15: (F0 & 00) | (11 & FF) = 11.
+  let l0 = sel.i8x16ExtractLaneU(0) as i64 * 100;
+  let l1 = sel.i8x16ExtractLaneU(1) as i64;
+  l0 + l1
+}`,
+      1617,
+    );
+  });
+});
+
+describe("the extended loads: an 8-byte window widened per lane", () => {
+  it("load8x8S sign-extends the high bytes, load8x8U zero-extends them", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut bs = Bytes.new();
+  let mut i = 0;
+  while i < 16 { bs.push(0); i += 1; }
+  bs.set(0, 240); // 0xF0: -16 signed, 240 unsigned
+  bs.set(1, 127);
+  bs.set(7, 255); // the boundary lane: -1 signed, 255 unsigned
+  let s = bs.load8x8S(0);
+  let u = bs.load8x8U(0);
+  let mut ok = s.i16x8ExtractLaneS(0) == (-16);
+  ok = ok && u.i16x8ExtractLaneU(0) == 240;
+  ok = ok && s.i16x8ExtractLaneS(1) == 127;
+  ok = ok && s.i16x8ExtractLaneS(7) == (-1);
+  ok = ok && u.i16x8ExtractLaneU(7) == 255;
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+
+  it("load16x4 and load32x2 widen pairs and words, signed and unsigned, little-endian", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut bs = Bytes.new();
+  let mut i = 0;
+  while i < 16 { bs.push(0); i += 1; }
+  bs.set(0, 0x34); bs.set(1, 0x12); // i16 0x1234 = 4660
+  bs.set(2, 0x00); bs.set(3, 0x80); // i16 0x8000: -32768 signed, 32768 unsigned
+  bs.set(4, 0x78); bs.set(5, 0x56); bs.set(6, 0x34); bs.set(7, 0x12); // i32 0x12345678
+  let s16 = bs.load16x4S(0);
+  let u16 = bs.load16x4U(0);
+  let s32 = bs.load32x2S(0);
+  let u32 = bs.load32x2U(0);
+  // The wide lanes carry the sign/zero boundary: word 0 is 0x80001234 —
+  // -2147478988 read signed, 2147488308 read unsigned — and word 1 is
+  // 0x12345678, identical either way.
+  let mut ok = s16.i32x4ExtractLane(0) == 4660;
+  ok = ok && s16.i32x4ExtractLane(1) == (-32768);
+  ok = ok && u16.i32x4ExtractLane(1) == 32768;
+  ok = ok && s32.i64x2ExtractLane(0) == (-2147478988);
+  ok = ok && u32.i64x2ExtractLane(0) == 2147488308;
+  ok = ok && s32.i64x2ExtractLane(1) == 305419896;
+  ok = ok && u32.i64x2ExtractLane(1) == 305419896;
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+});
+
+describe("trunc_sat: NaN to 0, the saturation clamps, the f64 forms zero the high half", () => {
+  it("f32x4 to i32 signed: [NaN, +inf, -inf, 1.9] -> [0, MAX, MIN, 1]", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut s = (0.0f32).f32x4Splat();
+  s = s.f32x4ReplaceLane(0, 0.0f32 / 0.0f32);
+  s = s.f32x4ReplaceLane(1, 1.0f32 / 0.0f32);
+  s = s.f32x4ReplaceLane(2, -1.0f32 / 0.0f32);
+  s = s.f32x4ReplaceLane(3, 1.9f32);
+  let t = s.i32x4TruncSatF32x4S();
+  let mut ok = t.i32x4ExtractLane(0) == 0;
+  ok = ok && t.i32x4ExtractLane(1) == 2147483647;
+  ok = ok && t.i32x4ExtractLane(2) == (-2147483648);
+  ok = ok && t.i32x4ExtractLane(3) == 1;
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+
+  it("f32x4 to i32 unsigned: negatives and NaN clamp to 0, past u32::MAX clamps to the all-ones pattern", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut s = (0.0f32).f32x4Splat();
+  s = s.f32x4ReplaceLane(0, -1.5f32);
+  s = s.f32x4ReplaceLane(1, 5.0e9f32); // past u32::MAX: clamps to 0xFFFFFFFF, the -1 bit pattern
+  s = s.f32x4ReplaceLane(2, 0.0f32 / 0.0f32);
+  s = s.f32x4ReplaceLane(3, 5.5f32);
+  let t = s.i32x4TruncSatF32x4U();
+  let mut ok = t.i32x4ExtractLane(0) == 0;
+  ok = ok && t.i32x4ExtractLane(1) == (-1);
+  ok = ok && t.i32x4ExtractLane(2) == 0;
+  ok = ok && t.i32x4ExtractLane(3) == 5;
+  // 3e9 fits u32::MAX: the lanes are bit patterns, read back through the
+  // unsigned twin's law — 3e9 - 2^32 = -1294967296 as i32.
+  let mut s3 = (0.0f32).f32x4Splat();
+  s3 = s3.f32x4ReplaceLane(0, 3.0e9f32);
+  let t3 = s3.i32x4TruncSatF32x4U();
+  ok = ok && t3.i32x4ExtractLane(0) == (-1294967296);
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+
+  it("f64x2 to i32: truncation toward zero with the wide saturation, NaN to 0, the HIGH lanes zero", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut d = (0.0).f64x2Splat();
+  d = d.f64x2ReplaceLane(0, -2.7);
+  d = d.f64x2ReplaceLane(1, 0.0 / 0.0);
+  let t = d.i32x4TruncSatF64x2SZero();
+  let mut ok = t.i32x4ExtractLane(0) == (-2);
+  ok = ok && t.i32x4ExtractLane(1) == 0;
+  ok = ok && t.i32x4ExtractLane(2) == 0;
+  ok = ok && t.i32x4ExtractLane(3) == 0;
+  let mut w = (0.0).f64x2Splat();
+  w = w.f64x2ReplaceLane(0, 3.0e10);
+  w = w.f64x2ReplaceLane(1, -3.0e10);
+  let t2 = w.i32x4TruncSatF64x2SZero();
+  ok = ok && t2.i32x4ExtractLane(0) == 2147483647;
+  ok = ok && t2.i32x4ExtractLane(1) == (-2147483648);
+  let mut u = (0.0).f64x2Splat();
+  u = u.f64x2ReplaceLane(0, -1.5);
+  u = u.f64x2ReplaceLane(1, 7.0e9);
+  let t3 = u.i32x4TruncSatF64x2UZero();
+  ok = ok && t3.i32x4ExtractLane(0) == 0;
+  ok = ok && t3.i32x4ExtractLane(1) == (-1);
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+});
+
+describe("the i16x8 dot product: the pairs exact, the pair sum wrapping at 2^31", () => {
+  it("MIN * MIN pairs sum to exactly INT32_MIN in every lane (the wrap law)", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let a = (-32768).i16x8Splat();
+  let b = (-32768).i16x8Splat();
+  let d = a.i32x4DotI16x8S(b);
+  let mut ok = d.i32x4ExtractLane(0) == (-2147483648);
+  ok = ok && d.i32x4ExtractLane(1) == (-2147483648);
+  ok = ok && d.i32x4ExtractLane(2) == (-2147483648);
+  ok = ok && d.i32x4ExtractLane(3) == (-2147483648);
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+
+  it("mixed extremes answer the exact sums, the unused lanes stay zero", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut a = (0).i16x8Splat();
+  a = a.i16x8ReplaceLane(0, 32767);
+  a = a.i16x8ReplaceLane(1, 32767);
+  a = a.i16x8ReplaceLane(2, -32768);
+  a = a.i16x8ReplaceLane(3, 5);
+  let mut b = (0).i16x8Splat();
+  b = b.i16x8ReplaceLane(0, 32767);
+  b = b.i16x8ReplaceLane(1, 3);
+  b = b.i16x8ReplaceLane(2, -32768);
+  b = b.i16x8ReplaceLane(3, -9);
+  let d = a.i32x4DotI16x8S(b);
+  // lane 0 = 32767*32767 + 32767*3 = 1073676289 + 98301; lane 1 = the
+  // MIN*MIN pair (exact in i32) plus 5*(-9).
+  let mut ok = d.i32x4ExtractLane(0) == 1073774590;
+  ok = ok && d.i32x4ExtractLane(1) == 1073741779;
+  ok = ok && d.i32x4ExtractLane(2) == 0;
+  ok = ok && d.i32x4ExtractLane(3) == 0;
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+});
+
+describe("the narrow pairs: the receiver the LOW half, the argument the HIGH half", () => {
+  it("i16x8NarrowI32x4S/U clamp at the i16 ends per signedness across both halves", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut a = (0).i32x4Splat();
+  a = a.i32x4ReplaceLane(0, -2147483648);
+  a = a.i32x4ReplaceLane(1, 2147483647);
+  a = a.i32x4ReplaceLane(2, -40000);
+  a = a.i32x4ReplaceLane(3, 40000);
+  let mut b = (0).i32x4Splat();
+  b = b.i32x4ReplaceLane(0, 5);
+  b = b.i32x4ReplaceLane(3, -6);
+  let n = a.i16x8NarrowI32x4S(b);
+  let u = a.i16x8NarrowI32x4U(b);
+  let mut ok = n.i16x8ExtractLaneS(0) == (-32768);
+  ok = ok && n.i16x8ExtractLaneS(1) == 32767;
+  ok = ok && n.i16x8ExtractLaneS(2) == (-32768);
+  ok = ok && n.i16x8ExtractLaneS(3) == 32767;
+  ok = ok && n.i16x8ExtractLaneS(4) == 5;
+  ok = ok && n.i16x8ExtractLaneS(7) == (-6);
+  ok = ok && u.i16x8ExtractLaneU(0) == 0;
+  ok = ok && u.i16x8ExtractLaneU(1) == 65535;
+  ok = ok && u.i16x8ExtractLaneU(3) == 40000;
+  ok = ok && u.i16x8ExtractLaneU(7) == 0;
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+
+  it("i8x16NarrowI16x8S/U clamp at the i8 ends per signedness across both halves", async () => {
+    await runMainI64(
+      `fn main() -> i64 {
+  let mut a = (0).i16x8Splat();
+  a = a.i16x8ReplaceLane(0, -32768);
+  a = a.i16x8ReplaceLane(1, 32767);
+  a = a.i16x8ReplaceLane(2, -200);
+  a = a.i16x8ReplaceLane(3, 300);
+  let mut b = (0).i16x8Splat();
+  b = b.i16x8ReplaceLane(0, 7);
+  b = b.i16x8ReplaceLane(7, -8);
+  let n = a.i8x16NarrowI16x8S(b);
+  let u = a.i8x16NarrowI16x8U(b);
+  let mut ok = n.i8x16ExtractLaneS(0) == (-128);
+  ok = ok && n.i8x16ExtractLaneS(1) == 127;
+  ok = ok && n.i8x16ExtractLaneS(2) == (-128);
+  ok = ok && n.i8x16ExtractLaneS(3) == 127;
+  ok = ok && n.i8x16ExtractLaneS(8) == 7;
+  ok = ok && n.i8x16ExtractLaneS(15) == (-8);
+  ok = ok && u.i8x16ExtractLaneU(0) == 0;
+  ok = ok && u.i8x16ExtractLaneU(1) == 255;
+  ok = ok && u.i8x16ExtractLaneU(2) == 0;
+  ok = ok && u.i8x16ExtractLaneU(3) == 255;
+  ok = ok && u.i8x16ExtractLaneU(15) == 0;
+  if ok { 1 } else { 0 }
+}`,
+      1,
+    );
+  });
+});
