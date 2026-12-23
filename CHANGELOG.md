@@ -8,6 +8,213 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the language server's degrade laws** (item 120) — a document the
+  server cannot analyze degrades by law instead of half-serving. The
+  size law: a document above `rho.analysis.maxDocumentBytes` (default
+  1 MiB) skips analysis with the single W0214 too-large diagnostic (the
+  W02 block's next slot, the language server's phase, family
+  'oversized document'; docs/errors.md, the spec's Diagnostics section
+  and the site's spec page carry the row) and its imported-file
+  publishes go dark. The failure law: a failed analysis — an inline
+  throw, a worker's failed message, or a budget firing — publishes an
+  EMPTY panel for the current text (never the previous text's
+  diagnostics) and clears the imported publishers; the same clear rides
+  didClose. The budgets: `analysisTimeoutMs` (30 s default) arms per
+  worker post — a run hung past it terminates the worker thread, takes
+  the failure shape for that document and never re-runs inline;
+  `requestTimeoutMs` (10 s) answers a deferred request
+  `RequestCancelled` naming the timeout; `0` disables either. The
+  degraded latch: three consecutive analysis failures latch the mode,
+  `rho/degradedState` announces every transition (first at initialized,
+  beside the startup self-check's identity verdict — the build hashes
+  the compiler tree the artifact was built against, the server re-hashes
+  the compiler it resolved and a mismatch is a quiet warning naming both
+  hashes), and a completed fresh analysis recovers and says so; the
+  extension renders the notification in a second status-bar item
+  (priority 89, hidden while healthy, the click the restart command) and
+  the handshake forwards the `rho.analysis.*` budgets beside
+  `rho.inlay/lint/format` (the push sections carry the namespace). The
+  document's base text is the live layer — the exact text of the last
+  didOpen/didChange, what the client edited against — with the analyzed
+  state only the fallback, so an analysis that failed at didOpen still
+  serves the next didChange. The deterministic fault seam
+  (`failNextAnalysesFor`) drives the laws' suite, and the stdio wire
+  test carries the two initialized announcements and the single-skip
+  size law end to end.
+
+- **handles: rho objects living in JavaScript** (item 81) — a
+  `#[export]`-annotated struct with `pub` inherent `self` methods takes
+  the handle face (spelled `#[export(handle)]`; `#[export(value)]` keeps
+  the plain by-value crossing, and an enum or a value struct refuses the
+  face — no pointer exists to hold, E0225): its instances cross the web
+  boundary as live pointers a generated JavaScript class holds.
+  `Decoder.new({ ... })` constructs, the type's `pub` methods are the
+  class's members — exported under the dotted names (`Decoder.scale`)
+  with the receiver riding the new handle VALUE kind, code 21 at ABI
+  minor 1.5 (a type's own `self` is the one position a shape cycle may
+  close, the DAG law's carve-out) — and the fields read and write
+  through accessors. `dispose()` / `[Symbol.dispose]` release exactly
+  once through the module's `rho_release` door (the handle surface's
+  name for the same one-strong drop `rho_abi_free` serves), a
+  `FinalizationRegistry` is the fallback for an instance the host drops
+  undisposed, and the `__rho_live_objects` count returns to zero either
+  way; a use after dispose refuses with a `TypeError` naming the member
+  and the law — the module never sees the call; a handle crossing back
+  as a parameter is checked against the held instance AND the expected
+  shape; and the value view survives the face (`Decoder.fromValue(obj)`
+  builds a live instance from the plain shape — one class, both
+  spellings). The `.d.ts` spells the class whole (the statics, the
+  members, `dispose(): void; [Symbol.dispose](): void`), and a TS
+  `using` block type-checks against it. The face's members share the
+  class's namespace, so `dispose` is reserved and a method spelling a
+  field's name refuses (E0226 — the same one-JavaScript-name law a
+  rename collision runs), and an `fn`-typed parameter on a face method
+  refuses at the position law (E0249 — the callable is the extern
+  side's kind alone; its invoke set is E0250's; both codes allocated
+  fresh after master's E0246–E0248 throws-extern families took the
+  numbers the lane first held — a code is never reused). The capability
+  list records `handles`, the section's exported-type rows carry the
+  face byte and the method table, the boundary fuzzer takes the handle
+  kind into its batteries, the browser contract drives the face's glue
+  in Chrome, and spec/abi.md's chapters 2, 5 and 7 spell the law.
+
+- **the type registry: cross-module type identity resolves at
+  instantiation** (item 52 phase 5's slice, over the link item 125's
+  slices landed) — a core provider build exports
+  `__rho_core_register_type(hash: i64) -> i32` beside its identity
+  export: the intern whose key is a type's structural content hash (the
+  link record's registry rows — every pool node's tag-free hash — never
+  a compiler's mangled name, never a module-local tag). A linked
+  program's loader walks every linked module's rows against the one core
+  instance before the application instantiates
+  (`registerLinkTypes`, exported beside the link's prune and door
+  verification): the first presentation of a hash mints the next
+  canonical id (ids start at 16, the compile-side base), every later
+  presentation answers the same id — so a type two separately compiled
+  modules describe resolves to ONE canonical id even when the two
+  compiles minted it different module-local tags — and the registry's
+  state is the provider reserve's fixed region (the count cell at 40956,
+  2048 twelve-byte entries from 40960, below the dynamic window),
+  allocator-free and zero-initialized; the intern answers 0 past the
+  capacity and the loader refuses naming the count. The core pair rides
+  1.0 → 1.1 (the additive law). The acceptance legs: the compiler suite
+  instantiates a real provider and pins the one-id resolution and the
+  refusal voices; the CLI suite's consumer reaching two of a
+  forty-export binary dependency pins the other thirty-eight export
+  bodies three-byte `unreachable`, the const pool's segment (its only
+  readers pruned) gone whole beside the string pool's kept, and the
+  linked run bit-identical to the all-source build. The law lives in
+  `spec/abi.md` (chapter 6's registry paragraph, chapter 4's tags, the
+  frozen list's new name, the chain step and the conformance legs) and
+  the site's spec page renders it; with this slice item 52 phase 5
+  closes — the doors, the instantiation lists, `[link] separate`, the
+  shared memory and the pruning having landed with item 125's slices.
+
+- **the boundary security review rides every new kind** (item 88) — the
+  standing law lands with its first re-run, over the throws-and-results
+  surface: the boundary fuzz gains the throws-extern battery (the catch
+  law's two facts — the constructor name and the message text, a non-Error
+  throw riding `typeof`/`String` — the Ok arm, and the poisoned Ok arm's
+  fresh-instance refusal over an in-code-audited garbage pool, full
+  messages pinned, 200 seeds) and the `[web.results]` value-mode battery
+  (a project build; both arms mirror-checked per seed, the argument law the
+  mode must not have changed pinned full-message, 200 seeds); the recorded
+  corpus the Chrome leg re-probes grows to 3,569 calls — 2,128 refusals
+  byte for byte, 1,441 valid calls bit exact, zero live objects either
+  side — with the throws and value-mode rows riding both engines; and the
+  export Result's two hostile-module doors are probed with hand-built
+  modules under both modes and pinned (the span law refusing a pointer
+  past the memory by name, the tag law refusing any tag word outside {0, 1}
+  with an Error naming the export — never the RhoError carrier a business
+  Err rides). `docs/security-review.md` carries the dated section: no hole
+  found, no new accepted risk, the shims' CSP/SRI clause recorded as not
+  yet fired, and items 81, 83, 84 and 85 now name their review extension in
+  their own acceptance.
+
+- **the site's typed lesson blocks, the interactive stdin lesson and the
+  three named time caps** (item 121) — the guide page's body becomes a
+  typed block model (`packages/site/src/assets/guide-blocks.ts`): eight
+  block kinds (`h`, `p`, `list`, `code`, `table`, `note`, `rho`, `quiz`)
+  rendered at build by one renderer (`guide-render.ts`), every
+  translatable key riding the guide's copy layer in both languages as
+  before. The corpus test (`packages/site/test/guide-corpus.test.mjs`)
+  holds the page honest in the `tests/examples` manner — expectations
+  live in code, never in comments and never read back from the rendered
+  HTML: every `rho` card compiles and runs through the real compiler
+  against the model's stated result (and stdout, where a card states
+  it), leak-free; the example cards must name real showcased example
+  files; every number the prose quotes is recomputed against the
+  model's fact table; the rendered card markers must carry exactly the
+  source the suite compiles; the three quizzes each carry exactly one
+  keyed answer, keyed in the model, graded by the page's engine from the
+  same table — the shipped markup carries no trace of which choice is
+  right (an attribute, class or marker that names it fails the corpus
+  test). The io lesson's stdin gains its interactive door: the `fd_read`
+  shim suspends through the JSPI pair (`WebAssembly.Suspending` on the
+  import, `WebAssembly.promising` on the export — the engine detection
+  `jspiAvailable()` gates the offer), the worker asks the page for each
+  line the buffered stdin cannot serve and the lesson opens a terminal
+  line while the run waits; the pre-filled stdin form is the fallback
+  where the engine carries no JSPI, and the same lesson runs both ways —
+  the Chrome leg pins the door the engine chose against the markup's own
+  offer. Bytes already handed over serve synchronously (a program
+  reading a full buffer never suspends), the cap covers the run's
+  compute and not the visitor's typing (the timer retires while a line
+  request is open, restarts on the reply), and the visitor program
+  never runs on the page thread — no in-place fallback. The runner's
+  one limit becomes three named caps, each with its own copy (the
+  `card.cap.*` keys, both languages): `DOWNLOAD_LIMIT_MS` (15 s) races
+  a hung engine download and refuses with the download-cap message —
+  the one ceiling a network can breach on an otherwise fine machine;
+  `COMPILE_LIMIT_MS` (10 s) is the page-thread compile's checked
+  ceiling, its breach reporting the compile-cap line with the run never
+  started (a compile that never returns freezes the page as it always
+  has — the honest limit of a synchronous compile, and the compile
+  hang's message is its own); `RUN_LIMIT_MS` (5 s) is the worker
+  termination the old default covered, now named for what it covers and
+  covering only the run. Each cap's message is pinned in both languages
+  (`packages/site/test/runner.test.mjs`, the download cap raced against
+  a hung fetch on a manual clock), and the budgets the page chunks live
+  under are re-recorded with their movers named (the guide's io lesson
+  doors and the quizzes' copy moved it past the 86 recording).
+
+
+- **the LSP's expected surface** — the editor side grows the whole
+  editor-grade surface one expects of a language: parameter-name inlay
+  hints at call sites (the checker's pinned overload instance names the
+  callee's own rows; single-argument calls and sites where overload
+  resolution stays uncertain stay quiet — a hint never guesses), the
+  configuration surface (`workspace/configuration` pull and
+  `workspace/didChangeConfiguration` push over `rho.inlay.*`,
+  `rho.lint.*`, `rho.format.*`, seeded from `initializationOptions` at the
+  handshake and republished the moment a section changes — a lint knob's
+  change re-publishes every open document), auto-import as part of
+  completion: a name the prefix matches that exactly one sibling file
+  `pub`-exports rides with the `import "file";` line as the item's
+  `additionalTextEdits` (a file the document already imports is never
+  offered again), Go to Declaration, Go to Type Definition and the Type
+  Hierarchy (prepare → supertypes/subtypes, rooted on types and answered
+  across the project's files), semantic tokens' `range` and delta shapes
+  beside the full answer, the Testing panel — a `TestController` over
+  `rho test --list` whose Run profile streams each file's `rho test
+  <file>` and reads the exit status as the verdict and whose Debug
+  profile launches the file through the `rho` debugger — and the debugger
+  gains `setVariable` (a visible local edited in the variables panel, the
+  run's later output carrying the write) and conditional breakpoints (a
+  small comparison over the frame's visible locals; the iterations the
+  condition refuses never stop, an unparseable condition is refused up
+  front). The extension's hand-written JSON-RPC client is gone:
+  `vscode-languageclient` owns the wire — framing, request ids,
+  cancellation, progress, dynamic registration — and registers the editor
+  providers from the server's own capabilities, while the extension keeps
+  the rho-specific shape (the launch resolution, the debounced didChange
+  coalescer, the rho section's push, the save participant). The server's
+  wire answers move to the shapes the spec spells: inlay hints carry the
+  nested position, `callHierarchy/*` and `typeHierarchy/*` drop the bogus
+  `textDocument` prefix, and document highlights number their kinds by
+  the protocol (the client library converts).
+
+
 - **unwinding traps: `defer` and `Drop` run on the trap and exit paths**
   (item 129) — `[build] panic = "abort" | "unwind"` joins the manifest
   and the profiles (`abort` the default). Under `unwind` a trap — and a
@@ -180,8 +387,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   packages through `pnpm publish` because workspace:^ substitution is why
   release tarballs are always pnpm-built, the tarball collection and the
   GitHub Release; the freeze criterion and a clean `rho api diff` as the
-  pre-tag gates, the diff's output the evidence the changelog's
-  ### Breaking entry is the classification of record), and the editor's
+  pre-tag gates, the diff's output the evidence, the classification of
+  record in the changelog's Breaking section), and the editor's
   package (the workflow's `vsce package` step landing the .vsix on the
   GitHub Release; the Marketplace publish the owner's manual step at the
   tag's version — nothing is uploaded by the flow itself).
@@ -612,6 +819,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   const argument is inferable at the link. `spec/reference/generics.md`
   gains "Const generics"; the fixed-array grammar (types.md, its site twin)
   takes the constant-expression length.
+
 - **source maps — the DevTools layer** — `rho build --sourcemap[=embedded|external]`
   (and the manifest's `[build] sourcemap` key, the flag overriding it)
   emits a Source Map v3 in the wasm debugging dialect the browsers'

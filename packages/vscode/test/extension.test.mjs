@@ -58,8 +58,14 @@ function fakeVscode() {
     toString() {
       return this.value;
     }
+    get fsPath() {
+      return this.value.startsWith("file://") ? this.value.slice("file://".length) : this.value;
+    }
     static parse(value) {
       return new Uri(value);
+    }
+    static file(path) {
+      return new Uri(`file://${path}`);
     }
   }
   class Location {
@@ -137,6 +143,12 @@ function fakeVscode() {
       Object.assign(this, { kind, name, detail, uri, range, selectionRange });
     }
   }
+  // VS Code's constructor order differs here: kind first, detail third.
+  class TypeHierarchyItem {
+    constructor(kind, name, detail, uri, range, selectionRange) {
+      Object.assign(this, { kind, name, detail, uri, range, selectionRange });
+    }
+  }
   class CallHierarchyIncomingCall {
     constructor(item, fromRanges) {
       Object.assign(this, { item, fromRanges });
@@ -186,23 +198,201 @@ function fakeVscode() {
   }
   class WorkspaceEdit {
     constructor() {
+      // Every arrived edit flattens here, arrival order: `replace` (the
+      // documentChanges shape) pushes one row, `set` (the changes-by-URI
+      // shape) pushes each of its TextEdits. The tests read this recording;
+      // the real API's per-document entry shape is a VS Code detail the
+      // server's answers never depend on.
       this.replacements = [];
     }
     replace(uri, range, newText) {
       this.replacements.push({ uri, range, newText });
     }
+    set(uri, edits) {
+      for (const edit of edits ?? []) {
+        this.replacements.push({ uri, range: edit.range, newText: edit.newText });
+      }
+    }
   }
   class TextEdit {
+    // The instance constructor is what the languageclient library builds for
+    // every INCOMING edit; the statics are the extension-side shape.
+    constructor(range, newText) {
+      this.range = range;
+      this.newText = newText;
+    }
     static replace(range, newText) {
       return { range, newText };
     }
   }
+  class TestMessage {
+    constructor(message) {
+      this.message = message;
+    }
+  }
+  // The Testing panel's run verdicts, recorded for the tests to pin: the
+  // output accumulates verbatim, the item id lists keep the order.
+  class FakeTestRun {
+    constructor(request) {
+      this.request = request;
+      this.output = "";
+      // The verdict lists are *Ids suffixed: the method names are the real
+      // API's and must not shadow the recordings.
+      this.enqueuedIds = [];
+      this.startedIds = [];
+      this.passedIds = [];
+      this.failedIds = [];
+      this.skippedIds = [];
+      this.ended = false;
+    }
+    appendOutput(text) {
+      this.output += text;
+    }
+    enqueued(item) {
+      this.enqueuedIds.push(item.id);
+    }
+    started(item) {
+      this.startedIds.push(item.id);
+    }
+    passed(item, duration) {
+      this.passedIds.push({ id: item.id, duration });
+    }
+    failed(item, messages) {
+      this.failedIds.push({ id: item.id, messages });
+    }
+    skipped(item) {
+      this.skippedIds.push(item.id);
+    }
+    end() {
+      this.ended = true;
+    }
+  }
+  class TestItemCollection extends Map {
+    add(item) {
+      this.set(item.id, item);
+      return item;
+    }
+  }
   const disposable = () => ({ dispose() {} });
+  // A registration the editor can take back: disposing removes the entry
+  // from its list again, exactly like VS Code's register* calls. The client
+  // library disposes every provider it registered when the server stops, so
+  // a restart must leave only the live client's providers in these lists.
+  const registration = (list, entry) => {
+    list.push(entry);
+    return {
+      dispose() {
+        const at = list.indexOf(entry);
+        if (at >= 0) list.splice(at, 1);
+      },
+    };
+  };
+  // The protocol adapter classes vscode-languageclient EXTENDS at import
+  // time — every one of these must exist for the module to load at all.
+  class CodeLens {
+    constructor(range, data) {
+      this.range = range;
+      if (data !== undefined) this.data = data;
+    }
+  }
+  class CancellationError extends Error {}
+  // The pieces vscode-languageclient builds on, beyond the extension's own
+  // usage: its features and adapters construct these directly.
+  class Disposable {
+    constructor(callOnDispose) {
+      this.callOnDispose = callOnDispose;
+    }
+    dispose() {
+      if (typeof this.callOnDispose === "function") this.callOnDispose();
+    }
+    static from(...disposables) {
+      return {
+        dispose() {
+          for (const d of disposables) d?.dispose?.();
+        },
+      };
+    }
+  }
+  class EventEmitter {
+    constructor() {
+      this.listeners = [];
+    }
+    get event() {
+      return (listener) => {
+        this.listeners.push(listener);
+        return disposable();
+      };
+    }
+    fire(event) {
+      for (const listener of [...this.listeners]) listener(event);
+    }
+    dispose() {
+      this.listeners.length = 0;
+    }
+  }
+  class CancellationTokenSource {
+    constructor() {
+      this.isCancellationRequested = false;
+      const listeners = [];
+      this.token = {
+        isCancellationRequested: false,
+        onCancellationRequested: (listener) => {
+          listeners.push(listener);
+          return disposable();
+        },
+      };
+      this._listeners = listeners;
+    }
+    cancel() {
+      this.isCancellationRequested = true;
+      this.token.isCancellationRequested = true;
+      for (const listener of [...this._listeners]) listener(undefined);
+    }
+    dispose() {
+      this._listeners.length = 0;
+    }
+  }
+  class InlayHintLabelPart {
+    constructor(value) {
+      this.value = value;
+    }
+  }
+  // More protocol adapters the library's converters construct when a server
+  // answer carries the corresponding shape: a CompletionList wrapper, the
+  // note beside a diagnostic, and the delta token forms.
+  class CompletionList {
+    constructor(items, isIncomplete) {
+      this.items = items ?? [];
+      this.isIncomplete = isIncomplete ?? false;
+    }
+  }
+  class DiagnosticRelatedInformation {
+    constructor(location, message) {
+      this.location = location;
+      this.message = message;
+    }
+  }
+  class SemanticTokensEdit {
+    constructor(start, deleteCount, data) {
+      this.start = start;
+      this.deleteCount = deleteCount;
+      this.data = data;
+    }
+  }
+  class SemanticTokensEdits {
+    constructor(edits) {
+      this.edits = edits ?? [];
+    }
+  }
   const emitter = () => {
     const listeners = [];
     return {
-      on: (listener) => {
-        listeners.push(listener);
+      // The VS Code event API takes an optional thisArg as the second
+      // argument (vscode-languageclient registers its didChange handler as
+      // `onDidChangeTextDocument(this.callback, this)`); the stand-in binds
+      // it, or a bare method reference fires with `this` undefined.
+      on: (listener, thisArg) => {
+        listeners.push(thisArg !== undefined ? listener.bind(thisArg) : listener);
         return disposable();
       },
       emit: (event) => {
@@ -220,6 +410,9 @@ function fakeVscode() {
     documentLinks: [],
     foldingRanges: [],
     definition: [],
+    declaration: [],
+    typeDefinition: [],
+    typeHierarchy: [],
     documentHighlight: [],
     rename: [],
     references: [],
@@ -242,6 +435,8 @@ function fakeVscode() {
   const statusChoices = [];
   const progressCalls = [];
   const watchers = [];
+  const testControllers = [];
+  const debugStarts = [];
   const events = {
     open: emitter(),
     change: emitter(),
@@ -260,6 +455,11 @@ function fakeVscode() {
     "cli.path": "rho-missing-on-purpose",
     "format.onSave": true,
     "statusBar.enabled": true,
+    // The rho section's flat keys (the fake getConfiguration is nameless).
+    "typeHints": true,
+    "parameterHints": true,
+    "disabled": [],
+    "enabled": true,
     // A debounce long enough to observe (didChange coalescing) but short
     // enough not to slow the other tests down.
     "changeDebounceMs": 150,
@@ -289,6 +489,7 @@ function fakeVscode() {
     CodeAction,
     CodeActionKind,
     CallHierarchyItem,
+    TypeHierarchyItem,
     CallHierarchyIncomingCall,
     CallHierarchyOutgoingCall,
     InlayHint: class InlayHint {
@@ -300,7 +501,16 @@ function fakeVscode() {
         this.paddingRight = false;
       }
     },
+    InlayHintLabelPart,
     InlayHintKind: { Type: 1, Parameter: 2 },
+    CompletionList,
+    DiagnosticRelatedInformation,
+    SemanticTokensEdit,
+    SemanticTokensEdits,
+    // The trigger-kind enums the library's converters read to spell the
+    // wire request.
+    CompletionTriggerKind: { Invoked: 1, TriggerCharacter: 2, TriggerForIncompleteCompletions: 3 },
+    SignatureHelpTriggerKind: { Invoke: 1, TriggerCharacter: 2, TriggerForIncompleteCompletions: 3 },
     SelectionRange,
     SymbolInformation,
     SignatureHelp,
@@ -317,6 +527,21 @@ function fakeVscode() {
       "Text Method Function Constructor Field Variable Class Interface Module Property Unit Value Enum Keyword Snippet Color File Reference Folder EnumMember Constant Struct Event Operator TypeParameter".split(" ").map((name, index) => [name, index]),
     ),
     StatusBarAlignment: { Left: 1, Right: 2 },
+    // The library's node entry gates on the host's version string.
+    version: "1.85.0",
+    Disposable,
+    EventEmitter,
+    CancellationTokenSource,
+    CancellationError,
+    CodeLens,
+    // The static members the library reads when adapting server answers.
+    CodeActionTriggerKind: { Automatic: 1, Invoke: 2 },
+    CompletionItemTag: { Deprecated: 1 },
+    DiagnosticTag: { Unnecessary: 1, Deprecated: 2 },
+    FoldingRangeKind: { Comment: new Object(), Imports: new Object(), Region: new Object() },
+    SymbolTag: { Deprecated: 1 },
+    FileType: { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 },
+    TextDocumentSaveReason: { Manual: 1, AfterDelay: 2, FocusOut: 3 },
     window: {
       createOutputChannel: () => ({
         appendLine: (line) => output.lines.push(line),
@@ -373,9 +598,19 @@ function fakeVscode() {
         get: (key, fallback) => (key in config ? config[key] : fallback),
       }),
       onDidOpenTextDocument: (listener) => events.open.on(listener),
-      onDidChangeTextDocument: (listener) => events.change.on(listener),
+      // The library filters didChange on contentChanges; the stand-in's
+      // emitters carry the document only, so the full-text shape the
+      // library's Full-sync path expects is attached here.
+      onDidChangeTextDocument: (listener, thisArg) =>
+        events.change.on((event) =>
+          (thisArg !== undefined ? listener.bind(thisArg) : listener)({
+            ...event,
+            contentChanges: event.contentChanges ?? [{ text: event.document.getText() }],
+          }),
+        ),
       onDidSaveTextDocument: (listener) => events.save.on(listener),
       onDidCloseTextDocument: (listener) => events.close.on(listener),
+      onDidChangeWorkspaceFolders: () => disposable(),
       onWillSaveTextDocument: (listener) => events.willsave.on(listener),
       onDidChangeConfiguration: (listener) => events.configChange.on(listener),
       createFileSystemWatcher: () => {
@@ -383,99 +618,86 @@ function fakeVscode() {
           onDidChange: events.watcherChange.on,
           onDidCreate: events.watcherCreate.on,
           onDidDelete: events.watcherDelete.on,
-          dispose() {},
+          disposed: false,
         };
-        watchers.push(watcher);
+        // The dispose also detaches the emitters: the library disposes the
+        // watcher it was handed when the server stops, and a disposed
+        // watcher must not keep forwarding disk events to a dead client.
+        registration(watchers, watcher);
+        watcher.dispose = () => {
+          watcher.disposed = true;
+        };
         return watcher;
       },
     },
     languages: {
+      // The library matches each registered feature's selector against the
+      // document before its provider answers; the stand-in's documents are
+      // plain objects, so the selector is judged by languageId and (where
+      // the filter carries one) the file scheme read off the uri string.
+      match: (selector, doc) => {
+        const filters = Array.isArray(selector) ? selector : [selector];
+        for (const filter of filters) {
+          if (typeof filter === "string") {
+            if (filter === doc.languageId) return 1;
+            continue;
+          }
+          if (filter.language !== undefined && filter.language !== doc.languageId) continue;
+          if (filter.scheme !== undefined) {
+            const uriText = typeof doc.uri.toString === "function" ? doc.uri.toString() : String(doc.uri);
+            const scheme = uriText.includes("://") ? uriText.slice(0, uriText.indexOf("://")) : "file";
+            if (scheme !== filter.scheme) continue;
+          }
+          return 1;
+        }
+        return 0;
+      },
       createDiagnosticCollection: () => ({
         set: (uri, list) => diagnostics.set(uri.toString(), list),
         delete: (uri) => diagnostics.delete(uri.toString()),
         clear: () => diagnostics.clear(),
         dispose() {},
       }),
-      registerHoverProvider: (_selector, provider) => {
-        providers.hover.push(provider);
-        return disposable();
-      },
+      registerHoverProvider: (_selector, provider) => registration(providers.hover, provider),
       registerCompletionItemProvider: (_selector, provider, ...triggers) => {
-        providers.completion.push(provider);
         providers.completionTriggers = triggers;
-        return disposable();
+        return registration(providers.completion, provider);
       },
       registerSignatureHelpProvider: (_selector, provider, ...triggers) => {
-        providers.signatureHelp.push(provider);
         providers.signatureHelpTriggers = triggers;
-        return disposable();
+        return registration(providers.signatureHelp, provider);
       },
-      registerDocumentLinkProvider: (_selector, provider) => {
-        providers.documentLinks.push(provider);
-        return disposable();
-      },
-      registerFoldingRangeProvider: (_selector, provider) => {
-        providers.foldingRanges.push(provider);
-        return disposable();
-      },
-      registerDefinitionProvider: (_selector, provider) => {
-        providers.definition.push(provider);
-        return disposable();
-      },
-      registerDocumentHighlightProvider: (_selector, provider) => {
-        providers.documentHighlight.push(provider);
-        return disposable();
-      },
-      registerRenameProvider: (_selector, provider) => {
-        providers.rename.push(provider);
-        return disposable();
-      },
-      registerReferenceProvider: (_selector, provider) => {
-        providers.references.push(provider);
-        return disposable();
-      },
-      registerImplementationProvider: (_selector, provider) => {
-        providers.implementation.push(provider);
-        return disposable();
-      },
-      registerCallHierarchyProvider: (_selector, provider) => {
-        providers.callHierarchy.push(provider);
-        return disposable();
-      },
-      registerDocumentSymbolProvider: (_selector, provider) => {
-        providers.documentSymbols.push(provider);
-        return disposable();
-      },
-      registerDocumentFormattingEditProvider: (_selector, provider) => {
-        providers.formatting.push(provider);
-        return disposable();
-      },
-      registerDocumentRangeFormattingEditProvider: (_selector, provider) => {
-        providers.rangeFormatting.push(provider);
-        return disposable();
-      },
+      registerDocumentLinkProvider: (_selector, provider) => registration(providers.documentLinks, provider),
+      registerFoldingRangeProvider: (_selector, provider) => registration(providers.foldingRanges, provider),
+      registerDefinitionProvider: (_selector, provider) => registration(providers.definition, provider),
+      registerDeclarationProvider: (_selector, provider) => registration(providers.declaration, provider),
+      registerTypeDefinitionProvider: (_selector, provider) => registration(providers.typeDefinition, provider),
+      registerTypeHierarchyProvider: (_selector, provider) => registration(providers.typeHierarchy, provider),
+      registerDocumentHighlightProvider: (_selector, provider) => registration(providers.documentHighlight, provider),
+      registerRenameProvider: (_selector, provider) => registration(providers.rename, provider),
+      registerReferenceProvider: (_selector, provider) => registration(providers.references, provider),
+      registerImplementationProvider: (_selector, provider) => registration(providers.implementation, provider),
+      registerCallHierarchyProvider: (_selector, provider) => registration(providers.callHierarchy, provider),
+      registerDocumentSymbolProvider: (_selector, provider) => registration(providers.documentSymbols, provider),
+      registerDocumentFormattingEditProvider: (_selector, provider) => registration(providers.formatting, provider),
+      registerDocumentRangeFormattingEditProvider: (_selector, provider) => registration(providers.rangeFormatting, provider),
       registerDocumentSemanticTokensProvider: (_selector, provider, legend) => {
-        providers.semanticTokens.push(provider);
         semanticLegends.push(legend);
-        return disposable();
+        return registration(providers.semanticTokens, provider);
+      },
+      // The server advertises range tokens too, so the library registers a
+      // second provider for the visible-window requests.
+      registerDocumentRangeSemanticTokensProvider: (_selector, provider, legend) => {
+        semanticLegends.push(legend);
+        return registration(providers.semanticTokens, provider);
       },
       registerCodeActionsProvider: (_selector, provider, metadata) => {
-        providers.codeActions.push(provider);
         providers.codeActionMetadata = metadata;
-        return disposable();
+        return registration(providers.codeActions, provider);
       },
-      registerInlayHintsProvider: (_selector, provider) => {
-        providers.inlayHints.push(provider);
-        return disposable();
-      },
-      registerSelectionRangeProvider: (_selector, provider) => {
-        providers.selectionRanges.push(provider);
-        return disposable();
-      },
-      registerWorkspaceSymbolProvider: (provider) => {
-        providers.workspaceSymbols.push(provider);
-        return disposable();
-      },
+      registerInlayHintsProvider: (_selector, provider) => registration(providers.inlayHints, provider),
+      registerSelectionRangeProvider: (_selector, provider) => registration(providers.selectionRanges, provider),
+      registerWorkspaceSymbolProvider: (provider) => registration(providers.workspaceSymbols, provider),
     },
     tasks: {
       registerTaskProvider: (_type, provider) => {
@@ -495,8 +717,48 @@ function fakeVscode() {
         return callback !== undefined ? callback(...args) : undefined;
       },
     },
+    TestRunProfileKind: { Run: 1, Debug: 2, Coverage: 3 },
+    TestMessage,
+    // The Testing panel's controller: items, profiles and runs recorded for
+    // the tests to drive (the panel's handlers run through the fake's
+    // profile.runHandler exactly as the editor would call them).
+    tests: {
+      createTestController: (id, label) => {
+        const items = new TestItemCollection();
+        const profiles = [];
+        const runs = [];
+        const controller = {
+          id,
+          label,
+          items,
+          profiles,
+          runs,
+          refreshHandler: undefined,
+          createTestItem: (itemId, itemLabel, uri) => ({ id: itemId, label: itemLabel, uri }),
+          createRunProfile: (profileLabel, kind, runHandler, isDefault) => {
+            const profile = { label: profileLabel, kind, runHandler, isDefault };
+            profiles.push(profile);
+            return { dispose() {} };
+          },
+          createTestRun: (request) => {
+            const run = new FakeTestRun(request);
+            runs.push(run);
+            return run;
+          },
+          dispose() {},
+        };
+        testControllers.push(controller);
+        return controller;
+      },
+    },
+    debug: {
+      startDebugging: async (folder, config) => {
+        debugStarts.push({ folder, config });
+        return true;
+      },
+    },
   };
-  return { vscode, diagnostics, output, providers, semanticLegends, commands, events, config, statusBarItems, taskProviders, statusChoices, progressCalls, watchers };
+  return { vscode, diagnostics, output, providers, semanticLegends, commands, events, config, statusBarItems, taskProviders, statusChoices, progressCalls, watchers, testControllers, debugStarts };
 }
 
 /** A text document the way the editor hands them to the extension. */
@@ -516,6 +778,22 @@ describe("VS Code extension against the real language server", () => {
   const clientWindowMs = () => extensionApi.debounceWindowMs();
 
   const initialized = () => fake.output.lines.filter((line) => line === "rho-lsp initialized.").length;
+  /** The cancellation token the editor hands every provider call; the
+   * client library's providers read it unconditionally. */
+  const cancelToken = () => new fake.vscode.CancellationTokenSource().token;
+  /** The invocation context the editor hands completion and signature-help
+   * calls (the library reads triggerKind off it before the request leaves). */
+  const invokeCtx = () => ({
+    triggerKind: fake.vscode.CodeActionTriggerKind.Invoke,
+    isRetrigger: false,
+  });
+  /**
+   * The diagnostic's code as a plain string: the client library wraps it
+   * into `{ value, target }` when the server sends a codeDescription, so
+   * the editor renders the code as a link into the errors manual.
+   */
+  const codeOf = (d) =>
+    d.code !== null && typeof d.code === "object" ? d.code.value : d.code;
 
   before(() => {
     const server = `${HERE}../lsp/dist/src/server.js`;
@@ -550,12 +828,19 @@ describe("VS Code extension against the real language server", () => {
   it("starts the built language server from the checkout and completes the handshake", async () => {
     extensionApi = extension.activate(context);
     await waitFor(() => initialized() === 1, "the initialize handshake");
+    // The library flips its state to Running a moment before it registers
+    // the editors' providers from the server's capabilities; the handshake
+    // alone does not mean the surface is up.
+    await waitFor(() => fake.providers.hover.length === 1, "the provider registrations");
     assert.equal(fake.providers.hover.length, 1);
     assert.equal(fake.providers.signatureHelp.length, 1, "signature help is registered");
     assert.deepEqual(fake.providers.signatureHelpTriggers, ["(", ","]);
     assert.equal(fake.providers.documentLinks.length, 1, "document links are registered");
     assert.equal(fake.providers.foldingRanges.length, 1, "folding ranges are registered");
     assert.equal(fake.providers.definition.length, 1);
+    assert.equal(fake.providers.declaration.length, 1, "Go to Declaration is registered");
+    assert.equal(fake.providers.typeDefinition.length, 1, "Go to Type Definition is registered");
+    assert.equal(fake.providers.typeHierarchy.length, 1, "the Type Hierarchy provider is registered");
     assert.equal(fake.providers.completion.length, 1);
     assert.equal(fake.providers.documentHighlight.length, 1);
     assert.equal(fake.providers.rename.length, 1);
@@ -565,17 +850,17 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.documentSymbols.length, 1);
     assert.equal(fake.providers.formatting.length, 1);
     assert.equal(fake.providers.rangeFormatting.length, 1);
-    assert.equal(fake.providers.semanticTokens.length, 1);
+    assert.equal(fake.providers.semanticTokens.length, 2, "full and range semantic tokens (the server advertises both)");
     assert.equal(fake.providers.codeActions.length, 1);
     assert.deepEqual(
       fake.providers.codeActionMetadata.providedCodeActionKinds.map((kind) => kind.value),
-      ["quickfix", "refactor", "source"],
-      "the code action provider advertises its quick-fix, refactor and source kinds",
+      ["quickfix", "refactor.inline", "refactor.extract", "source.organizeImports"],
+      "the metadata mirrors the server's declared action kinds, so the editor routes each to its own menu",
     );
     assert.equal(fake.providers.inlayHints.length, 1, "inlay hints are registered");
     assert.equal(fake.providers.selectionRanges.length, 1);
     assert.equal(fake.providers.workspaceSymbols.length, 1);
-    assert.equal(fake.watchers.length, 1, "the .rho file watcher is created");
+    assert.equal(fake.watchers.length, 2, "the .rho file watcher is created (the server's watched files and the Testing panel's discovery)");
     assert.deepEqual(fake.providers.completionTriggers, [".", ":"]);
     assert.ok(fake.commands.has("rho.restartServer"));
     assert.ok(fake.commands.has("rho.build"));
@@ -597,7 +882,7 @@ describe("VS Code extension against the real language server", () => {
       assert.ok(contributed.includes(id), `registered command '${id}' must be contributed in package.json`);
     }
     assert.equal(fake.taskProviders.length, 1, "the rho task provider is registered");
-    assert.equal(fake.statusBarItems.length, 1, "the status bar item is created");
+    assert.equal(fake.statusBarItems.length, 2, "the toolchain item and the degraded-latch item are created");
     // The probe runs against a command that cannot exist in this fake: the
     // failure state is the deterministic outcome here.
     await extensionApi.refreshToolchain();
@@ -640,13 +925,13 @@ describe("VS Code extension against the real language server", () => {
     await waitFor(
       () =>
         (fake.diagnostics.get(lintUri) ?? []).some(
-          (d) => d.code === "W0203" || d.code === "W0204",
+          (d) => codeOf(d) === "W0203" || codeOf(d) === "W0204",
         ),
       "the lint warnings",
     );
     const published = fake.diagnostics.get(lintUri);
-    const discarded = published.find((d) => d.code === "W0203");
-    const floatEq = published.find((d) => d.code === "W0204");
+    const discarded = published.find((d) => codeOf(d) === "W0203");
+    const floatEq = published.find((d) => codeOf(d) === "W0204");
     assert.ok(discarded !== undefined, "the discarded statement warns");
     assert.equal(discarded.severity, fake.vscode.DiagnosticSeverity.Warning, "warnings, never errors");
     assert.deepEqual([discarded.range.start.line, discarded.range.start.character], [4, 2]);
@@ -681,7 +966,7 @@ describe("VS Code extension against the real language server", () => {
     await waitFor(
       () =>
         (fake.diagnostics.get(qualifiedUri) ?? []).some(
-          (d) => d.code === "E0206" && /is a free function of an imported unit/.test(d.message),
+          (d) => codeOf(d) === "E0206" && /is a free function of an imported unit/.test(d.message),
         ),
       "the E0206 no-method refusal with the singular hint",
     );
@@ -691,6 +976,7 @@ describe("VS Code extension against the real language server", () => {
       doc,
       new fake.vscode.Range(new fake.vscode.Position(0, 0), new fake.vscode.Position(99, 0)),
       { diagnostics: published },
+      cancelToken(),
     );
     const rewrite = (actions ?? []).find((a) => a.title.startsWith("Rewrite as the qualified call"));
     assert.ok(
@@ -733,6 +1019,68 @@ describe("VS Code extension against the real language server", () => {
     );
   });
 
+  it("answers type definition and the type hierarchy through the real server", async () => {
+    const tUri = "file:///workspace/examples/typedir.rho";
+    const tSource = [
+      "trait Render {",
+      "  fn draw(self) -> i32;",
+      "}",
+      "",
+      "struct Sprite {",
+      "  id: i32,",
+      "}",
+      "",
+      "impl Render for Sprite {",
+      "  fn draw(self) -> i32 {",
+      "    self.id",
+      "  }",
+      "}",
+      "",
+      "fn paint(s: Sprite) -> i32 {",
+      "  s.id",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let sp = Sprite { id: 1 };",
+      "  paint(sp)",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(tUri, tSource));
+    await waitFor(() => fake.diagnostics.has(tUri), "the type-surface document's diagnostics");
+
+    // Go to Type Definition from the binding's use: the Sprite declaration.
+    const typeDef = await fake.providers.typeDefinition[0].provideTypeDefinition(
+      document(tUri, tSource),
+      new fake.vscode.Position(20, 8), // the `sp` inside paint(sp)
+      {},
+    );
+    assert.ok(typeDef !== undefined, "the type definition answers");
+    assert.deepEqual(
+      [typeDef.range.start.line, typeDef.range.start.character],
+      [4, 7],
+      "the Sprite struct's name",
+    );
+
+    // The Type Hierarchy: Sprite prepares, its supertypes answer Render,
+    // and Render's subtypes answer Sprite back.
+    // The hierarchy roots on types, not variables: prepare from the struct
+    // literal's type name, not from the `sp` use.
+    const prepared = await fake.providers.typeHierarchy[0].prepareTypeHierarchy(
+      document(tUri, tSource),
+      new fake.vscode.Position(19, 11), // the `Sprite` of the literal
+      {},
+    );
+    assert.ok(Array.isArray(prepared) && prepared.length === 1, "the sprite prepares as the entry");
+    assert.equal(prepared[0].name, "Sprite");
+    const supers = await fake.providers.typeHierarchy[0].provideTypeHierarchySupertypes(prepared[0], {});
+    assert.ok(supers !== undefined && supers.length === 1, "one trait satisfies the struct");
+    assert.equal(supers[0].name, "Render");
+    const subs = await fake.providers.typeHierarchy[0].provideTypeHierarchySubtypes(supers[0], {});
+    assert.ok(subs !== undefined && subs.some((entry) => entry.name === "Sprite"), "the trait answers its implementor back");
+    fake.diagnostics.delete(tUri);
+  });
+
   it("highlights every occurrence of the symbol under the cursor, reads and writes apart", async () => {
     const hlUri = "file:///workspace/examples/highlight.rho";
     const program = "fn main() -> i32 {\n  let mut n = 0;\n  n += 1;\n  n\n}\n";
@@ -756,57 +1104,42 @@ describe("VS Code extension against the real language server", () => {
       "the write occurrence covers `n` in `n += 1`",
     );
 
-    // A keyword is not a symbol: undefined keeps the editor quiet.
+    // A keyword is not a symbol: an empty answer keeps the editor quiet.
     const none = await provider.provideDocumentHighlights(
       document(hlUri, program),
       new fake.vscode.Position(0, 1), // the `fn` keyword
-      {},
+      cancelToken(),
     );
-    assert.equal(none, undefined);
+    assert.deepEqual(none, []);
   });
 
-  it("advertises rename preparation, highlights, symbols and formatting in the client capabilities", () => {
-    const capabilities = extension.clientCapabilities();
-    assert.equal(capabilities.textDocument.rename.prepareSupport, true);
-    assert.equal(
-      capabilities.textDocument.completion?.completionItem?.snippetSupport,
-      true,
-      "the whole-form keyword templates ride as snippets",
-    );
-    assert.ok(capabilities.textDocument.signatureHelp, "signature help must be declared");
-    assert.ok(
-      capabilities.textDocument.signatureHelp?.parameterInformation?.labelOffsetSupport,
-      "parameter labels arrive as label-string offsets",
-    );
-    assert.ok(capabilities.textDocument.documentLink, "document links must be declared");
-    assert.ok(capabilities.textDocument.foldingRange, "folding ranges must be declared");
-    assert.ok("formatting" in capabilities.textDocument, "formatting must be declared");
-    assert.ok("rangeFormatting" in capabilities.textDocument, "rangeFormatting must be declared");
-    assert.ok("references" in capabilities.textDocument, "references must be declared");
-    assert.ok("documentHighlight" in capabilities.textDocument, "documentHighlight must be declared");
-    assert.ok("documentSymbol" in capabilities.textDocument, "documentSymbol must be declared");
-    assert.ok("selectionRange" in capabilities.textDocument, "selectionRange must be declared");
-    assert.ok(
-      capabilities.textDocument.semanticTokens?.requests?.full === true,
-      "full semantic tokens must be declared",
-    );
-    assert.ok(
-      "inlayHint" in capabilities.textDocument,
-      "inlay hints must be declared (the inferred-type hints)",
-    );
-    assert.ok(
-      Array.isArray(capabilities.textDocument.codeAction?.codeActionLiteralSupport?.codeActionKind?.valueSet),
-      "code action literals must be declared",
-    );
-    assert.ok(capabilities.workspace?.symbol, "workspace symbols must be declared");
-    assert.ok(
-      "didChangeWatchedFiles" in capabilities.workspace,
-      "watched-file notifications must be declared",
-    );
+  it("the handshake carries the rho section, the rho selector and the push sections", () => {
+    // The wire capabilities themselves are vscode-languageclient's own
+    // assembly (rename preparation, snippet support, semantic tokens, ...);
+    // the extension's own handshake inputs are these three, plus the
+    // middleware the server's contract rides on.
+    const handshake = extensionApi.handshake();
+    assert.deepEqual(handshake.documentSelector, [{ language: "rho", scheme: "file" }]);
+    assert.deepEqual(handshake.initializationOptions, {
+      inlay: { typeHints: true, parameterHints: true },
+      lint: { disabled: [] },
+      format: { enabled: true },
+      analysis: {
+        analysisTimeoutMs: 30000,
+        requestTimeoutMs: 10000,
+        maxDocumentBytes: 1048576,
+      },
+    });
+    assert.deepEqual(handshake.configurationSections, [
+      "rho.inlay",
+      "rho.lint",
+      "rho.format",
+      "rho.analysis",
+    ]);
   });
 
   it("registers the semantic tokens legend the server numbers its data by", async () => {
-    await waitFor(() => fake.semanticLegends.length === 1, "the semantic tokens provider");
+    await waitFor(() => fake.semanticLegends.length >= 1, "the semantic tokens provider");
     const legend = fake.semanticLegends[0];
     assert.deepEqual(legend.tokenTypes, [
       "namespace", "type", "struct", "enum", "interface", "enumMember",
@@ -845,6 +1178,7 @@ describe("VS Code extension against the real language server", () => {
       document(uri, fixed),
       new fake.vscode.Position(2, 2),
       { includeDeclaration: true },
+      cancelToken(),
     );
     assert.ok(Array.isArray(refs), "references answer as an array of locations");
     assert.equal(refs.length, 2, "the declaration and the tail use");
@@ -854,13 +1188,15 @@ describe("VS Code extension against the real language server", () => {
       "the first reference is the let binding",
     );
 
-    // A keyword resolves to nothing: undefined keeps Find References quiet.
+    // A keyword resolves to nothing: an empty answer keeps Find References
+    // quiet (the library passes the server's empty array through).
     const none = await fake.providers.references[0].provideReferences(
       document(uri, fixed),
       new fake.vscode.Position(0, 1),
       { includeDeclaration: true },
+      cancelToken(),
     );
-    assert.equal(none, undefined);
+    assert.deepEqual(none, []);
   });
 
   it("answers document symbols with the outline and nested members", async () => {
@@ -895,12 +1231,13 @@ describe("VS Code extension against the real language server", () => {
       ["id", "cents"],
     );
 
-    // A document the server has not seen: undefined, not an empty outline.
+    // A document the server has not seen: an empty outline (the library
+    // passes the server's empty answer through), never phantom entries.
     const unseen = await fake.providers.documentSymbols[0].provideDocumentSymbols(
       document("file:///workspace/unseen.rho", outline),
-      {},
+      cancelToken(),
     );
-    assert.equal(unseen, undefined);
+    assert.deepEqual(unseen, []);
   });
 
   it("formats a rho document on save through the save hook", async () => {
@@ -955,9 +1292,9 @@ describe("VS Code extension against the real language server", () => {
     });
     assert.ok(refusedPromise !== "unset");
     const refused = await refusedPromise;
-    assert.equal(
+    assert.deepEqual(
       refused,
-      undefined,
+      [],
       "a comment that would have to move must not be formatted away",
     );
   });
@@ -976,13 +1313,18 @@ describe("VS Code extension against the real language server", () => {
       [1, 6],
       "the range is the declaration's name",
     );
-    // The string literal is not a symbol; undefined keeps the command inert.
-    const refused = await fake.providers.rename[0].prepareRename(
-      doc,
-      new fake.vscode.Position(1, 15),
-      {},
+    // The string literal is not a symbol: the client library raises so the
+    // editor's rename UI refuses to open, instead of answering a silent
+    // undefined (a prepared rename that renames nothing would be worse).
+    await assert.rejects(
+      fake.providers.rename[0].prepareRename(
+        doc,
+        new fake.vscode.Position(1, 15),
+        {},
+        cancelToken(),
+      ),
+      /can't be renamed/,
     );
-    assert.equal(refused, undefined);
   });
 
   it("answers a rename with a workspace edit covering every occurrence", async () => {
@@ -1011,15 +1353,19 @@ describe("VS Code extension against the real language server", () => {
     assert.match(renamed, /let value: i32 = 4;/);
     assert.match(renamed, /  value\n\}/);
 
-    // An unusable new name surfaces as undefined: the server refused the
-    // request, and the provider keeps the editor quiet.
-    const refused = await fake.providers.rename[0].provideRenameEdits(
-      doc,
-      new fake.vscode.Position(2, 2),
-      "fn",
-      {},
+    // An unusable new name: the server refuses the request, and the client
+    // library re-raises so the editor's rename UX shows the refusal instead
+    // of a silently empty edit.
+    await assert.rejects(
+      fake.providers.rename[0].provideRenameEdits(
+        doc,
+        new fake.vscode.Position(2, 2),
+        "fn",
+        {},
+        cancelToken(),
+      ),
+      /reserved keyword/,
     );
-    assert.equal(refused, undefined);
   });
 
   it("formats with one whole-document replacement and refuses unplaceable comments", async () => {
@@ -1031,6 +1377,7 @@ describe("VS Code extension against the real language server", () => {
     const edits = await fake.providers.formatting[0].provideDocumentFormattingEdits(
       document(messyUri, messy),
       {},
+      cancelToken(),
     );
     assert.ok(Array.isArray(edits));
     assert.equal(edits.length, 1);
@@ -1051,6 +1398,7 @@ describe("VS Code extension against the real language server", () => {
     const refused = await fake.providers.formatting[0].provideDocumentFormattingEdits(
       document(messyUri, unplaceable),
       {},
+      cancelToken(),
     );
     assert.equal(refused, undefined, "a comment must never be dropped by a format");
   });
@@ -1059,7 +1407,8 @@ describe("VS Code extension against the real language server", () => {
     const items = await fake.providers.completion[0].provideCompletionItems(
       document(uri, source),
       new fake.vscode.Position(2, 0),
-      {},
+      invokeCtx(),
+      cancelToken(),
     );
     const labels = items.map((item) => item.label);
     for (const expected of ["fn", "let", "as", "i32", "i64", "Result", "readLine", "main"]) {
@@ -1107,7 +1456,8 @@ describe("VS Code extension against the real language server", () => {
     const items = await fake.providers.completion[0].provideCompletionItems(
       document(traitUri, traitSource),
       new fake.vscode.Position(11, 16),
-      {},
+      invokeCtx(),
+      cancelToken(),
     );
     const labels = items.map((item) => item.label);
     const item = items.find((entry) => entry.label === "dyn Payable");
@@ -1146,7 +1496,8 @@ describe("VS Code extension against the real language server", () => {
     const items = await fake.providers.completion[0].provideCompletionItems(
       document(sugarUri, sugarSource),
       new fake.vscode.Position(4, 16),
-      {},
+      invokeCtx(),
+      cancelToken(),
     );
     const split = items.find((item) => item.label === "text.split");
     assert.ok(split !== undefined, `the sugar item should be offered (got: ${items.map((i) => i.label).join(", ")})`);
@@ -1297,6 +1648,124 @@ describe("VS Code extension against the real language server", () => {
     fake.diagnostics.delete(debounceUri);
   });
 
+  it("forwards the rho section: initializationOptions at the handshake, a settings push on change", async () => {
+    // The section the extension builds from the workspace configuration:
+    // the shape the server merges its rho.inlay/lint/format knobs and its
+    // rho.analysis degrade budgets from.
+    const section = extension.rhoSection();
+    assert.deepEqual(section, {
+      inlay: { typeHints: true, parameterHints: true },
+      lint: { disabled: [] },
+      format: { enabled: true },
+      analysis: {
+        analysisTimeoutMs: 30000,
+        requestTimeoutMs: 10000,
+        maxDocumentBytes: 1048576,
+      },
+    });
+
+    // One document carrying both a lint warning and a multi-argument call:
+    // the lint knob is publish-shaped (a change republishes), the inlay
+    // knob pull-shaped (the next request answers under it).
+    const cfgUri = "file:///workspace/examples/configured.rho";
+    const cfgSource = [
+      "fn connect(host: string, port: i32) -> i32 {",
+      "  port",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let a = 1.5;",
+      "  let b = 2.5;",
+      "  let n = a + b;",
+      "  n + n;",
+      '  let code = connect("rho.dev", 7070);',
+      "  if a == b { return 1; }",
+      "  code",
+      "}",
+    ].join("\n");
+    fake.events.open.emit(document(cfgUri, cfgSource));
+    await waitFor(
+      () => (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0203"),
+      "the discarded-result warning",
+    );
+    const inlayProvider = fake.providers.inlayHints[0];
+    const hints = await inlayProvider.provideInlayHints(
+      document(cfgUri, cfgSource),
+      new fake.vscode.Range(0, 0, 99, 0),
+      cancelToken(),
+    );
+    assert.ok(
+      hints.some((hint) => hint.kind === fake.vscode.InlayHintKind.Parameter && hint.label === "host:"),
+      "the parameter hints answer while the knob is on",
+    );
+
+    // rho.lint.disabled = ["W0203"]: the push goes out, and the server
+    // re-publishes every open document under the new filter — no buffer
+    // edit touched (the collection holds the newest publish's list).
+    fake.config["disabled"] = ["W0203"];
+    fake.events.configChange.emit({
+      affectsConfiguration: (section) => section === "rho.lint" || section === "rho",
+    });
+    await waitFor(
+      () => (fake.diagnostics.get(cfgUri) ?? []).every((d) => d.code !== "W0203"),
+      "the republish under the narrowed lint filter",
+    );
+    assert.ok(
+      (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0204"),
+      "the untouched lint survives the filter",
+    );
+
+    // rho.inlay.parameterHints = false: the pull-shaped knob — the next
+    // inlay request answers without the call-site labels, the type hints
+    // untouched.
+    fake.config["parameterHints"] = false;
+    fake.events.configChange.emit({
+      affectsConfiguration: (section) => section === "rho.inlay",
+    });
+    const after = await inlayProvider.provideInlayHints(
+      document(cfgUri, cfgSource),
+      new fake.vscode.Range(0, 0, 99, 0),
+      cancelToken(),
+    );
+    assert.ok(
+      after.every((hint) => hint.kind !== fake.vscode.InlayHintKind.Parameter),
+      `the parameter hints are gone: ${JSON.stringify(after)}`,
+    );
+    assert.ok(after.some((hint) => hint.kind === fake.vscode.InlayHintKind.Type), "the type hints stay");
+
+    // The merge is key-wise: a format-knob change must not resurrect the
+    // parameter hints.
+    fake.config["enabled"] = false;
+    fake.events.configChange.emit({
+      affectsConfiguration: (section) => section === "rho.format",
+    });
+    const stillOff = await inlayProvider.provideInlayHints(
+      document(cfgUri, cfgSource),
+      new fake.vscode.Range(0, 0, 99, 0),
+      cancelToken(),
+    );
+    assert.ok(stillOff.every((hint) => hint.kind !== fake.vscode.InlayHintKind.Parameter));
+    const refused = await fake.providers.formatting[0].provideDocumentFormattingEdits(
+      document(cfgUri, cfgSource),
+      {},
+      cancelToken(),
+    );
+    assert.equal(refused, undefined, "rho.format.enabled = false stops the formatting service");
+
+    // Put the shared configuration back the way the other tests expect it.
+    fake.config["disabled"] = [];
+    fake.config["parameterHints"] = true;
+    fake.config["enabled"] = true;
+    fake.events.configChange.emit({
+      affectsConfiguration: () => true,
+    });
+    await waitFor(
+      () => (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0203"),
+      "the warning restored after the filter empties",
+    );
+    fake.diagnostics.delete(cfgUri);
+  });
+
   it("troubleshoots the toolchain from the command: the missing-CLI dialog with the fixes", async () => {
     fake.statusChoices.push("Copy install command");
     await fake.commands.get("rho.showInstallHelp")();
@@ -1419,6 +1888,7 @@ describe("VS Code extension against the real language server", () => {
     const hints = await provider.provideInlayHints(
       document(hintUri, hintSource),
       new fake.vscode.Range(0, 0, 5, 0),
+      cancelToken(),
     );
     assert.ok(Array.isArray(hints), "the provider answers with hints");
     assert.equal(hints.length, 1, `only the unannotated binding hints: ${JSON.stringify(hints)}`);
@@ -1435,6 +1905,7 @@ describe("VS Code extension against the real language server", () => {
     const elsewhere = await provider.provideInlayHints(
       document(hintUri, hintSource),
       new fake.vscode.Range(3, 0, 4, 0),
+      cancelToken(),
     );
     assert.deepEqual(elsewhere, [], "the range filter keeps hints out of unrelated lines");
   });
@@ -1661,7 +2132,8 @@ describe("VS Code extension against the real language server", () => {
     const edits = await fake.providers.rangeFormatting[0].provideDocumentRangeFormattingEdits(
       document(rangeUri, source),
       new fake.vscode.Range(messyLine, 0, messyLine, source.split("\n")[messyLine].length),
-      {},
+      { tabSize: 2, insertSpaces: true },
+      cancelToken(),
     );
     assert.ok(Array.isArray(edits));
     assert.equal(edits.length, 1);
@@ -1678,7 +2150,8 @@ describe("VS Code extension against the real language server", () => {
     const between = await fake.providers.rangeFormatting[0].provideDocumentRangeFormattingEdits(
       document(rangeUri, source),
       new fake.vscode.Range(3, 0, 3, 1),
-      {},
+      { tabSize: 2, insertSpaces: true },
+      cancelToken(),
     );
     assert.equal(between, undefined, "no declaration, no range format");
   });
@@ -1855,7 +2328,8 @@ describe("VS Code extension against the real language server", () => {
     const help = await provider.provideSignatureHelp(
       document(sigUri, sigSource),
       new fake.vscode.Position(line, character),
-      {},
+      invokeCtx(),
+      cancelToken(),
     );
     assert.ok(help !== undefined);
     assert.deepEqual(
@@ -1872,7 +2346,8 @@ describe("VS Code extension against the real language server", () => {
     const nothing = await provider.provideSignatureHelp(
       document(sigUri, sigSource),
       new fake.vscode.Position(0, 1),
-      {},
+      invokeCtx(),
+      cancelToken(),
     );
     assert.equal(nothing, undefined);
   });
@@ -1935,6 +2410,7 @@ describe("VS Code extension against the real language server", () => {
     const ranges = await fake.providers.foldingRanges[0].provideFoldingRanges(
       document(foldUri, foldSource),
       {},
+      cancelToken(),
     );
     assert.ok(Array.isArray(ranges));
     const spans = ranges.map((range) => [range.start, range.end]);
@@ -2027,19 +2503,6 @@ describe("VS Code extension against the real language server", () => {
   // The production floor: the Refactor and Source menus, Go to
   // Implementation, and Call Hierarchy, each through the real server.
   // -------------------------------------------------------------------------
-
-  it("maps LSP code action kinds onto VS Code's", () => {
-    const K = fake.vscode.CodeActionKind;
-    assert.equal(extension.toVscodeCodeActionKind("quickfix"), K.QuickFix);
-    assert.equal(extension.toVscodeCodeActionKind(undefined), K.QuickFix);
-    assert.equal(extension.toVscodeCodeActionKind("refactor").value, "refactor");
-    assert.equal(extension.toVscodeCodeActionKind("refactor.inline").value, "refactor.inline");
-    assert.equal(extension.toVscodeCodeActionKind("refactor.extract").value, "refactor.extract");
-    assert.equal(
-      extension.toVscodeCodeActionKind("source.organizeImports").value,
-      "source.organizeImports",
-    );
-  });
 
   it("declares the editor context menus and keybindings for Refactor and Source Action", () => {
     const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -2176,12 +2639,183 @@ describe("VS Code extension against the real language server", () => {
       document(callsUri, callsSource),
       // Inside `helper` on its declaration line.
       new fake.vscode.Position(0, 6),
+      cancelToken(),
     );
     assert.ok(Array.isArray(items) && items.length === 1, `the helper prepares: ${JSON.stringify(items)}`);
     assert.equal(items[0].name, "helper");
-    const incoming = await fake.providers.callHierarchy[0].provideCallHierarchyIncomingCalls(items[0]);
+    const incoming = await fake.providers.callHierarchy[0].provideCallHierarchyIncomingCalls(items[0], cancelToken());
     assert.ok(Array.isArray(incoming) && incoming.length === 1, "main calls helper");
     assert.equal(incoming[0].item.name, "main");
     assert.equal(incoming[0].fromRanges.length, 1, "one call site");
+  });
+
+  // -------------------------------------------------------------------------
+  // The Testing panel: discovery over `rho test --list`, runs by exit
+  // status, debug through the rho launch (rho-dap). The CLI is a stub
+  // script the tests point rho.cli.path at.
+  // -------------------------------------------------------------------------
+
+  const panelScratch = mkdtempSync(join(tmpdir(), "rho-testpanel-"));
+  const panelFolder = { name: "panel", index: 0, uri: { fsPath: panelScratch, toString: () => `file://${panelScratch}` } };
+  /** The stub CLI: `test --list` names the files in $RHO_FAKE_LIST, `test
+   * <file>` passes except for the name in $RHO_FAKE_FAIL (whose output is
+   * the suite's ✘ verdict shape). */
+  const stubCli = join(panelScratch, "rho-stub");
+  writeFileSync(
+    stubCli,
+    [
+      "#!/usr/bin/env node",
+      "const args = process.argv.slice(2);",
+      'if (args[0] === "test" && args[1] === "--list") {',
+      '  const list = (process.env.RHO_FAKE_LIST ?? "a.test.rho b.test.rho").split(" ").filter((name) => name.length > 0);',
+      "  for (const name of list) console.log(name);",
+      "  process.exit(0);",
+      "}",
+      'if (args[0] === "test" && args.length === 2) {',
+      '  if (args[1] === process.env.RHO_FAKE_FAIL) {',
+      '    console.log(`✘ ${args[1]} — main() returned 1`);',
+      '    console.log("  the panel refusal: want true, got false");',
+      '    console.log("0 passed, 1 failed");',
+      "    process.exit(1);",
+      "  }",
+      "  console.log(`${args[1]}: ok`);",
+      "  process.exit(0);",
+      "}",
+      'console.error("unexpected arguments: " + args.join(" "));',
+      "process.exit(2);",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const panelController = () => fake.testControllers[0];
+  const runToken = () => ({ isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
+  /** Point the CLI at the stub for one test body, restoring afterwards. */
+  async function withPanelCli(body) {
+    fake.config["cli.path"] = stubCli;
+    fake.vscode.workspace.workspaceFolders = [panelFolder];
+    try {
+      await body();
+    } finally {
+      delete process.env.RHO_FAKE_LIST;
+      delete process.env.RHO_FAKE_FAIL;
+      fake.config["cli.path"] = "rho-missing-on-purpose";
+      fake.vscode.workspace.workspaceFolders = undefined;
+    }
+  }
+
+  it("the Testing panel lists the CLI's test files and tracks the folder", async () => {
+    await withPanelCli(async () => {
+      assert.ok(panelController(), "activation registered one test controller");
+      await extensionApi.refreshTests();
+      const items = [...panelController().items.values()];
+      assert.deepEqual(
+        items.map((item) => item.label).sort(),
+        ["a.test.rho", "b.test.rho"],
+        "one item per file the CLI names",
+      );
+      for (const item of items) {
+        assert.ok(item.uri.toString().startsWith(`file://${panelScratch}/`), `the item's uri is in the folder: ${item.uri.toString()}`);
+        assert.equal(item.uri.fsPath, join(panelScratch, item.label));
+      }
+      // A file the next listing drops leaves the panel.
+      process.env.RHO_FAKE_LIST = "a.test.rho";
+      await extensionApi.refreshTests();
+      assert.deepEqual(
+        [...panelController().items.values()].map((item) => item.label),
+        ["a.test.rho"],
+        "the vanished file is gone",
+      );
+      // And back.
+      process.env.RHO_FAKE_LIST = "a.test.rho b.test.rho";
+      await extensionApi.refreshTests();
+      assert.equal(panelController().items.size, 2);
+    });
+  });
+
+  it("the Testing panel runs the named files and reports the verdict by exit status", async () => {
+    await withPanelCli(async () => {
+      await extensionApi.refreshTests();
+      const a = panelController().items.get(`file://${panelScratch}/a.test.rho`);
+      const b = panelController().items.get(`file://${panelScratch}/b.test.rho`);
+      assert.ok(a && b, "both files listed");
+      process.env.RHO_FAKE_FAIL = "b.test.rho";
+      const runProfile = panelController().profiles.find((profile) => profile.kind === fake.vscode.TestRunProfileKind.Run);
+      assert.ok(runProfile, "a Run profile exists");
+      await runProfile.runHandler({ include: [a, b], exclude: undefined }, runToken());
+      assert.equal(panelController().runs.length, 1);
+      const run = panelController().runs[0];
+      assert.deepEqual(run.passedIds.map((entry) => entry.id), [a.id], "a passes");
+      assert.deepEqual(run.failedIds.map((entry) => entry.id), [b.id], "b fails");
+      assert.equal(run.failedIds[0].messages[0].message.includes("✘ b.test.rho — main() returned 1"), true, `the digest carries the verdict: ${run.failedIds[0].messages[0].message}`);
+      assert.equal(run.failedIds[0].messages[0].message.includes("exit 1"), true, "the exit status is named");
+      assert.equal(run.output.includes("b.test.rho: the panel refusal") || run.output.includes("the panel refusal"), true, "the output streams verbatim");
+      assert.deepEqual(run.enqueuedIds, [a.id, b.id]);
+      assert.deepEqual(run.startedIds, [a.id, b.id]);
+      assert.equal(run.ended, true, "the run ends when every file is done");
+    });
+  });
+
+  it("the Testing panel's Run All runs every listed file, and a cancelled request skips", async () => {
+    await withPanelCli(async () => {
+      await extensionApi.refreshTests();
+      const runProfile = panelController().profiles.find((profile) => profile.kind === fake.vscode.TestRunProfileKind.Run);
+      await runProfile.runHandler({ include: undefined, exclude: undefined }, runToken());
+      const run = panelController().runs.at(-1);
+      assert.deepEqual(
+        run.passedIds.map((entry) => entry.id).sort(),
+        [`file://${panelScratch}/a.test.rho`, `file://${panelScratch}/b.test.rho`],
+        "Run All plays both files",
+      );
+      assert.equal(run.ended, true);
+
+      const cancelled = { isCancellationRequested: true, onCancellationRequested: () => ({ dispose() {} }) };
+      await runProfile.runHandler({ include: undefined, exclude: undefined }, cancelled);
+      const skippedRun = panelController().runs.at(-1);
+      assert.equal(skippedRun.skippedIds.length, 2, "a cancelled request skips every file");
+      assert.equal(skippedRun.ended, true);
+    });
+  });
+
+  it("the Testing panel's Debug profile launches one test file through the rho launch", async () => {
+    await withPanelCli(async () => {
+      await extensionApi.refreshTests();
+      const a = panelController().items.get(`file://${panelScratch}/a.test.rho`);
+      const debugProfile = panelController().profiles.find((profile) => profile.kind === fake.vscode.TestRunProfileKind.Debug);
+      assert.ok(debugProfile, "a Debug profile exists");
+      const startsBefore = fake.debugStarts.length;
+      await debugProfile.runHandler({ include: [a], exclude: undefined }, runToken());
+      assert.equal(fake.debugStarts.length, startsBefore + 1, "one debug session starts");
+      const { config } = fake.debugStarts.at(-1);
+      assert.equal(config.type, "rho", "the launch is the extension's rho debugger (rho-dap)");
+      assert.equal(config.request, "launch");
+      assert.equal(config.program, join(panelScratch, "a.test.rho"), "the debugged program is the test file");
+      assert.equal(config.stopOnEntry, false);
+      // A request naming several files refuses instead of guessing.
+      const b = panelController().items.get(`file://${panelScratch}/b.test.rho`);
+      await debugProfile.runHandler({ include: [a, b], exclude: undefined }, runToken());
+      assert.equal(fake.debugStarts.length, startsBefore + 1, "no session for a multi-file request");
+      assert.ok(
+        fake.output.lines.some((line) => line.includes("debugging runs one test file at a time")),
+        "the refusal is explained",
+      );
+    });
+  });
+
+  it("the Testing panel names a discovery failure in its channel instead of throwing", async () => {
+    assert.ok(panelController(), "the controller exists");
+    // A folder whose `rho test --list` cannot run (the CLI is not probed):
+    // the refresh empties the panel and names the reason in the channel.
+    fake.vscode.workspace.workspaceFolders = [panelFolder];
+    fake.config["cli.path"] = "rho-missing-on-purpose";
+    try {
+      await extensionApi.refreshTests();
+      assert.equal(panelController().items.size, 0, "no items without a working CLI");
+      assert.ok(
+        fake.output.lines.some((line) => line.includes("rho test --list failed")),
+        "the discovery failure is named in the panel's channel",
+      );
+    } finally {
+      fake.vscode.workspace.workspaceFolders = undefined;
+    }
   });
 });

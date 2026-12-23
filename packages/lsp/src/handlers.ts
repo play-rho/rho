@@ -23,10 +23,12 @@ import {
   type CheckResult,
   type Diagnostic,
   type FnDecl,
+  type ImplDecl,
   type ProjectCheck,
   type ProjectModuleInfo,
   type ProjectOptions,
   type ProjectScope,
+  type RhoType,
   type Span,
   type TraitDecl,
   type TraitMethodSig,
@@ -50,6 +52,7 @@ function manifestTarget(filePath: string): { target: string } | {} {
 }
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
+import { identityCheckMessage, selfCheckCompilerIdentity } from "./identity.js";
 import {
   runAnalysis,
   reviveAnalysisState,
@@ -98,6 +101,8 @@ import {
   importDeclsOf,
   importInsertionEdit,
   importPathPrefixAt,
+  INLAY_HINT_KIND_PARAMETER,
+  inlayHintToWire,
   inlayHintsOf,
   isLintDiagnostic,
   interpIdentSpanAt,
@@ -115,6 +120,8 @@ import {
   validateRenameName,
   workspaceSymbolsOf,
   comparePositions,
+  formatTypeExpr,
+  baseTypeName,
   SEMANTIC_TOKEN_MODIFIERS,
   SEMANTIC_TOKEN_TYPES,
   type AstContext,
@@ -132,8 +139,8 @@ import {
   type FoldingRange,
   type Hover,
   type ImportAddition,
-  type InlayHint,
   type InlayHintParams,
+  type WireInlayHint,
   type LspDiagnostic,
   type LspLocation,
   type LspPosition,
@@ -147,6 +154,7 @@ import {
   type SignatureHelp,
   SymbolKind,
 } from "./analysis/index.js";
+import { moduleBaseOf, moduleIndexForSpan } from "./analysis/rename.js";
 import {
   JSON_RPC_ERROR_CODES,
   isJsonRpcNotification,
@@ -209,8 +217,8 @@ export type {
   Hover,
   ImportAddition,
   InlineVariableEdit,
-  InlayHint,
   InlayHintParams,
+  WireInlayHint,
   LspDiagnostic,
   LspLocation,
   LspPosition,
@@ -240,6 +248,25 @@ export {
   SymbolKind,
 } from "./analysis/index.js";
 
+/**
+ * The user-declared type name one checker-resolved type carries, as the
+ * merged tables key it (`Point`, `vec.Cell`, a trait's name for a `dyn`).
+ * Primitives, builtin generics (`Option`, `Map`), fn types and error types
+ * carry no user declaration and answer undefined.
+ */
+function mergedTypeNameOf(type: RhoType | undefined): string | undefined {
+  if (type === undefined) return undefined;
+  switch (type.kind) {
+    case "struct":
+    case "enum":
+      return type.def.name;
+    case "dyn":
+      return type.traitName;
+    default:
+      return undefined;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // LSP Protocol Data Structures (server-owned)
 // ---------------------------------------------------------------------------
@@ -257,6 +284,147 @@ export interface LogMessageParams {
   message: string;
 }
 
+// ---------------------------------------------------------------------------
+// Server configuration (initializationOptions + workspace/configuration)
+// ---------------------------------------------------------------------------
+
+/** The `rho.inlay.*` knobs: which hint kinds the provider answers with. */
+export interface RhoInlayConfig {
+  /** The let-binding type hints (`: T` after an unannotated `let`). */
+  typeHints: boolean;
+  /** The call-site parameter-name hints (`name:` before an argument). */
+  parameterHints: boolean;
+}
+
+/** The `rho.lint.*` knobs: which lint warnings the publish drops. */
+export interface RhoLintConfig {
+  /** The diagnostic codes (the W02xx lints) whose warnings never publish. */
+  disabled: string[];
+}
+
+/** The `rho.format.*` knobs: whether the server formats at all. */
+export interface RhoFormatConfig {
+  /** When false, `textDocument/formatting` (and range) answer null. */
+  enabled: boolean;
+}
+
+/**
+ * The `rho.analysis.*` knobs: the degrade laws' budgets. Timeouts are
+ * milliseconds (0 disables a budget); `maxDocumentBytes` is the size above
+ * which a document is skipped with the single too-large diagnostic (0
+ * disables the skip).
+ */
+export interface RhoAnalysisConfig {
+  /** The analysis budget: a run outliving it is abandoned, publishing nothing. */
+  analysisTimeoutMs: number;
+  /** How long a request may wait behind an in-flight analysis before it answers cancelled. */
+  requestTimeoutMs: number;
+  /** The document size above which analysis is skipped (W0214) rather than served half-way. */
+  maxDocumentBytes: number;
+}
+
+/** The server's whole configuration, the `rho` section the client holds. */
+export interface RhoServerConfig {
+  inlay: RhoInlayConfig;
+  lint: RhoLintConfig;
+  format: RhoFormatConfig;
+  analysis: RhoAnalysisConfig;
+}
+
+/** The degrade budgets a session starts with, before any client says otherwise. */
+export const DEFAULT_RHO_ANALYSIS_CONFIG: RhoAnalysisConfig = {
+  analysisTimeoutMs: 30_000,
+  requestTimeoutMs: 10_000,
+  maxDocumentBytes: 1_048_576,
+};
+
+/** The configuration a session starts with, before any client says otherwise. */
+export const DEFAULT_RHO_CONFIG: RhoServerConfig = {
+  inlay: { typeHints: true, parameterHints: true },
+  lint: { disabled: [] },
+  format: { enabled: true },
+  analysis: { ...DEFAULT_RHO_ANALYSIS_CONFIG },
+};
+
+/**
+ * The partial `rho` section a client may send — `initializationOptions` at
+ * initialize, the `settings` of `workspace/didChangeConfiguration`, or the
+ * `workspace/configuration` pull's answer. Every namespace is optional and
+ * merged key-wise over what the server already holds, so a change to one
+ * namespace never resets the others and a missing key keeps its value.
+ */
+export interface RhoConfigPartial {
+  inlay?: Partial<RhoInlayConfig>;
+  lint?: Partial<RhoLintConfig>;
+  format?: Partial<RhoFormatConfig>;
+  analysis?: Partial<RhoAnalysisConfig>;
+}
+
+function readBool(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function readStringArray(value: unknown, fallback: string[]): string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string")
+    ? (value as string[])
+    : fallback;
+}
+
+/** A non-negative finite number, or the fallback (the wire is not to be trusted). */
+function readNonNegativeNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+/**
+ * Merge a partial `rho` section over a base configuration, key-wise. Unknown
+ * namespaces and wrongly-typed values are ignored (the client's shape is not
+ * to be trusted); a valid value always wins over the base. `disabled` is a
+ * replaced list, not a union: a client that narrows the list means the
+ * narrower list, and re-enabling a code must be expressible.
+ */
+export function mergeRhoConfig(base: RhoServerConfig, partial: RhoConfigPartial | undefined): RhoServerConfig {
+  if (partial === undefined || partial === null || typeof partial !== "object") return base;
+  const merged: RhoServerConfig = {
+    inlay: { ...base.inlay },
+    lint: { disabled: [...base.lint.disabled] },
+    format: { ...base.format },
+    analysis: { ...base.analysis },
+  };
+  if (partial.inlay !== undefined && partial.inlay !== null && typeof partial.inlay === "object") {
+    if ("typeHints" in partial.inlay) merged.inlay.typeHints = readBool(partial.inlay.typeHints, merged.inlay.typeHints);
+    if ("parameterHints" in partial.inlay) {
+      merged.inlay.parameterHints = readBool(partial.inlay.parameterHints, merged.inlay.parameterHints);
+    }
+  }
+  if (partial.lint !== undefined && partial.lint !== null && typeof partial.lint === "object") {
+    if ("disabled" in partial.lint) merged.lint.disabled = readStringArray(partial.lint.disabled, merged.lint.disabled);
+  }
+  if (partial.format !== undefined && partial.format !== null && typeof partial.format === "object") {
+    if ("enabled" in partial.format) merged.format.enabled = readBool(partial.format.enabled, merged.format.enabled);
+  }
+  if (partial.analysis !== undefined && partial.analysis !== null && typeof partial.analysis === "object") {
+    if ("analysisTimeoutMs" in partial.analysis) {
+      merged.analysis.analysisTimeoutMs = readNonNegativeNumber(
+        partial.analysis.analysisTimeoutMs,
+        merged.analysis.analysisTimeoutMs,
+      );
+    }
+    if ("requestTimeoutMs" in partial.analysis) {
+      merged.analysis.requestTimeoutMs = readNonNegativeNumber(
+        partial.analysis.requestTimeoutMs,
+        merged.analysis.requestTimeoutMs,
+      );
+    }
+    if ("maxDocumentBytes" in partial.analysis) {
+      merged.analysis.maxDocumentBytes = readNonNegativeNumber(
+        partial.analysis.maxDocumentBytes,
+        merged.analysis.maxDocumentBytes,
+      );
+    }
+  }
+  return merged;
+}
+
 export interface InitializeResult {
   capabilities: {
     textDocumentSync: 1;
@@ -272,7 +440,10 @@ export interface InitializeResult {
     };
     referencesProvider: true;
     implementationProvider: true;
+    declarationProvider: true;
+    typeDefinitionProvider: true;
     callHierarchyProvider: true;
+    typeHierarchyProvider: true;
     documentFormattingProvider: true;
     documentRangeFormattingProvider: true;
     codeActionProvider: {
@@ -283,7 +454,8 @@ export interface InitializeResult {
         tokenTypes: readonly string[];
         tokenModifiers: readonly string[];
       };
-      full: true;
+      full: boolean | { delta: boolean };
+      range?: boolean;
     };
     selectionRangeProvider: true;
     workspaceSymbolProvider: true;
@@ -359,9 +531,26 @@ interface ReferenceParams extends TextDocumentPositionParams {
   };
 }
 
-/** `textDocument/callHierarchy/incomingCalls` and `.../outgoingCalls`. */
+/** `callHierarchy/incomingCalls` and `.../outgoingCalls` (the LSP methods, unprefixed). */
 interface CallHierarchyCallsParams {
   item: CallHierarchyItem;
+}
+
+/** LSP 3.17 `TypeHierarchyItem`: the same shape a call-hierarchy item has. */
+export interface TypeHierarchyItem {
+  name: string;
+  kind: number;
+  uri: string;
+  /** The whole declaration, in the item's file. */
+  range: LspRange;
+  /** The name token, in the item's file. */
+  selectionRange: LspRange;
+  detail?: string;
+}
+
+/** `typeHierarchy/supertypes` and `.../subtypes`. */
+interface TypeHierarchyCallsParams {
+  item: TypeHierarchyItem;
 }
 
 interface DocumentFormattingParams {
@@ -377,9 +566,27 @@ interface SemanticTokensParams {
   textDocument: TextDocumentIdentifier;
 }
 
+interface SemanticTokensRangeParams {
+  textDocument: TextDocumentIdentifier;
+  range?: LspRange;
+}
+
+interface SemanticTokensDeltaParams {
+  textDocument: TextDocumentIdentifier;
+  previousResultId?: string;
+}
+
 /** The encoded semantic tokens: deltas per LSP, five numbers per token. */
 export interface SemanticTokens {
   data: number[];
+  /** Set on a full answer when the client asked for incremental sync. */
+  resultId?: string;
+}
+
+/** The `full/delta` answer: one edit splicing the changed token span. */
+export interface SemanticTokensDelta {
+  resultId: string;
+  edits: Array<{ start: number; deleteCount: number; data?: number[] }>;
 }
 
 interface CodeActionContext {
@@ -552,6 +759,8 @@ interface AnalysisJobHandle {
   dropReason: "superseded" | "request-cancel" | undefined;
   promise: Promise<void>;
   resolve: () => void;
+  /** The analysis budget's timer, armed while the job is on the worker. */
+  timeoutTimer: NodeJS.Timeout | undefined;
 }
 
 /** The file path behind a `file:` URI, or null for other schemes. */
@@ -951,9 +1160,50 @@ function groupPublish(group: ImportedGroup): ImportedPublished {
 }
 
 // ---------------------------------------------------------------------------
-// LSP Server Implementation
+// The degrade laws (timeouts, failure publishes, the degraded latch, the size skip)
 // ---------------------------------------------------------------------------
 
+/**
+ * The diagnostic code (W0214, the W02 block's next slot) the server publishes
+ * — alone — for a document above the size budget: the analysis is skipped
+ * rather than served half-way. The registry row lives in the compiler's
+ * diagnostics table like every W02xx code; this is its only raise site.
+ */
+export const DOCUMENT_TOO_LARGE_CODE = "W0214";
+
+/**
+ * The server-to-client notification that carries the degraded latch's state:
+ * `{ degraded: false, failures: 0 }` once after `initialized`, then on every
+ * latch and recovery transition. The extension renders it in the status bar;
+ * every other host can listen for the same shape.
+ */
+export const DEGRADED_NOTIFICATION_METHOD = "rho/degradedState";
+
+/** The `rho/degradedState` params: the latch's state and its failure streak. */
+export interface DegradedStateParams {
+  degraded: boolean;
+  /** The consecutive analysis failures behind the state (0 when healthy). */
+  failures: number;
+}
+
+/**
+ * How many consecutive analysis failures latch the degraded mode. Three, not
+ * one: a single failed analysis is published as a cleared panel (the
+ * no-stale law) and the next keystroke retries; a streak is what says the
+ * analysis infrastructure itself is unwell. Any completed analysis — fresh
+ * or recovered — resets the streak and clears the latch.
+ */
+export const DEGRADED_AFTER_FAILURES = 3;
+
+/**
+ * The one failure shape every analysis failure takes, whichever mode ran it:
+ * the stale-diagnostics law. A failed (or abandoned) analysis publishes
+ * NOTHING for the new text — the client's panel is cleared for the document
+ * and for the imported files the document's last good analysis spoke for —
+ * because diagnostics that survive from the previous text are a lie about
+ * the text on screen. The document state keeps its last good tables (the
+ * requests degrade to the previous answer) and nothing is memoized.
+ */
 export interface LspServerOptions {
   sendNotification: (method: string, params?: unknown) => void;
   onExit?: (exitCode: number) => void;
@@ -983,6 +1233,41 @@ export interface LspServerOptions {
    * the inline mode's surface.
    */
   workerAnalysis?: boolean;
+  /**
+   * The server-to-client request channel (`workspace/configuration` needs
+   * it): `sendRequest` writes one outgoing JSON-RPC request, and the
+   * transport routes the client's response back into `handleMessage`/
+   * `handleMessageAsync`, where the pending pull resolves. Absent: the
+   * server never pulls — the client pushes everything through
+   * `initializationOptions` and `workspace/didChangeConfiguration`.
+   */
+  sendRequest?: (request: JsonRpcRequest) => void;
+  /**
+   * The analysis budget the session starts with (ms): a worker run that
+   * outlives it is abandoned — the worker thread is terminated (a run hung
+   * inside a phase never reaches a checkpoint), the document publishes the
+   * failure shape (a cleared panel, never stale diagnostics), the failure
+   * joins the degraded streak, and every other queued job degrades to the
+   * inline analysis the way a lost worker's do. 0 disables the budget. The
+   * client's `rho.analysis.analysisTimeoutMs` (handshake or configuration
+   * change) overrides this for the session; the synchronous inline mode
+   * cannot interrupt a run, so the budget is the worker mode's law.
+   */
+  analysisTimeoutMs?: number;
+  /**
+   * How long a request may wait behind an in-flight analysis (ms) before it
+   * answers `RequestCancelled` naming the timeout — the client drops the
+   * answer instead of hanging its provider. 0 disables. The client's
+   * `rho.analysis.requestTimeoutMs` overrides this for the session.
+   */
+  requestTimeoutMs?: number;
+  /**
+   * The document size above which analysis is skipped (bytes, UTF-8): the
+   * document publishes the single W0214 too-large diagnostic instead of a
+   * half-served analysis. 0 disables. The client's
+   * `rho.analysis.maxDocumentBytes` overrides this for the session.
+   */
+  maxDocumentBytes?: number;
 }
 
 export class LspServer {
@@ -1010,7 +1295,21 @@ export class LspServer {
    * every project query needs an open document to anchor on.
    */
   private readonly callHierarchyAnchors = new Map<string, CallHierarchySymbol>();
+  /**
+   * The resolved type-hierarchy anchors the server handed out, keyed by the
+   * item's URI plus a monotonic stamp the item's selection range carries
+   * back: `supertypes` and `subtypes` resolve their item to the type's
+   * merged name and kind. A client-built item re-resolves from its own
+   * selection range in the open document, exactly as the call hierarchy's
+   * does.
+   */
+  private readonly typeHierarchyAnchors = new Map<
+    string,
+    { doc: DocumentState; name: string; kind: "struct" | "enum" | "trait"; selection: LspRange }
+  >();
+  private typeAnchorKey = 0;
   private readonly sendNotification: (method: string, params?: unknown) => void;
+  private readonly sendRequestToClient: ((request: JsonRpcRequest) => void) | undefined;
   private readonly onExit: ((exitCode: number) => void) | undefined;
   private readonly onProjectFileRead: ((path: string) => void) | undefined;
   private readonly onFileRechecked: ((filePath: string) => void) | undefined;
@@ -1041,13 +1340,56 @@ export class LspServer {
   /** Worker mode: the uri whose next job parks at its checkpoints. */
   private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
+  /** The latest semantic-tokens result per document (the delta sync's base). */
+  private readonly semanticTokensCache = new Map<string, { resultId: string; data: number[] }>();
+  private nextSemanticTokensId = 0;
+  /** The server's configuration, seeded by initialize and updated live. */
+  private config: RhoServerConfig = DEFAULT_RHO_CONFIG;
+  /**
+   * The degrade laws' budgets the session starts with: the host's explicit
+   * options, else the defaults. The client's `rho.analysis.*` section
+   * (handshake or a configuration change) overrides these per value — the
+   * handlers read the merged config, never these seeds directly.
+   */
+  private readonly budgetSeed: RhoAnalysisConfig;
+  /**
+   * The degraded latch: the consecutive analysis failures (the streak a
+   * completed analysis resets) and whether the threshold has latched the
+   * degraded mode. State changes ride `rho/degradedState` to the client;
+   * the extension renders them in the status bar.
+   */
+  private consecutiveAnalysisFailures = 0;
+  private degraded = false;
+  /**
+   * The deterministic failure seam's counters (see `failNextAnalysesFor`):
+   * per-document counts of upcoming dispatches that fail without running,
+   * the degrade laws' tests' way to drive the real failure path — worker
+   * and inline alike — without a sleep or a monkey patch.
+   */
+  private readonly faultDispatches = new Map<string, number>();
+  /** The id counter for the server's own outgoing requests. */
+  private nextServerRequestId = 0;
+  /** Outgoing request id -> the callback its response resolves. */
+  private readonly pendingServerRequests = new Map<string | number, (result: unknown) => void>();
 
   constructor(options: LspServerOptions) {
     this.sendNotification = options.sendNotification;
+    this.sendRequestToClient = options.sendRequest;
     this.onExit = options.onExit;
     this.onProjectFileRead = options.onProjectFileRead;
     this.onFileRechecked = options.onFileRechecked;
     this.workerAnalysis = options.workerAnalysis === true;
+    this.budgetSeed = {
+      analysisTimeoutMs: readNonNegativeNumber(options.analysisTimeoutMs, DEFAULT_RHO_ANALYSIS_CONFIG.analysisTimeoutMs),
+      requestTimeoutMs: readNonNegativeNumber(options.requestTimeoutMs, DEFAULT_RHO_ANALYSIS_CONFIG.requestTimeoutMs),
+      maxDocumentBytes: readNonNegativeNumber(options.maxDocumentBytes, DEFAULT_RHO_ANALYSIS_CONFIG.maxDocumentBytes),
+    };
+    this.config = { ...DEFAULT_RHO_CONFIG, analysis: { ...this.budgetSeed } };
+  }
+
+  /** The configuration the server currently serves with. */
+  get rhoConfig(): RhoServerConfig {
+    return this.config;
   }
 
   /**
@@ -1075,6 +1417,9 @@ export class LspServer {
       this.handleNotification(message);
       return undefined;
     }
+    // Neither request nor notification: a response to one of this server's
+    // own outgoing requests (the configuration pull), routed by id.
+    this.routeServerResponse(message);
     return undefined;
   }
 
@@ -1108,7 +1453,26 @@ export class LspServer {
       this.handleNotification(message);
       return undefined;
     }
+    this.routeServerResponse(message);
     return undefined;
+  }
+
+  /**
+   * A response to one of this server's own outgoing requests, routed by id
+   * to the pull that awaits it. An id nothing waits on (a stray response,
+   * one whose pull already timed its guard) is dropped: the server cannot
+   * answer it and must not treat it as a client error.
+   */
+  private routeServerResponse(message: JsonRpcMessage): void {
+    if (typeof message !== "object" || message === null || !("id" in message)) return;
+    if ("method" in message) return;
+    const id = (message as JsonRpcResponse).id;
+    if (id === null) return;
+    const pending = this.pendingServerRequests.get(id);
+    if (pending === undefined) return;
+    this.pendingServerRequests.delete(id);
+    const response = message as JsonRpcResponse;
+    pending(response.error === undefined ? response.result : undefined);
   }
 
   getDocument(uri: string): DocumentState | undefined {
@@ -1125,7 +1489,7 @@ export class LspServer {
     // `shutdown` carries `params: null`, and `typeof null` is "object" — the
     // guard must refuse it before the field reads below.
     if (p === undefined || p === null || typeof p !== "object") return undefined;
-    if (method === "textDocument/callHierarchy/incomingCalls" || method === "textDocument/callHierarchy/outgoingCalls") {
+    if (method === "callHierarchy/incomingCalls" || method === "callHierarchy/outgoingCalls") {
       return typeof p.item?.uri === "string" ? p.item.uri : undefined;
     }
     return typeof p.textDocument?.uri === "string" ? p.textDocument.uri : undefined;
@@ -1143,12 +1507,42 @@ export class LspServer {
     }
     // Deferred: wait out the document's analysis — and any newer dispatch
     // that supersedes it while waiting — then run the handler against the
-    // settled state, unless the request was cancelled meanwhile.
+    // settled state, unless the request was cancelled or the wait outlived
+    // the request budget. The budget's answer is `RequestCancelled` naming
+    // the timeout: the client drops the provider call cleanly instead of
+    // hanging on a wedged analysis, while the analysis itself keeps
+    // running and its own law decides what publishes.
     const promise = (async (): Promise<JsonRpcResponse> => {
-      for (;;) {
-        const current = this.jobs.get(uri);
-        if (current === undefined) break;
-        await current.promise;
+      const budget = this.config.analysis.requestTimeoutMs;
+      let timer: NodeJS.Timeout | undefined;
+      let timedOut = false;
+      const wait = (async () => {
+        for (;;) {
+          const current = this.jobs.get(uri);
+          if (current === undefined) break;
+          await current.promise;
+        }
+      })();
+      const timeout = budget > 0
+        ? new Promise<void>((resolve) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, budget);
+            timer.unref?.();
+          })
+        : undefined;
+      await (timeout !== undefined ? Promise.race([wait, timeout]) : wait);
+      if (timer !== undefined) clearTimeout(timer);
+      if (timedOut) {
+        return {
+          jsonrpc: "2.0",
+          id: request.id,
+          error: {
+            code: JSON_RPC_ERROR_CODES.REQUEST_CANCELLED,
+            message: `timed out after ${budget}ms waiting for the document's analysis`,
+          },
+        };
       }
       if (this.cancelledIds.has(request.id)) {
         return cancelledResponse(request.id);
@@ -1165,7 +1559,7 @@ export class LspServer {
           return {
             jsonrpc: "2.0",
             id: request.id,
-            result: this.onInitialize(),
+            result: this.onInitialize(request.params),
           };
         case "shutdown":
           this.shutdownRequested = true;
@@ -1249,6 +1643,46 @@ export class LspServer {
               request.params as TextDocumentPositionParams,
             ),
           };
+        case "textDocument/declaration":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onDeclaration(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "textDocument/typeDefinition":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onTypeDefinition(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "textDocument/prepareTypeHierarchy":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onPrepareTypeHierarchy(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "typeHierarchy/supertypes":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onTypeHierarchySupertypes(
+              request.params as TypeHierarchyCallsParams,
+            ),
+          };
+        case "typeHierarchy/subtypes":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onTypeHierarchySubtypes(
+              request.params as TypeHierarchyCallsParams,
+            ),
+          };
         case "textDocument/prepareCallHierarchy":
           return {
             jsonrpc: "2.0",
@@ -1257,7 +1691,7 @@ export class LspServer {
               request.params as TextDocumentPositionParams,
             ),
           };
-        case "textDocument/callHierarchy/incomingCalls":
+        case "callHierarchy/incomingCalls":
           return {
             jsonrpc: "2.0",
             id: request.id,
@@ -1265,7 +1699,7 @@ export class LspServer {
               request.params as CallHierarchyCallsParams,
             ),
           };
-        case "textDocument/callHierarchy/outgoingCalls":
+        case "callHierarchy/outgoingCalls":
           return {
             jsonrpc: "2.0",
             id: request.id,
@@ -1295,6 +1729,22 @@ export class LspServer {
             id: request.id,
             result: this.onSemanticTokens(
               request.params as SemanticTokensParams,
+            ),
+          };
+        case "textDocument/semanticTokens/full/delta":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onSemanticTokensDelta(
+              request.params as SemanticTokensDeltaParams,
+            ),
+          };
+        case "textDocument/semanticTokens/range":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onSemanticTokensRange(
+              request.params as SemanticTokensRangeParams,
             ),
           };
         case "textDocument/inlayHint":
@@ -1387,10 +1837,27 @@ export class LspServer {
     try {
       switch (notification.method) {
         case "initialized":
+          // The pull half of the configuration story: a client that answers
+          // server-initiated requests gets the `rho` section asked for once,
+          // after the handshake (LSP forbids requests before it). The push
+          // channels — initializationOptions and didChangeConfiguration —
+          // work without this; a host with no request channel loses nothing.
+          this.pullClientConfiguration();
+          // The startup self-check rides the initialized moment (the first
+          // moment the protocol allows server-to-client traffic): the
+          // artifact's recorded compiler hash against the compiler this
+          // process resolved, inert by law.
+          this.logStartupSelfCheck();
+          // The degraded latch's first announcement: the client learns the
+          // server's health state once, then hears every transition.
+          this.sendDegradedState();
           return;
         case "exit":
           this.disposeWorker();
           this.onExit?.(this.shutdownRequested ? 0 : 1);
+          return;
+        case "workspace/didChangeConfiguration":
+          this.onDidChangeConfiguration(notification.params);
           return;
         case "textDocument/didOpen":
           this.onDidOpen(notification.params as DidOpenTextDocumentParams);
@@ -1448,7 +1915,14 @@ export class LspServer {
   // Lifecycle
   // -------------------------------------------------------------------------
 
-  private onInitialize(): InitializeResult {
+  private onInitialize(params: unknown): InitializeResult {
+    // The client's `rho` section rides `initializationOptions` — the push
+    // half of the configuration story. The pull half (`workspace/
+    // configuration`) runs once the client confirms `initialized`. The
+    // merge base carries the host's budget seed, so a client that says
+    // nothing about `rho.analysis` keeps the host's numbers.
+    const options = (params as { initializationOptions?: unknown } | undefined)?.initializationOptions;
+    this.config = mergeRhoConfig({ ...DEFAULT_RHO_CONFIG, analysis: { ...this.budgetSeed } }, this.rhoSectionOf(options));
     return {
       capabilities: {
         textDocumentSync: 1,
@@ -1464,7 +1938,10 @@ export class LspServer {
         },
         referencesProvider: true,
         implementationProvider: true,
+        declarationProvider: true,
+        typeDefinitionProvider: true,
         callHierarchyProvider: true,
+        typeHierarchyProvider: true,
         documentFormattingProvider: true,
         documentRangeFormattingProvider: true,
         codeActionProvider: {
@@ -1475,7 +1952,10 @@ export class LspServer {
             tokenTypes: SEMANTIC_TOKEN_TYPES,
             tokenModifiers: SEMANTIC_TOKEN_MODIFIERS,
           },
-          full: true,
+          // Range answers the editor's visible window; delta answers the
+          // incremental re-encode over the client's previous result.
+          full: { delta: true },
+          range: true,
         },
         selectionRangeProvider: true,
         workspaceSymbolProvider: true,
@@ -1508,11 +1988,161 @@ export class LspServer {
     // cancel landed) from publishing over the newer claim.
     const generation = (this.analysisGenerations.get(uri) ?? 0) + 1;
     this.analysisGenerations.set(uri, generation);
+    // The size law: a document above the budget is skipped, not served
+    // half-way — one W0214 diagnostic instead of an analysis that would
+    // dominate every keystroke. The live layer still tracks the text (the
+    // dependents' overlay law), and the document's previous imported-file
+    // publishes go dark: this document's project is no longer being
+    // analyzed. Not a failure — the analysis infrastructure is healthy —
+    // so the degraded streak does not move.
+    const limit = this.config.analysis.maxDocumentBytes;
+    if (limit > 0 && Buffer.byteLength(text, "utf8") > limit) {
+      this.publishTooLarge(uri, generation, text);
+      return;
+    }
     if (this.workerAnalysis) {
       this.enqueueAnalysis(uri, version, text, generation);
       return;
     }
     this.runInlineAnalysis(uri, version, text, generation);
+  }
+
+  /**
+   * The deterministic failure seam (the degrade laws' tests, a host's
+   * rehearsal): the next `count` analysis dispatches for `uri` take the
+   * real failure path — the worker posts the same `failed` answer a
+   * throwing analysis produces, the inline path returns the same
+   * `{ status: "failed" }` shape — without a sleep, a monkey patch or a
+   * genuinely wedged compiler. Counters are consumed by dispatch; a
+   * dispatch with no remaining count runs normally.
+   */
+  failNextAnalysesFor(uri: string, count: number): void {
+    const next = (this.faultDispatches.get(uri) ?? 0) + count;
+    this.faultDispatches.set(uri, next);
+  }
+
+  /** Consumes one fault dispatch for `uri`, when one is queued. */
+  private takeFaultDispatch(uri: string): boolean {
+    const remaining = this.faultDispatches.get(uri) ?? 0;
+    if (remaining <= 0) return false;
+    if (remaining === 1) this.faultDispatches.delete(uri);
+    else this.faultDispatches.set(uri, remaining - 1);
+    return true;
+  }
+
+  /** The degraded streak advanced by one analysis failure: always logged,
+   * latched (and announced) when the streak reaches the threshold. */
+  private noteAnalysisFailure(uri: string, detail: string): void {
+    this.consecutiveAnalysisFailures += 1;
+    this.sendNotification("window/logMessage", {
+      type: MessageType.Warning,
+      message: `rho-lsp analysis failed for ${uri} (${detail}); failure ${this.consecutiveAnalysisFailures} of ${DEGRADED_AFTER_FAILURES} before the degraded mode latches`,
+    } satisfies LogMessageParams);
+    if (this.degraded || this.consecutiveAnalysisFailures < DEGRADED_AFTER_FAILURES) return;
+    this.degraded = true;
+    this.sendDegradedState();
+  }
+
+  /** A completed analysis: the streak resets, a latched degraded mode
+   * recovers (and says so) on this first success. */
+  private noteAnalysisSuccess(): void {
+    this.consecutiveAnalysisFailures = 0;
+    if (!this.degraded) return;
+    this.degraded = false;
+    this.sendDegradedState();
+  }
+
+  /** The latch's state to the client — the first announcement rides
+   * `initialized`, the rest every transition. */
+  private sendDegradedState(): void {
+    this.sendNotification(DEGRADED_NOTIFICATION_METHOD, {
+      degraded: this.degraded,
+      failures: this.consecutiveAnalysisFailures,
+    } satisfies DegradedStateParams);
+  }
+
+  /**
+   * The startup self-check of the compiler's identity: the artifact's
+   * recorded hash against the compiler this process resolved. Inert on
+   * every path — the verdict only lands in the client's log (a warning on
+   * a mismatch, a quiet line otherwise) and the session always continues.
+   */
+  private logStartupSelfCheck(): void {
+    try {
+      const result = selfCheckCompilerIdentity();
+      this.sendNotification("window/logMessage", {
+        type: result.status === "mismatch" ? MessageType.Warning : MessageType.Log,
+        message: identityCheckMessage(result),
+      } satisfies LogMessageParams);
+    } catch {
+      // The check itself threw: inert means inert — no verdict, no failure.
+    }
+  }
+
+  /** The degraded latch's current state, for hosts and tests. */
+  get degradedState(): DegradedStateParams {
+    return { degraded: this.degraded, failures: this.consecutiveAnalysisFailures };
+  }
+
+  /**
+   * The failure publish: an empty diagnostic list for the document (the
+   * client's panel cannot keep the previous text's findings), the same
+   * darkness for the imported files this document's last good analysis
+   * spoke for, and the degraded streak advanced. Generation-guarded like
+   * every publish — a superseded failure never speaks over the newer
+   * dispatch's claim.
+   */
+  private publishAnalysisFailure(uri: string, generation: number, detail: string): void {
+    this.noteAnalysisFailure(uri, detail);
+    if (this.analysisGenerations.get(uri) !== generation) return;
+    this.sendNotification("textDocument/publishDiagnostics", {
+      uri,
+      diagnostics: [],
+    } satisfies PublishDiagnosticsParams);
+    this.clearImportedPublishers(uri);
+  }
+
+  /**
+   * The imported files the document `uri` last published diagnostics for go
+   * dark (their findings came from this document's project walk, which no
+   * longer holds). A file that is itself open keeps its own analysis's
+   * publish. Shared by the failure publish, the too-large skip and the
+   * document close.
+   */
+  private clearImportedPublishers(uri: string): void {
+    const importedUris = this.importedPublishers.get(uri);
+    if (importedUris === undefined) return;
+    this.importedPublishers.delete(uri);
+    for (const importedUri of importedUris) {
+      if (!this.documents.has(importedUri)) {
+        this.sendNotification("textDocument/publishDiagnostics", {
+          uri: importedUri,
+          diagnostics: [],
+        } satisfies PublishDiagnosticsParams);
+      }
+    }
+  }
+
+  /** The size law's publish: exactly one W0214 diagnostic spanning the
+   * document's first line, nothing else analyzed or served. */
+  private publishTooLarge(uri: string, generation: number, text: string): void {
+    if (this.analysisGenerations.get(uri) !== generation) return;
+    const bytes = Buffer.byteLength(text, "utf8");
+    const limit = this.config.analysis.maxDocumentBytes;
+    const newline = text.indexOf("\n");
+    const end = newline === -1 ? Math.min(text.length, 1) : Math.min(newline + 1, text.length);
+    const diagnostic: Diagnostic = {
+      severity: "warning",
+      message: `this document is too large to analyze (${bytes} bytes; the limit is ${limit}) — the language server skips it rather than serve a half-answer`,
+      start: 0,
+      end,
+      code: DOCUMENT_TOO_LARGE_CODE,
+    };
+    this.sendNotification("textDocument/publishDiagnostics", {
+      uri,
+      diagnostics: [diagnosticToLsp(text, diagnostic, uri)],
+    } satisfies PublishDiagnosticsParams);
+    this.clearImportedPublishers(uri);
   }
 
   /** The current text of an open buffer by resolved path, or undefined. */
@@ -1566,7 +2196,12 @@ export class LspServer {
     if (filePath === null) {
       // A document without a file path (an untitled buffer) has no project
       // to walk: the single-file analysis is the whole answer, its lints
-      // over the buffer text, and the empty snapshot trivially holds.
+      // over the buffer text, and the empty snapshot trivially holds. The
+      // fault seam fails it like any other dispatch.
+      if (this.takeFaultDispatch(uri)) {
+        this.publishAnalysisFailure(uri, generation, "injected fault");
+        return;
+      }
       const state: DocumentState = {
         uri,
         version,
@@ -1582,7 +2217,15 @@ export class LspServer {
         importedPublished: [],
         state,
       });
+      this.noteAnalysisSuccess();
       this.publishAnalyzed(uri, generation, text, published, [], state);
+      return;
+    }
+
+    // The fault seam: this dispatch fails without running, the exact shape
+    // a throwing analysis takes (nothing computed, nothing memoized).
+    if (this.takeFaultDispatch(uri)) {
+      this.publishAnalysisFailure(uri, generation, "injected fault");
       return;
     }
 
@@ -1612,12 +2255,11 @@ export class LspServer {
     );
     if (result.status === "failed") {
       // The analysis infrastructure threw outside the check (the single-file
-      // assembly): report like any internal error and publish nothing this
-      // round — the same posture the inline throw had before the job split.
-      this.sendNotification("window/logMessage", {
-        type: MessageType.Error,
-        message: `Internal error analyzing ${uri}`,
-      } satisfies LogMessageParams);
+      // assembly): the failure shape — the client's panel cleared for this
+      // text (never the previous text's diagnostics), the imported-file
+      // publishes gone dark, the degraded streak advanced — and nothing
+      // memoized, so the fresh path reruns on the next change.
+      this.publishAnalysisFailure(uri, generation, "the analysis threw");
       return;
     }
     const importedPublished = result.importedGroups.map(groupPublish);
@@ -1637,6 +2279,7 @@ export class LspServer {
       }
     }
     this.onFileRechecked?.(filePath);
+    this.noteAnalysisSuccess();
     this.publishAnalyzed(uri, generation, text, result.published, importedPublished, {
       uri,
       version,
@@ -1709,6 +2352,10 @@ export class LspServer {
         ...(scopes.length > 0 ? { scopes, dependencyUnits: dependencyUnitsFor(scopes) } : {}),
         ...(manifestTarget(filePath)),
         lintAll: false,
+        // The fault seam rides the spec across the worker boundary: the
+        // worker's runAnalysis returns the failed shape before running, and
+        // the failed message takes the same road a thrown analysis does.
+        ...(this.takeFaultDispatch(uri) ? { fault: "throw" as const } : {}),
       },
       universe: new Map(),
       dirs: new Map(),
@@ -1718,6 +2365,7 @@ export class LspServer {
       dropReason: undefined,
       promise,
       resolve: promiseResolve,
+      timeoutTimer: undefined,
     };
     this.jobs.set(uri, job);
     this.jobQueue.push(job);
@@ -1819,6 +2467,76 @@ export class LspServer {
       this.holdRequestedFor = undefined;
     }
     worker.postMessage({ type: "run", seq, spec: job.spec, files: job.universe, dirs: job.dirs });
+    this.armJobTimeout(job);
+  }
+
+  /**
+   * The analysis budget: a run on the worker must answer within the
+   * session's `analysisTimeoutMs`. The checkpoints bound an abandoned
+   * run's tail, but a run hung INSIDE a phase never reaches one — the only
+   * honest answer is to terminate the thread. Armed per post (a `need`
+   * round re-arms), cleared on every exit path; never holds the process.
+   */
+  private armJobTimeout(job: AnalysisJobHandle): void {
+    this.clearJobTimeout(job);
+    const budget = this.config.analysis.analysisTimeoutMs;
+    if (!(budget > 0)) return;
+    job.timeoutTimer = setTimeout(() => this.onAnalysisTimeout(job), budget);
+    job.timeoutTimer.unref?.();
+  }
+
+  private clearJobTimeout(job: AnalysisJobHandle): void {
+    if (job.timeoutTimer !== undefined) {
+      clearTimeout(job.timeoutTimer);
+      job.timeoutTimer = undefined;
+    }
+  }
+
+  /**
+   * The budget fired while the job is still the document's live claim: the
+   * run is presumed wedged. The job takes the failure shape (cleared panel,
+   * no stale diagnostics, the degraded streak advanced), the worker thread
+   * is terminated (stealing its state first, so the exit event does not
+   * double-report), and every other affected job degrades to the inline
+   * analysis exactly as a lost worker's do — except the timed-out
+   * document's, which must NOT run inline: a genuinely hung compiler would
+   * hang the server thread with it. The document recovers on its next
+   * dispatch.
+   */
+  private onAnalysisTimeout(job: AnalysisJobHandle): void {
+    job.timeoutTimer = undefined;
+    if (job.dropReason !== undefined || this.jobs.get(job.uri) !== job) return;
+    const seq = job.seq;
+    this.jobs.delete(job.uri);
+    if (seq !== undefined) this.workerJobs.delete(seq);
+    job.resolve();
+    const worker = this.workerThread;
+    if (worker === undefined) return;
+    // Steal the worker state synchronously: the exit event's guard sees a
+    // different (undefined) thread and stays quiet.
+    this.workerThread = undefined;
+    this.workerJobs.clear();
+    this.workerRunning = false;
+    void worker.worker.terminate();
+    this.sendNotification("window/logMessage", {
+      type: MessageType.Warning,
+      message: `rho-lsp analysis for ${job.uri} exceeded its budget (${this.config.analysis.analysisTimeoutMs}ms); the worker thread was terminated and will restart on demand`,
+    } satisfies LogMessageParams);
+    this.publishAnalysisFailure(job.uri, job.generation, `timed out after ${this.config.analysis.analysisTimeoutMs}ms`);
+    // The remaining jobs (queued or riding the terminated thread) re-run
+    // inline, minus the timed-out document — the onWorkerLost law.
+    const affected = [...this.jobQueue, ...this.jobs.values()];
+    this.jobQueue.length = 0;
+    const seen = new Set<string>();
+    for (const affectedJob of affected) {
+      if (seen.has(affectedJob.uri)) continue;
+      seen.add(affectedJob.uri);
+      this.clearJobTimeout(affectedJob);
+      this.jobs.delete(affectedJob.uri);
+      affectedJob.resolve();
+      const text = this.liveDocuments.get(affectedJob.uri)?.text ?? affectedJob.text;
+      this.runInlineAnalysis(affectedJob.uri, affectedJob.version, text, affectedJob.generation);
+    }
   }
 
   private onWorkerMessage(msg: WorkerOutbound): void {
@@ -1865,6 +2583,7 @@ export class LspServer {
           files: needJob.universe,
           dirs: needJob.dirs,
         });
+        this.armJobTimeout(needJob);
         return;
       }
       case "ok": {
@@ -1872,6 +2591,7 @@ export class LspServer {
         this.dropWorkerJob(okJob ?? undefined, "seq" in msg ? msg.seq : undefined);
         this.workerRunning = false;
         if (okJob === undefined) return;
+        this.clearJobTimeout(okJob);
         okJob.resolve();
         if (okJob.dropReason !== undefined || this.jobs.get(okJob.uri) !== okJob) {
           // A cancel that landed past the last checkpoint, or a supersede:
@@ -1907,6 +2627,7 @@ export class LspServer {
         }
         if (this.jobs.get(okJob.uri) === okJob) this.jobs.delete(okJob.uri);
         this.onFileRechecked?.(okJob.spec.rootPath);
+        this.noteAnalysisSuccess();
         this.publishAnalyzed(okJob.uri, okJob.generation, okJob.text, msg.published as Diagnostic[], importedPublished, {
           uri: okJob.uri,
           version: okJob.version,
@@ -1920,6 +2641,7 @@ export class LspServer {
         this.dropWorkerJob(cancelledJob, msg.seq);
         this.workerRunning = false;
         if (cancelledJob !== undefined) {
+          this.clearJobTimeout(cancelledJob);
           cancelledJob.resolve();
           if (this.jobs.get(cancelledJob.uri) === cancelledJob) this.jobs.delete(cancelledJob.uri);
         }
@@ -1927,12 +2649,20 @@ export class LspServer {
         return;
       }
       case "failed": {
+        // The analysis threw (or the fault seam fired): the failure shape —
+        // the document's panel cleared for its current text (never the
+        // previous text's diagnostics), its imported-file publishes gone
+        // dark, the degraded streak advanced — and nothing memoized, so
+        // the next dispatch runs the fresh path. The requests waiting on
+        // this job answer from the last good state.
         const failedJob = this.workerJobs.get("seq" in msg ? msg.seq : -1);
         this.dropWorkerJob(failedJob, "seq" in msg ? msg.seq : undefined);
         this.workerRunning = false;
         if (failedJob !== undefined) {
+          this.clearJobTimeout(failedJob);
           failedJob.resolve();
           if (this.jobs.get(failedJob.uri) === failedJob) this.jobs.delete(failedJob.uri);
+          this.publishAnalysisFailure(failedJob.uri, failedJob.generation, "the analysis threw");
         }
         this.pump();
         return;
@@ -1957,6 +2687,7 @@ export class LspServer {
     for (const job of affected) {
       if (seen.has(job.uri)) continue;
       seen.add(job.uri);
+      this.clearJobTimeout(job);
       this.jobs.delete(job.uri);
       job.resolve();
       const text = this.liveDocuments.get(job.uri)?.text ?? job.text;
@@ -2023,9 +2754,105 @@ export class LspServer {
     this.workerJobs.clear();
     this.workerRunning = false;
     this.jobQueue.length = 0;
-    for (const job of this.jobs.values()) job.resolve();
+    for (const job of this.jobs.values()) {
+      this.clearJobTimeout(job);
+      job.resolve();
+    }
     this.jobs.clear();
     void worker.terminate();
+  }
+
+  // -------------------------------------------------------------------------
+  // Configuration (rho.inlay.* / rho.lint.* / rho.format.*)
+  // -------------------------------------------------------------------------
+
+  /**
+   * The `rho` section out of one of the three carrier shapes the client may
+   * use: `initializationOptions` (the section itself), `workspace/
+   * didChangeConfiguration`'s `settings` (either the whole settings tree
+   * with the section under `rho`, or the section directly), or the
+   * `workspace/configuration` pull's answer (one element per requested
+   * item, the section itself). Anything else reads as "no section".
+   */
+  private rhoSectionOf(value: unknown): RhoConfigPartial | undefined {
+    if (value === undefined || value === null || typeof value !== "object") return undefined;
+    const record = value as Record<string, unknown>;
+    if (
+      record.inlay !== undefined ||
+      record.lint !== undefined ||
+      record.format !== undefined ||
+      record.analysis !== undefined
+    ) {
+      return record as RhoConfigPartial;
+    }
+    if (record.rho !== undefined && record.rho !== null && typeof record.rho === "object") {
+      return record.rho as RhoConfigPartial;
+    }
+    return undefined;
+  }
+
+  /**
+   * The one door a configuration change walks through, whichever channel
+   * carried it. The merged config applies to the next request of each kind
+   * (inlay hints and formatting are pull-shaped, so the next request
+   * answers under the new knobs); the lint filter is publish-shaped, so a
+   * change to it re-publishes every open document's diagnostics — the
+   * panel's view follows the setting without the user touching a buffer.
+   */
+  private applyConfiguration(section: unknown): void {
+    const next = mergeRhoConfig(this.config, this.rhoSectionOf(section));
+    const lintChanged =
+      next.lint.disabled.length !== this.config.lint.disabled.length ||
+      next.lint.disabled.some((code, i) => code !== this.config.lint.disabled[i]);
+    this.config = next;
+    if (lintChanged) this.republishOpenDocuments();
+  }
+
+  /**
+   * Re-run the publish for every open document under the current config.
+   * The per-document memo serves the analysis when the text still holds —
+   * the lint filter is applied at publish time from the live config — and
+   * a document whose memo does not hold re-analyzes, the same fresh path a
+   * text change takes. The generation guard keeps a superseded re-publish
+   * from overrunning an in-flight analysis.
+   */
+  private republishOpenDocuments(): void {
+    for (const [uri, live] of this.liveDocuments) {
+      this.analyzeAndPublish(uri, live.version, live.text);
+    }
+  }
+
+  /**
+   * The configuration pull: one `workspace/configuration` request naming the
+   * `rho` section, answered on the same transport. Fire-and-forget with a
+   * bounded pending set — the pull is a convenience over the push channels,
+   * and a client that never answers simply leaves the request pending (the
+   * next pull's id replaces nothing; the set cannot grow without bound
+   * because there is exactly one pull per session).
+   */
+  private pullClientConfiguration(): void {
+    if (this.sendRequestToClient === undefined) return;
+    const id = `rho-cfg-${this.nextServerRequestId++}`;
+    const request: JsonRpcRequest = {
+      jsonrpc: "2.0",
+      id,
+      method: "workspace/configuration",
+      params: { items: [{ section: "rho" }] },
+    };
+    this.pendingServerRequests.set(id, (result) => {
+      const section = Array.isArray(result) ? result[0] : undefined;
+      if (section !== undefined && section !== null) this.applyConfiguration(section);
+    });
+    this.sendRequestToClient(request);
+  }
+
+  private onDidChangeConfiguration(params: unknown): void {
+    const settings = (params as { settings?: unknown } | undefined)?.settings;
+    // The LSP shape is the whole settings tree with the section under the
+    // server's own key (`settings.rho`); a client that pushes only the
+    // changed section spells the section itself — `rhoSectionOf` accepts
+    // both.
+    this.applyConfiguration(settings);
   }
 
   /** Store the newest analysis and publish its diagnostics, if still newest. */
@@ -2042,9 +2869,11 @@ export class LspServer {
     // the newest analysis, and the diagnostics below would only drag an
     // older snapshot's view of it to the client.
     if (this.analysisGenerations.get(uri) !== generation) return;
+    const disabled = new Set(this.config.lint.disabled);
+    const visible = disabled.size === 0 ? published : published.filter((d) => d.code === undefined || !disabled.has(d.code));
     const params: PublishDiagnosticsParams = {
       uri,
-      diagnostics: published.map((d) => diagnosticToLsp(text, d, uri)),
+      diagnostics: visible.map((d) => diagnosticToLsp(text, d, uri)),
     };
     this.sendNotification("textDocument/publishDiagnostics", params);
     // The imported files' own diagnostics, under their own URIs. A file that
@@ -2059,7 +2888,11 @@ export class LspServer {
       current.add(entry.uri);
       this.sendNotification("textDocument/publishDiagnostics", {
         uri: entry.uri,
-        diagnostics: entry.diagnostics,
+        diagnostics: disabled.size === 0
+          ? entry.diagnostics
+          : entry.diagnostics.filter(
+              (d) => d.code === undefined || typeof d.code !== "string" || !disabled.has(d.code),
+            ),
       } satisfies PublishDiagnosticsParams);
     }
     // A URI this root published before but no longer groups (the import was
@@ -2088,7 +2921,8 @@ export class LspServer {
     if (params?.textDocument === undefined) return;
     const { uri, version } = params.textDocument;
     const existing = this.documents.get(uri);
-    if (existing === undefined) {
+    const live = this.liveDocuments.get(uri);
+    if (existing === undefined && live === undefined) {
       // A didChange for a never-opened document has no base text: applying
       // its ranged changes against "" would invent a document the client
       // never opened. Notifications cannot error, so the change is dropped
@@ -2096,21 +2930,24 @@ export class LspServer {
       // into the document store.
       return;
     }
+    // A failed analysis never replaced the analyzed state, so the base the
+    // edits apply against is the live layer — the exact text of the last
+    // didOpen/didChange, which is what the client edited against. The
+    // analyzed state is only the fallback for a document the live layer
+    // somehow lost.
+    const baseText = live?.text ?? existing!.text;
+    const baseVersion = live?.version ?? existing!.version;
     // A version below the stored one is an out-of-order or replayed
     // notification: its edits are stale, the stored state is already newer.
     // An equal-or-newer version is the document moving forward and is
     // analyzed. A client that omits the version (the interface types it as
     // required, but the wire is not to be trusted) keeps the old behavior:
     // every change is analyzed.
-    if (
-      typeof version === "number" &&
-      typeof existing.version === "number" &&
-      version < existing.version
-    ) {
+    if (typeof version === "number" && typeof baseVersion === "number" && version < baseVersion) {
       return;
     }
     const updatedText = applyContentChanges(
-      existing.text,
+      baseText,
       params.contentChanges ?? [],
     );
     this.trackLiveDocument(uri, updatedText, version);
@@ -2186,20 +3023,9 @@ export class LspServer {
     this.analysisMemo.delete(uri);
     // The imported files this document published diagnostics for go dark
     // with it: their findings came from this document's project walk, and
-    // no open analysis holds them anymore. A file that is itself open keeps
-    // its own publish.
-    const importedUris = this.importedPublishers.get(uri);
-    if (importedUris !== undefined) {
-      this.importedPublishers.delete(uri);
-      for (const importedUri of importedUris) {
-        if (!this.documents.has(importedUri)) {
-          this.sendNotification("textDocument/publishDiagnostics", {
-            uri: importedUri,
-            diagnostics: [],
-          } satisfies PublishDiagnosticsParams);
-        }
-      }
-    }
+    // no open analysis holds them anymore (the same law the failure
+    // publish and the too-large skip serve).
+    this.clearImportedPublishers(uri);
     const clearParams: PublishDiagnosticsParams = { uri, diagnostics: [] };
     this.sendNotification("textDocument/publishDiagnostics", clearParams);
   }
@@ -3477,6 +4303,137 @@ export class LspServer {
     });
   }
 
+  // -------------------------------------------------------------------------
+  // Go to Declaration / Go to Type Definition
+  // -------------------------------------------------------------------------
+
+  /**
+   * Go to Declaration: rho has no forward declarations — every declaration
+   * is its own definition — so the honest answer is exactly the definition
+   * answer. The capability exists so the editor's Go to Declaration command
+   * works instead of falling back to nothing.
+   */
+  private onDeclaration(params: TextDocumentPositionParams | undefined): LspLocation | null {
+    return this.onDefinition(params);
+  }
+
+  /**
+   * Go to Type Definition: the declaration of the TYPE the position's symbol
+   * carries. A binding (let, parameter, pattern, loop or closure variable)
+   * answers from the checker's own resolved type — the same table the hover
+   * reads, so an inferred generic instance answers its concrete base; a
+   * function or method answers its return type; a constant answers its
+   * declared type; a type name in a type position, a struct literal's name
+   * or a field's use answers the field's declared type; a trait name (a
+   * `dyn` bound) answers the trait itself. A primitive, a builtin generic
+   * (`Option` and kin), a fn-typed value or an unresolved symbol answer
+   * null — no user declaration exists to open.
+   */
+  private onTypeDefinition(params: TextDocumentPositionParams | undefined): LspLocation | null {
+    if (params?.textDocument === undefined || params.position === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const offset = positionToOffset(doc.text, params.position);
+
+    const typeName = this.typeNameAt(doc, offset);
+    if (typeName !== undefined) return this.locationForTypeName(doc, typeName);
+
+    // No rename target (a field access, a type position): the AST context
+    // names the shapes the target walk cannot.
+    const ctx = findAstContext(doc.module, offset);
+    if (ctx !== undefined) {
+      if (ctx.kind === "type") {
+        return this.locationForTypeName(doc, ctx.name);
+      }
+      if (ctx.kind === "structLitName") {
+        return this.locationForTypeName(doc, ctx.structName);
+      }
+      if (ctx.kind === "fieldAccess") {
+        const objType = doc.analysis?.typeOf.get(ctx.object);
+        if (objType !== undefined && objType.kind === "struct") {
+          const structDecl = findStructDecl(doc.module, objType.def.name);
+          const field = structDecl?.fields.find((f) => f.name === ctx.field);
+          if (field !== undefined) {
+            return this.locationForTypeName(doc, baseTypeName(formatTypeExpr(field.type)));
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The merged type name the position's symbol carries (`Point`,
+   * `vec.Cell`, a trait's merged name for a `dyn` use), read off the same
+   * resolution rename uses. Undefined when the symbol carries no
+   * user-declared type.
+   */
+  private typeNameAt(doc: DocumentState, offset: number): string | undefined {
+    const at = spanToRange(doc.text, { start: offset, end: offset }).start;
+    const target = resolveRenameTargetAt(doc, at);
+    if (target !== null && target !== undefined) {
+      switch (target.kind) {
+        case "local": {
+          const fn = findEnclosingFn(doc.module, offset);
+          if (fn === undefined) return undefined;
+          const word = doc.text.slice(target.siteSpan?.start ?? target.nameSpan.start, target.siteSpan?.end ?? target.nameSpan.end);
+          const local = visibleLocalAt(fn, offset, word, doc.analysis);
+          return local?.resolvedType !== undefined ? mergedTypeNameOf(local.resolvedType) : undefined;
+        }
+        case "fn":
+        case "method": {
+          const sig = doc.analysis?.functions.get(target.qualifiedName ?? target.name);
+          return sig !== undefined ? mergedTypeNameOf(sig.returnType) : undefined;
+        }
+        case "const": {
+          const def = doc.analysis?.consts.get(target.qualifiedName ?? target.name);
+          return def !== undefined ? mergedTypeNameOf(def.type) : undefined;
+        }
+        case "trait":
+          // A trait name in a `dyn` bound is itself the type definition.
+          return target.qualifiedName ?? target.name;
+        case "struct":
+        case "enum":
+          // A type's own name: the type definition is the declaration.
+          return target.qualifiedName ?? target.name;
+        case "variant":
+          return target.variantName !== undefined
+            ? (target.qualifiedName ?? target.name)
+            : undefined;
+        default:
+          return undefined;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * The location of a type by its merged name: a qualified name resolves
+   * through the imported item's own file, a plain name through this
+   * document's structs, enums and traits. A primitive or builtin generic
+   * name finds no declaration and answers null.
+   */
+  private locationForTypeName(doc: DocumentState, name: string): LspLocation | null {
+    if (name.includes(".")) {
+      const parts = name.split(".");
+      if (parts.length !== 2) return null;
+      return this.locationForImportedItem(doc, parts[0]!, parts[1]!);
+    }
+    const structDecl = findStructDecl(doc.module, name);
+    if (structDecl !== undefined) {
+      return { uri: doc.uri, range: spanToRange(doc.text, structDecl.nameSpan) };
+    }
+    const enumDecl = findEnumDecl(doc.module, name);
+    if (enumDecl !== undefined) {
+      return { uri: doc.uri, range: spanToRange(doc.text, enumDecl.nameSpan) };
+    }
+    const traitDecl = findTraitDecl(doc.module, name);
+    if (traitDecl !== undefined) {
+      return { uri: doc.uri, range: spanToRange(doc.text, traitDecl.nameSpan) };
+    }
+    return null;
+  }
+
   /**
    * The callable the position names, as a call-hierarchy item: the item is
    * always the declaration, whether the caret sat on it or on a use site —
@@ -3590,6 +4547,178 @@ export class LspServer {
         ? { detail: symbol.target.qualifiedName }
         : {}),
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // Type Hierarchy
+  // -------------------------------------------------------------------------
+
+  /**
+   * The type the position resolves to, as a hierarchy item: a struct, an
+   * enum or a trait — the item is always the declaration, whether the caret
+   * sat on the declaration or on any use site the rename resolution names.
+   * Null off a type (a fn, a local, a field — the hierarchy has no root
+   * there).
+   */
+  private onPrepareTypeHierarchy(params: TextDocumentPositionParams | undefined): TypeHierarchyItem[] | null {
+    if (params?.textDocument === undefined || params.position === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const target = resolveRenameTargetAt(doc, params.position);
+    if (target === null || target === undefined) return null;
+    if (target.kind !== "struct" && target.kind !== "enum" && target.kind !== "trait") return null;
+    const item = this.typeHierarchyItemFor(doc, target.qualifiedName ?? target.name);
+    return item !== null ? [item] : null;
+  }
+
+  /**
+   * The supertypes of the prepared type — the traits its impl blocks
+   * satisfy, the rho reading of the hierarchy's upper half (rho has no
+   * trait inheritance and no structural supertypes, so a trait itself has
+   * none above it). Each item is the trait's declaration, in its own file.
+   */
+  private onTypeHierarchySupertypes(params: { item: TypeHierarchyItem } | undefined): TypeHierarchyItem[] | null {
+    const resolved = params?.item !== undefined ? this.typeAnchorForItem(params.item) : null;
+    if (resolved === null) return null;
+    const { doc, name } = resolved;
+    const plain = name.split(".").pop()!;
+    const items: TypeHierarchyItem[] = [];
+    const seen = new Set<string>();
+    for (const item of doc.module.items) {
+      if (item.kind !== "ImplDecl" || item.traitName === undefined || item.traitName === "<error>") continue;
+      if (!this.implTargets(doc, item, plain, name)) continue;
+      const traitDecl = findTraitDecl(doc.module, item.traitName);
+      if (traitDecl === undefined) continue;
+      const traitItem = this.typeHierarchyItemForNode(doc, traitDecl, "trait");
+      if (traitItem !== null && !seen.has(`${traitItem.uri}#${traitItem.selectionRange.start.line}:${traitItem.selectionRange.start.character}`)) {
+        seen.add(`${traitItem.uri}#${traitItem.selectionRange.start.line}:${traitItem.selectionRange.start.character}`);
+        items.push(traitItem);
+      }
+    }
+    return items;
+  }
+
+  /**
+   * The subtypes of the prepared trait — the types whose impl blocks
+   * satisfy it, the hierarchy's lower half (a struct or enum has no
+   * subtypes: rho has no inheritance between types). Each item is the
+   * implementing type's declaration, in its own file — the merged tables
+   * key it, so an imported implementor answers its own file's coordinates.
+   */
+  private onTypeHierarchySubtypes(params: { item: TypeHierarchyItem } | undefined): TypeHierarchyItem[] | null {
+    const resolved = params?.item !== undefined ? this.typeAnchorForItem(params.item) : null;
+    if (resolved === null) return null;
+    const { doc, name, kind } = resolved;
+    if (kind !== "trait") return [];
+    const items: TypeHierarchyItem[] = [];
+    const seen = new Set<string>();
+    for (const item of doc.module.items) {
+      if (item.kind !== "ImplDecl" || item.traitName !== name) continue;
+      const base = baseTypeName(formatTypeExpr(item.targetType));
+      if (base === "<error>" || base === "") continue;
+      // The impl's own module prefixes the merged name; a cross-module impl
+      // spelling the qualified name answers as written.
+      const implModule = moduleIndexForSpan(doc, item.span);
+      const internal = implModule === 0 ? "" : `${doc.project?.modules[implModule]?.name ?? ""}.`;
+      const merged = base.includes(".") ? base : `${internal}${base}`;
+      const typeItem = this.typeHierarchyItemFor(doc, merged);
+      if (typeItem !== null && !seen.has(`${typeItem.uri}#${typeItem.selectionRange.start.line}:${typeItem.selectionRange.start.character}`)) {
+        seen.add(`${typeItem.uri}#${typeItem.selectionRange.start.line}:${typeItem.selectionRange.start.character}`);
+        items.push(typeItem);
+      }
+    }
+    return items;
+  }
+
+  /** Whether one impl block targets the named type (its own module's plain
+   * spelling, or the qualified spelling a cross-module impl writes). */
+  private implTargets(doc: DocumentState, impl: ImplDecl, plain: string, qualified: string): boolean {
+    const base = baseTypeName(formatTypeExpr(impl.targetType));
+    if (base === qualified) return true;
+    if (base !== plain) return false;
+    // A plain spelling only names this type inside the type's own module.
+    const implModule = moduleIndexForSpan(doc, impl.span);
+    const typeModule = moduleIndexForSpan(doc, findStructDecl(doc.module, qualified)?.nameSpan ?? findEnumDecl(doc.module, qualified)?.nameSpan ?? { start: -1, end: -1 });
+    return implModule === typeModule;
+  }
+
+  /** The prepared type by its item: the stash first, then the open file. */
+  private typeAnchorForItem(item: TypeHierarchyItem): { doc: DocumentState; name: string; kind: "struct" | "enum" | "trait" } | null {
+    for (const [key, anchor] of this.typeHierarchyAnchors) {
+      if (!key.startsWith(`${item.uri}|`)) continue;
+      if (sameRange(anchor.selection, item.selectionRange)) {
+        return { doc: anchor.doc, name: anchor.name, kind: anchor.kind };
+      }
+    }
+    // A client-built item: the selection names the declaration in an open
+    // file — re-resolve it the way prepare would.
+    const doc = this.documents.get(item.uri);
+    if (doc === undefined) return null;
+    const target = resolveRenameTargetAt(doc, item.selectionRange.start);
+    if (target === null || target === undefined) return null;
+    if (target.kind !== "struct" && target.kind !== "enum" && target.kind !== "trait") return null;
+    return { doc, name: target.qualifiedName ?? target.name, kind: target.kind };
+  }
+
+  /** The hierarchy item for a type by its merged name, stashing the anchor. */
+  private typeHierarchyItemFor(doc: DocumentState, name: string): TypeHierarchyItem | null {
+    const structDecl = findStructDecl(doc.module, name);
+    if (structDecl !== undefined) return this.typeHierarchyItemForNode(doc, structDecl, "struct");
+    const enumDecl = findEnumDecl(doc.module, name);
+    if (enumDecl !== undefined) return this.typeHierarchyItemForNode(doc, enumDecl, "enum");
+    const traitDecl = findTraitDecl(doc.module, name);
+    if (traitDecl !== undefined) return this.typeHierarchyItemForNode(doc, traitDecl, "trait");
+    return null;
+  }
+
+  /** The item for one merged declaration node, mapped into its own file. */
+  private typeHierarchyItemForNode(
+    doc: DocumentState,
+    decl: { name: string; nameSpan: Span; span: Span },
+    kind: "struct" | "enum" | "trait",
+  ): TypeHierarchyItem | null {
+    const moduleIndex = moduleIndexForSpan(doc, decl.nameSpan);
+    const base = moduleBaseOf(doc, moduleIndex);
+    const localName: Span = { start: decl.nameSpan.start - base, end: decl.nameSpan.end - base };
+    const localDecl: Span = { start: decl.span.start - base, end: decl.span.end - base };
+    let uri: string;
+    let source: string;
+    if (moduleIndex === 0) {
+      uri = doc.uri;
+      source = doc.text;
+    } else {
+      const module = doc.project?.modules[moduleIndex];
+      if (module === undefined) return null;
+      uri = filePathToUri(module.path);
+      source = module.source;
+    }
+    const selectionRange = spanToRange(source, localName);
+    const item: TypeHierarchyItem = {
+      name: decl.name.split(".").pop()!,
+      kind:
+        kind === "struct"
+          ? SymbolKind.Struct
+          : kind === "enum"
+            ? SymbolKind.Enum
+            : SymbolKind.Interface,
+      uri,
+      range: spanToRange(source, localDecl),
+      selectionRange,
+      ...(kind === "trait" ? { detail: "trait" } : {}),
+    };
+    const key = `${uri}|${this.typeAnchorKey}`;
+    this.typeHierarchyAnchors.set(key, {
+      doc,
+      name: decl.name,
+      kind,
+      selection: item.selectionRange,
+    });
+    this.typeAnchorKey += 1;
+    if (this.typeHierarchyAnchors.size > 256) {
+      const oldest = this.typeHierarchyAnchors.keys().next();
+      if (!oldest.done) this.typeHierarchyAnchors.delete(oldest.value);
+    }
+    return item;
   }
 
   /** The stashed anchor for an item, re-resolving a client-built item when its file is open. */
@@ -4224,6 +5353,9 @@ export class LspServer {
    */
   private onFormatting(params: DocumentFormattingParams | undefined): LspTextEdit[] | null {
     if (params?.textDocument === undefined) return null;
+    // rho.format.enabled: the server's formatting service switched off —
+    // the null answer is the client's signal to leave the file alone.
+    if (!this.config.format.enabled) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
     const result = formatResult(doc.text);
@@ -4253,6 +5385,7 @@ export class LspServer {
    */
   private onRangeFormatting(params: DocumentRangeFormattingParams | undefined): LspTextEdit[] | null {
     if (params?.textDocument === undefined || params.range === undefined) return null;
+    if (!this.config.format.enabled) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
     const rangeStart = positionToOffset(doc.text, params.range.start);
@@ -4307,13 +5440,110 @@ export class LspServer {
    * The document's semantic tokens, LSP delta-encoded: keywords, literals,
    * operators and comments from the exact lexer spans, identifiers classified
    * against the analysis tables. The requested document only — an imported
-   * module's highlighting comes with its own open document.
+   * module's highlighting comes with its own open document. The answer
+   * carries a `resultId` (the cache key a `full/delta` request names) — the
+   * client's signal that incremental sync is available.
    */
   private onSemanticTokens(params: SemanticTokensParams | undefined): SemanticTokens | null {
     if (params?.textDocument === undefined) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
+    const data = this.encodeSemanticTokens(doc);
+    const resultId = this.cacheSemanticTokens(params.textDocument.uri, data);
+    return { data, resultId };
+  }
+
+  /**
+   * The semantic tokens of the requested range only: the tokens whose start
+   * sits inside it, re-encoded relative to the range's own window (the
+   * first token in the range starts at its absolute position, the rest
+   * delta from there, per LSP). An unseen document answers null like the
+   * full request does.
+   */
+  private onSemanticTokensRange(params: SemanticTokensRangeParams | undefined): SemanticTokens | null {
+    if (params?.textDocument === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
     const spans = semanticTokensOf(doc);
+    if (params.range === undefined) {
+      return { data: this.encodeFromSpans(spans) };
+    }
+    const start = params.range.start;
+    const end = params.range.end;
+    const inRange = spans.filter((token) => {
+      if (token.line < start.line) return false;
+      if (token.line > end.line) return false;
+      if (token.line === start.line && token.character < start.character) return false;
+      if (token.line === end.line && token.character > end.character) return false;
+      return true;
+    });
+    return { data: this.encodeFromSpans(inRange) };
+  }
+
+  /**
+   * The incremental answer: the tokens' five-number stream compared against
+   * the cached result `previousResultId` names, spliced as one edit over
+   * the changed middle (the longest common prefix and suffix found, the
+   * span between them replaced). A resultId the cache does not hold — an
+   * older result, another document's, a cache the document's analysis
+   * replaced — answers the whole stream as one edit, the honest
+   * "everything changed" spelling.
+   */
+  private onSemanticTokensDelta(params: SemanticTokensDeltaParams | undefined): SemanticTokens | SemanticTokensDelta | null {
+    if (params?.textDocument === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const uri = params.textDocument.uri;
+    const data = this.encodeSemanticTokens(doc);
+    // The previous result BEFORE the fresh one replaces it in the cache:
+    // the delta is computed against exactly the result the client names.
+    const cached = this.semanticTokensCache.get(uri);
+    const resultId = this.cacheSemanticTokens(uri, data);
+    const previous =
+      params.previousResultId !== undefined &&
+      cached !== undefined &&
+      cached.resultId === params.previousResultId
+        ? cached.data
+        : undefined;
+    if (previous === undefined) {
+      // The id the client names is not the cache's newest result (an older
+      // answer, another document's, a replaced cache): the protocol lets the
+      // delta request answer the FULL result, the honest "compute from
+      // scratch" spelling.
+      return { data, resultId };
+    }
+    // The longest common prefix, then the longest common suffix of what
+    // remains — the changed middle is one edit.
+    let prefix = 0;
+    const limit = Math.min(previous.length, data.length);
+    while (prefix < limit && previous[prefix] === data[prefix]) prefix += 1;
+    let suffix = 0;
+    while (
+      suffix < limit - prefix &&
+      previous[previous.length - 1 - suffix] === data[data.length - 1 - suffix]
+    ) {
+      suffix += 1;
+    }
+    const start = prefix;
+    const deleteCount = previous.length - prefix - suffix;
+    const replacement = data.slice(prefix, data.length - suffix);
+    return {
+      resultId,
+      edits: [
+        deleteCount === 0 && replacement.length === 0
+          ? { start, deleteCount: 0 }
+          : { start, deleteCount, ...(replacement.length > 0 ? { data: replacement } : {}) },
+      ],
+    };
+  }
+
+  /** The document's tokens, encoded relative to each other. */
+  private encodeSemanticTokens(doc: DocumentState): number[] {
+    return this.encodeFromSpans(semanticTokensOf(doc));
+  }
+
+  /** The relative-encode over a token span list: five numbers per token. */
+  private encodeFromSpans(spans: ReturnType<typeof semanticTokensOf>): number[] {
     const data: number[] = [];
     let previousLine = 0;
     let previousStart = 0;
@@ -4324,22 +5554,45 @@ export class LspServer {
       previousLine = token.line;
       previousStart = token.character;
     }
-    return { data };
+    return data;
+  }
+
+  /** Store the document's latest result and mint its id. */
+  private cacheSemanticTokens(uri: string, data: number[]): string {
+    const resultId = `${uri}#${this.nextSemanticTokensId}`;
+    this.nextSemanticTokensId += 1;
+    this.semanticTokensCache.set(uri, { resultId, data });
+    if (this.semanticTokensCache.size > 64) {
+      // Bound the cache: drop the oldest document entries (Map insertion
+      // order); a dropped entry just costs one full re-emission.
+      const oldest = this.semanticTokensCache.keys().next();
+      if (!oldest.done) this.semanticTokensCache.delete(oldest.value);
+    }
+    return resultId;
   }
 
   /**
-   * The inferred-type hints for the requested range: `: T` after every
-   * `let` binding the checker resolved without a written annotation. An
-   * unseen document answers null (the client asked before the didOpen
-   * arrived); the analysis layer returns an empty list for a document whose
-   * checker could not run, so a broken file hints nothing rather than
-   * guessing.
+   * The hints for the requested range — the let-binding types and the
+   * call-site parameter names — each kind gated by its `rho.inlay.*` knob
+   * (the pull-shaped answer follows the current config; a change applies
+   * from the next request, no re-publish involved). An unseen document
+   * answers null (the client asked before the didOpen arrived); the
+   * analysis layer returns an empty list for a document whose checker could
+   * not run, so a broken file hints nothing rather than guessing.
    */
-  private onInlayHint(params: InlayHintParams | undefined): InlayHint[] | null {
+  private onInlayHint(params: InlayHintParams | undefined): WireInlayHint[] | null {
     if (params?.textDocument === undefined) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
-    return inlayHintsOf(doc, params);
+    const hints = inlayHintsOf(doc, params);
+    const { typeHints, parameterHints } = this.config.inlay;
+    const visible =
+      typeHints && parameterHints
+        ? hints
+        : hints.filter((hint) =>
+            hint.kind === INLAY_HINT_KIND_PARAMETER ? parameterHints : typeHints,
+          );
+    return visible.map(inlayHintToWire);
   }
 
   /**

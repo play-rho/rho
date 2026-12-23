@@ -1634,7 +1634,7 @@ return class extends Base {
             "cannot be both 'optional' and 'async' — an optional extern dispatches through the module's exported rho_optional table inside the module, and the dispatch's bridge answers synchronously: no boundary drives a Promise to resolve the completion; drop one of the two marks",
           ),
           decl.nameSpan,
-          "E0249",
+          "E0251",
         );
         return;
       }
@@ -1645,7 +1645,7 @@ return class extends Base {
             "cannot be both 'throws' and 'async' — the async delivery already answers Result[T, JsError] to the completion (the host's resolve builds the Ok arm, its rejection the Err arm), so a throws wrap would wrap twice; the async mark alone spells the boundary's catch law",
           ),
           decl.nameSpan,
-          "E0249",
+          "E0251",
         );
         return;
       }
@@ -1656,7 +1656,7 @@ return class extends Base {
             "returns unit — an async extern's delivery carries the declared Ok type to the completion closure, and a unit Ok arm has no boundary spelling for the section's import row; declare a value return (-> bool, answering true) or drop the mark",
           ),
           decl.returnType?.span ?? decl.nameSpan,
-          "E0249",
+          "E0251",
         );
         return;
       }
@@ -1674,6 +1674,25 @@ return class extends Base {
       declaredReturnType,
       decl.returnType?.span ?? decl.nameSpan,
     );
+    // An OPTIONAL extern cannot carry an fn parameter: the fn kind crosses
+    // the import section as two i32 words the registration machinery
+    // serves, while an optional extern dispatches through its one-slot
+    // funcref table and the JS bridge's flat signature — the two laws do
+    // not meet. The cure names it: drop `optional` (the required import
+    // carries the fn words natively).
+    if (decl.optional === true) {
+      for (const param of params) {
+        if (param.type.kind !== "fn") continue;
+        this.error(
+          externRestriction(
+            decl.name,
+            `is optional and takes an 'fn' parameter ('${param.name}') — an optional extern dispatches through its funcref-table slot, an fn value crosses the import section as the registration pair the required import carries; drop 'optional', or change the parameter to a boundary kind`,
+          ),
+          param.nameSpan,
+          "E0202",
+        );
+      }
+    }
 
     // The throws wrap: the checker types the extern as Result[T, JsError] —
     // the call site's `?`, `match` and `unwrap` see an ordinary Result; the
@@ -1778,6 +1797,13 @@ return class extends Base {
       if (moduleOfName(item.name) !== "") continue;
       this.exportMode = "explicit";
       if (item.kind === "FnDecl") {
+        if (attr.mode !== undefined) {
+          this.error(
+            `#[export(${attr.mode})] on '${item.name}' — the face form names a TYPE's crossing (how an annotated struct's instances cross the boundary); a function export has one form — drop the parentheses, or rename with #[export("jsName")]`,
+            item.nameSpan,
+            "E0225",
+          );
+        }
         if (!item.isPub) {
           this.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0225", {
             data: { fix: "make-pub", name: item.name, kind: "function" },
@@ -1795,6 +1821,25 @@ return class extends Base {
           item.nameSpan,
           "E0225",
         );
+      }
+      // The handle face is a heap struct's face: an enum's instances are
+      // tagged values and a value struct's are inline member groups — neither
+      // has an identity the host can hold, so the handle spelling on either
+      // refuses here and the mark resolves to the value face downstream.
+      if (attr.mode === "handle") {
+        if (item.kind === "EnumDecl") {
+          this.error(
+            `#[export(handle)] on '${item.name}' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face`,
+            item.nameSpan,
+            "E0225",
+          );
+        } else if (item.kind === "StructDecl" && (item as StructDecl).isValue === true) {
+          this.error(
+            `#[export(handle)] on '${item.name}' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face`,
+            item.nameSpan,
+            "E0225",
+          );
+        }
       }
       if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
         if (!item.isPub) {
@@ -1853,7 +1898,7 @@ return class extends Base {
           this.error(
             `async fn '${decl.name}' must not be generic — the state machine's frame is one per-source-function shape, and a generic async fn has no single frame layout to lower; spell the generic work in a plain generic fn and keep the async fn concrete`,
             decl.nameSpan,
-            "E0249",
+            "E0251",
           );
           continue;
         }
@@ -2124,7 +2169,7 @@ return class extends Base {
           this.error(
             `async fn '${decl.name}' cannot return a value struct — the future's frame buffers the answer in one field, and a group's members ride the call ABI, not a heap field; return a heap struct or a scalar`,
             decl.returnType?.span ?? decl.nameSpan,
-            "E0249",
+            "E0251",
           );
           continue;
         }
@@ -2132,7 +2177,7 @@ return class extends Base {
           this.error(
             "'main' cannot be 'async' — the entry point has no driver for a future answer: keep 'main' synchronous and start the chain through the callback form (the completion closure the async extern's call spells)",
             decl.nameSpan,
-            "E0249",
+            "E0251",
           );
           continue;
         }
@@ -2140,7 +2185,7 @@ return class extends Base {
           this.error(
             `async fn '${decl.name}' cannot carry the export mark yet — an exported async fn answers the host a Promise, and the host side of that machinery is not wired; keep the fn unexported and drive it through an exported synchronous starter (the callback form)`,
             decl.nameSpan,
-            "E0249",
+            "E0251",
           );
           continue;
         }

@@ -133,7 +133,8 @@ export class DapServer {
       case "initialize": {
         const reply = this.respond(request, true, {
           supportsConfigurationDoneRequest: true,
-          supportsSetVariable: false,
+          supportsSetVariable: true,
+          supportsConditionalBreakpoints: true,
           supportsEvaluateForHovers: true,
           supportsStepBack: false,
           supportsRestartRequest: false,
@@ -170,14 +171,36 @@ export class DapServer {
         return this.respond(request, true, {});
       }
       case "setBreakpoints": {
+        // The wire carries either the breakpoint objects (with optional
+        // conditions — the shape VS Code sends) or the bare lines (the
+        // playground's minimal client, and the older test calls).
+        const rawBreakpoints = args.breakpoints as Array<{ line: number; condition?: string }> | undefined;
         const lines = (args.lines as number[] | undefined) ?? [];
-        this.pendingLines = lines;
+        const entries: Array<number | { line: number; condition?: string }> =
+          rawBreakpoints !== undefined
+            ? rawBreakpoints.map((bp) =>
+                typeof bp.condition === "string" ? { line: bp.line, condition: bp.condition } : bp.line,
+              )
+            : lines;
+        this.pendingLines = entries.map((entry) => (typeof entry === "number" ? entry : entry.line));
         // Breakpoints can be (re)set before or during a pause; the live
         // set applies at the next resume. Before configurationDone the
         // pending set is what start() arms.
-        const resolved = this.session.setBreakpoints(lines);
+        const resolved = this.session.setBreakpoints(entries);
         return this.respond(request, true, {
           breakpoints: resolved.map((bp) => this.breakpointBody(bp)),
+        });
+      }
+      case "setVariable": {
+        const name = String(args.name ?? "");
+        const value = String(args.value ?? "");
+        const result = await this.session.setVariable(name, value);
+        if (!result.ok) {
+          return this.respond(request, false, undefined, result.error);
+        }
+        return this.respond(request, true, {
+          value: result.display ?? value,
+          variablesReference: 0,
         });
       }
       case "setExceptionBreakpoints":
@@ -271,8 +294,12 @@ export class DapServer {
 
   private breakpointBody(bp: SessionBreakpoint): Record<string, unknown> {
     return bp.verified
-      ? { verified: true, line: bp.resolvedLine }
-      : { verified: false, line: bp.requestedLine, message: "no statement starts on this line" };
+      ? { verified: true, line: bp.resolvedLine, ...(bp.condition !== undefined ? { condition: bp.condition } : {}) }
+      : {
+          verified: false,
+          line: bp.requestedLine,
+          message: bp.conditionError ?? "no statement starts on this line",
+        };
   }
 
   private sourceName(): string | undefined {

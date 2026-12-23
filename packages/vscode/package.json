@@ -64,23 +64,61 @@
       {
         "language": "rho",
         "scopes": {
-          "namespace": ["entity.name.namespace"],
-          "type": ["support.type", "storage.type"],
-          "struct": ["entity.name.type.struct", "entity.name.class"],
-          "enum": ["entity.name.type.enum", "entity.name.enum"],
-          "interface": ["entity.name.interface"],
-          "enumMember": ["constant.language.variant", "variable.other.enummember"],
-          "function": ["entity.name.function"],
-          "method": ["entity.name.function"],
-          "property": ["variable.other.property"],
-          "variable": ["variable.other"],
-          "parameter": ["variable.parameter"],
-          "typeParameter": ["entity.name.type.parameter"],
-          "keyword": ["keyword"],
-          "comment": ["comment"],
-          "string": ["string"],
-          "number": ["constant.numeric"],
-          "operator": ["keyword.operator"]
+          "namespace": [
+            "entity.name.namespace"
+          ],
+          "type": [
+            "support.type",
+            "storage.type"
+          ],
+          "struct": [
+            "entity.name.type.struct",
+            "entity.name.class"
+          ],
+          "enum": [
+            "entity.name.type.enum",
+            "entity.name.enum"
+          ],
+          "interface": [
+            "entity.name.interface"
+          ],
+          "enumMember": [
+            "constant.language.variant",
+            "variable.other.enummember"
+          ],
+          "function": [
+            "entity.name.function"
+          ],
+          "method": [
+            "entity.name.function"
+          ],
+          "property": [
+            "variable.other.property"
+          ],
+          "variable": [
+            "variable.other"
+          ],
+          "parameter": [
+            "variable.parameter"
+          ],
+          "typeParameter": [
+            "entity.name.type.parameter"
+          ],
+          "keyword": [
+            "keyword"
+          ],
+          "comment": [
+            "comment"
+          ],
+          "string": [
+            "string"
+          ],
+          "number": [
+            "constant.numeric"
+          ],
+          "operator": [
+            "keyword.operator"
+          ]
         }
       }
     ],
@@ -211,11 +249,15 @@
       {
         "type": "rho",
         "label": "rho",
-        "languages": ["rho"],
+        "languages": [
+          "rho"
+        ],
         "adapterExecutableCommand": "rho.rhoDapCommand",
         "configurationAttributes": {
           "launch": {
-            "required": ["program"],
+            "required": [
+              "program"
+            ],
             "properties": {
               "program": {
                 "type": "string",
@@ -284,6 +326,47 @@
           "minimum": 0,
           "description": "How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts — run rho: Restart Language Server after changing it."
         },
+        "rho.inlay.typeHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the inferred type (`: T`) after every unannotated let binding."
+        },
+        "rho.inlay.parameterHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the parameter name (`name:`) before each argument of a resolved call; single-argument calls and uncertain overload sites stay quiet regardless."
+        },
+        "rho.lint.disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "The lint codes (W02xx) whose warnings the language server drops from its diagnostics. Changing this republishes every open document."
+        },
+        "rho.format.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let the language server format rho documents (Format Document, range formatting and format-on-save)."
+        },
+        "rho.analysis.analysisTimeoutMs": {
+          "type": "number",
+          "default": 30000,
+          "minimum": 0,
+          "description": "The analysis budget in milliseconds: a document check that outlives it is abandoned, the panel is cleared for its current text (never stale diagnostics), and repeated failures latch the degraded status-bar state. 0 disables the budget. Applies to the next analysis."
+        },
+        "rho.analysis.requestTimeoutMs": {
+          "type": "number",
+          "default": 10000,
+          "minimum": 0,
+          "description": "How long a request may wait behind an in-flight analysis (milliseconds) before it answers cancelled instead of hanging. 0 disables. Applies to the next request."
+        },
+        "rho.analysis.maxDocumentBytes": {
+          "type": "number",
+          "default": 1048576,
+          "minimum": 0,
+          "description": "The document size (bytes) above which the language server skips analysis and publishes the single W0214 'too large to analyze' diagnostic instead of serving a half-answer. 0 disables the skip. Applies to the next change."
+        },
         "rho.cli.path": {
           "type": "string",
           "default": "rho",
@@ -347,7 +430,10 @@
     "@play-rho/compiler": "workspace:*",
     "@types/vscode": "1.85.0",
     "@vscode/test-electron": "^3.1.0",
-    "vscode-textmate": "^9.4.1",
-    "vscode-oniguruma": "^2.0.1"
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
   }
 }

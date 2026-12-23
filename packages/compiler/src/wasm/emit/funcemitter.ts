@@ -1,16 +1,16 @@
 // FuncEmitter's state core — fields, constructor and the shared emit helpers — moved verbatim from wasm/emit.ts. The fragment contract is a type-only interface merged into the class, so any fragment calls any other through `this`.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_SHL, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
 import { ByteWriter, valTypeByte } from "../encoder.js";
 import { DebugStepLocal, IrFunc, IrInstr, PANIC_HOOK_IN, TRACE_STACK_COUNT, TRAP_KIND_NONE, TRAP_KIND_STACK, TRAP_RECORD_ADDR } from "../../ir.js";
 import { EmitStep } from "./reach.js";
 import { FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
 import { FnPlan, InlineAccess } from "./plan.js";
-import { ENTRY_SAVED_STACK, GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
+import { BOUNDARY_SAVE_DEPTH, BOUNDARY_SAVE_SLOTS, BOUNDARY_SAVE_STACK, ENTRY_SAVED_STACK, GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
 import { TRAP_ENTRY_LIVE } from "../../ir.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WasmVal, groupTypeMembers } from "../../types.js";
-import { covEmitBase, debugStepEmit, hookEmit, rt, setSmSiteMark, smEmit, stackEmit, traceEmit, traceNamesEmit, unwindEmit } from "./state.js";
+import { boundaryRegionEmit, covEmitBase, debugStepEmit, hookEmit, rt, setSmSiteMark, smEmit, stackEmit, traceEmit, traceNamesEmit, unwindEmit } from "./state.js";
 
 export class FuncEmitter {
   readonly fn: IrFunc;
@@ -478,7 +478,59 @@ export class FuncEmitter {
       this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
     }
     if (stackEmit.on) {
-      if (this.resetStackBytes) {
+      if (this.resetStackBytes && boundaryRegionEmit >= 0) {
+        // The entry-context save (the nested-entry law, spec/abi.md chapter
+        // 3): an entry that finds live outer frames saves the running
+        // context — `g_stack` and, in the same pairs layout, the trap law's
+        // entry-live baseline — on the boundary region's save stack, then
+        // restarts the counter at 0 for its own frame. The outer frame's
+        // charge survives the nested entry; every return path of THIS
+        // function restores what it saved (`popStackBytes`'s tail). The
+        // trap helper zeroes both the counter and the depth before the
+        // engine unwinds, so a post-trap entry never saves a stale pair —
+        // the state it finds is 0, exactly the pre-slice law's assumption.
+        // A 65th nested entry (recursion through host callbacks) has no
+        // slot to save into and traps with the kind-4 record naming the
+        // depth (index) against the bound (length) — the re-entrancy bound
+        // is part of the entry law, not a silent wrap.
+        this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_LOAD).u32(2).u32(0);
+        this.w.byte(OP_I32_CONST).s32(BOUNDARY_SAVE_SLOTS);
+        this.w.byte(OP_I32_GE_U);
+        this.w.byte(OP_IF).byte(BLOCK_VOID);
+        this.w.byte(OP_I32_CONST).s32(TRAP_KIND_STACK);
+        this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_LOAD).u32(2).u32(0);
+        this.w.byte(OP_I32_CONST).s32(BOUNDARY_SAVE_SLOTS);
+        this.w.byte(OP_I32_CONST).s32(this.fn.declSpan?.start ?? 0);
+        this.w.byte(OP_I32_CONST).s32(0);
+        this.w.byte(OP_I32_CONST).s32(0);
+        this.w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+        this.w.byte(OP_END);
+        // save g_stack at entry depth*8
+        this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_STACK);
+        this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_LOAD).u32(2).u32(0);
+        this.w.byte(OP_I32_CONST).s32(3);
+        this.w.byte(OP_I32_SHL);
+        this.w.byte(OP_I32_ADD);
+        this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
+        this.w.byte(OP_I32_STORE).u32(2).u32(0);
+        if (this.recordsEntryLive) {
+          // save TRAP_ENTRY_LIVE at depth*8+4 (the pairs layout)
+          this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_STACK);
+          this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_LOAD).u32(2).u32(0);
+          this.w.byte(OP_I32_CONST).s32(3);
+          this.w.byte(OP_I32_SHL);
+          this.w.byte(OP_I32_ADD);
+          this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+          this.w.byte(OP_I32_STORE).u32(2).u32(4);
+        }
+        // depth += 1
+        this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH);
+        this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_LOAD).u32(2).u32(0);
+        this.w.byte(OP_I32_CONST).s32(1);
+        this.w.byte(OP_I32_ADD);
+        this.w.byte(OP_I32_STORE).u32(2).u32(0);
+        this.w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+      } else if (this.resetStackBytes) {
         // The instance-entry reset (see resetStackBytes): a trap unwinds the
         // whole wasm stack without running any return path, so the counter
         // would stay wherever the trap found it. The unwind build saves the
@@ -576,6 +628,40 @@ export class FuncEmitter {
     this.frameBytesConst();
     this.w.byte(OP_I32_SUB);
     this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+    if (stackEmit.on && this.resetStackBytes && boundaryRegionEmit >= 0) {
+      // The entry context's restore (the nested-entry law's other half): a
+      // depth-carrying entry — one whose prologue saved the outer frames'
+      // charge — puts it back before returning to the host. A top-level
+      // entry (depth 0) lands here at exactly 0, the pre-slice law's own
+      // answer, so the branch guards nothing but the nested case.
+      // depth -= 1
+      this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH);
+      this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_LOAD).u32(2).u32(0);
+      this.w.byte(OP_I32_CONST).s32(1);
+      this.w.byte(OP_I32_SUB);
+      this.w.byte(OP_I32_STORE).u32(2).u32(0);
+      // g_stack = SAVE[depth*8]
+      this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_STACK);
+      this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_LOAD).u32(2).u32(0);
+      this.w.byte(OP_I32_CONST).s32(3);
+      this.w.byte(OP_I32_SHL);
+      this.w.byte(OP_I32_ADD);
+      this.w.byte(OP_I32_LOAD).u32(2).u32(0);
+      this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+      if (this.recordsEntryLive) {
+        // TRAP_ENTRY_LIVE = SAVE[depth*8+4]: the trapped-call window's
+        // baseline returns to the OUTER entry's, so a trap after the inner
+        // call answers the outer call's own survivors.
+        this.w.byte(OP_I32_CONST).s32(TRAP_ENTRY_LIVE);
+        this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_STACK);
+        this.w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_LOAD).u32(2).u32(0);
+        this.w.byte(OP_I32_CONST).s32(3);
+        this.w.byte(OP_I32_SHL);
+        this.w.byte(OP_I32_ADD);
+        this.w.byte(OP_I32_LOAD).u32(2).u32(4);
+        this.w.byte(OP_I32_STORE).u32(2).u32(0);
+      }
+    }
   }
 
   /**
@@ -638,7 +724,16 @@ export class FuncEmitter {
    *   2. the two id operands the import signature carries — this frame's
    *      id, then the statement's id;
    *   3. the import call itself, a plain `call` of the `rho_debug.step`
-   *      extern the reachability walk kept.
+   *      extern the reachability walk kept;
+   *   4. one reload per local the site names — the shadow slot's value
+   *      written back into the wasm local (a boxed cell's field) — the
+   *      write a debugger's setVariable lands while the import has the
+   *      debuggee parked. Without the reload the shadow block would be a
+   *      one-way mirror: the panel would show the written value while the
+   *      program computed with the old one. Every binding owns a distinct
+   *      wasm local for the function's whole body (the lowerer allocates
+   *      by append, never reuse), so a reload of a local that is dead at
+   *      this site cannot clobber a live neighbor.
    * The host import names the stop from the two ids alone and reads the
    * slots (typed by the `rho_debug` section) to render the locals. A local
    * whose wasm slot the emitter never assigned (its value provably dead)
@@ -662,6 +757,38 @@ export class FuncEmitter {
     this.w.byte(OP_I32_CONST).s32(frame?.id ?? 0);
     this.w.byte(OP_I32_CONST).s32(stmtId);
     this.w.byte(OP_CALL).u32(calleeIdx);
+    if (frame !== undefined && site !== undefined) {
+      for (const local of site.locals) {
+        this.emitStepReload(local, ctx.base + frame.base + local.slot);
+      }
+    }
+  }
+
+  /** One shadow-slot reload: the value loaded out of the slot (at the
+   * local's own width) written back into the wasm local — or, for a boxed
+   * `let mut`, into the cell's field the spill read it from. The pointer
+   * local itself never reloads: the box the binding owns does not change
+   * across a stop, and a debugger writing the pointer's slot is the
+   * corrupt-the-header lie the section refuses. */
+  emitStepReload(local: DebugStepLocal, addr: number): void {
+    const idx = this.wIdx(local.local);
+    if (idx === undefined) return;
+    if (local.cellOffset !== undefined) {
+      // Stack for the store: the cell pointer (the address), then the
+      // value — loaded out of the shadow slot at the value's width.
+      this.w.byte(OP_LOCAL_GET).u32(idx);
+      this.w.byte(OP_I32_CONST).s32(addr);
+      const ld = loadOp(local.wasm);
+      this.w.byte(ld.op).u32(ld.align).u32(0);
+      const st = storeOp(local.wasm);
+      this.w.byte(st.op).u32(st.align).u32(local.cellOffset);
+      return;
+    }
+    // Stack for the set: the value loaded out of the shadow slot.
+    this.w.byte(OP_I32_CONST).s32(addr);
+    const ld = loadOp(local.wasm);
+    this.w.byte(ld.op).u32(ld.align).u32(0);
+    this.w.byte(OP_LOCAL_SET).u32(idx);
   }
 
   /** One shadow-slot spill: the value (directly from the local's slot, or

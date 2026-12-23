@@ -324,7 +324,7 @@ return class extends Base {
       this.error(
         `'await' outside an async fn — 'await' suspends the enclosing function's state machine, and ${where} is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells`,
         expr.span,
-        "E0249",
+        "E0251",
       );
       return this.ctx.unit;
     }
@@ -332,7 +332,7 @@ return class extends Base {
       this.error(
         `'await' fills a statement — it is legal as a whole 'let' initializer ('let x = await f();'), a whole expression statement ('await f();'), or a whole assignment right side ('x = await f();'), each optionally under '?' ('await f()?'); spell it there instead of inside a larger expression`,
         expr.span,
-        "E0249",
+        "E0251",
       );
       return this.ctx.unit;
     }
@@ -370,7 +370,7 @@ return class extends Base {
         this.error(
           `this await's operand shape cannot prove single delivery — a future read out of a field, an index or a call result may have copies elsewhere, and a second delivery would silently drop the first awaiter; await a binding ('let f = fetch(); await f;'), an async fn call ('await fetch(u)'), or an async extern call ('await fetch(u)')`,
           operand.span,
-          "E0249",
+          "E0251",
         );
         return this.ctx.unit;
       }
@@ -385,7 +385,7 @@ return class extends Base {
           operandType,
         )}'`,
         operand.span,
-        "E0249",
+        "E0251",
       );
     }
     return this.ctx.unit;
@@ -707,7 +707,7 @@ return class extends Base {
         this.warning(
           `future '${future.name}' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead`,
           future.span,
-          "W0214",
+          "W0215",
         );
       }
     }

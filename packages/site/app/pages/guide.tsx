@@ -6,6 +6,7 @@
 import guideData from "../data/generated/guide.json";
 import { PageFrame, usePageEngine } from "../page-frame";
 import { GUIDE_COPY } from "../../src/assets/guide-copy";
+import { GUIDE_QUIZ_ANSWERS } from "../../src/assets/guide-blocks";
 import { registerCopy } from "../../src/assets/i18n";
 
 // Registered at module scope so the prerendered chrome (topbar, footer,
@@ -26,6 +27,6 @@ export function meta() {
 }
 
 export default function Guide() {
-  usePageEngine(() => mountDocsPage(GUIDE_COPY, "guide.title"));
+  usePageEngine(() => mountDocsPage(GUIDE_COPY, "guide.title", GUIDE_QUIZ_ANSWERS));
   return <PageFrame page="docs-guide" body={guideData} />;
 }

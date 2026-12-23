@@ -116,7 +116,7 @@ return class extends Base {
       this.error(
         "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
         stmt.span,
-        "E0249",
+        "E0251",
       );
       return this.ctx.unit;
     }
@@ -952,6 +952,7 @@ return class extends Base {
             stmt.target.index.span,
             "E0215",
           );
+          this.checkExpr(stmt.target.index, this.ctx.i32);
           this.checkExpr(stmt.value, undefined);
           return this.ctx.unit;
         }
@@ -964,6 +965,12 @@ return class extends Base {
           this.checkExpr(stmt.value, undefined);
           return this.ctx.unit;
         }
+        // The index is a checked i32 expression on the write side too —
+        // the law every other element write keeps (Bytes, slices, heap
+        // arrays), and the record the comptime evaluator's index read
+        // needs.
+        const it = this.checkExpr(stmt.target.index, this.ctx.i32);
+        this.unify(it, this.ctx.i32, stmt.target.index.span, "Fixed-array index");
         const elemType = fa.elem;
         if (stmt.op === "=") {
           const vt = this.checkExpr(stmt.value, elemType);

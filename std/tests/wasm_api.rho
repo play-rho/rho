@@ -328,6 +328,36 @@ fn payloadMemoryAndImport() -> Bytes {
   im.push(1);
   scalarValue(im, "f64");
   im.push(0);
+  im.push(0);
+  record(p, 7, im);
+  p
+}
+
+/// The payload of one memory export beside one THROWS-marked import: the
+/// row's trailing 1 byte spells the `throws` group — the boundary's catch
+/// law, whose declared return the boundary wraps into
+/// `Result[T, JsError]` (the row's own result edge is that composite).
+fn payloadThrowsImport() -> Bytes {
+  let mut p = Bytes.new();
+  prologue(p, 1, 0, 1, 0);
+  record(p, 1, identityBody(""));
+  emptyRecords(p);
+  let mut ex = Bytes.new();
+  leb(ex, 1);
+  nameBytes(ex, "memory");
+  ex.push(2);
+  leb(ex, 0);
+  ex.push(0);
+  record(p, 6, ex);
+  let mut im = Bytes.new();
+  leb(im, 1);
+  nameBytes(im, "dom");
+  nameBytes(im, "parse");
+  leb(im, 0);
+  im.push(1);
+  scalarValue(im, "i32");
+  im.push(0);
+  im.push(1);
   record(p, 7, im);
   p
 }
@@ -356,6 +386,7 @@ fn payloadOptionalImport() -> Bytes {
   im.push(0);
   im.push(1);
   leb(im, 2);
+  im.push(0);
   record(p, 7, im);
   p
 }
@@ -790,9 +821,37 @@ fn main() -> i32 {
       s.eqI32("import: no defaults", 1, importDefault);
       // The row's trailing optional cell: the ordinary spelling reads -1.
       s.eqI32("import: ordinary slot", -1, abi.imports[0].optionalSlot);
+      // The row's trailing throws cell: the ordinary spelling reads false.
+      let mut ordinaryThrows = 0;
+      if abi.imports[0].throws {
+        ordinaryThrows = 1;
+      }
+      s.eqI32("import: ordinary throws", 0, ordinaryThrows);
     },
     Option.None => {
       s.eqI32("memory/import: the section must read", 0, 1);
+    },
+  }
+
+  // The throws-marked import: the row's trailing 1 byte spells the
+  // `throws` group — the boundary's catch law the row's own result edge
+  // rides with.
+  let thrown = moduleHeader();
+  section(thrown, "rho_abi", payloadThrowsImport());
+  match wasm.readAbi(thrown) {
+    Option.Some(abi) => {
+      s.eqI32("throws import: count", 1, abi.imports.len());
+      s.eqStr("throws import: module", "dom", abi.imports[0].module);
+      s.eqStr("throws import: field", "parse", abi.imports[0].field);
+      s.eqI32("throws import: no optional slot", -1, abi.imports[0].optionalSlot);
+      let mut markedThrows = 0;
+      if abi.imports[0].throws {
+        markedThrows = 1;
+      }
+      s.eqI32("throws import: throws", 1, markedThrows);
+    },
+    Option.None => {
+      s.eqI32("throws import: the section must read", 0, 1);
     },
   }
 

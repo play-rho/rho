@@ -30,10 +30,16 @@ export interface AbiIdentity {
  * prologue-only fast path never parses either. Minor 3 is the link and
  * core records (the writers slice 3's landing, behind every
  * `rho build --lib` module): records this reader's load gate never
- * parses either.
+ * parses either; minor 4 is the fn value kind (code 20 — the
+ * `rho_invoke`/`rho_js_release` specification exports and the
+ * registration law) and minor 5 the handle kind (code 21 — the handle
+ * face's method exports, the exported-type rows' face bytes and the
+ * `rho_release` specification export): records this reader's fast path
+ * never parses, the generic-machinery layers they serve being exactly
+ * what the kinds' crossings ride.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 3;
+export const RHO_ABI_MINOR = 5;
 
 /**
  * The ABI identity a compiled module carries, or undefined when the bytes

@@ -60,6 +60,29 @@ export function statusBarPresentation(state: RhoToolchain): {
 }
 
 /**
+ * The status bar presentation for the language server's degraded latch: the
+ * analysis infrastructure failed repeatedly, so diagnostics may be missing
+ * for text the server could not check. The item appears only while the
+ * latch is on (the caller hides it on the recovery and initial-state
+ * notifications), and the click is the restart — the fastest way back to a
+ * healthy analysis.
+ */
+export function degradedPresentation(failures: number): {
+  text: string;
+  tooltip: string;
+  command: string;
+} {
+  return {
+    text: "$(warning) rho analysis degraded",
+    tooltip:
+      `The rho language server's analysis failed ${failures} time${failures === 1 ? "" : "s"} in a row. ` +
+      "Documents it could not check publish no diagnostics (the panel is cleared for them, never kept stale) " +
+      "and requests answer from the last good analysis. It recovers on the next successful analysis — or click to restart the language server now.",
+    command: "rho.restartServer",
+  };
+}
+
+/**
  * Owns the status bar item: probes on activation, on `rho.cli.path`
  * changes, and on an interval; re-renders after each probe. The probes go
  * through the shared `probeVersionCached`, so the command handlers answer

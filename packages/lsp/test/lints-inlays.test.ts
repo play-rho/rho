@@ -12,11 +12,11 @@ import {
   FLOAT_EQUALITY_LINT_CODE,
   LspServer,
   type CodeAction,
-  type InlayHint,
+  type WireInlayHint,
   type LspDiagnostic,
   type PublishDiagnosticsParams,
 } from "../src/handlers.js";
-import { INLAY_HINT_KIND_TYPE } from "../src/analysis/index.js";
+import { INLAY_HINT_KIND_PARAMETER, INLAY_HINT_KIND_TYPE } from "../src/analysis/index.js";
 
 /**
  * The language server's own style lints — W0203 (discarded results), W0204
@@ -627,9 +627,10 @@ describe("the lint codes' allocation law", () => {
     // W0207-W0209 (the two documentation-coverage lints and the
     // manual-index-loop lint), the project driver's module-shadowing
     // warning took W0210, the redundant-widening-cast lint took the next
-    // free code, W0211, the manual-unwrap-or style lint took W0212, and
-    // the build-define override's unknown-key warning took the next free
-    // code, W0213.
+    // free code, W0211, the manual-unwrap-or style lint took W0212, the
+    // build-define override's unknown-key warning took the next free
+    // code, W0213, and the server's too-large-document skip (the degrade
+    // law's one diagnostic) took the next free code, W0214.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
@@ -643,8 +644,8 @@ describe("the lint codes' allocation law", () => {
     );
     assert.deepEqual(
       serverLints,
-      [202, 203, 204, 205],
-      "the server's registered lint rows stay the contiguous W0202-W0205 run",
+      [202, 203, 204, 205, 214],
+      "the server's registered rows are the W0202-W0205 lint run and the degrade law's W0214 skip",
     );
     const expected = ["W0202", "W0203", "W0204", "W0205"].map((code) => Number(code.slice(1)));
     const actual = [
@@ -664,6 +665,16 @@ describe("the lint codes' allocation law", () => {
 // ---------------------------------------------------------------------------
 // Inlay hints — inferred types on `let`
 // ---------------------------------------------------------------------------
+
+/** The wire hint flattened for the pins: the spec's nested position read out. */
+const flat = (hint: WireInlayHint) => ({
+  line: hint.position.line,
+  character: hint.position.character,
+  label: hint.label,
+  kind: hint.kind,
+  paddingLeft: hint.paddingLeft,
+  paddingRight: hint.paddingRight,
+});
 
 describe("inlay hints (inferred let types)", () => {
   const URI = "file:///workspace/hints.rho";
@@ -700,10 +711,10 @@ describe("inlay hints (inferred let types)", () => {
         start: { line: 0, character: 0 },
         end: { line: 13, character: 0 },
       },
-    }) as InlayHint[];
-    const byLine = new Map(result.map((hint) => [hint.line, hint]));
+    }) as WireInlayHint[];
+    const byLine = new Map(result.map((hint) => [hint.position.line, hint]));
     assert.equal(result.length, 4, JSON.stringify(result));
-    assert.deepEqual(byLine.get(9), {
+    assert.deepEqual(byLine.get(9) !== undefined ? flat(byLine.get(9)!) : undefined, {
       line: 9,
       character: 7,
       label: ": i32",
@@ -729,10 +740,10 @@ describe("inlay hints (inferred let types)", () => {
     h.open(URI, source);
     const result = h.request("textDocument/inlayHint", {
       textDocument: { uri: URI },
-    }) as InlayHint[];
+    }) as WireInlayHint[];
     // The annotated and destructured lets carry their shape in the source;
     // the mutable binding still infers.
-    const labels = result.map((hint) => `${hint.line}:${hint.label}`);
+    const labels = result.map((hint) => `${hint.position.line}:${hint.label}`);
     assert.deepEqual(labels, ["3:: i32"], JSON.stringify(labels));
   });
 
@@ -755,15 +766,15 @@ describe("inlay hints (inferred let types)", () => {
     h.open(URI, source);
     const all = h.request("textDocument/inlayHint", {
       textDocument: { uri: URI },
-    }) as InlayHint[];
-    const lines = all.map((hint) => hint.line);
+    }) as WireInlayHint[];
+    const lines = all.map((hint) => hint.position.line);
     assert.deepEqual(lines, [1, 2, 3, 4, 5], "outer, inner, deep, the closure's f and its local");
-    assert.equal(all.find((hint) => hint.line === 4)!.label, ": (i32) -> i32", "a fn type prints its shape");
+    assert.equal(all.find((hint) => hint.position.line === 4)!.label, ": (i32) -> i32", "a fn type prints its shape");
 
     const one = h.request("textDocument/inlayHint", {
       textDocument: { uri: URI },
       range: { start: { line: 3, character: 0 }, end: { line: 3, character: 99 } },
-    }) as InlayHint[];
+    }) as WireInlayHint[];
     assert.deepEqual(one.map((hint) => hint.label), [": i32"], "the range keeps only the deep hint");
   });
 
@@ -804,15 +815,20 @@ describe("inlay hints (inferred let types)", () => {
     assert.deepEqual(unexpected, [], `the program compiles clean: ${JSON.stringify(published)}`);
     const result = h.request("textDocument/inlayHint", {
       textDocument: { uri },
-    }) as InlayHint[];
-    const byLine = new Map(result.map((hint) => [hint.line, hint]));
+    }) as WireInlayHint[];
+    const typeHints = result.filter((hint) => hint.kind === INLAY_HINT_KIND_TYPE);
+    const byLine = new Map(typeHints.map((hint) => [hint.position.line, hint]));
     assert.equal(byLine.get(6)!.label, ": string", "the unicode comment above stays a line apart");
-    assert.equal(byLine.get(6)!.character, 10, "`film` ends at ASCII column 10");
+    assert.equal(byLine.get(6)!.position.character, 10, "`film` ends at ASCII column 10");
     assert.equal(
       byLine.get(7)!.label,
       ": i32",
       "a generic instantiation hints its concrete type",
     );
+    // The generic call's parameters hint beside the arguments too (the
+    // parameter-name hints); their columns sit after the type hint's.
+    const params = result.filter((hint) => hint.kind === INLAY_HINT_KIND_PARAMETER);
+    assert.deepEqual(params.map((hint) => hint.label), ["flag:", "a:", "b:"], JSON.stringify(params));
     const floats = codeDiagnostics(h, uri, FLOAT_EQUALITY_LINT_CODE);
     assert.equal(floats.length, 1, JSON.stringify(floats));
     assert.equal(floats[0]!.startLine, 11, "the warning stays on the comparison's line");
@@ -840,12 +856,12 @@ describe("inlay hints (inferred let types)", () => {
       assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, [], "the project compiles clean");
       const result = h.request("textDocument/inlayHint", {
         textDocument: { uri },
-      }) as InlayHint[];
+      }) as WireInlayHint[];
       // The analysis resolves the document's imports the way its project
       // check does, so the binding's type is the checker's own answer — the
       // hint spells the imported struct exactly as the checker keys it.
       // Nothing is guessed: an unresolved binding still stays unhinted.
-      assert.deepEqual(result, [
+      assert.deepEqual(result.map(flat), [
         { line: 3, character: 10, label: ": vec.Cell", kind: INLAY_HINT_KIND_TYPE, paddingLeft: false, paddingRight: false },
       ], JSON.stringify(result));
     } finally {
@@ -862,7 +878,164 @@ describe("inlay hints (inferred let types)", () => {
     h.open(URI, "fn f() -> i32 {\n  let broken = ghost;\n  0\n}\n");
     const result = h.request("textDocument/inlayHint", {
       textDocument: { uri: URI },
-    }) as InlayHint[];
+    }) as WireInlayHint[];
     assert.deepEqual(result, [], "an error-typed initializer hints nothing — hints never lie");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Inlay hints — parameter names at call sites
+// ---------------------------------------------------------------------------
+
+describe("inlay hints (parameter names at call sites)", () => {
+  const URI = "file:///workspace/param-hints.rho";
+
+  const paramsOf = (h: Harness, uri: string, source?: string): WireInlayHint[] => {
+    const result = h.request("textDocument/inlayHint", { textDocument: { uri } }) as WireInlayHint[];
+    return result.filter((hint) => hint.kind === INLAY_HINT_KIND_PARAMETER);
+  };
+
+  it("hints each argument's parameter name at a multi-argument call, before the argument", () => {
+    const h = createHarness();
+    const source = [
+      "fn connect(host: string, port: i32, secure: bool) -> i32 {",
+      "  port",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      '  let code = connect("rho.dev", 7070, true);',
+      "  code",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    assert.deepEqual(h.lastDiagnostics(URI)?.diagnostics.map((d) => d.message), []);
+    const hints = paramsOf(h, URI);
+    assert.deepEqual(
+      hints.map(flat),
+      [
+        { line: 5, character: 21, label: "host:", kind: INLAY_HINT_KIND_PARAMETER, paddingLeft: true, paddingRight: false },
+        { line: 5, character: 32, label: "port:", kind: INLAY_HINT_KIND_PARAMETER, paddingLeft: true, paddingRight: false },
+        { line: 5, character: 38, label: "secure:", kind: INLAY_HINT_KIND_PARAMETER, paddingLeft: true, paddingRight: false },
+      ],
+      `the hints sit before each argument: ${JSON.stringify(hints)}`,
+    );
+  });
+
+  it("stays quiet on single-argument calls and zero-argument calls", () => {
+    const h = createHarness();
+    const source = [
+      "fn twice(n: i32) -> i32 { n * 2 }",
+      "fn now() -> i32 { 0 }",
+      "",
+      "fn main() -> i32 {",
+      "  let a = twice(21);",
+      "  let b = now();",
+      "  a + b",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    assert.deepEqual(h.lastDiagnostics(URI)?.diagnostics.map((d) => d.message), []);
+    assert.deepEqual(paramsOf(h, URI), [], "one argument leaves nothing to disambiguate");
+  });
+
+  it("hints method calls with the receiver's own row skipped", () => {
+    const h = createHarness();
+    const source = [
+      "struct Acc {",
+      "  total: i32,",
+      "}",
+      "",
+      "impl Acc {",
+      "  fn add(mut self, amount: i32, note: string) -> i32 {",
+      "    self.total + amount",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut acc = Acc { total: 0 };",
+      '  let code = acc.add(3, "points");',
+      "  code",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    assert.deepEqual(h.lastDiagnostics(URI)?.diagnostics.map((d) => d.message), []);
+    const hints = paramsOf(h, URI);
+    assert.deepEqual(
+      hints.map((hint) => hint.label),
+      ["amount:", "note:"],
+      `the receiver is no argument: its row never hints ${JSON.stringify(hints)}`,
+    );
+    assert.deepEqual(hints.map((hint) => hint.position.character), [21, 24]);
+  });
+
+  it("hints a resolved overload call by the member the checker pinned, and stays quiet on an ambiguous one", () => {
+    const h = createHarness();
+    const source = [
+      "fn pick(a: i32, b: i32) -> i32 { a }",
+      "fn pick(a: f64, b: f64) -> f64 { a }",
+      "",
+      "fn main() -> i32 {",
+      "  let x: i32 = 1;",
+      "  let y: i32 = 2;",
+      "  let whole = pick(x, y);",
+      "  let vague = pick(1, 2);",
+      "  whole",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    // The literal call refuses as ambiguous (the E0205 the checker names);
+    // the annotated call resolves, and the resolution is the checker's own
+    // per-call record.
+    const published = h.lastDiagnostics(URI)?.diagnostics ?? [];
+    assert.ok(
+      published.some((d) => d.code === "E0205"),
+      `the literal call is ambiguous: ${JSON.stringify(published.map((d) => d.code))}`,
+    );
+    const hints = paramsOf(h, URI);
+    // The resolved call hints (the record names the member); the ambiguous
+    // one carries no record and the plain name cannot say which member was
+    // meant — a hint there would guess, so it stays quiet.
+    assert.deepEqual(
+      hints.map((hint) => hint.position.line),
+      [6, 6],
+      JSON.stringify(hints),
+    );
+    assert.deepEqual(hints.map((hint) => hint.label), ["a:", "b:"]);
+  });
+
+  it("stays quiet on builtins, fn-typed dispatch and variant constructors, which name no declared rows", () => {
+    const h = createHarness();
+    const source = [
+      "enum Shape {",
+      "  Rect(i32, i32),",
+      "}",
+      "",
+      "fn apply(f: (i32, i32) -> i32, a: i32, b: i32) -> i32 {",
+      "  f(a, b)",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut xs: Array[i32] = Array.new();",
+      "  xs.insert(0, 7);",
+      "  let s = Shape.Rect(3, 4);",
+      "  let code = apply(fn(x, y) => x + y, 1, 2);",
+      "  let area = match s {",
+      "    Shape.Rect(w, h) => w + h,",
+      "  };",
+      "  area + code",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    const published = h.lastDiagnostics(URI)?.diagnostics ?? [];
+    assert.deepEqual(published.map((d) => d.message), [], JSON.stringify(published));
+    // `apply` itself is a plain two-argument fn and DOES hint; the builtin
+    // `xs.insert`, the variant constructor and the fn-typed `f(a, b)` do not.
+    const hints = paramsOf(h, URI);
+    assert.deepEqual(
+      hints.map((hint) => hint.position.line),
+      [12, 12, 12],
+      `only the plain fn's call hints: ${JSON.stringify(hints)}`,
+    );
+    assert.deepEqual(hints.map((hint) => hint.label), ["f:", "a:", "b:"]);
   });
 });

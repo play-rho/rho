@@ -76,6 +76,18 @@ import type { PendingClosure } from "./lower/shared.js";
 import type { Lowerer } from "./lower/core.js";
 import type { IrFunc } from "./ir.js";
 
+/**
+ * The incremental layer's debug trace knob (`RHO_INCREMENTAL_DEBUG`), read
+ * through a guarded `globalThis` property: the compiler rides the site's
+ * browser bundle, where no `process` global exists and a bare reference
+ * would kill the bundle's load — the same realm law the shared-memory
+ * decode checks live by. A Node host's environment answers unchanged.
+ */
+export function incrementalDebugLevel(): string {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return proc?.env?.RHO_INCREMENTAL_DEBUG ?? "";
+}
+
 /** One loaded file of the compile: its display path, composite base and text. */
 export interface ReuseFile {
   path: string;
@@ -780,7 +792,7 @@ export class ReuseSession {
     const home = fileForSpan(this.files, decl.span.start);
     const fp = fingerprintOf(this.check, this.index, this.files, fnName, new Set(), this.memo);
     const entry = this.cache.entries.get(fnName);
-    if (process.env.RHO_INCREMENTAL_DEBUG === "3") {
+    if (incrementalDebugLevel() === "3") {
       console.error(`[incremental] fp ${fnName} new=${fp.slice(0, 10)} old=${entry?.fp.slice(0, 10)}`);
     }
     // The fingerprint is the whole admission gate: it binds the declaration's

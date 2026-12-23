@@ -27,7 +27,9 @@ const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const proofsDir = join(rootDir, "tests", "threads");
 
 function runCli(args, opts = {}) {
-  return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", ...opts });
+  // The ceiling keeps a hung protocol (the proofs' own lost-wake failure
+  // mode) a failed leg with a named status instead of a stuck suite.
+  return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", timeout: 120000, ...opts });
 }
 
 /** Compile one source with the repo's shared resolver and builtin std scopes. */
@@ -101,6 +103,7 @@ describe("std/parallel: every function at its documented boundary", () => {
       "foldF32=true",
       "foldF64=true",
       "foldEmpty=true",
+      "capFloor=true",
       "publish=true",
       "arrived=true",
       "signaled=true",
@@ -216,6 +219,28 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
     }
   });
 
+  it("two producers and two consumers share TWO queue slots, 4000 items exact (rho run --workers 4)", () => {
+    // tests/threads/queue-mpmc-cap2.rho: the extreme-contention twin of
+    // the 32-slot proof, at the queue's own minimum capacity (the init's
+    // floor — the API driver's capFloor pin). Two slots over four parties
+    // keep the blocking cycle in the steady state: a producer parks
+    // whenever both slots hold unconsumed items, a consumer parks
+    // whenever the queue is empty or its claim outran the publish, and
+    // both claims race the same tail cell while both consumers race the
+    // same head. The multiset law holds whatever the interleaving: count
+    // 4000, the i64 sums 7998000 together, bad 0. Three rounds:
+    // thousands of parks per round across four parties, so a flaky
+    // verdict says so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "4", join(proofsDir, "queue-mpmc-cap2.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("mpmc2=ok count=4000 sum=7998000 bad=0"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
   it("a cancelled chunked map stops at the chunk boundary with clean state (rho run --workers 2)", () => {
     // tests/threads/cancel-map.rho: ten chunks of ten elements, the
     // kernel out[e] = e * 2 + 1; after the fourth chunk's copy-out main
@@ -235,6 +260,60 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
         run.stdout.includes("cancel=ok prefix=40 w0=4 w1=4"),
         `round ${round} stdout: ${run.stdout}`,
       );
+    }
+  });
+
+  it("a request landing MID-CHUNK never tears a slice and never maps a later chunk (rho run --workers 2)", () => {
+    // tests/threads/cancel-map-midchunk.rho: main publishes chunk 0 and
+    // sets the flag before the wait — the request lands while the chunk
+    // is in flight. The observation point is each worker's own chunk
+    // entry (a fast worker can run its whole slice and finish the chunk
+    // before a slow worker's first check — the pool spawn race — so
+    // WHICH workers map chunk 0 is the scheduler's business), and the
+    // proof holds only what every schedule answers: cells 10..99 keep
+    // their sentinel (no worker's chunk-1 check can precede the set),
+    // each worker's half of chunk 0 is all-or-nothing (a torn slice is
+    // the failure the cooperative law forbids — the kernel is never
+    // interrupted mid-slice), the drain ran no kernel, and the protocol
+    // ends clean. Three rounds.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "cancel-map-midchunk.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.match(run.stdout, /cancel=ok mapped=\d+ w0=\d w1=\d/, `round ${round} stdout: ${run.stdout}`);
+    }
+  });
+
+  it("a request landing BEFORE any work drains the run whole — zero kernels, clean exit (rho run --workers 2)", () => {
+    // tests/threads/cancel-map-immediate.rho: main sets the flag before
+    // the first publish. Every chunk arrives empty, no output cell is
+    // ever touched (all 100 keep the sentinel), the worked counters read
+    // 0 and 0, and the shutdown drains a pool that never worked — a
+    // cancel that arrives before any work is the run's ordinary end, not
+    // a stuck pool. Three rounds.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "cancel-map-immediate.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("cancel=ok prefix=0 w0=0 w1=0"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+});
+
+describe("std/parallel: the capacity-1 ring's two-worker proof", () => {
+  it("push blocks until pop on every item through a one-slot ring (rho run --workers 2)", () => {
+    // tests/threads/ring-spsc-cap1.rho: at capacity 1 the producer parks
+    // on EVERY push after the first and the consumer on every pop until a
+    // push lands — the blocking cycle is the loop's steady state, not an
+    // occasional path. 2000 items keep their FIFO order (any lost,
+    // doubled or reordered item breaks the out-of-order count) and the
+    // exact i64 sum. Three rounds: two thousand parks per round, so a
+    // flaky verdict says so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "ring-spsc-cap1.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("cap1=true count=2000 sum=1999000"), `round ${round} stdout: ${run.stdout}`);
     }
   });
 });
