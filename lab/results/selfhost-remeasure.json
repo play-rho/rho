@@ -1,5 +1,5 @@
 {
- "takenAt": "2026-12-23T22:04:28.792Z",
+ "takenAt": "2026-12-23T22:06:57.085Z",
  "lane": "lane-selfhost",
  "purpose": "the 0.2.x self-hosting readiness gaps re-measured on today's tree (the 2026-12-12 numbers are stale)",
  "recordLaw": "no number without its counting basis and its load context",
@@ -12,20 +12,20 @@
  },
  "loadContext": {
   "note": "the machine carries concurrent lanes; every wall here is NAMED loaded and only within-record interleaved ratios are claims; the deterministic channels (digests, counts, depths, allocation stats, page deltas) are the primary evidence",
-  "loadavg1mAtStart": 23.46,
+  "loadavg1mAtStart": 17.26,
   "loadavgSamples": 1,
   "calibration": {
    "verdict": "healthy",
-   "observedMs": 8.000292000000002,
+   "observedMs": 7.899417,
    "referenceMs": 8,
-   "ratio": 1.0000365000000002
+   "ratio": 0.987427125
   },
   "saturationBar": 10,
   "saturationBarNote": "SATURATION_LOADAVG_PER_CORE from calibration.ts — the shared bar the spawn-heavy legs read",
   "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
-  "loadavg1mAtEnd": 22.38,
-  "loadavg1mMin": 22.38,
-  "loadavg1mMax": 23.46
+  "loadavg1mAtEnd": 16.94,
+  "loadavg1mMin": 16.76,
+  "loadavg1mMax": 17.26
  },
  "bases": {},
  "legs": {
@@ -33,21 +33,21 @@
    "name": "lexer",
    "corpus": {
     "basis": "every std/**/*.rho of today's tree, path-sorted, concatenated byte-exact",
-    "fileCount": 170,
-    "byteCount": 2411003,
+    "fileCount": 171,
+    "byteCount": 2415110,
     "startsWithBom": false
    },
    "kernelWasmBytes": 52826,
    "gate": {
     "ts": {
-     "tokens": 336086,
+     "tokens": 336312,
      "diags": 0,
-     "checksum": "-1537836327100802775"
+     "checksum": "-4175699867768256838"
     },
     "rho": {
-     "tokens": 336086,
+     "tokens": 336312,
      "diags": 0,
-     "checksum": "-1537836327100802775"
+     "checksum": "-4175699867768256838"
     },
     "liveObjects": 0,
     "agree": true
@@ -60,49 +60,49 @@
    "walls": {
     "method": "interleaved same-process rounds (A then B inside every round, 9 rounds), two untimed warm passes each; V8 in-process; only within-record ratios are claims",
     "rhoMs": {
-     "best": 48.399999999999864,
-     "median": 48.85870799999998,
+     "best": 47.974334,
+     "median": 48.471292000000176,
      "all": [
-      49.5,
-      48.9,
-      48.9,
-      48.6,
+      49.1,
       48.8,
-      48.8,
-      50.9,
-      49,
+      48.4,
+      49.2,
+      48.4,
+      48.5,
+      48.5,
+      48,
       48.4
      ]
     },
     "tsMs": {
-     "best": 37.95041600000002,
-     "median": 40.8974589999998,
+     "best": 39.4086249999998,
+     "median": 43.90858300000002,
      "all": [
-      44.2,
-      38,
-      43.7,
-      46.3,
-      41,
-      40.8,
-      38.2,
-      39,
-      40.9
+      47.2,
+      41.5,
+      43.9,
+      44.1,
+      39.4,
+      40.1,
+      39.4,
+      48.5,
+      44.2
      ]
     },
-    "ratioRhoOverTsBest": 1.2753483387375737,
-    "ratioRhoOverTsMedian": 1.1946636586884338,
-    "tsTokensPerMsBest": 8855.9240035735,
-    "rhoTokensPerMsBest": 6943.92561983473,
+    "ratioRhoOverTsBest": 1.2173562005779253,
+    "ratioRhoOverTsMedian": 1.1039138293303647,
+    "tsTokensPerMsBest": 8533.969403905914,
+    "rhoTokensPerMsBest": 7010.2484382586745,
     "load1mSamples": [
-     23.46,
-     23.46,
-     23.46,
-     23.46,
-     23.46,
-     23.46,
-     23.46,
-     23.46,
-     23.46
+     17.26,
+     17.26,
+     17.26,
+     17.26,
+     17.26,
+     17.26,
+     17.26,
+     17.26,
+     17.26
     ]
    },
    "basis": {
@@ -114,29 +114,29 @@
     "method": "the same kernel at opt 'none' vs the default ('speed'), 5 interleaved rounds of their own (the default side is the same instance the primary walls rode), two untimed warm passes each",
     "noneBytes": 40091,
     "defaultBytes": 52826,
-    "noneBestMs": 132.12179100000003,
+    "noneBestMs": 129.88991699999997,
     "noneAllMs": [
-     136.1,
-     133.7,
-     132.6,
-     133,
-     132.1
+     129.9,
+     134.1,
+     134.2,
+     131.1,
+     138.7
     ],
-    "defaultBestMs": 48.32008300000007,
+    "defaultBestMs": 48.694916999999805,
     "defaultAllMs": [
-     49.1,
-     48.8,
-     48.5,
-     50.1,
-     48.3
+     51.1,
+     49.8,
+     48.7,
+     50.9,
+     49.4
     ],
-    "ratioNoneOverDefault": 2.7343038918207125,
+    "ratioNoneOverDefault": 2.6674224950419463,
     "load1mSamples": [
-     23.46,
-     23.46,
-     23.46,
-     23.46,
-     23.46
+     16.76,
+     16.76,
+     16.76,
+     16.76,
+     16.76
     ],
     "simdByteNote": "coarse channel: 0xFD (the SIMD opcode prefix) byte occurrences in the whole module image, data bytes included — a hint, not a census; the tree's v128 bytes ride the runtime's bulk-fill/zeroing helpers, not a vectorized classification loop (the vectorizer's shape law, lab/notes/vec.md, is element-wise Array[f32]/Array[i32] loops, which a lexer is not)",
     "defaultSimdPrefixBytes": 34,
@@ -149,45 +149,45 @@
    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
    "wasmtimeRun": {
     "status": 0,
-    "ms": 34,
+    "ms": 57.3,
     "stderr": "warning: using `--invoke` with a function that returns values is experimental and may break in the future\n"
    },
    "answers": {
-    "files": 752,
-    "bytes": 2514764,
+    "files": 753,
+    "bytes": 2518871,
     "failed": 0,
     "other": 0,
-    "blob": 8301,
-    "statSize": 8301,
-    "checksum": 7173548066334877000
+    "blob": 8312,
+    "statSize": 8312,
+    "checksum": 9037653664735153000
    },
    "wasmtimeAnswers": {
-    "files": 37,
-    "bytes": 886144,
+    "files": 38,
+    "bytes": 890251,
     "failed": 6,
     "other": 0,
-    "blob": 464,
-    "statSize": 464,
-    "checksum": 6069011047060521000
+    "blob": 475,
+    "statSize": 475,
+    "checksum": 5226402940973716000
    },
    "gate": {
     "rhoRunStdout": [
-     "files 752",
-     "bytes 2514764",
+     "files 753",
+     "bytes 2518871",
      "failed 0",
      "other 0",
-     "blob 8301",
-     "statSize 8301",
-     "checksum 7173548066334876601"
+     "blob 8312",
+     "statSize 8312",
+     "checksum 9037653664735153204"
     ],
     "wasmtimeStdout": [
-     "files 37",
-     "bytes 886144",
+     "files 38",
+     "bytes 890251",
      "failed 6",
      "other 0",
-     "blob 464",
-     "statSize 464",
-     "checksum 6069011047060521089",
+     "blob 475",
+     "statSize 475",
+     "checksum 5226402940973716623",
      "0"
     ],
     "hostsAgree": false
@@ -199,8 +199,8 @@
    },
    "walls": {
     "method": "whole-process spawn walls on a loaded machine, one run each — named, not claims",
-    "rhoRunMs": 275.2,
-    "wasmtimeMs": 34
+    "rhoRunMs": 310.8,
+    "wasmtimeMs": 57.3
    },
    "wasmtimeFiletype": {
     "method": "a hand-written wat calls preview1's path_filestat_get raw and prints the filetype byte at struct offset +16 through fd_write (one digit per subject: reg.txt, dir.sub, link.txt at flags=0, pipe.fifo); wasmtime does not pass proc_exit statuses through, so stdout carries the bytes",
@@ -367,47 +367,47 @@
     "walls": {
      "method": "interleaved same-process rounds, 9 rounds, two warm passes each; only the ratio is a claim",
      "rhoMs": {
-      "best": 6.3651660000004995,
-      "median": 6.536125000000538,
+      "best": 6.535958000000392,
+      "median": 6.862957999999708,
       "all": [
-       6.4,
-       6.6,
-       7.1,
-       6.6,
        6.7,
-       6.5,
-       6.5,
-       6.5,
+       7.1,
+       7.2,
+       6.9,
+       6.8,
+       6.9,
+       6.6,
+       6.9,
        6.5
       ]
      },
      "tsMs": {
-      "best": 118.32783400000062,
-      "median": 122.2255410000007,
+      "best": 134.12595799999963,
+      "median": 135.6112919999996,
       "all": [
-       122,
-       121.4,
-       122.2,
-       125.4,
-       129,
-       118.3,
-       243.8,
-       244.2,
-       121.1
+       135,
+       134.9,
+       138.1,
+       134.1,
+       140.8,
+       135.6,
+       248.9,
+       259.8,
+       134.8
       ]
      },
-     "ratioRhoOverTsBest": 0.05379263512928383,
-     "ratioRhoOverTsMedian": 0.05347593429756634,
+     "ratioRhoOverTsBest": 0.04873000049699858,
+     "ratioRhoOverTsMedian": 0.05060757034893325,
      "load1mSamples": [
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94
      ]
     }
    },
@@ -435,47 +435,47 @@
     "walls": {
      "method": "interleaved same-process rounds, 9 rounds, two warm passes each; only the ratio is a claim",
      "rhoMs": {
-      "best": 31.30529099999876,
-      "median": 35.014124999999694,
+      "best": 30.477042000000438,
+      "median": 32.91600000000108,
       "all": [
-       31.3,
-       35.4,
-       34.8,
-       35.1,
-       33.9,
-       40.3,
+       30.5,
+       32.8,
        32.9,
-       35,
-       37.1
+       34.7,
+       32.3,
+       33.8,
+       35.6,
+       30.6,
+       37.4
       ]
      },
      "tsMs": {
-      "best": 41.89287499999955,
-      "median": 51.67695800000001,
+      "best": 41.558624999999665,
+      "median": 48.0870419999992,
       "all": [
-       53.1,
+       58.6,
        51.7,
-       43.3,
-       51.7,
-       47.2,
-       52.1,
-       47.5,
-       55.4,
-       41.9
+       48.1,
+       60.1,
+       41.6,
+       47.4,
+       46.7,
+       62,
+       42.8
       ]
      },
-     "ratioRhoOverTsBest": 0.7472700548720779,
-     "ratioRhoOverTsMedian": 0.6775577811681501,
+     "ratioRhoOverTsBest": 0.7333505860696952,
+     "ratioRhoOverTsMedian": 0.6845087289836131,
      "load1mSamples": [
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38,
-      22.38
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94,
+      16.94
      ]
     },
     "rhoAllocations": {
@@ -504,5 +504,5 @@
    }
   }
  },
- "tree": "a24357300"
+ "tree": "7a068684e"
 }
