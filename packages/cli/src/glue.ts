@@ -3159,7 +3159,7 @@ export function generateGlue(
     emit(`          case "i8": case "i16": dv.setInt32(at, v, true); break;`);
     emit("        }");
     emit("      }");
-    emit("      rho_invoke(slot, env);");
+    emit("      M.rho_invoke(slot, env);");
     emit("      // The packed rich arguments were the invoke's transient inputs:");
     emit("      // the closure borrowed them for the call, so they release now —");
     emit("      // parameters balance across the boundary, nothing stays live.");
@@ -3178,7 +3178,7 @@ export function generateGlue(
     emit("        default: return dv.getInt32(ro, true);");
     emit("      }");
     emit("    };");
-    emit("    cb.release = () => { __fnRegistry.unregister(cb); return rho_js_release(env); };");
+    emit("    cb.release = () => { __fnRegistry.unregister(cb); return M.rho_js_release(env); };");
     emit("    __fnRegistry.register(cb, env, cb);");
     emit("    return cb;");
     emit("  };");
