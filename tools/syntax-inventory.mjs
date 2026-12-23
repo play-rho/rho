@@ -316,12 +316,11 @@ export const SYNTAX_INVENTORY = [
     group: "types",
     spellings: [
       "#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }",
-      "Vertex.view(buf, 0)",
-      "f16.fromF32(1.5)",
-      "half.toBits()",
+      "Hdr.view(hdr, 0)",
+      "f16.fromF32(0.5).toBits()",
+      "bf16.fromBits(0xC000)",
     ],
-    spec: ["packed structs", "#[repr(packed)]", "zero-copy view", "storage-only scalar types"],
-    readme: [],
+    spec: ["packed structs", "#[repr(packed)]", "zero-copy views", "storage-only scalar types"],
     sections: [
       "Packed structs: `#[repr(packed)]`, their zero-copy views, and the 16-bit float storage types",
     ],

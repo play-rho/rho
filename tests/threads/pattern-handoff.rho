@@ -21,7 +21,16 @@
 // narrow token at +0 (i32), its answer at +4 (0 woken / 1 fast path),
 // the wide answer at +8, the wide token at +16 (i64, 8-aligned), the
 // at-the-door flags at +64 and +68, the token echoes at +72 (i32) and
-// +80 (i64), the done flags at +84 and +88.
+// +80 (i64, its eight bytes spanning +80..+87), the done flags at +92
+// and +96 — CLEAR of the wide echo's span, because the cells are
+// unsynchronized across workers: the done flag at +84 this layout once
+// used sat INSIDE the wide echo's eight bytes, so a narrow worker whose
+// done store landed after the wide worker's echo store overwrote the
+// token's high dword and main read the alias as 2^32 + 123456789 — a
+// lost-corruption verdict the fixture itself manufactured (the
+// interleaving decides, so the red flips between runs and with the
+// machine's load). Two workers' cells that no handshake orders must
+// never share bytes.
 import "std/atomic";
 import "std/parallel";
 
@@ -36,7 +45,7 @@ pub fn workerMain(workerId: i32) -> i32 {
     let token = atomic.loadI32(base + 0);
     atomic.storeI32(base + 4, path);
     atomic.storeI32(base + 72, token);
-    atomic.storeI32(base + 84, 1);
+    atomic.storeI32(base + 92, 1);
   } else {
     // The wide twin: the poll rides memory.atomic.wait64 on the i64
     // word itself.
@@ -45,7 +54,7 @@ pub fn workerMain(workerId: i32) -> i32 {
     let token = atomic.loadI64(base + 16);
     atomic.storeI32(base + 8, path);
     atomic.storeI64(base + 80, token);
-    atomic.storeI32(base + 88, 1);
+    atomic.storeI32(base + 96, 1);
   }
   0
 }
@@ -60,8 +69,8 @@ fn main() -> i32 {
   // The pattern's own order: each store FIRST, then the notify.
   atomic.handoffI32(base + 0, 4117, 1);
   atomic.handoffI64(base + 16, 123456789i64, 1);
-  while atomic.loadI32(base + 84) == 0 {}
-  while atomic.loadI32(base + 88) == 0 {}
+  while atomic.loadI32(base + 92) == 0 {}
+  while atomic.loadI32(base + 96) == 0 {}
   let narrowPath = atomic.loadI32(base + 4);
   let widePath = atomic.loadI32(base + 8);
   let narrow = atomic.loadI32(base + 72);
