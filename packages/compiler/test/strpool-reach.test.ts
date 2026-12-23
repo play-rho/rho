@@ -130,6 +130,52 @@ describe("string pool: the content-keyed interning", () => {
   });
 });
 
+describe("the size analyzer: the report's data blocks", () => {
+  it("every data block's roots name kept functions, and the runs sum to the pool", () => {
+    // The analyzer's per-data-block view (item 104): each block names the
+    // kept functions that root it, so `rho build --report=why:<symbol>`
+    // can follow a block to the same keep chains the functions carry.
+    const { wasm, report } = compileReported(
+      `fn main() -> i32 {\n  println("alpha-literal");\n  println("beta-literal");\n  0\n}\n`,
+    );
+    assert.ok(report.dataBlocks.length >= 1, "the pool's run(s) ride the report");
+    const kept = new Set(report.functions.filter((f) => f.kind === "user").map((f) => f.name));
+    const poolBlocks = report.dataBlocks.filter((b) => b.kind === "string pool");
+    const runBytes = poolBlocks.reduce((sum, b) => sum + b.bytes, 0);
+    assert.equal(runBytes, report.stringPoolBytes, "the string pool's runs sum to the emitted pool");
+    for (const block of report.dataBlocks) {
+      for (const root of block.roots) {
+        assert.ok(kept.has(root), `root '${root}' names a kept function`);
+      }
+    }
+    assert.ok(
+      poolBlocks.some((b) => b.roots.includes("main")),
+      "the live literals' run roots at main",
+    );
+    // The source name rides the build's own law, no reachability edge.
+    const source = report.dataBlocks.find((b) => b.kind === "source name");
+    assert.ok(source !== undefined && source.roots.length === 0);
+    assert.equal(poolRuns(wasm).length, poolBlocks.length, "the section's runs and the report's blocks agree");
+  });
+
+  it("a gap between two runs splits the roots correctly", () => {
+    // The run-builder's attribution law: a run's roots are exactly its own
+    // entries' functions — the run after a gap carries its first entry's
+    // root, the run before it does not.
+    const { report } = compileReported(
+      `fn dead() -> i32 {\n  println("dead-gap-literal");\n  2\n}\nfn main() -> i32 {\n  println("live-gap-literal");\n  0\n}\n`,
+    );
+    const poolBlocks = report.dataBlocks.filter((b) => b.kind === "string pool");
+    assert.ok(poolBlocks.length >= 1);
+    for (const block of poolBlocks) {
+      assert.ok(!block.roots.includes("dead"), "a dropped function never roots a run");
+      if (block.bytes === 40) {
+        assert.deepEqual(block.roots, ["main"], "the live literal's run roots at main alone");
+      }
+    }
+  });
+});
+
 describe("tree shaking: the string pool's reachability", () => {
   it("an unused import's literals are gone from the section", async () => {
     // The library unit's uncalled `pub fn` is no export root (a project's

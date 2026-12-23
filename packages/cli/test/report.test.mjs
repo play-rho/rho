@@ -436,3 +436,74 @@ fn main() -> i32 {
     });
   });
 });
+
+describe("rho build --report=why:<symbol>: the one-item keep chain (item 104)", () => {
+  it("a kept function's chain prints from the unit/leaf spelling on a real std project", async () => {
+    await inScratch(async (dir) => {
+      makeProject(dir, `import "std/json";
+fn main() -> i32 {
+  match json.parse("{\\"a\\": 2}".intoBytes()) {
+    Result.Ok(v) => { println(json.serializeText(v)); 0 }
+    Result.Err(e) => { println("bad"); 1 }
+  }
+}
+`);
+      const build = rho("build", dir, "--report=why:std/json.parse");
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(build.stdout, /^why std\/json\.parse$/m);
+      assert.match(build.stdout, /^fn std\/json\.parse \d+ bytes$/m);
+      assert.match(build.stdout, /^kept: main \(program entry\) -> json\.parse \(called by main\)$/m);
+      // The bare IR name spells the same answer; the answer is one item,
+      // not the whole report.
+      const bare = rho("build", dir, "--report=why:json.parse");
+      assert.equal(bare.status, 0, bare.stderr);
+      assert.match(bare.stdout, /^kept: main \(program entry\) -> json\.parse \(called by main\)$/m);
+      assert.ok(!bare.stdout.includes("build report for"), "the whole report stays out of the why answer");
+    });
+  });
+
+  it("a tree-shaken function and an unknown symbol answer by name", async () => {
+    await inScratch(async (dir) => {
+      writeFileSync(join(dir, "app.rho"), `fn kept() -> i32 { 1 }
+fn dead() -> i32 { 2 }
+fn main() -> i32 { kept() }
+`);
+      const build = rho("build", join(dir, "app.rho"), "--report=why:dead");
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(build.stdout, /^why dead$/m);
+      assert.match(build.stdout, /dead was tree-shaken: no kept root reaches it/m);
+      const missing = rho("build", join(dir, "app.rho"), "--report=why:no/such.fn");
+      assert.equal(missing.status, 0);
+      assert.match(missing.stdout, /no kept item named 'no\/such\.fn'/m);
+      const empty = rho("build", join(dir, "app.rho"), "--report=why:");
+      assert.equal(empty.status, 1);
+      assert.match(empty.stderr, /names no symbol/);
+    });
+  });
+
+  it("the full report carries the data blocks and the report changes no byte", async () => {
+    await inScratch(async (dir) => {
+      makeProject(dir, `import "std/json";
+fn main() -> i32 {
+  match json.parse("{\\"a\\": 2}".intoBytes()) {
+    Result.Ok(v) => { println(json.serializeText(v)); 0 }
+    Result.Err(e) => { println("bad"); 1 }
+  }
+}
+`);
+      const reported = rho("build", dir, "--report=-");
+      assert.equal(reported.status, 0, reported.stderr);
+      assert.match(reported.stdout, /^data blocks \d+$/m);
+      assert.match(reported.stdout, /^data string pool @\d+ \d+ bytes; roots: /m);
+      assert.match(reported.stdout, /^data source name @\d+ \d+ bytes$/m);
+      // The measurement-only law: the reported build and the plain build
+      // wrote the same artifact (the report changes no emitted byte).
+      const plain = rho("build", dir);
+      assert.equal(plain.status, 0, plain.stderr);
+      const reportedBytes = /\((\d+) bytes\)/.exec(reported.stdout);
+      const plainBytes = /\((\d+) bytes\)/.exec(plain.stdout);
+      assert.ok(reportedBytes && plainBytes, "both builds name their module bytes");
+      assert.equal(reportedBytes[1], plainBytes[1], "the report changes no emitted byte");
+    });
+  });
+});

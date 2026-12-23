@@ -137,6 +137,75 @@ export function renderBuildReport(
     lines.push(`unit (compiler-generated): ${generated.bodies} bodies, ${generated.bytes} bytes`);
   }
   lines.push("");
+
+  // The data section's blocks: the analyzer's per-data-block view, each
+  // line naming the kept functions that root the block (the `why:` answer
+  // follows those names to their full keep chains). A block no function
+  // roots prints without the roots clause — the build's own law keeps it.
+  if (report.dataBlocks.length > 0) {
+    lines.push(`data blocks ${report.dataBlocks.length}`);
+    for (const block of report.dataBlocks) {
+      lines.push(
+        `data ${block.kind} @${block.addr} ${block.bytes} bytes` +
+          (block.roots.length > 0 ? `; roots: ${block.roots.join(", ")}` : ""),
+      );
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The `rho build --report=why:<symbol>` answer: the chain of reasons the
+ * build kept one item. The symbol names a kept function (by its IR name,
+ * or by a `unit/leaf` spelling whose tail matches the IR name —
+ * `std/json.parse` resolves to the IR's `json.parse`), a tree-shaken
+ * function, or a data block (matched through its roots). Everything else
+ * is a refusal naming what the report holds.
+ */
+export function renderWhyReport(report: EmitReport, symbol: string): string {
+  const lines: string[] = [];
+  const tail = symbol.includes("/") ? symbol.slice(symbol.lastIndexOf("/") + 1) : symbol;
+  const byName = (name: string): { kind: "user" | "runtime" | "start"; bodyBytes: number; chain?: string[] } | undefined => {
+    const fn = report.functions.find((f) => f.name === name);
+    if (fn === undefined) return undefined;
+    return { kind: fn.kind, bodyBytes: fn.bodyBytes, ...(fn.keptChain !== undefined ? { chain: fn.keptChain } : {}) };
+  };
+  const kept = byName(symbol) ?? byName(tail);
+  if (kept !== undefined) {
+    lines.push(`why ${symbol}`);
+    lines.push(`fn ${kept.kind === "user" ? symbol : kept.kind} ${kept.bodyBytes} bytes`);
+    if (kept.chain !== undefined) {
+      lines.push(`kept: ${kept.chain.join(" -> ")}`);
+    } else {
+      lines.push("kept: the demand-included runtime machinery (the code section's inclusion set, no keep chain)");
+    }
+    return lines.join("\n");
+  }
+  if (report.dropped.includes(symbol) || report.dropped.includes(tail)) {
+    const name = report.dropped.includes(symbol) ? symbol : tail;
+    lines.push(`why ${symbol}`);
+    lines.push(
+      `${name} was tree-shaken: no kept root reaches it — the module's roots are the program entry (main), the pub exports, the library doors, and the rooted hook families.`,
+    );
+    return lines.join("\n");
+  }
+  const block = report.dataBlocks.find((b) => b.roots.includes(symbol) || b.roots.includes(tail));
+  if (block !== undefined) {
+    const root = block.roots.find((r) => r === symbol || r === tail)!;
+    const keptRoot = byName(root);
+    lines.push(`why ${symbol}`);
+    lines.push(`data ${block.kind} @${block.addr} ${block.bytes} bytes; rooted by ${root}`);
+    if (keptRoot?.chain !== undefined) {
+      lines.push(`kept: ${keptRoot.chain.join(" -> ")}`);
+    } else {
+      lines.push(`kept: ${root} is in the module's inclusion set (a demand-included runtime helper, no keep chain)`);
+    }
+    return lines.join("\n");
+  }
+  lines.push(
+    `no kept item named '${symbol}' in this build's report — the report carries ${report.functions.filter((f) => f.kind === "user").length} kept functions, ${report.dropped.length} tree-shaken, and ${report.dataBlocks.length} data blocks; spell a function's IR name (or unit/leaf form) to follow one.`,
+  );
   return lines.join("\n");
 }
 

@@ -27,6 +27,10 @@ export interface StringPoolPlan {
   /** Inclusive-exclusive live spans, in pool-relative offsets, in order —
    * the emit-time validator resolves every baked pool address against them. */
   spans: { start: number; end: number }[];
+  /** Per segment (parallel to `segments`), the kept functions that root the
+   * entries the run carries, in first-mention order — the report's
+   * data-block roots (the analyzer's keep chains start at them). */
+  runRoots: string[][];
 }
 
 /** Walk every instruction of one body, nested bodies included, in order. */
@@ -78,12 +82,16 @@ export function planStringPoolSegments(input: {
   keptExterns: IrFunc[];
   /** The aggregate-constant pool's live object ids (constpool.ts's plan). */
   liveConstObjects: number[];
+  /** The const pool's per-object mentioning function (the constpool plan's
+   * attribution), so a constant-rooted literal names the same kept function
+   * its constant names. */
+  constObjectMentions: ReadonlyMap<number, string>;
   /** The debug build's shadow-call-stack names, keyed by function name. */
   traceNames: Map<string, { ptr: number; len: number }> | undefined;
   /** The reachability walk's kept names (the trace map's kept keys root). */
   keptNames: Set<string>;
 }): StringPoolPlan | undefined {
-  const { module, poolBase, keptFuncs, keptExterns, liveConstObjects, traceNames, keptNames } = input;
+  const { module, poolBase, keptFuncs, keptExterns, liveConstObjects, constObjectMentions, traceNames, keptNames } = input;
   const pool = module.stringPool;
   const totalEntries = pool.entries.size;
   const totalBytes = pool.bytes.length;
@@ -117,27 +125,31 @@ export function planStringPoolSegments(input: {
   for (const entry of pool.entries.values()) byOffset.set(entry.offset, entry);
   const live = new Set<number>();
   const liveStack: number[] = [];
-  const root = (entry: StringPoolEntry): void => {
+  // The first kept function each rooted entry attributes to — the data
+  // blocks' roots (the keep chain starts at the mention's owner).
+  const rootByOffset = new Map<number, string>();
+  const root = (entry: StringPoolEntry, by: string): void => {
     if (!live.has(entry.offset)) {
       live.add(entry.offset);
       liveStack.push(entry.offset);
     }
+    if (!rootByOffset.has(entry.offset)) rootByOffset.set(entry.offset, by);
   };
   // One resolver for both spellings the lowering bakes: the object pointer
   // (the offset itself) and the data pointer (the offset plus the 24-byte
   // header). A value in the pool range that names neither is an ordinary
   // integer constant — ignored, the over-approximation direction.
-  const rootAt = (poolRelative: number): void => {
+  const rootAt = (poolRelative: number, by: string): void => {
     const direct = byOffset.get(poolRelative);
     if (direct !== undefined) {
-      root(direct);
+      root(direct, by);
       return;
     }
     const viaData = byOffset.get(poolRelative - STR_DATA);
-    if (viaData !== undefined) root(viaData);
+    if (viaData !== undefined) root(viaData, by);
   };
-  const rootAbsolute = (addr: number): void => {
-    if (addr >= poolBase && addr < poolBase + totalBytes) rootAt(addr - poolBase);
+  const rootAbsolute = (addr: number, by: string): void => {
+    if (addr >= poolBase && addr < poolBase + totalBytes) rootAt(addr - poolBase, by);
   };
   const inPoolRange = (value: number): boolean => value >= poolBase && value < poolBase + totalBytes;
   // The kept bodies' own mentions.
@@ -145,25 +157,39 @@ export function planStringPoolSegments(input: {
     walkBody(fn.body, (instr) => {
       if (instr.k === "loadStaticString") {
         const entry = byOffset.get(instr.dataOffset);
-        if (entry !== undefined) root(entry);
+        if (entry !== undefined) root(entry, fn.name);
         return;
       }
       // The lowering's baked pool pointers ride plain `const` instructions
       // (the trap records' message pointer/length, the trace pushes' names):
       // any i32 value inside the pool range resolves against the entry map.
       if (instr.k === "const" && typeof instr.value === "number" && inPoolRange(instr.value)) {
-        rootAt(instr.value - poolBase);
+        rootAt(instr.value - poolBase, fn.name);
       }
     });
   }
-  // A live aggregate-constant object's slots point at pool literals.
+  // A live aggregate-constant object's slots point at pool literals; the
+  // entry attributes to the object's mentioning function (the keep chain
+  // runs through the constant's own root — the mention map the const pool's
+  // walk built carries the attribution).
   if (module.constPool !== undefined) {
     for (const id of liveConstObjects) {
       const bytes = module.constPool.objects[id]?.bytes;
       if (bytes === undefined) continue;
+      const by = constObjectMentions.get(id);
       for (let at = 0; at + 4 <= bytes.length; at++) {
         const value = bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16) | (bytes[at + 3]! << 24);
-        if (inPoolRange(value)) rootAt(value - poolBase);
+        if (inPoolRange(value)) {
+          if (by !== undefined) rootAt(value - poolBase, by);
+          else {
+            const direct = byOffset.get(value - poolBase);
+            if (direct !== undefined) root(direct, "");
+            else {
+              const viaData = byOffset.get(value - poolBase - STR_DATA);
+              if (viaData !== undefined) root(viaData, "");
+            }
+          }
+        }
       }
     }
   }
@@ -172,9 +198,9 @@ export function planStringPoolSegments(input: {
   for (const fn of keptExterns) {
     const optional = fn.extern?.optional;
     if (optional === undefined) continue;
-    rootAbsolute(optional.nsPtr);
-    rootAbsolute(optional.namePtr);
-    rootAbsolute(optional.msgPtr);
+    rootAbsolute(optional.nsPtr, fn.name);
+    rootAbsolute(optional.namePtr, fn.name);
+    rootAbsolute(optional.msgPtr, fn.name);
   }
   // The debug build's shadow-call-stack names: the prologues and call sites
   // read the map by kept-function name (a kept body's call target is kept —
@@ -183,7 +209,7 @@ export function planStringPoolSegments(input: {
   if (traceNames !== undefined) {
     for (const [name, entry] of traceNames) {
       if (!keptNames.has(name)) continue;
-      rootAbsolute(entry.ptr);
+      rootAbsolute(entry.ptr, name);
     }
   }
   // The entries' spans: the object (24-byte header + data, 4-padded) plus,
@@ -209,10 +235,15 @@ export function planStringPoolSegments(input: {
     bytesTotal += span.end - span.start;
   }
   // Maximal runs of live entries, one segment per run: each run's bytes
-  // start zeroed, every live entry's span copied from the marked blob.
+  // start zeroed, every live entry's span copied from the marked blob. The
+  // run's roots are the attributed functions of the entries it carries, in
+  // first-mention order (an unattributed entry — a dep constant whose
+  // parent's mention the const walk could not name — contributes none).
   const segments: StringPoolSegment[] = [];
+  const runRoots: string[][] = [];
   let runStart = -1;
   let runEnd = -1;
+  let runMentions = new Map<string, true>();
   const flushRun = (): void => {
     if (runStart < 0) return;
     const bytes = new Array<number>(runEnd - runStart).fill(0);
@@ -224,10 +255,16 @@ export function planStringPoolSegments(input: {
       }
     }
     segments.push({ addr: poolBase + runStart, bytes });
+    runRoots.push([...runMentions.keys()].filter((name) => name !== ""));
+    runMentions = new Map();
     runStart = -1;
     runEnd = -1;
   };
   for (const span of spans) {
+    // The boundary first, the mention second: a flush resets the run's
+    // root list, so the new run's first entry must attribute AFTER the
+    // flush (attributing first would leak its root into the run before
+    // the gap and leave the new run's list without it).
     if (runStart < 0) {
       runStart = span.start;
       runEnd = span.end;
@@ -238,6 +275,8 @@ export function planStringPoolSegments(input: {
       runStart = span.start;
       runEnd = span.end;
     }
+    const by = rootByOffset.get(span.start);
+    if (by !== undefined) runMentions.set(by, true);
   }
   flushRun();
   return {
@@ -247,5 +286,6 @@ export function planStringPoolSegments(input: {
     liveEntries: live.size,
     totalEntries,
     spans,
+    runRoots,
   };
 }

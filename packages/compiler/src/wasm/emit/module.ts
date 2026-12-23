@@ -3,7 +3,7 @@
 import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
 import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
 import { DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES, STR_CAP, STR_DATA } from "./layout.js";
-import { EmitOptions, EmitReport, ReportFunction } from "./options.js";
+import { EmitOptions, EmitReport, ReportDataBlock, ReportFunction } from "./options.js";
 import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DROP_PUSH, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_STATS_ALLOC, FN_RHO_TRACE_PUSH, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
 import { FnPlan, planFunc } from "./plan.js";
 import { FuncEmitter } from "./funcemitter.js";
@@ -540,6 +540,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     keptFuncs,
     keptExterns,
     liveConstObjects: constPoolPlan.liveObjects,
+    constObjectMentions: constPoolPlan.mentions,
     traceNames: traceEmit ? module.traceNames : undefined,
     keptNames: reachable,
   });
@@ -2176,6 +2177,70 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // read off the section payloads above.
   if (opts?.onReport !== undefined) {
     const moduleBytes = out.bytes.length;
+    // The data section's blocks, with the kept functions that root each —
+    // the analyzer's per-data-block view. A run's roots come off the plans
+    // (first-mention order); the closure pool's off the site scan; the
+    // source name and the gc shape table ride the build's own law, no
+    // reachability edge roots them.
+    const dataBlocks: ReportDataBlock[] = [];
+    if (stringPoolPlan !== undefined) {
+      stringPoolPlan.segments.forEach((seg, i) => {
+        dataBlocks.push({
+          kind: "string pool",
+          addr: seg.addr,
+          bytes: seg.bytes.length,
+          roots: stringPoolPlan.runRoots[i] ?? [],
+        });
+      });
+    }
+    if (sourcePath !== undefined && !coreProvider) {
+      const encoded = new TextEncoder().encode(sourcePath);
+      if (encoded.length <= TRAP_SOURCE_NAME_CAPACITY) {
+        dataBlocks.push({
+          kind: "source name",
+          addr: TRAP_SOURCE_NAME,
+          bytes: 4 + encoded.length,
+          roots: [],
+        });
+      }
+    }
+    if (gcShapeInfo !== undefined) {
+      dataBlocks.push({
+        kind: "gc shapes",
+        addr: gcShapesBase,
+        bytes: gcShapeInfo.words.length * 4,
+        roots: [],
+      });
+    }
+    if (closurePoolBytes !== undefined) {
+      const siteFns = new Map<string, true>();
+      for (const fn of keptFuncs) {
+        const stack: IrInstr[][] = [fn.body];
+        while (stack.length > 0) {
+          for (const instr of stack.pop()!) {
+            if (instr.k === "allocClosure" && instr.captures.length === 0) siteFns.set(fn.name, true);
+            else if (instr.k === "if") stack.push(instr.else, instr.then);
+            else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
+            else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+            else if (instr.k === "blockScope") stack.push(instr.body);
+          }
+        }
+      }
+      dataBlocks.push({
+        kind: "closure pool",
+        addr: closurePoolBase,
+        bytes: closurePoolBytes.length,
+        roots: [...siteFns.keys()],
+      });
+    }
+    constPoolPlan.segments.forEach((seg, i) => {
+      dataBlocks.push({
+        kind: "constant pool",
+        addr: seg.addr,
+        bytes: seg.bytes.length,
+        roots: constPoolPlan.runRoots[i] ?? [],
+      });
+    });
     opts.onReport({
       functions: reportFunctions,
       codeSectionBytes,
@@ -2195,6 +2260,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
             },
           }
         : {}),
+      dataBlocks,
       ...(constPoolPlan.bytesTotal > 0 ? { constPoolBytes: constPoolPlan.bytesTotal } : {}),
       imports: imports.map((imp) => `${imp.module}.${imp.name}`),
       externsKept: keptExterns.map((fn) => fn.name),
