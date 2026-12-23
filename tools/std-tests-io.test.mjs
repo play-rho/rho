@@ -706,7 +706,23 @@ gatedDescribe("std/io", () => {
     // with the single byte between — 3 + 1 + 3 bytes, the length read
     // tracking the same order.
     assert.equal(lines[27], "wb=7 01020304010203");
-    assert.equal(lines[28], "");
+    // The overReader leg: the trait seam's typed round trip (the Writer's
+    // bytes read back through the dyn object: 0x0102 little-endian, then
+    // the 0xdeadbeef big-endian word the battery's law table spells as
+    // its signed i32, then the drained tail), followed by the leak
+    // oracle — the allocator's own census answers zero after every
+    // stage's scope ends: the round trip, the first read, the drained
+    // read-to-end, and the three-iteration loop, all against one
+    // baseline so a stray from any stage shows in every later reading.
+    assert.equal(lines[28], "ortrip=258:-559038737:seam left=0");
+    assert.equal(lines[29], "orleak0=0");
+    assert.equal(lines[30], "orfirst=111");
+    assert.equal(lines[31], "orleak1=0");
+    assert.equal(lines[32], "ordrain=24:drain me to the very end");
+    assert.equal(lines[33], "orleak2=0");
+    assert.equal(lines[34], "orloop=315");
+    assert.equal(lines[35], "orleak3=0");
+    assert.equal(lines[36], "");
   });
 
   it("stages BufWriter's law table: nothing moves until the cap or a flush, the no-progress sink refuses positioned", async () => {

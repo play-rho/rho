@@ -227,6 +227,214 @@ describe("incremental lowering: the re-emitted set", () => {
       tree.cleanup();
     }
   });
+
+  it("a leaf edit fingerprints the touched files' functions only", () => {
+    // The file-hash short-circuit (see incremental.ts's dirty law): the
+    // second build computes fingerprints only for the edited file's
+    // functions and its importers' — here chain.rho (the edit) and main.rho
+    // (its caller) — while side.rho and the core hook admit their recorded
+    // fingerprints without the walk. Counted off the session's own counter,
+    // not inferred from the walls.
+    const v1 = makeTree(CHAIN_V1);
+    const v2 = makeTree(CHAIN_V2_BODY);
+    try {
+      const cache = new FunctionReuseCache();
+      compileOk({ ...v1.opts, reuse: cache });
+      const coldFps = cache.last?.stats.fingerprintsComputed ?? 0;
+      // Cold: every function with a body fingerprints — the program's four
+      // plus the core hook, exactly the set that lowered.
+      assert.equal(coldFps, cache.last?.stats.lowered);
+      assert.equal(coldFps, 5);
+      compileOk({ ...v2.opts, reuse: cache });
+      assert.equal(cache.last?.stats.fingerprintsComputed, 3, `the edit must fingerprint chain.leaf, chain.caller and main only; lowered ${JSON.stringify(cache.last?.names.lowered)}`);
+      assert.equal(cache.last?.stats.fingerprintsComputed, cache.last?.stats.lowered);
+      assert.equal(cache.last?.stats.fellBack, 0);
+    } finally {
+      v1.cleanup();
+      v2.cleanup();
+    }
+  });
+
+  it("a no-edit rebuild fingerprints nothing", () => {
+    const tree = makeTree(CHAIN_V1);
+    try {
+      const cache = new FunctionReuseCache();
+      const opts = { ...tree.opts, reuse: cache };
+      compileOk(opts);
+      compileOk(opts);
+      assert.equal(cache.last?.stats.fingerprintsComputed, 0);
+      assert.equal(cache.last?.stats.lowered, 0);
+      assert.equal(cache.last?.stats.fellBack, 0);
+    } finally {
+      tree.cleanup();
+    }
+  });
+});
+
+describe("incremental lowering: the file-hash short-circuit's external dependencies", () => {
+  /**
+   * The short-circuit's soundness rides on recording what a file's
+   * fingerprints read BEYOND its own text. These pins hold the modeling to
+   * its two named cross-file shapes — a struct definition and a constant
+   * declared in one file, consumed by another file whose own text never
+   * changes. In both, the consuming file must re-fingerprint (and the bytes
+   * must equal a from-scratch compile): a hash-only short-circuit would
+   * replay the stale layout or the stale inlined constant and the byte
+   * identity would go red.
+   */
+  function makeExtTree(g: string, f: string, main: string): { entry: string; opts: ProjectOptions & { resolve: NonNullable<ProjectOptions["resolve"]> }; cleanup: () => void } {
+    const dir = mkdtempSync(join(tmpdir(), "rho-incremental-ext-"));
+    writeFileSync(join(dir, "main.rho"), main);
+    const lib = join(dir, "lib");
+    mkdirSync(lib);
+    writeFileSync(join(lib, "g.rho"), g);
+    writeFileSync(join(lib, "f.rho"), f);
+    const entry = join(dir, "main.rho");
+    const opts: ProjectOptions & { resolve: NonNullable<ProjectOptions["resolve"]> } = {
+      path: entry,
+      resolve: (candidate, importingFile) => {
+        const rooted = candidate.startsWith("/")
+          ? candidate
+          : join(importingFile === "<root>" ? dir : join(importingFile, ".."), candidate);
+        try {
+          return readFileSync(rooted.endsWith(".rho") ? rooted : `${rooted}.rho`, "utf8");
+        } catch {
+          return null;
+        }
+      },
+    };
+    return { entry, opts, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  }
+
+  const STRUCT_MAIN = `import "lib/g";
+import "lib/f";
+fn main() -> i32 {
+  let b = g.make(2);
+  return f.area(b);
+}
+`;
+
+  it("a struct definition's change in another file re-fingerprints the importing file (the layout rides the resolved view)", () => {
+    const gV1 = `pub struct Box { w: i32 }
+pub fn make(w: i32) -> Box {
+  return Box { w: w };
+}
+`;
+    // The edit adds a field: the struct's size and layout move, and every
+    // signature and resolved view that names Box moves with them.
+    const gV2 = `pub struct Box { w: i32, h: i32 }
+pub fn make(w: i32) -> Box {
+  return Box { w: w, h: 1 };
+}
+`;
+    // f's own text NEVER changes across the two builds — its dirtiness is
+    // exactly the recorded dependency on g's definition.
+    const f = `import "g";
+pub fn area(b: g.Box) -> i32 {
+  return b.w * 3;
+}
+`;
+    const v1 = makeExtTree(gV1, f, STRUCT_MAIN);
+    const v2 = makeExtTree(gV2, f, STRUCT_MAIN);
+    try {
+      const cache = new FunctionReuseCache();
+      cache.collectNames();
+      compileOk({ ...v1.opts, reuse: cache });
+      const warm = compileOk({ ...v2.opts, reuse: cache });
+      assert.deepEqual(
+        [...(cache.last?.names.lowered ?? [])].sort(),
+        ["f.area", "g.make", "main"],
+        "the struct's file, the importing file and main must re-lower; f's text did not change",
+      );
+      const fresh = compileOk(v2.opts);
+      assert.ok(Buffer.from(warm).equals(Buffer.from(fresh)), "the stale-layout replay must never happen");
+    } finally {
+      v1.cleanup();
+      v2.cleanup();
+    }
+  });
+
+  it("a constant's value change in another file re-fingerprints the importing file (the inlined value rides the resolved view)", () => {
+    const gV1 = "pub const K: i32 = 2;\n";
+    const gV2 = "pub const K: i32 = 3;\n";
+    const f = `import "g";
+pub fn doubled() -> i32 {
+  return g.K * 2;
+}
+`;
+    const main = `import "lib/g";
+import "lib/f";
+fn main() -> i32 {
+  return f.doubled();
+}
+`;
+    const v1 = makeExtTree(gV1, f, main);
+    const v2 = makeExtTree(gV2, f, main);
+    try {
+      const cache = new FunctionReuseCache();
+      cache.collectNames();
+      compileOk({ ...v1.opts, reuse: cache });
+      const warm = compileOk({ ...v2.opts, reuse: cache });
+      assert.deepEqual(
+        [...(cache.last?.names.lowered ?? [])].sort(),
+        ["f.doubled", "main"],
+        "the importing file and main must re-lower; f's text did not change",
+      );
+      const fresh = compileOk(v2.opts);
+      assert.ok(Buffer.from(warm).equals(Buffer.from(fresh)), "the stale-constant replay must never happen");
+    } finally {
+      v1.cleanup();
+      v2.cleanup();
+    }
+  });
+
+  it("a checkout move keeps every record: the same edited tree at another root replays wholesale", () => {
+    // The dirty-law records ride the PLACE string (the path relative to the
+    // root file's directory), the same identity the fingerprints bind — a
+    // moved checkout must keep the cache warm, not drop it.
+    const v1 = makeTree(CHAIN_V1);
+    const v2 = makeTree(CHAIN_V2_BODY);
+    try {
+      const cache = new FunctionReuseCache();
+      cache.collectNames();
+      compileOk({ ...v1.opts, reuse: cache });
+      compileOk({ ...v2.opts, reuse: cache });
+      // Same sources as v2, another root directory: every hash record and
+      // every fingerprint survives the move.
+      const moved = makeTree(CHAIN_V2_BODY);
+      try {
+        compileOk({ ...moved.opts, reuse: cache });
+        assert.equal(cache.last?.stats.lowered, 0, `a moved checkout replays everything; lowered ${JSON.stringify(cache.last?.names.lowered)}`);
+        assert.equal(cache.last?.stats.fingerprintsComputed, 0);
+        assert.equal(cache.last?.stats.fellBack, 0);
+      } finally {
+        moved.cleanup();
+      }
+    } finally {
+      v1.cleanup();
+      v2.cleanup();
+    }
+  });
+
+  it("a panic-mode flip drops every entry (the options key binds the unwind lowering)", () => {
+    const tree = makeTree(CHAIN_V1);
+    try {
+      const cache = new FunctionReuseCache();
+      cache.collectNames();
+      compileOk({ ...tree.opts, reuse: cache });
+      assert.equal(cache.last?.stats.lowered, 5);
+      // The unwind build allocates the defer pads and records the landing
+      // pads in the LOWERING: the options key must move, or a flipped rebuild
+      // would replay the abort-mode bodies.
+      const panicOpts = { ...tree.opts, reuse: cache, build: { panic: "unwind" as const } };
+      const warm = compileOk(panicOpts);
+      assert.equal(cache.last?.stats.lowered, 5);
+      const fresh = compileOk({ ...tree.opts, build: { panic: "unwind" as const } });
+      assert.ok(Buffer.from(warm).equals(Buffer.from(fresh)));
+    } finally {
+      tree.cleanup();
+    }
+  });
 });
 
 describe("incremental lowering: the invalidation laws", () => {

@@ -51,136 +51,9 @@ Working rules for every item:
 - An item in flight names its lane in the Order section; the lane's merge
   deletes the item, it does not annotate it.
 
-## Decisions that govern the items below
-
-Working constraints, not law: each row is restated in the spec by the item
-that implements it and the row is deleted with that item. The "Rejected"
-column is the memory of the alternative, for the implementer only.
-
-| Question | Decision | Rejected, and why |
-| --- | --- | --- |
-| Import syntax | aliases only: `import "std/json" as j;`; an import names a module and never carries `.rho` — refused outright, nothing is published (item 51) | selective imports (`import { parse } from …`) — method-call sugar already drops most prefixes, and cross-module name ambiguity is not worth the complexity |
-| `pub` semantics | `pub` marks a module's surface everywhere; in a root file it exports to the host too — `#[export]` gives the host boundary its own marker (item 51) | a separate `export` keyword — tree-shaking is reachability from `pub fn` roots and does not depend on the keyword; manifest-declared exports — more ceremony for the same law |
-| Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag; **a run that leaks fails by default** | a mandatory collector — violates pay-for-what-you-use; a type-graph cycle lint — linked lists, trees and parent links are legitimate type cycles, the lint would be noise |
-| Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
-| Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
-| Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
-| Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (landed) | checked-by-default — every kernel pays for the protocol code's safety |
-| Deprecations | none before the freeze: the deprecated bare constructors and their lint are removed; the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
-| Variadics | `fn f(a: i32, rest: T...)` — homogeneous, last parameter, `rest: Array[T]`; a spread `f(prefix, xs...)` at the call site; `print`/`println`/`eprint`/`eprintln` are heterogeneous builtins of any arity, each argument through its own `Show`, space-separated, newline at the end (item 73) | `...args: T[]` heterogeneous user variadics — they need the `dynamic` value type (item 132); printf-style format functions — interpolation `"${x:08.2}"` is the format string and is compile-time checked |
-| Build-time constants | `const NAME: T = …;` may be overridden at build time: `rho build --set NAME=value`, `[build.define]` in `rho.toml`, `define` on every bundler plugin; the override is checked against the declared type; `--build-id` records a build identifier in `rho_abi` (item 86) | a separate `static`/`comptime` knob — a const is exactly the thing a build knows and a source cannot (git hash, build time, version) |
-| IO seams | four layers: the host surface (WASI preview1 declared only in the seam units — `std/stream` and `std/fs`'s `fd_*`/`path_*` functions, `std/clock`'s blocking wait; the `streams`/`fs`/`poll` tiers), the `std/io` traits (`Reader`, `Writer`, `Closer`, `Seek` — pure rho), the sources and sinks that implement them (`std/stream`, `std/fs`, `std/env`, and `std/net`'s sockets over the `rho_net` group); a virtual, in-memory or network file system is a host shim of the same functions, never a language change | a trait declared in the compiler — the pull-closure reader `binary/io` carries today is the shape traits replace; WASI preview2 in source — a packaging target (backlog) |
-| The JS boundary | `#[export]` on items, the export closure automatic, explicit mode per module (item 51); the generated glue imports its types from `@play-rho/runtime` (item 78) | a manifest `[exports]` table — the name belongs to the thing it names; per-module inline converters — every export re-implements the same wire protocol |
-| The ABI | a versioned specification, `spec/abi.md`; artifacts are plain wasm loadable without rho (item 52) | the emitted runtime as an undocumented detail; a rho-specific loading protocol |
-| ABI versioning | three numbers, never one: every npm package wears the toolchain's version (`@play-rho/runtime` included); `abiMajor.abiMinor` versions the `rho_abi` section and `coreMajor.coreMinor` the runtime core; the numbering restarts at 1.0 / 1.0 when the section gains its record grammar, an addition bumps a minor and never refuses at run time, a break bumps a major and refuses naming both numbers; the build-time check is the one place a minor refuses (items 125, 78; the plugins' gate stands) | one integer for the compiler, the section and the core — every addition refused every reader; a package major per ABI major — a toolchain patch would force a major release of every package |
-| One reader | `readRhoAbi` is written once, in `@play-rho/runtime`; the compiler, the glue, the declarations, the LSP, the capability page and a consuming compiler import it; the conformance test's spec-only parser is the one duplicate (items 125, 78) | a walker per consumer — six already disagreed in their words |
-| Binary dependencies | a package ships `*.wasm` and its section, never an intermediate form; its surface holds **concrete types only — generics do not cross a binary interface**; a package lists the instantiations it offers (`[lib.instantiate]`), each a `$name` door keyed by structural hash, and an unlisted one is refused naming the two fixes; the consumer's link prunes what it does not reach (the body of every function the program does not reach is replaced with `unreachable`, unreferenced data segments are dropped) from callee lists the section carries; source stays the default — a package whose value is generic ships source (items 125, 52) | shipping compiler IR — a second format to version, verify and keep safe, for a code-size win the pruning gives without it; instantiating generics from a binary — no format does it without shipping the IR; no pruning — a dependency's whole body ships inside every consumer, and the pruning law would stop at the package edge |
-| Trap and exit | a trap stops the call, never the instance: memory stays valid, the leak is counted and readable, and the host decides whether to continue; unwinding (defers and drops on the trap and exit paths) is a build mode; `exit` ends the process on a process host and throws `RhoExit` on an embedder or in a browser (items 127, 128, 129) | unwinding only — it needs the exception-handling proposal, so an engine without it would lose cleanup with no fallback; abort only — a trap leaks every resource a local holds, in every host; a process exit inside a library — a library must never end its host's process |
-| Packages | `@play-rho/core`, `@play-rho/std` and `@play-rho/runtime` are the toolchain's; everything else is `@rho-libs/<name>` with no prefix — a single-module package takes its module's name, a multi-module package its need's name; versions live only in `rho.toml`, sources carry no version lines (item 55) | `std-data`-style prefixes under the toolchain scope — the package name should say what it is for, and aliases already settle any clash |
-| core vs std | what the compiler emits calls to is core; what needs no import is core.builtins (rho source); what needs an import is std; environment services are declared externs or WASI (item 52) | Map/Set methods in std — `std = false` would disable the language's builtins |
-| Host surface | `[host] wasi = "none" \| "streams" \| "fs" \| "full"`; extern groups stay in source; a host that cannot serve a tier, a group or a capability refuses it **by name** — at instantiate, or at the call — and names the alternative (items 52, 127) | implicit WASI — a module's needs are invisible until instantiation fails; a silent stub — the program would run against a host that answers nothing |
-| Export names | specification names fixed; `#[export]` names verbatim; link exports `$a…` (item 52) | one rule for all three — either the spec breaks or the user's API shrinks |
-| Mode and debug | one precedence in every host; vite keys on `NODE_ENV`, then `command`; release + debug warns, `strict` errors | manifest-only debug — the web development path never gets traps or a stack |
-| std in plugins | `std: true \| false`; std is a dependency and there is no `stdRoot` | a root to point at — contradicts the package model |
-| Editions | none: before the freeze every item may break syntax and semantics; the edition mechanism is re-examined at the second breaking change after a release (backlog) | editions now — a mechanism for a problem a pre-release does not have |
-| Source maps and DWARF | see Debugging | — |
-| The Deno target | not a target; the engines the matrix measures are Chrome, Firefox, Safari, Node, wasmtime (and JSC/SpiderMonkey in the lab) | a sixth host to shim, test and publish before five are measured |
-
-## Runtime and system services
-
 ## Language
 
 
-
-### 80. Closures out, opaque JS references, and `extern "ns" class`
-
-**Why.** A rho closure cannot be handed to JavaScript (the boundary has no
-fn-value kind; an event listener is impossible); a JS object — an
-`AudioNode`, an event target, a canvas — cannot be named in rho at all;
-and a declared extern is a free function, so every host method is a
-free function with the receiver as a parameter.
-
-**Change.** Three pieces, in dependency order. (1) *Closures out*: an
-fn-value kind in the ABI (table index + environment pointer); JavaScript
-receives a callable that enters a `rho_invoke` export; a module-side
-registration table keeps the environment alive until the JS side releases
-the function (`release` / `FinalizationRegistry`); the re-entrancy law
-for calls that go out to JS and back in is stated and pinned, and the
-frame budget is saved and restored per entry depth — today every export
-entry zeroes it, so a nested entry (an extern's callback calling back in)
-clears the outer frame's budget. (2) *Opaque
-JS references*: `extern "ns" type Name;` declares an opaque handle — a
-reference-counted heap object, `[RC header][namespace][id]`, holding an
-id into the host's object table — storable in any rho structure,
-comparable with `==` (the same host object), usable only through its
-declared members, and never `Clone`: a handle is a capability, `clone`
-is refused, and a copy of the binding is an assignment (item 60's law);
-the last reference's drop calls `rho_js_release(id)` so the host table
-stays bounded; and a handle that would escape across an export is
-promoted by the escape pass rather than boxed at every use. (3)
-*`extern "ns" class`*: members declared in rho source —
-`new(self, …)` a constructor, `static fn` a static, a method with `self`
-a method, `get`/`set` accessors — lowered to `rho_extern_<ns>_<member>`
-calls with the host binding the object behind the handle; overloads
-resolve by arity (the language's law). TypeScript → rho declarations
-(item 85) generate these from `.d.ts` files.
-
-**Acceptance.** A rho closure passed to `addEventListener` fires on a
-recorded event and the environment stays alive across the call; an opaque
-handle stored in an `Array` survives a GC on the host side and releases
-its id when dropped (leak-free, host table count pinned); the `extern
-class` round-trip test drives a recorded DOM-like object through methods,
-accessors, a static and a constructor; the capability page rows name the
-groups; the security review (item 88) covers the new kinds.
-
-### 81. Handles: rho objects living in JavaScript
-
-**Why.** An exported struct crosses by value (a plain object), so a large
-image, a decoder or a connection cannot be *held* by JavaScript — every
-call copies it back and forth; and impl methods are not exported, so the
-object's behavior is not callable from the host.
-
-**Change.** A `#[export]` struct may be *handle-exported* (`#[export(handle)]`
-or the explicit-mode default for types with methods): its instances cross
-as a pointer held by a JS class instance (the `Type.new(…)` of the
-dynamic shape, item 52(4), gains a live instance), the type's `pub` impl
-methods are exported through the `abi.json` method table (item 52(4)) and
-become methods
-of the class, `dispose()` and `Symbol.dispose` release the pointer,
-`FinalizationRegistry` is the fallback, the instance's live-handle table
-refuses use-after-dispose by name, and the value views of the same type
-still exist (`Type.fromValue(obj)`). A handle crossing back as a
-parameter is checked against the instance and the type.
-
-**Acceptance.** A JS caller constructs a `Decoder`, calls methods,
-disposes it and the live-object count returns to zero; a use after
-`dispose` is refused by name; a `using` block in TS (explicit resource
-management) releases it; the boundary fuzz and the security review
-(item 88) cover the handle kind; the
-`.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
-
-### 82. JS exceptions as `Result`, `Result` as a value
-
-**Why.** A host function that throws ends the rho call with a bare JS
-exception the rho side cannot see; on the other side a `Result`'s `Err`
-always throws a `RhoError`, so an expected failure in a hot loop (a parse
-miss) pays an exception and a `try/catch` that cannot tell a `TypeError`
-(argument wrong) from a business error. (The `dynamic` value type this
-item once carried is item 132.)
-
-**Change.** (1) A declared extern's group may be `throws`-marked
-(`extern "dom" throws fn …`): a host exception is caught at the boundary
-and surfaces as the extern's `Result[T, JsError]`, with `JsError {
-name, message }` and a trap mode for groups that should not catch.
-(2) `[web.results] name = "value"` per export: `Err` answers
-`{ ok: true, value } | { ok: false, error }` instead of throwing; the
-default stays `"throw"`. The `dynamic` value type this item once carried
-is item 132, split out so this item lands whole.
-
-**Acceptance.** A throwing extern is caught into `Result` with the name
-and message; a `"value"`-mode export answers both arms and its `.d.ts`
-carries the union; a host `TypeError` and a business `Err` are
-distinguishable on the JS side without parsing a message.
 
 ### 83. Asynchronous calls
 
@@ -235,62 +108,11 @@ its next `await`; a future awaited twice is refused by name; the engine
 matrix row records Promise Integration's floors (item 118); the security
 review (item 88) covers the future kind and the resume boundary.
 
-### 84. Declaration polish
-
-**Why.** `///` documentation stops at the `.d.ts`'s door (the declarations
-carry the law comments, not the author's); a long-running export blocks
-the calling thread with no worker variant; a rho function cannot be an
-event listener without item 80; the error a host receives is a
-`RhoRuntimeError` in debug and a bare `WebAssembly.RuntimeError` in
-release (the source-map glue carries the release stack); array parameters are typed
-`number[] | Int32Array` but a `readonly` array is refused, and
-`ArrayBuffer`/`DataView`/`Uint8ClampedArray` are refused where only the
-per-type typed array is taken.
-
-**Change.** (1) `///` docs ride the ABI's identity and reach the `.d.ts`
-as JSDoc. (2) `#[export(worker)]` on a long export: the runtime package
-answers a `Promise` from a worker instance of the same module, the result
-crossing by value. (3) A rho function (item 80) is attachable as an
-event listener with a typed `Event` from the `extern class`. (4) One
-typed error per host: the runtime package's `RhoError` family carries the
-rho source location in every build (release through the source map's
-offset table) and is the only error a consumer catches. (5) The `.d.ts` types
-array parameters as `readonly number[] | Int32Array` (and the per-type
-equivalents) and the glue accepts every `ArrayBufferView` over the right
-element type — `Uint8ClampedArray`, `DataView`, a view over a larger
-buffer.
-
-**Acceptance.** A documented export's `.d.ts` carries the doc; a worker
-export answers a `Promise` in the Chrome leg; an event listener fires;
-every error a consumer can catch is a named `RhoError` with a location;
-`readonly` arrays, `Int32Array`, `Uint8ClampedArray` and `DataView`
-arguments pass the boundary tests, and the security review (item 88)
-rides the landing.
-
-### 85. TypeScript → rho extern declarations
-
-**Why.** Every host binding is written by hand today; a project that
-uses ten members of a typed host API declares ten externs and spells
-their types twice.
-
-**Change.** `rho externs from <pkg> [-- members …]` reads a package's
-`.d.ts` and emits `extern "ns" class …` declarations (item 80) for the
-members the project uses — functions, methods, accessors, constructors —
-mapping TS types to rho's boundary kinds (the landed table's kinds;
-unsupported members are
-skipped and named). The output is an ordinary `.rho` file the project
-edits and commits.
-
-**Acceptance.** Generating from a recorded `.d.ts` produces declarations
-that compile against item 80's test host and round-trip its members;
-an unsupported member is listed; the generated file is formatted; the
-generated kinds ride the boundary fuzz and the security review (item 88).
-
 ### 132. `dynamic`: JavaScript values without a declaration
 
 **Why.** Split from item 82. Code with no declaration to write against — a
 JSON-shaped host object, an untyped event payload — has no rho type:
-`extern "ns" class` (item 80) and item 85's generated declarations cover
+`extern "ns" class` (item 80) and the generated `.d.ts` declarations cover
 the typed host, not the untyped one.
 
 **Change.** First the cheaper answer: a JSON-shaped host value converted
@@ -311,67 +133,7 @@ answer; a `dynamic` reads a nested host object, calls a method and
 iterates an array in a recorded-host test; the fuzz covers the kind's
 type tests; the security review names the kind.
 
-## Performance
-
-### 96. Instruction coverage — the SIMD families remainder
-
-**Why.** `std/simd` wraps 24 of the fixed-width proposal's 236
-instructions — no `f64x2`, no `i16x8`/`i8x16` (saturating ops,
-narrow/extend, shuffles, shifts), no `i64x2`, no vector compares, no
-`bitselect`, no conversions or rounding, no extended loads, no
-`i32x4.dot_i16x8_s` — and the auto-vectorizer only ever picks the two
-lane families the surface has. The emitter-side sub-items this item
-once carried are landed (the signed narrow reductions, the
-identity-pair folds, the constant splat's `v128.const`, the IR
-`switch` dispatch to `br_table`, the temp-IR diet's stack ride, the
-atomic rmw family and `wait64` — `lab/notes/opcode-coverage.md` names
-each family's state and the A/B sits in `lab/results/opcodes.json`);
-what the tree still lacks is the library breadth and the widened
-vectorizer.
-
-**Change.** The SIMD families through `std/simd`: `f64x2`, `i16x8`,
-`i8x16`, `i64x2`, vector compares and `bitselect`, the
-convert/trunc_sat/rounding families, the extended loads, the dot
-product — each as a `std/simd` surface over the existing window
-machinery, the auto-vectorizer widened to use them where the loop's
-types say so. Wide arithmetic (`i64.mul_wide_s`) has no landing path
-yet: the reserved tier it would ride does not exist in the tree, so
-its measure-against-`i64.div_s` question stays closed until that tier
-lands. Relaxed SIMD stays out (the settled question at the end of this
-file). Every family lands with a lab A/B, bit-identical results where
-the law says so, and the off-tier build byte-identical.
-
-**Acceptance.** `lab/results/opcodes.json` records each new family's
-delta on its kernel (the f64 kernel for `f64x2`, an audio kernel for
-`i16x8`, a Bytes codec for `i8x16`, the nn dot for `dot_i16x8_s`); the
-emit tests pin the single instructions; `std/simd`'s reference lists
-the new families with their determinism notes; the engine matrix's
-SIMD row states the floors.
-
 ## The standard library and the platform libraries
-
-### 107. The platform libraries' remainder — the measured scenarios
-
-**Why.** The libraries landed (the CHANGELOG's Unreleased entry names
-every surface and its driver): the graphics tone and resampling and
-compositing and color-space additions with the canvas bridge, the full
-DSP rack with the streaming block path and the envelope, the WebCodecs
-timestamps and YUV views and pipeline, the CPU side of WebGL/WebGPU
-(bounding volumes, frustum culling, content generation, the half-float
-bulk storage, the division of labour on the mesh unit's page). The
-deferred list is on the site's std page with its reason. What remains of
-the acceptance is the one-time measurement: the three scenarios' budgets.
-
-**Change.** Measure the three scenarios once through the real hosts and
-record the budgets beside the libraries: a minute of audio callbacks
-with zero overruns (the offline engine and the worklet path); the
-target frame rate at 1080p over the recorded WebGL/WebGPU draw; a
-stable frame rate at a stated particle count on the CPU-side cull path.
-The scenarios ride the browser leg (`pnpm test:browser`); the budgets
-live in `lab/results/` with the load named beside every number.
-
-**Acceptance.** The three scenario runs exist, their budgets are
-recorded, and a red budget names the regression.
 
 ### 108. The protocol toolkit's first cut, Web MIDI, and the other host APIs
 
@@ -409,21 +171,6 @@ byte-exact, with its lifetime-law tests and capability row; the deferred
 list is on the site's library pages with its reason.
 
 ## Toolchain, site and documentation
-
-### 116. The CLI's machine-readable surface
-
-**Why.** `test` has no JUnit or JSON reporter, `lint` no SARIF or JSON,
-`fmt` only a diff; a usage error and a compile failure exit with the
-same code; and there is no global `--quiet`/`--verbose`.
-
-**Change.** `rho test --reporter junit|json`, `rho lint --format
-sarif|json`, `rho fmt --format json`; exit 2 for usage errors against 1
-for compile failures (bench's gate keeps its own code); `--quiet` and
-`--verbose` as global flags with the per-command logs keyed to them.
-
-**Acceptance.** Each reporter's schema is pinned on a fixture and a CI
-workflow consumes the JUnit and SARIF outputs; the exit-code law is in
-the CLI suite and every manual's *Exit* row.
 
 ### 117. Packaging: incremental builds, API stability, publishing
 
@@ -475,26 +222,6 @@ per-commit artifact, and the Firefox cells land in
 `jsc-bench` — with the bench record uploaded as the
 `engine-startup-<commit>` artifact and the Firefox row's cells published
 into `docs/engine-matrix.md`.
-
-### 120. The LSP's degrade laws
-
-**Why.** The server's correctness under failure is not stated: a hung
-compiler, a crashing analysis and a document too large to analyze in
-time each have one behaviour today — the request fails or waits — and
-nothing promises that a failure never publishes stale diagnostics.
-
-**Change.** Five laws with tests: a per-request timeout and an analysis
-timeout; a failed analysis publishes nothing for that text (never stale
-diagnostics for new text); repeated failures latch a degraded mode that
-says so in the status bar and recovers on the next success; a startup
-self-check of the compiler's identity against the artifact's recorded
-hash, inert on mismatch; and a document above a size threshold is
-skipped with a single "too large to analyze" diagnostic rather than
-served half-way.
-
-**Acceptance.** Each law has a test in the LSP suite (a mocked hanging
-analysis, a throwing one, an oversized document); the extension shows
-the degraded state.
 
 ### 123. The documentation sync
 
@@ -881,7 +608,7 @@ Landed — 88: the boundary security review rides every new kind. The
   (the span law, the tag law) probed with hand-built modules under both
   modes and pinned in packages/cli/test/web-results.test.mjs. The record's
   dated section closes with no hole found and no new accepted risk, and
-  items 81, 83, 84 and 85 name their review extension in their own
+  items 81, 83 and 84 name their review extension in their own
   acceptance now.
 
 Landed — 117: packaging — incremental builds, API stability, publishing.
@@ -1048,13 +775,13 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 Wave 2 — the boundary
   80 closures, handles, extern class · 81 handles in JavaScript ·
   84 declaration polish ·
-  83 async/await · 85 TS → rho · 88 the review ·
+  83 async/await · 88 the review ·
   126 the component face (the landed tuple and
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
   131 const generics ·
-  132 dynamic (after 80 and 85)
+  132 dynamic (after 80)
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·

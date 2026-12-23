@@ -1,0 +1,54 @@
+{
+ "arms": 20000,
+ "oldRev": "634ff22e089b607ad669c02e9a926197bd87cd29",
+ "newSource": "packages/compiler/src/constprop.ts (the working tree at the record's commit)",
+ "wasmShaOld": "0fe91755f0b1e170842f40fc8c74900f46de2d7d0272a448a22a99c629645b34",
+ "wasmShaNew": "0fe91755f0b1e170842f40fc8c74900f46de2d7d0272a448a22a99c629645b34",
+ "byteIdentical": true,
+ "clonedEntries": {
+  "oldCopiedAtSplits": 24738176,
+  "newCopiedAtSplits": 0,
+  "newSelfReport": 0,
+  "instrumentMatchesSelf": true
+ },
+ "passCounts": {
+  "old": {
+   "folded": 0,
+   "cse": 0
+  },
+  "new": {
+   "folded": 0,
+   "cse": 0
+  },
+  "identical": true
+ },
+ "loadavg1m": 51.8,
+ "cores": 12,
+ "loadGate": "ok",
+ "walls": {
+  "rounds": 5,
+  "old": {
+   "minMs": 1555.1,
+   "medianMs": 1825.3,
+   "all": [
+    1825.3,
+    1858.3,
+    2107,
+    1555.1,
+    1758.3
+   ]
+  },
+  "new": {
+   "minMs": 612.7,
+   "medianMs": 714.8,
+   "all": [
+    714.8,
+    757.7,
+    661.8,
+    612.7,
+    2216.6
+   ]
+  },
+  "ratioNewOverOldMin": 0.394
+ }
+}

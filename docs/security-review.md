@@ -788,94 +788,92 @@ a new carried kind (the map/set pair-list lifting is the named next
 wave), the WASI import face, or a change to the canonical ABI's
 flatten/area rules this adapter mirrors.
 
+## The extern-handle surface (2026-12-24)
 
-The `#[export(worker)]` mark (rho_abi 1.7, the long-export law) is a new
-boundary surface, so this review extends over it before the slice
-lands: the worker script the runtime spawns (a fixed Blob-URL module
-worker), the postMessage protocol's two directions (the init boot and
-the call/result pairs), the worker instance's import table, and the
-main-thread error revival. No new hole was found; the review names the
-surface's trust facts and their pins.
+The extern-handle kind (rho_abi 1.7, wire code 23) is a new boundary
+surface, so this review extends over it before the piece lands: the
+`extern "ns" type/class` declarations' opaque host-object records (the
+`[RC header][namespace][id]` pointer), the generated import doors'
+materialization (`__externHandleOut`) and resolution (`__externHandleIn`),
+the `rho.js_release` import the drop walk fires, and the typed externs
+layer's host table (item 80's test host). One real gap was found and
+fixed; the rest of the surface held, with pins named below.
 
-**The worker script is fixed source, and its one import rides the
-glue's own identity.** The Blob the runtime builds carries a constant
-string (`workerSource()`): no page data is interpolated into the
-script, so a caller cannot shape the worker's code — the script's only
-freedom is the boot message, whose `url` field the GLUE fills with its
-own `import.meta.url` (the glue calls the spawn lazily at the first
-worker-marked export call, with its own URL; a page cannot redirect the
-worker at another module without replacing the glue itself, which is
-the ordinary trusted-module decision every rho embed already makes). A
-cross-origin glue URL runs under the module script's own CORS rules —
-the same reach the page's own `import` of that glue already had.
+**F10 — a materialization refusal did not name the door.** The generated
+import door's extern-handle result wrapper answered a non-reference-shaped
+binding return with a bare `TypeError` carrying only the expected-value
+phrase — no door name — while every other result kind's refusal names the
+import (`rho_extern_dom.Panel.label: the result must be a string…`). A
+consumer reading a refusal could not tell WHICH door answered off-law.
+Fixed: the wrapper checks the reference-shaped law itself and raises
+naming the door first (`packages/cli/src/glue.ts`, the extern-handle
+result arm), and the fuzz's message law now pins the full spelling
+(`rho_extern_dom.Panel.twin: the result must be a Panel host object (an
+opaque dom handle)`) on every seed.
 
-**Nothing host-supplied crosses into the worker: the worker instance
-binds no host function.** The compile-time law (E0251) refuses a
-worker-marked export beside a REQUIRED extern, because the worker
-instance's import table carries only the WASI shims (whose writes
-discard — the main thread owns the output channel, the W0215 warning
-names the discarded print) and the built-in groups' defaults; an
-`optional` extern's slot stays null and its worker-side call traps
-naming the extern. The consequence the review cares about: a worker
-instance is capability-poor by construction — no page object, no
-storage, no network, no host function the module did not statically
-declare and the defaults did not bind. The optional-extern shape is
-pinned (`packages/cli/test/web-worker.test.mjs`, "E0251 accepts an
-optional extern: the worker leaves its slot null").
+**The materialization check precedes the crossing.** A binding's answer
+that is not reference-shaped raises before the wrapper allocates the
+`[RC][ns][id]` record or touches the host table — nothing materializes,
+the raising call takes the module call's unwind on a fresh instance (the
+stranded-count law holds, and the stranded count is zero here because the
+refusal fires before the first allocation). Anything reference-shaped IS
+a legal answer — the object's face is the host's own, the module names no
+fields — so the objects/arrays/functions pool is the valid pool, pinned
+as accepting (the identity law: the door crossing a handle BACK hands the
+binding the same object twin answered, recorded in the fuzz's canonical
+pin). Pinned: `tools/boundary-fuzz.test.mjs` ("seeds 1..200: a
+non-reference-shaped twin answer raises TypeError naming the door" — the
+constructor law, the no-wasm-trap law, the full message, the recovery
+leak law; "pins the identity law and the valid pool before the fuzz").
 
-**The protocol crosses plain data in both directions, by value.** The
-init boot posts the compiled `WebAssembly.Module` (structured-cloneable
-per the spec; cloning compiles nothing and runs nothing) and two
-strings. Every call posts the argument list AFTER the main-side
-wrapper's full validation (nothing crosses on a wrong call — the
-validation law's pin "the wrapper answers a Promise and validates
-before anything crosses"); a function or proxy argument cannot reach
-the postMessage at all, the boundary's TypeError refusing it at the
-parameter. The result posts the module's return value — a boundary kind
-by the section's own grammar, so a hostile module cannot post a crafted
-callback across. An error posts the fact triple `{name, message, at}`
-(string-typed, checked at post), and the main side revives it as
-`RhoError` or a bare named `Error` — never the engine's object, never a
-revived function; a hostile worker's posted facts can only choose the
-words a consumer reads, the same exposure the boundary already extends
-to every record's kind words — a module chooses its own record's words
-today, and the carry renders them; this surface adds no authority the
-module's own messages do not already have.
+**The host table's id space is the instance's own monotonic counter.** A
+stale id can never alias a fresh row; `rho.js_release` with an unknown id
+answers the table's size unchanged (the release is idempotent, the same
+law the closure registrations' `rho_js_release` export keeps), and a
+module handing back an id the host never issued raises a named
+`Error` (the unknown-handle refusal in `__externHandleIn`). The count the
+release answers is the pin: the leak law reads the module's own
+`__rho_live_objects` after every drive and the host table's entries
+mirror the module-side references exactly (one per materialization, one
+per drop). The table's falsifiable failure mode is a leak or a premature
+drop — both show in the two counters the batteries read.
 
-**The worker instance is memory-isolated, and a shared-memory module
-refuses the spawn by name.** The worker's load instantiates its own
-linear memory and heap; the main instance's memory, view registry and
-trap records are never posted (a `[web.views]` entry naming a
-worker-marked export refuses the build at compile time — a view wraps
-the main instance's memory, whose regions cross no postMessage; pinned
-in `web-worker.test.mjs`'s declaration rows leg). A threads build
-declares a shared `rho.memory` import, and the runner refuses the spawn
-naming the build before any worker exists (pinned:
-`web-worker.test.mjs`'s threads-refusal leg) — the threads pool hosts
-run shared-memory modules under their own supervision, not through this
-runner.
+**The opaque handle is a capability, and the checker holds the door.**
+`.clone()` over an extern handle type, an export-side `pub`/`#[export]`
+mark on the declaration, an empty or `wasi_snapshot_preview1` namespace,
+and the Json/Show synthesis over a member whose tree the host holds are
+refused at the declaration (E0253, the capability law) — the host object
+is reachable only through the declared member doors, each one import the
+host binding implements. The generated doors validate their own
+signatures (every other kind's argument law rides the same wrappers the
+existing batteries hammer); the extern-handle parameter crossing back
+resolves the id word at +16 through the table, so a module-side value the
+host never issued cannot name an object.
 
-**The resource shape is one worker per glue, and termination is the
-host's word.** The glue spawns its worker lazily at the first
-worker-marked call and reuses it for every such call afterwards — a
-hostile caller cannot fan out workers through the glue, the spawn is
-one Blob URL and one worker per loaded glue, and the in-worker
-bindings run the full wrapper machinery with the worker flag set so a
-worker-side call never delegates again (no regress: one worker per
-glue). `terminate()` rejects every pending call with the named error,
-stops the worker and revokes the Blob URL; the leak law's shape holds
-(the worker instance's heap dies with the worker — the main instance's
-`liveObjects()` never counts worker-side objects, and the browser
-contract's worker leg asserts the main instance's live count at zero
-after the answered call and the rejected trap).
+**The leak law holds across the extern-handle kind.** Zero live objects
+after: the construct-twin-adopt-drive round trip (both handles die at
+scope end, two releases fire, the table empties), every fuzz seed's
+recovery call, the externs-from generator's recorded round trip (the
+item-80 test host's drive ends leak-free, the host table holding no live
+entries). Pinned: `packages/cli/test/externs-from.test.mjs` ("the
+generated declarations compile and the members round-trip against the
+item-80 test host, leak-free") and the fuzz leg's recovery law ("seeds
+1..200: ... the recovery leaves nothing live", pinned per seed).
 
-Pins: `packages/cli/test/web-worker.test.mjs` (the body-seam protocol
-legs, the E0251 module law, the W0215 discarded-output warning, the
-Promise rows, the view refusal, the threads refusal, the Node-side
-embedding refusal) and `tools/browser-contract.test.mjs`'s worker leg
-(the real-Chrome spawn: a worker-marked call answers by value, a trap
-rejects with the same named RhoError carrying the record's kind words,
-and the page stays clean of problems).
+**The corpus rides the kind.** The security corpus grows 3,569 → 3,609
+calls: per seed, the twin door's seeded poison (the fresh-instance
+refusal, byte for byte) and the honest recovery drive —
+`tools/security-corpus-chrome.mjs` answers all 3,609 identically in
+Node and headless Chrome (2,148 refusals matched byte for byte; the
+Chrome leg ships the same `rho_extern_dom` binding through the
+production glue, so the page exercises the materialization path exactly
+as Node does).
+
+What would reopen it: a new boundary surface (a new shim, a new glue
+flavor, a new value kind), an ABI version bump, an engine-level change to
+how imports, traps or memory growth behave, or a change to the
+extern-handle record's layout (the id word's +16 offset or the namespace
+rank's +12).
 
 ## The worker-export surface (2026-12-24)
 
@@ -900,7 +898,7 @@ cross-origin glue URL runs under the module script's own CORS rules —
 the same reach the page's own `import` of that glue already had.
 
 **Nothing host-supplied crosses into the worker: the worker instance
-binds no host function.** The compile-time law (E0251) refuses a
+binds no host function.** The compile-time law (E0252) refuses a
 worker-marked export beside a REQUIRED extern, because the worker
 instance's import table carries only the WASI shims (whose writes
 discard — the main thread owns the output channel, the W0215 warning
@@ -910,7 +908,7 @@ naming the extern. The consequence the review cares about: a worker
 instance is capability-poor by construction — no page object, no
 storage, no network, no host function the module did not statically
 declare and the defaults did not bind. The optional-extern shape is
-pinned (`packages/cli/test/web-worker.test.mjs`, "E0251 accepts an
+pinned (`packages/cli/test/web-worker.test.mjs`, "E0252 accepts an
 optional extern: the worker leaves its slot null").
 
 **The protocol crosses plain data in both directions, by value.** The
@@ -960,13 +958,12 @@ contract's worker leg asserts the main instance's live count at zero
 after the answered call and the rejected trap).
 
 Pins: `packages/cli/test/web-worker.test.mjs` (the body-seam protocol
-legs, the E0251 module law, the W0215 discarded-output warning, the
+legs, the E0252 module law, the W0215 discarded-output warning, the
 Promise rows, the view refusal, the threads refusal, the Node-side
 embedding refusal) and `tools/browser-contract.test.mjs`'s worker leg
 (the real-Chrome spawn: a worker-marked call answers by value, a trap
 rejects with the same named RhoError carrying the record's kind words,
 and the page stays clean of problems).
-
 
 ## Accepted risks
 

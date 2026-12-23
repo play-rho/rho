@@ -73,9 +73,12 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * `array-packed` kind (edge 22), the packed-element array an
  * `Array[S]` over a `#[repr(packed)]` struct crosses OUT through
  * (item 130) — and 1.7 the docs record (the exports' attached `///`
- * runs — the carriage to the `.d.ts` as JSDoc) and the worker-exports
- * record (the `#[export(worker)]` marks), declaration polish's
- * additions. The numbering law is frozen at spec/abi.md's chapter 1.
+ * runs — the carriage to the `.d.ts` as JSDoc), the worker-exports
+ * record (the `#[export(worker)]` marks) — declaration polish's
+ * additions — and the `extern-handle` VALUE kind (code 23 — the
+ * `extern "ns" type/class` declarations' opaque host-object
+ * references, the `rho.js_release` import the drop walk fires). The
+ * numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
 export const RHO_ABI_MINOR = 7;
@@ -306,11 +309,31 @@ export const ABI_VALUE_KIND_CODES = {
    * door that builds the module's packed-element array shape, so a
    * parameter position refuses naming the cure (`Bytes` in, elements
    * written through the module's own calls). 1.6's addition (the minor
-   * rides from 1.5 — master's `fn` and `handle` kinds took edges 20 and
-   * 21 while this lane was in flight), refused by name on an older
-   * reader.
+   * rides from 1.5 — the `fn` and `handle` kinds took edges 20 and 21),
+   * refused by name on an older reader.
    */
   "array-packed": 22,
+  /**
+   * An EXTERN HANDLE — an opaque host-object reference, the
+   * `extern "ns" type/class Name` declarations (item 80's opaque
+   * references). The wasm wire rides ONE i32 slot at the signature
+   * position: the module-side handle object's pointer,
+   * `[RC header][namespace][id]` (the host's object-table id at +16, the
+   * section's namespace rank at +12). The host keeps the JS object alive
+   * in its table for exactly as long as some module-side reference exists
+   * — one `rho.js_release(id)` per object death, the import the drop walk
+   * fires — so a host GC sees the object exactly as long as rho does. The
+   * payload spells the namespace and the declared name (both
+   * length-prefixed) plus the object's runtime type tag and the
+   * namespace's rank, self-delimiting like the fn kind: signature
+   * position only, never a pool node. Distinct from the handle face's
+   * code 21 — that kind's payload is a pool-node edge into this module's
+   * own type pool, a shape this record has no need to name (the object
+   * lives on the host side). 1.7's addition (the minor rides from 1.6 —
+   * master's `fn`, `handle` and `array-packed` kinds took edges 20..22
+   * while this lane was in flight), refused by name on an older reader.
+   */
+  "extern-handle": 23,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -498,6 +521,27 @@ export type RhoAbiValueType =
        */
       kind: "handle";
       type: RhoAbiValueType;
+    }
+  | {
+      /**
+       * An EXTERN HANDLE position (the `extern "ns" type/class`
+       * declarations, item 80's opaque references). The wire is ONE i32 —
+       * the module-side handle object's pointer; the host's id sits at
+       * +16, the namespace rank at +12. The record carries what a host
+       * needs to materialize the object (`rho_abi_alloc_obj(size, tag)`,
+       * then the two words) and to name the shape in its refusals.
+       */
+      kind: "extern-handle";
+      /** The object's byte size (always 20: header 16 + namespace + id). */
+      size: number;
+      /** The object's runtime type tag (the `rho_abi_alloc_obj` tag argument). */
+      tag: number;
+      /** The declaration's namespace, exactly as written. */
+      ns: string;
+      /** The namespace's rank in the section's namespace table. */
+      nsIndex: number;
+      /** The declared type name (the refusals' noun). */
+      name: string;
     };
 
 /** The object-shaped kinds, which carry a size and a runtime type tag. */
@@ -1100,6 +1144,23 @@ function boundaryAbiValueWalk(
     return undefined;
   }
   if (type.kind === "bytes") return { kind: "bytes" };
+  // An extern handle (the `extern "ns" type/class` declaration's type)
+  // crosses at any signature position, nested included: the wire is the
+  // module-side object's pointer (the id rides at +16), the edge is
+  // self-contained, and the drop walk releases the host table's row — no
+  // invoke-area involvement, no nested-shape walk. The nsIndex is not
+  // known here (module assembly ranks the namespaces); the section writer
+  // fills it.
+  if (type.kind === "handle") {
+    return {
+      kind: "extern-handle",
+      size: type.def.size,
+      tag: type.def.typeId,
+      ns: type.def.ns,
+      nsIndex: -1,
+      name: type.def.name,
+    };
+  }
   // An fn value crosses OUT at a signature's own position only: an extern's
   // parameter (or, once the export side lands, an export's surface). Inside
   // a composite it stays refused — the walk reaches the `nested` branch and
@@ -2295,6 +2356,15 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       }
       return { kind: "fn", area, slots };
     }
+    if (name === "extern-handle") {
+      // Self-delimiting like the fn kind: tag, namespace rank, then the two
+      // length-prefixed names (the namespace, the declared name).
+      const tag = readU32();
+      const nsIndex = readU32();
+      const ns = readName();
+      const handleName = readName();
+      return { kind: "extern-handle", size: 20, tag, ns, nsIndex, name: handleName };
+    }
     if (name === "type-ref") {
       const id = readU32();
       if (id >= pool.length) refuse(`a signature references pool node ${id}, past the pool's end`);
@@ -2311,7 +2381,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     }
     if (name === undefined) {
       if (code >= 128) refuse(`boundary value kind ${code} is in the refused range (128..255)`);
-      refuse(`reserved boundary value kind ${code} (23..127 is reserved)`);
+      refuse(`reserved boundary value kind ${code} (24..127 is reserved)`);
     }
     refuse(`boundary value kind ${code} is a pool node kind — a signature carries it through 'type-ref'`);
   }

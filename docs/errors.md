@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0252 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0253` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0254 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0255` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -2122,6 +2122,74 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:3:8: error[E0252]: #[export(worker)] on 'crunch' — the module imports the host function 'env.fetch', and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make that extern optional
+```
+
+<a id="E0253"></a>
+
+### E0253 — handle-capability
+
+`E0253` · type checker · the handle capability law
+
+a use that breaks the opaque handle's capability law (item 80): `.clone()` (or a `Clone` impl) over an `extern` handle type, a handle at a position the host ABI cannot carry it (V128's word slots, a slice view's owner word — the placements the group laws already name), a `#[export]` or `pub` mark on the declaration, an empty or preview1 namespace, or a Json/Show synthesis over a member whose tree the host side holds
+
+**Cause.** an `extern "ns" type/class` value is a reference to ONE host object — a `[RC header][namespace][id]` record whose id names the host's object table — so copying the VALUE would name the object twice (two module references, one host object, one release at the first drop), while the host object's shape lives on the host side and no rho-side walk can read or print it. The declaration is import-side: `pub` and `#[export]` name this module's own surface, and the namespace is a host module the binding owns (preview1's vocabulary is the fixed WASI seam)
+
+**Fix.** pass the handle (an assignment copies the reference, one more module-side reference on the same host object), or clone the DATA you need out of the host object through its declared members instead of the handle itself; drop the `pub`/`#[export]` mark, spell a namespace of the host's own, and keep handles out of types a `toJson`/`show` synthesis must walk
+
+**Example message.**
+
+```text
+cannot clone a value of type 'Element' — an extern handle is a capability (E0253): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "dom" class Element {
+  new();
+  get tag() -> string;
+}
+fn main() -> i32 {
+  let a = Element.new();
+  let b = a.clone();
+  return 0;
+}
+```
+
+```text
+main.rho:7:13: error[E0253]: cannot clone a value of type 'Element' — an extern handle is a capability (E0253): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
+```
+
+<a id="E0254"></a>
+
+### E0254 — extern-class-member
+
+`E0254` · type checker · the extern class member law
+
+a member of an `extern "ns" class` breaking the member law (item 80): a getter with parameters or without a result type, a setter without exactly one parameter or with a result type, a method without `self` first (or a second `self`), a static carrying a receiver, a constructor carrying `self`, a compound assignment (`op=`) over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or the same name across kinds)
+
+**Cause.** each member lowers to ONE wasm import the host binding implements — `rho_extern_<ns>` with a field naming the class and the member — so a member's declared shape IS a door's signature: the accessor pair splits read from write (a getter takes the receiver only, a setter takes the receiver and one value), a method's receiver rides first, a static and a constructor carry no receiver at all, and a name that spelled two doors would bind one host function to two shapes
+
+**Fix.** spell each member exactly as its door reads — `get name() -> T;`, `set name(v: T);`, `fn name(self, ...)`, `static fn name(...)`, `new(...)` — keep overloads at distinct arities of the same kind, and give every name one shape; a read-only property stays read-only
+
+**Example message.**
+
+```text
+class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "dom" class Element {
+  get tag() -> string;
+  get tag() -> string;
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:3:3: error[E0254]: class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind
 ```
 
 <a id="E0900"></a>

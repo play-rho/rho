@@ -220,6 +220,7 @@ import {
 import { calibrationReading } from "@play-rho/compiler/calibration";
 import { rhoDiskResolver } from "./embed.js";
 import { commandManual, commandNames, renderCommandList, renderCommandManual, HELP_EXPLAIN } from "./help.js";
+import { generateExternDeclarations, resolveDeclarationFile } from "./externs-from.js";
 
 /** The edit distance between two short tokens (command and flag names). */
 function editDistance(a: string, b: string): number {
@@ -6650,6 +6651,12 @@ async function runCommand(): Promise<void> {
           modulePath: manifest.entry,
           opt: overrides.opt,
           build: buildOpts,
+          // The feature selection moves the emitted bytes exactly as the
+          // build arm's key keeps it: a run compiled under one selection
+          // must never answer a differently selected run.
+          ...(enabledUnitFeatures(manifest, featureOverride) !== undefined
+            ? { features: enabledUnitFeatures(manifest, featureOverride)!.enabled }
+            : {}),
           compile: () => {
             const fresh = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
             freshProject = fresh;
@@ -6832,6 +6839,10 @@ async function runCommand(): Promise<void> {
           modulePath: resolve(process.cwd(), input).split(sep).join("/"),
           opt: overrides.opt,
           build: runBuildOpts,
+          // The feature selection moves the emitted bytes exactly as the
+          // build arm's key keeps it: a run compiled under one selection
+          // must never answer a differently selected run.
+          ...(runFileUnitFeatures !== undefined ? { features: runFileUnitFeatures.enabled } : {}),
           compile: () => {
             const fresh = runFileCompile();
             const result = fresh.result;
@@ -9325,6 +9336,65 @@ async function runCommand(): Promise<void> {
       console.log(
         `note: ${skipped} file${pluralS} compile only inside their project's imports — no declarations beside them`,
       );
+    }
+    process.exit(0);
+  }
+
+  if (cmd === "externs") {
+    // The TypeScript → rho declaration generator (item 85): `rho externs
+    // from <pkg> [-- members …]` reads the package's .d.ts and emits
+    // `extern "ns" class …` declarations for the members the project uses.
+    // The output is an ordinary .rho file the project edits and commits;
+    // members the boundary mapping cannot carry are skipped and named.
+    const { values, inputs } = parseArgs(
+      "externs",
+      args.slice(1),
+      ["--ns", "--out"],
+      "accepted flags: --ns <name>, --out <file>",
+      ["--ns", "--out"],
+      true,
+      true,
+    );
+    if (inputs[0] !== "from" || inputs[1] === undefined || inputs[1] === "") {
+      console.error("error: the form is 'rho externs from <pkg> [-- members …]'");
+      console.error("accepted flags: --ns <name>, --out <file>, -q/--quiet, --verbose (global output flags)");
+      console.error("run 'rho help externs' for this command's manual");
+      process.exit(USAGE_EXIT);
+    }
+    const spec = inputs[1]!;
+    const memberNames = inputs.slice(2);
+    const resolved = resolveDeclarationFile(spec, process.cwd());
+    if (!resolved.ok) {
+      console.error(`error: ${resolved.error}`);
+      process.exit(1);
+    }
+    const ns = values.get("--ns") ?? resolved.source.pkgName;
+    const generation = generateExternDeclarations(resolved.source.file, {
+      ns,
+      members: memberNames.length > 0 ? memberNames : undefined,
+      pkgName: resolved.source.pkgName,
+    });
+    if (!generation.ok) {
+      console.error(`error: ${generation.error}`);
+      // A selection that names nothing is a usage refusal (the argument
+      // names no declaration); every other generation failure — an
+      // unreadable file, nothing generated — is operational.
+      process.exit(generation.error.includes("names no exported") ? USAGE_EXIT : 1);
+    }
+    // The destination: --out wins; inside a project the file joins
+    // src/externs/ (an importable module beside the sources), outside one
+    // it lands beside the cwd.
+    let outPath = values.get("--out");
+    if (outPath === undefined) {
+      const found = findManifest(process.cwd());
+      const base = `${resolved.source.pkgName}.rho`;
+      outPath = found !== null ? join(loadManifest(found).dir, "src", "externs", base) : join(process.cwd(), base);
+    }
+    mkdirSync(dirname(outPath), { recursive: true });
+    writeFileSync(outPath, generation.result.text);
+    console.log(`wrote ${displayPath(outPath)} (${generation.result.generated.length} members, namespace "${ns}")`);
+    for (const skip of generation.result.skipped) {
+      console.log(`skipped ${skip.name} — ${skip.reason}`);
     }
     process.exit(0);
   }

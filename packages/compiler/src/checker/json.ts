@@ -23,8 +23,7 @@ import {
   RhoType,
   StructType,
   typeName,
-  typesEqual,
-} from "../types.js";
+  typesEqual, EnumDef } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { tailNameIs } from "./records.js";
@@ -200,8 +199,11 @@ return class extends Base {
       type.kind === "weak" ||
       type.kind === "fn" ||
       type.kind === "dyn" ||
-      type.kind === "error"
+      type.kind === "error" ||
+      type.kind === "handle"
     ) {
+      // A handle converts no tree (item 80): the host object's shape lives
+      // on the host side, and the id is not a document value.
       return false;
     }
     const toJson = this.methods.get(typeName(type))?.get("toJson");
@@ -219,7 +221,7 @@ return class extends Base {
         ok = type.def.fields.every((f) => this.canJson(f.type, visiting));
       }
     } else {
-      ok = type.def.variants.every((v) => v.payloads.every((p) => this.canJson(p, visiting)));
+      ok = (type.def as EnumDef).variants.every((v) => v.payloads.every((p) => this.canJson(p, visiting)));
     }
     visiting.delete(tName);
     return ok;
@@ -241,8 +243,11 @@ return class extends Base {
       type.kind === "weak" ||
       type.kind === "fn" ||
       type.kind === "dyn" ||
-      type.kind === "error"
+      type.kind === "error" ||
+      type.kind === "handle"
     ) {
+      // A handle converts no tree (item 80): the host object's shape lives
+      // on the host side, and the id is not a document value.
       return false;
     }
     if (this.fromJsonImpls.has(typeName(type))) return true;
@@ -257,7 +262,7 @@ return class extends Base {
         ok = type.def.fields.every((f) => this.canFromJson(f.type, visiting));
       }
     } else {
-      ok = type.def.variants.every((v) => v.payloads.every((p) => this.canFromJson(p, visiting)));
+      ok = (type.def as EnumDef).variants.every((v) => v.payloads.every((p) => this.canFromJson(p, visiting)));
     }
     visiting.delete(tName);
     return ok;
@@ -304,7 +309,7 @@ return class extends Base {
         }
       }
     } else {
-      for (const v of type.def.variants) {
+      for (const v of (type.def as EnumDef).variants) {
         for (const p of v.payloads) {
           blocker = this.jsonBlocker(p, visiting);
           if (blocker !== undefined) break;

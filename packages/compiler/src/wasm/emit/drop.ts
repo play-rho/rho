@@ -1,6 +1,6 @@
 // The disposal walk: rho_drop's iterative type-tag-driven drop and its child walker, moved verbatim from wasm/emit.ts.
 
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS } from "./layout.js";
@@ -92,7 +92,7 @@ export function emitRhoDropChildBody(hasDropHooks: boolean): Uint8Array {
  * A module without hooks emits none of this, byte-identical to the plain
  * walk.
  */
-export function emitRhoDropBody(module: IrModule): Uint8Array {
+export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: string) => number = () => 0): Uint8Array {
   // param: 0 = ptr
   // locals: 1 = rc, 2 = typeTag, 3 = variantTag, 4 = i / push / class idx,
   //         5 = cap, 6 = dataPtr, 7 = slotAddr / slotSize, 8 = objSize,
@@ -227,14 +227,27 @@ export function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_END);
 
   // Scalar arrays (1) carry no children, but their element buffer recycles
-  // too. Wide-slot arrays (i64/f64 elements) carry no width tag, so the size
-  // is understated at cap * 4 — safe: a block is only ever listed at or below
-  // its true capacity (see the free-list law).
+  // too (word slots: cap * 4). Group-typed elements (value structs, fixed
+  // arrays, inline enums) share this tag — their stride is never below one
+  // word, so the statement stays at or below the true capacity (see
+  // grouparray.ts).
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_I32_CONST).s32(ARRAY_TYPE_TAG);
   w.byte(OP_I32_EQ);
   w.byte(OP_IF).byte(BLOCK_VOID);
   emitDropBufferPush(w, 10, 4, 4, 1, 5);
+  w.byte(OP_END);
+
+  // Wide-slot scalar arrays (12, Array[i64]/Array[u64]/Array[f64]): 8-byte
+  // element slots, the element buffer recycles at cap * 8 — the shared
+  // scalar-array push would state cap * 4, one class below the block's bump
+  // reservation, and the exact-class free lists (no split) would strand the
+  // block there under churn (the measured 818-page strand this branch heals).
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(ARRAY_WIDE_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropBufferPush(w, 10, 8, 4, 1, 5);
   w.byte(OP_END);
 
   // Byte-packed scalar arrays (10): the element buffer is cap BYTES — the
@@ -356,6 +369,27 @@ export function emitRhoDropBody(module: IrModule): Uint8Array {
       w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
       w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
     }
+    w.byte(OP_END);
+  }
+
+  // The handle defs (item 80): one branch per declaration — the dying
+  // object's id word crosses back through the module's `rho.js_release`
+  // import (the host decrements the entry's module-side count, drops its
+  // strong reference at zero). No slots to walk: the object holds no
+  // module references, only the host's id. The release helper's index
+  // resolves lazily, exactly like the trap body's fire function — the
+  // import's absolute index exists once the import section assembles.
+  for (const h of module.handles ?? []) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(h.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(h.size).byte(OP_LOCAL_SET).u32(8);
+    w.byte(OP_LOCAL_GET).u32(10);
+    // The helper (no result) hands the id to the release import and drops
+    // its live-count answer — the walk's stack stays empty, the branch's
+    // fallthrough keeps its 0-element law.
+    w.byte(OP_CALL).u32(handleReleaseIndex("__rho_handle_drop"));
     w.byte(OP_END);
   }
 

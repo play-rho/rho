@@ -54,7 +54,15 @@ Every entry is one of three classes, and the class decides what a red means:
 CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
 `master` and every pull request —
 build, typecheck, the fast suite (`pnpm test`), the claim probes and
-`lab/bench-run.mjs`. The slow
+`lab/bench-run.mjs`. The machine reporters have their own CI leg
+(`.github/workflows/reporters.yml`, the same triggers): it runs the
+compiled CLI over the repo's own surfaces — the example project's test
+suite, its files under lint — writing the JUnit and JSON test documents
+and the SARIF and JSON lint documents, structurally checks the four
+documents with `tools/reporter-docs.mjs` (they parse, the shapes the
+schemas promise hold, the declared counts agree with the elements) and
+uploads the JUnit and SARIF as artifacts for a consumer workflow to pick
+up. The slow
 gates (`suite` with long soaks, `pack`, `consumer`, `site`, `fuzz`) are the
 pre-release local pass the runner exists for, with the `freeze` gate beside
 them (it reads the changelog's local git history, so CI's shallow checkout
