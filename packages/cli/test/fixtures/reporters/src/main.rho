@@ -1,0 +1,6 @@
+// The fixture's entry: a program that does nothing, so `rho build` serves
+// the project and the lint sweep answers one clean file beside the
+// deliberate finding in loop.rho.
+fn main() -> i32 {
+  0
+}

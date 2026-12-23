@@ -86,6 +86,9 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
     ...(pick("overflow", config.overflow, base.overflow) !== undefined
       ? { overflow: pick("overflow", config.overflow, base.overflow)! }
       : {}),
+    ...(pick("panic", config.panic, base.panic) !== undefined
+      ? { panic: pick("panic", config.panic, base.panic)! }
+      : {}),
     ...(pick("sourcemap", config.sourcemap, base.sourcemap) !== undefined
       ? { sourcemap: pick("sourcemap", config.sourcemap, base.sourcemap)! }
       : {}),

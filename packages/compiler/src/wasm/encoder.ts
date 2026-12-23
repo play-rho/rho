@@ -15,6 +15,14 @@ export const enum ValType {
   V128 = 0x7b,
 }
 
+/**
+ * The exception-handling proposal's `exnref` — the value a
+ * `catch_all_ref` clause delivers to its landing pad. Not a storage type
+ * (no local, no field, no boundary ever carries one): it lives on the
+ * operand stack between the catch and the pad's `throw_ref` alone.
+ */
+export const ValTypeExnref = 0x69;
+
 export const enum SectionId {
   /** Custom sections (the `name` section, rho's `rho_abi`) — id 0. */
   Custom = 0,
@@ -29,6 +37,14 @@ export const enum SectionId {
   Elem = 9,
   Code = 10,
   Data = 11,
+  /**
+   * The exception-handling proposal's tag section: one entry per module
+   * tag (attribute byte, then the signature type index whose PARAMETERS
+   * name what a `throw` of the tag carries). A module's position in the
+   * section order is between memory and global. Present only in an unwind
+   * build (the trap and exit tags, item 129).
+   */
+  Tag = 13,
 }
 
 export const enum ExportKind {

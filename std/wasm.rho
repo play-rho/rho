@@ -312,7 +312,10 @@ pub struct AbiExport {
 /// by the (module, field) pair the wasm import section carries. An
 /// `optional` extern contributes no wasm import yet still has its row —
 /// `optionalSlot` names the slot in the module's exported `rho_optional`
-/// table for it, and is -1 for the ordinary hard import.
+/// table for it, and is -1 for the ordinary hard import. `throws` reads
+/// the row's trailing cell: 1 spells a `throws`-marked group, whose
+/// boundary-catch law wraps the declared return into
+/// `Result[T, JsError]` (the row's own result edge is that composite).
 pub struct AbiImport {
   module: string,
   field: string,
@@ -320,6 +323,7 @@ pub struct AbiImport {
   hasResult: bool,
   resultIndex: i32,
   optionalSlot: i32,
+  throws: bool,
 }
 
 /// The whole section, decoded: the identity fields, the boundary surface,
@@ -1571,6 +1575,13 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                 return Option.None;
               }
             }
+            // The trailing throws cell: 0 the default propagate law, 1 the
+            // `throws`-marked group whose boundary catch wraps the row's
+            // own result into the JsError composite.
+            let throwsByte = r.byte();
+            if r.failed || throwsByte != 0 && throwsByte != 1 {
+              return Option.None;
+            }
             imports.push(
               AbiImport {
                 module: moduleName,
@@ -1579,6 +1590,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                 hasResult: hasResult == 1,
                 resultIndex: resultIndex,
                 optionalSlot: optionalSlot,
+                throws: throwsByte == 1,
               },
             );
             i += 1;

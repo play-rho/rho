@@ -19,7 +19,85 @@ import { executeProgram, type ExecutionResult } from "@play-rho/playground/core"
 // relative to this module's own script, at any deployment path. The whole
 // pattern must stay inline in the `new Worker` call: vite rewrites worker
 // references only for a literal `new URL(..., import.meta.url)` right there.
-export const DEFAULT_LIMIT_MS = 5000;
+
+/**
+ * The three named ceilings a page's card run lives under, each with its
+ * own user-facing message (the `card.cap.*` copy keys):
+ *
+ * - `DOWNLOAD_LIMIT_MS` bounds the compiler engine's download — the one
+ *   ceiling a network can breach on an otherwise fine machine. The race
+ *   is real (`withDownloadCap`): a fetch can hang, and the event loop
+ *   stays free to fire the timer while it waits.
+ * - `COMPILE_LIMIT_MS` bounds the compile step. The page-thread compile is
+ *   synchronous and cannot be preempted mid-flight, so the ceiling is
+ *   enforced as a checked measurement: a compile that returns over the
+ *   ceiling reports the compile-cap message and the run never starts (a
+ *   compile that never returns freezes the page as it always has — the
+ *   worker-based preemptible compile is a different shape and a different
+ *   lane).
+ * - `RUN_LIMIT_MS` bounds the run — the worker is terminated at it, the
+ *   runner's original single limit, now named for what it covers and
+ *   covering only the run.
+ */
+export const DOWNLOAD_LIMIT_MS = 15000;
+export const COMPILE_LIMIT_MS = 10000;
+export const RUN_LIMIT_MS = 5000;
+/** The run ceiling's original name, kept for the callers it still reads. */
+export const DEFAULT_LIMIT_MS = RUN_LIMIT_MS;
+
+/**
+ * The download ceiling's refusal, thrown by `withDownloadCap` when the
+ * engine download breaches its window. The card engines catch it and show
+ * the download-cap message — the ceiling's own copy, distinct from a run
+ * timeout's.
+ */
+export class DownloadCapError extends Error {
+  /** The ceiling that answered, in milliseconds. */
+  readonly limitMs: number;
+
+  constructor(limitMs: number) {
+    super(`the compiler engine did not download within ${limitMs} ms`);
+    this.name = "DownloadCapError";
+    this.limitMs = limitMs;
+  }
+}
+
+/**
+ * Race `load` against the download ceiling: whichever settles first wins,
+ * so a hung engine download answers with `DownloadCapError` instead of a
+ * card that waits forever. (The engine download is a network fetch — the
+ * event loop stays free, and the race is a real preemption, unlike the
+ * compile ceiling's checked measurement.)
+ */
+export async function withDownloadCap<T>(
+  load: () => Promise<T>,
+  limitMs: number = DOWNLOAD_LIMIT_MS,
+): Promise<T> {
+  let breached = false;
+  const guard = new Promise<never>((_, reject) => {
+    setTimeout(() => {
+      breached = true;
+      reject(new DownloadCapError(limitMs));
+    }, limitMs);
+  });
+  const result = await Promise.race([load(), guard]);
+  // A load that settles after the breach must not leak its timer's
+  // rejection as an unhandled error: the guard settled already, so the
+  // loser's rejection is silenced by the very race that discarded it.
+  void breached;
+  return result;
+}
+
+/**
+ * The compile ceiling's check: true when a finished compile took longer
+ * than its ceiling — the caller reports the compile-cap message and skips
+ * the run. A compile hanging past this check never reaches it (the
+ * page-thread compile cannot be interrupted); the ceiling catches every
+ * compile that finishes slow and gives the hang's message its own line.
+ */
+export function compileOverrunsCeiling(compileMs: number, limitMs: number = COMPILE_LIMIT_MS): boolean {
+  return compileMs > limitMs;
+}
 
 /** The request a run worker answers with one `ExecutionResult`. */
 export interface RunRequestMessage {
@@ -119,4 +197,101 @@ export function runInWorker(
   return viaWorker(wasm, limitMs, { input, source, fsFiles, sourceMap, memory }, () =>
     executeProgram(wasm, input, source, fsFiles, sourceMap, memory),
   );
+}
+
+/**
+ * The interactive stdin flavor: the run executes in a worker through the
+ * JSPI suspend path (see @play-rho/playground core's
+ * `executeProgramInteractive`), and whenever the program's stdin runs dry
+ * the worker asks the page for a line and parks. `onLine(printed)` shows
+ * the visitor the terminal line — `printed` is what the program wrote so
+ * far, so the prompt is on the strip before they type — and answers with
+ * the next line (no newline), or null to close stdin for good.
+ *
+ * Two laws keep this path honest. The cap covers the run's COMPUTE, not
+ * the visitor's typing: the timer retires while a line request is open and
+ * restarts on the reply, so a thinker is not killed mid-sentence and a
+ * looping program still meets the ceiling. And the visitor program never
+ * runs on the page thread: there is no in-place fallback here — a page
+ * without workers, or a worker that fails to load, reports the refusal
+ * like any other runtime error instead of freezing itself.
+ */
+export interface InteractiveRunOptions {
+  /** Asked whenever the program wants a line it cannot get from stdin. */
+  onLine: (printed: string) => Promise<string | null>;
+  /** The program text the wasm was compiled from; locates a trap's record. */
+  source?: string;
+  /** The in-memory file root the run binds (the playground's fs shim). */
+  fsFiles?: Record<string, string>;
+  /** The build's source map JSON, when the compile carried one. */
+  sourceMap?: string;
+}
+
+export function runInteractiveInWorker(
+  wasm: Uint8Array,
+  limitMs: number = DEFAULT_LIMIT_MS,
+  opts: InteractiveRunOptions,
+): Promise<ExecutionResult> {
+  if (typeof Worker === "undefined") {
+    return Promise.resolve({ ok: false, runtimeError: "the interactive run needs workers, which this page does not have" });
+  }
+  return new Promise((resolve) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL("./run-worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      resolve({ ok: false, runtimeError: "the interactive run's worker could not start" });
+      return;
+    }
+
+    let finished = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (result: ExecutionResult): void => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      worker.terminate();
+      resolve(result);
+    };
+    const arm = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(() => finish({ ok: false, timedOut: true }), limitMs);
+    };
+    arm();
+
+    worker.onmessage = (event: MessageEvent<{ id: number; kind?: string; printed?: string; result?: ExecutionResult }>) => {
+      const data = event.data;
+      if (data.kind === "line") {
+        // The program is parked at the shim: retire the compute clock and
+        // hand the ask to the page. The clock restarts when the line (or
+        // the EOF) goes back, whatever took the visitor.
+        clearTimeout(timer);
+        void opts
+          .onLine(data.printed ?? "")
+          .then(
+            (line) => ({ line }),
+            () => ({ line: null }),
+          )
+          .then(({ line }) => {
+            if (finished) return;
+            arm();
+            worker.postMessage({ id: data.id, kind: "line", text: line });
+          });
+        return;
+      }
+      finish(data.result ?? { ok: false, runtimeError: "the interactive run ended without a result" });
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      finish({ ok: false, runtimeError: "the interactive run's worker failed to load" });
+    };
+    worker.postMessage({
+      id: 0,
+      wasm,
+      interactive: true,
+      source: opts.source,
+      fsFiles: opts.fsFiles,
+      sourceMap: opts.sourceMap,
+    });
+  });
 }

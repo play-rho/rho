@@ -24,6 +24,8 @@ import {
   align16,
 } from "./lower/shared.js";
 import { Lowerer } from "./lower/core.js";
+import type { FunctionReuseCache, ReuseFile, ReuseLowerOptions } from "./incremental.js";
+import { ReuseSession } from "./incremental.js";
 import { buildConstPool } from "./lower/constpool.js";
 import { WithFunctions } from "./lower/functions.js";
 import { WithDebug } from "./lower/debug.js";
@@ -148,6 +150,7 @@ function externStub(sig: FnSignature, lowerer: Lowerer): IrFunc {
       name: externField.name,
       ...(externField.wasmName !== undefined ? { wasmName: externField.wasmName } : {}),
       ...(optional !== undefined ? { optional } : {}),
+      ...(externField.throws === true ? { throws: true } : {}),
     },
   };
 }
@@ -174,11 +177,37 @@ export function lowerModule(
     source?: string;
     path?: string;
     poolBase?: number;
+    /**
+     * The unwind build's panic mode (`EmitOptions.panic === "unwind"`,
+     * item 129): allocates the `defer` registrations' pad flags and records
+     * the landing-pad facts the emitter's `try_table` wrapper reads.
+     */
+    panic?: boolean;
+    /**
+     * The incremental-lowering session's inputs (`ProjectOptions.reuse`):
+     * the host's function-reuse cache, the loaded files' composite layout,
+     * and the lowering options the fingerprints bind. Present only when the
+     * host holds a cache across rebuilds; absent, every compile lowers
+     * everything, exactly as before.
+     */
+    reuse?: FunctionReuseCache;
+    files?: ReuseFile[];
   },
 ): IrModule {
   const debugFull = opts?.debug === "full";
   const debugOn = opts?.debug === true || debugFull;
   const covOn = opts?.coverage === true;
+  const session: ReuseSession | null =
+    opts?.reuse !== undefined && opts?.files !== undefined
+      ? opts.reuse.open(check, opts.files, {
+          ...(opts?.debug !== undefined ? { debug: opts.debug } : {}),
+          ...(opts?.coverage !== undefined ? { coverage: opts.coverage } : {}),
+          ...(opts?.overflow !== undefined ? { overflow: opts.overflow } : {}),
+          ...(opts?.sourcemap !== undefined ? { sourcemap: opts.sourcemap } : {}),
+          ...(opts?.poolBase !== undefined ? { poolBase: opts.poolBase } : {}),
+          ...(opts?.strengthDivRem !== undefined ? { strengthDivRem: opts.strengthDivRem } : {}),
+        } satisfies ReuseLowerOptions)
+      : null;
   const lowerer = new LowererFull(
     check,
     debugOn,
@@ -204,7 +233,12 @@ export function lowerModule(
     // the zero-code boundary stamps the emitter maps. No byte changes — the
     // lowering carries the statement spans, the emitter collects them.
     opts?.sourcemap === true,
+    // The panic mode's lowering switch (`EmitOptions.panic === "unwind"`,
+    // item 129): the defer registrations' pad flags and the recorded pad
+    // facts. An abort build passes false — today's lowering, today's bytes.
+    opts?.panic === true,
   );
+  session?.attach(lowerer);
   const funcs: IrFunc[] = [];
 
   for (const name of check.fnOrder) {
@@ -212,18 +246,32 @@ export function lowerModule(
     const decl = check.fnDecls.get(name);
     if (decl === undefined) {
       // An extern: no rho body to lower — the import stub takes its place.
+      // Extern stubs are never reused: they are body-less and cheap, and a
+      // fresh stub interns its optional-extern literals at the current pool
+      // position, exactly as a full recompile would.
       if (sig.extern !== undefined) funcs.push(externStub(sig, lowerer));
       continue;
     }
-    funcs.push(lowerer.lowerFunction(decl, sig));
+    funcs.push(
+      session === null
+        ? lowerer.lowerFunction(decl, sig)
+        : session.lowerOrReuse(lowerer, name, () => lowerer.lowerFunction(decl, sig)),
+    );
   }
 
   // Hoist closure bodies after user functions. Lowering a body can itself
   // claim new closure sites (closures inside closures), so iterate until
-  // every pending site is hoisted.
+  // every pending site is hoisted. A replayed owner re-pushed its recorded
+  // sites; the session answers each with the recorded body (also replayed)
+  // or, when verification fell back, a fresh lowering of the site's record.
   let hoistIndex = 0;
   while (hoistIndex < lowerer.pendingClosures.length) {
-    funcs.push(lowerer.lowerClosureBody(lowerer.pendingClosures[hoistIndex++]!));
+    const pc = lowerer.pendingClosures[hoistIndex++]!;
+    funcs.push(
+      session === null
+        ? lowerer.lowerClosureBody(pc)
+        : session.closureOrReuse(lowerer, pc, () => lowerer.lowerClosureBody(pc)),
+    );
   }
   funcs.push(...lowerer.hoistedFuncs);
 

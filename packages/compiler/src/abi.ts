@@ -551,6 +551,18 @@ export interface RhoAbiImport {
    */
   optional?: { slot: number };
   /**
+   * A `throws`-marked group (`extern "ns" throws fn ...;`): the boundary
+   * catches the group's host exceptions and answers the row's own result
+   * composite — `Result[T, JsError]`, whose Err arm carries the caught
+   * exception's constructor name and message text (`JsError { name,
+   * message }`). A generated glue reads this cell to know the import needs
+   * the catching wrapper; a raw host reads it to know a throw from the
+   * bound function is answered, not propagated, only under a wrapper
+   * implementing the same law. Absent for the default law: the host
+   * exception propagates out of the export call uncaptured.
+   */
+  throws?: boolean;
+  /**
    * Present only when the import's signature cannot be decoded for this
    * reader (an unknown pool kind on its edge): the named reason, with the
    * signature rows read empty. The same law an uncallable export lives by.
@@ -894,9 +906,11 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
  * between two modules hands over raw (the scalars, `string`, `Bytes`, the
  * scalar arrays). Everything else the host boundary takes (a heap struct,
  * an enum, `Option`, `Result`) stays outside: a door's two sides agree on
- * nothing but the flat shapes today — a composite crossing resolves its
- * type identity at instantiation (`rho.core.register_type`, the link's
- * registry rows), which is the handle wave's business, not this slice's.
+ * nothing but the flat shapes — whose heap forms are the built-in tags, so
+ * a raw crossing needs no id agreement; a composite crossing reads its
+ * identity through the link's type registry (the chain resolves every
+ * linked module's registry rows at instantiation, spec/abi.md chapter 6),
+ * and the door spelling that would carry one is the handle wave's work.
  * A value struct, a fn value, `unit`, a weak reference and a recursive
  * type are outside both sets (the host walk refuses them first), so the
  * door check is this table's flat kinds on top of the host walk.
@@ -1970,6 +1984,13 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       const optionalByte = readByte();
       if (optionalByte !== 0 && optionalByte !== 1) refuse(`an optional byte reads ${optionalByte} (0 or 1)`);
       const optional = optionalByte === 1 ? { slot: readU32() } : undefined;
+      // The throws cell: a 0 byte spells the default law (a host exception
+      // propagates out of the export call uncaptured); a 1 spells a
+      // `throws`-marked group — the boundary catches the exception and
+      // answers the row's own result composite (Result[T, JsError]).
+      const throwsByte = readByte();
+      if (throwsByte !== 0 && throwsByte !== 1) refuse(`a throws byte reads ${throwsByte} (0 or 1)`);
+      const throws = throwsByte === 1 ? true : undefined;
       // The row is consumed whole before the pool references resolve, so an
       // uncallable import cannot leave the cursor mid-row.
       const at = `import '${impModule}.${impName}'`;
@@ -1989,6 +2010,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
         name: impName,
         ...sig,
         ...(optional !== undefined ? { optional } : {}),
+        ...(throws !== undefined ? { throws } : {}),
       });
     }
     return rows;

@@ -51,6 +51,34 @@ fn main() -> i32 {
   let woke = flag.notify(1);
   let notEqualW = wide.poll(0i64);
   println("poll=${notEqual} woke=${woke} pollW=${notEqualW}");
+  // The narrow widths: a byte and a half cell, the load's zero-extended
+  // answer and the store's truncation, at raw addresses and through the
+  // handle's narrow methods — the width matrix's first two rows.
+  atomic.storeI8(base + 32, 0x1FF);
+  let b1 = atomic.loadI8(base + 32);
+  atomic.storeI8(base + 32, 0xAB);
+  let b2 = atomic.loadI8(base + 32);
+  atomic.storeI16(base + 36, 0x3FFFF);
+  let h1 = atomic.loadI16(base + 36);
+  atomic.storeI16(base + 36, 0xCDEF);
+  let h2 = atomic.loadI16(base + 36);
+  let narrowHandle = atomic.rawI32(base + 40);
+  let narrowHalf = atomic.rawI32(base + 44);
+  narrowHandle.store8(0x7F);
+  narrowHalf.store16(0x1234);
+  let bh = narrowHandle.load8();
+  let hh = narrowHalf.load16();
+  println("narrow=${b1},${b2} ${h1},${h2} ${bh},${hh}");
+  // The packed cell cluster: each narrow store writes exactly its width —
+  // a byte at +96, a byte at +97, a half at +98..99 — and the word read
+  // over all three carries the little-endian byte pattern with every
+  // neighbor kept (a store that wrote its whole word would zero or smear
+  // the adjacent cells).
+  atomic.storeI32(base + 96, 0);
+  atomic.storeI8(base + 96, 0x12);
+  atomic.storeI8(base + 97, 0x34);
+  atomic.storeI16(base + 98, 0x5678);
+  println("packed=${atomic.loadI32(base + 96)}");
   let rawHandle = atomic.rawI32(base + 0);
   println("raw=${rawHandle.address() == base} load=${rawHandle.load()}");
   // The pattern library's single-threaded laws: the handoff answers its

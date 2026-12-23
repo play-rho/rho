@@ -33,12 +33,22 @@ import {
   compileProjectProgram,
   compileProgram,
   compilerUrl,
+  jspiAvailable,
   loadCompiler,
   withExecution,
   type CompilerApi,
   type RunResult,
 } from "@play-rho/playground/core";
-import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import {
+  COMPILE_LIMIT_MS,
+  DOWNLOAD_LIMIT_MS,
+  RUN_LIMIT_MS,
+  DownloadCapError,
+  compileOverrunsCeiling,
+  runInWorker,
+  runInteractiveInWorker,
+  withDownloadCap,
+} from "./runner.js";
 import { exampleTitle } from "./example-titles.js";
 import { fetchStdUnit } from "./std-units.js";
 import { attachCardTools } from "./card-tools.js";
@@ -55,7 +65,13 @@ import {
 
 let loading: Promise<CompilerApi> | undefined;
 
-/** The compiler, loaded once. A failed load is retried on the next call. */
+/**
+ * The compiler, loaded once, under the engine download's named ceiling: a
+ * card whose engine download breaches `DOWNLOAD_LIMIT_MS` gets the
+ * download-cap message instead of a card that waits forever. The load
+ * itself is shared and retried (a failed load is retried on the next
+ * call); the ceiling races per call, so each Run gets its own window.
+ */
 function compiler(): Promise<CompilerApi> {
   if (loading === undefined) {
     loading = loadCompiler(compilerUrl()).catch((error: unknown) => {
@@ -63,16 +79,50 @@ function compiler(): Promise<CompilerApi> {
       throw error;
     });
   }
-  return loading;
+  return withDownloadCap(() => loading!, DOWNLOAD_LIMIT_MS);
+}
+
+/** A card's run result, carrying the compile ceiling's verdict: a compile
+ * that finished over `COMPILE_LIMIT_MS` reports the compile-cap message
+ * and the run never starts (the page-thread compile cannot be preempted
+ * mid-flight — the ceiling is the checked measurement). */
+type CardRunResult = RunResult & { compileOverran?: boolean };
+
+/** How one run gets its stdin: the pre-filled form's bytes (`input`) or the
+ * terminal line the visitor types into (`onLine`, the JSPI flavor). */
+interface RunOptions {
+  fsFiles?: Record<string, string>;
+  input?: Uint8Array<ArrayBufferLike> | undefined;
+  onLine?: (printed: string) => Promise<string | null>;
+}
+
+/**
+ * The compile ceiling's verdict, applied to a finished compile: an
+ * over-ceiling compile answers a failed outcome carrying `compileOverran`,
+ * and the run never starts — the compile-cap message is the ceiling's own
+ * copy, distinct from a run timeout's. (The page-thread compile cannot be
+ * preempted mid-flight; the ceiling is the checked measurement.)
+ */
+function overCeiling(compiled: CardRunResult): boolean {
+  return compiled.ok && compileOverrunsCeiling(compiled.compileMs);
 }
 
 /** Compile here, execute in a worker: a program that never returns cannot freeze the page. */
-async function run(source: string, fsFiles?: Record<string, string>): Promise<RunResult> {
+async function run(source: string, opts: RunOptions = {}): Promise<CardRunResult> {
   const compiled = compileProgram(await compiler(), source);
-  return withExecution(
-    compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, source, fsFiles) : undefined,
-  );
+  if (compiled.ok && overCeiling(compiled as CardRunResult)) {
+    return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOverran: true };
+  }
+  const ran = compiled.ok
+    ? opts.onLine !== undefined
+      ? runInteractiveInWorker(compiled.wasm, RUN_LIMIT_MS, {
+          onLine: opts.onLine,
+          source,
+          ...(opts.fsFiles !== undefined ? { fsFiles: opts.fsFiles } : {}),
+        })
+      : runInWorker(compiled.wasm, RUN_LIMIT_MS, opts.input, source, opts.fsFiles)
+    : undefined;
+  return withExecution(compiled, await ran) as CardRunResult;
 }
 
 /**
@@ -84,17 +134,26 @@ async function run(source: string, fsFiles?: Record<string, string>): Promise<Ru
  * (the card's `data-fs-input`), so a file-reading card runs against the
  * same bytes here that `rho run` answers over its own root.
  */
-async function runWithStd(source: string, needs: string[], fsFiles?: Record<string, string>): Promise<RunResult> {
+async function runWithStd(source: string, needs: string[], opts: RunOptions = {}): Promise<CardRunResult> {
   const files = new Map<string, string>([["main.rho", source]]);
   for (const unit of needs) {
     await fetchStdUnit(unit, files);
   }
   const project = compileProjectProgram(await compiler(), { files, main: "main.rho", std: files });
   const compiled = project.outcome;
-  return withExecution(
-    compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, project.composite, fsFiles) : undefined,
-  );
+  if (compiled.ok && overCeiling(compiled as CardRunResult)) {
+    return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOverran: true };
+  }
+  const ran = compiled.ok
+    ? opts.onLine !== undefined
+      ? runInteractiveInWorker(compiled.wasm, RUN_LIMIT_MS, {
+          onLine: opts.onLine,
+          source: project.composite,
+          ...(opts.fsFiles !== undefined ? { fsFiles: opts.fsFiles } : {}),
+        })
+      : runInWorker(compiled.wasm, RUN_LIMIT_MS, opts.input, project.composite, opts.fsFiles)
+    : undefined;
+  return withExecution(compiled, await ran) as CardRunResult;
 }
 
 /**
@@ -114,13 +173,81 @@ function cardProjectFiles(card: HTMLElement): Map<string, string> | undefined {
 }
 
 /** Compile a multi-file card as one project, `main.rho` the root. */
-async function runProject(files: Map<string, string>): Promise<RunResult> {
+async function runProject(files: Map<string, string>, opts: RunOptions = {}): Promise<CardRunResult> {
   const project = compileProjectProgram(await compiler(), { files, main: "main.rho", std: files });
   const compiled = project.outcome;
-  return withExecution(
-    compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, project.composite) : undefined,
-  );
+  if (compiled.ok && overCeiling(compiled as CardRunResult)) {
+    return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOverran: true };
+  }
+  const ran = compiled.ok
+    ? opts.onLine !== undefined
+      ? runInteractiveInWorker(compiled.wasm, RUN_LIMIT_MS, { onLine: opts.onLine, source: project.composite })
+      : runInWorker(compiled.wasm, RUN_LIMIT_MS, opts.input, project.composite)
+    : undefined;
+  return withExecution(compiled, await ran) as CardRunResult;
+}
+
+/**
+ * The interactive lesson's two doors.
+ *
+ * `lessonInput` is the pre-filled form's bytes, exactly as the visitor sees
+ * them (the fallback door — the whole of stdin served as one chunk, then
+ * end of input). `askTerminal` is the JSPI door: it shows the card's
+ * terminal line — the program's output so far riding beside it — and
+ * resolves with the line the visitor submits (no trailing newline; the
+ * shim adds it, so the bytes the program reads are identical to the
+ * form's) or null when they press EOF, closing stdin.
+ *
+ * The `?selftest` walk answers every ask itself: once with the card's own
+ * sample line (the `data-stdin` attribute — the same string the form
+ * pre-fills, minus its newline), then end of input. That is the
+ * byte-equivalence the Chrome leg pins: the lesson runs both ways, the
+ * program reads the same bytes either way.
+ */
+function lessonInput(card: HTMLElement): Uint8Array | undefined {
+  if (card.dataset["stdin"] === undefined) return undefined;
+  const form = card.querySelector<HTMLTextAreaElement>("textarea.stdin-form");
+  return new TextEncoder().encode(form?.value ?? "");
+}
+
+/** Set by the `?selftest` walk; the terminal answers with the sample. */
+let selftestActive = false;
+
+function askTerminal(card: HTMLElement, printed: string): Promise<string | null> {
+  const line = card.querySelector<HTMLElement>(".stdin-line");
+  const input = card.querySelector<HTMLInputElement>("input.stdin-input");
+  const output = card.querySelector<HTMLElement>(".run-output");
+  const eof = card.querySelector<HTMLButtonElement>(".stdin-eof");
+  if (line === null || input === null) return Promise.resolve(null);
+  // The prompt the program already printed shows on the strip, then the
+  // terminal line opens under it.
+  if (output !== null && printed !== "") setDynamic(output, printed);
+  line.hidden = false;
+  if (selftestActive) {
+    // The walk's answer: the sample line once, then end of input — the
+    // same bytes the pre-filled form carries.
+    line.hidden = true;
+    return Promise.resolve(card.dataset["stdin"] ?? null);
+  }
+  input.value = "";
+  input.focus();
+  return new Promise<string | null>((resolve) => {
+    const done = (value: string | null): void => {
+      input.removeEventListener("keydown", onKey);
+      eof?.removeEventListener("click", onEof);
+      line.hidden = true;
+      resolve(value);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        done(input.value);
+      }
+    };
+    const onEof = (): void => done(null);
+    input.addEventListener("keydown", onKey);
+    eof?.addEventListener("click", onEof);
+  });
 }
 
 const ms = (value: number): string => `${value.toFixed(2)} ms`;
@@ -152,10 +279,17 @@ function setDynamic(container: HTMLElement, text: string): void {
   container.textContent = text;
 }
 
-/** Show one run in a code card's output strip, printed lines included. */
-function showRun(output: HTMLElement, result: RunResult): void {
+/** Show one run in a code card's output strip, printed lines included.
+ * The three named caps each show their own copy: the compile ceiling's
+ * verdict rides the result (`compileOverran`), the run ceiling's is the
+ * `timedOut` branch, and the engine download's arrives as the caught
+ * `DownloadCapError` in `runCard`. */
+function showRun(output: HTMLElement, result: CardRunResult): void {
   setDynamic(output, "");
-  if (result.ok) {
+  if (result.compileOverran === true) {
+    output.dataset.state = "error";
+    output.textContent = tf("card.cap.compile", { seconds: COMPILE_LIMIT_MS / 1000 });
+  } else if (result.ok) {
     output.dataset.state = "done";
     if (result.printed !== undefined && result.printed !== "") {
       output.append(el("span", "printed", result.printed.endsWith("\n") ? result.printed : `${result.printed}\n`));
@@ -180,7 +314,7 @@ function showRun(output: HTMLElement, result: RunResult): void {
     output.textContent = tf("card.runtimeError", { error: result.runtimeError });
   } else if (result.timedOut === true) {
     output.dataset.state = "error";
-    output.textContent = tf("card.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
+    output.textContent = tf("card.stopped", { seconds: RUN_LIMIT_MS / 1000 });
   } else {
     output.dataset.state = "error";
     output.textContent = result.diagnostics.length === 0 ? t("card.noCompile") : "";
@@ -215,6 +349,35 @@ function cardProgram(card: HTMLElement): string | undefined {
 /** The latest result of each card, so a language switch can re-render them. */
 const cardResults = new Map<HTMLElement, RunResult>();
 
+/** The latest verdict of each quiz, so a language switch can re-render them. */
+const quizVerdicts = new Map<HTMLElement, boolean>();
+
+/**
+ * Wire the page's quizzes: each choice button grades its click against the
+ * keyed answers the page route passed in (from the typed block model — the
+ * answer never rode the HTML). The verdict line reads the shared copy, so
+ * a language switch rewrites it like every other dynamic strip.
+ */
+function wireQuizzes(quizzes: Record<string, number> | undefined): void {
+  if (quizzes === undefined || Object.keys(quizzes).length === 0) return;
+  for (const quiz of document.querySelectorAll<HTMLElement>("figure.quiz-card[data-quiz]")) {
+    const id = quiz.dataset["quiz"] ?? "";
+    const answer = quizzes[id];
+    if (answer === undefined) continue;
+    const verdict = quiz.querySelector<HTMLElement>(".quiz-verdict");
+    if (verdict === null) continue;
+    for (const choice of quiz.querySelectorAll<HTMLButtonElement>(".quiz-choice")) {
+      choice.addEventListener("click", () => {
+        const pick = Number(choice.dataset["choice"]);
+        const right = pick === answer;
+        quizVerdicts.set(quiz, right);
+        verdict.dataset.state = right ? "right" : "wrong";
+        setDynamic(verdict, t(right ? "quiz.right" : "quiz.wrong"));
+      });
+    }
+  }
+}
+
 async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
   const output = card.querySelector<HTMLElement>(".run-output");
   const button = card.querySelector<HTMLButtonElement>(".btn-run");
@@ -239,14 +402,32 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
       const program = cardProgram(card);
       if (program === undefined) return undefined;
       const needs = (card.dataset["needs"] ?? "").split(/\s+/).filter((unit) => unit !== "");
-      result = needs.length > 0 ? await runWithStd(program, needs, fsFiles) : await run(program, fsFiles);
+      // The interactive lesson's door. Where the engine carries the JSPI
+      // pair the run suspends at readLine() and the terminal line opens;
+      // everywhere else the pre-filled form's bytes ride the run as one
+      // chunk — the program reads the same bytes either way.
+      const opts: RunOptions = {};
+      if (fsFiles !== undefined) opts.fsFiles = fsFiles;
+      if (card.dataset["stdin"] !== undefined && jspiAvailable()) {
+        opts.onLine = (printed) => askTerminal(card, printed);
+      } else {
+        opts.input = lessonInput(card);
+      }
+      result = needs.length > 0 ? await runWithStd(program, needs, opts) : await run(program, opts);
     }
     cardResults.set(card, result);
     showRun(output, result);
     return result;
   } catch (error) {
     output.dataset.state = "error";
-    setDynamic(output, tf("card.compilerError", { error: problem(error) }));
+    if (error instanceof DownloadCapError) {
+      // The engine download's named ceiling: the download-cap message, the
+      // ceiling's own copy — a slow or hung fetch is not a compile error
+      // and not a run timeout.
+      setDynamic(output, tf("card.cap.download", { seconds: DOWNLOAD_LIMIT_MS / 1000 }));
+    } else {
+      setDynamic(output, tf("card.compilerError", { error: problem(error) }));
+    }
     return undefined;
   } finally {
     button.disabled = false;
@@ -256,10 +437,12 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
 /**
  * Boot a docs page: register its copy, wire every card's Run button and the
  * language-sensitive headings, and warm the compiler once the page is done.
- * The React i18n provider owns the language state, `<html>` attributes and
+ * `quizzes`, when given, is the page's quiz answers keyed in code (the
+ * guide passes its model's); the verdict strips grade against it. The
+ * React i18n provider owns the language state, `<html>` attributes and
  * the document title (through `titleKey`); this mount only feeds it.
  */
-export function mountDocsPage(copy: Copy, titleKey: string): void {
+export function mountDocsPage(copy: Copy, titleKey: string, quizzes?: Record<string, number>): void {
   registerCopy(copy);
   registerPageTitle(titleKey);
 
@@ -282,6 +465,16 @@ export function mountDocsPage(copy: Copy, titleKey: string): void {
     wireApiDocCode();
   };
   wireCards();
+  wireQuizzes(quizzes);
+
+  // The interactive lesson's doors: where the engine carries the JSPI pair
+  // the terminal line takes over and the pre-filled form steps aside;
+  // where it does not, the form stays and the terminal never opens.
+  if (jspiAvailable()) {
+    for (const box of document.querySelectorAll<HTMLElement>("figure.code-card .stdin-box")) {
+      box.hidden = true;
+    }
+  }
 
   // The examples gallery's headings carry the file's own English title in
   // the HTML (the build wrote it from the example's `// title:` header);
@@ -296,11 +489,17 @@ export function mountDocsPage(copy: Copy, titleKey: string): void {
   renderTitles(initialLang());
 
   // The std page's unit taglines: the generated HTML carries the English
-  // text from the unit's own header; the copy layer localizes them.
+  // text from the unit's own header; the copy layer localizes them. The
+  // libraries' pages' cards carry the same shape under data-lib-unit, the
+  // keys reading lib.tagline.<pkg>/<module> (LIBS_COPY).
   const unitNodes = [...document.querySelectorAll<HTMLElement>("[data-std-unit]")];
+  const libUnitNodes = [...document.querySelectorAll<HTMLElement>("[data-lib-unit]")];
   const renderUnits = (): void => {
     for (const node of unitNodes) {
       node.textContent = t(`std.unit.${node.dataset["stdUnit"] ?? ""}`);
+    }
+    for (const node of libUnitNodes) {
+      node.textContent = t(`lib.tagline.${node.dataset["libUnit"] ?? ""}`);
     }
   };
   renderUnits();
@@ -313,6 +512,10 @@ export function mountDocsPage(copy: Copy, titleKey: string): void {
     for (const [card, result] of cardResults) {
       const output = card.querySelector<HTMLElement>(".run-output");
       if (output !== null) showRun(output, result);
+    }
+    for (const [quiz, right] of quizVerdicts) {
+      const verdict = quiz.querySelector<HTMLElement>(".quiz-verdict");
+      if (verdict !== null) setDynamic(verdict, t(right ? "quiz.right" : "quiz.wrong"));
     }
   });
 
@@ -345,6 +548,10 @@ interface CardReport {
  */
 async function selftestCards(): Promise<void> {
   const cards: CardReport[] = [];
+  // The walk answers the interactive lesson's asks itself — once with the
+  // card's sample line, then end of input — so the JSPI flavor runs
+  // deterministically in the browser leg.
+  selftestActive = true;
   for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
     await runCard(card);
     const output = card.querySelector<HTMLElement>(".run-output");

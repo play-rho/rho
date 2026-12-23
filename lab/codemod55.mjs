@@ -1,4 +1,4 @@
-// Lane-local codemod for item 55 phases (a)+(b):
+// Lane-local codemod for the package-layout migration (phases a+b):
 //  1. deletes every `// version: x.y.z` line from the library units,
 //  2. migrates import spellings to the package law:
 //     - a moved unit's import of a std unit gains the `std/` prefix,

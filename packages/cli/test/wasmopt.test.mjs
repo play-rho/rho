@@ -33,7 +33,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { instantiateRho } from "@play-rho/compiler";
+import { instantiateRho, trapState, TRAP_KIND_INDEX_OOB } from "@play-rho/compiler";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 
@@ -122,6 +122,27 @@ fn main() -> i32 {
 /** A library export for the --lib leg. */
 const LIBRARY = `pub fn answer(n: i32) -> i32 {
   n * 2 + 1
+}
+`;
+
+/** An unwind-build program: a trap below two defer-guarded scopes, so the
+ * pads' audit is the run's whole stdout. */
+const UNWINDER = `struct Box { v: i32 }
+impl Drop for Box {
+  fn drop(mut self) { println("drop \${self.v}"); }
+}
+fn middle() {
+  let b = Box { v: 2 };
+  defer println("defer middle");
+  let mut a: Array[i32] = Array.new();
+  a.push(1);
+  let x = a[9];
+}
+fn main() -> i32 {
+  let c = Box { v: 3 };
+  defer println("defer main");
+  middle();
+  0
 }
 `;
 
@@ -233,7 +254,7 @@ describe("rho build --wasm-opt: the refusal shapes (any machine)", () => {
       const file = join(dir, "k.rho");
       writeFileSync(file, KERNEL);
       const result = rho("build", file, "-o", join(dir, "out.wasm"), "--wasm-opt=1", "--wasm-opt=3");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /error: flag '--wasm-opt' is given twice/);
     }));
 });
@@ -304,6 +325,43 @@ describe(
         const run = rho("run", out);
         assert.equal(run.status, 0, run.stderr);
         assert.ok(run.stdout.length > 0);
+      }));
+
+    it("an unwind build's landing pads survive the pass: the optimized trap run replays the same order", async () =>
+      inScratch(async (dir) => {
+        const project = join(dir, "unwindproj");
+        mkdirSync(join(project, "src"), { recursive: true });
+        writeFileSync(join(project, "rho.toml"), '[package]\nname = "unwindproj"\n\n[build]\npanic = "unwind"\n');
+        writeFileSync(join(project, "src", "main.rho"), UNWINDER);
+        const plain = join(dir, "plain.wasm");
+        const opt = join(dir, "opt.wasm");
+        const a = rho("build", project, "-o", plain);
+        assert.equal(a.status, 0, a.stderr);
+        const b = rho("build", project, "-o", opt, "--wasm-opt");
+        assert.equal(b.status, 0, b.stderr);
+        assert.notDeepEqual(readFileSync(plain), readFileSync(opt), "the pass changed the module");
+        // The trap is the program's outcome: both runs fail with the record
+        // report, and the pads' audit — the defers and drops in the reverse
+        // order the unwinding law states — is byte-equal and exact.
+        const ORDER = "defer middle\ndrop 2\ndefer main\ndrop 3\n";
+        const plainRun = rho("run", plain);
+        const optRun = rho("run", opt);
+        assert.equal(plainRun.stdout, ORDER, plainRun.stdout);
+        assert.equal(optRun.stdout, plainRun.stdout, "the pads' audit must be byte-equal under the pass");
+        assert.notEqual(plainRun.status, 0, "the trap fails the run");
+        assert.equal(optRun.status, plainRun.status);
+        // In-process: the record names the out-of-bounds read, and the
+        // unwinding released everything — the optimized module included.
+        for (const bytes of [readFileSync(plain), readFileSync(opt)]) {
+          const chunks = [];
+          const inst = await instantiateRho(bytes, (s) => chunks.push(s), () => null);
+          assert.throws(() => inst.exports.main(), WebAssembly.RuntimeError);
+          assert.equal(chunks.join(""), ORDER);
+          const state = trapState(inst);
+          assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+          assert.equal(state.leaked, 0);
+          assert.equal(inst.exports.__rho_live_objects(), 0);
+        }
       }));
 
     it("a profile that spells wasm-opt layers over [build] that does not", () =>

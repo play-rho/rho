@@ -108,6 +108,32 @@ export const GUIDE_COPY: Copy = {
     "guide.io.title": "In and out",
     "guide.io.body":
       "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>readLine()</code> reads stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached sees end of input.",
+    "guide.io.doors.lead": "The lesson below reads its stdin through three doors:",
+    "guide.io.door.terminal":
+      "the lesson's terminal line, where the engine can suspend the run at <code>readLine()</code> — you type, press Enter, the program continues;",
+    "guide.io.door.form":
+      "the lesson's pre-filled form, where it cannot — the box's bytes feed the run as one chunk, then end of input;",
+    "guide.io.door.pipe":
+      "<code>rho run</code>'s piped stdin and the playground's input box.",
+    "guide.io.note":
+      "The lesson asks for your name and waits. Where the engine carries the WebAssembly JSPI pair, the run suspends at <code>readLine()</code> — the card opens a terminal line, your Enter hands the program its next line, and the page never freezes. Where it does not (most engines today), the same lesson runs against a pre-filled form: the box's bytes reach the program as one chunk followed by end of input, exactly the playground input box's law. The program cannot tell the two doors apart — the bytes it reads are identical.",
+
+    // The quizzes' copy: one question and its choices per quiz block. The
+    // keyed answer never rides these keys — it lives in guide-blocks.ts,
+    // graded in the page's engine, absent from the page's HTML.
+    "guide.quiz.vars.q": "Which binding can the program assign again later?",
+    "guide.quiz.vars.o0": "<code>let count = 3;</code>",
+    "guide.quiz.vars.o1": "<code>let mut total = 0;</code>",
+    "guide.quiz.vars.o2": "<code>const VERSION: i32 = 3;</code>",
+    "guide.quiz.collections.q":
+      "What does <code>Map.get</code> answer when the key can be missing?",
+    "guide.quiz.collections.o0": "It traps.",
+    "guide.quiz.collections.o1": "An <code>Option</code> — <code>Some</code> value or <code>None</code>.",
+    "guide.quiz.collections.o2": "The fallback you pass.",
+    "guide.quiz.errors.q": "On a <code>Result</code> error, what does <code>?</code> do?",
+    "guide.quiz.errors.o0": "Traps the run.",
+    "guide.quiz.errors.o1": "Returns the error to the caller at once.",
+    "guide.quiz.errors.o2": "Retries the call.",
 
     "guide.modules.title": "Several files, one program",
     "guide.modules.body":
@@ -176,7 +202,9 @@ export const GUIDE_COPY: Copy = {
     "guide.debugging.body3":
       "<code>rho-dap</code> (in <code>@play-rho/lsp</code>) is the Debug Adapter Protocol adapter over that surface: breakpoints by source line (verified against the statement sites), step in/over/out, a locals panel reading the spilled slots, evaluate for the frame's visible locals, and the module's stdout streamed as output. A stopped debuggee parks in a worker (<code>Atomics.wait</code>), so the editor stays live while the module freezes. VS Code launches it with the shape below — <code>rho-dap</code> on the PATH or the extension's bundled binary as <code>debugServer</code>.",
     "guide.debugging.traps":
-      "A trap stops the call, never the instance: every runtime operation traps <em>before</em> it mutates a memory structure (an allocation's grow, a <code>push</code>'s buffer swap, a map's rehash, a sort's swap), so after any trap the heap — free lists and reference counts — is valid, and the same instance answers further calls correctly. What may be half-changed is your data, so <strong>re-instantiate a stateful kernel after a trap; a stateless one may continue</strong>. The leak is readable: <code>trapState()</code> on the generated module answers the trap's kind and the trapped call's surviving allocations (an upper bound — resources held only by locals, like open files, leak until unwinding lands), and <code>liveObjects()</code> counts everything that survived. Read the pair right after the trap — the record stays pending across clean calls on the same instance, and only a fresh <code>main</code> run clears it.",
+      "A trap stops the call, never the instance: every runtime operation traps <em>before</em> it mutates a memory structure (an allocation's grow, a <code>push</code>'s buffer swap, a map's rehash, a sort's swap), so after any trap the heap — free lists and reference counts — is valid, and the same instance answers further calls correctly. What may be half-changed is your data, so <strong>re-instantiate a stateful kernel after a trap; a stateless one may continue</strong>. The leak is readable: <code>trapState()</code> on the generated module answers the trap's kind and the trapped call's surviving allocations (an upper bound — under the default abort mode, resources held only by locals, like open files, leave with the trapped call; the unwind mode below runs the cleanup), and <code>liveObjects()</code> counts everything that survived. Read the pair right after the trap — the record stays pending across clean calls on the same instance, and only a fresh <code>main</code> run clears it.",
+    "guide.debugging.panic":
+      "The panic mode is a build choice: <code>[build] panic = \"abort\" | \"unwind\"</code>. Under the default <code>abort</code> a trap stops the call with no cleanup — the leak law above. <code>unwind</code> lowers traps and <code>std/process</code> exits to throws that unwind through the WebAssembly exception-handling proposal's landing pads: every <code>defer</code> and every reference-counted drop between the failure and the export boundary runs in reverse order before the host sees the trap or the exit status, so the exit check reads zero live objects after an unwound failure. The mode is opt-in because the pads need the exception-handling tier on every engine the module runs under — the build records the tier in its ABI section, a host probes before instantiate and refuses by name, and the engine floor measurement (not preference) decides the default.",
     "guide.debugging.hook":
       "A program can meet every trap itself: <code>setPanicHook(fn(info: TrapInfo) { ... })</code> records the function the runtime calls after the record is written, before the run ends. The <code>TrapInfo</code> carries the trap's <code>kind</code>, its rendered <code>msg</code>, the entry source path as <code>file</code>, the failing site's byte <code>offset</code>, and — a <code>debug</code> build — the same shadow stack's <code>frames</code>, innermost first. The hook may log, flush buffered output, or end the run with its own code through <code>std/process.exit</code>; a trap inside the hook ends the run at once, so there is exactly one hook call per trap. Re-registering displaces the previous hook, and a program that registers one and ends clean reports no leak — the armed closure is the runtime's own state.",
     "guide.debugging.sourcemaps":
@@ -310,6 +338,29 @@ export const GUIDE_COPY: Copy = {
     "guide.io.title": "输入与输出",
     "guide.io.body":
       "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>readLine()</code> 一行一行地读 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的就是输入结束。",
+    "guide.io.doors.lead": "下面的课程经三扇门读到它的 stdin：",
+    "guide.io.door.terminal":
+      "课程的终端行——引擎能在 <code>readLine()</code> 处挂起运行时：你输入、按回车，程序继续；",
+    "guide.io.door.form":
+      "课程的预填表单——引擎不能时：文本框里的字节作为一整块喂给运行，随后是输入结束；",
+    "guide.io.door.pipe": "<code>rho run</code> 的管道输入与 playground 的输入框。",
+    "guide.io.note":
+      "下面的课程会询问你的名字并等待。引擎带有 WebAssembly JSPI 这对 API 时，运行会在 <code>readLine()</code> 处挂起——卡片打开一个终端行，你按下回车便把下一行交给程序，页面从不会卡住。没有这对 API 时（如今多数引擎如此），同一课程以预填表单运行：文本框里的字节作为一整块、连同其后的输入结束送到程序，正是 playground 输入框的法则。程序分辨不出两扇门——它读到的字节完全相同。",
+
+    // The quizzes' copy, zh mirror of the en keys above (the keyed answer
+    // never rides these keys — it lives in guide-blocks.ts).
+    "guide.quiz.vars.q": "哪个绑定之后程序还能再赋值？",
+    "guide.quiz.vars.o0": "<code>let count = 3;</code>",
+    "guide.quiz.vars.o1": "<code>let mut total = 0;</code>",
+    "guide.quiz.vars.o2": "<code>const VERSION: i32 = 3;</code>",
+    "guide.quiz.collections.q": "当键可能缺失时，<code>Map.get</code> 回答什么？",
+    "guide.quiz.collections.o0": "陷入陷阱。",
+    "guide.quiz.collections.o1": "一个 <code>Option</code>——<code>Some</code> 值或 <code>None</code>。",
+    "guide.quiz.collections.o2": "你传入的回退值。",
+    "guide.quiz.errors.q": "在 <code>Result</code> 出错时，<code>?</code> 做什么？",
+    "guide.quiz.errors.o0": "让运行陷入陷阱。",
+    "guide.quiz.errors.o1": "立刻把错误交还调用方。",
+    "guide.quiz.errors.o2": "重试这次调用。",
 
     "guide.modules.title": "多个文件，一个程序",
     "guide.modules.body":
@@ -375,7 +426,9 @@ export const GUIDE_COPY: Copy = {
     "guide.debugging.body3":
       "<code>rho-dap</code>（在 <code>@play-rho/lsp</code> 里）是这套面之上的 Debug Adapter Protocol 适配器：按源码行的断点（对语句站点验证）、步进 in/over/out、读取溢写槽的局部面板、对帧内可见局部的 evaluate，以及模块 stdout 的输出流。停住的被调试程序停在 worker 里（<code>Atomics.wait</code>），模块冻结时编辑器照常活动。VS Code 用下面的形状启动它——PATH 上的 <code>rho-dap</code> 或扩展自带的二进制作 <code>debugServer</code>。",
     "guide.debugging.traps":
-      "陷阱停掉的是调用，而不是实例：每个运行时操作都在<em>改动</em>内存结构<em>之前</em>陷阱（分配的增长、<code>push</code> 的换缓冲、映射的 rehash、排序的交换），所以任何陷阱之后堆——空闲链表与引用计数——仍然有效，同一实例继续应答后续调用且结果正确。可能改一半的是你的数据，所以<strong>陷阱之后重新实例化有状态的内核；无状态的可以继续</strong>。泄漏可读：生成模块上的 <code>trapState()</code> 应答陷阱的种类与被陷阱调用存活下来的分配数（一个上界——只被局部持有的资源，如打开的文件，要等落地展开才会回收），<code>liveObjects()</code> 则数出所有存活的。读完陷阱后立即读取这一对——同一实例上的干净调用不清记录，只有重新运行 <code>main</code> 才会清掉。",
+      "陷阱停掉的是调用，而不是实例：每个运行时操作都在<em>改动</em>内存结构<em>之前</em>陷阱（分配的增长、<code>push</code> 的换缓冲、映射的 rehash、排序的交换），所以任何陷阱之后堆——空闲链表与引用计数——仍然有效，同一实例继续应答后续调用且结果正确。可能改一半的是你的数据，所以<strong>陷阱之后重新实例化有状态的内核；无状态的可以继续</strong>。泄漏可读：生成模块上的 <code>trapState()</code> 应答陷阱的种类与被陷阱调用存活下来的分配数（一个上界——默认的 abort 模式下，只被局部持有的资源，如打开的文件，随被陷阱的调用一起留下；下面的 unwind 模式运行清理），<code>liveObjects()</code> 则数出所有存活的。读完陷阱后立即读取这一对——同一实例上的干净调用不清记录，只有重新运行 <code>main</code> 才会清掉。",
+    "guide.debugging.panic":
+      "恐慌模式是一个构建选项：<code>[build] panic = \"abort\" | \"unwind\"</code>。默认的 <code>abort</code> 下，陷阱不带任何清理地停掉调用——即上面的泄漏法则。<code>unwind</code> 把陷阱与 <code>std/process</code> 的退出改写成沿 WebAssembly 异常处理提案的着陆垫展开的 throw：失败点到导出边界之间的每个 <code>defer</code> 与每个引用计数回收都按逆序运行，然后宿主才看到陷阱或退出码，所以展开过的失败之后退出检查读到零个存活对象。这个模式是显式选择，因为着陆垫要求模块运行的每个引擎都带异常处理层——构建把该层记进自己的 ABI 节，宿主在实例化前探测并按名拒绝；默认值由引擎下限的测量（而非偏好）决定。",
     "guide.debugging.sourcemaps":
       "release 构建还有第二层调试面：浏览器的 DevTools。<code>rho build --sourcemap</code>（或 <code>=embedded</code> 写成单个自包含文件）会产出一副浏览器认得的 wasm 方言 Source Map——每个模块一张映射，每条映射以指令在模块中的字节偏移为键——并把模块的 <code>sourceMappingURL</code> 节指向它。于是 DevTools 的 Sources 面板能看到 <code>.rho</code> 源码，在源码行上设断点会停在编译后的代码里，陷阱的控制台栈会标出 <code>src/main.rho:3</code> 这样的行。这张图独立于 <code>debug</code>（代码生成不变；不带该旗标的构建字节完全一致），三个打包器插件（<code>rhoPlugin</code> 与 esbuild、webpack 双子）为每次编译都会产出它，生成的 glue 也内嵌同一张偏移表，让 release 构建的 <code>RhoError</code> 带着翻译过的栈——playground 的 release 错误面板读同一张表并标出所在行。",
     "guide.debugging.readme":

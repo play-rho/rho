@@ -557,7 +557,7 @@ describe("call hierarchy", () => {
         textDocument: { uri },
         position: positionOf(HIER_MAIN, "helper", "fn helper"),
       });
-      const incoming = h.request("textDocument/callHierarchy/incomingCalls", {
+      const incoming = h.request("callHierarchy/incomingCalls", {
         item: (prep.result as CallHierarchyItem[])[0],
       });
       const calls = incoming.result as Array<{ from: CallHierarchyItem; fromRanges: LspRange[] }>;
@@ -587,14 +587,14 @@ describe("call hierarchy", () => {
       assert.equal(item.uri, vecUri);
       assert.equal(item.uri === uri, false, "the item points at the declaring file");
 
-      const incoming = h.request("textDocument/callHierarchy/incomingCalls", { item });
+      const incoming = h.request("callHierarchy/incomingCalls", { item });
       const calls = incoming.result as Array<{ from: CallHierarchyItem; fromRanges: LspRange[] }>;
       assert.equal(calls.length, 1);
       assert.equal(calls[0]!.from.name, "main");
       assert.equal(calls[0]!.from.uri, uri);
       rangeIs(HIER_MAIN, calls[0]!.fromRanges[0]!, "make", "the call site is in the importing file");
 
-      const outgoing = h.request("textDocument/callHierarchy/outgoingCalls", { item });
+      const outgoing = h.request("callHierarchy/outgoingCalls", { item });
       assert.equal((outgoing.result as unknown[]).length, 0, "make's body makes no calls");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -637,7 +637,7 @@ describe("call hierarchy", () => {
       textDocument: { uri },
       position: positionOf(src, "main", "fn main"),
     });
-    const outgoing = h.request("textDocument/callHierarchy/outgoingCalls", {
+    const outgoing = h.request("callHierarchy/outgoingCalls", {
       item: (prep.result as CallHierarchyItem[])[0],
     });
     const calls = outgoing.result as Array<{ to: CallHierarchyItem; toRanges: LspRange[] }>;

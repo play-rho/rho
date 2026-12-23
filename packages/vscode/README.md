@@ -50,6 +50,17 @@ extension starts and talks to over stdio)
   unit's fn carries the unit's doc comment with it.
 - Go to Definition — within a file, to imported modules, and into the files
   that declare a qualified item (`vec.Vec3`, `geom.Color.Red`).
+- Go to Declaration, Go to Type Definition and the Type Hierarchy
+  (`prepare` → supertypes/subtypes). rho has no forward declarations, so
+  Go to Declaration answers the same declaration Go to Definition does,
+  and the type surfaces root on types: a struct literal's type prepares,
+  its traits answer as supertypes, and a trait's implementors answer as
+  subtypes — across the project's files.
+- Inlay hints: the inferred type (`: T`) after every unannotated `let`,
+  and the parameter names (`name:`) before each argument of a resolved
+  call — quiet on single-argument calls and where overload resolution is
+  uncertain, so a hint never guesses (`rho.inlay.typeHints` /
+  `rho.inlay.parameterHints`).
 - Find All References across the project's files.
 - Rename (F2) with prepare support, across the whole project.
 - Highlight Occurrences, with reads and writes told apart.
@@ -58,7 +69,11 @@ extension starts and talks to over stdio)
   After a dot, an imported unit's fns whose first parameter accepts the
   receiver are offered as the qualified call with the receiver pre-filled
   (`s.` with `import "std/text";` offers `text.split(s, sep)`) — the
-  discovery path for the method-call spelling.
+  discovery path for the method-call spelling. A name the prefix matches
+  that exactly one sibling file `pub`-exports is offered with the
+  `import "file";` line riding inside the same completion, so picking the
+  item inserts the import with it; a file the document already imports is
+  never offered again.
 - Outline (symbol view) for functions, structs with their fields, enums with
   their variants, traits and impl blocks.
 - Workspace symbol search (`#` in the quick open) over every open project's
@@ -105,6 +120,11 @@ extension starts and talks to over stdio)
   way. Both are attached to the tasks the
   extension provides automatically; when you write your own tasks, add
   `"problemMatcher": ["$rho", "$rho-test"]`.
+- The **Testing panel** lists every `*.test.rho` the CLI names
+  (`rho test --list`, re-listed as test files come and go). Run plays each
+  file's `rho test <file>` with the output streamed into the run and the
+  exit status as the verdict; Debug launches the file under the `rho`
+  debugger (the instrumented build via rho-dap — see Debugging).
 - A status bar item shows the rho toolchain version; clicking it opens a
   quick pick over build, check, test, run, format and language-server
   commands. When the CLI is missing it turns into a `rho not found` warning
@@ -140,6 +160,10 @@ extension starts and talks to over stdio)
 | `rho.lsp.path` | `"rho-lsp"` | Path or command name for the language server executable. |
 | `rho.lsp.args` | `[]` | Additional command-line arguments passed to `rho-lsp`. |
 | `rho.lsp.changeDebounceMs` | `200` | How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts — a restart applies a change, no reload needed. |
+| `rho.inlay.typeHints` | `true` | Show the inferred type (`: T`) after every unannotated `let` binding. Pushed to the server as it changes. |
+| `rho.inlay.parameterHints` | `true` | Show the parameter name (`name:`) before each argument of a resolved call; single-argument calls and uncertain overload sites stay quiet regardless. Pushed to the server as it changes. |
+| `rho.lint.disabled` | `[]` | The lint codes (W02xx) whose warnings the language server drops from its diagnostics. Changing it republishes every open document. |
+| `rho.format.enabled` | `true` | Let the language server format rho documents (Format Document, range formatting and format-on-save). |
 | `rho.cli.path` | `"rho"` | Path or command name for the rho CLI, used by the build/check/test/fmt/run tasks and the status bar. |
 | `rho.dap.path` | `"rho-dap"` | Path or command name for the `rho-dap` debug adapter executable (the bin `@play-rho/lsp` ships). |
 | `rho.dap.args` | `[]` | Additional command-line arguments passed to `rho-dap`. |
@@ -171,8 +195,13 @@ troubleshooting dialog explains instead of a dead terminal.
 The extension contributes the `rho` debug type: a launch configuration runs
 `rho-dap` (the Debug Adapter Protocol adapter `@play-rho/lsp` ships), which
 compiles the program with the instrumented build (`debug = "full"`), stops at
-breakpoints by source line, steps in/over/out, shows the spilled locals in
-the variables panel, and streams the program's stdout. The adapter is found
+breakpoints by source line — a breakpoint may carry a condition (a small
+comparison over the frame's visible locals; the iterations the condition
+refuses never stop, and a condition that cannot parse is refused up front) —
+steps in/over/out, shows the spilled locals in the variables panel with
+their values, lets you edit a visible local's value in the panel
+(`setVariable`, the write the run's later output carries), and streams the
+program's stdout. The adapter is found
 the same two ways as `rho-lsp`: the sibling `@play-rho/lsp` build in a
 workspace checkout, or `rho-dap` on the PATH (`rho.dap.path` / `rho.dap.args`
 to point elsewhere).

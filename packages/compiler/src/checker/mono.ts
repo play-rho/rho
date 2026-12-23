@@ -1352,9 +1352,9 @@ return class extends Base {
           // a value, not a type — the declaration spells the const head.
           if (argTe.kind === "NamedType" && argTe.typeArgs.length === 0 && !constNames.has(argTe.name)) {
             this.error(
-              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0239)`,
+              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0244)`,
               argTe.span,
-              "E0239",
+              "E0244",
             );
             return;
           }
@@ -1575,17 +1575,80 @@ return class extends Base {
     this.refuseVariadicCarrier(decl.params, "an extern", decl.nameSpan, "E0202");
     const params = this.collectParamSignatures(decl.params);
 
-    const returnType = decl.returnType
+    // The `throws` mark's laws, before anything registers. (1) The optional
+    // dispatch runs INSIDE the module — call_indirect through the exported
+    // rho_optional table — so a host exception unwinds the wasm frames with
+    // no JavaScript boundary anywhere to catch at: the mark on an optional
+    // extern has no machinery to attach to and refuses by name. (2) The
+    // wrap is the mark's own doing: a source-declared Result return would
+    // be wrapped AGAIN (Result[Result[T, E], JsError]), a shape no boundary
+    // mapping answers, so the double wrap refuses by name.
+    const declaredReturnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
+    if (decl.throws === true) {
+      if (decl.optional === true) {
+        this.error(
+          externRestriction(
+            decl.name,
+            "cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
+          ),
+          decl.nameSpan,
+          "E0247",
+        );
+        return;
+      }
+      if (declaredReturnType.kind === "enum" && declaredReturnType.def.genericBase === "Result") {
+        this.error(
+          externRestriction(
+            decl.name,
+            `already returns '${typeName(declaredReturnType)}' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> ${typeName(
+              declaredReturnType.def.typeArgs?.[0] ?? this.ctx.unit,
+            )}) and let the mark add the Result`,
+          ),
+          decl.returnType?.span ?? decl.nameSpan,
+          "E0246",
+        );
+        return;
+      }
+    // The wrap's Ok arm must be spellable: a unit return wraps into
+    // Result[unit, JsError], and the boundary's edge alphabet has no unit
+    // spelling — the section could not record the composite, and the
+    // wrapper could not build the Ok arm it answers (E0248).
+    if (declaredReturnType.kind === "prim" && declaredReturnType.name === "unit") {
+      this.error(
+        externRestriction(
+          decl.name,
+          "returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
+        ),
+        decl.returnType?.span ?? decl.nameSpan,
+        "E0248",
+      );
+        return;
+      }
+    }
 
+    // The boundary diagnostics run on the DECLARED return: the mark changes
+    // what the call site sees, not what the host function itself produces —
+    // T stays inside the extern result's flat set (scalars, string, Bytes,
+    // Array[byte], unit), and the Err arm rides no host hand at all (the
+    // boundary builds it from the caught exception).
     externSignatureDiagnostics(
       this,
       decl.name,
       params,
-      returnType,
+      declaredReturnType,
       decl.returnType?.span ?? decl.nameSpan,
     );
+
+    // The throws wrap: the checker types the extern as Result[T, JsError] —
+    // the call site's `?`, `match` and `unwrap` see an ordinary Result; the
+    // wasm import still returns the one i32 the heap object is. JsError
+    // materializes on first need (the TrapInfo law).
+    const returnType =
+      decl.throws === true
+        ? this.ctx.getOrCreateResult(declaredReturnType, this.ctx.getOrCreateJsError())
+        : declaredReturnType;
 
     const sig: FnSignature = {
       name: decl.name,
@@ -1599,6 +1662,7 @@ return class extends Base {
         ...(decl.wasmName !== undefined ? { wasmName: decl.wasmName } : {}),
         ordinal,
         ...(decl.optional === true ? { optional: true } : {}),
+        ...(decl.throws === true ? { throws: true } : {}),
       },
     };
     this.functions.set(decl.name, sig);

@@ -591,3 +591,102 @@ describe("fold: static constant-index sites", () => {
     assert.equal(printed[0], "8788827807");
   });
 });
+
+describe("unroll: the init scan crosses the unswitch guard (item 99 widening)", () => {
+  it("each unswitched copy full-unrolls with its init written before the guard", async () => {
+    // The loop unswitching emits two specialized copies under one hoisted
+    // guard `if`; each copy's counter init sits before the guard in the
+    // parent list, outside a same-list init scan. The widening crosses the
+    // guard with the branch-exclusivity law (the sibling arm never executes
+    // on this path), finds the init, and each 32-trip copy becomes
+    // straight-line body copies — no `while` survives inside either arm.
+    const source = `fn main() -> i32 {
+  let mut tbl: Array[i32] = Array.new(2, 0);
+  tbl.set(0, 1);
+  let g = tbl.get(0);
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  let n = 32;
+  while i < n {
+    if g == 1 {
+      acc += (i * 7) as i64;
+      acc += (i & 3) as i64;
+    } else {
+      acc -= (i * 5) as i64;
+      acc ^= (i << 1) as i64;
+    }
+    i += 1;
+  }
+  (acc + n as i64 + g as i64) as i32
+}`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const main = result.ir!.funcs.find((f) => f.name === "main")!;
+    // No `while` survives anywhere in main: both unswitched copies
+    // straight-lined (the fill's negative-count guard `if` and the unswitch
+    // guard are the only control instructions left).
+    const whilesIn = (instrs: IrInstrList): number => {
+      let found = 0;
+      for (const ins of instrs) {
+        if (ins.k === "while") {
+          found += 1;
+          found += whilesIn(ins.condInstrs);
+          found += whilesIn(ins.body);
+        } else if (ins.k === "if") {
+          found += whilesIn(ins.then);
+          found += whilesIn(ins.else);
+        } else if (ins.k === "blockScope") found += whilesIn(ins.body);
+      }
+      return found;
+    };
+    assert.equal(whilesIn(main.body), 0, "both unswitched copies full-unrolled");
+    await instantiateRho(result.wasm!.slice());
+  });
+
+  it("a loop nested in a loop's body keeps its same-list init law (no while crossing)", () => {
+    // Branch exclusivity is an `if` law only. An inner loop whose init is
+    // written ABOVE the outer while re-enters per outer iteration with the
+    // counter at its exit value; an init assumed from above the outer loop
+    // would be wrong from the second entry on, so the scan refuses and the
+    // inner loop stays a loop.
+    const source = `fn drive(n: i32) -> i32 {
+  let mut total = 0;
+  let mut r = 0;
+  let trip = 8;
+  let mut i = 0;
+  while r < n {
+    while i < trip {
+      total += i;
+      i += 1;
+    }
+    r += 1;
+  }
+  total
+}
+fn main() -> i32 {
+  drive(4)
+}
+`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const drive = result.ir!.funcs.find((f) => f.name === "drive")!;
+    let loops = 0;
+    const walk = (instrs: IrInstrList): void => {
+      for (const ins of instrs) {
+        if (ins.k === "while") {
+          loops += 1;
+          walk(ins.condInstrs);
+          walk(ins.body);
+        } else if (ins.k === "if") {
+          walk(ins.then);
+          walk(ins.else);
+        } else if (ins.k === "blockScope") walk(ins.body);
+      }
+    };
+    walk(drive.body);
+    // The inner loop stays: its counter's init sits above the outer `while`,
+    // and a `while` ancestor never crosses (re-entry sees the exit value).
+    assert.ok(loops >= 2, "the outer and inner loops survive (a while ancestor never crosses)");
+  });
+});

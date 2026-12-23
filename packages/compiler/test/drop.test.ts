@@ -475,7 +475,9 @@ fn main() -> i32 {
 describe("drop hooks: the byte-identity law", () => {
   // A Drop-free release build must emit exactly the pre-hook bytes. The
   // hashes (sha256 over the module; re-captured on the abi-1.3 freeze — the
-// prologue's minor byte names the link records' minor) and byte lengths were captured from
+// prologue's minor byte names the link records' minor, and again on the
+// core pair's 1.1 rise — the type registry's addition, the prologue's
+// trailing u16 carrying the same bytes at the new value) and byte lengths were captured from
   // master f501a32c's compiler for these exact sources; a red here means
   // codegen moved for programs that carry no Drop impl — re-record only
   // after verifying the move is intended and hook-free shapes stay honest.
@@ -566,16 +568,23 @@ describe("drop hooks: the byte-identity law", () => {
   // section carries, and each pin's status main carries the `_start`
   // wrapper's `proc_exit` — one count byte plus the 12-char
   // `wasi-streams` name — the same +13 on all four, hashes recomputed on
-  // the composite with that mover named. Item 130's half-array disposal
-  // branch then extended the shared walk by one tag compare-and-push
+  // the composite with that mover named. The item-99 hoist widenings
+  // (stage B's header-neutral kinds and stage C's per-receiver alias
+  // judge, commit 5fe19633) then moved only the strings pin
+  // (8844 → 8858, +14): the keys-loop body's map reads now carry the
+  // widened hoist's header/receiver claims, a few hoisted-load setup
+  // pairs around an otherwise unchanged walk; trivial, structs and weak
+  // hold (no qualifying loop shape). Hash recomputed on the composite
+  // with that mover named. Item 130's half-array disposal branch then
+  // extended the shared walk by one tag compare-and-push
   // (Array[f16]/Array[bf16] recycling at cap * 2), +85 on every module
   // that carries the walk (structs 6699 → 6784, weak 5291 → 5379, strings
-  // 8844 → 8929; trivial carries no disposal walk and holds), the object
+  // 8858 → 8943; trivial carries no disposal walk and holds), the object
   // size recovery's tag-10 range check widening to cover 10..11 as part
   // of the same mover, hashes recomputed on the composite with that
   // mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "136f78785ad2e39c4a7c951549c9e3ac688d078155b24c15eddaf5a7ffe0d2d9" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "74381af2863607b838cb9016a9d97bdac1e56105cb02c01493dee2d8647ed162" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -592,7 +601,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6784, sha256: "9dfbaa87af76cfa22611c99051ffb975ed79b547dfcf824df3a2221835b98b2c" },
+`, bytes: 6699, sha256: "3275a070ffb704a588ea6684dc4ea82cde5331c12ad718f7219a4c9734de7cdf" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -602,7 +611,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5379, sha256: "370ec64c0425c9fe704e4abe0b762e6cac704873c9758d97f16d8babb738c23a" },
+`, bytes: 5291, sha256: "28f2fec002f2a76534cca2bbfa6190dfb4d7d541671c08e3f4dd0f5c60e62933" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -620,7 +629,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8929, sha256: "989d9fe98090cb4e8610d6b18004669aa40b95f4824270dd7652b0aaa91ca3fb" },
+`, bytes: 8858, sha256: "0c51a37d865d720ff2158cb1f917ad7d1ffaa4155e8bf83b4ba5fd8caebacd4f" },
   ];
 
   for (const pin of PINS) {

@@ -34,7 +34,9 @@ const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const proofsDir = join(rootDir, "tests", "threads");
 
 function runCli(args, opts = {}) {
-  return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", ...opts });
+  // The ceiling keeps a hung protocol (the proofs' own lost-wake failure
+  // mode) a failed leg with a named status instead of a stuck suite.
+  return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", timeout: 120000, ...opts });
 }
 
 /** Compile one source with the repo's shared resolver and builtin std scopes. */
@@ -290,11 +292,41 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "counter=100 flag=0",
       "wide=1234567890124 oldW=1234567890123 subW=1234567890124 orW=1234567890122 xchgW=1234567890122 raw=1234567890124",
       "poll=1 woke=0 pollW=1",
+      "narrow=255,171 65535,52719 127,4660",
+      "packed=1450718226",
       "raw=true load=100",
       "hand=0 handW=0 gen=41 genW=4242 missed=41",
       "barrier=1,0,1 parties=1",
       "",
     ].join("\n"));
+  });
+
+  it("the width matrix's refusal row: no rmw, xchg, cas or poll below 32 bits", () => {
+    // The proposal gives the narrow widths loads and stores only — the
+    // surface spells exactly that matrix, so the rmw/cas/poll spellings at
+    // an 8- or 16-bit cell are undefined members, each refusal naming the
+    // spelling the program reached for.
+    for (const [member, args] of [
+      ["addI8", "0, 1"],
+      ["subI16", "0, 1"],
+      ["xchgI8", "0, 1"],
+      ["andI16", "0, 1"],
+      ["casI8", "0, 1, 2"],
+      ["casI16", "0, 1, 2"],
+      ["pollI8", "0, 1"],
+      ["pollI16", "0, 1"],
+    ]) {
+      const result = compile(
+        `import "std/atomic";\nfn main() -> i32 {\n  atomic.${member}(${args});\n  0\n}\n`,
+        join(rootDir, "prog.rho"),
+        { features: ["threads"] },
+      );
+      assert.equal(result.result.ok, false, `atomic.${member} must refuse`);
+      const first = result.result.diagnostics.find((d) => d.severity === "error");
+      assert.ok(first !== undefined, `atomic.${member} refuses`);
+      assert.equal(first.code, "E0205", `atomic.${member} refuses as an unknown member`);
+      assert.match(first.message, new RegExp(`atomic\\.${member}`), `the refusal names the member: ${first.message}`);
+    }
   });
 });
 
@@ -327,16 +359,20 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
   });
 
   it("the handoff pattern carries both tokens with no lost wake, three rounds", () => {
-    // tests/threads/pattern-handoff.rho: main's single handoffI32 and
-    // handoffI64 either wake the parked workers or precede their parks —
-    // never both, never neither — so woken + fast-path totals exactly 2
-    // across the two widths, and each worker answers the exact token its
-    // handoff stored. The store-then-notify order is the law: a reversed
-    // order could sleep a worker through and the totals would say so.
+    // tests/threads/pattern-handoff.rho: each worker stores an
+    // at-the-door flag and parks before main hands off, so the run
+    // exercises the PARKED side of the law — a worker wakes with answer 0
+    // (the notify reached its park) or answers 1 (the wait-side load read
+    // the stored token; the one-instruction window between the flag store
+    // and the wait makes the fast path legal too). Both outcomes are the
+    // protocol working; a reversed store/notify order parks a worker the
+    // spent notify never reaches, main's done-flag spin hangs, and the
+    // watchdog fails the run. Each worker answers the exact token its
+    // handoff stored.
     for (let round = 0; round < 3; round++) {
       const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-handoff.rho")]);
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
-      assert.ok(run.stdout.includes("paths=2 narrow=4117 wide=123456789"), `round ${round} stdout: ${run.stdout}`);
+      assert.ok(run.stdout.includes("handoff=true tokens=4117,123456789"), `round ${round} stdout: ${run.stdout}`);
     }
   });
 
@@ -433,8 +469,25 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
   });
 
   it("--workers 0 refuses the flag with the constraint named", () => {
+    // The exit-code law's side: a bad flag value is a usage refusal — 2,
+    // the invocation's own exit, not the run verdict's 1.
     const run = runCli(["run", "--workers", "0", join(proofsDir, "workers-add.rho")]);
-    assert.equal(run.status, 1);
+    assert.equal(run.status, 2);
     assert.match(run.stderr, /--workers expects an integer in 1..64/);
+  });
+
+  it("two workers hold the seq_cst publish-then-flag law across 500 rounds (rho run --workers 2)", () => {
+    // tests/threads/orderings.rho: worker 0 stores two payload words and
+    // then the round's flag; worker 1 spins on the flag and then reads the
+    // payload. Sequential consistency is exactly the claim that the reader
+    // observing the flag observes the payload too — the message-passing
+    // litmus the whole tier's protocols stand on, proved over 500 rounds
+    // with alternating patterns (a stale or reordered word counts as bad).
+    // Deterministic across rounds; run three, so a flaky verdict says so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "orderings.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("mp=ok rounds=500 bad=0"), `round ${round} stdout: ${run.stdout}`);
+    }
   });
 });

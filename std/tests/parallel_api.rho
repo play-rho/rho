@@ -62,6 +62,16 @@ fn main() -> i32 {
   atomic.storeI64(data + 168, he.toBits());
   println("foldF64=${parallel.foldF64(data + 160, 2, fn(acc, v) => acc + v) == 0.75}");
   println("foldEmpty=${parallel.foldI32(data, 0, fn(acc, v) => acc + v) == 0 && parallel.foldF64(data + 160, 0, fn(acc, v) => acc + v) == 0.0}");
+  // The queue's capacity floor: the sound encoding needs at least two
+  // slots — at one slot the publish marker and the freed value are the
+  // same word, so a producer could overwrite an unread item — and init
+  // answers the floor for every smaller request: 0 and 1 both land on 2,
+  // and queueCap reads the stored answer back.
+  parallel.queueInit(data + 200, 0);
+  let floor0 = parallel.queueCap(data + 200);
+  parallel.queueInit(data + 200, 1);
+  let floor1 = parallel.queueCap(data + 200);
+  println("capFloor=${floor0 == 2 && floor1 == 2}");
   // The handshake's fast paths, all on the caller's own thread.
   parallel.publishChunk(7, 64);
   let seq = parallel.waitGo(0);

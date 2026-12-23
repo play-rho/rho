@@ -83,8 +83,9 @@ the call — is `spec/reference/modules.md`'s, under Runtime failures).
 ## The trap law: a trapped instance stays safe, and its leak is counted
 
 A trap writes its record and stops the call — no `Drop`, no `defer`, no
-unwinding (item 129's build mode) — and the objects the stack's locals
-owned stay counted. Three laws make that safe to build on.
+unwinding (under `abort`, today's default; the `unwind` build mode is the
+next section) — and the objects the stack's locals owned stay counted.
+Three laws make that safe to build on.
 
 **Memory safety, stated and pinned.** Every runtime operation traps BEFORE
 it mutates a memory structure: an allocation's grow path advances the bump
@@ -121,9 +122,106 @@ the instance, and every later export call runs to completion correctly.
 The record stays pending across those clean calls (write-on-trap; only
 `main`'s re-entry clears it), so a host reads the `trapState()` pair right
 after the trap it responded to. Resources held only by locals — files,
-locks, host handles — leak until unwinding lands (item 129): under
-`abort` there is no drop walk on the trap path, so the count includes
-whatever those wrappers owned.
+locks, host handles — leak under the default `abort` mode: there is no
+drop walk on the trap path, so the count includes whatever those
+wrappers owned (the `unwind` build's pads run the drops — the section
+below).
+
+## Unwinding traps: the `panic = "unwind"` build's pads
+
+The default panic mode is `abort` — the section above, byte-identical to
+the pre-item emitter (pinned). An unwind build is an explicit opt-in
+(`[build] panic = "unwind"`, the compiler API's `EmitOptions.panic`),
+legal because the default follows the build's browser floors and a
+measured target engine (wasmtime 40) refuses the exception-handling
+proposal's bytes — the measurement and its recheck law live in
+`lab/results/exception-handling.json`, the engine rows in
+`docs/engine-matrix.md`. An unwind build records the
+`exception-handling` tier in its `rho_abi` section, so every host probes
+before instantiate and refuses by name.
+
+**The unwinding.** A trap — and a `std/process` exit — unwinds through
+the exception-handling proposal's `try_table`: every function whose body
+carries cleanup (registered defers or RC frame slots) wraps its body in a
+`try_table` whose clauses route the trap tag to the record-writing
+landing; there is no user-visible catch anywhere. The only pads that
+TERMINATE the unwinding are the export boundaries (`main` and every root
+`pub fn` export — the instance-entry set) and the plumbing exports' own
+(`rho_drop` and the other host doors, whose bodies are fixed runtime
+wraps). Each intermediate function's landing pad runs the cleanup and
+rethrows the same exception outward (`throw_ref` consumes the exnref it
+caught), so the unwinding visits the functions innermost call first and
+each function's pad covers only its own frames.
+
+**A pad's content, per function, in order.** First the guarded defer
+replays — one per registration, reverse registration order (innermost
+first), each guarded by its registration's pad-flag local (one extra i32,
+set 1 at the `defer`, cleared before every natural replay): at any trap
+point exactly the not-yet-run registrations execute, so a block whose
+defers already replayed at its natural end skips in the pad. Then the
+frame-end drop walk — every completed frame, innermost first, each
+frame's slots in reverse initialization order, the exact shape the
+natural scope-end walks use. The replay-before-drops order is the
+ownership law: the defers' captured operands are still owned in the pads
+(each replay consumes its captures and zeroes the slots), and the walk is
+replay-safe because the slot discipline zeroes as it goes — a slot the
+body already released reads 0 and `rho_drop(0)` does no memory work; a
+slot still owned is released exactly once. The observed order for a trap
+below nested scopes is therefore: the innermost function's defers, then
+its drops; then each enclosing function's defers, then its drops.
+
+**The boundary.** The trap landing writes the record from the caught
+payload (five words then the kind word, the record contract), fires the
+panic hook under the abort body's guards, restores the instance state,
+and executes `unreachable` — the host sees today's trap, record and all.
+The restore is the budget law: the stack counter returns to the
+PRE-ENTRY value the entry's own prologue saved (`ENTRY_SAVED_STACK`,
+layout.ts — not 0), because frames above the boundary may keep running
+(a host shim recovers a re-entrant export's trap and its caller
+finishes), and a survivor's exit discharge must subtract from a counter
+that still holds its charge. Under unwind the boundary's pad has already
+released the trapped call's objects, so `__rho_trap_leaked()` reads 0
+after an unwound trap — the abort section's leak law is an `abort`-mode
+law; the record's kind stays the trapping operation's own.
+
+**The exit handoff.** `std/process`'s exit never calls its host import at
+the source call site under unwind: the host shim's throw is a host-side
+exception no `try_table` can catch, and calling it there would abandon
+every frame without cleanup. The call site throws the module's exit tag
+(the status word is the tag's parameter); the unwinding runs every pad
+down to the export boundary, and the boundary's exit landing runs the
+same restore and hands the status to the same host import — the host's
+`RhoExit` surfaces after the pads, exactly as the exit pin states. Exit
+is not a trap: the record stays clean and the instance stays usable.
+
+**Verification and parity.** The pads are composed after RC insert from
+facts the lowering and rc-insert recorded on the IR (`fn.padDefers`,
+`fn.unwindFrames` — the `unwind` pass, composed by `buildUnwindPads`), and
+the pass moves nothing: trap parity (a trapping instruction never moves
+across another) extends to the pads because the pad's instructions are
+the lowering's own replay sequence and rc-insert's own recorded drops,
+never re-ordered. The pad defers are balance-verified as a second body
+over a maybe-seeded state (at a trap point every slot is owned or already
+zero); the drop walk is verified structurally — every pad drop names a
+heap slot some completed frame homed, and no slot drops twice in one pad.
+A violation refuses the build with E0901. The inliner refuses callees
+that carry pads (their flag stores would be remapped away from the pad's
+indices); the function stays out of line. The plumbing doors' wrappers
+carry a typed catch for the trap tag — a trap inside a door's own work
+terminates there with an honest record — and no hook fire and no restore
+(they are not instance entries). A trap inside a function pad's own work
+escapes to the next enclosing handler; nothing runs it twice.
+
+**The happy path and the abort build.** A function without cleanup emits
+no wrapper and no pad — its bytes are the abort build's; a
+cleanup-carrying function's body bytes are unchanged, only wrapped. The
+pad cost is recorded, not chased: `lab/results/unwind-pads.json` states
+the deltas once. `wasm-opt` composes: Binaryen 125 with
+`--all-features -O2` preserves the real landing shape (a `throw` →
+handler ending in `unreachable`) behavior-identically, so no composition
+wall exists to refuse; the composition check rides the CLI's wasm-opt
+suite (`packages/cli/test/wasmopt.test.mjs`), whose semantics guard
+holds an optimized unwind build to the plain build's exact audit.
 
 ## Escape promotion: non-escaping constructors never allocate
 
@@ -145,22 +243,59 @@ homing treats the slots as the binding it replaced (the case that matters
 is the inliner's early-return carrier, whose allocation sits inside the
 synthesized block while the binding's declaration sits before it).
 
+The qualification widens to five shapes past the first landing's narrow
+form (the recorded measurement, `lab/results/widenings.json`; the
+compiler suite's `escape.test.ts` holds every firing pin and every
+kept-refusal pin byte for byte):
+
+- **Boxed enums.** A boxed `allocEnum` binding dissolves into a tag slot
+  plus one payload slot per (offset, heapness, width) word — the key the
+  `loadPayload` instructions themselves carry, the layout item 63's
+  inline-group record names the family of. A variant with fewer payloads
+  than the widest one leaves real frame slots its construction never
+  writes; each such heap slot is seeded with a null word at the slot's
+  homing position, so the guarded payload reads balance on every path
+  and `rho_drop`'s null-safety makes a dropped seed exact. `enumTag`
+  mirrors to the tag slot, `loadPayload` to the word's own slot.
+- **The mut receiver through a borrowed field read.** A mut-method call
+  whose receiver step reads the binding into a borrow temp feeding one
+  borrowed `loadField` mirrors to a read of the field slot — the callee
+  mutates the very object the slot names, and rc-insert's ordinary
+  local discipline carries the call's borrow.
+- **The whole-value move** (`let q = p`): when the move target itself
+  qualifies, the copy site rewrites to per-field slot copies; rc-insert
+  dups or moves each heap field exactly as the object's field would
+  have moved.
+- **The branch-select merge** (`let p = if … { A } else { B }`): each
+  arm's allocation writes a bare-declared carrier, the binding reads it
+  after the `if`; the slots home at the carrier's own bare declare (the
+  positional mirror's frame law), the arms' allocations expand into
+  slot stores and the post-if binding deletes. The match-select chain
+  (nested arms, the final arm `unreachable`) is the same shape.
+- **The dying-container move**: a field read whose value feeds an
+  owning consume — a call argument, a `concatN` piece, a `return`, a
+  `storeField` source, another constructor's field source — mirrors to
+  a slot read, and rc-insert's last-use move or dup carries the
+  transfer: a surviving container honestly copies, a dying one moves,
+  both balanced.
+
 The refusals are the soundness fence, and each keeps today's heap path
-unchanged: a return, a call argument (a collection push, `Weak.new`, any
-user call), a store into another object's field, a closure capture, a
-whole-struct copy, a mut-method receiver (direct or through a borrowed
-field read), a branch-select merge, a user `Drop` hook on the struct or a
-direct field (the hook fires at the object's count-zero moment and reads
-the dying fields, which per-slot drops cannot do — and sibling hooks would
-fire in the opposite order), a weak field, and a group-typed (value
-struct, fixed array, inline enum) or V128 field. A refused constructor
-compiles byte-identically to the no-pass shape; nothing observable about a
-promoted one changes — `__rho_live_objects` never counts the object (it
-never existed), the allocation counters never see a site, and `weak`
-timing is untouched because no reference to the object ever escapes the
-frame. Boxed enums and tuples: tuples already ride the zero-heap group
-shapes; boxed `allocEnum` values are the widening path, not this pass's
-shape.
+unchanged: the container itself escaping (a return of the binding, the
+binding as a call argument or a store into another object's field, a
+closure capture), a whole-struct copy into a target that does not
+itself qualify, a whole-value move of a promoted ENUM (the inactive
+variants' unwritten slots have no copy to give), the container consumed
+whole where a reference to the dissolved object would have to exist, a
+user `Drop` hook on the struct or a direct field (the hook fires at the
+object's count-zero moment and reads the dying fields, which per-slot
+drops cannot do — and sibling hooks would fire in the opposite order),
+a weak field, and a group-typed (value struct, fixed array, inline
+enum) or V128 field. Tuples already ride the zero-heap group shapes. A
+refused constructor compiles byte-identically to the no-pass shape;
+nothing observable about a promoted one changes — `__rho_live_objects`
+never counts the object (it never existed), the allocation counters
+never see a site, and `weak` timing is untouched because no reference
+to the object ever escapes the frame.
 
 ## The threads build's shared region
 

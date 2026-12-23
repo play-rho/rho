@@ -34,6 +34,7 @@
  */
 
 import { readRhoAbi, type RhoAbi, type RhoAbiLink, type RhoAbiValueType } from "./abi.js";
+import { CORE_REGISTRY_EXPORT, CORE_REGISTRY_MAX_ENTRIES } from "./wasm/emit/dynamiccore.js";
 
 /** The door name of a link key: `$` + the key (no rho identifier can collide). */
 export function doorNameOf(key: string): string {
@@ -337,8 +338,13 @@ export function pruneLinkedModule(
   const doorByFunc = new Map<number, string>();
   for (const door of link.doors) doorByFunc.set(door.funcIndex, door.name);
   const work: number[] = [];
+  // The door index: one lookup per imported door instead of a record scan
+  // per import (a consumer importing a whole surface paid doors-times-doors).
+  // First-wins, the array .find() semantics the scan answered with.
+  const doorByName = new Map<string, RhoAbiLink["doors"][number]>();
+  for (const door of link.doors) if (!doorByName.has(door.name)) doorByName.set(door.name, door);
   const reachDoor = (name: string): void => {
-    const door = link.doors.find((d) => d.name === name);
+    const door = doorByName.get(name);
     if (door === undefined) throw new Error(`the program imports door '${name}', which the module's link record does not carry`);
     const internal = door.funcIndex - link.importFuncCount;
     if (internal < 0 || internal >= link.funcs.length) {
@@ -561,8 +567,13 @@ export function verifyLinkDoors(
     }
     return;
   }
+  // One name index over the record's doors: the check below looks each
+  // expected door up once instead of scanning the record per import
+  // (doors-times-expected on a whole-surface consumer).
+  const doorByName = new Map<string, RhoAbiLink["doors"][number]>();
+  for (const door of abi.link.doors) if (!doorByName.has(door.name)) doorByName.set(door.name, door);
   for (const [name, hash] of expected) {
-    const door = abi.link.doors.find((d) => d.name === name);
+    const door = doorByName.get(name);
     if (door === undefined) {
       throw new Error(`door '${name}' is missing from the dependency's link record — the shipped module does not offer the surface the program was checked against; rebuild against the dependency's current artifact`);
     }
@@ -572,4 +583,84 @@ export function verifyLinkDoors(
       );
     }
   }
+}
+
+/** What the registration walk answered: the chain's canonical type identities. */
+export interface LinkTypeRegistration {
+  /**
+   * The distinct shapes the registry now holds, in first-registration order:
+   * the structural content hash and the canonical id the core's registry
+   * minted for it (ids start at the type-id base, 16).
+   */
+  types: { hash: string; id: number }[];
+  /**
+   * One row set per module walked, in the order the modules were given:
+   * the module's own registry rows, each with the canonical id its hash
+   * resolved to. Two modules that describe one shape carry two rows with
+   * the SAME id — the resolution the acceptance names.
+   */
+  modules: { rows: { tag: number; hash: string; id: number }[] }[];
+}
+
+/**
+ * The instantiation-time type resolution (the link's registry law, chapters
+ * 4 and 6): walk every linked module's link-record registry rows against
+ * the core instance's `__rho_core_register_type` — the STRUCTURAL CONTENT
+ * HASH of each shape is the identity, never a compiler's mangled name and
+ * never a module-local tag — so a type described by two separately compiled
+ * modules resolves to ONE canonical id. The module's own code keeps its
+ * local tags (its objects carry them in the shared heap); the registry's
+ * ids are the cross-module identity the section's rows and a handle
+ * consumer read.
+ *
+ * `coreExports` is the core instance's exports object (the same surface the
+ * loader checks the identity export on); `modules` are the linked modules'
+ * bytes, in load order. Refuses a core that does not carry the registry
+ * export (a stale provider — rebuild with the current toolchain), a linked
+ * module whose bytes carry no readable link record (the manifest does not
+ * describe what is on disk), and a registry past its fixed capacity (the
+ * intern answers 0, the failure report).
+ */
+export function registerLinkTypes(
+  coreExports: Record<string, unknown>,
+  modules: Uint8Array[],
+): LinkTypeRegistration {
+  const register = coreExports[CORE_REGISTRY_EXPORT];
+  if (typeof register !== "function") {
+    throw new Error(
+      `the core instance does not carry ${CORE_REGISTRY_EXPORT} — a core provider built by this toolchain always does; rebuild the chain with the current rho`,
+    );
+  }
+  const byHash = new Map<string, number>();
+  const types: { hash: string; id: number }[] = [];
+  const out: LinkTypeRegistration = { types, modules: [] };
+  for (const wasm of modules) {
+    const abi = readRhoAbi(wasm);
+    if (abi === undefined || abi.link === undefined) {
+      throw new Error(
+        "a linked module's bytes carry no readable rho_abi link record — the link manifest does not describe what is on disk; rebuild the dependency with 'rho build --lib'",
+      );
+    }
+    const rows: { tag: number; hash: string; id: number }[] = [];
+    for (const row of abi.link.registry) {
+      let id = byHash.get(row.hash);
+      if (id === undefined) {
+        // The wasm i64 takes the hash's bit pattern (the JS API wraps it to
+        // unsigned 64); 0 is the registry's failure report — its fixed
+        // capacity is full.
+        const answered = (register as (hash: bigint) => number)(BigInt("0x" + row.hash));
+        if (answered === 0) {
+          throw new Error(
+            `the core instance's type registry is full (${CORE_REGISTRY_MAX_ENTRIES} shapes) — this chain's linked modules carry more named types than the registry holds; split the link or trim the dependency's exported types`,
+          );
+        }
+        id = answered;
+        byHash.set(row.hash, id);
+        types.push({ hash: row.hash, id });
+      }
+      rows.push({ tag: row.tag, hash: row.hash, id });
+    }
+    out.modules.push({ rows });
+  }
+  return out;
 }

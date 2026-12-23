@@ -34,6 +34,19 @@
  *   declared build whose emitted code carries no return_call stays baseline
  *   and records nothing. The off build never meets the tail form — its
  *   bytes are the plain shapes, byte-identical to the pre-tier emitter.
+ * - *Exception handling* (`"exception-handling"`) — the exception-handling
+ *   proposal (`try_table` / `throw` / `throw_ref`, tags). A tier whose
+ *   codegen switch is the panic mode (`[build] panic = "unwind"`, item
+ *   129), not the features list: an unwind build lowers traps to a `throw`
+ *   of the module's trap tag and wraps every cleanup-carrying function in
+ *   a `try_table` landing pad, so `defer` and `Drop` run on the trap and
+ *   exit paths. The recording is per-byte like tail-call's: an abort build
+ *   emits no EH byte and records nothing; an unwind build's bytes only
+ *   validate on an engine that carries the proposal, so every such module
+ *   records the tier and every glue probes for it before instantiate. The
+ *   engine floors the default decision reads live in the matrix
+ *   (docs/engine-matrix.md, `lab/results/exception-handling.json`): until
+ *   every target engine measures clean, the default panic mode is abort.
  * - *Reserved* — `"relaxed-simd"`, `"memory64"`,
  *   `"js-promise-integration"`: the manifest and the `rho_abi` section
  *   accept and record the names today, no codegen lowers to them yet, and
@@ -61,6 +74,7 @@ export const WASM_FEATURES = [
   "relaxed-simd",
   "threads",
   "tail-call",
+  "exception-handling",
   "memory64",
   "js-promise-integration",
 ] as const;
@@ -73,14 +87,15 @@ export function isWasmFeatureName(name: string): name is WasmFeatureName {
   return (WASM_FEATURES as readonly string[]).includes(name);
 }
 
-/** The tier a feature sits in: a codegen tier (the SIMD default surface, or the opt-in threads / tail-call tiers), or a reserved future one. */
-export type WasmFeatureTier = "simd" | "threads" | "tail-call" | "reserved";
+/** The tier a feature sits in: a codegen tier (the SIMD default surface, or the opt-in threads / tail-call / exception-handling tiers), or a reserved future one. */
+export type WasmFeatureTier = "simd" | "threads" | "tail-call" | "exception-handling" | "reserved";
 
 const FEATURE_TIERS: Readonly<Record<WasmFeatureName, WasmFeatureTier>> = {
   simd: "simd",
   "relaxed-simd": "reserved",
   threads: "threads",
   "tail-call": "tail-call",
+  "exception-handling": "exception-handling",
   memory64: "reserved",
   "js-promise-integration": "reserved",
 };
@@ -108,6 +123,11 @@ export function wasmFeatureTier(name: WasmFeatureName): WasmFeatureTier {
  *   validates everywhere, the atomic opcode is the proposal's minimum.
  * - `tail-call` — a `return_call` from one function to another: the
  *   proposal's only addition.
+ * - `exception-handling` — one tag (the tag section is the proposal's own
+ *   section), a `try_table` whose `catch_all_ref` clause covers the body,
+ *   and a `throw` of that tag: the three shapes unwind lowering emits (the
+ *   pad, the rethrow, the trap throw). A pre-EH engine fails validation on
+ *   the `0x1f` opcode before it can even read the tag section.
  * - `memory64` — a memory with the 64-bit index flag and one `i32.load`
  *   addressed by an `i64`: the index type is the proposal's minimum.
  */
@@ -152,6 +172,22 @@ const WASM_FEATURE_PROBES: Readonly<Record<WasmFeatureName, Uint8Array<ArrayBuff
     0x07, 0x05, 0x01, 0x01, 0x61, 0x00, 0x00,
     0x0a, 0x09, 0x02, 0x04, 0x00, 0x12, 0x01, 0x0b, // func 0: return_call 1
     0x02, 0x00, 0x0b, // func 1: empty body
+  ]),
+  "exception-handling": new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type: () -> ()
+    0x03, 0x02, 0x01, 0x00, // func section: one function, type 0
+    0x0d, 0x03, 0x01, 0x00, 0x00, // tag section: one tag, attribute 0, type 0
+    0x07, 0x05, 0x01, 0x01, 0x61, 0x00, 0x00, // export "a" -> func 0
+    0x0a, 0x11, 0x01, 0x0f, 0x00, // code section: body size 15, 0 locals
+    0x02, 0x69, // block (result exnref) — the landing pad
+    0x1f, 0x40, 0x01, 0x03, 0x00, // try_table (void), one catch_all_ref -> label 0 (the block; catch labels resolve OUTSIDE the try_table, innermost enclosing first)
+    0x08, 0x00, // throw 0
+    0x0b, // end try_table
+    0x00, // unreachable (the body's only path out is the throw)
+    0x0b, // end block — the catch lands here with an exnref
+    0x1a, // drop
+    0x0b, // end func
   ]),
   memory64: new Uint8Array([
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
@@ -226,12 +262,14 @@ export function simdSurfaceEnabled(build?: { features?: string[]; simd?: boolean
 export function recordedWasmFeatures(
   usedSimd: boolean,
   usedTailCall: boolean,
+  usedEH: boolean,
   declared: readonly string[] | undefined,
   stated: readonly string[] = [],
 ): string[] {
   const recorded = new Set<string>();
   if (usedSimd) recorded.add("simd");
   if (usedTailCall) recorded.add("tail-call");
+  if (usedEH) recorded.add("exception-handling");
   if (declared !== undefined) {
     for (const feature of declared) {
       if (!isWasmFeatureName(feature)) {
@@ -242,9 +280,16 @@ export function recordedWasmFeatures(
       // Declared codegen tiers with module-wide shapes record even when this
       // module's bodies stayed baseline: threads swaps the memory for a
       // shared import the host must provide, exactly like a reserved tier's
-      // recorded promise. The per-byte tiers — SIMD, tail calls — record
-      // only when the emitted code actually carries their bytes.
-      if (FEATURE_TIERS[feature] !== "simd" && FEATURE_TIERS[feature] !== "tail-call") recorded.add(feature);
+      // recorded promise. The per-byte tiers — SIMD, tail calls, exception
+      // handling — record only when the emitted code actually carries their
+      // bytes.
+      if (
+        FEATURE_TIERS[feature] !== "simd" &&
+        FEATURE_TIERS[feature] !== "tail-call" &&
+        FEATURE_TIERS[feature] !== "exception-handling"
+      ) {
+        recorded.add(feature);
+      }
     }
   }
   for (const feature of stated) {

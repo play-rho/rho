@@ -376,6 +376,29 @@ stateless one may continue with calls that fit what remains
 (spec/internals/memory.md). Out of memory is not catchable from rho code, and
 no in-run recovery is offered.
 
+### The panic mode
+
+`panic = "abort" | "unwind"` in `[build]` (or the same compiler option in the
+API) chooses what a trap — and a `std/process` exit — does to the frames it
+passes through. The default is `abort`: the trap stops the call with no
+cleanup, and every resource a local holds leaves with it (the leaked count the
+trap record names). Under `unwind` the failure throws and unwinds through the
+WebAssembly exception-handling proposal's landing pads: every `defer` and every
+reference-counted drop between the failure and the export boundary runs in
+reverse order before the host sees the trap or the exit status, so `defer`
+keeps its promise on the path that needs it most and the exit check reads zero
+live objects after an unwound failure; `std/process`'s exit surfaces to the
+host with the same status only after every pad between the call and the
+boundary has run, and is not itself a trap — the record stays clean and the
+instance usable. There is no user-visible catch: the unwinding's one consumer
+is the export boundary's own landing. The mode is opt-in because the pads need
+the `exception-handling` proposal on every engine the module runs under — the
+build records the tier in its `rho_abi` section, every glue probes before
+instantiate and refuses by name, and the default follows the engine floors
+(`docs/engine-matrix.md`, `lab/results/exception-handling.json`): until every
+target engine measures clean, a build that wants the cleanup states it. Under
+`abort` the emitted bytes are today's shape, byte for byte.
+
 ### Tests
 
 A file named `*.test.rho` is a test program — an ordinary one: it may import, print and
@@ -656,7 +679,7 @@ else is E0217):
   checked, and the result lands in the aggregate family's value slot — a
   heap aggregate in the static pool, a scalar the folded family carries —
   so the mention and lowering paths are the aggregate family's, byte for
-  byte. The law it evaluates under (every refusal is E0239, naming the
+  byte. The law it evaluates under (every refusal is E0240, naming the
   offending function or site):
 
   - **Purity.** The callee is a function whose body this compile holds — a

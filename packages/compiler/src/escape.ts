@@ -9,11 +9,13 @@
  * locals machinery already lays, so there is no header to initialize, no
  * `rho_alloc`/`rho_drop` cycle, no RC traffic on the container, and no
  * address for anything to observe. (Scalar tuples and inline enums were
- * already allocation-free group shapes before this pass; boxed enums are
- * not promoted — see the refusal list.)
+ * already allocation-free group shapes before this pass; boxed enums
+ * promote through the enum widening below.)
  *
  * The qualification law, per candidate local (a heap struct binding whose
- * value arrives from an `allocStruct`), clause by clause. A false refusal
+ * value arrives from an `allocStruct`, or — the enum widening — a boxed
+ * enum binding whose value arrives from an `allocEnum`), clause by clause.
+ * A false refusal
  * only leaves today's heap path in place; any false admission would hand a
  * dangling slot a read, so every clause refuses:
  *
@@ -97,6 +99,53 @@
  * holds with the object simply never counted. The allocation counters and
  * the alloc-log leak report see no site because there is no allocation.
  *
+ * THE ITEM-99 WIDENINGS. Five shapes the first landing refused, each
+ * re-riding the same clauses with its own mention roles:
+ *
+ * - **Boxed enums** (`allocEnum`): the candidate kind widens to a boxed
+ *   enum binding — a TAG slot plus one payload slot per (offset,
+ *   heapness, width) word, the key the loadPayload instructions
+ *   themselves carry (item 63's layout record, `spec/abi.md` chapter 4 —
+ *   referenced, not restated, names the inline group's own). The
+ *   partial-variant law seeds every heap payload slot a construction
+ *   does not write with a null word at the homing position — the wider
+ *   variants' guarded reads balance on every path, and `rho_drop`'s
+ *   null-safety makes a dropped seed exact. `enumTag` mirrors to the tag
+ *   slot (the construction writes the variant index, not the packed
+ *   word); `loadPayload` mirrors to the word's own slot. The
+ *   branch-select merge's enum arms (an `allocEnum` writing the
+ *   bare-declared carrier) expand as slot stores, the carrier seeded at
+ *   its bare declare. A whole-value MOVE of an enum stays refused
+ *   (struct candidates only: a move would copy the inactive variants'
+ *   unwritten slots); a consuming payload read — the dying-container
+ *   move's enum shape — promotes through rc-insert's last-use
+ *   discipline.
+ * - **The field-read receiver**: the mut-method receiver read — a plain
+ *   `borrow` loadLocal of the binding feeding one borrowed `loadField`
+ *   whose value feeds one `borrowRecv` call — mirrors to a read of the
+ *   field slot; rc-insert's ordinary local discipline carries the call's
+ *   borrow. The callee mutates the very object the slot names.
+ * - **The whole-value move** (`let q = p`): when the move target itself
+ *   qualifies (its own writes are pairings or moves; its mentions are
+ *   field accesses), the copy site rewrites to per-field slot copies and
+ *   rc-insert's local-copy discipline dups or moves each heap field
+ *   exactly as the object's field would have moved.
+ * - **The branch-select merge** (`let p = if … { A } else { B }`): the
+ *   lowerer writes one bare-declared carrier per arm (each arm's
+ *   allocation targets the carrier) and binds the candidate from it after
+ *   the if. The mirror homes the slots at the carrier's own bare declare
+ *   (the binding's frame begins there — the positional mirror's law),
+ *   the arms' allocations expand into slot stores, and the post-if
+ *   binding deletes. The match-select chain (arms nested, the final arm
+ *   `unreachable`) is the same shape.
+ * - **The dying-container move**: a field read whose value feeds an
+ *   owning consume — a call argument, a `concatN` piece, a `return`, a
+ *   `storeField` source, another constructor's field source — mirrors to
+ *   a slot read; rc-insert's last-use move or dup carries the transfer,
+ *   so a surviving container honestly copies and a dying one moves, both
+ *   balanced. The whole container as a consume still refuses: a
+ *   reference to the dissolved object cannot exist.
+ *
  * Position: after the loop rewrites (unroll/unswitch clone whole bodies and
  * every clone is re-qualified here on its own merits) and the inliner (whose
  * early-return carriers qualify through the positional mirror; a returned
@@ -105,14 +154,12 @@
  * The walks stay linear in the function's size — the mention passes index
  * candidates by local index instead of scanning the body per candidate, the
  * shape an inlined many-construction caller (thousands of candidates in one
- * body) would otherwise make quadratic. Boxed `allocEnum` values are a
- * future widening: a tag slot plus per-variant payload slots re-rides the
- * same law, but `match` dispatch reads a packed type word the frame-slot
- * shape must reproduce, so this landing leaves every `allocEnum` untouched.
+ * body) would otherwise make quadratic.
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { FieldLayout, StructType, groupTypeMembers, wasmOf, WasmVal } from "./types.js";
+import { writerOf } from "./irwalk.js";
+import { EnumType, FieldLayout, StructType, VariantSlotLayout, groupTypeMembers, wasmOf, WasmVal } from "./types.js";
 
 /** The sub-lists of one control instruction, in execution order. */
 function subListsOf(instr: IrInstr): IrInstr[][] {
@@ -146,6 +193,9 @@ function allLists(fn: IrFunc): IrInstr[][] {
 /** How a pairing's binding instruction receives the allocation. */
 type PairKind = "declare" | "store";
 
+/** The constructor instructions a pairing can ride. */
+type AllocInstr = Extract<IrInstr, { k: "allocStruct" }> | Extract<IrInstr, { k: "allocEnum" }>;
+
 /** One constructor pairing: the allocation and the binding it feeds. */
 interface Pair {
   /** The binding's local slot. */
@@ -153,7 +203,7 @@ interface Pair {
   /** The binding instruction (declareLocal or storeLocal), by identity. */
   write: IrInstr;
   kind: PairKind;
-  alloc: Extract<IrInstr, { k: "allocStruct" }>;
+  alloc: AllocInstr;
 }
 
 /**
@@ -161,21 +211,30 @@ interface Pair {
  * enumeration mirrors the lowerer's pre-RC shape set exactly; a missing
  * kind here refuses a promotable local (cheap), a wrong one would dissolve
  * a reference somebody still reads (fatal). The pairing write and its
- * allocation are admitted by identity before this runs.
+ * allocation are admitted by identity before this runs. An enum candidate
+ * adds the dispatch's two bases: the tag read and the payload read.
  */
-function mentionIsFieldAccess(instr: IrInstr, home: number): boolean {
+function mentionIsFieldAccess(instr: IrInstr, home: number, kind: CandidateKind): boolean {
   switch (instr.k) {
     case "loadField":
       return instr.local === home && instr.borrowed !== true;
     case "storeField":
       // The base borrows; the stored value is a consumption.
       return instr.local === home && instr.src !== home;
+    case "enumTag":
+    case "loadPayload":
+      return kind === "enum" && instr.local === home;
     default:
       return false;
   }
 }
 
-/** Byte offset -> frame slot index for one promoted local's fields. */
+type CandidateKind = "struct" | "enum";
+
+/** Byte offset -> frame slot index for one promoted local's fields. An enum
+ * candidate keys -1 to its tag slot and each payload POSITION to its elected
+ * slot (the offsets of a boxed enum's payload words are layout facts, not
+ * slot identities — two variants can lay different words at one offset). */
 type FieldSlots = Map<number, number>;
 
 /**
@@ -213,6 +272,7 @@ function checkFields(fn: IrFunc, home: number, pairs: Pair[]): FieldLayout[] | u
   // offsets with these widths — the lowerer's constructor lowering. A shape
   // that disagrees (a flattened group entry, a partial init) stays heap.
   for (const pair of pairs) {
+    if (pair.alloc.k !== "allocStruct") return undefined;
     if (pair.alloc.typeId !== def.typeId) return undefined;
     if (pair.alloc.fields.length !== def.fields.length) return undefined;
     for (let i = 0; i < pair.alloc.fields.length; i++) {
@@ -223,6 +283,82 @@ function checkFields(fn: IrFunc, home: number, pairs: Pair[]): FieldLayout[] | u
     }
   }
   return layouts;
+}
+
+/** The payload slot key: one slot per (offset, heapness, width) word —
+ * two variants' words share a frame slot only when they are the same word
+ * in every dimension a frame slot fixes (its RC treatment and its wasm
+ * type). `i32` and `f64` payloads at one offset are two slots: the frame
+ * slot's declared type is single, and an f64 read of an i32-homed word
+ * would load past it. */
+function enumKey(offset: number, heap: boolean, w: WasmVal): number {
+  const width = w === "i64" ? 1 : w === "f32" ? 2 : w === "f64" ? 3 : 0;
+  return offset * 64 + (heap ? 32 : 0) + width * 8;
+}
+
+/**
+ * The boxed-enum candidate's static facts: the payload slots keyed by the
+ * (offset, heapness, width) word the loadPayload instructions themselves
+ * carry. Two slots sharing the key with different WORDS refuse (a word
+ * election is a future widening; item 63's layout record names the inline
+ * group's own). Weak, group and v128 payloads refuse exactly as a struct
+ * field would.
+ *
+ * THE PARTIAL-VARIANT LAW: the boxed layout packs every variant's payloads
+ * from +12, so a variant with fewer payloads (`Option.None`) leaves words
+ * the wider variants write — and those words are real frame slots. The
+ * mirror seeds every heap payload slot a construction does not write with
+ * a null word at the homing position (see the expansion below): the
+ * unwritten variant is a real value of the candidate, its guarded payload
+ * reads sit behind a dead tag check, and rc-insert balances the slot —
+ * not the tag. The seed is null and `rho_drop` is null-safe (a no-op), so
+ * a dropped seed is exact. A scalar payload slot needs no seed (the RC
+ * ledger does not track it).
+ */
+function checkEnum(
+  fn: IrFunc,
+  home: number,
+  pairs: Pair[],
+): { def: EnumType["def"]; slotKeys: Map<number, VariantSlotLayout> } | undefined {
+  const local = fn.locals[home];
+  if (local === undefined || local.heap !== true || local.isParam) return undefined;
+  if (local.type.kind !== "enum") return undefined;
+  const def = (local.type as EnumType).def;
+  // An inline enum never reaches allocEnum (the group assembly carries it);
+  // the guard keeps the clause explicit. (Enums carry no user Drop hook —
+  // clause 3 is struct law.)
+  if (def.inline === true) return undefined;
+  const slotKeys = new Map<number, VariantSlotLayout>();
+  for (const variant of def.variants) {
+    for (const slot of variant.slots) {
+      if (slot.weak === true) return undefined;
+      if (groupTypeMembers(slot.type) !== undefined) return undefined;
+      const w = wasmOf(slot.type);
+      if (w === "none" || w === "v128") return undefined;
+      const key = enumKey(slot.offset, slot.heap, w);
+      const seen = slotKeys.get(key);
+      if (seen !== undefined && wasmOf(seen.type) !== w) return undefined;
+      if (seen === undefined) slotKeys.set(key, slot);
+    }
+  }
+  // The layout agreement: each pairing's allocEnum names this enum, and its
+  // payloads cover its variant's slots at the def's offsets with the def's
+  // words — the lowerer's constructor lowering.
+  for (const pair of pairs) {
+    if (pair.alloc.k !== "allocEnum") return undefined;
+    if (pair.alloc.typeId !== def.typeId) return undefined;
+    const variant = def.variants[pair.alloc.variantTag];
+    if (variant === undefined) return undefined;
+    if (pair.alloc.payloads.length !== variant.slots.length) return undefined;
+    for (let i = 0; i < pair.alloc.payloads.length; i++) {
+      const payload = pair.alloc.payloads[i]!;
+      const slot = variant.slots[i]!;
+      if (payload.slot !== i) return undefined;
+      if (payload.offset !== slot.offset) return undefined;
+      if (payload.wasm !== wasmOf(slot.type)) return undefined;
+    }
+  }
+  return { def, slotKeys };
 }
 
 /**
@@ -248,19 +384,55 @@ function buildSlots(fn: IrFunc, layouts: FieldLayout[]): FieldSlots {
   return slots;
 }
 
+/** The enum's slots appended the same way: the tag word at key -1, one slot
+ * per (offset, heapness) key. */
+function buildEnumSlots(fn: IrFunc, enumSlots: NonNullable<ReturnType<typeof checkEnum>>): FieldSlots {
+  const slots: FieldSlots = new Map();
+  const tagIndex = fn.locals.length;
+  fn.locals.push({
+    index: tagIndex,
+    name: "$esc.tag",
+    type: { kind: "prim", name: "i32", wasm: "i32", heap: false },
+    wasm: "i32",
+    heap: false,
+    isParam: false,
+    isTemp: false,
+  });
+  slots.set(-1, tagIndex);
+  for (const [key, layout] of enumSlots.slotKeys) {
+    const index = fn.locals.length;
+    fn.locals.push({
+      index,
+      name: `$esc.p${layout.offset}${layout.heap ? "h" : ""}`,
+      type: layout.type,
+      wasm: wasmOf(layout.type) as WasmVal,
+      heap: layout.heap,
+      isParam: false,
+      isTemp: false,
+    });
+    slots.set(key, index);
+  }
+  return slots;
+}
+
 /**
  * Whether a mention of a read temp in `instr` rides a base role — a
  * position that only reads or overwrites THROUGH the reference without
- * consuming it. The candidates are struct-typed, so an enum-tag or payload
- * base cannot occur and refuses (the enumeration stays exact); a borrowed
- * field read (the mut receiver step) refuses with the local's own law.
+ * consuming it. A struct candidate's temps see field bases only (an
+ * enum-tag or payload base cannot occur and refuses — the enumeration stays
+ * exact); an enum candidate's temps see the dispatch's two bases, and a
+ * borrowed field read refuses with the local's own law in both kinds.
  */
-function isBaseRole(instr: IrInstr, base: number): boolean {
+function isBaseRole(instr: IrInstr, base: number, kind: CandidateKind): boolean {
   switch (instr.k) {
     case "loadField":
       return instr.local === base && instr.dst !== base && instr.borrowed !== true;
     case "storeField":
       return instr.local === base && instr.src !== base;
+    case "enumTag":
+      return kind === "enum" && instr.local === base;
+    case "loadPayload":
+      return kind === "enum" && instr.local === base && instr.dst !== base;
     default:
       return false;
   }
@@ -357,16 +529,20 @@ function mentionedLocals(instr: IrInstr): number[] {
 /** One candidate ready for the rewrite. */
 interface Promoted {
   home: number;
+  /** struct or enum — the clause sets and the mirrors branch on it. */
+  kind: CandidateKind;
   /** The struct's field layouts, from the (unmutated) static check. */
   layouts: FieldLayout[];
+  /** The enum's union layout, from its own static check. */
+  enumLayout: ReturnType<typeof checkEnum> | undefined;
   /** The field slots, built only once the candidate survives every walk. */
   slots: FieldSlots | undefined;
   /** The pairing writes, by identity — the rewrite deletes exactly these. */
   writes: Set<IrInstr>;
   /** The pairing allocations, by identity — the rewrite expands exactly these. */
-  allocs: Set<Extract<IrInstr, { k: "allocStruct" }>>;
+  allocs: Set<AllocInstr>;
   /** The binding kind each pairing used (all pairs of a home agree). */
-  kinds: Map<Extract<IrInstr, { k: "allocStruct" }>, PairKind>;
+  kinds: Map<AllocInstr, PairKind>;
   /**
    * The binding's bare deferred declarations (`let mut p;`), by identity —
    * the rewrite replaces each with bare slot declarations at the same
@@ -377,57 +553,197 @@ interface Promoted {
   /**
    * The plain read temps (`loadLocal t <- home`) whose every mention is a
    * base role — the rewrite deletes their loadLocal and points the bases
-   * at the field slots.
+   * at the field slots. The mut receiver's borrow temps and the dispatch's
+   * copy-chain temps ride the same set (all of them delete).
    */
   readTemps: Set<number>;
+  /**
+   * The branch-select merge (the item-99 widening): the bare-declared
+   * carrier the arms' allocations write, and the one post-if binding the
+   * mirror deletes. Undefined on pairing-driven candidates.
+   */
+  merge: { carrier: number; carrierBare: Extract<IrInstr, { k: "declareLocal" }>; binding: IrInstr } | undefined;
 }
 
 function promoteFunc(fn: IrFunc): void {
   if (fn.extern !== undefined) return; // no body to walk
-  // 1. Collect the constructor pairings: `allocStruct` immediately followed
-  //    by the binding of its result, in one flat list.
+  const lists = allLists(fn);
+  // The function-wide write counts the merge law and the move law read.
+  const writeCounts = new Map<number, number>();
+  const writers = new Map<number, IrInstr[]>();
+  for (const list of lists) {
+    for (const instr of list) {
+      const dst = writerOf(instr);
+      if (dst === undefined) continue;
+      // A bare declareLocal homes a slot; it writes no value, so the merge
+      // law's writer set (the arms' allocations and nothing else) and the
+      // copy-chain law's write-once rule skip it.
+      if (instr.k === "declareLocal" && instr.init === undefined) continue;
+      writeCounts.set(dst, (writeCounts.get(dst) ?? 0) + 1);
+      const ws = writers.get(dst) ?? [];
+      ws.push(instr);
+      writers.set(dst, ws);
+    }
+  }
+  // 1. Collect the constructor pairings: an `allocStruct`/`allocEnum`
+  //    immediately followed by the binding of its result, in one flat list.
   const pairsByHome = new Map<number, Pair[]>();
-  for (const list of allLists(fn)) {
+  // The allocations that did NOT pair adjacently, keyed by their destination
+  // — the branch-select merge's arm constructors (the item-99 widening).
+  const unpairedByDst = new Map<number, AllocInstr[]>();
+  for (const list of lists) {
     for (let i = 0; i < list.length; i++) {
       const instr = list[i]!;
-      if (instr.k !== "allocStruct") continue;
+      if (instr.k !== "allocStruct" && instr.k !== "allocEnum") continue;
       const next = list[i + 1];
-      if (next === undefined) continue;
       let home: number | undefined;
       let kind: PairKind | undefined;
-      if (next.k === "declareLocal" && next.init === instr.dst) {
-        home = next.local;
-        kind = "declare";
-      } else if (next.k === "storeLocal" && next.src === instr.dst) {
-        home = next.dst;
-        kind = "store";
+      let write: IrInstr | undefined;
+      if (next !== undefined) {
+        if (next.k === "declareLocal" && next.init === instr.dst) {
+          home = next.local;
+          kind = "declare";
+          write = next;
+        } else if (next.k === "storeLocal" && next.src === instr.dst) {
+          home = next.dst;
+          kind = "store";
+          write = next;
+        }
       }
-      if (home === undefined || kind === undefined) continue;
+      if (home === undefined || kind === undefined || write === undefined) {
+        const arms = unpairedByDst.get(instr.dst) ?? [];
+        arms.push(instr);
+        unpairedByDst.set(instr.dst, arms);
+        continue;
+      }
       const pairs = pairsByHome.get(home) ?? [];
-      pairs.push({ home, write: next, kind, alloc: instr });
+      pairs.push({ home, write, kind, alloc: instr });
       pairsByHome.set(home, pairs);
     }
   }
-  if (pairsByHome.size === 0) return;
+  // The merge recognition: a carrier written ONLY by unpaired allocations
+  // (one per arm of an if/match chain), bare-declared before them, and bound
+  // to its candidate by exactly one post-if declare/store. Every arm writes
+  // it; nothing else does.
+  interface MergeShape {
+    carrier: number;
+    carrierBare: Extract<IrInstr, { k: "declareLocal" }>;
+    binding: IrInstr;
+    bindingKind: PairKind;
+    allocs: AllocInstr[];
+    typeId: number;
+  }
+  const mergesByHome = new Map<number, MergeShape>();
+  // The carrier loop's lookups, indexed once (one walk over the lists): the
+  // first bare declare per local, and per consumed local the count and the
+  // last-seen binding. The per-carrier scans this replaces walked the whole
+  // function body twice per carrier — a C-carrier merge-heavy body paid
+  // C x B twice, measured at 16.5x-24.8x per 10x input in the survey's
+  // probe (lab/memsurvey/widen-judge.mjs).
+  const bareDeclareOf = new Map<number, IrInstr>();
+  const bindingsOf = new Map<number, { count: number; binding?: IrInstr; kind?: PairKind }>();
+  for (const list of lists) {
+    for (const instr of list) {
+      if (instr.k === "declareLocal") {
+        if (instr.init === undefined) {
+          if (!bareDeclareOf.has(instr.local)) bareDeclareOf.set(instr.local, instr);
+        } else {
+          const entry = bindingsOf.get(instr.init) ?? { count: 0 };
+          entry.count += 1;
+          entry.binding = instr;
+          entry.kind = "declare";
+          bindingsOf.set(instr.init, entry);
+        }
+      } else if (instr.k === "storeLocal") {
+        const entry = bindingsOf.get(instr.src) ?? { count: 0 };
+        entry.count += 1;
+        entry.binding = instr;
+        entry.kind = "store";
+        bindingsOf.set(instr.src, entry);
+      }
+    }
+  }
+  for (const [carrier, arms] of unpairedByDst) {
+    if ((writeCounts.get(carrier) ?? 0) !== arms.length) continue; // something else writes it too
+    // The homing position: the carrier's bare declare (a bare declareLocal
+    // writes no value, so it never enters the writer set — the index holds
+    // the first one in list order).
+    const bare = bareDeclareOf.get(carrier);
+    if (bare === undefined) continue; // the homing position must exist
+    const typeId = arms[0]!.typeId;
+    if (!arms.every((a) => a.typeId === typeId)) continue;
+    // Exactly one binding of the carrier, to a home with no other pairing.
+    const entry = bindingsOf.get(carrier);
+    const binding = entry?.binding;
+    const bindingKind = entry?.kind;
+    if (entry === undefined || entry.count !== 1 || binding === undefined || bindingKind === undefined) continue;
+    const home = bindingKind === "declare" ? (binding as Extract<IrInstr, { k: "declareLocal" }>).local : (binding as Extract<IrInstr, { k: "storeLocal" }>).dst;
+    if (pairsByHome.has(home)) continue; // a mixed pairing+merge candidate refuses
+    if (mergesByHome.has(home)) continue;
+    mergesByHome.set(home, { carrier, carrierBare: bare as Extract<IrInstr, { k: "declareLocal" }>, binding, bindingKind, allocs: arms, typeId });
+  }
+  if (pairsByHome.size === 0 && mergesByHome.size === 0) return;
   // 2. Qualify each candidate's static facts (its own writes are all
-  //    pairings by construction of step 1's collection — a non-pairing
-  //    write never enters `pairsByHome`, so the local never becomes a
-  //    candidate at all).
+  //    pairings or merge arms by construction of step 1 — a stray write
+  //    never enters either map, so the local never becomes a candidate).
   const promoted: Promoted[] = [];
+  const kindOf = (home: number): CandidateKind | undefined => {
+    const t = fn.locals[home]?.type;
+    if (t === undefined) return undefined;
+    if (t.kind === "struct") return "struct";
+    if (t.kind === "enum") return "enum";
+    return undefined;
+  };
   for (const [home, pairs] of pairsByHome) {
-    const layouts = checkFields(fn, home, pairs);
-    if (layouts === undefined) continue;
-    const kinds = new Map<Extract<IrInstr, { k: "allocStruct" }>, PairKind>();
+    const kind = kindOf(home);
+    if (kind === undefined) continue;
+    let layouts: FieldLayout[] | undefined;
+    let enumLayout: ReturnType<typeof checkEnum> | undefined;
+    if (kind === "struct") layouts = checkFields(fn, home, pairs);
+    else enumLayout = checkEnum(fn, home, pairs);
+    if (layouts === undefined && enumLayout === undefined) continue;
+    const kinds = new Map<AllocInstr, PairKind>();
     for (const pair of pairs) kinds.set(pair.alloc, pair.kind);
     promoted.push({
       home,
-      layouts,
+      kind,
+      layouts: layouts ?? [],
+      enumLayout,
       slots: undefined,
       writes: new Set(pairs.map((p) => p.write)),
       allocs: new Set(pairs.map((p) => p.alloc)),
       kinds,
       bareDeclares: new Set(),
       readTemps: new Set(),
+      merge: undefined,
+    });
+  }
+  for (const [home, merge] of mergesByHome) {
+    const kind = kindOf(home);
+    if (kind === undefined) continue;
+    // The merge candidate's static facts: the union/field layout against the
+    // arms' allocations (virtual pairs: the arms write the carrier; the
+    // binding — whose mirror deletes — rides as the merge's own write).
+    const pairs: Pair[] = merge.allocs.map((alloc) => ({ home, write: merge.binding, kind: merge.bindingKind, alloc }));
+    let layouts: FieldLayout[] | undefined;
+    let enumLayout: ReturnType<typeof checkEnum> | undefined;
+    if (kind === "struct") layouts = checkFields(fn, home, pairs);
+    else enumLayout = checkEnum(fn, home, pairs);
+    if (layouts === undefined && enumLayout === undefined) continue;
+    const kinds = new Map<AllocInstr, PairKind>();
+    for (const pair of pairs) kinds.set(pair.alloc, pair.kind);
+    promoted.push({
+      home,
+      kind,
+      layouts: layouts ?? [],
+      enumLayout,
+      slots: undefined,
+      writes: new Set([merge.binding]),
+      allocs: new Set(merge.allocs),
+      kinds,
+      bareDeclares: new Set(),
+      readTemps: new Set(),
+      merge,
     });
   }
   if (promoted.length === 0) return;
@@ -438,106 +754,308 @@ function promoteFunc(fn: IrFunc): void {
   //    qualification may still carry a stray role (a whole-struct read
   //    feeding `let q = p`, a receiver borrow), which the pairing collection
   //    never saw. Every mention must be the pairing write or allocation
-  //    itself (by identity), a bare deferred declaration, a direct
-  //    field-access base, or a plain read temp — and a read temp qualifies
-  //    only when its OWN every mention is a base role, so this walk collects
-  //    the temp sets and the next one judges them.
+  //    itself (by identity), a bare deferred declaration, a merge binding,
+  //    a direct field-access base, a plain read temp, or the mut receiver's
+  //    borrow read — and a read temp qualifies only when its OWN every
+  //    mention is a base role, so this walk collects the temp sets and the
+  //    next one judges them.
   const ok = new Set(promoted.map((p) => p.home));
   const promotedByHome = new Map(promoted.map((p) => [p.home, p]));
   const readsByHome = new Map<number, Set<number>>();
+  const borrowsByHome = new Map<number, Set<number>>();
   const tempWriteCount = new Map<number, number>();
-  for (const list of allLists(fn)) {
-    for (const instr of list) {
-      // Every plain loadLocal destination, with its write count. A read temp
-      // is only the lowerer's write-once field-access base when exactly one
-      // such write exists: an if-expression's result slot is written once
-      // per arm (`loadLocal 6 <- armValue` down the nested match arms), and
-      // reading a candidate into a MULTI-WRITE carrier is a whole-value move
-      // the slot shape cannot express — every candidate claiming such a slot
-      // refuses.
-      if (instr.k === "loadLocal" && instr.borrow !== true) {
-        tempWriteCount.set(instr.dst, (tempWriteCount.get(instr.dst) ?? 0) + 1);
-      }
-      for (const local of mentionedLocals(instr)) {
-        const p = promotedByHome.get(local);
-        if (p === undefined) continue;
-        const home = local;
-        if (instr.k === "allocStruct" && p.allocs.has(instr)) continue;
-        if (p.writes.has(instr)) continue;
-        // A deferred declaration (`let mut p;` — a bare declareLocal with
-        // no init) moves no value, but it HOMES the binding in rc-insert's
-        // frame walk, so the rewrite mirrors it position-for-position with
-        // bare slot declarations (collected here, replaced in step 4).
-        if (instr.k === "declareLocal" && instr.local === home && instr.init === undefined) {
-          p.bareDeclares.add(instr);
-          continue;
+  // The move bindings (the item-99 whole-value move): a read temp whose one
+  // mention is the binding of another local — collected here, judged in 3b.
+  const moves: { temp: number; home: number; binding: IrInstr; target: number }[] = [];
+  const moveTempsSeen = new Set<number>();
+  const judgeMentions = (): void => {
+    tempWriteCount.clear();
+    for (const list of lists) {
+      for (const instr of list) {
+        // Every plain loadLocal destination, with its write count. A read temp
+        // is only the lowerer's write-once field-access base when exactly one
+        // such write exists: an if-expression's result slot is written once
+        // per arm (`loadLocal 6 <- armValue` down the nested match arms), and
+        // reading a candidate into a MULTI-WRITE carrier is a whole-value move
+        // the slot shape cannot express — every candidate claiming such a slot
+        // refuses.
+        if (instr.k === "loadLocal" && instr.borrow !== true) {
+          tempWriteCount.set(instr.dst, (tempWriteCount.get(instr.dst) ?? 0) + 1);
         }
-        // The lowerer's read temp: a plain (non-borrow) loadLocal whose
-        // destination must prove itself a write-once base-only temp below.
-        if (instr.k === "loadLocal" && instr.src === home && instr.borrow !== true) {
-          const temps = readsByHome.get(home) ?? new Set<number>();
-          temps.add(instr.dst);
-          readsByHome.set(home, temps);
-          continue;
+        for (const local of mentionedLocals(instr)) {
+          const p = promotedByHome.get(local);
+          if (p === undefined) continue;
+          const home = local;
+          if (p.allocs.has(instr as AllocInstr)) continue;
+          if (p.writes.has(instr)) continue;
+          // A deferred declaration (`let mut p;` — a bare declareLocal with
+          // no init) moves no value, but it HOMES the binding in rc-insert's
+          // frame walk, so the rewrite mirrors it position-for-position with
+          // bare slot declarations (collected here, replaced in step 4).
+          if (instr.k === "declareLocal" && instr.local === home && instr.init === undefined) {
+            p.bareDeclares.add(instr);
+            continue;
+          }
+          // The mut receiver's borrow read (the item-99 field-read receiver):
+          // a plain borrow loadLocal whose destination must prove itself the
+          // one borrowed field-read base of one mut call below.
+          if (instr.k === "loadLocal" && instr.src === home && instr.borrow === true) {
+            const temps = borrowsByHome.get(home) ?? new Set<number>();
+            temps.add(instr.dst);
+            borrowsByHome.set(home, temps);
+            continue;
+          }
+          // The lowerer's read temp: a plain (non-borrow) loadLocal whose
+          // destination must prove itself a write-once base-only temp below.
+          if (instr.k === "loadLocal" && instr.src === home && instr.borrow !== true) {
+            const temps = readsByHome.get(home) ?? new Set<number>();
+            temps.add(instr.dst);
+            readsByHome.set(home, temps);
+            continue;
+          }
+          if (mentionIsFieldAccess(instr, home, p.kind)) continue;
+          ok.delete(home);
         }
-        if (mentionIsFieldAccess(instr, home)) continue;
-        ok.delete(home);
       }
     }
-  }
+  };
+  judgeMentions();
   // 3b. Each read temp must mention ONLY base roles (and its own single
   //     write) — one more indexed walk. A temp may be claimed by several
   //     candidates (the same expression slot read into different arms), and
-  //     a bad mention refuses every one of them.
-  const tempClaimants = new Map<number, Set<number>>();
-  for (const [home, temps] of readsByHome) {
+  //     a bad mention refuses every one of them. An enum candidate's
+  //     dispatch plumbing may copy its scrutinee temp through write-once
+  //     temps before the bases — each copy target joins the claimants with
+  //     the same home (the copy deletes in the mirror). A temp whose single
+  //     mention binds ANOTHER local is the whole-value move: the target
+  //     joins as a move-driven candidate when its own shape qualifies.
+  const judgeTemps = (): number => {
+    let registered = 0;
+    const tempClaimants = new Map<number, Set<number>>();
+    for (const [home, temps] of readsByHome) {
+      for (const temp of temps) {
+        const claimants = tempClaimants.get(temp) ?? new Set<number>();
+        claimants.add(home);
+        tempClaimants.set(temp, claimants);
+      }
+    }
+    for (const list of lists) {
+      for (const instr of list) {
+        for (const local of mentionedLocals(instr)) {
+          if (instr.k === "loadLocal" && instr.borrow !== true && instr.dst === local) {
+            continue; // the temp's single write; its count was checked below
+          }
+          const claimants = tempClaimants.get(local);
+          if (claimants === undefined) continue;
+          const writeCount = tempWriteCount.get(local) ?? 0;
+          const claimantKinds = [...claimants].map((h) => promotedByHome.get(h)!.kind);
+          // The enum dispatch's copy chain: the scrutinee temp copied once
+          // into another write-once temp that carries the bases. (Checked
+          // before the move: a chained enum temp is not a whole-value move —
+          // the target is the dispatch's own view of the same value.)
+          if (
+            writeCount === 1 &&
+            instr.k === "declareLocal" &&
+            claimantKinds.length > 0 && claimantKinds.every((k) => k === "enum")
+          ) {
+            const chainTarget = instr.local;
+            if ((writeCounts.get(chainTarget) ?? 0) === 1 && !tempClaimants.has(chainTarget)) {
+              tempClaimants.set(chainTarget, new Set(claimants));
+              // The chain target's write rides its declareLocal, which the
+              // plain loadLocal counter never sees — seed it so the vetting
+              // below reads one write.
+              tempWriteCount.set(chainTarget, 1);
+              for (const home of claimants) {
+                const temps = readsByHome.get(home) ?? new Set<number>();
+                temps.add(chainTarget);
+                readsByHome.set(home, temps);
+              }
+              continue;
+            }
+          }
+          // The move: a write-once read temp whose only other mention binds
+          // another local (`let q = p` / `q = p`) — struct candidates only
+          // (an enum's move would copy the inactive variants' unwritten
+          // slots, which the slot shape cannot express).
+          if (
+            writeCount === 1 &&
+            claimantKinds.length > 0 && claimantKinds.every((k) => k === "struct") &&
+            ((instr.k === "declareLocal" && instr.init === local) || (instr.k === "storeLocal" && instr.src === local))
+          ) {
+            if (!moveTempsSeen.has(local)) {
+              moveTempsSeen.add(local);
+              const target = instr.k === "declareLocal" ? instr.local : instr.dst;
+              const source = [...claimants][0]!;
+              const sourcePromoted = promotedByHome.get(source)!;
+              moves.push({ temp: local, home: source, binding: instr, target });
+              // The target must not have stray writes of its own: either it
+              // already qualified (its writes are pairings) or it becomes a
+              // move-only candidate judged on its own mentions below.
+              if (!promotedByHome.has(target)) {
+                const t = fn.locals[target];
+                const s = fn.locals[source];
+                if (
+                  t !== undefined && t.heap === true && !t.isParam && t.type.kind === "struct" &&
+                  s !== undefined && s.type.kind === "struct" &&
+                  (s.type as StructType).def.typeId === (t.type as StructType).def.typeId
+                ) {
+                  const movePromoted: Promoted = {
+                    home: target,
+                    kind: "struct",
+                    layouts: sourcePromoted.layouts,
+                    enumLayout: undefined,
+                    slots: undefined,
+                    writes: new Set([instr]),
+                    allocs: new Set(),
+                    kinds: new Map(),
+                    bareDeclares: new Set(),
+                    readTemps: new Set(),
+                    merge: undefined,
+                  };
+                  promoted.push(movePromoted);
+                  promotedByHome.set(target, movePromoted);
+                  ok.add(target);
+                  registered += 1;
+                } else {
+                  // The target cannot dissolve: the source's value would
+                  // have to become a real reference again. Refuse.
+                  for (const home of claimants) ok.delete(home);
+                }
+              }
+            }
+            continue;
+          }
+          if ((tempWriteCount.get(local) ?? 0) !== 1) {
+            // A multi-write carrier: every candidate that claimed it refuses.
+            for (const home of claimants) ok.delete(home);
+            continue;
+          }
+          if (isBaseRole(instr, local, promotedByHome.get([...claimants][0]!)!.kind)) continue;
+          for (const home of claimants) ok.delete(home);
+        }
+      }
+    }
+    return registered;
+  };
+  // The fixpoint: each newly registered move candidate's own mentions need
+  // judging (its read temps, its bare declares). Bounded — every local
+  // registers at most once.
+  for (;;) {
+    const before = promoted.length;
+    judgeTemps();
+    if (promoted.length === before) break;
+    judgeMentions();
+  }
+  // The borrow temps (the item-99 field-read receiver): each must see
+  // exactly one borrowed field read whose value feeds exactly one
+  // borrowRecv call's receiver — the mut method's shape; anything else
+  // refuses the claimant.
+  const borrowBaseOf = new Map<number, number>();
+  const borrowClaims = new Map<number, Set<number>>();
+  for (const [home, temps] of borrowsByHome) {
     for (const temp of temps) {
-      const claimants = tempClaimants.get(temp) ?? new Set<number>();
-      claimants.add(home);
-      tempClaimants.set(temp, claimants);
+      const claims = borrowClaims.get(temp) ?? new Set<number>();
+      claims.add(home);
+      borrowClaims.set(temp, claims);
     }
   }
-  for (const list of allLists(fn)) {
+  for (const list of lists) {
     for (const instr of list) {
       for (const local of mentionedLocals(instr)) {
-        if (instr.k === "loadLocal" && instr.borrow !== true && instr.dst === local) {
-          continue; // the temp's single write; its count was checked below
-        }
-        const claimants = tempClaimants.get(local);
-        if (claimants === undefined) continue;
-        if ((tempWriteCount.get(local) ?? 0) !== 1) {
-          // A multi-write carrier: every candidate that claimed it refuses.
-          for (const home of claimants) ok.delete(home);
+        const claims = borrowClaims.get(local);
+        if (claims === undefined) continue;
+        if (instr.k === "loadLocal" && instr.borrow === true && instr.dst === local) continue;
+        if (instr.k === "loadField" && instr.local === local && instr.borrowed === true) {
+          if (!borrowBaseOf.has(local)) borrowBaseOf.set(local, instr.dst);
           continue;
         }
-        if (isBaseRole(instr, local)) continue;
-        for (const home of claimants) ok.delete(home);
+        for (const home of claims) ok.delete(home);
+      }
+    }
+  }
+  // The borrowed field read's value: exactly one mut call's receiver. The
+  // value temp's claimants are the homes whose borrow temp produced it.
+  const borrowValueClaims = new Map<number, Set<number>>();
+  for (const [temp, dst] of borrowBaseOf) {
+    const claims = borrowValueClaims.get(dst) ?? new Set<number>();
+    for (const home of borrowClaims.get(temp) ?? []) claims.add(home);
+    borrowValueClaims.set(dst, claims);
+  }
+  for (const list of lists) {
+    for (const instr of list) {
+      for (const local of mentionedLocals(instr)) {
+        const claims = borrowValueClaims.get(local);
+        if (claims === undefined) continue;
+        if (instr.k === "loadField" && instr.dst === local) continue; // the read itself
+        const good = instr.k === "call" && instr.args[0] === local && instr.borrowRecv === true;
+        if (good) continue;
+        for (const home of claims) ok.delete(home);
       }
     }
   }
   for (const p of promoted) {
-    if (ok.has(p.home)) p.readTemps = readsByHome.get(p.home) ?? new Set();
+    if (ok.has(p.home)) {
+      p.readTemps = readsByHome.get(p.home) ?? new Set();
+      const borrows = borrowsByHome.get(p.home);
+      if (borrows !== undefined) for (const b of borrows) p.readTemps.add(b);
+    }
+  }
+  // The move endpoints rise and fall together, and the vetting above runs
+  // after the fixpoint that joined them, so the refusals cascade here: a
+  // refused home cannot feed a live target's slots (the binding would read
+  // slots that do not exist — `c.peek()` inlines onto an arg temp that
+  // move-promoted while a real `c.bump()` mut call refused c), and a
+  // refused target leaves its move-driven candidate with no writes of its
+  // own. Each new refusal can kill another move's home, so this runs to a
+  // fixpoint before the survivors earn their slots.
+  for (;;) {
+    let changed = false;
+    for (const move of moves) {
+      if (ok.has(move.home) && !ok.has(move.target)) {
+        ok.delete(move.home);
+        changed = true;
+      }
+      if (!ok.has(move.home) && ok.has(move.target)) {
+        ok.delete(move.target);
+        changed = true;
+      }
+    }
+    if (!changed) break;
   }
   const live = promoted.filter((p) => ok.has(p.home));
   if (live.length === 0) return;
   // The survivors earn their frame slots now — refused candidates leave the
   // function byte-identical to what the lowerer produced.
   for (const p of live) {
-    p.slots = buildSlots(fn, p.layouts);
+    p.slots = p.kind === "struct" ? buildSlots(fn, p.layouts) : buildEnumSlots(fn, p.enumLayout!);
   }
   // 4. Rewrite. First the constructor pairings: one forward walk per list,
   //    each paired allocation spliced into its per-field initializations
-  //    (the binding instruction goes with it — the two are adjacent). The
-  //    field sources were all evaluated before the allocation, so replacing
-  //    the adjacent pair preserves evaluation order exactly.
-  const allocToPromoted = new Map<Extract<IrInstr, { k: "allocStruct" }>, Promoted>();
+  //    (the binding instruction goes with it — the two are adjacent; a
+  //    merge arm carries no adjacent binding and expands alone). The field
+  //    sources were all evaluated before the allocation, so replacing the
+  //    adjacent pair preserves evaluation order exactly.
+  const allocToPromoted = new Map<AllocInstr, Promoted>();
   for (const p of live) {
     for (const alloc of p.allocs) allocToPromoted.set(alloc, p);
   }
-  for (const list of allLists(fn)) {
+  const newSlotLocal = (name: string, wasm: WasmVal): number => {
+    const index = fn.locals.length;
+    fn.locals.push({
+      index,
+      name,
+      type: { kind: "prim", name: wasm === "i64" ? "i64" : wasm === "f64" ? "f64" : wasm === "f32" ? "f32" : "i32", wasm, heap: false },
+      wasm,
+      heap: false,
+      isParam: false,
+      isTemp: true,
+    });
+    return index;
+  };
+  for (const list of lists) {
     for (let i = 0; i < list.length; ) {
       const instr = list[i]!;
-      if (instr.k !== "allocStruct") {
+      if (instr.k !== "allocStruct" && instr.k !== "allocEnum") {
         i += 1;
         continue;
       }
@@ -548,23 +1066,77 @@ function promoteFunc(fn: IrFunc): void {
       }
       const kind = p.kinds.get(instr)!;
       const slots = p.slots!;
-      const inits: IrInstr[] = instr.fields.map((field) => {
-        const slot = slots.get(field.offset);
-        if (slot === undefined) {
-          throw new Error(`escape-promotion: no slot for field offset ${field.offset} of local ${p.home} in ${fn.name}`);
+      const next = list[i + 1];
+      const paired = next !== undefined && p.writes.has(next);
+      let inits: IrInstr[] = [];
+      if (instr.k === "allocStruct") {
+        for (const field of instr.fields) {
+          const slot = slots.get(field.offset);
+          if (slot === undefined) {
+            throw new Error(`escape-promotion: no slot for field offset ${field.offset} of local ${p.home} in ${fn.name}`);
+          }
+          inits.push(
+            kind === "declare"
+              ? { k: "declareLocal", local: slot, init: field.src }
+              : { k: "storeLocal", dst: slot, src: field.src, wasm: field.wasm },
+          );
         }
-        return kind === "declare"
-          ? { k: "declareLocal", local: slot, init: field.src }
-          : { k: "storeLocal", dst: slot, src: field.src, wasm: field.wasm };
-      });
-      list.splice(i, 2, ...inits);
-      i += inits.length;
+      } else {
+        const tagSlot = slots.get(-1)!;
+        const tagTmp = newSlotLocal("$esc.tagv", "i32");
+        inits.push({ k: "const", dst: tagTmp, wasm: "i32", value: instr.variantTag });
+        inits.push(kind === "declare" ? { k: "declareLocal", local: tagSlot, init: tagTmp } : { k: "storeLocal", dst: tagSlot, src: tagTmp, wasm: "i32" });
+        const def = p.enumLayout!.def;
+        const variant = def.variants[instr.variantTag]!;
+        // The null seeds (the partial-variant law): every heap payload slot
+        // this construction does not write takes a null init at the homing
+        // position, so the wider variants' guarded reads balance on every
+        // path. A merge arm skips them — the carrier's bare declare already
+        // seeded the whole slot set before both arms ran.
+        if (paired) {
+          const written = new Set(
+            instr.payloads.map((payload, pi) => enumKey(payload.offset, variant.slots[pi]!.heap, payload.wasm)),
+          );
+          for (const [key, slotLayout] of p.enumLayout!.slotKeys) {
+            if (slotLayout.heap !== true || written.has(key)) continue;
+            const seedSlot = slots.get(key);
+            if (seedSlot === undefined) continue;
+            const zero = newSlotLocal("$esc.seed", "i32");
+            inits.push({ k: "const", dst: zero, wasm: "i32", value: 0 });
+            inits.push({ k: "declareLocal", local: seedSlot, init: zero });
+          }
+        }
+        for (let pi = 0; pi < instr.payloads.length; pi++) {
+          const payload = instr.payloads[pi]!;
+          const slotLayout = variant.slots[pi]!;
+          const key = enumKey(payload.offset, slotLayout.heap, payload.wasm);
+          const slot = slots.get(key);
+          if (slot === undefined) {
+            throw new Error(`escape-promotion: no slot for payload key ${key} of local ${p.home} in ${fn.name}`);
+          }
+          inits.push(
+            kind === "declare"
+              ? { k: "declareLocal", local: slot, init: payload.src }
+              : { k: "storeLocal", dst: slot, src: payload.src, wasm: payload.wasm },
+          );
+        }
+      }
+      if (paired) {
+        list.splice(i, 2, ...inits);
+        i += inits.length;
+      } else {
+        // A merge arm: the allocation stands alone (the binding is the
+        // merge's own, deleted by the mention walk).
+        list.splice(i, 1, ...inits);
+        i += inits.length;
+      }
     }
   }
   // Then every field access: the base reads and writes move to the field
   // slots at the same offsets, keyed by the base they rode — the promoted
   // local itself or one of its proven read temps. The read temps'
-  // `loadLocal` instructions delete (their bases now read the slots).
+  // `loadLocal` instructions delete (their bases now read the slots). The
+  // moves' bindings expand into per-slot copies at the same positions.
   const slotOf = new Map<number, FieldSlots>();
   for (const p of live) {
     const slots = p.slots!;
@@ -574,6 +1146,10 @@ function promoteFunc(fn: IrFunc): void {
     }
   }
   const liveTempHomes = new Map<number, number>();
+  const liveMoveTemps = new Map<number, { home: number; target: number }>();
+  for (const move of moves) {
+    if (ok.has(move.home)) liveMoveTemps.set(move.temp, { home: move.home, target: move.target });
+  }
   for (const p of live) {
     for (const temp of p.readTemps) liveTempHomes.set(temp, p.home);
   }
@@ -583,29 +1159,158 @@ function promoteFunc(fn: IrFunc): void {
       if (instr.k === "declareLocal" && instr.init === undefined && slotOf.has(instr.local)) {
         // The binding's bare deferred declaration: mirror it with bare slot
         // declarations at the same position, so rc-insert homes the slots in
-        // exactly the frame the binding was (the positional mirror).
-        const slots = slotOf.get(instr.local)!;
+        // exactly the frame the binding was (the positional mirror). An
+        // enum candidate's heap payload slots take the null seed here: a
+        // variant written later leaves the others unwritten, and the
+        // guarded reads of those words must balance on every path
+        // (rho_drop's null-safety makes a dropped seed exact).
+        const home = instr.local;
+        const p = promotedByHome.get(home);
+        const slots = slotOf.get(home)!;
         const bare: IrInstr[] = [];
-        for (const slot of slots.values()) bare.push({ k: "declareLocal", local: slot });
+        const seeded = new Set<number>();
+        if (p !== undefined && p.kind === "enum") {
+          for (const [key, slotLayout] of p.enumLayout!.slotKeys) {
+            if (slotLayout.heap !== true) continue;
+            const slot = slots.get(key);
+            if (slot === undefined) continue;
+            const zero = newSlotLocal("$esc.seed", "i32");
+            bare.push({ k: "const", dst: zero, wasm: "i32", value: 0 });
+            bare.push({ k: "declareLocal", local: slot, init: zero });
+            seeded.add(slot);
+          }
+        }
+        for (const slot of slots.values()) {
+          if (seeded.has(slot)) continue;
+          bare.push({ k: "declareLocal", local: slot });
+        }
         list.splice(i, 1, ...bare);
         i += bare.length - 1;
         continue;
-      } else if (instr.k === "loadField" && slotOf.has(instr.local)) {
+      }
+      if (instr.k === "declareLocal" && instr.init === undefined && mergesLive.has(instr.local)) {
+        // The merge carrier's bare declare: the homing position — bare slot
+        // declarations at the same position (the positional mirror: the
+        // binding's frame begins here, the arms write inside it). An enum
+        // carrier seeds its heap payload slots null first: an arm writing
+        // the narrow variant leaves the wider arms' words unwritten, and
+        // the post-merge guarded reads must balance on both paths.
+        const p = promotedByHome.get(mergesLive.get(instr.local)!)!;
+        const slots = p.slots!;
+        const bare: IrInstr[] = [];
+        const seeded = new Set<number>();
+        if (p.kind === "enum") {
+          for (const [key, slotLayout] of p.enumLayout!.slotKeys) {
+            if (slotLayout.heap !== true) continue;
+            const slot = slots.get(key);
+            if (slot === undefined) continue;
+            const zero = newSlotLocal("$esc.seed", "i32");
+            bare.push({ k: "const", dst: zero, wasm: "i32", value: 0 });
+            bare.push({ k: "declareLocal", local: slot, init: zero });
+            seeded.add(slot);
+          }
+        }
+        for (const slot of slots.values()) {
+          if (seeded.has(slot)) continue;
+          bare.push({ k: "declareLocal", local: slot });
+        }
+        list.splice(i, 1, ...bare);
+        i += bare.length - 1;
+        continue;
+      }
+      if (instr.k === "declareLocal" && instr.init !== undefined && mergesLive.has(instr.init)) {
+        // The merge's own binding: the slots were homed at the carrier's
+        // bare declare and written by the arms' expanded stores, so the
+        // binding deletes (its value, the carrier, no longer exists).
+        list.splice(i, 1);
+        i -= 1;
+        continue;
+      }
+      if (instr.k === "storeLocal" && mergesLive.has(instr.src)) {
+        // The merge's store spelling of the same binding.
+        list.splice(i, 1);
+        i -= 1;
+        continue;
+      }
+      if (instr.k === "declareLocal" && instr.init !== undefined && liveMoveTemps.has(instr.init)) {
+        // The whole-value move's declare binding: per-slot plain loads from
+        // the source's slots. The spelling is deliberate — `declareLocal
+        // init` and `storeLocal` are MOVES in rc-insert's ledger (they
+        // consume the source unconditionally), so a binding whose source
+        // survives it (`a == b` then `a != c`: the first =='s arg copy
+        // would consume a's slot) breaks the balance. A plain `loadLocal`
+        // is rc-insert's copy discipline itself: its own case dups a
+        // surviving slot, moves a last-use one, and homes the destination
+        // exactly where this binding homes the target.
+        const move = liveMoveTemps.get(instr.init)!;
+        const from = slotOf.get(move.home)!;
+        const to = slotOf.get(move.target)!;
+        if (to === undefined) throw new Error(`escape-promotion: move target ${move.target} has no slots in ${fn.name}`);
+        const copies: IrInstr[] = [];
+        for (const [key, fromSlot] of from) {
+          const toSlot = to.get(key);
+          if (toSlot === undefined) continue;
+          copies.push({ k: "loadLocal", dst: toSlot, src: fromSlot, wasm: fn.locals[fromSlot]!.wasm as WasmVal });
+        }
+        list.splice(i, 1, ...copies);
+        i += copies.length - 1;
+        continue;
+      }
+      if (instr.k === "storeLocal" && liveMoveTemps.has(instr.src)) {
+        // The store spelling of the same binding: per-slot plain loads, for
+        // the same move-vs-copy reason.
+        const move = liveMoveTemps.get(instr.src)!;
+        const from = slotOf.get(move.home)!;
+        const to = slotOf.get(move.target)!;
+        if (to === undefined) throw new Error(`escape-promotion: move target ${move.target} has no slots in ${fn.name}`);
+        const copies: IrInstr[] = [];
+        for (const [key, fromSlot] of from) {
+          const toSlot = to.get(key);
+          if (toSlot === undefined) continue;
+          copies.push({ k: "loadLocal", dst: toSlot, src: fromSlot, wasm: fn.locals[fromSlot]!.wasm as WasmVal });
+        }
+        list.splice(i, 1, ...copies);
+        i += copies.length - 1;
+        continue;
+      }
+      if (instr.k === "loadField" && slotOf.has(instr.local)) {
         const slot = slotOf.get(instr.local)!.get(instr.offset);
         if (slot === undefined) {
           throw new Error(`escape-promotion: no slot for read offset ${instr.offset} of local ${instr.local} in ${fn.name}`);
         }
-        list[i] = { k: "loadLocal", dst: instr.dst, src: slot, wasm: instr.wasm };
+        list[i] = instr.borrowed === true
+          ? { k: "loadLocal", dst: instr.dst, src: slot, wasm: instr.wasm, borrow: true }
+          : { k: "loadLocal", dst: instr.dst, src: slot, wasm: instr.wasm };
       } else if (instr.k === "storeField" && slotOf.has(instr.local)) {
         const slot = slotOf.get(instr.local)!.get(instr.offset);
         if (slot === undefined) {
           throw new Error(`escape-promotion: no slot for write offset ${instr.offset} of local ${instr.local} in ${fn.name}`);
         }
         list[i] = { k: "storeLocal", dst: slot, src: instr.src, wasm: instr.wasm };
-      } else if (instr.k === "loadLocal" && instr.borrow !== true && liveTempHomes.get(instr.dst) === instr.src) {
+      } else if (instr.k === "enumTag" && slotOf.has(instr.local)) {
+        const tagSlot = slotOf.get(instr.local)!.get(-1);
+        if (tagSlot === undefined) throw new Error(`escape-promotion: no tag slot for local ${instr.local} in ${fn.name}`);
+        list[i] = { k: "loadLocal", dst: instr.dst, src: tagSlot, wasm: "i32" };
+      } else if (instr.k === "loadPayload" && slotOf.has(instr.local)) {
+        const key = enumKey(instr.offset, instr.heap === true, instr.wasm);
+        const slot = slotOf.get(instr.local)!.get(key);
+        if (slot === undefined) {
+          throw new Error(`escape-promotion: no slot for payload key ${key} of local ${instr.local} in ${fn.name}`);
+        }
+        list[i] = { k: "loadLocal", dst: instr.dst, src: slot, wasm: instr.wasm };
+      } else if (instr.k === "declareLocal" && instr.init !== undefined && liveTempHomes.has(instr.local)) {
+        // The dispatch copy chain's temp writer: the temp's every mention
+        // was a base role and the bases above already read the slots, so
+        // the copy deletes (the same deletion a plain read temp's loadLocal
+        // takes one branch over).
+        list.splice(i, 1);
+        i -= 1;
+        continue;
+      } else if (instr.k === "loadLocal" && liveTempHomes.get(instr.dst) === instr.src) {
         // The read temp's own loadLocal: every mention was a base role and
         // the bases above already moved to the slots, so the temp's copy
-        // deletes.
+        // deletes. A borrow read deletes the same way (the mut receiver's
+        // view rides the slot read the borrowed base became).
         list.splice(i, 1);
         i -= 1;
         continue;
@@ -613,6 +1318,10 @@ function promoteFunc(fn: IrFunc): void {
       for (const sub of subListsOf(instr)) rewriteMentions(sub);
     }
   };
+  const mergesLive = new Map<number, number>();
+  for (const p of live) {
+    if (p.merge !== undefined) mergesLive.set(p.merge.carrier, p.home);
+  }
   rewriteMentions(fn.body);
   // 5. The self-check: a promoted local has NO mention left anywhere — the
   //    positional mirror replaced every one of them — and no read temp

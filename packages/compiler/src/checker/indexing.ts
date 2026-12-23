@@ -255,8 +255,14 @@ return class extends Base {
             expr.index.span,
             "E0215",
           );
+          this.checkExpr(expr.index, this.ctx.i32);
           return fa.elem;
         }
+        // The static member path: the index never dispatches, but it is
+        // still a checked i32 expression — the record the comptime
+        // evaluator reads, and the law the runtime-index branch keeps.
+        const lit = this.checkExpr(expr.index, this.ctx.i32);
+        this.unify(lit, this.ctx.i32, expr.index.span, "Fixed-array index", expr.index);
         return fa.elem;
       }
       if (this.fixArrayRuntimeIndexPath(expr.object, fa) === undefined) {

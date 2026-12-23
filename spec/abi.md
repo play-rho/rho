@@ -73,7 +73,9 @@ them is the package version.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
-  restart and rides the prologue's trailing u16s. A core change is
+  restart and rides the prologue's trailing u16s; the first addition rides
+  **1.1** — the type registry's intern and the provider reserve's registry
+  region (chapter 6). A core change is
   additive within a major (`coreMinor` rises) and breaking across it
   (`coreMajor` rises, and `abiMajor` rises with it — a new core contract
   is a new module format).
@@ -232,10 +234,14 @@ today's only table export is the optional externs' `rho_optional`
 dispatch table, chapter 8's protocol); `param = EDGE name
 hasDefaultByte default?` on the export side, `param = EDGE name` on the
 import side (an extern refuses defaults); `import = name name paramCount
-param^n hasResultByte result? optional?` with `optional = 0 | 1 slot` —
+param^n hasResultByte result? optional? throws?` with `optional = 0 | 1 slot` —
 the optional cells: `1` spells an `optional` extern (`extern "ns"
 optional fn ...;`) and its slot in the module's exported `rho_optional`
-table, `0` the hard import every row carried before — the two names are
+table, `0` the hard import every row carried before — and `throws = 0 | 1`
+after them: `1` spells a `throws`-marked group (`extern "ns" throws fn
+...;`), the boundary-catch law whose row's result edge is always the
+wrapped `Result[T, JsError]` composite (chapter 8), `0` the default
+propagate law every row carried before — the two names are
 the (module, field) pair the wasm import section carries. An OPTIONAL
 extern's row is here with its optional cells set, but it contributes no
 wasm import — chapter 8 carries its protocol. The compiler's own plumbing
@@ -324,8 +330,8 @@ doors ride the lists the consumer's link prunes from: every function's
 callee set and the data segments it reads, then the module-level kept
 segments, and last the type-registry rows — every pool node's runtime
 tag beside its tag-free structural hash, the pair two separately
-compiled modules compute identically for one shape (chapter 6's link
-law spells what a consumer does with them). A program module writes no
+compiled modules compute identically for one shape (chapter 6's
+registry law spells what the chain does with them). A program module writes no
 link record: its section ends at the optional records.
 
 **The core record** (kind 10, library builds only) names the `rho.core`
@@ -590,15 +596,21 @@ byte-packed array. Every named type a module declares — structs, enums,
 tuples, closure capture layouts — mints the next id from 16 in its own
 compile; the supply is capped at 65536 (the tag word's low half), and
 exceeding it is a compile-time crash, never silent corruption. IDs are
-per-module: generics monomorphize per module — each instantiation of a
-generic gets its own layout and its own id, and the section's composite
-kinds carry the canonical mangled key (`Pair[i32, string]`) so a consumer
-spells the type without re-deriving it. *In flight:* the shared registry a
-dynamic link deduplicates ids through — type identity resolved at
-instantiation (`rho.core.register_type`) by the structural hash the link
-record's registry rows carry — is the handle wave's work; today every
-module owns its id space, and the link's doors cross the flat kinds only
-(chapter 6's case (b)), which need no id agreement.
+per-module — a module's own code and its objects' headers carry its own
+tags, always — and the CROSS-MODULE identity is the registry's (chapter
+6): at instantiation, every linked module's link-record registry rows —
+each pool node's runtime tag beside its tag-free structural content hash —
+resolve through the core instance's intern, and a type two separately
+compiled modules describe answers ONE canonical id, keyed by the
+structural content hash of the type (the type pool's node spelling, never
+a compiler's mangled name). Generics monomorphize per module — each
+instantiation of a generic gets its own layout and its own id, and the
+section's composite kinds carry the canonical mangled key
+(`Pair[i32, string]`) so a consumer spells the type without re-deriving
+it. The link's doors cross the flat kinds only (chapter 6's case (b)),
+whose heap shapes are the built-in tags above — a flat crossing needs no
+id agreement; the canonical ids are the identity a composite crossing and
+the handle surface read.
 
 **Tuples** are structs: anonymous, positional fields named `"0"`, `"1"`,
 ..., same heap layout, same reference-counting, same disposal walk; the
@@ -671,13 +683,30 @@ round-trip-tested by the glue's suite:
 | struct S | plain object, field by field, nested included | interface S |
 | enum E | payload-less variant: the variant name as a string; payload variant: a tagged object `{ tag: "name", f0, f1 }` (payload fields are positional — rho payloads carry no names) | discriminated union |
 | Option[T] | Some → T, None → null | T \| null |
-| Result[T, E] | Ok → T, Err → throws RhoError (runtime `name` "RhoError", payload the converted E); a parameter takes T or a RhoError handing an Err arm back | T (`@throws`); param T \| RhoError\<E\> |
+| Result[T, E] | Ok → T, Err → throws RhoError (runtime `name` "RhoError", payload the converted E); a parameter takes T or a RhoError handing an Err arm back — or, under the export's `[web.results]` `"value"` row, both arms answer as the union `{ ok: true, value: T } \| { ok: false, error: RhoError<E> }` | T (`@throws`); param T \| RhoError\<E\>; the value mode's union `{ ok: true; value: T } \| { ok: false; error: RhoError\<E\> }` |
 
 The unsigned readings are the boundary's law, not a convenience: a `u32`
 result reads back 4294967295 for the all-ones word, never -1, and the
 validation refuses the signed spelling on the way in. An i64 parameter
 accepts a safe integer number (inside the i64 range by construction) and
 the glue converts with `BigInt(v)` before anything crosses.
+
+**The Result mode law.** An export's `Result` answers the throw law by
+default — the Err tag throws the `RhoError`, its `payload` the converted
+Err value. The manifest's `[web.results]` table moves a named export's
+Err to the value channel: `[web.results] name = "value"` (the only mode;
+the default stays `"throw"`) makes that export answer the value union
+`{ ok: true, value: T } | { ok: false, error: RhoError<E> }` — both arms
+release the result object first, the Err arm riding the SAME `RhoError`
+carrier the throw law uses (`error.payload` is the converted Err value),
+so the arm's shape does not depend on the mode. An expected failure (a
+parse miss in a hot loop) reads as a value, and the boundary's own
+`TypeError` (a caller mistake, thrown before the module runs) stays on
+the throw channel — the two distinguishable by `instanceof` without
+parsing a message. The declarations spell the union in the export's
+signature and drop the `@throws`. The configuration is strict: a key
+naming no exported function, naming an export whose result is not a
+`Result`, or spelling any mode but `"value"` refuses the build by name.
 
 **The composite law.** A struct, enum, Option or Result crosses as ONE i32 —
 the heap-object pointer it already is. On the way in, the host allocates
@@ -989,6 +1018,33 @@ readable section or link record refuses naming the rebuild
 (`rho build --lib`). Chapter 9 carries what the build writes and what
 `rho run` chains.
 
+**The type registry.** A linked chain resolves its cross-module type
+identity at instantiation, through the core instance. The provider build
+exports `__rho_core_register_type(hash: i64) -> i32` beside its identity
+export — the intern over the STRUCTURAL CONTENT HASH of a shape (chapter
+2's link record carries every pool node's hash beside its module-local
+tag), never a mangled name and never a tag. The chain's loader walks the
+linked modules' registry rows against it in load order: the first
+presentation of a hash mints the next canonical id — ids start at 16, the
+same base a compile's own ids mint from — and every later presentation of
+the same hash answers the same id, so a type two separately compiled
+modules describe resolves to ONE canonical id no matter which module
+claimed it first or what tags their own code carries. A module's own
+objects keep its local tags in the shared heap; the canonical ids are the
+identity the registry answers and a composite crossing reads. The state
+is the provider reserve's fixed region — the provider's own static data
+ends by the count cell at 40956 and the entries sit at 40960, 2048
+shapes of twelve bytes (hash low word, hash high word, id) below the
+dynamic window — zero-initialized, allocator-free, and never touched by a
+heap that starts at the window; a chain that names more shapes than the
+registry holds meets the intern's 0 answer and the loader refuses naming
+the count. The flat doors (case (b)) need none of this — their kinds are
+the built-in tags' shapes, and the hash agreement a door's signature
+already carries is the whole identity a raw crossing needs — so a chain
+of flat doors runs correctly against a core that predates the registry;
+a core lacking the export refuses a chain that registers naming the
+rebuild.
+
 ## 7 · Export naming {#naming}
 
 The export surface has three classes, and the law separates them:
@@ -1027,9 +1083,11 @@ The export surface has three classes, and the law separates them:
   `main` and its WASI-command `_start` wrapper (program
   builds), and the core surface's own names a dynamic library's import
   key carries: the registry helpers (chapter 3), the four runtime
-  globals, `memory`, and the core instance's identity export
+  globals, `memory`, the core instance's identity export
   `__rho_core_version() -> i64` (chapter 1's pair, packed major-high,
-  minor-low). The frozen six never gain a sibling by growing a parameter
+  minor-low), and the type registry's intern
+  `__rho_core_register_type(hash: i64) -> i32` (chapter 6 — the canonical
+  id a linked chain's shared types resolve to, 0 the failure report). The frozen six never gain a sibling by growing a parameter
   or changing an answer's meaning — that is an `abiMajor` (chapter 1's
   versioning law); a new specification export joins the list additively,
   a `abiMinor` rise. A scalar-only static module in default mode carries
@@ -1138,7 +1196,21 @@ the module alone.
 
 **The boundary set.** An extern's RESULT keeps to the flat set: the
 scalars, string, Bytes, Array[byte] and unit — the kinds a host can
-produce through `rho_abi_alloc` alone. An extern's PARAMETERS carry the
+produce through `rho_abi_alloc` alone. The one composite answer is the
+`throws` mark's (`extern "ns" throws fn ...;`): the checker wraps the
+declared return into `Result[T, JsError]` — T itself stays inside the
+flat set, `JsError { name, message }` is the compiler-provided struct
+carrying the caught exception's constructor name and message text — and
+the section's import row records the wrapped composite beside the throws
+cell (chapter 2). The boundary's wrapper (a generated glue, or a raw host
+implementing the same law) catches the host function's exception and
+BUILDS the Err arm the composite law's way — the `rho_abi_alloc_obj`
+shell, the JsError fields, the variant tag — and answers the pointer; a
+group without the mark keeps the default law, the exception propagating
+out of the export call uncaptured. The mark refuses beside `optional`
+(the optional dispatch runs inside the module, no boundary to catch at)
+and beside a source-declared Result return (the wrap is the mark's own
+doing — a double wrap refuses, E0245). An extern's PARAMETERS carry the
 export side's set (chapter 5's table): the flat kinds, the typed scalar
 arrays, and the composite kinds — structs, enums, Option, the tuples
 under their own kind, and the element-walking collections (Array[string],
@@ -1370,7 +1442,10 @@ chain aims — each pool's base and the heap start the shared bump pointer
 starts above — and the prune's counts), and the application's own module,
 whose import section names the reached doors. **`rho run`** reads the
 manifest and chains the load: one core instance (a core-provider build),
-then every pruned dependency against it, then the application — the
+then every pruned dependency against it, the chain's type identities
+resolved through the core instance's registry before the application
+instantiates (chapter 6 — a refusal there names the chain, never a run),
+then the application — the
 linked program's output is bit-identical to the all-source build's.
 **`[link] separate = ["name"]`** builds a SOURCE dependency as its own
 dynamic module (the dependency's own manifest's `[lib.instantiate]`
@@ -1501,7 +1576,15 @@ named in its row.
   all-source build's; an instantiation absent from the package's
   `[lib.instantiate]` list refuses naming the two fixes; a door the
   dependency's record does not carry, or whose hash disagrees, refuses
-  naming both sides; `rho abi` on the library reproduces the declarations
+  naming both sides; a consumer reaching two of a forty-export
+  dependency's doors links a module whose other thirty-eight export
+  bodies are three bytes `unreachable` and whose unreferenced data
+  segment (the const pool's, its only readers pruned) is gone whole;
+  the chain's shared types resolve through the registry — a core
+  provider instantiated in place interns both modules' registry rows and
+  a type two separately compiled modules describe (at DIFFERENT
+  module-local tags) answers ONE canonical id, a different shape a
+  different one; `rho abi` on the library reproduces the declarations
   its source build emits and prints the doors. These ride the CLI suite's
   `packages/cli/test/link.test.mjs`, the compiler's own
   `packages/compiler/test/link.test.ts`, and the packaged-artifact legs

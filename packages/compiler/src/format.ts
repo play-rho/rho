@@ -1643,8 +1643,11 @@ function formatExternDecl(ex: ExternDecl): string {
   // carry them, and formatting never rewrites a declaration's tokens.
   const tp = formatTypeParams(ex.typeParams, ex.typeParamBounds);
   const ret = ex.returnType !== undefined ? ` -> ${formatTypeExpr(ex.returnType)}` : "";
+  // The contextual marks print in the grammar's canonical order (the parser
+  // takes them in either order): throws first, optional second.
   const opt = ex.optional === true ? " optional" : "";
-  return `extern "${ex.module}"${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
+  const thr = ex.throws === true ? " throws" : "";
+  return `extern "${ex.module}"${thr}${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
 /** The module bindings print through the run printer; every other item prints here. */
@@ -1680,13 +1683,18 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl | Use
  * as. `cfg(not(name))` keeps its negative spelling; everything else prints
  * `#[word(name)]` (the module-level form prints `#![requires(name)]`); the
  * export mark prints bare (`#[export]`) or with its quoted rename
- * (`#[export("jsName")]`).
+ * (`#[export("jsName")]`); the real-time mark prints bare (`#[real_time]` —
+ * one word, no predicate).
  */
 function formatAttributes(attributes: Attribute[] | undefined, moduleLevel = false): string {
   if (attributes === undefined || attributes.length === 0) return "";
   const spell = (a: Attribute): string => {
     if (a.attr === "export") {
       return a.rename !== undefined ? `#[export(${JSON.stringify(a.rename)})]` : "#[export]";
+    }
+    // The real-time mark is one bare word — the whole law rides the word.
+    if (a.attr === "real_time") {
+      return "#[real_time]";
     }
     const predicate = a.isTarget === true ? `target(${a.name})` : a.name;
     return a.negated ? `#[cfg(not(${predicate}))]` : `${moduleLevel ? "#!" : "#"}[${a.attr}(${predicate})]`;

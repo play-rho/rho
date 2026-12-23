@@ -13,7 +13,7 @@ import { boundaryAbiValue } from "../../abi.js";
 import { doorNameOf } from "../../link.js";
 import { IrFunc } from "../../ir.js";
 import { ByteWriter, ExportKind, ValType } from "../encoder.js";
-import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, isModuleShapedFixed } from "./dynamiccore.js";
+import { CORE_GLOBAL_NAMES, CORE_REGISTRY_EXPORT, CORE_VERSION_EXPORT, isModuleShapedFixed } from "./dynamiccore.js";
 import { AbiExportEntry, ExportSig } from "./abisection.js";
 import { linkDoorKeysOf } from "./linkplan.js";
 
@@ -330,6 +330,16 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       kind: ExportKind.Func,
       index: funcIndices.get(CORE_VERSION_EXPORT)!,
       sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i64" } },
+    });
+    // The type registry's intern beside it — the cross-module identity the
+    // link's registry rows resolve through (chapters 4 and 6). One i64 in
+    // (the structural content hash's bit pattern), one i32 out (the
+    // canonical id; 0 the failure report).
+    exports.push({
+      name: CORE_REGISTRY_EXPORT,
+      kind: ExportKind.Func,
+      index: funcIndices.get(CORE_REGISTRY_EXPORT)!,
+      sig: { params: [{ kind: "scalar", name: "i64" }], paramNames: [""], result: { kind: "scalar", name: "i32" } },
     });
   }
   // main and its `_start` wrapper export only in a program build. A library

@@ -1,0 +1,217 @@
+// title: std/docs — the resampler's SIMD twin
+//
+// The in-code pins for audio/audio's resample capability pair: whatever
+// arm the build selects (the f64x2 lane walk under the default build, the
+// scalar frame loop under a build whose features list omits simd), the
+// answer must be bit-identical to the naive in-driver reference — the
+// scalar loop's own position/truncate/fraction/blend/hold/clamp chain —
+// on the recorded vectors. The walks cover the 1:1 copy, up- and
+// downscales (the hold-last tail firing inside a two-lane block and past
+// it), mono and stereo, the -0.0 and out-of-domain samples, and the
+// seeded clips. Every check exact; no tolerance anywhere.
+
+import "audio/audio";
+import "std/math";
+import "std/test";
+
+// One seeded pseudo-random f32 in [-1, 1) (the LCG the audio drivers use,
+// stored through the f32 lane).
+fn nextRand(seed: i32) -> (f32, i32) {
+  let s = seed * 1103515245 + 12345;
+  let unit = (s >> 8 & 0xFFFF) as f64 / 32768.0 - 1.0;
+  (unit as f32, s)
+}
+
+// A seeded mono or stereo clip: frame k channel c reads
+// (k * 31 + c * 17) % 64 of the LCG stream, so the channels differ.
+fn seededClip(frames: i32, channels: i32, rate: i32, seed: i32) -> audio.Clip {
+  let mut samples: Array[f32] = Array.new();
+  let mut s = seed;
+  let mut k = 0;
+  while k < frames * channels {
+    let r = nextRand(s);
+    s = r.1;
+    samples.push(r.0);
+    k += 1;
+  }
+  audio.Clip { samples: samples, rate: rate, channels: channels }
+}
+
+// The naive reference — the scalar loop the baseline arm spells, frame
+// outer and channel inner, pushing each clamped blend.
+fn refResample(c: audio.Clip, toRate: i32) -> Array[f32] {
+  let n = c.samples.len() / c.channels;
+  let nOut = (n as i64 * toRate as i64 / c.rate) as i32;
+  let mut out: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < nOut {
+    let mut ch = 0;
+    while ch < c.channels {
+      let pos = k as f64 * c.rate as f64 / toRate as f64;
+      let i0 = pos as i32;
+      let frac = pos - i0 as f64;
+      let v = if i0 >= n - 1 {
+        c.samples[(n - 1) * c.channels + ch]
+      } else {
+        let a = c.samples[i0 * c.channels + ch] as f64;
+        let b = c.samples[(i0 + 1) * c.channels + ch] as f64;
+        (a + (b - a) * frac) as f32
+      };
+      out.push(clampOf(v));
+      ch += 1;
+    }
+    k += 1;
+  }
+  out
+}
+
+// The domain clamp (audio's own law: every write clamps into [-1, 1]).
+fn clampOf(v: f32) -> f32 {
+  if v > 1.0 {
+    1.0
+  } else {
+    if v < 0.0 - 1.0 {
+      0.0 - 1.0
+    } else {
+      v
+    }
+  }
+}
+
+// The first index where the two runs differ, -1 when they never do (the
+// exactness probe's counting basis: every sample, bit for bit — the f32
+// compare is exact, and the zero-sign probes cover the ±0 corner it
+// hides).
+fn firstDiff(want: Array[f32], got: Array[f32]) -> i32 {
+  if want.len() != got.len() {
+    return -2;
+  }
+  let mut i = 0;
+  while i < want.len() {
+    if want[i] != got[i] {
+      return i;
+    }
+    i += 1;
+  }
+  -1
+}
+
+// Pin resample against the reference on one recorded clip: the lengths,
+// the no-diff walk, and the rate/channel facts of the answer.
+fn pinClip(s: test.Suite, label: string, c: audio.Clip, toRate: i32) {
+  let want = refResample(c, toRate);
+  let got = match audio.resample(c, toRate) {
+    Result.Ok(r) => r.samples,
+    Result.Err(_) => {
+      test.isTrue(s, "${label} refused", false);
+      Array.new[f32]()
+    },
+  };
+  test.eqI32(s, "${label} length", want.len(), got.len());
+  test.eqI32(s, "${label} bits", -1, firstDiff(want, got));
+}
+
+// The positive-zero probe: v is +0.0 exactly (the reciprocal's sign
+// answers the zero's, since 1/+0 = +inf and 1/-0 = -inf).
+fn isPosZero(v: f32) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn main() -> i32 {
+  let s = test.suite();
+
+  // --- the 1:1 copy: every frame through the blend with frac 0 ---
+  pinClip(s, "1:1 mono", seededClip(97, 1, 8000, 41), 8000);
+  pinClip(s, "1:1 stereo", seededClip(50, 2, 44100, 42), 44100);
+
+  // The upscales: 8000 -> 11025 (a ratio whose positions never repeat)
+  // and 8000 -> 44100.
+  pinClip(s, "up 8000->11025", seededClip(97, 1, 8000, 43), 11025);
+  pinClip(s, "up 8000->44100", seededClip(200, 1, 8000, 44), 44100);
+
+  // The downscales: 44100 -> 8000 (positions skip source frames) and
+  // 48000 -> 44100 (an output shorter than the input, the tail inside a
+  // two-lane block holding).
+  pinClip(s, "down 44100->8000", seededClip(441, 1, 44100, 45), 8000);
+  pinClip(s, "down 48000->44100", seededClip(300, 2, 48000, 46), 44100);
+
+  // The hold-last tail firing inside a lane block and right after it: a
+  // 3-frame clip at 4x the rate puts i0 = n - 1 at frame 8 of 12, so the
+  // blocks straddle the hold boundary; a 5-frame clip makes the last
+  // block lane-mixed (one lane blends, the next holds).
+  pinClip(s, "hold straddling", seededClip(3, 1, 8000, 47), 32000);
+  pinClip(s, "hold lane-mixed", seededClip(5, 1, 8000, 48), 22000);
+
+  // The extreme samples: -0.0 through the blend (a -0.0 frame at frac 0
+  // answers +0.0 in both arms — the blend adds (b - a) * 0.0 to it), the
+  // out-of-domain samples the clamp catches, and the quiet tail.
+  let mut extremes: Array[f32] = [0.0, -0.0, 2.5, 0.0 - 2.5, 1.0, 0.0 - 1.0, 0.25, 0.0];
+  let extremeClip = audio.Clip { samples: extremes, rate: 8000, channels: 1 };
+  pinClip(s, "extremes 1:1", extremeClip, 8000);
+  pinClip(s, "extremes 3:2", extremeClip, 12000);
+  let extremeAnswer = match audio.resample(extremeClip, 8000) {
+    Result.Ok(r) => r,
+    Result.Err(_) => audio.Clip { samples: Array.new(), rate: 8000, channels: 1 },
+  };
+  // The -0.0 input at frame 1 blends to +0.0 in the reference's own
+  // arithmetic; pin the sign so the arms cannot drift to -0.0 together.
+  test.isTrue(s, "-0 blends to +0", isPosZero(extremeAnswer.samples[1]));
+  test.isTrue(s, "quiet tail stays +0", isPosZero(extremeAnswer.samples[7]));
+  // The clamp probes: a lone out-of-domain frame blends to itself (frac
+  // 0) and the write clamps — 2.5 writes 1.0, -2.5 writes -1.0.
+  let hotSamples: Array[f32] = [2.5];
+  let hot = audio.Clip { samples: hotSamples, rate: 8000, channels: 1 };
+  match audio.resample(hot, 8000) {
+    Result.Ok(r) => {
+      test.eqF64(s, "clamp top", 1.0, r.samples[0] as f64);
+    },
+    Result.Err(_) => {
+      test.isTrue(s, "clamp top refused", false);
+    },
+  }
+  let coldClip: Array[f32] = [0.0 - 2.5];
+  let cold = audio.Clip { samples: coldClip, rate: 8000, channels: 1 };
+  match audio.resample(cold, 8000) {
+    Result.Ok(r) => {
+      test.eqF64(s, "clamp bottom", 0.0 - 1.0, r.samples[0] as f64);
+    },
+    Result.Err(_) => {
+      test.isTrue(s, "clamp bottom refused", false);
+    },
+  }
+
+  // The single-frame clip: every output frame holds the last frame (the
+  // only source), the seed covering the arm difference a longer clip
+  // could hide.
+  pinClip(s, "single frame", seededClip(1, 1, 8000, 49), 11025);
+
+  // The seeded stereo walk at an awkward ratio, long enough to cross many
+  // lane blocks and the tail.
+  pinClip(s, "stereo 97->11025 x2ch", seededClip(97, 2, 8000, 50), 11025);
+
+  // The refusal laws ride the shared prevalidation, both arms: an empty
+  // clip and a non-positive rate.
+  let empty = audio.Clip { samples: Array.new(), rate: 8000, channels: 1 };
+  match audio.resample(empty, 16000) {
+    Result.Err(audio.AudioErr.EmptyBuffer) => {
+      test.isTrue(s, "empty refused", true);
+    },
+    _ => {
+      test.isTrue(s, "empty refused", false);
+    },
+  }
+  match audio.resample(seededClip(4, 1, 8000, 51), 0) {
+    Result.Err(audio.AudioErr.BadParams) => {
+      test.isTrue(s, "rate 0 refused", true);
+    },
+    _ => {
+      test.isTrue(s, "rate 0 refused", false);
+    },
+  }
+
+  let code = test.exitCode(s);
+  if code != 0 {
+    println(test.report(s));
+  }
+  code
+}

@@ -522,13 +522,13 @@ describe("rho build --lib", () => {
     await inScratch(async (dir) => {
       const project = makeLibProject(dir);
       const withO = rhoIn(project, "build", "--lib", "-o", "x.wasm");
-      assert.equal(withO.status, 1);
+      assert.equal(withO.status, 2);
       assert.match(withO.stderr, /--lib.*-o.*cannot combine/);
       const withWeb = rhoIn(project, "build", "--lib", "--web");
-      assert.equal(withWeb.status, 1);
+      assert.equal(withWeb.status, 2);
       assert.match(withWeb.stderr, /--lib.*--web.*cannot combine/);
       const withDts = rhoIn(project, "build", "--lib", "--dts");
-      assert.equal(withDts.status, 1);
+      assert.equal(withDts.status, 2);
       assert.match(withDts.stderr, /--lib.*--dts.*cannot combine/);
     });
   });

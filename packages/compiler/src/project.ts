@@ -121,6 +121,7 @@ import {
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
+import type { FunctionReuseCache } from "./incremental.js";
 import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
@@ -275,6 +276,20 @@ export interface ProjectOptions {
    * warnings they always did.
    */
   lints?: LintOptions;
+  /**
+   * The host's function-reuse cache (`incremental.ts`), held across rebuilds
+   * of one project — the watch loop's or a dev server's. When present, the
+   * lowering stage fingerprints every function's lowering inputs and re-lowers
+   * only the functions whose inputs moved (an edited function and, through the
+   * recursive callee fingerprints, its callers); every other function replays
+   * its recorded lowering, verified against the running module state and
+   * rolled back to a fresh lowering on any mismatch. The incremental module is
+   * pinned byte-identical to a from-scratch compile. Absent (the default),
+   * every compile lowers everything. In-process only: nothing persists to the
+   * compile cache's directory, and instrumented builds (`debug: "full"`)
+   * never reuse.
+   */
+  reuse?: FunctionReuseCache;
 }
 
 /** One import declaration as recorded while loading its file. */

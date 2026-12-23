@@ -244,10 +244,18 @@ export function planStringPoolSegments(input: {
   let runStart = -1;
   let runEnd = -1;
   let runMentions = new Map<string, true>();
+  // The spans the in-flight run absorbed, accumulated as they merge — the
+  // flush copies only these. Rescanning the whole span list per flush was
+  // runs-times-spans (a tree-shaken pool of alternating live/dead entries
+  // made every live entry a run of one and the flush quadratic); spans are
+  // processed in start order and a gap separates the runs, so each span
+  // belongs to exactly one run and the accumulated list copies the same
+  // bytes in the same order.
+  let runSpans: { start: number; end: number }[] = [];
   const flushRun = (): void => {
     if (runStart < 0) return;
     const bytes = new Array<number>(runEnd - runStart).fill(0);
-    for (const span of spans) {
+    for (const span of runSpans) {
       if (span.start < runEnd && span.end > runStart) {
         for (let i = span.start; i < span.end; i++) {
           bytes[i - runStart] = pool.bytes[i]!;
@@ -257,6 +265,7 @@ export function planStringPoolSegments(input: {
     segments.push({ addr: poolBase + runStart, bytes });
     runRoots.push([...runMentions.keys()].filter((name) => name !== ""));
     runMentions = new Map();
+    runSpans = [];
     runStart = -1;
     runEnd = -1;
   };
@@ -275,6 +284,7 @@ export function planStringPoolSegments(input: {
       runStart = span.start;
       runEnd = span.end;
     }
+    runSpans.push(span);
     const by = rootByOffset.get(span.start);
     if (by !== undefined) runMentions.set(by, true);
   }

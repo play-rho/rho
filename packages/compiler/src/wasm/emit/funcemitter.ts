@@ -6,11 +6,11 @@ import { DebugStepLocal, IrFunc, IrInstr, PANIC_HOOK_IN, TRACE_STACK_COUNT, TRAP
 import { EmitStep } from "./reach.js";
 import { FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
 import { FnPlan, InlineAccess } from "./plan.js";
-import { GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
+import { ENTRY_SAVED_STACK, GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
 import { TRAP_ENTRY_LIVE } from "../../ir.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WasmVal, groupTypeMembers } from "../../types.js";
-import { covEmitBase, debugStepEmit, hookEmit, rt, setSmSiteMark, smEmit, stackEmit, traceEmit, traceNamesEmit } from "./state.js";
+import { covEmitBase, debugStepEmit, hookEmit, rt, setSmSiteMark, smEmit, stackEmit, traceEmit, traceNamesEmit, unwindEmit } from "./state.js";
 
 export class FuncEmitter {
   readonly fn: IrFunc;
@@ -35,6 +35,16 @@ export class FuncEmitter {
    * `usesV128`'s simd mark; see `recordedWasmFeatures`).
    */
   usesReturnCall = false;
+  /**
+   * True once the body emitted inside a `try_table` wrapper (an unwind
+   * build only, item 129) — the emitter's per-byte mark the `rho_abi`
+   * section's feature recording reads (the `exception-handling` tier, like
+   * `usesReturnCall`'s tail-call mark). The fixed runtime's wrapped bodies
+   * are counted beside this in module.ts.
+   */
+  usesTryTable = false;
+  /** The wrapper's first scratch local (an instance-entry boundary in an unwind build only). */
+  padScratchBase: number | undefined = undefined;
   readonly w = new ByteWriter();
   /** Current control-block depth relative to the function body. */
   depth = 0;
@@ -471,7 +481,15 @@ export class FuncEmitter {
       if (this.resetStackBytes) {
         // The instance-entry reset (see resetStackBytes): a trap unwinds the
         // whole wasm stack without running any return path, so the counter
-        // would stay wherever the trap found it.
+        // would stay wherever the trap found it. The unwind build saves the
+        // counter FIRST (item 129): the entry's boundary restores THIS value
+        // when its unwinding terminates — the pre-entry counter, whose
+        // surviving callers' exit discharges still count on their own
+        // charges — not 0 (see ENTRY_SAVED_STACK). One straight-line store,
+        // unwind builds only; abort builds keep today's bytes.
+        if (unwindEmit) {
+          this.w.byte(OP_I32_CONST).s32(ENTRY_SAVED_STACK).byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES).byte(OP_I32_STORE).u32(2).u32(0);
+        }
         this.w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
       }
       // Prologue: charge this frame, then trap (kind 4) when the charge would
@@ -504,20 +522,37 @@ export class FuncEmitter {
       this.w.byte(OP_I32_ADD);
       this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
     }
-    this.emitList(this.fn.body);
-    if (stackEmit.on) {
-      // The implicit return path (a unit body with no tail falls off the
-      // end): discharge this frame. Explicit `return`s discharge in their own
-      // lowering.
-      this.popStackBytes();
+    // The unwind build's landing pads (item 129): an instance entry always
+    // carries the boundary wrapper (its landings terminate the unwinding —
+    // record write + the ordinary `unreachable`, the exit's host handoff);
+    // every other function wraps only when its pad exists (it carries
+    // cleanup: registered defers or RC frame slots). Every other build —
+    // and every unwind function without either — emits the body bare,
+    // byte for byte.
+    const unwindPad = unwindEmit ? this.fn.pad : undefined;
+    const unwindBoundary = unwindEmit && (this.fn.name === "main" || this.fn.exported === true);
+    if (unwindPad !== undefined || unwindBoundary) {
+      this.usesTryTable = true;
+      this.emitUnwindWrapper(unwindPad, unwindBoundary);
+    } else {
+      this.emitList(this.fn.body);
+      if (stackEmit.on) {
+        // The implicit return path (a unit body with no tail falls off the
+        // end): discharge this frame. Explicit `return`s discharge in their own
+        // lowering.
+        this.popStackBytes();
+      }
+      if (traceEmit) {
+        // The implicit return path's shadow entry: the call this function
+        // answered pushed one entry, which its return pops (guardedly — see
+        // popTraceEntry). A reset function (main, an export) pushed nothing
+        // and pops nothing.
+        this.popTraceEntry();
+      }
     }
-    if (traceEmit) {
-      // The implicit return path's shadow entry: the call this function
-      // answered pushed one entry, which its return pops (guardedly — see
-      // popTraceEntry). A reset function (main, an export) pushed nothing
-      // and pops nothing.
-      this.popTraceEntry();
-    }
+    // (A wrapped body's discharge runs inside the wrapper's normal path —
+    // the wrapper's outermost block carries the function's results, so the
+    // fall-off-end bytes must sit inside it, ahead of the branch out.)
     this.w.byte(OP_END);
     if (smEmit) {
       setSmSiteMark(undefined);
@@ -603,7 +638,16 @@ export class FuncEmitter {
    *   2. the two id operands the import signature carries — this frame's
    *      id, then the statement's id;
    *   3. the import call itself, a plain `call` of the `rho_debug.step`
-   *      extern the reachability walk kept.
+   *      extern the reachability walk kept;
+   *   4. one reload per local the site names — the shadow slot's value
+   *      written back into the wasm local (a boxed cell's field) — the
+   *      write a debugger's setVariable lands while the import has the
+   *      debuggee parked. Without the reload the shadow block would be a
+   *      one-way mirror: the panel would show the written value while the
+   *      program computed with the old one. Every binding owns a distinct
+   *      wasm local for the function's whole body (the lowerer allocates
+   *      by append, never reuse), so a reload of a local that is dead at
+   *      this site cannot clobber a live neighbor.
    * The host import names the stop from the two ids alone and reads the
    * slots (typed by the `rho_debug` section) to render the locals. A local
    * whose wasm slot the emitter never assigned (its value provably dead)
@@ -627,6 +671,38 @@ export class FuncEmitter {
     this.w.byte(OP_I32_CONST).s32(frame?.id ?? 0);
     this.w.byte(OP_I32_CONST).s32(stmtId);
     this.w.byte(OP_CALL).u32(calleeIdx);
+    if (frame !== undefined && site !== undefined) {
+      for (const local of site.locals) {
+        this.emitStepReload(local, ctx.base + frame.base + local.slot);
+      }
+    }
+  }
+
+  /** One shadow-slot reload: the value loaded out of the slot (at the
+   * local's own width) written back into the wasm local — or, for a boxed
+   * `let mut`, into the cell's field the spill read it from. The pointer
+   * local itself never reloads: the box the binding owns does not change
+   * across a stop, and a debugger writing the pointer's slot is the
+   * corrupt-the-header lie the section refuses. */
+  emitStepReload(local: DebugStepLocal, addr: number): void {
+    const idx = this.wIdx(local.local);
+    if (idx === undefined) return;
+    if (local.cellOffset !== undefined) {
+      // Stack for the store: the cell pointer (the address), then the
+      // value — loaded out of the shadow slot at the value's width.
+      this.w.byte(OP_LOCAL_GET).u32(idx);
+      this.w.byte(OP_I32_CONST).s32(addr);
+      const ld = loadOp(local.wasm);
+      this.w.byte(ld.op).u32(ld.align).u32(0);
+      const st = storeOp(local.wasm);
+      this.w.byte(st.op).u32(st.align).u32(local.cellOffset);
+      return;
+    }
+    // Stack for the set: the value loaded out of the shadow slot.
+    this.w.byte(OP_I32_CONST).s32(addr);
+    const ld = loadOp(local.wasm);
+    this.w.byte(ld.op).u32(ld.align).u32(0);
+    this.w.byte(OP_LOCAL_SET).u32(idx);
   }
 
   /** One shadow-slot spill: the value (directly from the local's slot, or
@@ -874,6 +950,7 @@ export interface FuncEmitter {
   emitInstr(instr: IrInstr): void;
   tryEmitTailCall(list: IrInstr[], retIndex: number, instr: IrInstr): boolean;
   g(i: number): void;
+  emitUnwindWrapper(pad: IrInstr[] | undefined, boundary: boolean): void;
   emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void;
   emitRawInline(
     instr: Extract<IrInstr, { k: "call" }>,

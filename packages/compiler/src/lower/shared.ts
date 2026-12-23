@@ -362,6 +362,15 @@ export interface ZipSide {
 export interface DeferReg {
   stmt: Stmt;
   subst: Map<Expr, IrLocal>;
+  /**
+   * The unwind build's pad-flag local (item 129): one i32 per registration,
+   * set 1 at the `defer` statement, set 0 before every natural replay, so
+   * the trap landing pad's guarded replay (the same action re-lowered
+   * behind `if (padFlag)`) runs exactly the registrations whose natural
+   * exit has not executed yet. Undefined in an abort build — the pad does
+   * not exist there.
+   */
+  padFlag?: number;
 }
 
 /**

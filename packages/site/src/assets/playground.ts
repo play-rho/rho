@@ -77,7 +77,7 @@ import {
 import { loadStdSources } from "./std-embed.js";
 import { STD_CAPABILITIES } from "../../app/data/generated/std-capabilities";
 import { runExportInWorker } from "./export-runner.js";
-import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { RUN_LIMIT_MS, runInWorker } from "./runner.js";
 import { spawnRhoWorkerPool, type RhoWorkerPool } from "@play-rho/runtime";
 import { detectMedia, renderMedia, resetMediaView, trailingText } from "./pg-media.js";
 import {
@@ -422,7 +422,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     gutter: debugGutters,
     panel: debugPanel,
     makeWorker: debugAvailable ? debugWorker : undefined,
-    limitMs: DEFAULT_LIMIT_MS,
+    limitMs: RUN_LIMIT_MS,
     compileDebug: compileForDebug,
     stdin: () => stdinBytes(),
     showFile: (file, line) => {
@@ -1158,12 +1158,17 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
   stdFilter.addEventListener("input", () => renderStdList());
 
   /**
-   * Open one std unit as its own project: a main.rho that imports the unit
+   * Open one std unit — or one @rho-libs module, spelled as its import
+   * route (`web/webgl`) — as its own project: a main.rho that imports it
    * (a bare unit as the root would compile its pub fns as exports, E0201),
    * the unit's tab showing, the unit's own imports resolving against the
-   * embedded layer — the `?std=` door, one click deep from the sidebar.
-   * Returns false when the sources do not carry the stem (the caller
-   * decides what stands then); a failed chunk load is a status note.
+   * embedded layer — the `?std=` door, one click deep from the sidebar
+   * (the picker's rows carry bare std stems; the libraries' pages' source
+   * panels carry the routes). Returns false when the sources do not carry
+   * the name (the caller decides what stands then); a failed chunk load is
+   * a status note. A module whose host group the playground cannot bind
+   * (webgl, webgpu, webcodecs, serial, net) compiles and its source reads;
+   * the run names the group it would need, per the run path's own answer.
    */
   async function openStdUnit(unit: string): Promise<boolean> {
     try {
@@ -1172,8 +1177,9 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       if (source === undefined) return false;
       stdSources = sources;
       stdLayer = stdLayerOf(sources);
-      resetProject(`import "std/${unit}";\n\nfn main() -> i32 {\n  0\n}\n`);
-      const unitPath = `std/${unit}.rho`;
+      const route = unit.includes("/") ? unit : `std/${unit}`;
+      resetProject(`import "${route}";\n\nfn main() -> i32 {\n  0\n}\n`);
+      const unitPath = `${route}.rho`;
       files.set(unitPath, source);
       renderTabs();
       switchToFile(unitPath);
@@ -1581,7 +1587,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     exportsBody,
     (call) => {
       if (lastWasm === undefined) return Promise.resolve({ ok: false });
-      return runExportInWorker(lastWasm, call, DEFAULT_LIMIT_MS, lastWasmSource);
+      return runExportInWorker(lastWasm, call, RUN_LIMIT_MS, lastWasmSource);
     },
     exportsStrings(),
   );
@@ -1729,7 +1735,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
           .join("\n");
         entry.detail = undefined;
       } else {
-        const result = await runInWorker(compiled.outcome.wasm, DEFAULT_LIMIT_MS, undefined, compiled.composite);
+        const result = await runInWorker(compiled.outcome.wasm, RUN_LIMIT_MS, undefined, compiled.composite);
         const passed = result.ok === true && result.value === "0";
         entry.status = passed ? "pass" : "fail";
         entry.report = result.printed ?? "";
@@ -1737,7 +1743,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
         if (result.runMs !== undefined) facts.push(ms(result.runMs));
         if (result.timedOut === true) {
           entry.status = "fail";
-          entry.report = tf("pg.result.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
+          entry.report = tf("pg.result.stopped", { seconds: RUN_LIMIT_MS / 1000 });
         } else if (result.runtimeError !== undefined) {
           entry.status = "fail";
           entry.report = tf("pg.result.runtimeError", { error: result.runtimeError });
@@ -1851,7 +1857,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       output.textContent = tf("pg.result.runtimeError", { error: result.runtimeError });
     } else if (result.timedOut === true) {
       output.classList.add("is-error");
-      output.textContent = tf("pg.result.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
+      output.textContent = tf("pg.result.stopped", { seconds: RUN_LIMIT_MS / 1000 });
     } else {
       output.classList.add("is-error");
       output.textContent =
@@ -2036,7 +2042,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       const result = withExecution(
         compiled,
         compiled.ok
-          ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), trapSource, undefined, compiled.sourceMap, pool?.memory)
+          ? await runInWorker(compiled.wasm, RUN_LIMIT_MS, stdinBytes(), trapSource, undefined, compiled.sourceMap, pool?.memory)
           : undefined,
       );
       if (id !== latestRun) return;

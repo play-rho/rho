@@ -72,11 +72,14 @@ import { API_COPY } from "./src/assets/api-copy.ts";
 import { BENCH_COPY } from "./src/assets/bench-copy.ts";
 import { STD_COPY } from "./src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "./src/assets/std-unit-copy.ts";
+import { LIBS_COPY } from "./src/assets/libs-copy.ts";
 import { SHARED_COPY } from "./src/assets/i18n.ts";
 import { LANDING_COPY } from "./src/assets/landing-copy.ts";
 import { PG_COPY } from "./src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "./src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "./src/assets/guide-copy.ts";
+import { GUIDE_SECTIONS } from "./src/assets/guide-blocks.ts";
+import { renderGuideSections } from "./src/assets/guide-render.ts";
 import { MIGRATION_COPY } from "./src/assets/migration-copy.ts";
 import { CHEATSHEET_COPY } from "./src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "./src/assets/examples-copy.ts";
@@ -102,7 +105,7 @@ const STD_UNITS = [
 
 /**
  * The packages beyond std, by the dependency key their imports spell: the
- * @rho-libs cut of item 55. A page's `data-needs` and every example source
+ * @rho-libs cut. A page's `data-needs` and every example source
  * spell `import "<key>/<module>";` for these — the closure walk and the
  * card check resolve the spelling under packages/rho-libs/<key>/<module>.rho,
  * the same route an npm install lays down. The playground serves std only;
@@ -1116,13 +1119,15 @@ function unitTaglineOf(unit, text) {
   }
   let tagline = headerLine[2];
   const prefix = `${opener} `;
-  for (let j = at + 1; j < at + 3 && j < lines.length && lines[j].startsWith(prefix) && !/[.!?]["']?$/.test(tagline); j++) {
+  // The continuation joins the sentence's wrapped lines (the header may run
+  // several comment lines), then the tagline is cut at its FIRST sentence
+  // end — a tagline is one sentence, however many source lines it wraps
+  // across. The site test mirrors this exact walk.
+  for (let j = at + 1; j < at + 9 && j < lines.length && lines[j].startsWith(prefix) && !/[.!?]["']?$/.test(tagline); j++) {
     tagline += ` ${lines[j].slice(prefix.length).trim()}`;
   }
-  if (!/[.!?]["']?$/.test(tagline)) {
-    const cut = tagline.search(/[.!?]["']?\s/);
-    if (cut > 0) tagline = tagline.slice(0, cut + 1);
-  }
+  const cut = tagline.search(/[.!?]["']?\s/);
+  if (cut > 0) tagline = tagline.slice(0, cut + 1);
   return tagline;
 }
 
@@ -1994,7 +1999,9 @@ function tocEntriesFromSections(html, sectionClass, { keyed = true } = {}) {
  * index); the last crumb is plain text with `aria-current="location"` (a
  * page linking to itself is noise, and the plan's a11y law names the
  * attribute). A crumb is `{ key }` (copy-keyed, bilingual) or `{ text }`
- * (a generated name — a std unit's identifier — that stays as written).
+ * (a generated name — a std unit's identifier — that stays as written);
+ * either carries an optional `href` for a linked ancestor the copy keys
+ * do not name (a library module's parent route).
  */
 function breadcrumbHtml(crumbs) {
   if (crumbs.length < 2) {
@@ -2005,7 +2012,9 @@ function breadcrumbHtml(crumbs) {
       ? crumb.href !== undefined
         ? `<a href="${crumb.href}" data-i18n="${crumb.key}">${esc(SHARED_COPY.en[crumb.key])}</a>`
         : `<span aria-current="location" data-i18n="${crumb.key}">${esc(SHARED_COPY.en[crumb.key])}</span>`
-      : `<span aria-current="location">${esc(crumb.text)}</span>`;
+      : crumb.href !== undefined
+        ? `<a href="${crumb.href}">${esc(crumb.text)}</a>`
+        : `<span aria-current="location">${esc(crumb.text)}</span>`;
   return (
     `<nav class="breadcrumb" aria-label="Breadcrumb" data-i18n-attr="aria-label:crumb.aria">` +
     `<ol>` +
@@ -2182,6 +2191,20 @@ const inlineSources = new Map();
     throw new Error("the cheat sheet still carries an unexpanded @cheat marker");
   }
   pages.set("cheatsheet", { ...data, body });
+}
+/* The guide page's sections, rendered from the typed block model
+   (src/assets/guide-blocks.ts — h, p, list, code, table, note, rho, quiz)
+   before decoration, so the cards fill and link exactly as the
+   hand-authored markup used to. The model is the one copy of the page's
+   structure; the corpus test (test/guide-corpus.test.mjs) walks the same
+   model and holds every rho block and prose-quoted number honest. */
+{
+  const data = pages.get("guide");
+  const body = data.body.replace("<!-- @guide-blocks -->", () => renderGuideSections(GUIDE_SECTIONS, GUIDE_COPY.en));
+  if (body.includes("<!-- @guide-blocks")) {
+    throw new Error("the guide still carries an unexpanded @guide-blocks marker");
+  }
+  pages.set("guide", { ...data, body });
 }
 // The docs section's pages: two directories under the site root
 // (/docs/<page>/), so their affordances reach the playground through
@@ -2935,6 +2958,714 @@ const docLinkTable = buildDocLinkTable([...unitDocs].map(([unit, info]) => [unit
   writeStdUnitPages(unitDocs, docLinkTable);
 }
 
+/* ------------------------------------------------------------------ */
+/* The libraries' pages: the module tree `rho doc`                     */
+/* draws over the @rho-libs packages, rendered through the same        */
+/* pipeline the /std pages run. The packages index (/libs/), one page  */
+/* per package (/libs/<pkg>/ — the web package page among them), one   */
+/* generated reference page per module                                 */
+/* (/libs/<pkg>/<module>/) and per sub-module                           */
+/* (/libs/<pkg>/<module>/<sub>/ — the module tree's next level, the    */
+/* pages `rho doc graphics/linalg/vec` and `rho doc                    */
+/* graphics/image/png` draw). Signatures, doc comments and taglines    */
+/* are generated from the package sources exactly as the std pages'    */
+/* are; the search index carries the routes (postprocess.mjs reads the */
+/* manifest this step writes).                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The libraries' module tree, documented: every package's modules in the
+ * catalog's order plus, under a directory module, its sub-modules (the
+ * folders holding their own mod.rho, sorted) — keyed by the import route
+ * (`graphics/image`, `graphics/linalg/vec`). Each entry carries what the
+ * std unit pages carry: the composite source (a file module's own text, a
+ * directory's files joined entry-first), `rho doc`'s API document over it
+ * (parse diagnostics fail the build), the parsed tagline, the counts, and
+ * — for a directory module — its sub-modules' names. A sub-module that
+ * itself holds a mod.rho directory refuses: the tree the pages draw is the
+ * package root, its modules, and their sub-modules, and a deeper level is
+ * a shape this step must grow into deliberately.
+ */
+function libModuleDocs() {
+  const started = performance.now();
+  const docs = new Map();
+  for (const [pkg, mods] of LIB_PKG) {
+    const pkgRoot = join(REPO, "packages", "rho-libs", pkg);
+    for (const mod of mods) {
+      const route = `${pkg}/${mod}`;
+      const files = libUnitFiles(pkg, mod);
+      const directory = isDirectoryUnit(mod, pkgRoot);
+      const pathLabel = directory ? `${route}/` : `${route}.rho`;
+      const source = unitCompositeText(pkgRoot, mod);
+      const doc = generateApiDoc(source, { name: mod, path: pathLabel });
+      if (doc.diagnostics.length > 0) {
+        throw new Error(
+          `${pathLabel} does not parse, so the library pages cannot document it:\n${doc.diagnostics
+            .map((d) => d.message)
+            .join("\n")}`,
+        );
+      }
+      const subNames = directory
+        ? readdirSync(join(pkgRoot, mod), { withFileTypes: true })
+            .filter((e) => e.isDirectory() && existsSync(join(pkgRoot, mod, e.name, "mod.rho")))
+            .map((e) => e.name)
+            .sort()
+        : [];
+      for (const sub of subNames) {
+        const deeper = readdirSync(join(pkgRoot, mod, sub), { withFileTypes: true }).some(
+          (e) => e.isDirectory() && existsSync(join(pkgRoot, mod, sub, e.name, "mod.rho")),
+        );
+        if (deeper) {
+          throw new Error(`${route}/${sub}: a sub-sub-module directory is not a shape the pages draw`);
+        }
+      }
+      docs.set(route, {
+        pkg,
+        mod,
+        sub: undefined,
+        stem: mod,
+        route,
+        source,
+        files,
+        directory,
+        pathLabel,
+        subNames,
+        doc,
+        tagline: unitTaglineOf(mod, source),
+        version: versionOf(),
+        fnCount: doc.functions.length,
+        typeCount: doc.structs.length + doc.enums.length + doc.traits.length,
+        implCount: doc.impls.length,
+        lines: source.split("\n").length,
+      });
+      for (const sub of subNames) {
+        const subRoute = `${route}/${sub}`;
+        const holder = join(pkgRoot, mod);
+        const subSource = unitCompositeText(holder, sub);
+        const subDoc = generateApiDoc(subSource, { name: sub, path: `${subRoute}/` });
+        if (subDoc.diagnostics.length > 0) {
+          throw new Error(
+            `${subRoute}/ does not parse, so the library pages cannot document it:\n${subDoc.diagnostics
+              .map((d) => d.message)
+              .join("\n")}`,
+          );
+        }
+        docs.set(subRoute, {
+          pkg,
+          mod,
+          sub,
+          stem: sub,
+          route: subRoute,
+          source: subSource,
+          files: unitFileNames(holder, sub),
+          directory: true,
+          pathLabel: `${subRoute}/`,
+          subNames: [],
+          doc: subDoc,
+          tagline: unitTaglineOf(sub, subSource),
+          version: versionOf(),
+          fnCount: subDoc.functions.length,
+          typeCount: subDoc.structs.length + subDoc.enums.length + subDoc.traits.length,
+          implCount: subDoc.impls.length,
+          lines: subSource.split("\n").length,
+        });
+      }
+    }
+  }
+  // The doc cross-reference table resolves a page's own bare names and the
+  // other modules' qualified ones; the stems are the keys, so two modules
+  // of the tree may not share a stem (a collision would ground one of them
+  // on the wrong page).
+  const stems = new Set();
+  for (const info of docs.values()) {
+    if (stems.has(info.stem)) throw new Error(`two library modules share the stem '${info.stem}'`);
+    stems.add(info.stem);
+  }
+  console.log(
+    `  lib api docs: ${docs.size} modules through rho doc in ${Math.round(performance.now() - started)} ms`,
+  );
+  return docs;
+}
+
+/** The href from one library page to another, from the two site-relative
+ * routes (each carrying its libs/ root — `libs`, `libs/web`,
+ * `libs/web/webgl`): up one level per segment past the routes' common
+ * prefix, then down the rest — the site's relative-URL law, computed per
+ * link. */
+function libRouteHref(fromRoute, toRoute) {
+  const from = fromRoute.split("/");
+  const to = toRoute.split("/");
+  let common = 0;
+  while (common < from.length && common < to.length && from[common] === to[common]) common += 1;
+  const rest = to.slice(common).join("/");
+  return `${"../".repeat(from.length - common)}${rest}${rest === "" ? "" : "/"}`;
+}
+
+/**
+ * One library module's reference page body — the std unit page's shape,
+ * generated from the module's own source through rho doc: the head (name,
+ * path, tagline, version, counts), the sticky two-level table of contents,
+ * the module doc, the sub-modules (each linking its own page), the
+ * reference sections, and the module's complete highlighted source in a
+ * collapsible panel with the playground door (`?std=<route>` — the
+ * embedded sources carry every module and sub-module composite).
+ */
+function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
+  const { doc, fnCount, typeCount, implCount, lines, version, route, source } = info;
+  // The hrefs here are site-relative (the law libRouteHref computes from):
+  // the routes carry their libs/ root, so a module page (/libs/<pkg>/<mod>/)
+  // counts two segments, a sub-module's three.
+  const siteRoute = `libs/${route}`;
+  const hrefTo = (target) =>
+    libRouteHref(siteRoute, target === "libs" || target.startsWith("libs/") ? target : `libs/${target}`);
+  // The module pages sit three directories under the site root
+  // (/libs/<pkg>/<module>/), a sub-module's four — one fewer than the site
+  // route's own segment count (the file the route names is not a
+  // directory); the depth law is the route's segment count.
+  const depth = siteRoute.split("/").length;
+  const pgBase = `${"../".repeat(depth)}playground/`;
+  const hrefOf = makeDocHrefOf(linkTable, info.stem, (stem) => {
+    const target = stemRoute.get(stem);
+    return target === undefined ? undefined : hrefTo(target);
+  });
+
+  const headMeta = [
+    fnCount > 0
+      ? `<b>${fnCount}</b> <span data-i18n="std-unit.fns.count">${esc(STD_UNIT_COPY.en["std-unit.fns.count"])}</span>`
+      : undefined,
+    typeCount > 0
+      ? `<b>${typeCount}</b> <span data-i18n="std-unit.types.count">${esc(STD_UNIT_COPY.en["std-unit.types.count"])}</span>`
+      : undefined,
+    implCount > 0
+      ? `<b>${implCount}</b> <span data-i18n="std-unit.impls.count">${esc(STD_UNIT_COPY.en["std-unit.impls.count"])}</span>`
+      : undefined,
+    `<b>v${version}</b> <span data-i18n="std-unit.version">${esc(STD_UNIT_COPY.en["std-unit.version"])}</span>`,
+    `<b>${lines}</b> <span data-i18n="std-unit.lines">${esc(STD_UNIT_COPY.en["std-unit.lines"])}</span>`,
+  ]
+    .filter((part) => part !== undefined)
+    .join(` · `);
+
+  const sections = [];
+  if (doc.doc !== undefined && doc.doc !== "") {
+    sections.push({
+      id: "module",
+      labelKey: "std-unit.module",
+      count: undefined,
+      items: [],
+      html: apiDocHtml(doc.doc, "h2", pgBase, hrefOf),
+    });
+  }
+  if (info.subNames.length > 0) {
+    // The module tree's next level: one entry per sub-module, its tagline
+    // the snippet, its heading linking the sub-module's own page.
+    sections.push({
+      id: "submodules",
+      labelKey: "std-unit.submodules",
+      count: info.subNames.length,
+      items: info.subNames.map((sub) => ({ id: `submod-${sub}`, label: sub })),
+      html: info.subNames
+        .map(
+          (sub) =>
+            `<article class="api-item" id="submod-${sub}">\n` +
+            `      <h3><a href="${hrefTo(`${route}/${sub}`)}"><code>${sub}</code></a> <span class="std-unit-path">${route}/${sub}/</span></h3>\n` +
+            `      <p class="api-doc">${esc(LIBS_COPY.en[`lib.tagline.${route}/${sub}`])}</p>\n` +
+            `    </article>`,
+        )
+        .join("\n"),
+    });
+  }
+  if (fnCount > 0) {
+    sections.push({
+      id: "functions",
+      labelKey: "std-unit.functions",
+      count: fnCount,
+      items: doc.functions.map((fn) => ({ id: `fn-${fn.name}`, label: fn.name })),
+      html: doc.functions
+        .map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc, [], pgBase, hrefOf))
+        .join("\n"),
+    });
+  }
+  const typeItems = [
+    ...doc.structs.map((item) =>
+      apiItemHtml(
+        `type-${item.name}`,
+        item.signature,
+        item.doc,
+        item.fields.map((f) => ({ signature: `${f.name}: ${f.type}` })),
+        pgBase,
+        hrefOf,
+      ),
+    ),
+    ...doc.enums.map((item) =>
+      apiItemHtml(
+        `type-${item.name}`,
+        item.signature,
+        item.doc,
+        item.variants.map((v) => ({
+          signature: v.payload.length > 0 ? `${v.name}(${v.payload.join(", ")})` : v.name,
+        })),
+        pgBase,
+        hrefOf,
+      ),
+    ),
+    ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods, pgBase, hrefOf)),
+  ];
+  if (typeItems.length > 0) {
+    const names = [...doc.structs, ...doc.enums, ...doc.traits].map((item) => ({
+      id: `type-${item.name}`,
+      label: item.name,
+    }));
+    sections.push({ id: "types", labelKey: "std-unit.types", count: typeCount, items: names, html: typeItems.join("\n") });
+  }
+  if (implCount > 0) {
+    const used = new Set();
+    const implIds = doc.impls.map((item) => implAnchorId(item.name, used));
+    sections.push({
+      id: "impls",
+      labelKey: "std-unit.impls",
+      count: implCount,
+      items: doc.impls.map((item, at) => ({ id: `impl-${implIds[at]}`, label: item.name.replace(/^impl\s+/, "") })),
+      html: doc.impls
+        .map((item, at) => apiItemHtml(`impl-${implIds[at]}`, item.name, item.doc, item.methods, pgBase, hrefOf))
+        .join("\n"),
+    });
+  }
+  if (sections.length === 0) {
+    sections.push({
+      id: "surface",
+      labelKey: "std-unit.functions",
+      count: undefined,
+      items: [],
+      html: `<p class="std-desc" data-i18n="std-unit.nofns">${esc(STD_UNIT_COPY.en["std-unit.nofns"])}</p>`,
+    });
+  }
+  sections.push({
+    id: "source",
+    labelKey: "std-unit.source",
+    count: undefined,
+    items: [],
+    html:
+      `<p class="std-desc" data-i18n="std-unit.source.note">${esc(STD_UNIT_COPY.en["std-unit.source.note"])}</p>\n` +
+      `      <details class="std-src">\n` +
+      `        <summary>${info.pathLabel} · ${lines} <span data-i18n="std-unit.lines">${esc(STD_UNIT_COPY.en["std-unit.lines"])}</span></summary>\n` +
+      (info.sub === undefined
+        ? `        <div class="std-src-bar">${playgroundStdAnchorHtml(pgBase, route)}</div>\n`
+        : // A sub-module is not an importable unit (the namespace law merges
+          // a directory module's sub-modules at the parent), so its source
+          // panel carries no playground door — the parent module's page
+          // opens the importable module.
+          `        <div class="std-src-bar"></div>\n`) +
+      `        <pre class="code std-src-code"><code>${highlightToHtml(compiler, source)}</code></pre>\n` +
+      `      </details>`,
+  });
+
+  const sectionsHtml = sections
+    .map((section) => apiSectionHtml(section.id, section.labelKey, section.html))
+    .join("\n");
+  const toc = sections
+    .map(
+      (section) =>
+        `<div class="toc-group">\n` +
+        `          <a href="#${section.id}"><span data-i18n="${section.labelKey}">${esc(STD_UNIT_COPY.en[section.labelKey])}</span>` +
+        (section.count !== undefined ? ` <b>${section.count}</b>` : "") +
+        `</a>` +
+        (section.items.length > 0
+          ? `\n          <div class="toc-items">\n            ` +
+            section.items
+              .map(
+                (item) =>
+                  `<a href="#${item.id}" title="${esc(item.label)}">${esc(item.label)}</a>`,
+              )
+              .join("\n            ") +
+            `\n          </div>`
+          : "") +
+        `\n        </div>`,
+    )
+    .join("\n          ");
+
+  // The module's siblings on its package's page list — every page links its
+  // neighbors, so a reader walks the package without doubling back.
+  const at = siblings.indexOf(route);
+  const prev = at > 0 ? siblings[at - 1] : undefined;
+  const next = at < siblings.length - 1 ? siblings[at + 1] : undefined;
+  const prevStem = prev === undefined ? undefined : prev.slice(prev.lastIndexOf("/") + 1);
+  const nextStem = next === undefined ? undefined : next.slice(next.lastIndexOf("/") + 1);
+  const siblingsHtml =
+    (prev !== undefined
+      ? `<a class="btn" href="${hrefTo(prev)}" aria-label="${esc(STD_UNIT_COPY.en["std-unit.prev.aria"])}" data-i18n-attr="aria-label:std-unit.prev.aria">← ${prevStem}</a>\n` +
+        `          `
+      : "") +
+    `<a class="btn" href="${hrefTo(info.pkg)}" data-i18n="${info.sub === undefined ? "lib-unit.back" : "lib-unit.backsub"}">${esc(LIBS_COPY.en[info.sub === undefined ? "lib-unit.back" : "lib-unit.backsub"])}</a>\n` +
+    `          ` +
+    (next !== undefined
+      ? `<a class="btn" href="${hrefTo(next)}" aria-label="${esc(STD_UNIT_COPY.en["std-unit.next.aria"])}" data-i18n-attr="aria-label:std-unit.next.aria">${nextStem} →</a>\n` +
+        `          `
+      : "");
+
+  // The breadcrumb: Lib (the section's plain-text root) / Libs (the index)
+  // / the package and, for a sub-module, the parent module (both links) /
+  // the route — the current page, aria-current.
+  const crumbs = [
+    { key: "nav.group.lib" },
+    { key: "nav.libs", href: hrefTo("libs") },
+  ];
+  if (info.sub !== undefined) {
+    crumbs.push({ text: info.mod, href: hrefTo(info.pkg + "/" + info.mod) });
+  }
+  crumbs.push({ text: info.stem });
+
+  const taglineKey = `lib.tagline.${route}`;
+  const lede =
+    LIBS_COPY.en[taglineKey] !== undefined
+      ? `<p class="lede" data-i18n="${taglineKey}">${esc(info.tagline)}</p>`
+      : `<p class="lede">${esc(info.tagline)}</p>`;
+
+  return {
+    body:
+      breadcrumbHtml(crumbs) +
+      `\n` +
+      `<section class="page-head">\n` +
+      `      <div class="wrap">\n` +
+      `        <p class="eyebrow" data-i18n="lib-unit.eyebrow">${esc(LIBS_COPY.en["lib-unit.eyebrow"])}</p>\n` +
+      `        <h1 class="std-unit-title"><span class="std-name">${info.stem}</span><span class="std-unit-path">${info.pathLabel}</span></h1>\n` +
+      `        ${lede}\n` +
+      `        <p class="std-unit-meta">${headMeta}</p>\n` +
+      `        <div class="actions">\n` +
+      `          ${siblingsHtml}` +
+      `<a class="btn btn-primary" href="#${sections[0].id}" data-i18n="std-unit.reference">${esc(STD_UNIT_COPY.en["std-unit.reference"])}</a>\n` +
+      `        </div>\n` +
+      `      </div>\n` +
+      `    </section>\n` +
+      `    <div class="wrap std-unit-layout">\n` +
+      `      <nav class="std-unit-toc" aria-label="${esc(STD_UNIT_COPY.en["std-unit.toc.aria"])}" data-i18n-attr="aria-label:std-unit.toc.aria">\n` +
+      `          ${toc}\n` +
+      `      </nav>\n` +
+      `      <div class="std-unit-body">\n` +
+      `        ${sectionsHtml}\n` +
+      `      </div>\n` +
+      `    </div>`,
+  };
+}
+
+/**
+ * Everything the /libs routes are, generated from the package sources:
+ * the index body (/libs/), one body per package (/libs/<pkg>/), each
+ * module's and sub-module's reference body, the per-route copy layer
+ * (title and meta — the taglines ride LIBS_COPY, the same split the std
+ * pages draw), the route table's libs entries, and one page module per
+ * route — the module the router loads, carrying exactly that page's data
+ * on its own chunk. The manifest (libs-manifest.json) names the routes
+ * and the packages' module/sub shape for postprocess.mjs's search index
+ * and the site tests.
+ */
+function writeLibsPages(libDocs, linkTable, stemRoute) {
+  // Each package's page list: the modules in the catalog's order, each
+  // followed by its own sub-modules (sorted) — the sibling order the
+  // module pages' prev/next links walk.
+  const pkgPages = new Map();
+  for (const [pkg, mods] of LIB_PKG) {
+    const routes = [];
+    for (const mod of mods) {
+      routes.push(`${pkg}/${mod}`);
+      routes.push(...libDocs.get(`${pkg}/${mod}`).subNames.map((sub) => `${pkg}/${mod}/${sub}`));
+    }
+    pkgPages.set(pkg, routes);
+  }
+
+  // The index body: one card per package.
+  const pkgMeta = new Map();
+  for (const pkg of LIB_PKG.keys()) {
+    const manifest = JSON.parse(readFileSync(join(REPO, "packages", "rho-libs", pkg, "package.json"), "utf8"));
+    pkgMeta.set(pkg, { description: manifest.description });
+  }
+  const libsIndexBody =
+    breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.libs" }]) +
+    `\n` +
+    `<section class="page-head">\n` +
+    `      <div class="wrap">\n` +
+    `        <p class="eyebrow" data-i18n="libs.eyebrow">${esc(LIBS_COPY.en["libs.eyebrow"])}</p>\n` +
+    `        <h1 data-i18n-html="libs.head">${LIBS_COPY.en["libs.head"]}</h1>\n` +
+    `        <p class="lede" data-i18n-html="libs.lede">${LIBS_COPY.en["libs.lede"]}</p>\n` +
+    `        <div class="actions">\n` +
+    `          <a class="btn btn-primary" href="#packages" data-i18n="libs.index.packages">${esc(LIBS_COPY.en["libs.index.packages"])}</a>\n` +
+    `        </div>\n` +
+    `      </div>\n` +
+    `    </section>\n` +
+    `    <section class="section" id="packages">\n` +
+    `      <div class="wrap">\n` +
+    `        <div class="section-head">\n` +
+    `          <h2 data-i18n="libs.index.packages">${esc(LIBS_COPY.en["libs.index.packages"])}</h2>\n` +
+    `        </div>\n` +
+    `        <div class="std-units-index">\n` +
+    [...LIB_PKG.entries()]
+      .map(([pkg, mods]) => {
+        const { description } = pkgMeta.get(pkg);
+        return (
+          `<a class="std-unit-card" href="${pkg}/">\n` +
+          `      <span class="std-unit-card-name">${pkg}</span>\n` +
+          `      <span class="std-unit-card-path">@rho-libs/${pkg}</span>\n` +
+          `      <span class="std-unit-card-desc">${esc(description)}</span>\n` +
+          `      <span class="std-unit-card-meta"><b>${mods.length}</b> <span data-i18n="libs.index.modules">${esc(LIBS_COPY.en["libs.index.modules"])}</span>` +
+          ` · <span class="std-unit-card-ver">v${versionOf()}</span></span>\n` +
+          `    </a>`
+        );
+      })
+      .join("\n") +
+    `\n  </div>\n` +
+    `      </div>\n` +
+    `    </section>`;
+  writeFileSync(join(GENERATED, "libs.json"), `${JSON.stringify({ mainClass: "", body: libsIndexBody })}\n`);
+
+  // The package pages and the module pages, with the per-route copy layer
+  // and the route table.
+  const apiDir = join(GENERATED, "libs-api");
+  mkdirSync(apiDir, { recursive: true });
+  mkdirSync(join(GENERATED, "libs-pkg"), { recursive: true });
+  mkdirSync(join(SITE, "app", "pages", "libs-units"), { recursive: true });
+  mkdirSync(join(SITE, "app", "pages", "libs-packages"), { recursive: true });
+
+  const copyEn = {};
+  const copyZh = {};
+  const routeEntries = [];
+  const manifestRoutes = [];
+  const manifestSubs = new Map();
+
+  for (const [pkg, mods] of LIB_PKG) {
+    const { description } = pkgMeta.get(pkg);
+    const pkgTitle = `@rho-libs/${pkg} — the rho extension libraries`;
+    const pkgZhTitle = `@rho-libs/${pkg} — rho 扩展库`;
+    copyEn[`libs-pkg.title.${pkg}`] = pkgTitle;
+    copyEn[`libs-pkg.meta.${pkg}`] = `${description} This page lists the package's modules; each module's page is its generated reference, built by rho doc from the package's sources.`;
+    copyZh[`libs-pkg.title.${pkg}`] = pkgZhTitle;
+    copyZh[`libs-pkg.meta.${pkg}`] = `本页列出该包的模块；每个模块的页面是由 rho doc 从包源码生成的参考页。`;
+    // The package page's note names the package twice (the import spelling
+    // and the npm name), so the shipped fallback and the dictionary must
+    // carry the SAME interpolated text — the per-package key rides the
+    // generated layer, interpolated from LIBS_COPY's shared template on
+    // both sides.
+    copyEn[`libs.pkg.lede.note.${pkg}`] = LIBS_COPY.en["libs.pkg.lede.note"].replaceAll("<pkg>", pkg);
+    copyZh[`libs.pkg.lede.note.${pkg}`] = LIBS_COPY.zh["libs.pkg.lede.note"].replaceAll("<pkg>", pkg);
+
+    const pkgBody =
+      breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.libs", href: libRouteHref(`libs/${pkg}`, "libs") }]) +
+      `\n` +
+      `<section class="page-head">\n` +
+      `      <div class="wrap">\n` +
+      `        <p class="eyebrow" data-i18n="libs.pkg.eyebrow">${esc(LIBS_COPY.en["libs.pkg.eyebrow"])}</p>\n` +
+      `        <h1 class="std-unit-title"><span class="std-name">${pkg}</span><span class="std-unit-path">@rho-libs/${pkg}</span></h1>\n` +
+      `        <p class="lede">${esc(description)}</p>\n` +
+      `        <p class="std-unit-meta"><b>${mods.length}</b> <span data-i18n="libs.index.modules">${esc(LIBS_COPY.en["libs.index.modules"])}</span> · <b>v${versionOf()}</b> <span data-i18n="std-unit.version">${esc(STD_UNIT_COPY.en["std-unit.version"])}</span></p>\n` +
+      `        <div class="actions">\n` +
+      `          <a class="btn" href="${libRouteHref(`libs/${pkg}`, "libs")}" data-i18n="libs.pkg.back">${esc(LIBS_COPY.en["libs.pkg.back"])}</a>\n` +
+      `        </div>\n` +
+      `      </div>\n` +
+      `    </section>\n` +
+      `    <section class="section" id="modules">\n` +
+      `      <div class="wrap">\n` +
+      `        <div class="section-head">\n` +
+      `          <h2 data-i18n="libs.pkg.modules">${esc(LIBS_COPY.en["libs.pkg.modules"])}</h2>\n` +
+      `          <p data-i18n-html="libs.pkg.lede.note.${pkg}">${LIBS_COPY.en["libs.pkg.lede.note"].replaceAll("<pkg>", pkg)}</p>\n` +
+      `        </div>\n` +
+      `        <div class="std-units-index">\n` +
+      mods
+        .map((mod) => {
+          const info = libDocs.get(`${pkg}/${mod}`);
+          const fnsWord = STD_COPY.en["std.index.fns"];
+          const typesWord = STD_COPY.en["std.index.types"];
+          return (
+            `<a class="std-unit-card" href="${mod}/">\n` +
+            `      <span class="std-unit-card-name">${mod}</span>\n` +
+            `      <span class="std-unit-card-path">${info.pathLabel}</span>\n` +
+            `      <span class="std-unit-card-desc" data-lib-unit="${pkg}/${mod}">${esc(info.tagline)}</span>\n` +
+            `      <span class="std-unit-card-meta"><b>${info.fnCount}</b> <span data-i18n="std.index.fns">${esc(fnsWord)}</span>` +
+            (info.typeCount > 0
+              ? ` · <b>${info.typeCount}</b> <span data-i18n="std.index.types">${esc(typesWord)}</span>`
+              : "") +
+            ` · <span class="std-unit-card-ver">v${info.version}</span></span>\n` +
+            `    </a>`
+          );
+        })
+        .join("\n") +
+      `\n  </div>\n` +
+      `      </div>\n` +
+      `    </section>`;
+    writeFileSync(join(GENERATED, "libs-pkg", `${pkg}.json`), `${JSON.stringify({ mainClass: "", body: pkgBody })}\n`);
+
+    const pkgModuleId = `pages/libs-packages/pkg-${pkg}.tsx`;
+    routeEntries.push([`libs/${pkg}`, pkgModuleId]);
+    manifestRoutes.push(`libs/${pkg}`);
+    writeFileSync(
+      join(SITE, "app", "pages", "libs-packages", `pkg-${pkg}.tsx`),
+      [
+        `// Generated by prepare.mjs from packages/rho-libs/${pkg} — do not edit.`,
+        `//`,
+        `// The route module for /libs/${pkg}: the package's page, carrying its`,
+        `// generated body (app/data/generated/libs-pkg/${pkg}.json) on its own`,
+        `// route chunk. The shared frames and copy layers live in the site's`,
+        `// sources.`,
+        ``,
+        `import { PageFrame, usePageEngine } from "../../page-frame";`,
+        `import { LIBS_COPY } from "../../../src/assets/libs-copy";`,
+        `import { STD_COPY } from "../../../src/assets/std-copy";`,
+        `import { STD_UNIT_COPY } from "../../../src/assets/std-unit-copy";`,
+        `import { LIBS_PKG_PAGES_COPY } from "../../data/generated/libs-unit-copy";`,
+        `import { mountDocsPage } from "../../../src/assets/docs-cards";`,
+        `import { registerCopy } from "../../../src/assets/i18n";`,
+        `import data from "../../data/generated/libs-pkg/${pkg}.json";`,
+        ``,
+        `// Registered at module scope so the prerendered chrome (topbar, footer,`,
+        `// meta) renders the page's full copy, and the cards' taglines carry`,
+        `// their bilingual keys (the data-lib-unit walk reads STD_COPY's index`,
+        `// words and LIBS_COPY's taglines; STD_UNIT_COPY serves the meta line's`,
+        `// version word).`,
+        `registerCopy(LIBS_COPY);`,
+        `registerCopy(STD_COPY);`,
+        `registerCopy(STD_UNIT_COPY);`,
+        `registerCopy(LIBS_PKG_PAGES_COPY);`,
+        ``,
+        `export function meta() {`,
+        `  return [`,
+        `    { title: LIBS_PKG_PAGES_COPY.en["libs-pkg.title.${pkg}"] },`,
+        `    {`,
+        `      name: "description",`,
+        `      content: LIBS_PKG_PAGES_COPY.en["libs-pkg.meta.${pkg}"],`,
+        `      "data-i18n-attr": "content:libs-pkg.meta.${pkg}",`,
+        `    },`,
+        `  ];`,
+        `}`,
+        ``,
+        `export default function LibsPkg${pkg.charAt(0).toUpperCase()}${pkg.slice(1)}() {`,
+        `  usePageEngine(() => mountDocsPage(LIBS_COPY, "libs.pkg.eyebrow"));`,
+        `  return <PageFrame page="libs" body={data} />;`,
+        `}`,
+        ``,
+      ].join("\n"),
+    );
+
+    for (const mod of mods) {
+      const routes = [`${pkg}/${mod}`, ...libDocs.get(`${pkg}/${mod}`).subNames.map((sub) => `${pkg}/${mod}/${sub}`)];
+      if (libDocs.get(`${pkg}/${mod}`).subNames.length > 0) manifestSubs.set(`${pkg}/${mod}`, libDocs.get(`${pkg}/${mod}`).subNames);
+      for (const route of routes) {
+        const info = libDocs.get(route);
+        const dataRel = `libs-api/${route}.json`;
+        mkdirSync(dirname(join(apiDir, route)), { recursive: true });
+        writeFileSync(
+          join(apiDir, route + ".json"),
+          `${JSON.stringify({ mainClass: "", body: libUnitBodyHtml(info, linkTable, stemRoute, pkgPages.get(pkg)).body })}\n`,
+        );
+        const title = `${route} — the rho extension libraries`;
+        const zhTagline = LIBS_COPY.zh[`lib.tagline.${route}`];
+        if (zhTagline === undefined || zhTagline.trim() === "") {
+          throw new Error(`LIBS_COPY's zh dictionary lost the lib.tagline.${route} tagline`);
+        }
+        copyEn[`lib-unit.title.${route}`] = title;
+        copyEn[`lib-unit.meta.${route}`] = `${info.tagline} This page is the module's generated reference: every pub function with its signature and doc comment, its types and impl blocks, and the module's full source.`;
+        copyZh[`lib-unit.title.${route}`] = `${route} — rho 扩展库`;
+        copyZh[`lib-unit.meta.${route}`] = `${zhTagline} 本页是该模块自动生成的参考页：每个 pub 函数连同签名与文档注释、类型与实现，以及模块的完整源码。`;
+        routeEntries.push([`libs/${route}`, `pages/libs-units/lib-${route.split("/").join("-")}.tsx`]);
+        manifestRoutes.push(`libs/${route}`);
+        writeFileSync(
+          join(SITE, "app", "pages", "libs-units", `lib-${route.split("/").join("-")}.tsx`),
+          [
+            `// Generated by prepare.mjs from packages/rho-libs/${pkg}/${info.mod}${info.sub !== undefined ? `/${info.sub}` : ""} — do not edit.`,
+            `//`,
+            `// The route module for /libs/${route}: the module's generated`,
+            `// reference body (app/data/generated/${dataRel}, built by rho doc`,
+            `// from the package's own source) on its own route chunk. The shared`,
+            `// frames and copy layers live in the site's sources.`,
+            ``,
+            `import { LibsUnitPage } from "../libs-unit";`,
+            `import { LIB_UNIT_PAGES_COPY } from "../../data/generated/libs-unit-copy";`,
+            `import { registerCopy } from "../../../src/assets/i18n";`,
+            `import data from "../../data/generated/${dataRel}";`,
+            ``,
+            `// Registered at module scope so the prerendered chrome (topbar, footer,`,
+            `// meta) renders the page's full copy.`,
+            `registerCopy(LIB_UNIT_PAGES_COPY);`,
+            ``,
+            `export function meta() {`,
+            `  return [`,
+            `    { title: LIB_UNIT_PAGES_COPY.en["lib-unit.title.${route}"] },`,
+            `    {`,
+            `      name: "description",`,
+            `      content: LIB_UNIT_PAGES_COPY.en["lib-unit.meta.${route}"],`,
+            `      "data-i18n-attr": "content:lib-unit.meta.${route}",`,
+            `    },`,
+            `  ];`,
+            `}`,
+            ``,
+            `export default function LibsUnit${route.split("/").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("")}() {`,
+            `  return <LibsUnitPage route="${route}" body={data} />;`,
+            `}`,
+            ``,
+          ].join("\n"),
+        );
+      }
+    }
+  }
+
+  writeFileSync(
+    join(GENERATED, "libs-unit-copy.ts"),
+    [
+      `// Generated by prepare.mjs from packages/rho-libs/*, src/assets/libs-copy.ts`,
+      `// and src/assets/std-copy.ts — do not edit.`,
+      `//`,
+      `// The libraries' pages' per-route copy layer: the package pages' and the`,
+      `// module pages' titles and meta descriptions, one pair per route. The`,
+      `// English taglines are the ones prepare.mjs parses out of the modules'`,
+      `// own headers (the same texts LIBS_COPY carries, which the site tests`,
+      `// pin to the sources); the Chinese taglines ride LIBS_COPY's zh`,
+      `// dictionary, so the two surfaces cannot disagree. Titles and metas`,
+      `// are the formulaic frames around those taglines.`,
+      ``,
+      `import type { Copy } from "../../../src/assets/i18n.js";`,
+      ``,
+      `export const LIBS_PKG_PAGES_COPY: Copy = {`,
+      `  en: ${JSON.stringify(Object.fromEntries(Object.entries(copyEn).filter(([key]) => key.startsWith("libs-pkg.") || key.startsWith("libs.pkg.lede.note."))), null, 2).replaceAll("\n", "\n  ")},`,
+      ``,
+      `  zh: ${JSON.stringify(Object.fromEntries(Object.entries(copyZh).filter(([key]) => key.startsWith("libs-pkg.") || key.startsWith("libs.pkg.lede.note."))), null, 2).replaceAll("\n", "\n  ")},`,
+      `};`,
+      ``,
+      `export const LIB_UNIT_PAGES_COPY: Copy = {`,
+      `  en: ${JSON.stringify(Object.fromEntries(Object.entries(copyEn).filter(([key]) => key.startsWith("lib-unit."))), null, 2).replaceAll("\n", "\n  ")},`,
+      ``,
+      `  zh: ${JSON.stringify(Object.fromEntries(Object.entries(copyZh).filter(([key]) => key.startsWith("lib-unit."))), null, 2).replaceAll("\n", "\n  ")},`,
+      `};`,
+      ``,
+    ].join("\n"),
+  );
+
+  writeFileSync(
+    join(GENERATED, "libs-routes.ts"),
+    [
+      `// Generated by prepare.mjs — do not edit.`,
+      `//`,
+      `// The route table's libs entries: one route per package page and per`,
+      `// module/sub-module page, pointing at the generated page module the`,
+      `// route renders. The route table (app/routes.ts) and the prerender`,
+      `// list (react-router.config.ts) both read this, so the router can only`,
+      `// prerender pages this build generated.`,
+      ``,
+      `export const LIBS_ROUTES: ReadonlyArray<readonly [string, string]> = ${JSON.stringify(routeEntries)};`,
+      ``,
+    ].join("\n"),
+  );
+
+  writeFileSync(
+    join(GENERATED, "libs-manifest.json"),
+    `${JSON.stringify({ routes: manifestRoutes, packages: [...LIB_PKG.keys()], subs: Object.fromEntries(manifestSubs) })}\n`,
+  );
+
+  console.log(`  libs pages: ${routeEntries.length + 1} routes under /libs`);
+}
+
+/* The libraries' pages (the block above the style guide's): the tree
+   documented once, the pages written from it. */
+const libDocs = libModuleDocs();
+const libLinkTable = buildDocLinkTable([...libDocs].map(([route, info]) => [info.stem, info.doc]));
+const libStemRoute = new Map([...libDocs].map(([route, info]) => [info.stem, route]));
+writeLibsPages(libDocs, libLinkTable, libStemRoute);
+
 /* The style guide page (/docs/spec/style): spec/style.md rendered into the
    page's body, headed by the same page-head shape the other docs pages
    use. The head's copy (eyebrow, title, lede) is bilingual — the keys
@@ -3199,7 +3930,7 @@ writeFileSync(
 );
 
 /* The playground's embedded std sources, split per package and per module
-   (the packages law's chunk law, item 55): one generated file per module
+   (the packages law's chunk law): one generated file per module
    under app/data/generated/std-sources/<pkg>/<module>.ts, one index per
    package assembling the record, and the top-level std-sources.ts barrel
    the page's engine imports lazily (src/assets/std-embed.ts) — a route
@@ -3246,30 +3977,36 @@ for (const unit of stdUnitsNeeded) {
 const libSourceExports = [];
 for (const [pkg, mods] of LIB_PKG) {
   mkdirSync(join(stdSourcesDir, pkg), { recursive: true });
-  const names = [];
+  // The package index's entries: { file, key } — the file beside the index
+  // and the import route the record keys it under (`binary/io`,
+  // `graphics/linalg/vec`). The bindings are positional (`m0`, `m1`, …),
+  // so a file name's dashes and a stem's characters never reach an
+  // identifier.
+  const entries = [];
   const pkgRoot = join(REPO, "packages", "rho-libs", pkg);
-  for (const mod of mods) {
-    const source = unitCompositeText(pkgRoot, mod);
+  const emit = (file, route, source, header) => {
+    if (entries.some((entry) => entry.file === file)) throw new Error(`the embedded sources' file name '${pkg}/${file}' collided`);
     writeFileSync(
-      join(stdSourcesDir, pkg, `${mod}.ts`),
-      "// Generated by prepare.mjs from packages/rho-libs/" +
-        pkg +
-        "/" +
-        mod +
-        " — do not edit.\n" +
-        "// One module of @rho-libs/" +
-        pkg +
-        ": the file the package's index gathers.\n" +
-        "export default " +
-        JSON.stringify(source) +
-        ";\n",
+      join(stdSourcesDir, pkg, `${file}.ts`),
+      `// Generated by prepare.mjs from packages/rho-libs/${header} — do not edit.\n` +
+        `// One module of @rho-libs/${pkg}: the file the package's index gathers.\n` +
+        `export default ${JSON.stringify(source)};\n`,
     );
-    names.push(mod);
+    entries.push({ file, key: route });
+  };
+  for (const mod of mods) {
+    emit(mod, `${pkg}/${mod}`, unitCompositeText(pkgRoot, mod), `${pkg}/${mod}`);
+    // A directory module's sub-modules carry NO record entries: the
+    // namespace law merges a directory module's sub-modules into one
+    // namespace at the parent, so `graphics/linalg/vec` is not an
+    // importable unit — the sub-module pages' source panels carry no
+    // playground door, and a hand-typed sub import answers the planner's
+    // clean refusal instead of a wall of type errors.
   }
-  const imports = names
-    .map((mod) => `import ${bindingOf(mod)} from "./${mod}.ts";`)
+  const imports = entries
+    .map((entry, at) => `import m${at} from "./${entry.file}.ts";`)
     .join("\n");
-  const body = names.map((mod) => `  "${pkg}/${mod}": ${bindingOf(mod)},`).join("\n");
+  const body = entries.map((entry, at) => `  "${entry.key}": m${at},`).join("\n");
   writeFileSync(
     join(stdSourcesDir, pkg, "index.ts"),
     "// Generated by prepare.mjs from packages/rho-libs/" +
@@ -3406,6 +4143,7 @@ const COPY_LAYERS = {
   EXAMPLES_COPY,
   STD_COPY,
   STD_UNIT_COPY,
+  LIBS_COPY,
   SPEC_COPY,
   STYLE_COPY,
   CHANGELOG_COPY,

@@ -7,6 +7,7 @@ import { parse, ParseResult } from "./parser.js";
 import type { FnDecl, Item } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
+import { incrementalDebugLevel } from "./incremental.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { devirtualizeCalls } from "./devirt.js";
@@ -26,6 +27,7 @@ import { coalesceTempLocals } from "./coalesce.js";
 import { elideBorrowSandwiches, elideIndexedElementRetains, elideReadOnlyCallRetains } from "./rcborrow.js";
 import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
+import { buildUnwindPads, UnwindPadResult } from "./unwind.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
@@ -500,6 +502,13 @@ function compileChecked(
     sourceFiles?: { path: string; base: number; source: string }[];
     /** The root source, for the Result-main Err site suffix (see lowerModule). */
     source?: string;
+    /**
+     * The host's function-reuse cache (`ProjectOptions.reuse`): with the
+     * compile's loaded-file table (the existing `sourceFiles`), the
+     * incremental-lowering session's inputs. Absent: every compile lowers
+     * everything.
+     */
+    reuse?: ProjectOptions["reuse"];
   } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
@@ -520,11 +529,15 @@ function compileChecked(
   // (off: the call compiles to nothing, its condition never evaluated). The
   // instrumented `"full"` spelling implies the plain debug instruments and
   // adds the step hook (the lowering inserts the rho_debug.step sites).
-  const ir = lowerModule(checked, {
+  const lowerOpts = {
     ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
     ...(opts?.build?.overflow !== undefined ? { overflow: opts.build.overflow } : {}),
     ...(opts?.build?.sourcemap !== undefined ? { sourcemap: true } : {}),
+    // The panic mode (item 129): the unwind build allocates the defer
+    // registrations' pad flags and records the landing-pad facts. Abort
+    // (the default) lowers exactly as before.
+    ...(opts?.build?.panic === "unwind" ? { panic: true as const } : {}),
     // The static data's base: the dynamic-core shape's relocated pool rides
     // the same build options the emitter reads — one value, two sides (the
     // lowering bakes every literal address with it; the emitter segments and
@@ -533,7 +546,23 @@ function compileChecked(
     ...(opts?.strengthDivRemOpt !== undefined ? { strengthDivRem: opts.strengthDivRemOpt } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
-  });
+    ...(opts?.reuse !== undefined && opts?.sourceFiles !== undefined
+      ? { reuse: opts.reuse, files: opts.sourceFiles }
+      : {}),
+  };
+  const ir = lowerModule(checked, lowerOpts);
+  if (incrementalDebugLevel()) {
+    // The incremental layer's own trace: the session's counters, one line
+    // per compile (the reuse decisions themselves trace under the same env
+    // in incremental.ts; a cache the host asked to collect names prints
+    // them beside the counts).
+    const session = opts?.reuse?.last;
+    const lowered = session?.names.lowered ?? [];
+    const reused = session?.names.reused ?? [];
+    console.error(
+      `[incremental] lowered ${session?.stats.lowered ?? 0} reused ${session?.stats.reused ?? 0} fellBack ${session?.stats.fellBack ?? 0}${lowered.length > 0 ? ` lowered=${JSON.stringify(lowered)}` : ""}${reused.length > 0 ? ` reused=${JSON.stringify(reused)}` : ""}`,
+    );
+  }
   // The canonical-flat thunk doors (canonical.ts): the flat wire form's
   // boundary — injected right after lowering and BEFORE the escape pass, so
   // the whole pass chain and the RC balance check see ordinary IR. The
@@ -700,6 +729,29 @@ function compileChecked(
     };
   }
 
+  // The unwind build's landing pads (item 129): composed after the balance
+  // verifier (the pad's drop walk is the recorded frames' walk; the pad's
+  // defer bodies were rc-inserted as a second body) and verified — the
+  // composition's own law, E0901. An abort build never reaches this: no
+  // function carries pad facts, and today's bytes stand.
+  let unwindPads: UnwindPadResult | undefined;
+  if (opts?.build?.panic === "unwind") {
+    unwindPads = buildUnwindPads(ir);
+    if (!unwindPads.ok) {
+      return {
+        ok: false,
+        ir,
+        rcVerify,
+        diagnostics: [
+          ...checked.diagnostics,
+          ...unwindPads.diagnostics.map((d) =>
+            makeError(`unwind landing pad in '${d.func}': ${d.message}`, makeSpan(0, 0), "E0901"),
+          ),
+        ],
+      };
+    }
+  }
+
   // The `content` build-id mode resolves here, where the compile's own
   // inputs are in hand: the composite source plus the defines (the identity
   // inputs, contentIdentityInput's framing) digest to the recorded string.
@@ -751,6 +803,27 @@ export function compileWithForcedRcVerify(
   forcedRcVerify: RcVerifyResult,
 ): CompileResult {
   return compileChecked(checked, undefined, forcedRcVerify);
+}
+
+/**
+ * Run the lowering stage alone on an already-checked module — the
+ * incremental-lowering pins read the PRE-pass module this way: they compare a
+ * replayed unit's lowering against the same program's fresh lowering before
+ * any optimizing pass can touch either. Not part of the supported API; do
+ * not call from production code.
+ */
+export function lowerCheckedForTest(
+  checked: CheckResult,
+  opts?: {
+    reuse?: ProjectOptions["reuse"];
+    sourceFiles?: { path: string; base: number; source: string }[];
+  },
+): IrModule {
+  return lowerModule(checked, {
+    ...(opts?.reuse !== undefined && opts?.sourceFiles !== undefined
+      ? { reuse: opts.reuse, files: opts.sourceFiles }
+      : {}),
+  });
 }
 
 /** One multi-file compilation: the compile result plus project bookkeeping. */
@@ -1471,6 +1544,11 @@ export {
 } from "./lexer.js";
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece, RawStringLayoutError } from "./lexer.js";
 export { parse } from "./parser.js";
+// The incremental-lowering cache (item 117): a host holds one across rebuilds
+// and passes it as `ProjectOptions.reuse`; the lowering stage re-lowers only
+// the functions whose lowering inputs moved and replays the rest, verified.
+export { FunctionReuseCache, reuseOptionsKey } from "./incremental.js";
+export type { ReuseFile, ReuseLowerOptions, ReuseStats, ReuseNameTrace } from "./incremental.js";
 export type { ParseResult };
 export { format, formatResult, formatConstDefault, formatConstArgExpr } from "./format.js";
 export type { FormatResult } from "./format.js";
@@ -1514,7 +1592,8 @@ export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, ABI_RECORD, ABI_VALUE_KIND_CODES, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, isObjectValue, isArrayValue, isCollectionValue } from "./abi.js";
-export { doorNameOf, linkImportModule, signatureContentHash, structuralSpelling, fnv1a64Hex, pruneLinkedModule, verifyLinkDoors } from "./link.js";
+export { doorNameOf, linkImportModule, signatureContentHash, structuralSpelling, fnv1a64Hex, pruneLinkedModule, verifyLinkDoors, registerLinkTypes } from "./link.js";
+export type { LinkTypeRegistration } from "./link.js";
 export type { RhoAbiLink, RhoAbiLinkDoor, RhoAbiLinkFuncEdges, RhoAbiCoreRequires } from "./abi.js";
 export { hostFunctionBridge, bridgeValType } from "./hostbridge.js";
 export { OPTIONAL_TABLE_EXPORT } from "./wasm/emit/exportsurface.js";
@@ -1522,7 +1601,7 @@ export type { BridgeValType } from "./hostbridge.js";
 export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind, RhoAbiCollectionKind } from "./abi.js";
 export { generateAbiJson } from "./abijson.js";
 export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
-export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
+export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, CORE_REGISTRY_EXPORT, CORE_TYPE_ID_BASE, CORE_REGISTRY_MAX_ENTRIES, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_COUNT_ADDR, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {

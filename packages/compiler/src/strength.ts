@@ -224,6 +224,25 @@ function reduceFunc(fn: IrFunc): void {
     if (
       prod !== undefined &&
       (instr!.k === "loadLocal" || instr!.k === "declareLocal" || instr!.k === "storeLocal") &&
+      !(ctx !== undefined && ctx.innerLists.has(prod.list)) &&
+      !reachesInd(local, ind, depth)
+    ) {
+      // THE FROZEN-VALUE LAW: a write-once copy whose chain never reaches the
+      // induction is a frozen scalar — the register reads the copy itself,
+      // never a re-derivation through its producer chain. Descending here
+      // used to re-derive e.g. `intLen = i - intStart` into `i - i` over a
+      // multi-write `i`, canceling two reads taken at different program
+      // points into the constant 0 — the register base then dropped a whole
+      // term (scanNumber's frac-digit loop built exactly this shape once the
+      // item-99 stage-C hoist let push-bearing loops qualify, and every
+      // parseF64 digit after the integer part read the wrong element). A
+      // copy that DOES reach the induction still descends: the unroll's
+      // substituted index copies must resolve at the induction's own rate.
+      return { atoms: new Map([[local, 1]]), c: 0 };
+    }
+    if (
+      prod !== undefined &&
+      (instr!.k === "loadLocal" || instr!.k === "declareLocal" || instr!.k === "storeLocal") &&
       ctx !== undefined &&
       !ctx.innerLists.has(prod.list) &&
       reachesInd(local, ind, depth)

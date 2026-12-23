@@ -687,13 +687,18 @@ function parseRhoAbiPayload(wasm, start, end) {
       const result = hasResult ? materialize(readEdge()) : undefined;
       // The optional cells: a 0 byte spells the hard import; a 1 byte
       // spells an `optional` extern, followed by its slot in the module's
-      // exported `rho_optional` table.
+      // exported `rho_optional` table. The throws cell rides after them:
+      // a 0 byte the default law, a 1 byte a `throws`-marked group whose
+      // boundary catches the host exception into the row's own Result.
       const optionalByte = byte();
       if (optionalByte !== 0 && optionalByte !== 1) fail(`unknown optional byte ${optionalByte}`);
       const optional = optionalByte ? { slot: u32() } : undefined;
+      const throwsByte = byte();
+      if (throwsByte !== 0 && throwsByte !== 1) fail(`unknown throws byte ${throwsByte}`);
       const entry = { module, name: field, params, paramNames };
       if (result !== undefined) entry.result = result;
       if (optional !== undefined) entry.optional = optional;
+      if (throwsByte) entry.throws = true;
       rows.push(entry);
     }
     return rows;
@@ -942,9 +947,11 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // The identity fields (chapter 1 and 2's law): the numbering starts at
     // abi 1.0 / core 1.0 with the record grammar; the bare compile records
     // no compiler version and no build id, a pure module records no feature
-    // and no capability, and the core pair is the core counter's own.
+    // and no capability, and the core pair is the core counter's own
+    // (core 1.1 is the type registry's addition — the intern and the
+    // provider reserve's registry region).
     assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 3 }, "the numbering restarted at 1.0 with the record grammar; 1.3 is the link and core records (1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
-    assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 0 }, "the core counter restarts at 1.0 beside it");
+    assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 1 }, "the core counter restarts at 1.0 beside it; 1.1 is the type registry");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
     assert.equal(FIXTURE_ABI.compilerVersion, "");

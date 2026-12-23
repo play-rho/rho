@@ -64,6 +64,9 @@ export const SHARED_COPY: Copy = {
     // ABI52 lane: the ABI spec page joins the docs panel after style.
     "nav.abi": "ABI",
     "nav.std": "Std",
+    // The @rho-libs packages' pages join the Lib group after std (the
+    // libraries' module pages).
+    "nav.libs": "Libs",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
     // SITEDOCS lane: the two keys below were appended as one contiguous block
@@ -101,6 +104,10 @@ export const SHARED_COPY: Copy = {
     "card.noMain": "This program does not define a main function.",
     "card.runtimeError": "Runtime error: {error}",
     "card.stopped": "Stopped: the program did not finish within {seconds} seconds.",
+    // The three named time caps (runner.ts): the engine download, the
+    // compile, the run — each with its own copy, the run's above.
+    "card.cap.download": "Stopped: the compiler engine took longer than {seconds} seconds to download — check your connection and run again.",
+    "card.cap.compile": "Stopped: compiling took longer than the {seconds}-second ceiling, so the run did not start.",
     "card.noCompile": "The program did not compile.",
     "card.compilerError": "The compiler could not be loaded: {error}",
     // SITECODE lane: the cards' playground affordance (the build-time link's
@@ -115,6 +122,17 @@ export const SHARED_COPY: Copy = {
     "card.copy": "Copy",
     "card.copied": "Copied",
     "card.copy.manual": "Selected — copy it from the card",
+    // The interactive lesson's two stdin doors: the pre-filled form's label
+    // and the terminal line's placeholder and EOF affordance (the terminal
+    // line shows only while a suspended run is asking for input).
+    "card.stdin.label": "stdin",
+    "card.stdin.placeholder": "type a line, press Enter",
+    "card.stdin.eof": "EOF",
+    // The guide's quiz verdicts: the choices' copy lives in the guide's own
+    // layer (guide-copy.ts); the answer itself lives in guide-blocks.ts.
+    "quiz.idle": "Pick an answer.",
+    "quiz.right": "Correct.",
+    "quiz.wrong": "Not this one — try again.",
     "common.error": "error",
     "common.warning": "warning",
     "common.objectsAlive": "{count} objects alive",
@@ -151,6 +169,8 @@ export const SHARED_COPY: Copy = {
     // ABI52 lane: appended as one contiguous block, matching the en key above.
     "nav.abi": "ABI 规范",
     "nav.std": "标准库",
+    // SITEPLACE lane: appended as one contiguous block, matching the en key above.
+    "nav.libs": "扩展库",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
     // SITEDOCS lane: appended as one contiguous block, matching the en keys above.
@@ -184,6 +204,9 @@ export const SHARED_COPY: Copy = {
     "card.noMain": "这个程序没有定义 main 函数。",
     "card.runtimeError": "运行时错误：{error}",
     "card.stopped": "已停止：程序未能在 {seconds} 秒内运行结束。",
+    // The three named time caps, zh mirror of the en keys above.
+    "card.cap.download": "已停止：编译器引擎下载超过 {seconds} 秒——请检查网络后重试。",
+    "card.cap.compile": "已停止：编译时间超过 {seconds} 秒上限，运行未开始。",
     "card.noCompile": "程序没有编译通过。",
     "card.compilerError": "无法加载编译器：{error}",
     // SITECODE lane: appended as one contiguous block, matching the en keys above.
@@ -194,6 +217,14 @@ export const SHARED_COPY: Copy = {
     "card.copy": "复制",
     "card.copied": "已复制",
     "card.copy.manual": "已选中，请从卡片中复制",
+    // The interactive lesson's stdin doors, zh mirror of the en keys above.
+    "card.stdin.label": "stdin",
+    "card.stdin.placeholder": "输入一行，按回车",
+    "card.stdin.eof": "EOF",
+    // The guide's quiz verdicts, zh mirror of the en keys above.
+    "quiz.idle": "选一个答案。",
+    "quiz.right": "答对了。",
+    "quiz.wrong": "不对——再试一次。",
     "common.error": "错误",
     "common.warning": "警告",
     "common.objectsAlive": "{count} 个对象存活",

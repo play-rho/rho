@@ -1,6 +1,6 @@
 // The trap record writer and the checked-operation emitters (bounds, division, overflow), moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_UNREACHABLE } from "./ops.js";
+import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { FN_RHO_TRAP } from "./ordinals.js";
 import { GLOBAL_LIVE_OBJECTS, GLOBAL_TRAP_OFFSET } from "./layout.js";
@@ -31,7 +31,21 @@ import { rt, smSiteMark } from "./state.js";
  * hook on its next entry. A module without a registration emits today's
  * body, byte for byte.
  */
-export function emitRhoTrapBody(resolve: (name: string) => number, fireName: string): Uint8Array {
+export function emitRhoTrapBody(resolve: (name: string) => number, fireName: string, unwindTagIndex?: number): Uint8Array {
+  // The unwind build's whole body (item 129): `throw` the trap tag — the
+  // six record words are the tag's parameters, pushed in order so the
+  // boundary's typed catch receives them in the record's own order. The
+  // record is written ONCE, at the boundary's landing (the only place the
+  // unwinding terminates), so the hook's fire moves there too and this
+  // body stays three bytes per trap site.
+  if (unwindTagIndex !== undefined) {
+    const w = new ByteWriter();
+    w.raw(encodeLocals([]));
+    for (let i = 0; i < 6; i++) w.byte(OP_LOCAL_GET).u32(i);
+    w.byte(OP_THROW).u32(unwindTagIndex);
+    w.byte(OP_END); // every body ends with `end` — reachable only past the throw
+    return w.bytes;
+  }
   // The hook variant only exists where a registration was reachable
   // (`fireName` names the rooted fire function; empty means no registration,
   // and the body is the record-then-trap shape, byte for byte).
@@ -584,4 +598,177 @@ export function emitOverflowCheck(
   w.byte(OP_IF).byte(BLOCK_VOID);
   trapCall();
   w.byte(OP_END);
+}
+
+
+// ---------------------------------------------------------------------------
+// The unwind build's boundary handlers (item 129). The shapes and their
+// byte-level facts:
+//
+// A landing pad's catch clauses' LABELS resolve OUTSIDE the try_table
+// itself — label 0 is the block immediately enclosing it (verified against
+// V8 and wasmtime) — so the wrapper nests its landing blocks inside the
+// catch's reach: `block A (void) > block B (result i32) > block C (the
+// multi-value trap landing) > block D (result exnref) > try_table`, with
+// the clauses naming D=0, C=1, B=2, A=3 and the normal completion `br 3`
+// out of all four. A landing is the code AFTER its block's end: the
+// foreign-tag landing (D's) drops the exnref and terminates; the trap
+// landing (C's) writes the record from the caught payload; the exit landing
+// (B's) hands the status to the same host import the source call would
+// have. Every landing ends in `unreachable` — the ordinary trap path the
+// host already knows.
+// ---------------------------------------------------------------------------
+
+/**
+ * One record store, address constant then stack operand: the shape both
+ * `__rho_trap`'s abort body and the boundary's trap landing use. The kind
+ * word goes LAST (the record contract).
+ */
+function storeRecordWord(w: ByteWriter, offset: number): void {
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + offset);
+}
+
+/**
+ * The trap landing's record write, from six scratch locals (the caught
+ * payload, popped deepest-first): the five non-kind words first, the kind
+ * word last, so a host reading kind != 0 after the trap sees a complete
+ * record. `scratchBase` names the first of the six consecutive i32 slots
+ * the wrapper appended to the body's locals.
+ */
+export function emitRecordStoresFromScratch(w: ByteWriter, scratchBase: number): void {
+  for (let i = 1; i < 6; i++) {
+    storeRecordWord(w, i * 4);
+    w.byte(OP_LOCAL_GET).u32(scratchBase + i);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+  storeRecordWord(w, 0);
+  w.byte(OP_LOCAL_GET).u32(scratchBase);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+}
+
+/**
+ * The trap landing's hook fire, the abort build's variant relocated: the
+ * populated-slot and no-re-entry guards, the flag set, the fire call with
+ * the record's words (the index word doubling as the Err payload string),
+ * the flag cleared — all reading the scratch locals, then the caller's
+ * `unreachable`. A module without a registration emits nothing.
+ */
+export function emitHookFireFromScratch(
+  w: ByteWriter,
+  resolve: (name: string) => number,
+  fireName: string,
+  scratchBase: number,
+): void {
+  if (fireName === "") return;
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_FN).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(0);
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_IN).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_BR_IF).u32(0);
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_IN).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(0);
+  // The fire call's words: kind, index, offset, msgPtr, msgLen, and the
+  // index word again as the Err payload string — the abort body's order.
+  w.byte(OP_LOCAL_GET).u32(scratchBase);
+  w.byte(OP_LOCAL_GET).u32(scratchBase + 1);
+  w.byte(OP_LOCAL_GET).u32(scratchBase + 3);
+  w.byte(OP_LOCAL_GET).u32(scratchBase + 4);
+  w.byte(OP_LOCAL_GET).u32(scratchBase + 5);
+  w.byte(OP_LOCAL_GET).u32(scratchBase + 1);
+  w.byte(OP_CALL).u32(resolve(fireName));
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_IN).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_END);
+}
+
+/**
+ * The instance-entry boundary's state restore lives in fe-unwind.ts
+ * (`restoreEntryState`): it reads ENTRY_SAVED_STACK, the pre-entry counter
+ * the entry's own prologue saved, so the surviving caller frames' exit
+ * discharges stay balanced.
+ */
+
+/**
+ * Wrap a FIXED RUNTIME body (the plumbing exports a host may call —
+ * `rho_drop`, the boundary allocators, the table doors, the collector and
+ * the reset) in the boundary pad: the body's own locals declaration is
+ * re-encoded with the six scratch i32 slots appended, the try_table's
+ * clauses route the trap tag to the record-writing landing and everything
+ * else (a foreign tag — none of rho's own throws, but a host door sees
+ * what a host hands it) to the bare terminator, and the trap landing
+ * writes the record from the caught payload. No hook fire and no state
+ * restore here: these boundaries are not instance entries (their callers'
+ * prologues own the resets), and the panic hook's law names the instance
+ * entries as the fire sites.
+ *
+ * The shapes are the same blocks the FuncEmitter writes (see the header):
+ * `block A (void) > block C (trap landing, the multi-value blocktype) >
+ * block D (result exnref) > try_table { catch trapTag 1, catch_all_ref 0 }`,
+ * body, `br 2`, D's landing (drop, unreachable), C's landing (record,
+ * unreachable).
+ */
+export function wrapRuntimeBodyWithBoundary(
+  body: Uint8Array,
+  parts: {
+    trapTag: number;
+    /** The interned type index of `() -> (6 x i32)` — block C's blocktype. */
+    trapBlockType: number;
+  },
+): Uint8Array {
+  // Re-encode the body's locals declaration with the six scratch slots
+  // appended: the declaration is a vector of (count, type) groups; splice
+  // one more group, coalesced with a trailing i32 run when there is one
+  // (encodeLocals re-coalesces whatever shape arrives).
+  let pc = 0;
+  const readU = (): number => {
+    let v = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      byte = body[pc++]!;
+      v |= (byte & 0x7f) << shift;
+      shift += 7;
+    } while (byte & 0x80);
+    return v;
+  };
+  const groups: { count: number; type: number }[] = [];
+  const groupCount = readU();
+  for (let g = 0; g < groupCount; g++) {
+    const count = readU();
+    const type = body[pc++]!;
+    groups.push({ count, type });
+  }
+  const instrs = body.subarray(pc, body.length - 1); // minus the final OP_END
+  const lastI32 = groups[groups.length - 1];
+  if (lastI32 !== undefined && lastI32.type === ValType.I32) lastI32.count += 6;
+  else groups.push({ count: 6, type: ValType.I32 });
+  const scratchBase = groups.reduce((n, g) => n + g.count, 0) - 6;
+
+  const w = new ByteWriter();
+  w.raw(encodeLocals(flattenGroups(groups)));
+  w.byte(OP_BLOCK).byte(BLOCK_VOID); // A — the wrapper's outermost block
+  w.byte(OP_BLOCK).s32(parts.trapBlockType); // C — the trap landing (6 x i32)
+  w.byte(OP_BLOCK).byte(REFTYPE_EXNREF); // D — the foreign-tag landing (exnref)
+  w.byte(OP_TRY_TABLE).byte(BLOCK_VOID);
+  w.u32(2); // the typed trap-tag clause + the catch_all_ref
+  w.byte(CATCH_CATCH).u32(parts.trapTag).u32(1); // trap -> C (clause-relative: 1 = C)
+  w.byte(CATCH_CATCH_ALL_REF).u32(0); // everything else -> D (clause-relative: 0 = D)
+  w.raw(instrs); // the original body's instructions (its `end` stripped)
+  w.byte(OP_END); // end try_table
+  w.byte(OP_BR).u32(2); // normal completion: inside D, 0=D 1=C 2=A
+  w.byte(OP_END); // end D — the landing carries the exnref
+  w.byte(OP_DROP);
+  w.byte(OP_UNREACHABLE);
+  w.byte(OP_END); // end C — the landing carries the six record words
+  for (let i = 5; i >= 0; i--) w.byte(OP_LOCAL_SET).u32(scratchBase + i);
+  emitRecordStoresFromScratch(w, scratchBase);
+  w.byte(OP_UNREACHABLE);
+  w.byte(OP_END); // end A
+  w.byte(OP_END); // end the function body
+  return w.bytes;
+}
+
+function flattenGroups(groups: { count: number; type: number }[]): number[] {
+  const out: number[] = [];
+  for (const g of groups) for (let i = 0; i < g.count; i++) out.push(g.type);
+  return out;
 }

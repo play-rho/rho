@@ -1083,6 +1083,167 @@ textarea:focus-visible {
   opacity: 0.8;
 }
 
+/* ---------- 5b. The guide's lesson extras: the stdin doors, the note, the list, the quizzes ---------- */
+
+/* The interactive lesson's pre-filled form (the fallback door): a small
+   labelled textarea between the source and the run strip, the same
+   surface-sunken treatment as the card bar. A JSPI engine hides it at
+   mount and offers the terminal line instead. */
+.code-card .stdin-box {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line);
+  background: var(--surface-sunken);
+}
+
+.code-card .stdin-label {
+  align-self: center;
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-mono-sm);
+  color: var(--ink-soft);
+}
+
+.code-card .stdin-form {
+  flex: 1 1 auto;
+  min-width: 0;
+  resize: vertical;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-mono-sm);
+}
+
+.code-card .stdin-form:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: 1px;
+}
+
+/* The terminal line (the JSPI door): one prompt, one input, one EOF
+   affordance, shown only while the suspended run is asking for a line. */
+.code-card .stdin-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line);
+  background: var(--surface-sunken);
+}
+
+.code-card .stdin-line[hidden] {
+  display: none;
+}
+
+.code-card .stdin-prompt {
+  flex: none;
+  font-family: var(--mono);
+  color: var(--accent);
+}
+
+.code-card .stdin-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-mono-sm);
+}
+
+.code-card .stdin-input:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: 1px;
+}
+
+.code-card .stdin-eof {
+  flex: none;
+}
+
+/* The guide's callout note: the prose column's aside, an accent seam down
+   the left and one step sunken — the same visual grammar as the card bars. */
+.guide-stop p.note {
+  padding: 10px 16px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 60%, transparent);
+  color: var(--ink-soft);
+}
+
+/* The guide's bullet list: compact, the prose column's own rhythm. */
+.guide-stop ul.guide-list {
+  margin: 0 0 var(--space-4);
+  padding-left: 22px;
+  display: grid;
+  gap: 4px;
+  color: inherit;
+}
+
+/* The quiz: the question in the prose rhythm, the choices as one row of
+   buttons wrapping, the verdict line under. Nothing in the markup marks
+   the right choice — the page engine grades against the model's key. */
+.quiz-card {
+  margin: var(--space-4) 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.quiz-card .quiz-q {
+  margin: 0;
+  font-weight: 600;
+}
+
+.quiz-card .quiz-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.quiz-card .quiz-choice {
+  padding: 7px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-mono-sm);
+  cursor: pointer;
+}
+
+.quiz-card .quiz-choice:hover {
+  border-color: var(--accent);
+}
+
+.quiz-card .quiz-choice:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: 1px;
+}
+
+.quiz-card .quiz-verdict {
+  min-height: 1.2em;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.quiz-card .quiz-verdict[data-state="right"] {
+  color: var(--ok, var(--accent));
+}
+
+.quiz-card .quiz-verdict[data-state="wrong"] {
+  color: var(--err);
+}
+
 /* ---------- 6. Syntax colors (classes emitted by @play-rho/playground) ---------- */
 
 .tok-k,
@@ -5662,6 +5823,16 @@ figure.api-doc-code .api-doc-copy:focus-visible {
 .api-members code {
   font-size: 0.86rem;
   color: var(--text);
+}
+
+/* A member row's signature code may wrap: the generated rows are bare
+   <li><code>…</code><span>…</span></li>, and the global li-code nowrap
+   made a long signature one unbreakable line — web/webgl's
+   Result[unit, WebGLResult[unit]] chains spilled the reference column
+   at desktop width. Prose inline code keeps its nowrap. */
+.api-members li code {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .api-mem-doc {

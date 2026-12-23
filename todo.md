@@ -86,130 +86,7 @@ column is the memory of the alternative, for the implementer only.
 | Source maps and DWARF | see Debugging | — |
 | The Deno target | not a target; the engines the matrix measures are Chrome, Firefox, Safari, Node, wasmtime (and JSC/SpiderMonkey in the lab) | a sixth host to shim, test and publish before five are measured |
 
-## 51. The site's pages for the libraries' modules
-
-**Why.** The site has no reference pages for `@rho-libs` modules — its
-unit pages cover the std tree — so a search for a sub-module name (`vec`,
-`png`, `histogram`) cannot land on a sub-module's page there, although
-`rho doc` already renders those pages (`rho doc graphics/linalg/vec`,
-`rho doc graphics/image/png`).
-
-**Change.** The site renders the libraries' module pages through the same
-module tree `rho doc` draws — naturally with item 55's site work, not as
-a stand-alone surface — and its search index carries the libraries'
-module names.
-
-**Acceptance.** A search for `vec`, `png` or `histogram` lands on that
-sub-module's page; the pages' signatures and doc comments are generated
-from the package's sources as the std pages' are; the site's test pins
-the libraries' pages and their search entries.
-
-## 52. The ABI — phase 5
-
-**Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
-conformance leg (a), core is a package whose bytes are identical to the
-emitted runtime's, core.builtins is rho source and `std = false` is proven.
-What the spec marks *in flight* is still open: cross-module linking.
-(Phase 4 landed: `rho
-build --lib`'s dynamic shape — `<name>.wasm` importing `rho.core` and the
-modules it uses, `<name>.js` (a one-function loader), `<name>.d.ts`,
-`<name>.abi.json`, with the loader and the glue importing their types from
-`@play-rho/runtime`'s package — and its acceptance legs, the conformance
-test's (b) and (c), the release artifact's no-name-section law with the
-`$`-prefixed-only link-export surface, and the `.d.ts` law (no `rho_*`
-identifier, every exported type through `Type.new`).) (Phase 6 landed:
-the `[host] wasi`
-setting — `none | streams | fs | full`, the manifest spelling over the
-tier recording — with `none` making `print` a compile error naming the
-setting (E0238 — the host-surface family renumbered when the
-generic-methods landing took E0237), the declared subset recorded in
-`rho_abi` with the
-fixed imports riding it, and a host binding no fs shim refusing by name
-at instantiate on `rho run`'s loader and the shared runtime loader
-alike; the bootstrap module itself is `packages/core/no_core`, landed
-whole.)
-
-**Change.** (5)
-Cross-module imports — shared memory and table, type IDs through core's
-registry resolved at instantiation by the **structural content hash** of
-the type (item 125's type pool, never a compiler's mangled name), the
-`$a…` link exports keyed by signature content hash, the two doors (`name`
-for the host, `$name` for rho) and `[link] separate = ["image"]` — over
-the record grammar and the core negotiation of item 125. The binary law is
-the decisions table's: a linked surface holds concrete types only; a
-package that wants to offer a generic item lists the instantiations under
-`[lib.instantiate]` in its `rho.toml`, each compiled into the module with
-its own `$name` door; a consumer whose instantiation is not listed gets a
-new E-code naming the two fixes (depend on the package's sources, or ask
-its owner to list the instantiation); and the consumer's link prunes the
-linked module to what the program reaches — every function the program
-does not reach has its body replaced with `unreachable` (no index remap,
-no instruction decoded), every
-unreferenced data segment is dropped whole, from the per-function callee
-and segment lists the section carries — and module and section are
-rewritten together.
-
-**Acceptance.** A consumer that reaches two of a binary dependency's
-forty exports links a module whose other thirty-eight function bodies are
-replaced with `unreachable` and whose unreferenced data segments are
-gone, with outputs
-bit-identical to the all-source build; an instantiation missing from a
-package's `[lib.instantiate]` list is refused by code with both fixes in
-the message; a type described by two separately compiled modules
-resolves to one id. The spec's *in flight* notes are gone.
-
-## 55. The std's packages — the placement remainder
-
-**Why.** The package catalog is in the tree (`spec/versions.md` states the
-law), and the three host bindings have moved: `webgl`, `webcodecs` and
-`webgpu` are units of `@rho-libs/web` beside canvas, webaudio and serial,
-so a std-only project installs no host binding's source. What the move
-left behind is the site: the std index still carries the three as std
-units (their taglines are `std.unit.*` keys), the web package has no page
-of its own, and the playground's std layer names no web unit.
-
-**Change.** The site follows the move: the three taglines leave the std
-index for a web package page, the site's per-package chunks gain the web
-package, the playground's std layer offers the web units as a dependency,
-and the libraries' module pages render through the same module tree `rho
-doc` already draws — the clause item 51 leaves open.
-
-**Acceptance.** A project depending on nothing but std installs no host
-binding's sources (the packages test's acceptance project); the web
-package's manifest names its units; the site has a web package page
-carrying the three units and the std index no longer lists them; the
-playground compiles a program importing `web/webgl`; a sub-module of a
-library has a page on the site; the capability page's host-group rows are
-unchanged.
-
 ## Runtime and system services
-
-### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
-
-**Why.** With `abort` as the only panic mode a trap leaks every resource a
-local holds — an open file, a lock, a host handle — in every host, and
-`defer` cannot keep its promise on the one path that needs it most.
-
-**Change.** `[build] panic = "unwind" | "abort"`. The default follows the
-build's browser floors: `unwind` where every target engine carries the
-exception-handling proposal, `abort` otherwise — the floors are item
-118's to measure, and until they are measured the default is `abort`.
-Under `unwind` a trap unwinds through the proposal's `try_table`: there
-is no user-visible catch, the only landing pad is the export boundary,
-and every `defer` and `Drop` between the trap and it runs in reverse
-order; `exit` (item 127) unwinds the same way. The trap record, the
-shadow stack and the trap-parity and RC-balance verifiers keep their
-laws; only the functions with cleanup carry a landing pad, and the size
-cost is recorded once under `lab/results/`. Under `abort` today's
-behaviour stands. The law lands in `spec/internals/memory.md`.
-
-**Acceptance.** Under `unwind`: a trap below three nested scopes runs
-their defers and drops in reverse order and the exit check reads zero
-live objects; `exit` inside a `defer`-guarded block runs the defers; a
-trap in a callback re-entered from a host call unwinds to the correct
-boundary and restores the frame budget; under `abort` the bytes and the
-behaviour are today's; the size record states the landing pads' cost;
-item 118's matrix names the engines whose default is `unwind`.
 
 ## Language
 
@@ -259,29 +136,6 @@ the canonical quiet NaN), and the vector conversion agrees with the
 scalar one bit for bit on all of them; the escape and RC records are
 unchanged;
 the layouts record names the packed form.
-
-### 131. Const generics
-
-**Why.** A fixed array's length and a matrix's dimensions are values the
-type system cannot name: `impl[R, C] Mat[R, C]` cannot be written, so a
-program with a 5×7 matrix has no type to use; the reference's generics
-chapter has no value parameter at all.
-
-**Change.** A type parameter may be a `const` of scalar type: `fn eye[R,
-C]() -> Mat[R, C]`, `impl[R, C] Mat[R, C] { pub fn transpose() -> Mat[C,
-R]; }`, `[T; N]` with `N` a parameter; the arguments are constant
-expressions, each distinct argument tuple instantiates under the
-monomorphizer's budget, and a generic function cannot fix a value
-parameter by arithmetic — `Mat[R, C] × Mat[C, K]` type-checks and
-`Mat[3, 3] × Mat[2, 3]` is refused naming the dimensions. Across a binary
-package the law is the decisions table's: an instantiation reaches it
-only through its list (item 52). The laws land in
-`spec/reference/generics.md`.
-
-**Acceptance.** `Mat[3, 3]` times `Mat[3, 1]` compiles and `Mat[3, 3]`
-times `Mat[2, 3]` is refused naming `3` and `2`; a `[f64; N]` summing
-function instantiates at 4,096 without unrolling; the compile-scaling
-pins hold; the reference states the law.
 
 ## The JavaScript boundary
 
@@ -348,31 +202,9 @@ parameter is checked against the instance and the type.
 **Acceptance.** A JS caller constructs a `Decoder`, calls methods,
 disposes it and the live-object count returns to zero; a use after
 `dispose` is refused by name; a `using` block in TS (explicit resource
-management) releases it; the boundary fuzz covers the handle kind; the
+management) releases it; the boundary fuzz and the security review
+(item 88) cover the handle kind; the
 `.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
-
-### 82. JS exceptions as `Result`, `Result` as a value
-
-**Why.** A host function that throws ends the rho call with a bare JS
-exception the rho side cannot see; on the other side a `Result`'s `Err`
-always throws a `RhoError`, so an expected failure in a hot loop (a parse
-miss) pays an exception and a `try/catch` that cannot tell a `TypeError`
-(argument wrong) from a business error. (The `dynamic` value type this
-item once carried is item 132.)
-
-**Change.** (1) A declared extern's group may be `throws`-marked
-(`extern "dom" throws fn …`): a host exception is caught at the boundary
-and surfaces as the extern's `Result[T, JsError]`, with `JsError {
-name, message }` and a trap mode for groups that should not catch.
-(2) `[web.results] name = "value"` per export: `Err` answers
-`{ ok: true, value } | { ok: false, error }` instead of throwing; the
-default stays `"throw"`. The `dynamic` value type this item once carried
-is item 132, split out so this item lands whole.
-
-**Acceptance.** A throwing extern is caught into `Result` with the name
-and message; a `"value"`-mode export answers both arms and its `.d.ts`
-carries the union; a host `TypeError` and a business `Err` are
-distinguishable on the JS side without parsing a message.
 
 ### 83. Asynchronous calls
 
@@ -424,7 +256,8 @@ hand-written callback version's (slices 2–3), with the leak check at zero
 and the balance checker green; an exported `async fn` answers a `Promise`
 a browser `await`s (slice 4, the Chrome leg); a cancelled loop stops at
 its next `await`; a future awaited twice is refused by name; the engine
-matrix row records Promise Integration's floors (item 118).
+matrix row records Promise Integration's floors (item 118); the security
+review (item 88) covers the future kind and the resume boundary.
 
 ### 84. Declaration polish
 
@@ -455,7 +288,8 @@ buffer.
 export answers a `Promise` in the Chrome leg; an event listener fires;
 every error a consumer can catch is a named `RhoError` with a location;
 `readonly` arrays, `Int32Array`, `Uint8ClampedArray` and `DataView`
-arguments pass the boundary tests.
+arguments pass the boundary tests, and the security review (item 88)
+rides the landing.
 
 ### 85. TypeScript → rho extern declarations
 
@@ -473,28 +307,8 @@ edits and commits.
 
 **Acceptance.** Generating from a recorded `.d.ts` produces declarations
 that compile against item 80's test host and round-trip its members;
-an unsupported member is listed; the generated file is formatted.
-
-### 88. The boundary security review rides every new kind
-
-**Why.** `docs/security-review.md` states what reopens it — "a new
-boundary surface (a new shim, a glue flavor, a value kind), an ABI
-version bump" — and items 78–87 add all three, but no acceptance clause
-anywhere says the review re-runs.
-
-**Change.** Every item that adds a boundary kind, a shim or a glue flavor
-— the thunks of item 125 with their tag and span checks, the adapters of
-item 126 included — lands with: the boundary fuzz extended to the kind, the validation laws
-pinned (nothing crosses before every argument is checked; the refusal
-names the path), the soak and leak oracles green over it, the review
-document's findings section extended and closed, and — for the shims —
-the CSP (`'wasm-unsafe-eval'`) and Subresource Integrity story of the
-new path written into `spec/abi.md` and the site's deployment page.
-
-**Acceptance.** Each of items 78–87, 125 and 126 names its review extension
-in its own acceptance; the review's "what would reopen it" list and the items
-agree; the Chrome leg re-probes the browser paths the review read only
-(item 119).
+an unsupported member is listed; the generated file is formatted; the
+generated kinds ride the boundary fuzz and the security review (item 88).
 
 ### 132. `dynamic`: JavaScript values without a declaration
 
@@ -557,111 +371,6 @@ delta on its kernel (the f64 kernel for `f64x2`, an audio kernel for
 emit tests pin the single instructions; `std/simd`'s reference lists
 the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
-
-
-### 99. The pass widenings
-
-**Why.** Each pass refuses shapes it could take, and the lab notes record
-the counts: hoist stage B (the header-neutral `allocStruct`/`allocEnum`/
-`allocClosure`/`concatN`/`storeField` calls, 1,256 pairs qualify) and
-stage C (per-receiver scans, 1,629 pairs — sound, "recorded, not landed");
-the counting-loop unrolls do not take unswitch's loops (the counter init
-sits outside the guard `if` and the init scan is same-list); the
-vectorizer refuses push-built buffers, two-receiver alias pairs and
-horizontal reductions; escape promotion refuses boxed enums, a borrowed
-field read as a mut receiver, whole-value moves between promoted locals,
-branch-select merges and the dying-container move.
-
-**Change.** Five widenings, each with its own proof, pins and A/B:
-hoist B then C; the unroll init scan across the unswitch guard; vec's
-push-built length tracking (through `rho_array_new_cap` + push), the
-alias-aware receiver pair and the horizontal add; escape's boxed-enum
-shape (a tag slot plus per-variant payload slots, with item 63's layout
-record), the field-read receiver, the whole-value move, the branch-select
-merge and the dying-container move.
-
-**Acceptance.** `lab/results/widenings.json` with one block per widening
-on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
-push-built kernel, the enum-churn kernel); every refusal that stays
-refused keeps its byte-identical pin; the compile-scaling pins hold.
-
-
-**Why.** Phases 2.5–3 landed (the lab note, `lab/notes/threads.md`, carries
-them: the futex patterns as documented library shapes in `std/atomic` —
-the handoff, the generation counter, the reusable sense-reversing barrier
-— with their three-round two-worker proofs; the browser embedding —
-`@play-rho/runtime`'s `spawnRhoWorkerPool`, the playground's threads mode
-behind the COOP/COEP headers the local preview sends and GitHub Pages
-cannot, the vite plugin's `workers` option mirroring the `--workers` law —
-with the workers-add proof reading exactly 2N on the page;
-`[build].shared-region-bytes` pinned; the per-worker trap record rendered
-located like main's; and the pool's `ready` signal, the blob-fetch law
-the vite browser E2E exposed — a page-thread main that spins on
-worker-produced flags starves the workers' Blob bootstrap, so main now
-awaits `pool.ready` and the workers-add leg passes). What remained was
-the phase the item always gated on the numbers: partitioning the bump
-heap per worker (a per-instance heap base global the host seeds
-differently per worker) would lift the no-allocation worker law.
-
-**Change — CLOSED by the probe: the numbers did not ask.** The probe
-(`lab/threads4/`, record `lab/results/threads4-heaps.json`) built the
-workload whose shape needs allocation — per element, the phase-2 128-step
-f32 chain truncated and rendered as its decimal digit bytes, the natural
-spelling a fresh heap string per element — and spelled it allocation-free
-(two region words per element, the digit fold derived by division). All
-four variants (natural serial, encoded serial, encoded at 2 and 4
-workers) print the JS replica's checksum bit for bit; the encoded
-spelling is 1.688x FASTER than the natural one on one thread; the pooled
-encoded lane wins 0.906x against its own serial twin at four workers at
-the phase-2 crossover's winning kernel point (the two-word copy narrowed
-phase 2's 0.670x and did not flip it; at two workers the copy tax flips
-it, 1.186x); and end to end the pooled no-allocation lane beats the
-natural allocating program 1.86x. The tax the numbers name is region
-traffic — copy-in, handshake, copy-out — which a per-worker heap cannot
-remove (the results still cross as bytes; RC never crosses a thread
-survives any partition), and the scratch a partition would buy is a shape
-no workload in the family needs (the encoded body is locals plus region
-words). The record's `probe` note names the law the probe surfaced: a
-pool program's declared maximum must cover the working set AND the
-geometric grow overshoot (`memory.grow` refuses whole deltas — this
-workload spells `[build].max-pages = 1024`, the default 256 failing on
-the working set, 512 on the overshoot).
-
-**Acceptance.** The probe's numbers decide, recorded under
-`lab/results/threads4-heaps.json` — they did, and they closed the item;
-no partition landed, so the allocator's single-threaded shape is
-untouched and byte-identical by construction, the RC never crosses a
-thread, and the phase-2 proofs still total exactly (the two-worker
-threads suite, 20/20, green on this lane).
-
-### 103. The real-time, atomics, queue and SIMD-lane rows
-
-**Why.** Roadmap Stage 7's remaining rows after threads: no static check
-that a real-time callback cannot allocate or grow; atomics at two widths
-with no orderings documented; no lock-free queue beyond std/parallel's
-SPSC ring; no cooperative cancellation or time-slicing for worker bodies;
-and the SIMD surface beyond the two lane families (item 96 carries the
-instructions, this item the library).
-
-**Change.** `#[real_time]` on a function: the checker proves the function
-and everything it calls allocates nothing and grows nothing (the escape
-and alloc-log analyses answer), with a located refusal at the first
-allocating call — the AudioWorklet scenario's check; `std/atomic` at
-8/16/32/64 bits with the orderings stated in the reference (seq_cst
-today; acquire/release where the proposal offers them); a lock-free MPMC
-queue over the shared region for the worker pools; cooperative
-cancellation (a flag a worker checks between chunks) and time-slicing in
-`std/parallel`'s chunk loop; `std/simd`'s library over item 96's families
-with the SIMD versions of the hot std routines (the FIR, the resample,
-the color converts), each agreeing with its scalar version exactly where
-the operation is exact.
-
-**Acceptance.** The real-time check pins an allocating callee refused by
-name and a clean one passed; the atomics' ordering pins on two workers;
-the queue's two-producer two-consumer proof; a cancelled chunked map
-stops at a chunk boundary with a clean state; each SIMD routine's
-bit-exactness pin against its scalar twin; the scenario's budget
-(zero overruns in a minute of callbacks) is measured once and recorded.
 
 ### 104. Tree-shaking's Stage 3 remainder
 
@@ -761,34 +470,6 @@ list is on the site's library pages with its reason.
 
 ## Toolchain, site and documentation
 
-### 112. The LSP's expected surface
-
-**Why.** The server has hover, completion, signature help, definition,
-references, rename, symbols, semantic tokens, inlay hints of one kind,
-quick fixes, folding, selection, highlight, call hierarchy and links —
-and no parameter-name inlay hints, no configuration of any kind, auto
-import as a quick fix rather than part of completion, no type hierarchy,
-declaration or type definition, semantic tokens without range/delta, no
-Testing panel (the `rho test` runner is invisible to the editor), a debugger
-without `setVariable` or conditional breakpoints, and a hand-written JSON-RPC
-client in the extension instead of `vscode-languageclient`.
-
-**Change.** Parameter-name inlay hints at call sites (quiet on
-single-argument calls and where overload resolution is uncertain, the
-roadmap's rule); `workspace/configuration` and `initializationOptions`
-(`rho.inlay.*`, `rho.lint.*`, `rho.format.*`); auto-import through
-completion's `additionalTextEdits`; `typeHierarchy`, `declaration`,
-`typeDefinition`; semantic tokens `range` and `delta`; the Testing panel
-(`TestController` over `rho test --list`, run and debug through `rho-dap`);
-`setVariable` and conditional breakpoints in the debugger;
-`vscode-languageclient` for cancel, progress and dynamic registration.
-
-**Acceptance.** The LSP suite pins each (inlay kinds, configuration
-change re-publishing, completion with an import edit, a `relatedInformation`
-note, the Testing panel's run and debug in the VS Code integration test,
-a conditional breakpoint in the DAP test); the feature-parity test lists
-the new capabilities.
-
 ### 116. The CLI's machine-readable surface
 
 **Why.** `test` has no JUnit or JSON reporter, `lint` no SARIF or JSON,
@@ -829,48 +510,31 @@ edit re-emits that function and its callers only; `rho api diff`
 classifies a sample of breaking, additive and patch changes correctly;
 the runbooks' steps are the ones the release workflow runs.
 
-### 118. CI: the engine matrix as GitHub Actions legs
+### 118. The engine matrix's first green composite run
 
-**Why.** The engine matrix is measured by hand (`tools/enginematrix.mjs`
-runs Chrome; Safari's contract leg is opt-in on one machine; Firefox
-has no driver — "Firefox remains unpinned"); the lab measures JSC and
-bun on one laptop. No workflow runs them, so a browser regression in
-Firefox or Safari is found by a user.
+**Why.** The repository's GitHub Actions has never run a workflow — no
+run is registered. The four legs in
+`.github/workflows/engine-matrix.yml` (the Chrome, Firefox and Safari
+contract jobs and the nightly JSC bench) exist, and their local
+equivalents answer where a machine can — the Chrome contract suite
+green, the bench measuring JSC with SpiderMonkey skipping by name, the
+Firefox leg skipping by name without a browser, the Safari leg failing
+loudly with its one-line cure (`safaridriver --enable`) — but no
+composite run has ever answered them, and `docs/engine-matrix.md`'s
+Firefox row publishes its cells from the first green run.
 
-**Change.** GitHub Actions legs (never the local gate, which stays
-`pnpm build && pnpm test`): the browser contract suite under Firefox
-(geckodriver) and Safari (the macOS runner's `safaridriver`) beside
-Chrome; the engine-startup bench leg for JSC (the macOS runner's JavaScriptCore)
-recorded per commit as the regression flags read them, and for
-SpiderMonkey only where Mozilla ships an official prebuilt `jsshell` for
-the runner — a nightly bench, never a build of the engine; the interop
-round-trip legs of the boundary value items under the three browsers. Slow legs stay
-separate scripts and separate workflow jobs; the fast suite stays
-wall-clock-free.
+**Change.** The workflows ride the repository's first pushed state and
+the legs answer on the composite: the three browser jobs and the nightly
+bench run green (SpiderMonkey stays out — Mozilla ships no official
+prebuilt `jsshell` for the runners), the bench record uploads as its
+per-commit artifact, and the Firefox cells land in
+`docs/engine-matrix.md` from the green run.
 
-**Acceptance.** The workflow files run the three browsers and the JSC bench
-leg green on the composite (the SpiderMonkey leg when its prebuilt
-exists); the bench legs upload their records;
-`docs/engine-matrix.md` is regenerated from the legs' output and says
-which cells are CI-measured.
-
-### 119. The security report policy and the Chrome re-probe
-
-**Why.** There is no `SECURITY.md` and no stated way to report a
-boundary bug; and the security review's risk 6 was "reviewed by reading,
-not probed under Chrome" — the browser legs were never re-probed where
-users run them.
-
-**Change.** `SECURITY.md` beside the changelog discipline: supported
-versions, the private reporting address, the response window, the
-disclosure law; a CI leg that runs the boundary fuzz's recorded
-adversarial corpus through the production glue in headless Chrome and
-asserts the same refusals Node answers; the review document's risk 6
-closed by the leg.
-
-**Acceptance.** `SECURITY.md` exists and the release checklist names it;
-the Chrome corpus leg is green and the review's findings section records
-its closure.
+**Acceptance.** The workflow's runs are green on the composite —
+`chrome-contract`, `firefox-contract`, `safari-contract` and the nightly
+`jsc-bench` — with the bench record uploaded as the
+`engine-startup-<commit>` artifact and the Firefox row's cells published
+into `docs/engine-matrix.md`.
 
 ### 120. The LSP's degrade laws
 
@@ -891,31 +555,6 @@ served half-way.
 **Acceptance.** Each law has a test in the LSP suite (a mocked hanging
 analysis, a throwing one, an oversized document); the extension shows
 the degraded state.
-
-### 121. The site: typed lesson blocks, interactive stdin, the three time caps
-
-**Why.** The site's guide cards compile only where a card documents a
-result; the playground's stdin is pre-filled text or a file, so
-`readLine()`'s interactive form cannot be taught; and the runner has one
-time limit for run, no named cap for the compiler or for the engine
-download.
-
-**Change.** (1) A typed block model for the guide pages (`h`, `p`,
-`list`, `code`, `table`, `note`, `rho`, `quiz`) with every `rho` block
-compiled and run by a corpus test against its stated output — in the
-`tests/examples/*.test.rho` manner (expectations in code, never in
-comments) — and every number the prose quotes recomputed by the same
-test; quizzes carry one keyed answer. (2) JSPI interactive stdin: the
-`fd_read` shim suspends through `WebAssembly.promising` and the page
-offers a terminal line, with the pre-filled form as the fallback where
-JSPI is absent. (3) Three named caps with their own copy — the engine
-download, the compile, the run — the runner's limit covering only the
-run.
-
-**Acceptance.** The corpus test fails on a drifting block or number;
-the interactive lesson runs in the Chrome leg under JSPI and falls back
-without it; each cap's message is pinned and the compile hang has its
-own.
 
 ### 123. The documentation sync
 
@@ -1149,6 +788,201 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 52: the ABI's phase 5 closes — the cross-module link whole. The
+  slice item 125's link landing carried: the `$name` doors keyed by
+  signature content hash, the two doors per export (`name` for the host,
+  `$name` for rho), the `[lib.instantiate]` instantiation lists with the
+  concrete-types-only law and its refusal codes (E0241 unlisted
+  instantiation naming the two fixes, E0242 a key that is no
+  instantiation spelling, E0243 a signature outside the door boundary),
+  the consumer's link-time pruning (unreached bodies three-byte
+  `unreachable`, unreferenced data segments dropped whole, module and
+  section rewritten together), `[link] separate`, the shared memory and
+  the rho run chain, and `rho abi`. The slice this lane added: the type
+  registry — the core instance's `__rho_core_register_type` intern keyed
+  by the structural content hash, the chain resolving every linked
+  module's registry rows at instantiation so a type two separately
+  compiled modules describe answers one canonical id, the core pair at
+  1.1, the acceptance legs (the forty-export prune counts and the
+  one-id resolution) — the law in spec/abi.md's chapters 1, 2, 4, 6, 7,
+  9 and 10.
+
+Landed — 121: the site's typed lesson blocks, interactive stdin and the
+  three named time caps. The guide page's body is a typed block model
+  (eight kinds — `h`, `p`, `list`, `code`, `table`, `note`, `rho`,
+  `quiz`) rendered at build by one renderer, and the corpus test
+  (packages/site/test/guide-corpus.test.mjs) compiles and runs every
+  `rho` card through the real compiler against the model's stated
+  result and stdout, leak-free, recomputes every number the prose
+  quotes against the model's fact table, and holds the rendered markup
+  to the model byte for byte; the three quizzes carry exactly one keyed
+  answer each, keyed in the model, graded by the page's engine from the
+  same table, and the rendered markup carries no trace of the right
+  choice. The io lesson's stdin runs through the JSPI pair (the fd_read
+  shim suspends, the worker asks the page for each line, the page
+  offers a terminal line) with the pre-filled form the fallback where
+  the engine carries no JSPI — the same lesson runs both ways, the
+  Chrome leg pinning the door the engine chose against the markup's own
+  offer. The runner's one limit became three named caps — the engine
+  download (15 s, raced, its own refusal and copy), the compile (10 s,
+  the page-thread compile's checked ceiling, its breach reporting the
+  compile-cap line and never starting the run) and the run (5 s, the
+  worker termination the old default covered, now named for what it
+  covers and covering only the run) — each cap's message pinned in both
+  languages, the compile hang's its own. The laws live in
+  docs/site-plan.md's contracts and budgets.
+
+
+Landed — 131: const generics. A type parameter may be a `const` of
+  scalar type — `struct Mat[const R: i32, const C: i32]`,
+  `fn mul[const R: i32, const C: i32, const K: i32](a: Mat[R, C], b:
+  Mat[C, K]) -> Mat[R, K]`, `[f64; N]` with `N` a parameter — the
+  arguments constant expressions folded in exact integers (the family,
+  range, division-by-zero and runtime-answer refusals one family,
+  E0244; an unpinned const at a generic call refuses E0207), one
+  compiled body per argument tuple under the monomorphizer's budget
+  (the mangled key spells the values), and nothing solves: the
+  dimensions law chains parameters by position — `Mat[3, 3]` times
+  `Mat[3, 1]` compiles and computes, `Mat[3, 3]` times `Mat[2, 3]`
+  refuses naming `3` and `2` — and a `[f64; 4096]` sum compiles the
+  loop once (two same-N call sites share the one body, a second N adds
+  exactly one). The law lives in spec/reference/generics.md's "Const
+  generics" section (its site twin with it); the pins in the compiler
+  suite's const-generics.test.ts (17 checks: instantiation, the
+  dimensions law, every refusal family, the formatter's round trip),
+  the compile-scaling pins holding beside it (scaling, constprop, the
+  soak).
+
+Landed — 119: the security report policy and the Chrome re-probe.
+  `SECURITY.md` beside the changelog: the private reporting channel
+  (the repository's own GitHub advisory flow, public reporting
+  refused), the supported-versions law (pre-0.1.0: `master` only), the
+  response windows (acknowledgment in 5 business days, a verdict in 90)
+  and the coordinated-disclosure law; the release checklist's
+  `security-policy` gate (`tools/security-policy.test.mjs`) joins the
+  runner and the doc's gate table in lockstep. The review's risk 6
+  closes: `tools/security-corpus-chrome.mjs` rides `pnpm test:browser`
+  and re-probes the boundary where users run it — the boundary fuzz's
+  recorded adversarial corpus through the production glue in headless
+  Chrome, the identical calls answered identically in both engines
+  (3,440 calls: 2,088 refusals byte for byte, 1,352 valid calls bit
+  exact, zero live objects either side), Node's leg auditing the
+  corpus's own law first; docs/security-review.md carries the dated
+  re-probe section and the findings row's closure.
+
+Landed — 88: the boundary security review rides every new kind. The
+  standing law lands with its first re-run: every landing that adds a
+  boundary kind, a shim or a glue flavor carries the boundary fuzz extended
+  to the kind, the validation laws pinned (nothing crosses before every
+  argument is checked; the refusal names the path), the soak and leak
+  oracles green over it, and docs/security-review.md's findings extended
+  and closed — the shims' CSP (`'wasm-unsafe-eval'`) and Subresource
+  Integrity story rides the landing that adds shims (item 125's thunks and
+  item 126's adapters are unlanded, and no landing since the first review
+  has fired the clause). The first re-run covers the throws-and-results
+  surface — item 82's throws externs and [web.results] value mode, item
+  79's collection kinds confirmed riding their existing rows, and
+  #[real_time], the f64/i64 reduction families, the unwind panic mode and
+  the record grammar's slice 1 reviewed as adding no boundary surface: the
+  fuzz's throws battery (the catch law's two facts, the poisoned Ok arm's
+  fresh-instance refusal over the audited Ok-arm pool) and value-mode
+  battery (the argument law unchanged, both arms values, the leak law on
+  both), the corpus leg extended to 3,569 calls — 2,128 refusals byte for
+  byte in both engines — and the export Result's two hostile-module doors
+  (the span law, the tag law) probed with hand-built modules under both
+  modes and pinned in packages/cli/test/web-results.test.mjs. The record's
+  dated section closes with no hole found and no new accepted risk, and
+  items 81, 83, 84 and 85 name their review extension in their own
+  acceptance now.
+
+Landed — 117: packaging — incremental builds, API stability, publishing.
+  The function-level reuse layer over the compile cache (item 114's
+  cache, compiler incremental.ts, ProjectOptions.reuse): a function's
+  lowering inputs fingerprint (its checked declaration, the checker's
+  resolved view, every resolved callee — recursively), an edit
+  re-lowers the edited function and its callers only and replays every
+  other function's recorded delta, and the rebuilt module is pinned
+  byte-identical to a from-scratch compile; the watch loop and the
+  vite, esbuild and webpack plugins hold one cache per project across
+  rebuilds, rho dts runs the declaration pass over a worker pool once a
+  tree is big enough printing the serial pass's exact lines, and
+  lab/incremental-scaling.mjs records the 2,000-file numbers (a leaf
+  edit re-lowers 3 of 22,002 functions, bytes identical) under the fast
+  suite's incremental-scaling gate. `rho api diff <from.wasm>
+  <to.wasm>` classifies two builds' rho_abi tables by the versioning
+  policy's classes — breaking, additive, patch — exit 0 only
+  additive/patch, the classification pinned on modules the real
+  compiler built, the policy's enforcement section stating the tool is
+  in (spec/versions.md). The publishing runbooks in
+  docs/release-gates.md — rho package's zip, the npm dist-tag law, the
+  Marketplace package — each written as the steps the release workflow
+  actually runs; the word to publish stays the owner's, nothing
+  uploaded by the flow.
+
+Landed — 129: unwinding traps — `[build] panic = "abort" | "unwind"`
+  joins the manifest and the profiles, `abort` the default (the floor
+  measurement, lab/results/exception-handling.json, found wasmtime 40
+  refusing the proposal's bytes; docs/engine-matrix.md carries the
+  decision and names the engines whose default is `unwind` the day every
+  floor answers yes). Under `unwind` a trap — and a `std/process` exit —
+  throws the module's tags and unwinds through the exception-handling
+  proposal's `try_table`: every cleanup-carrying function carries a
+  landing pad that replays its not-yet-run defers (flag-guarded, reverse
+  registration order) and drops its frames' slots (reverse
+  initialization order, replay-safe by the slot discipline) before
+  rethrowing outward; the unwinding terminates at the instance entries
+  (the trap landing writes the record, fires the hook, and restores the
+  frame budget to the pre-entry value the entry's prologue saved) and at
+  the plumbing doors' typed catch; `std/process`'s exit throws the
+  module's exit tag at the call site and the boundary's exit landing
+  hands the status to the host import after the pads, so `RhoExit`
+  surfaces with the record clean and the instance usable. Under `abort`
+  today's bytes stand (unset/abort agreement pinned). The law lives in
+  spec/internals/memory.md, the pins in the compiler suite's
+  unwind.test.ts plus the CLI wasmopt suite's composition leg (Binaryen
+  125, --all-features -O2, the optimized trap run's audit byte-equal),
+  the pads' verifier refuses with E0901 (the emit block's next code,
+  gap-free), and the size cost is recorded once in
+  lab/results/unwind-pads.json (116 bytes one-time, 546 over nine
+  cleanup-carrying functions, 8.3%).
+
+
+Landed — 99: the pass widenings. Hoist stages B+C (the header-neutral
+  kinds, the per-receiver alias judge), the counting-loop unroll's init
+  scan crossing the unswitch guard, vec's push-built tracking, the
+  min-bound pair and the f64/i64 reduction families (the reduction law
+  stays f32/i32 — the new families gain only the min-bound law), and
+  escape's five promotion shapes behind the strength reducer's
+  frozen-value law — the A/B in lab/results/widenings.json (corpus
+  median 1.005x, reference parity byte-identical), the law in
+  spec/internals/pipeline.md's "The pass widenings" section and
+  spec/internals/memory.md's escape-promotion section.
+
+
+Landed — 103: the real-time, atomics, queue, cancellation and
+  SIMD-library rows. `#[real_time]` proves a callback and its whole call
+  graph allocation-free before the program runs (E0245, the first
+  allocating call named with the hops; the law in
+  spec/reference/realtime.md, the pins in the compiler suite's
+  realtime.test.ts); `std/atomic` carries the 8/16/32/64 width matrix,
+  the module doc's THE ORDERINGS and THE WIDTH MATRIX, the law in
+  spec/reference/atomics.md and the two-worker orderings proof
+  (tests/threads/orderings.rho, three rounds); `std/parallel` grows the
+  bounded MPMC queue (the Vyukov turnstile over the shared region, the
+  two-producer two-consumer proof in tests/threads/queue-mpmc.rho) and
+  cooperative cancellation in the chunk loop (the cancelled chunked
+  map's clean-boundary proof in tests/threads/cancel-map.rho); and the
+  SIMD library over item 96's families: the FIR, the resampler and the
+  BT.601 converts' accelerated arms, bit-identical to their scalar
+  twins on every input — the pins in
+  std/tests/{dsp,audio,yuv}_simd_api.rho, both-builds agreement in
+  tools/capabilities.test.mjs, the A/B in
+  lab/results/simd-library.json (fir 4.3x, resample 1.3x, yuv 12x; the
+  reversed FIR the honest no-go), the refusal and exactness law in
+  std/simd's THE LIBRARY section and spec/reference/types.md's V128
+  chapter. The audio-callback overrun budget — the one acceptance line
+  that is a measurement, not a lever — rides item 107's scenarios.
+
 Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
   pool and the one reader are in; the ban on new section readers and
   positional fields lifts, and every addition now rides the grammar (a
@@ -1198,30 +1032,45 @@ Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   (borrowRecv, three value pins), the A/B in
   lab/results/slice-window-ab.json.
 
+Landed — 55 and 51: the placement remainder, the site follows the
+  packages law. The std index lists no host binding: webgl, webcodecs
+  and webgpu are @rho-libs/web units beside canvas, webaudio and
+  serial, their taglines moved off the std copy layer, so a std-only
+  project installs no host binding's source (the packages test's
+  acceptance project, the web package's manifest naming its units).
+  The libraries have their own site surface: /libs/ indexes the
+  packages, /libs/<pkg>/ carries each package's modules, and every
+  module and sub-module renders a generated reference page through the
+  same rho doc pipeline the std pages run — the signatures, doc
+  sections and the full source panel generate from the package sources;
+  the search index carries every libs route plus one exact-title entry
+  per sub-module (vec, png, histogram land on their pages); a
+  sub-module page is a read-only namespace slice (no playground door,
+  no shipped composite). The playground's std layer offers the
+  @rho-libs modules as a dependency (a project importing web/webgl
+  compiles) and its ?std= door opens a lib route. The capability page's
+  host-group rows unchanged. The law in packages/site/README.md, the
+  pins in packages/site/test/site.test.mjs and tools/packages.test.mjs.
+
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code
 
 Wave 2 — the boundary
-  52 (5) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
-  82 exceptions and results as values · 84 declaration polish ·
+  84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·
   126 the component face (the landed tuple and
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  129 unwinding traps (after 74) ·
   130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  99 widenings ·
-  103 real-time/atomics/queues/SIMD · 104 tree-shaking
+  104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
-  55 the site follows the placement ·
-  112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
-  119 security policy · 120 LSP degrade · 121 site ·
-  123's document pass · 51 the libraries' module pages
+  118 CI matrix · 120 LSP degrade ·
+  123's document pass
 ```

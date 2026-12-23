@@ -2060,7 +2060,7 @@ describe("multi-file: the fixed resolution order around module names", () => {
   });
 });
 
-// The module law (todo item 51, phase a): a module is a file `x.rho` or a
+// The module law: a module is a file `x.rho` or a
 // directory `x/` holding the entry `mod.rho` beside its sibling units; the
 // files of a directory module share ONE namespace — a split is cut and
 // paste, no import edits, call sites unchanged — and the refusals pin the

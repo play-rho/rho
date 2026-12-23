@@ -35,11 +35,42 @@
  *     reference, and a moved-out receiver (a store consuming it) leaves the
  *     object alive with the hoisted words still naming its header.
  *
- * Every call outside the set (a user function could push through an alias;
- * an indirect call could do anything), every allocation-shape instruction
- * and every struct field store rejects the whole loop — allocations are in
- * fact header-neutral (a fresh object has no aliases), but the win does not
- * need them and the strictness is free. Per receiver the pass also demands:
+ * The strict allow-list has been widened in two recorded stages (item 99,
+ * `lab/results/widenings.json`):
+ *
+ * **Stage B — the provably header-neutral shapes.** `allocStruct`,
+ * `allocEnum`, `allocClosure`, `concatN`, `storeField` and `dropField` no
+ * longer reject the loop. A fresh object has no aliases, so constructing
+ * one (or concatenating a fresh string) cannot write +12/+20 of any
+ * existing object; a `storeField` writes a field slot of a struct — a
+ * struct has no header words, and the type system keeps field stores off
+ * collections and strings, so an array/bytes/string header is untouched;
+ * a `dropField` releases the field's reference — `rho_drop` writes the
+ * +0 strong count and nothing else, and the released object stays pinned
+ * by any surviving reference. Every other allocation-shape instruction
+ * still rejects the whole loop.
+ *
+ * **Stage C — the per-receiver scan.** A call outside the header-neutral
+ * set (a user function, a runtime mutator or consumer, `rho_str_concat`
+ * and friends) no longer rejects the loop wholesale: it rejects only the
+ * receivers it can actually reach. The reach proof is alias-identity:
+ * each argument's identity root is chased through write-once copies
+ * (`loadLocal`, `declareLocal` init, `storeLocal` src) to a birth
+ * instruction; two roots name the same object when they are the same
+ * instruction, and a receiver is poisoned by a call when some argument
+ * shares its root or either side's root is unknown and both locals are
+ * heap-typed (an unknown root — a parameter, a multi-write local, a call
+ * result that may return an existing object, a shared static string —
+ * may alias anything of its type). This is sound without an alias
+ * analysis because rho locals escape only through call arguments and
+ * closure captures: a call whose arguments name no alias of the receiver
+ * can touch its header only through a wild store, and the wild unchecked
+ * sets and `callIndirect` still reject the whole loop. `drop` stays an
+ * exact-local death: dropping an alias decrements one reference while the
+ * receiver's own local still pins the object, so only a drop of the
+ * receiver's own local refuses it.
+ *
+ * Per receiver the pass also demands:
  * the receiver local is never written or dropped inside the loop (the hoist
  * reads the local once at loop entry, so the object must stay pinned), and
  * every site on it is borrowed-receiver (`borrowRecv`, set by rc-insert) —
@@ -89,6 +120,7 @@
  */
 
 import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
+import { walkInstrs, writerOf } from "./irwalk.js";
 
 /** Element-access helpers whose call can never write an object header. */
 const HEADER_NEUTRAL: ReadonlySet<string> = new Set(
@@ -143,6 +175,93 @@ type RhoType = IrLocal["type"];
 
 const I32_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
 
+/**
+ * The stage-B kinds: provably header-neutral instructions the strict scan
+ * used to reject wholesale. A fresh object has no aliases (hoist.ts's own
+ * allocation argument), a struct field store touches a struct's own field
+ * words, and a drop writes only the +0 strong count of the released
+ * reference — never the +12/+20 words the hoist reads.
+ */
+const HEADER_NEUTRAL_KINDS: ReadonlySet<IrInstr["k"]> = new Set([
+  "allocStruct",
+  "allocEnum",
+  "allocClosure",
+  "concatN",
+  "storeField",
+  "dropField",
+]);
+
+/**
+ * Runtime constructors whose result is always a FRESH object — the alias
+ * chase's known roots (two distinct birth instructions name two distinct
+ * objects). A call whose heap result may return an EXISTING object (a user
+ * function returning its parameter) is an unknown root, and so is a shared
+ * static string: two loads of one literal name one immortal object, so the
+ * instruction identity would under-approximate the aliasing.
+ */
+const FRESH_ALLOCATORS = /^(rho_array_new|rho_array_new_cap|rho_array_new_cap8|rho_array_new_cap8f|rho_array_new_cap1|rho_array_fill_val|rho_array_fill_val_h|rho_bytes_new|rho_bytes_new_cap|rho_str_concat|rho_str_concat_h|rho_map_new|rho_set_new|rho_bytes_from|rho_str_from)/;
+
+/**
+ * Whether two heap-typed locals could name the same object: only values of
+ * compatible types can. The law is canonical-key equality — `aliasKey` below
+ * spells it (an Array[i32] can never alias a string or an Array[f32];
+ * structs and enums compare by their interned typeId; dyn by trait name; fn
+ * structurally; the error kind is the one wildcard, conservatively aliasing
+ * everything).
+ */
+const WILDCARD_ALIAS_KEY = "*";
+
+/** Memoization for `aliasKey` (types are shared objects; the loop judge's
+ * per-receiver reads hit the memo after each distinct type's first spell). */
+const ALIAS_KEYS = new WeakMap<RhoType, string>();
+
+/**
+ * The canonical alias key of a type: two types may alias iff their keys are
+ * equal, with the wildcard key (`*`) aliasing everything (the error kind and
+ * anything newer — the conservative direction). Recursion is safe: a type
+ * tree is inductive, no type contains itself.
+ */
+function aliasKey(type: RhoType): string {
+  const hit = ALIAS_KEYS.get(type);
+  if (hit !== undefined) return hit;
+  let key: string;
+  switch (type.kind) {
+    case "prim":
+      key = `p:${type.name}`;
+      break;
+    case "bytes":
+      key = "bytes"; // Bytes is a singleton type: two Bytes locals may alias
+      break;
+    case "array":
+      key = `[${aliasKey(type.elem)}]`;
+      break;
+    case "set":
+      key = `s{${aliasKey(type.elem)}}`;
+      break;
+    case "map":
+      key = `m{${aliasKey(type.key)}->${aliasKey(type.val)}}`;
+      break;
+    case "struct":
+    case "enum":
+      key = `t${type.def.typeId}`;
+      break;
+    case "weak":
+      key = `w${aliasKey(type.inner)}`;
+      break;
+    case "dyn":
+      key = `d${type.traitName}`;
+      break;
+    case "fn":
+      key = `f(${type.params.map(aliasKey).join(",")})->${aliasKey(type.ret)}`;
+      break;
+    default:
+      key = WILDCARD_ALIAS_KEY; // error and anything newer: conservative
+      break;
+  }
+  ALIAS_KEYS.set(type, key);
+  return key;
+}
+
 /** One loop's scan result: the access sites and every local they pin. */
 interface LoopScan {
   /** Element-access calls, with the receiver local they read. */
@@ -155,15 +274,25 @@ interface LoopScan {
   dupSrcs: Map<number, Set<number>>;
   /** Locals an rc `drop` releases inside the loop. */
   dropped: Set<number>;
+  /**
+   * Calls the per-receiver scan judges (stage C): everything outside
+   * HEADER_NEUTRAL — user calls, runtime mutators and consumers. A call here
+   * poisons only the receivers one of its arguments can reach.
+   */
+  judged: Extract<IrInstr, { k: "call" }>[];
   /** False when any instruction outside the allow-list appeared. */
   clean: boolean;
 }
 
 /**
  * Depth-first scan of one loop's condition and body. Control flow recurses;
- * every non-recursed instruction kind must be on the allow-list or the loop
- * is rejected as a whole — there is no per-site fall-back to the old shape,
- * because a rejected instruction could be the one that mutates a header.
+ * every non-recursed instruction kind must be on the allow-list (now: the
+ * header-neutral reads and the stage-B kinds) or the loop is rejected as a
+ * whole — there is no per-site fall-back for a rejected instruction, because
+ * a rejected instruction could be the one that mutates a header. Calls
+ * outside the header-neutral set are not rejected here any more: they land
+ * in `judged` and `hoistLoop` decides, receiver by receiver, whether the
+ * call can reach it (stage C).
  */
 function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void {
   const stack = [...instrs];
@@ -188,11 +317,13 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
         // An unchecked set carries an unproven index (the user-facing
         // `setUnchecked` builtin lowers to the same name a bounds.ts rename
         // produces), and a wild store can clobber any header in memory — the
-        // one element-access shape the header-neutrality argument cannot
-        // cover. A bounds.ts-renamed set (`elided`) is different: its index
+        // one element-access shape neither the header-neutrality argument
+        // nor the per-receiver scan can cover, so it rejects the whole loop.
+        // A bounds.ts-renamed set (`elided`) is different: its index
         // is PROVEN in bounds, so the store lands on element data exactly
         // like a checked set, and the loop qualifies. Everything else in
-        // HEADER_NEUTRAL only reads or writes element data.
+        // HEADER_NEUTRAL only reads or writes element data; every other
+        // call goes to the per-receiver judge.
         if (
           HEADER_NEUTRAL.has(instr.func) &&
           !userFns.has(instr.func) &&
@@ -205,8 +336,12 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
         ) {
           scan.sites.push({ instr, recv: instr.args[0]! });
         } else {
-          scan.clean = false;
+          scan.judged.push(instr);
         }
+        break;
+      case "callIndirect":
+        // An indirect call can do anything to any object: loop-level refusal.
+        scan.clean = false;
         break;
       case "storeLocal":
         scan.written.add(instr.dst);
@@ -236,7 +371,9 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
       // Everything else must be header-neutral by construction: scalar
       // arithmetic and casts touch only wasm locals; `dup`/`dupReg` bump a
       // refcount; reads (field, payload, tag, static string) consume nothing;
-      // return/brk/continue/unreachable/leaveBlock only move control.
+      // return/brk/continue/unreachable/leaveBlock only move control; the
+      // stage-B kinds (allocStruct/allocEnum/allocClosure/concatN/storeField/
+      // dropField) cannot write any object's +12/+20 words.
       case "dup": {
         let srcs = scan.dupSrcs.get(instr.dst);
         if (srcs === undefined) scan.dupSrcs.set(instr.dst, (srcs = new Set()));
@@ -262,7 +399,9 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
       case "leaveBlock":
         break;
       default:
-        // callIndirect, alloc*, concatN, storeField, dropField: rejected.
+        if (HEADER_NEUTRAL_KINDS.has(instr.k)) break;
+        // allocDyn, group* (not named by the widening — refused), enumInit,
+        // simd*, and anything newer: rejected wholesale.
         scan.clean = false;
         break;
     }
@@ -286,6 +425,16 @@ export function hoistInvariantAccess(module: IrModule): void {
   // mutating call as a header-neutral read; such a module is not hoisted.
   const userFns = new Set(module.funcs.map((fn) => fn.name));
   for (const fn of module.funcs) {
+    // The write counts and producers the stage-C alias chase follows (the
+    // same write-once walk the unroll and unswitch passes run per function).
+    const counts: number[] = [];
+    const producers = new Map<number, IrInstr>();
+    walkInstrs(fn.body, (instr) => {
+      const dst = writerOf(instr);
+      if (dst === undefined) return;
+      counts[dst] = (counts[dst] ?? 0) + 1;
+      if (!producers.has(dst)) producers.set(dst, instr);
+    });
     /**
      * The walk is post-order on loops: an outer `while` is processed after
      * its children, so a site nested in an inner qualifying loop is claimed
@@ -305,7 +454,7 @@ export function hoistInvariantAccess(module: IrModule): void {
       const fr = stack[stack.length - 1]!;
       if ("process" in fr) {
         stack.pop();
-        hoistLoop(fn, fr.process, fr.list, fr.pos, userFns);
+        hoistLoop(fn, fr.process, fr.list, fr.pos, userFns, counts, producers);
         continue;
       }
       if (fr.i >= fr.instrs.length) {
@@ -356,6 +505,23 @@ function resolveDupSource(recv: number, scan: LoopScan, fn: IrFunc): number | un
 }
 
 /**
+ * The identity root of a local (stage C's alias chase): the birth
+ * instruction the local's value came from, chased through write-once
+ * copies. A known root is a fresh-object birth (`allocStruct` and friends,
+ * the fresh-allocator runtime calls) — two distinct known roots name two
+ * distinct objects, so neither can alias the other. Everything else (a
+ * parameter, a multi-write local, a call result that may return an existing
+ * object, a shared static string, a chase that leaves the copy shapes) is
+ * an unknown root: it may alias anything of its type.
+ */
+interface Root {
+  /** The local the chase stopped on. */
+  node: number;
+  /** True when `node`'s single write is a fresh-object birth. */
+  known: boolean;
+}
+
+/**
  * Hoist one loop's invariant access operands, splicing the prologue loads
  * before the loop in its parent list. Sites an inner loop already claimed
  * (they carry hoisted operands) are skipped here.
@@ -366,6 +532,8 @@ function hoistLoop(
   list: IrInstr[],
   pos: number,
   userFns: Set<string>,
+  counts: number[],
+  producers: Map<number, IrInstr>,
 ): void {
   const scan: LoopScan = {
     sites: [],
@@ -373,11 +541,79 @@ function hoistLoop(
     otherWritten: new Set(),
     dupSrcs: new Map(),
     dropped: new Set(),
+    judged: [],
     clean: true,
   };
   scanLoop(loop.condInstrs, scan, userFns);
   scanLoop(loop.body, scan, userFns);
   if (!scan.clean) return;
+
+  // The stage-C alias chase, memoized per local (the loop's judged calls ask
+  // the same roots repeatedly). Bounded by the local count.
+  const rootCache = new Map<number, Root>();
+  const rootOf = (local: number): Root => {
+    const hit = rootCache.get(local);
+    if (hit !== undefined) return hit;
+    let node = local;
+    let known = false;
+    for (let d = 0; d <= fn.locals.length; d++) {
+      if (counts[node] !== 1) break; // param, multi-write: unknown
+      const ins = producers.get(node);
+      if (ins === undefined) break; // no producer (uninit declare): unknown
+      if (ins.k === "loadLocal" || ins.k === "dup") {
+        // `dup` copies the reference exactly like `loadLocal` — the
+        // rc-insert shape every borrowed call site rides.
+        node = ins.src;
+        continue;
+      }
+      if (ins.k === "declareLocal" && ins.init !== undefined) {
+        node = ins.init;
+        continue;
+      }
+      if (ins.k === "storeLocal") {
+        node = ins.src;
+        continue;
+      }
+      if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure" || ins.k === "allocDyn" || ins.k === "concatN") {
+        known = true;
+      } else if (ins.k === "call" && FRESH_ALLOCATORS.test(ins.func)) {
+        known = true;
+      }
+      break;
+    }
+    const root = { node, known };
+    rootCache.set(local, root);
+    return root;
+  };
+
+  // The stage-C judge's inverted index, one walk over the judged calls: every
+  // heap argument contributes its root NODE — two locals chasing to one birth
+  // name one object, so a receiver whose root is in the set dies outright
+  // (the chase is type-preserving at every step — loadLocal/dup/declare/
+  // store copies — so same root implies identical, aliasing types) — and,
+  // when the root is UNKNOWN (a parameter, a multi-write local, a call
+  // result that may hand back an existing object, a shared static string),
+  // its alias KEY: an unknown root may alias anything of its type, so the
+  // argument poisons every type-aliasing receiver. A wildcard-kind argument
+  // (the error type) with an unknown root poisons every receiver. The
+  // per-receiver judge is then three set reads; the sites-times-judged rescan
+  // this replaces measured 8-10x per 10x input in the survey's probe
+  // (lab/memsurvey/widen-judge.mjs).
+  const argRootNodes = new Set<number>();
+  const unknownAliasKeys = new Set<string>();
+  let unknownWildcard = false;
+  for (const call of scan.judged) {
+    for (const arg of call.args) {
+      const argLocal = fn.locals[arg];
+      if (argLocal === undefined || argLocal.heap !== true) continue; // scalars cannot alias
+      const argRoot = rootOf(arg);
+      argRootNodes.add(argRoot.node);
+      if (argRoot.known) continue;
+      const key = aliasKey(argLocal.type);
+      if (key === WILDCARD_ALIAS_KEY) unknownWildcard = true;
+      else unknownAliasKeys.add(key);
+    }
+  }
 
   // Group the sites per receiver and keep the locals that qualify: never
   // written or dropped inside the loop (a dup-temp receiver resolves one hop
@@ -402,6 +638,25 @@ function hoistLoop(
     const local = fn.locals[pinned];
     if (local === undefined || !local.heap || local.wasm === "none") continue;
     if (site.borrowRecv !== true && pinned === recv) continue;
+    // The stage-C per-receiver judge, answered from the inverted index: a
+    // judged call poisons this receiver when one of its arguments can name
+    // the same object — the receiver's root among the judged roots (same
+    // birth = same object), or an unknown-root argument of an aliasing kind
+    // (a parameter, a multi-write local, a call result that may hand back an
+    // existing object, a shared static string — it may alias anything of its
+    // type), or a wildcard-kind unknown-root argument (poisons everything).
+    let poisoned = false;
+    const pinnedRoot = rootOf(pinned);
+    const pinnedKey = aliasKey(fn.locals[pinned]!.type);
+    if (
+      argRootNodes.has(pinnedRoot.node) ||
+      unknownWildcard ||
+      (unknownAliasKeys.size > 0 &&
+        (unknownAliasKeys.has(pinnedKey) || pinnedKey === WILDCARD_ALIAS_KEY))
+    ) {
+      poisoned = true;
+    }
+    if (poisoned) continue;
     let sites = byRecv.get(pinned);
     if (sites === undefined) byRecv.set(pinned, (sites = []));
     sites.push(site);

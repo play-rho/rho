@@ -62,6 +62,7 @@ import {
 import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout, type GroupArrayMember } from "../grouparray.js";
 
 import {
+  DeferReg,
   BOOL_TYPE,
   CaptureSlot,
   CellSlot,
@@ -147,13 +148,37 @@ return class extends Base {
       }
       this.captureDeferOperand(inner.value, subst);
     }
-    frame.regs.push({ stmt: inner, subst });
+    // The unwind build's pad registration (item 129): the action's operands
+    // are captured above — a trap during the capture leaves the flag 0, so
+    // the landing pad correctly skips an action that never registered — and
+    // the pad-flag local arms the guarded replay from here on. One fresh
+    // non-temp i32 per registration (a plain frame local: the coalescing
+    // pass folds write-once temp chains, and a flag is write-many; the
+    // frame-end walk never touches a scalar).
+    let padFlag: number | undefined;
+    if (this.unwindMode) {
+      const flag = this.makeLocal(I32_TYPE, `$deferPad.${this.padRegs.length}`, false, false);
+      this.emit({ k: "const", dst: flag.index, wasm: "i32", value: 1 });
+      padFlag = flag.index;
+    }
+    const reg: DeferReg = { stmt: inner, subst, ...(padFlag !== undefined ? { padFlag } : {}) };
+    if (padFlag !== undefined) this.padRegs.push({ flag: padFlag, reg });
+    frame.regs.push(reg);
   }
 
   /** Evaluate one operand now and keep its frame local as the replay's source. */
   captureDeferOperand(expr: Expr, subst: Map<Expr, IrLocal>): void {
     const cap = this.evalToTemp(expr, "deferCap");
-    if (cap !== undefined) subst.set(expr, cap);
+    if (cap !== undefined) {
+      // The unwind build reads the capture twice (the natural replay and the
+      // pad's guarded one), so the capture temp is an ordinary frame local:
+      // marking it non-temp keeps the coalescing pass from folding a
+      // single-replay capture chain away while the pad still reads it, and
+      // rc-insert homes it like any user local (dropped at frame end,
+      // null-safely, exactly what the pad's replay wants).
+      if (this.unwindMode) cap.isTemp = false;
+      subst.set(expr, cap);
+    }
   }
 
   /**

@@ -1,0 +1,57 @@
+// title: Vec min-bound pair — the two-receiver zip the alias judge cannot prove
+//
+// A hot three-array zip whose receivers are parameters: the build chase can
+// never prove their lengths equal, so the old aliasing refusal turned the
+// whole IR-level loop away. The min-bound widening hoists a length read per
+// unproven receiver into the prelude and adds one `j + step <= len`
+// conjunct per receiver on the main condition (the IR pins live in
+// vec.test.ts: two `and` conjuncts and the prelude reads).
+//
+// THE RECORDED FINDING (this block's equal bytes and ~1.0 ratio): the
+// parameter zip is already served at the binary level without the IR-level
+// window — after the inliner folds the zip into main the receivers become
+// build-chase-provable locals and the pre-existing pass windows them, and
+// a window that stays inside its own un-inlined function is scalarized
+// again by the emitter's pair walk. Base and post compile this kernel to
+// byte-identical modules either way; the widening's guard value here is
+// the soundness net for shapes the build chase cannot prove (the IR pins),
+// and the min-bound law's binary proof rides the push-built block, whose
+// sibling output array is exactly the unproven-receiver case.
+//
+// Checksum: the f32 sum over the written array, its accumulation order
+// identical under both compilers.
+
+fn zip(mut a: Array[f32], mut b: Array[f32], mut c: Array[f32]) -> i32 {
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    c.set(j, a.get(j) + b.get(j) * 3.0);
+    j += 1;
+  }
+  0
+}
+
+fn main() -> i32 {
+  let n = 3000000;
+  let mut a: Array[f32] = Array.new(n, 0.0);
+  let mut b: Array[f32] = Array.new(n, 0.0);
+  let mut c: Array[f32] = Array.new(n, 0.0);
+  let mut i = 0;
+  let mut state = 123456789;
+  while i < n {
+    state = state * 1103515245 + 12345;
+    a.set(i, ((state >> 16) & 1023) as f32);
+    b.set(i, ((state >> 8) & 255) as f32);
+    i += 1;
+  }
+  zip(a, b, c);
+  let mut s = 0.0;
+  let mut k = 0;
+  let len = c.len();
+  while k < len {
+    s = s + c.get(k);
+    k += 1;
+  }
+  println("checksum ${s}");
+  0
+}

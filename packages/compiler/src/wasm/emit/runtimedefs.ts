@@ -5,7 +5,7 @@ import { FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH } from "./ordinals.js";
 import { IrModule } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
 import { ValType } from "../encoder.js";
-import { hookFireName, rt } from "./state.js";
+import { hookFireName, rt, trapTagEmit } from "./state.js";
 import { compositeEqCallType, emitCompositeMapGetBody, emitCompositeMapGetInlineBody, emitCompositeMapHasBody, emitCompositeMapSetBody, emitCompositeRemoveBody, emitCompositeSetAddBody } from "./composite.js";
 import { emitFmtIntBody, emitRhoAllocStringBody, emitRhoBytesCmpBorrowBody, emitRhoBytesEqBorrowBody, emitRhoFmtCharBody, emitRhoStrCharsBody, emitRhoStrConcatBody, emitRhoStrConcatScalarBody, emitRhoStrEqBody, emitRhoStrEqBorrowBody, emitRhoStrLenBody } from "./strings.js";
 import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody, emitGcPushBody, emitGcResetBody, emitGcTrailerBody, emitGcWalkBody } from "./gc.js";
@@ -816,7 +816,10 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     emitRhoDropPushBody,
     () => emitRhoDropChildBody(moduleHasDropHooks(module)),
     emitRhoBytesEqBorrowBody,
-    () => emitRhoTrapBody((name) => funcIndices.get(name)!, hookFireName),
+    // The trap writer: an unwind build's body is the tag throw (the record
+    // write moved to the boundary's catch); every other build keeps the
+    // record-then-trap shape, byte for byte.
+    () => emitRhoTrapBody((name) => funcIndices.get(name)!, hookFireName, trapTagEmit >= 0 ? trapTagEmit : undefined),
     () => emitRhoBytesGetBody(true, false),
     () => emitRhoAbiAllocBody((name) => funcIndices.get(name)!),
     () => emitRhoFillNewBody(4, true, 4), // __rho_array_fill_new (word slots)

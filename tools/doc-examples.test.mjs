@@ -23,7 +23,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +52,7 @@ import {
   rhoWebgpuGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
-import { unitComposite, unitNames } from "./package-catalog.mjs";
+import { LIBRARIES, unitComposite, unitNames, libRoot } from "./package-catalog.mjs";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import { pollOneoffShim } from "./std-test-shared.mjs";
@@ -346,6 +346,48 @@ describe("doc examples compile and run clean (std)", () => {
       }
     }
   });
+});
+
+describe("doc examples compile and run clean (the @rho-libs libraries)", () => {
+  // The libraries' fences ride the same law (the libraries' pages put every
+  // library module's doc fence on the site's pages, so a block that does
+  // not compile would teach a visitor a program that never ran): the walk
+  // mirrors the std one — the composite of every package module and, under
+  // a directory module, every sub-module — and the driver imports the
+  // module's import route (`audio/blocks`, `graphics/linalg/vec`).
+  const libFiles = [];
+  for (const lib of LIBRARIES) {
+    for (const mod of lib.modules) {
+      libFiles.push({ kind: "lib", route: `${lib.pkg}/${mod}`, pkgDir: libRoot(lib.pkg), label: `${lib.pkg}/${mod}` });
+      const modDir = join(libRoot(lib.pkg), mod);
+      for (const entry of existsSync(join(modDir, "mod.rho"))
+        ? readdirSync(modDir, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(modDir, e.name, "mod.rho")))
+        : []) {
+        libFiles.push({
+          kind: "lib",
+          route: `${lib.pkg}/${mod}/${entry.name}`,
+          parentRoute: `${lib.pkg}/${mod}`,
+          pkgDir: libRoot(lib.pkg),
+          label: `${lib.pkg}/${mod}/${entry.name}`,
+        });
+      }
+    }
+  }
+  for (const file of libFiles) {
+    const dirOf = (route) => {
+      const parts = route.split("/");
+      return join(libRoot(parts[0]), ...parts.slice(1, parts.length - 1));
+    };
+    const stem = file.route.slice(file.route.lastIndexOf("/") + 1);
+    const source = unitComposite(dirOf(file.route), stem);
+    const blocks = docBlocksOf(source);
+    const importRoute = file.parentRoute ?? file.route;
+    for (const [at, block] of blocks.entries()) {
+      it(`${file.label} #${at + 1} (${block.section ?? "summary"}): compiles as a driver importing ${importRoute}, runs clean, leaks nothing`, async () => {
+        await runDocBlock(file, block);
+      });
+    }
+  }
 });
 
 describe("doc examples compile and run clean (examples/ and the lab bench kernels)", () => {

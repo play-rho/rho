@@ -1,0 +1,9 @@
+// title: Reporter Fixture Typo
+
+// A file that does not compile: the string literal is not an i32, the
+// checker refuses it, and the runner's failed test carries the first
+// diagnostic with its rho source location.
+fn main() -> i32 {
+  let count: i32 = "four";
+  0
+}

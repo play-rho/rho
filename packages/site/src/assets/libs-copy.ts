@@ -1,0 +1,213 @@
+/**
+ * The extension-library pages' own copy (English + Simplified Chinese) —
+ * the @rho-libs packages' surfaces (/libs/, the package pages and the
+ * generated module pages). The units' signatures and doc comments are
+ * generated from the package sources at build time (by `rho doc`, exactly
+ * as the /std pages') and stay English (they sit beside signatures, like
+ * code documentation); the page chrome and the per-module taglines are
+ * bilingual — `lib.tagline.<pkg>/<module>` must match the tagline the
+ * build parses out of the module's own header, which the site tests pin
+ * the same way they pin the std index's `std.unit.*` keys.
+ *
+ * The taglines moved here from STD_COPY when the packages law placed the
+ * host bindings and the media libraries in @rho-libs: a std
+ * index that no longer lists them cannot keep their copy. A sub-module's
+ * tagline (`lib.tagline.<pkg>/<module>/<sub>`) ships the English text on
+ * both sides — the sub-modules have no zh translations yet, and the same
+ * law that keeps signatures English keeps an untranslated generated
+ * tagline honest instead of hiding it.
+ */
+
+import type { Copy } from "./i18n.js";
+
+export const LIBS_COPY: Copy = {
+  en: {
+    "libs.title": "rho — the extension libraries",
+    "libs.meta":
+      "The @rho-libs packages: the media and platform libraries beyond std — graphics, audio, web, binary and the rest — installed only when a program imports them.",
+    "libs.eyebrow": "The extension libraries",
+    "libs.head": "The extension libraries, <em>one package each</em>",
+    "libs.lede":
+      "The <code>@rho-libs/*</code> packages carry what a program installs on purpose: the media stack (graphics, audio), the host bindings (web), the protocol kit (binary) and the rest. Each module has its own generated reference page, built by <code>rho doc</code> from the package's sources.",
+    "libs.index.packages": "The packages",
+    "libs.index.modules": "modules",
+    "libs.pkg.eyebrow": "The extension libraries",
+    "libs.pkg.modules": "The modules",
+    "libs.pkg.back": "← All packages",
+    "libs.pkg.lede.note":
+      "A module's page is generated from the package's own sources; a program imports it as <code>import \"<pkg>/<module>\";</code> after installing @rho-libs/<pkg>.",
+    "lib-unit.eyebrow": "The extension libraries",
+    "lib-unit.back": "← The package",
+    "lib-unit.backsub": "← The module",
+
+    "lib.tagline.collections/deque":
+      "double-ended queue as a ring buffer over an Array, written in rho.",
+    "lib.tagline.collections/pqueue": "a binary min-heap priority queue over an Array, written in rho.",
+    "lib.tagline.collections/bitset": "a set of non-negative i32 bit indices over i64 words, written in rho.",
+    "lib.tagline.collections/lru":
+      "LRU and LFU caches over the builtin Map: the bounded key-to-value tables a web program reaches for when a computation is worth remembering but not worth keeping forever.",
+    "lib.tagline.binary/io":
+      "the byte-cursor objects: a `Reader` whose source is a `Bytes`, an `Array[byte]` or any pull function, and a `Writer` over a growable `Bytes`.",
+    "lib.tagline.binary/codec":
+      "the wire-format kit: LEB128 varints signed and unsigned, tagged fields, COBS byte stuffing and CRC-32 checksum framing, decoding through binary/io's `Reader`.",
+    "lib.tagline.binary/inflate": "the complete DEFLATE codec, written in rho.",
+    "lib.tagline.crypto/crypto": "SHA-256 and SHA-512, their HMACs, and the constant-time byte compare, written in rho.",
+    "lib.tagline.decimal/decimal":
+      "a fixed-point decimal for money: an unscaled i128 magnitude carried at a scale of 0..=18 decimal places, written in rho.",
+    "lib.tagline.csv/csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
+    "lib.tagline.ini/ini": "an INI parser and writers (JSON document, normalized INI), written in rho.",
+    "lib.tagline.xml/xml":
+      "a lenient XML/HTML tokenizer in rholex's recovery style: a flat character scan that never traps and never stops, and a positioned recovery note for everything the input got wrong.",
+    "lib.tagline.graphics/image":
+      "PNG (decode + encode, opaque and alpha-preserving), PPM (P6) reading, the RGB8 pixel operations, the RGBA + coverage-mask compositing surface, the premultiplied Porter-Duff family, the tone tools (levels and curves), the canvas bridge, and the media fill-ins (blur, Gaussian blur, morphology, histograms, YUV, bicubic, Lanczos-3, area).",
+    "lib.tagline.graphics/geom":
+      "2D vector geometry over f64: affine transforms, bezier curves and boxes, adaptive flattening, a scanline polygon fill and polyline stroking onto a graphics/image Image, written in rho.",
+    "lib.tagline.graphics/linalg":
+      "3D math over one generic set of value structs: the vectors, column-major matrices, quaternions, transforms and bounding volumes every WebGL/WebGPU scene speaks, written in rho.",
+    "lib.tagline.graphics/color":
+      "RGB8 colors: the named constructor and the CSS named set, hex parse and format with exact refusals, integer HSL, fixed-point mixing, the WCAG contrast ratio and the terminal palettes, written in rho.",
+    "lib.tagline.graphics/font":
+      "TrueType (sfnt) outline fonts: the table walk, the character map, the quadratic glyph outlines, the metrics and the pair kerning, written in rho on top of std/bytesio's big-endian reads.",
+    "lib.tagline.graphics/svg":
+      "SVG path data's fill and stroke halves: the `d` attribute subset walked into graphics/geom rings and outlines, rasterized onto a graphics/image Image, written in rho.",
+    "lib.tagline.graphics/design":
+      "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face, written in rho on top of the units that own the laws (graphics/image's RGBA surface and alpha laws, graphics/geom's Mat2d and coverage machinery, graphics/color's pixel, graphics/font's outlines).",
+    "lib.tagline.graphics/hyphen":
+      "Liang's English hyphenation patterns: TeX's own en-US pattern set as ONE bucketed string with the exact tex.web matcher, the answer graphics/tex builds its discretionary breaks from.",
+    "lib.tagline.graphics/tex":
+      "the typesetting kernel: TeX's node model, kerning-aware horizontal assembly, the Knuth-Plass line breaker (the real 1981 dynamic program), and SVG ink that draws real glyph outlines.",
+    "lib.tagline.graphics/pdf":
+      "PDF 1.4 document writing: pages, vector-path content streams, base-14 quick text, embedded-glyph honest text and the xref'd object table, written in rho on top of graphics/font, graphics/geom and std/fmt.",
+    "lib.tagline.graphics/mesh":
+      "the content generation the CPU side of a WebGL/WebGPU scene needs: the procedural meshes (grid, box, UV sphere) as interleaved scalar runs in the layout the GPU upload paths consume, written in rho.",
+    "lib.tagline.audio/audio":
+      "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of audio/wav and audio/dsp.",
+    "lib.tagline.audio/dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
+    "lib.tagline.audio/wav": "PCM WAVE (RIFF) reading and writing, written in rho.",
+    "lib.tagline.audio/video": "the y4m raw-video container, read and written in rho.",
+    "lib.tagline.audio/blocks":
+      "the streaming block interface: fixed-size processing blocks over arbitrary input chunk sizes, the stateful processors the block path runs (gain, the biquad's f32 streaming form), and the envelope generator, written in rho on top of audio/dsp's filters.",
+    "lib.tagline.web/canvas":
+      "the host's 2D drawing surface: open an offscreen canvas, fill and stroke rectangles, and move ImageData in and out as plain `Bytes`.",
+    "lib.tagline.web/webaudio":
+      "the host's offline audio graph: open a context, wire oscillators, noise and gains into it, and render the destination mix out as plain f32 samples in `Bytes`.",
+    "lib.tagline.web/serial":
+      "the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.",
+    "lib.tagline.web/webgl":
+      "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pinned pixels and state back.",
+    "lib.tagline.web/webcodecs":
+      "video frames in and out: build a frame from rho memory with its sizes, strides, pixel format and 64-bit microsecond timestamp stated, read its planes back, view an i420 frame's YUV planes, recycle frames through a strictly-owned pool, run the sequential decode -> process -> encode pipeline, and encode through a recorded encoder.",
+    "lib.tagline.web/webgpu":
+      "the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout law, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.",
+    "lib.tagline.nn/nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
+
+    "lib.tagline.graphics/image/histogram":
+      "the image histograms: the 256-bin gray count and the per-channel RGB count.",
+    "lib.tagline.graphics/image/png":
+      "the PNG codec: the chunk walk, the defilter and the decoders (RGB8 and alpha-preserving RGBA), over the stored and Huffman blocks binary/inflate already decodes.",
+    "lib.tagline.graphics/image/resample":
+      "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
+    "lib.tagline.graphics/image/yuv":
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the item-96 families — the bit-exactness law on each twin's own doc).",
+    "lib.tagline.graphics/linalg/vec":
+      "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
+    "lib.tagline.graphics/linalg/mat":
+      "the matrices: the column-major Mat3 and Mat4 and their algebra, composed by the `*` operator and applied from the vector's right.",
+    "lib.tagline.graphics/linalg/quat":
+      "the quaternion: the rotation carrier that never gimbal-locks, its operators, and the identity and axis-angle constructors.",
+    "lib.tagline.graphics/linalg/transform":
+      "the transform constructors: translate, scale, the three rotation axes, the euler and axis-angle builders, lookAt, perspective, ortho, and the quaternion and Mat3 conversions.",
+  },
+
+  zh: {
+    "libs.title": "rho — 扩展库",
+    "libs.meta":
+      "@rho-libs 包：std 之外的媒体与平台库——graphics、audio、web、binary 等——只在程序 import 时才安装。",
+    "libs.eyebrow": "扩展库",
+    "libs.head": "扩展库，<em>一包一面</em>",
+    "libs.lede":
+      "<code>@rho-libs/*</code> 包承载程序有意安装的东西：媒体栈（graphics、audio）、宿主绑定（web）、协议工具箱（binary）以及其余各包。每个模块都有自己的自动生成参考页，由 <code>rho doc</code> 从包源码构建。",
+    "libs.index.packages": "包一览",
+    "libs.index.modules": "个模块",
+    "libs.pkg.eyebrow": "扩展库",
+    "libs.pkg.modules": "模块",
+    "libs.pkg.back": "← 返回包列表",
+    "libs.pkg.lede.note":
+      "模块的页面由包自身的源码生成；安装 @rho-libs/<pkg> 之后，程序以 <code>import \"<pkg>/<module>\";</code> 导入模块。",
+    "lib-unit.eyebrow": "扩展库",
+    "lib-unit.back": "← 返回包页",
+    "lib-unit.backsub": "← 返回模块页",
+
+    "lib.tagline.collections/deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
+    "lib.tagline.collections/pqueue": "以 Array 实现的二叉最小堆优先队列，用 rho 写成。",
+    "lib.tagline.collections/bitset": "以 i64 字词存放非负 i32 位索引的集合，用 rho 写成。",
+    "lib.tagline.collections/lru":
+      "内建 Map 之上的 LRU 与 LFU 缓存：当一次计算值得记住却不值得永远保留时，网络程序会伸手的那个有界键值表。用 rho 写成。",
+    "lib.tagline.binary/io":
+      "字节游标对象：源为 `Bytes`、`Array[byte]` 或任意拉取函数的 `Reader`，以及架在可增长 `Bytes` 之上的 `Writer`。",
+    "lib.tagline.binary/codec":
+      "线格式工具箱：带符号与无符号的 LEB128 varint、带标签字段、COBS 字节填充与 CRC-32 校验和成帧，解码骑在 binary/io 的 `Reader` 上。用 rho 写成。",
+    "lib.tagline.binary/inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
+    "lib.tagline.crypto/crypto": "SHA-256 与 SHA-512、它们的 HMAC，以及常数时间字节比较，用 rho 写成。",
+    "lib.tagline.decimal/decimal":
+      "面向金额的定点小数：以 0..=18 位小数标度承载无标度 i128 量级，用 rho 写成。",
+    "lib.tagline.csv/csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",
+    "lib.tagline.ini/ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。",
+    "lib.tagline.xml/xml":
+      "rholex 恢复风格的宽大 XML/HTML 词法分析器：绝不陷阱、绝不停下的平面字符扫描，输入错在哪里都有一份带位置的恢复记录。用 rho 写成。",
+    "lib.tagline.graphics/image":
+      "PNG（解码 + 编码，不透明与保 alpha）、PPM（P6）读取、RGB8 像素操作、RGBA + 覆盖掩码合成面、预乘 Porter-Duff 家族、色调工具（levels 与 curves）、画布桥，以及媒体内核补全（模糊、高斯模糊、形态学、直方图、YUV、双三次、Lanczos-3、area）。",
+    "lib.tagline.graphics/geom":
+      "f64 之上的二维矢量几何：仿射变换、贝塞尔曲线与包围盒、自适应展平、扫描线多边形填充以及折线描边到 graphics/image 图像上，用 rho 写成。",
+    "lib.tagline.graphics/linalg":
+      "架在一组泛型值结构体之上的三维数学：向量、列主序矩阵、四元数、变换与包围体，每个 WebGL/WebGPU 场景都说的那门语言，用 rho 写成。",
+    "lib.tagline.graphics/color":
+      "RGB8 颜色：具名构造器与 CSS 命名色集、带精确定点拒绝声部的十六进制解析与写出、整数 HSL、定点混色、WCAG 对比度与终端色板，用 rho 写成。",
+    "lib.tagline.graphics/font":
+      "TrueType（sfnt）轮廓字体：表目录遍历、字符映射、二次曲线字形轮廓、度量与成对字距，架在 std/bytesio 的大端读取之上，用 rho 写成。",
+    "lib.tagline.graphics/svg":
+      "SVG 路径数据的填充与描边两半：`d` 属性子集走进 graphics/geom 的环与轮廓，再光栅化到 graphics/image 图像上，用 rho 写成。",
+    "lib.tagline.graphics/design":
+      "图像设计工具箱：带可分离混合模式的图层栈、仿射图像变换、多站点渐变、抗锯齿描边与填充，以及来自 TrueType 字面的文字——架在拥有法则的单元之上用 rho 写成（graphics/image 的 RGBA 面与 alpha 法则、graphics/geom 的 Mat2d 与覆盖机制、graphics/color 的像素、graphics/font 的轮廓）。",
+    "lib.tagline.graphics/hyphen":
+      "Liang 英文断字模式集：TeX 自己的 en-US 全集以一个分桶字符串承载，配上 tex.web 的精确匹配器——graphics/tex 构建软连字符断点所依据的正是这份答案。",
+    "lib.tagline.graphics/tex": "排版内核：TeX 的节点模型、感知字距的水平组装、Knuth-Plass 断行器（真实的 1981 年动态规划），以及绘制真实字形轮廓的 SVG 墨水，用 rho 写成。",
+    "lib.tagline.graphics/pdf":
+      "PDF 1.4 文档写出：页面、矢量路径内容流、base-14 快速文本、嵌入轮廓的诚实文本与带 xref 的对象表，架在 graphics/font、graphics/geom 与 std/fmt 之上，用 rho 写成。",
+    "lib.tagline.graphics/mesh":
+      "WebGL/WebGPU 场景的 CPU 侧需要的内容生成：过程化网格（grid、box、UV 球）按 GPU 上传通路消费的交错标量布局写出，用 rho 写成。",
+    "lib.tagline.audio/audio": "架在 audio/wav 与 audio/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
+    "lib.tagline.audio/dsp": "架在 std/math 三角函数之上的 Array[f64] 音频分析与处理，用 rho 写成。",
+    "lib.tagline.audio/wav": "PCM WAVE（RIFF）的读取与写出，用 rho 写成。",
+    "lib.tagline.audio/video": "用 rho 读写的 y4m 原始视频容器。",
+    "lib.tagline.audio/blocks":
+      "流式分块接口：以固定尺寸的处理块适配任意大小的输入块，分块通路运行的有状态处理器（增益、biquad 的 f32 流式形态），以及包络生成器，架在 audio/dsp 的滤波器之上，用 rho 写成。",
+    "lib.tagline.web/canvas":
+      "经 rho_canvas extern 打开的宿主二维画布：开一块离屏画布，填充与描边矩形，并在所述生命周期规则下把 ImageData 作为普通 `Bytes` 双向搬运——`rho run` 上是确定性软件画布，worker 里是真正的 OffscreenCanvas。",
+    "lib.tagline.web/webaudio": "宿主的离线音频图——源、增益与渲染出的目标混音，用 rho 包成。",
+    "lib.tagline.web/serial": "宿主的串行端口：按线路设置打开端口，写请求帧，读回答，驱动 DTR/RTS/break 信号线。",
+    "lib.tagline.web/webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并读回钉住的像素与状态。",
+    "lib.tagline.web/webcodecs":
+      "视频帧的进出：用 rho 内存构建帧——尺寸、步长、像素格式与 64 位微秒时间戳在构造时声明，读回平面字节，查看 i420 帧的 YUV 平面，经严格持有权的池回收帧，运行顺序的解码 -> 处理 -> 编码管线，通过录制好的编码器编码。",
+    "lib.tagline.web/webgpu":
+      "宿主的 WebGPU 设备：打开录制的设备会话，读回录制适配器的事实，按尺寸与用途声明缓冲与纹理，在声明布局法则下写入与拷贝字节，在录制 WGSL 管线的输出上运行计算通道，并读回映射区间。",
+    "lib.tagline.nn/nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
+
+    "lib.tagline.graphics/image/histogram":
+      "the image histograms: the 256-bin gray count and the per-channel RGB count.",
+    "lib.tagline.graphics/image/png":
+      "the PNG codec: the chunk walk, the defilter and the decoders (RGB8 and alpha-preserving RGBA), over the stored and Huffman blocks binary/inflate already decodes.",
+    "lib.tagline.graphics/image/resample":
+      "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
+    "lib.tagline.graphics/image/yuv":
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the item-96 families — the bit-exactness law on each twin's own doc).",
+    "lib.tagline.graphics/linalg/vec":
+      "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
+    "lib.tagline.graphics/linalg/mat":
+      "the matrices: the column-major Mat3 and Mat4 and their algebra, composed by the `*` operator and applied from the vector's right.",
+    "lib.tagline.graphics/linalg/quat":
+      "the quaternion: the rotation carrier that never gimbal-locks, its operators, and the identity and axis-angle constructors.",
+    "lib.tagline.graphics/linalg/transform":
+      "the transform constructors: translate, scale, the three rotation axes, the euler and axis-angle builders, lookAt, perspective, ortho, and the quaternion and Mat3 conversions.",
+  },
+};

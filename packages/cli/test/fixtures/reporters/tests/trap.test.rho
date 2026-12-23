@@ -1,0 +1,8 @@
+// A file that compiles and traps at runtime: the out-of-bounds read's
+// trap record carries the rho source location, and the runner's verdict
+// reason is the trap's own message at that offset. No title line — the
+// path from the working directory is the suite's name.
+fn main() -> i32 {
+  let xs: Array[i32] = Array.new();
+  xs[9]
+}

@@ -108,10 +108,18 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
   let runStart = -1;
   let runEnd = -1;
   let runMentions = new Map<string, true>();
+  // The ids the in-flight run absorbed, accumulated as they merge — the
+  // flush copies only these. Rescanning the whole live list per flush was
+  // runs-times-objects (a pruned pool of alternating kept/dropped objects
+  // made every kept object a run of one and the flush quadratic); objects
+  // are processed in offset order and a gap separates the runs, so each
+  // object belongs to exactly one run and the accumulated list copies the
+  // same bytes in the same order.
+  let runIds: number[] = [];
   const flushRun = (): void => {
     if (runStart < 0) return;
     const bytes = new Array<number>(runEnd - runStart).fill(0);
-    for (const id of liveSorted) {
+    for (const id of runIds) {
       const obj = pool.objects[id]!;
       if (obj.offset < runEnd && obj.offset + obj.bytes.length > runStart) {
         for (let i = 0; i < obj.bytes.length; i++) {
@@ -122,6 +130,7 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
     segments.push({ addr: pool.base + runStart, bytes });
     runRoots.push([...runMentions.keys()]);
     runMentions = new Map();
+    runIds = [];
     runStart = -1;
     runEnd = -1;
   };
@@ -141,6 +150,7 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
       runStart = obj.offset;
       runEnd = obj.offset + obj.bytes.length;
     }
+    runIds.push(id);
     const mention = mentionByObject.get(id);
     if (mention !== undefined) runMentions.set(mention, true);
   }

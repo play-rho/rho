@@ -12,7 +12,7 @@
  * fields (trait and impl methods, carried additively by the JSON) are
  * optional metadata today and are not pinned here. The whole shipped
  * library is pinned — the std tree and every @rho-libs package's modules
- * (item 55): the files under std/tests/ are internal test drivers, not
+ * (the packages law): the files under std/tests/ are internal test drivers, not
  * part of the documented API surface.
  *
  * The allowlist below is for cells that legitimately carry no doc comment.
@@ -94,7 +94,7 @@ describe("the library sources are fully documented", () => {
  * `rho doc`'s module tree, against the real CLI: a directory module's page
  * groups its items by file and lists its sub-modules with a one-line
  * summary each; a sub-module renders as its own page; a package-like
- * directory lists the modules it holds. The split units (todo 51) are the
+ * directory lists the modules it holds. The split units are the
  * witnesses — graphics/image holds the png, resample, yuv and histogram
  * sub-modules, graphics/linalg the vec, mat, quat and transform ones.
  */

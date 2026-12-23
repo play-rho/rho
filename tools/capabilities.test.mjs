@@ -357,6 +357,57 @@ describe("capabilities: the pairs' identical-results law (nn/nn)", () => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// The item-103 SIMD twins' pairs: the hot std routines' accelerated arms
+// (the FIR in audio/dsp first). The same identical-results law the nn
+// pairs carry: the driver compiles and runs under the default build (the
+// accelerated arm) and under features: [] (the baseline arm), prints
+// byte-for-byte identical lines (the twin agrees with its scalar twin bit
+// for bit — the in-code checks hold both arms to the same naive
+// reference), leaks nothing, and the two builds record the tier in the
+// abi.
+// ---------------------------------------------------------------------------
+
+const SIMD_TWIN_DRIVERS = ["dsp_simd_api.rho", "audio_simd_api.rho", "yuv_simd_api.rho"];
+
+describe("capabilities: the pairs' identical-results law (the item-103 SIMD twins)", () => {
+  for (const name of SIMD_TWIN_DRIVERS) {
+    it(`${name} runs identically under the default build and features: []`, async () => {
+      const source = readFileSync(join(stdDir, "tests", name), "utf8");
+      const compile = (build) =>
+        compileProject(source, {
+          path: join(stdDir, "tests", name),
+          resolve: resolveStd,
+          scopes: STD_SCOPES,
+          ...(build !== undefined ? { build } : {}),
+        });
+      const outputs = [];
+      for (const build of [undefined, { features: [] }]) {
+        const project = compile(build);
+        assert.equal(
+          project.result.ok,
+          true,
+          `${name} must compile under ${build === undefined ? "the default build" : "features = []"}: ${project.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
+        );
+        let stdout = "";
+        const instance = await instantiateRho(project.result.wasm.slice(), (t) => {
+          stdout += t;
+        });
+        const main = instance.exports.main;
+        assert.ok(typeof main === "function");
+        assert.equal(Number(main()), 0, `${name}'s driver main returned non-zero`);
+        assert.equal(instance.exports.__rho_live_objects(), 0, `${name}'s driver leaked`);
+        outputs.push(stdout);
+      }
+      assert.equal(outputs[0], outputs[1], `${name} must print the same lines under both builds`);
+      const accelProject = compile(undefined);
+      assert.deepEqual(readRhoAbi(accelProject.result.wasm).features, ["simd"]);
+      const baseProject = compile({ features: [] });
+      assert.deepEqual(readRhoAbi(baseProject.result.wasm).features, []);
+    });
+  }
+});
+
 describe("capabilities: the empty-import-object instantiation law", () => {
   // A representative set of the units the capability page marks pure, each
   // exercised through one real call so DCE keeps the unit's code (and its
@@ -549,7 +600,7 @@ describe("capabilities: the playground marking's content law", () => {
     // playground refuses at instantiate, and the badge names the group
     // the refusal names. `std/io` itself went pure with the trait seam:
     // its programs run here against the in-memory adapters. The serial
-    // unit moved to @rho-libs/web (item 55's catalog), whose modules the
+    // unit moved to @rho-libs/web (the catalog), whose modules the
     // playground serves none of — the cannot-resolve diagnostic names the
     // package instead. The simd rows run: the committed browser row
     // answers yes to the tier, so no unit is refused by tier today. The

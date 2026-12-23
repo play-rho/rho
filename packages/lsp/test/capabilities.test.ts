@@ -177,7 +177,7 @@ function decode(data: number[]): DecodedToken[] {
 }
 
 describe("semantic tokens", () => {
-  it("advertises the legend and full mode on initialize", () => {
+  it("advertises the legend, full mode, incremental delta and range on initialize", () => {
     const h = createHarness();
     const result = h.request("initialize", { capabilities: {} });
     assert.deepEqual(result.capabilities.semanticTokensProvider, {
@@ -185,7 +185,8 @@ describe("semantic tokens", () => {
         tokenTypes: SEMANTIC_TOKEN_TYPES,
         tokenModifiers: SEMANTIC_TOKEN_MODIFIERS,
       },
-      full: true,
+      full: { delta: true },
+      range: true,
     });
     assert.deepEqual(result.capabilities.selectionRangeProvider, true);
     assert.deepEqual(result.capabilities.documentRangeFormattingProvider, true);
@@ -385,6 +386,124 @@ describe("semantic tokens", () => {
     assert.ok(tokens.some((t) => t.type === "keyword"), "the broken file still highlights");
     // The unknown name stays uncolored rather than misclassified.
     assert.ok(!tokens.some((t) => t.type === "variable" && t.line === 0 && t.character === 21));
+  });
+
+  const RANGE_URI = "file:///workspace/range-tokens.rho";
+  const RANGE_SOURCE = [
+    "struct Point {",
+    "  x: f64,",
+    "}",
+    "",
+    "fn scale(p: Point, k: f64) -> f64 {",
+    "  let t = p;",
+    "  t.x * k",
+    "}",
+    "",
+  ].join("\n");
+
+  function decodeAbsolute(data: number[]): Array<{ line: number; character: number; length: number; type: string }> {
+    const tokens = [];
+    let line = 0;
+    let character = 0;
+    for (let i = 0; i + 4 < data.length; i += 5) {
+      if (data[i]! !== 0) character = 0;
+      line += data[i]!;
+      character += data[i + 1]!;
+      tokens.push({ line, character, length: data[i + 2]!, type: SEMANTIC_TOKEN_TYPES[data[i + 3]!]! });
+    }
+    return tokens;
+  }
+
+  it("answers range requests with only the tokens inside the requested window", () => {
+    const h = createHarness();
+    h.open(RANGE_URI, RANGE_SOURCE);
+    assert.deepEqual(h.lastDiagnostics(RANGE_URI)?.diagnostics.map((d) => d.message), []);
+    const full = h.request("textDocument/semanticTokens/full", {
+      textDocument: { uri: RANGE_URI },
+    }) as SemanticTokens;
+    const absolute = decodeAbsolute(full.data);
+    // One line's window: exactly the tokens that start on that line.
+    const ranged = h.request("textDocument/semanticTokens/range", {
+      textDocument: { uri: RANGE_URI },
+      range: { start: { line: 5, character: 0 }, end: { line: 5, character: 12 } },
+    }) as SemanticTokens;
+    const rangedAbsolute = decodeAbsolute(ranged.data);
+    const expected = absolute.filter((t) => t.line === 5 && t.character <= 12);
+    assert.ok(expected.length > 0, JSON.stringify(absolute));
+    assert.deepEqual(rangedAbsolute, expected, JSON.stringify(rangedAbsolute));
+    // The whole-document range answers everything.
+    const all = h.request("textDocument/semanticTokens/range", {
+      textDocument: { uri: RANGE_URI },
+      range: { start: { line: 0, character: 0 }, end: { line: 8, character: 0 } },
+    }) as SemanticTokens;
+    assert.deepEqual(decodeAbsolute(all.data), absolute);
+    // An unknown document answers null like the full request does.
+    assert.equal(
+      h.request("textDocument/semanticTokens/range", { textDocument: { uri: "file:///none.rho" } }),
+      null,
+    );
+  });
+
+  it("answers delta requests with one splice over the changed tokens", () => {
+    const h = createHarness();
+    h.open(RANGE_URI, RANGE_SOURCE);
+    assert.deepEqual(h.lastDiagnostics(RANGE_URI)?.diagnostics.map((d) => d.message), []);
+    const first = h.request("textDocument/semanticTokens/full", {
+      textDocument: { uri: RANGE_URI },
+    }) as SemanticTokens;
+    assert.ok(first.resultId !== undefined, "the full answer carries the incremental sync's resultId");
+    const second = h.request("textDocument/semanticTokens/full", {
+      textDocument: { uri: RANGE_URI },
+    }) as SemanticTokens;
+    assert.notEqual(second.resultId, first.resultId, "every full answer mints a fresh id");
+
+    // A changed document's delta names exactly the changed tokens: apply the
+    // edit onto the cached stream and the result must equal the fresh full
+    // answer. The delta is requested BEFORE the comparison full, so its
+    // base is still the client's named result.
+    h.notify("textDocument/didChange", {
+      textDocument: { uri: RANGE_URI, version: 2 },
+      contentChanges: [{ text: RANGE_SOURCE.replace("t.x * k", "t.x + k") }],
+    });
+    assert.deepEqual(h.lastDiagnostics(RANGE_URI)?.diagnostics.map((d) => d.message), []);
+    const delta = h.request("textDocument/semanticTokens/full/delta", {
+      textDocument: { uri: RANGE_URI },
+      previousResultId: second.resultId,
+    }) as { resultId: string; edits: Array<{ start: number; deleteCount: number; data?: number[] }> };
+    assert.ok(delta.resultId !== undefined, "the delta carries the id the next delta builds on");
+    assert.notEqual(delta.resultId, second.resultId, "a new result mints a new id");
+    const third = h.request("textDocument/semanticTokens/full", {
+      textDocument: { uri: RANGE_URI },
+    }) as SemanticTokens;
+    const applied = [
+      ...second.data!.slice(0, delta.edits[0]!.start),
+      ...(delta.edits[0]!.data ?? []),
+      ...second.data!.slice(delta.edits[0]!.start + delta.edits[0]!.deleteCount),
+    ];
+    assert.deepEqual(applied, third.data, "the splice reconstructs the fresh stream exactly");
+
+    // An unchanged document's delta is the empty edit (the base is the
+    // answer the comparison full just minted).
+    const unchanged = h.request("textDocument/semanticTokens/full/delta", {
+      textDocument: { uri: RANGE_URI },
+      previousResultId: third.resultId,
+    }) as { resultId: string; edits: Array<{ start: number; deleteCount: number; data?: number[] }> };
+    assert.deepEqual(unchanged.edits, [{ start: third.data!.length, deleteCount: 0 }], JSON.stringify(unchanged.edits));
+
+    // An id the cache does not hold answers the FULL result — the protocol's
+    // "compute from scratch" spelling for a delta request.
+    const fullAgain = h.request("textDocument/semanticTokens/full/delta", {
+      textDocument: { uri: RANGE_URI },
+      previousResultId: "stale",
+    }) as SemanticTokens;
+    assert.deepEqual(fullAgain.data, third.data, "the full answer the stale id falls back to");
+    assert.ok(fullAgain.resultId !== undefined && fullAgain.resultId !== third.resultId,
+      "the fallback still mints its own id for the next delta");
+    // An unknown document answers null like the other token requests do.
+    assert.equal(
+      h.request("textDocument/semanticTokens/full/delta", { textDocument: { uri: "file:///none.rho" } }),
+      null,
+    );
   });
 });
 

@@ -77,8 +77,8 @@ export type ElementAccessShape =
    * timeout).
    */
   | { kind: "atomicRegionBase" }
-  | { kind: "atomicLoad"; width: "i32" | "i64" }
-  | { kind: "atomicStore"; width: "i32" | "i64" }
+  | { kind: "atomicLoad"; width: "i8" | "i16" | "i32" | "i64" }
+  | { kind: "atomicStore"; width: "i8" | "i16" | "i32" | "i64" }
   | { kind: "atomicRmw"; op: "add" | "sub" | "and" | "or" | "xor" | "xchg"; width: "i32" | "i64" }
   | { kind: "atomicCas"; width: "i32" | "i64" }
   | { kind: "atomicWait" }
@@ -193,8 +193,12 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
     // unconditionally (see accessOf), so no runtime body ever exists.
     const atomicEntries: [string, ElementAccessShape][] = [
       ["rho_atomic_region_base", { kind: "atomicRegionBase" }],
+      ["rho_atomic_load_i8", { kind: "atomicLoad", width: "i8" }],
+      ["rho_atomic_load_i16", { kind: "atomicLoad", width: "i16" }],
       ["rho_atomic_load_i32", { kind: "atomicLoad", width: "i32" }],
       ["rho_atomic_load_i64", { kind: "atomicLoad", width: "i64" }],
+      ["rho_atomic_store_i8", { kind: "atomicStore", width: "i8" }],
+      ["rho_atomic_store_i16", { kind: "atomicStore", width: "i16" }],
       ["rho_atomic_store_i32", { kind: "atomicStore", width: "i32" }],
       ["rho_atomic_store_i64", { kind: "atomicStore", width: "i64" }],
       ["rho_atomic_add_i32", { kind: "atomicRmw", op: "add", width: "i32" }],

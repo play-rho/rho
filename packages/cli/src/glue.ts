@@ -114,9 +114,11 @@
  *   Option[T]                  Some -> T, None -> null           T | null
  *   Result[T, E]               result: Ok -> T, Err -> throws    T (@throws RhoError<E>);
  *                              RhoError (name "RhoError",        parameter: T | RhoError<E>
- *                              payload = the converted E);
- *                              parameter: T, or a RhoError
- *                              handing an Err arm back
+ *                              payload = the converted E);       — or, under the
+ *                              parameter: T, or a RhoError       export's [web.results]
+ *                              handing an Err arm back           "value" mode: the union
+ *                                                                { ok: true, value: T } |
+ *                                                                { ok: false, error: RhoError<E> }
  *
  * The surface's TypeScript NAMES namespace themselves by module (see
  * `rhoTsNames` in the compiler's dts.ts): a module named `app` declares
@@ -293,6 +295,20 @@ export type GlueViewSpec = Record<string, true | Record<string, boolean>>;
  * one-character strings instead of the default code point number.
  */
 export type GlueCharSpec = Record<string, string>;
+
+/**
+ * Per-export Result mode, as the manifest's `[web.results]` table spells it:
+ * `"value"` makes that export's `Result` answer the value union
+ * `{ ok: true, value } | { ok: false, error }` instead of throwing the
+ * `RhoError` on the Err tag — an expected failure (a parse miss in a hot
+ * loop) reads as a value, and the boundary's own TypeError (a caller
+ * mistake) stays on the throw channel, the two distinguishable by
+ * `instanceof` without parsing a message. The default stays the throw law;
+ * the Err arm rides the same `RhoError` carrier either way
+ * (`error.payload` is the converted Err value), so the arm's shape does
+ * not depend on the mode.
+ */
+export type GlueResultSpec = Record<string, string>;
 
 /**
  * The dynamic-core facts the `--lib` loader is generated from: the core
@@ -1025,6 +1041,14 @@ export interface GlueDeclarationOptions {
    */
   views?: Map<string, GlueResolvedViews>;
   /**
+   * The exports whose Result answers the value union (`[web.results]`,
+   * see `GlueResultSpec`): a named export's Result result spells
+   * `{ ok: true, value: T } | { ok: false, error: <P>RhoError<E> }` —
+   * both arms in the type, the Err arm no longer a `@throws`. Resolved
+   * and validated by `generateGlue` against the module's own signatures.
+   */
+  results?: Set<string>;
+  /**
    * The module exports `rho_abi_reset` — the whole-heap reset build
    * (`[build] heap-reset` in the manifest). The declarations add a
    * `reset()` method carrying the view law: it drops every heap object
@@ -1324,12 +1348,22 @@ export function generateGlueDeclarations(
     // Uint8Array (one byte per element).
     let result = method.result;
     let throwsDoc: string | undefined;
+    let valueModeDoc: string | undefined;
     if (method.rawResult !== undefined && isObjectValue(method.rawResult)) {
       if (method.rawResult.kind === "result") {
         const spelled = types.resultType(method.rawResult);
-        result = spelled.text;
-        if (spelled.errText !== undefined) {
-          throwsDoc = `${names.error}<${spelled.errText}>`;
+        if (opts?.results?.has(method.name) === true) {
+          // The value mode ([web.results]): both arms answer as the union —
+          // the Err arm no longer a throw, its carrier the same RhoError
+          // class (payload = the converted Err value) the throw mode uses,
+          // so the arm's shape does not depend on the mode.
+          result = `{ ok: true, value: ${spelled.text} } | { ok: false, error: ${names.error}<${spelled.errText}> }`;
+          valueModeDoc = spelled.errText ?? "unknown";
+        } else {
+          result = spelled.text;
+          if (spelled.errText !== undefined) {
+            throwsDoc = `${names.error}<${spelled.errText}>`;
+          }
         }
       } else {
         result = types.type(method.rawResult, "result");
@@ -1365,6 +1399,16 @@ export function generateGlueDeclarations(
         "   */",
       );
     }
+    if (valueModeDoc !== undefined) {
+      docs.push(
+        "  /** Result answered as the value union ([web.results] \"value\" mode): the Ok arm",
+        "   *  resolves to { ok: true, value }, the Err arm to { ok: false, error } — the",
+        "   *  error is the same RhoError carrier the throw mode uses (`error.payload` is",
+        "   *  the converted Err value), so a business failure never throws and a caller",
+        "   *  mistake (the boundary's TypeError) stays on the throw channel.",
+        "   */",
+      );
+    }
     if (viewInfo !== undefined && viewInfo.result) {
       docs.push(
         "  /** Zero-copy view over module memory: valid until a call that may grow memory",
@@ -1395,10 +1439,16 @@ export function generateGlueDeclarations(
   // The imports' composite parameters join the same declaration walk: an
   // extern's composite argument decodes into the same shape the export side
   // names (a Result never rides an extern parameter — the checker refuses
-  // it — so the error class is untouched here).
+  // it). A `throws` row's composite RESULT joins too — the auto
+  // `Result[T, JsError]`: its Err arm interns the JsError shape (the caught
+  // exception's name and message, a plain interface the rho side reads) and
+  // lights the error class the boundary hands the arm back as.
   for (const imp of walked.imports) {
     for (const p of imp.params) {
       if (isObjectValue(p) || isCollectionValue(p)) types.type(p);
+    }
+    if (imp.result !== undefined && imp.result.kind === "result") {
+      types.type(imp.result);
     }
   }
   if (types.decls.length > 0 || types.hasResult) {
@@ -1565,6 +1615,15 @@ export function generateGlueDeclarations(
       lines.push(" * otherwise — a call to the unbound extern traps with a record naming it,");
       lines.push(" * and the rho program can probe boundness with `externBound(ns, name)`.");
     }
+    if (walked.imports.some((imp) => imp.throws === true)) {
+      lines.push(" *");
+      lines.push(" * A THROWS extern (`extern \"ns\" throws fn …;`) catches at the boundary:");
+      lines.push(" * return the plain value, or throw — the wrapper answers the module's own");
+      lines.push(" * `Result[T, JsError]` either way, the Err arm built from the exception's");
+      lines.push(" * `name` and `message` (the rho side matches on them without parsing a");
+      lines.push(" * message). A group without the mark keeps the default law: the exception");
+      lines.push(" * propagates out of the export call.");
+    }
     lines.push(" */");
     lines.push(`export interface ${names.imports} {`);
     const byModule = new Map<string, RhoAbiImport[]>();
@@ -1590,11 +1649,21 @@ export function generateGlueDeclarations(
         // The import-side spelling is one law, `rhoValueTsType`'s
         // `"glue-import"` flavor: a rich result spells `| null` — the
         // allocation-failure report the wrapper's 0 crossing carries — and
-        // a scalar result spells exactly as the exports do. An OPTIONAL
-        // extern spells the property optional: the host may omit it, the
-        // glue binds the `rho_optional` slot when provided, and a call to
-        // the unbound slot traps naming the extern.
-        const result = imp.result === undefined ? "void" : (rhoValueTsType(imp.result, "glue-import") ?? "number");
+        // a scalar result spells exactly as the exports do. A THROWS row's
+        // result spells the Ok arm (the host answers the plain value and
+        // the boundary catches the throws — the Result composite never
+        // reaches host code), the same `| null` law on a rich Ok arm. An
+        // OPTIONAL extern spells the property optional: the host may omit
+        // it, the glue binds the `rho_optional` slot when provided, and a
+        // call to the unbound slot traps naming the extern.
+        const importResultText = (value: RhoAbiValueType): string =>
+          isObjectValue(value) || isCollectionValue(value) ? types.type(value, "result") : (rhoValueTsType(value, "glue-import") ?? "number");
+        const result =
+          imp.result === undefined
+            ? "void"
+            : imp.throws === true && imp.result.kind === "result"
+              ? importResultText(imp.result.ok)
+              : (rhoValueTsType(imp.result, "glue-import") ?? "number");
         const optionalMark = imp.optional !== undefined ? "?" : "";
         lines.push(`    ${JSON.stringify(imp.name)}${optionalMark}(${params}): ${result};`);
       }
@@ -1745,6 +1814,14 @@ export function generateGlue(
     views?: GlueViewSpec;
     chars?: GlueCharSpec;
     /**
+     * The per-export Result mode ([web.results]): the named exports answer
+     * their `Result` as the value union `{ ok: true, value } |
+     * { ok: false, error }` instead of throwing on the Err tag. Validated
+     * against the module's own signatures — a key naming an export whose
+     * result is not a Result is a build-time GlueConfigError.
+     */
+    results?: GlueResultSpec;
+    /**
      * Expose the module's `main` entry through the glue's own wrapper —
      * validated like every other method, and wrapped in the debug carry's
      * try/catch so a debug build's trap inside the program body renders
@@ -1837,6 +1914,31 @@ export function generateGlue(
     });
   }
 
+  // The value-mode Result exports ([web.results]): the names whose Result
+  // answers the { ok, value } / { ok, error } union instead of throwing on
+  // the Err tag. Validated against the module's own signatures — the
+  // manifest is strict, so a key naming nothing, an undeclared binding, a
+  // mode other than "value", or an export whose result is not a Result is
+  // a build-time refusal naming the key, never a silent fall-back.
+  const resultValues = new Set<string>();
+  const exportByName = new Map<string, RhoAbiExport>();
+  for (const exp of abi.exports.values()) exportByName.set(exp.name, exp);
+  for (const [name, mode] of Object.entries(opts?.results ?? {})) {
+    if (mode !== "value") {
+      throw new GlueConfigError(`web.results.${name}: '${mode}' is not a Result mode — use "value"`);
+    }
+    const exp = exportByName.get(name);
+    if (exp === undefined || exp.kind !== "fn" || !declaredNames.has(name)) {
+      throw new GlueConfigError(`web.results.${name}: no exported function '${name}' in this module`);
+    }
+    if (exp.result === undefined || exp.result.kind !== "result") {
+      throw new GlueConfigError(
+        `web.results.${name}: the export's result is not a Result — the value mode changes how an Err answers, and this export has no Err arm to answer`,
+      );
+    }
+    resultValues.add(name);
+  }
+
   // The extern surface, keyed the way the generated import loop looks it up:
   // a rich one gets a WRAPPER installed between the host's function and the
   // module (decode rich parameters out, allocate+fill rich results through
@@ -1870,8 +1972,8 @@ export function generateGlue(
   /** True when the value crosses as ONE pointer the shape records describe (the shape kinds plus the collections). */
   const isShapeValue = (value: RhoAbiValueType): boolean => isObjectValue(value) || isCollectionValue(value);
   const compositeInfo = new Map<string, CompositeInfo>();
-  /** The import side's composite parameters, keyed "module.field". */
-  const importCompositeInfo = new Map<string, { params: (string | undefined)[] }>();
+  /** The import side's composite parameters — and, on a `throws` row, its composite RESULT — keyed "module.field". */
+  const importCompositeInfo = new Map<string, { params: (string | undefined)[]; result?: { name: string; kind: string } }>();
   let hasComposites = false;
   let hasResultClass = false;
   let hasArrayComposites = false;
@@ -1910,15 +2012,28 @@ export function generateGlue(
   // The IMPORT side joins the same descriptor law: an extern's composite
   // parameter crosses as the borrowed object it already is, and the wrapper
   // decodes it through the same shape records (no Result ever rides an
-  // extern parameter — the checker refuses it — and an import carries no
-  // composite result, so neither the error class nor the result slots
-  // concern this walk).
+  // extern parameter — the checker refuses it). A `throws`-marked row's
+  // RESULT is the one composite an import carries — the auto
+  // `Result[T, JsError]` the checker wrapped: its descriptor is what the
+  // wrapper builds (the Ok arm from the host's answer, the Err arm from the
+  // caught exception), and its presence lights the error class the Err arm
+  // is handed back as.
   for (const imp of abi.imports) {
     const params = imp.params.map((p) => (isShapeValue(p) ? descOf(p) : undefined));
-    if (params.some((p) => p !== undefined)) {
-      importCompositeInfo.set(`${imp.module}.${imp.name}`, { params });
+    const result =
+      imp.throws === true && imp.result !== undefined && isShapeValue(imp.result)
+        ? { name: descOf(imp.result), kind: imp.result.kind }
+        : undefined;
+    if (params.some((p) => p !== undefined) || result !== undefined) {
+      importCompositeInfo.set(`${imp.module}.${imp.name}`, { params, ...(result !== undefined ? { result } : {}) });
       hasComposites = true;
+      if (result !== undefined && result.kind === "result") {
+        hasResultClass = true;
+      }
       if (imp.params.some((p, i) => params[i] !== undefined && containsArrayValue(p))) {
+        hasArrayComposites = true;
+      }
+      if (result !== undefined && imp.result !== undefined && containsArrayValue(imp.result)) {
         hasArrayComposites = true;
       }
     }
@@ -2072,7 +2187,11 @@ export function generateGlue(
   emit("//   the nested objects. An Option reads None as null; a Result result");
   emit('//   throws RhoError (name "RhoError", payload = the converted Err value)');
   emit("//   on the Err tag, and a Result parameter takes a RhoError to hand an");
-  emit("//   Err arm back. Every composite argument is validated recursively");
+  emit("//   Err arm back. An export with the value mode ([web.results]) answers");
+  emit("//   its Result as the union { ok: true, value } | { ok: false, error }");
+  emit("//   instead — the error the same RhoError carrier, so a business failure");
+  emit("//   never throws and the boundary's TypeError stays a caller mistake.");
+  emit("//   Every composite argument is validated recursively");
   emit("//   (field by field, variant slot by slot) before anything allocates.");
   emit("// - A char value rides a wasm i32: its Unicode scalar value. The default");
   emit("//   mapping is the code point number; an export with the string mapping");
@@ -2260,6 +2379,26 @@ export function generateGlue(
       const result = imp.result;
       if (result === undefined) {
         emit(`      ${call};`);
+      } else if (result.kind === "result" && importCompositeInfo.get(plainKey)?.result !== undefined) {
+        // The `throws` mark's catch law: the row's result is the auto
+        // `Result[T, JsError]` composite, and this wrapper is the boundary
+        // that answers it. The host's exception does not propagate — it is
+        // caught here and built into the Err arm (`JsError { name,
+        // message }`: the constructor name and the message text of the
+        // thrown Error, the two facts a rho `match` tells apart without
+        // parsing anything). The Ok arm is the host's plain answer, built
+        // through the same descriptor. Validation runs before either build
+        // (the boundary's reading law 1), and the module owns the whole
+        // tree from the call on.
+        const desc = importCompositeInfo.get(plainKey)?.result?.name;
+        emit(`      let r;`);
+        emit(`      try {`);
+        emit(`        r = ${call};`);
+        emit(`      } catch (e) {`);
+        emit(`        r = new ${names.error}({ name: e instanceof Error ? e.name : typeof e, message: e instanceof Error ? e.message : String(e) });`);
+        emit(`      }`);
+        emit(`      checkV(${JSON.stringify(plainKey)}, "result", ${desc}, r, "");`);
+        emit(`      return buildV(${desc}, r);`);
       } else if (result.kind === "scalar" && result.name === "bool") {
         emit(`      const r = ${call};`);
         emit(`      if (typeof r !== "boolean") throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a boolean`)});`);
@@ -3286,6 +3425,16 @@ export function generateGlue(
       const what = JSON.stringify(`${exp.name}: the returned ${shownName} object at `);
       const spanBytes = shapeSpanBytes(shape);
       if (resultInfo.kind === "result") {
+        // The export's Result mode ([web.results]): the default throws the
+        // RhoError on the Err tag; a "value" export answers the union
+        // `{ ok: true, value } | { ok: false, error }` — the Err arm riding
+        // the SAME RhoError carrier (`error.payload` is the converted Err
+        // value), so an expected failure reads as a value while the
+        // boundary's own TypeError (a caller mistake, thrown before the
+        // module runs) stays on the throw channel, the two distinguishable
+        // by instanceof without parsing a message. Both arms release the
+        // result object first: no leak on either side.
+        const valueMode = resultValues.has(exp.name);
         emit(`    const r = ${call};`);
         emit("    const { view: rv, size: rs } = V();");
         emit(`    checkSpan(rs, r, ${spanBytes}, ${what} + r);`);
@@ -3293,14 +3442,22 @@ export function generateGlue(
         emit("    if (tag === 1) {");
         emit(`      const payload = readSlot(${resultInfo.name}.err, r, ${resultInfo.name}.ero);`);
         emit("      FREE(r);");
-        emit(`      throw new ${names.error}(payload);`);
+        if (valueMode) {
+          emit(`      return { ok: false, error: new ${names.error}(payload) };`);
+        } else {
+          emit(`      throw new ${names.error}(payload);`);
+        }
         emit("    }");
         emit("    if (tag !== 0) {");
         emit(`      throw new Error("rho Result: variant tag " + tag + " is outside the declared set (0 Ok, 1 Err) — refused at export '${exp.name}'");`);
         emit("    }");
         emit(`    const out = readSlot(${resultInfo.name}.ok, r, ${resultInfo.name}.oko);`);
         emit("    FREE(r);");
-        emit("    return out;");
+        if (valueMode) {
+          emit("    return { ok: true, value: out };");
+        } else {
+          emit("    return out;");
+        }
       } else {
         emit(`    const r = ${call};`);
         emit("    const { size: rs } = V();");
@@ -3561,6 +3718,7 @@ export function generateGlue(
     ...(opts?.moduleName !== undefined ? { moduleName: opts.moduleName } : {}),
     ...(charStrings.size > 0 ? { charStrings } : {}),
     ...(hasViews ? { views: resolved } : {}),
+    ...(resultValues.size > 0 ? { results: resultValues } : {}),
     ...(hasReset ? { reset: true } : {}),
     ...(hasProcImports ? { process: true } : {}),
     ...(opts?.wasmName !== undefined ? { wasmName: opts.wasmName } : {}),

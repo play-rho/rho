@@ -164,7 +164,7 @@ describe("the host's mode decides debug (item 53)", () => {
       assert.equal(runBuilt.status, 1, "the built module carries the overflow check");
       // --debug shapes compilation, so it refuses on a prebuilt module.
       const refuse = rhoIn(project, "run", "target/app/app.wasm", "--debug");
-      assert.equal(refuse.status, 1);
+      assert.equal(refuse.status, 2);
       assert.match(refuse.stderr, /error: --debug shapes compilation/);
     }));
 
@@ -310,7 +310,7 @@ describe("the host's mode decides debug (item 53)", () => {
       assert.match(run.stderr, /mode dev \(--profile staging\); profile 'staging'/, "the explicit selection is named");
       assert.match(run.stderr, /integer overflow/);
       const bad = rhoIn(project, "run", "--profile", "nope");
-      assert.equal(bad.status, 1);
+      assert.equal(bad.status, 2);
       assert.match(bad.stderr, /error: unknown profile 'nope' — rho\.toml defines: 'staging'/);
     }));
 

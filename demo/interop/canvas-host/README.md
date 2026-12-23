@@ -4,7 +4,7 @@
 exports draw and filter through the `rho_canvas` host group std/canvas
 wraps, loaded by a TypeScript host that pins the whole scenario against
 **recorded data** — no browser, no GPU, no live canvas anywhere. It is
-the CI leg of todo item 35's first binding (Canvas 2D), and the runnable
+the recorded-data CI leg of the `rho_canvas` host binding, and the runnable
 story of how an embedder provides host functions to a rho module.
 
 ## The scenario

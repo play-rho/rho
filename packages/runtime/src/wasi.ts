@@ -77,10 +77,15 @@ export function wasiStreams(options: WasiStreamsOptions): WasiStreams {
    * One span of the module's linear memory, in a shape TextDecoder
    * accepts: a view over a SHARED buffer (the threads build's memory)
    * is refused by decode's own law, so a span over one copies before
-   * the decode; a plain memory's spans stay zero-copy subarrays.
+   * the decode; a plain memory's spans stay zero-copy subarrays. The
+   * check reads the `SharedArrayBuffer` binding through `globalThis`:
+   * a browser page the COOP/COEP headers do not isolate has no such
+   * binding at all, and a bare `instanceof` would raise a ReferenceError
+   * there — every `fd_write` on a non-isolated page walks this function.
    */
+  const sharedTag = (globalThis as { SharedArrayBuffer?: typeof SharedArrayBuffer }).SharedArrayBuffer;
   const decodable = (bytes: Uint8Array, start: number, end: number): Uint8Array =>
-    bytes.buffer instanceof SharedArrayBuffer ? bytes.slice(start, end) : bytes.subarray(start, end);
+    sharedTag !== undefined && bytes.buffer instanceof sharedTag ? bytes.slice(start, end) : bytes.subarray(start, end);
   return {
     fd_write: (fd, iovs, iovsLen, nwritten) => {
       if (fd !== 1 && fd !== 2) return EBADF;

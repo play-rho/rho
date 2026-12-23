@@ -545,11 +545,13 @@ describe("site docs: the pages only show code that is real", () => {
     assert.ok(dtsCard, "the generated declarations card");
     assert.equal(dtsCard.code, generated, "the shown .d.ts is not what the plugin generates");
     // The declared surface names the module's real API: the pub fns, main,
-    // the externs interface — the story the section tells.
+    // the externs interface — the story the section tells. The vite
+    // flavor's wrappers are lazy (the wasm loads on the first wrapper
+    // call), so the declarations say Promise throughout.
     for (const line of [
-      "export declare const twice: (n: number) => number;",
-      "export declare const greet: (name: string) => string;",
-      "export declare const main: () => number;",
+      "export declare const twice: (n: number) => Promise<number>;",
+      "export declare const greet: (name: string) => Promise<string>;",
+      "export declare const main: () => Promise<number>;",
       '"scale"(n: number): number;',
       '"tag"(name: string): string | null;',
     ]) {
@@ -806,7 +808,7 @@ describe("site docs: the pages only show code that is real", () => {
     // The units the runnable cards import were copied beside the assets. A
     // need is spelled the way the card's import spells it (`std/<name>`, the
     // builtin dependency's route, or `<pkg>/<module>` for a @rho-libs
-    // package — item 55's assets root holds both, the packages under
+    // package — the assets root holds both, the packages under
     // assets/std/<pkg>/<module>.rho).
     const needs = new Set(
       [...pages.values()].flatMap((p) =>
