@@ -35,7 +35,7 @@ reason = "the counter is read after the loop: the epsilon-exits merge copies exi
 [keep.regex-expand-replacement]
 code = "W0209"
 path = "regex/mod.rho"
-line = 427
+line = 428
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: expand's $-replacement walk steps by two for a literal $$"
 
 [keep.text-utf16-decode]

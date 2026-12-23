@@ -110,10 +110,11 @@ export function emitBuiltinObjSize(w: ByteWriter, ptrL: number, tagL: number, si
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(sizeL);
   w.byte(OP_END);
-  // tag - 10 < 2 (unsigned): byte-packed (10) and half-packed (11) scalar
-  // arrays — the same 24-byte object shape, their own element strides.
+  // tag - 10 < 3 (unsigned): byte-packed (10), half-packed (11) and
+  // wide-slot (12) scalar arrays — the same 24-byte object shape, their own
+  // element strides.
   w.byte(OP_LOCAL_GET).u32(tagL).byte(OP_I32_CONST).s32(ARRAY_BYTE_TYPE_TAG).byte(OP_I32_SUB);
-  w.byte(OP_I32_CONST).s32(2).byte(OP_I32_LT_U);
+  w.byte(OP_I32_CONST).s32(3).byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(sizeL);
   w.byte(OP_END);
