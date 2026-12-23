@@ -83,7 +83,7 @@
  */
 
 import { ByteWriter, encodeLocals, ValType } from "./encoder.js";
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK } from "../types.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK } from "../types.js";
 import { emitAllocSiteArg } from "./emit/alloc.js";
 
 // Wasm opcodes (spec bytes; the emitter keeps its own private copies).
@@ -245,18 +245,29 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   w.byte(OP_I32_STORE).u32(2).u32(CAP_OFFSET);
   w.byte(OP_ELSE);
   // tag = kind == BYTES ? BYTES : kind == ARRAY_BYTE ? ARRAY_BYTE
-  //     : kind == ARRAY_HEAP ? ARRAY_HEAP : ARRAY —
-  // the typed scalar arrays carry the same tag the module's own word-slot
-  // arrays do (wide-slot i64/f64 arrays carry it too; the disposal walk
-  // recycles their buffers understated, per the free-list law), and the
-  // heap-element array (kind 14) carries the heap-array tag whose disposal
-  // walk releases the element objects the slots point at. The selects chain
-  // [24, tag] for rho_alloc(24, tag).
+  //     : kind == ARRAY_HEAP ? ARRAY_HEAP
+  //     : (kind == ARRAY_I64 || kind == ARRAY_F64) ? ARRAY_WIDE : ARRAY —
+  // the word-slot scalar arrays carry the plain tag, the wide kinds carry
+  // the wide tag whose disposal walk recycles their buffers at cap * 8 —
+  // the same tag the module's own wide arrays carry, so a boundary-built
+  // Array[i64]/Array[f64] recycles exactly like a module-built one — and
+  // the heap-element array (kind 14) carries the heap-array tag whose
+  // disposal walk releases the element objects the slots point at. The
+  // selects chain [24, tag] for rho_alloc(24, tag).
   cst(w, 24);
   cst(w, BYTES_TYPE_TAG);
   cst(w, ARRAY_BYTE_TYPE_TAG);
   cst(w, ARRAY_HEAP_TYPE_TAG);
+  cst(w, ARRAY_WIDE_TYPE_TAG);
   cst(w, ARRAY_TYPE_TAG);
+  get(w, 1);
+  cst(w, KIND_ARRAY_I64);
+  w.byte(OP_I32_EQ);
+  get(w, 1);
+  cst(w, KIND_ARRAY_F64);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_I32_OR);
+  w.byte(OP_SELECT);
   get(w, 1);
   cst(w, KIND_ARRAY_HEAP);
   w.byte(OP_I32_EQ);

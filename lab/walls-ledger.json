@@ -1353,6 +1353,36 @@
    ]
   },
   "note": "the file-hash dirty short-circuit's A/B over the incremental-scaling 2,000-file shape: the off side re-fingerprints every function (the pre-short-circuit law), the on side fingerprints the touched files' only; the fingerprintPhase block is the load-fair reading (count + phase ms off the session's counters), the walls want the quiet re-take"
- }
+ },
+  {
+   "record": "wide-drop-strand.json",
+   "kind": "census",
+   "harness": "lab/optsurvey-wide-drop.mjs",
+   "reason": "footprint record (page deltas, live objects) with no wall numbers — the page-delta channel is deterministic and load-independent, taken once for the optsurvey lane's wide-array drop-walk finding",
+   "note": "no walls in the file; the retake command is the probe itself (node lab/optsurvey-wide-drop.mjs --out {out}) should a future lane re-verify the strand after a width-tag fix lands"
+},
+{
+   "record": "platform-scenarios.json",
+   "kind": "absolute",
+   "harness": "lab/platform-scenarios.mjs",
+   "engines": "rho on V8 in headless Chrome (the realhw embedders: the offline audio engine behind rho_webaudio on the page main thread, the shipped AudioWorkletProcessor on a real OfflineAudioContext's audio thread, the recorded WebGL draw on a real OffscreenCanvas WebGLRenderingContext under SwiftShader) plus the Node oracles over the same wasm",
+   "retake": {
+    "command": [
+     "node",
+     "lab/platform-scenarios.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/platform-scenarios.json",
+    "headlines": [
+     "scenarios.audioOfflineEngine.realtimeMultiple",
+     "scenarios.audioWorkletPath.realtimeMultiple",
+     "scenarios.draw1080.flushedP50Ms",
+     "scenarios.cullFrames.cullMeanMs"
+    ]
+   },
+   "note": "the platform libraries' three scenarios (item 107's one-time measurement): a minute of audio callbacks with zero overruns on both halves of the audio seam (the offline engine timed per host render call, the shipped worklet processor timed per process() on the audio thread), the target frame rate at 1080p over the recorded WebGL draw (the command stream and the flushed frame — the drawing buffer read back per frame, the only completion a headless OffscreenCanvas can be forced to), and the stable frame rate at 200000 half-float-packed particles on the CPU-side cull path; every budget line rides the browser leg (packages/realhw/test/scenarios.test.mjs), where a red names the regression, and the record's budgetBand names when the wall budgets assert (calibration healthy, load under the band)"
+  }
  ]
 }

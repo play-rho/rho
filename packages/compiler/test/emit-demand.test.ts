@@ -109,10 +109,12 @@ describe("emit: demand-driven runtime", () => {
     // module's status main carries the `_start` wrapper's `proc_exit` —
     // 7303 measured on that union. Item 130's half-array disposal branch
     // then added its +85 (the tag compare-and-push every walk-carrying
-    // module carries, Array[f16]/Array[bf16] recycling at cap * 2) —
-    // 7388 measured now.
+    // module carries, Array[f16]/Array[bf16] recycling at cap * 2). The
+    // wide-array strand's heal added its +82 (the same compare-and-push
+    // shape, the wide tag recycling Array[i64]/Array[u64]/Array[f64]
+    // buffers at cap * 8) — 7474 measured now.
     assert.ok(bodyCount(wasm) < 30, `map module has ${bodyCount(wasm)} bodies`);
-    assert.ok(wasm.length < 7395, `map module is ${wasm.length} bytes`);
+    assert.ok(wasm.length < 7481, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {

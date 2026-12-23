@@ -239,7 +239,17 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
       },
     }
   }
-  Result.Ok(Regex { prog: prog, classes: classes, nGroups: nGroups, anchored: anchored })
+  // The Regex carries its Scratch from birth (vm.rho): one build per
+  // compiled pattern, every later search pass reuses it.
+  Result.Ok(
+    Regex {
+      prog: prog,
+      classes: classes,
+      nGroups: nGroups,
+      anchored: anchored,
+      sc: newScratch(prog.len(), nGroups),
+    },
+  )
 }
 
 // The `(` dispatch: capturing, non-capturing (?:, or the refusals the

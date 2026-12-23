@@ -1,0 +1,107 @@
+// std/math exact-op family test driver: the RoundMode surface's law table
+// in printed form — divRound's five modes over exact, inexact, guard-tie,
+// subnormal-tie and destroyed-free exact quotients, the directed
+// overflow table, signed zeros and the specials; sqrtRound's mode table
+// over an inexact root, a perfect square, the exact power-of-two roots
+// and the subnormal grid; toI64Round/toI32Round's conversion tables with
+// their saturations and tie laws; fma's tail recovery and IEEE specials;
+// divFloor's sign table; ilogbAbs's binary-exponent bounds; isFin's
+// classification. The bit-exact grids ride the generated reference
+// drivers in tools/std-tests-fmt-parse.test.mjs; this table pins the
+// printed spellings a program's output actually carries. JS asserts the
+// exact lines and recomputes the integer conversions with its own
+// oracle.
+import "../math";
+
+fn main() -> i32 {
+  // --- divRound: one inexact quotient, five directions ---
+  println("d1=${math.divRound(1.0, 3.0, math.RoundMode.NearEven)}");
+  println("d2=${math.divRound(1.0, 3.0, math.RoundMode.NearAway)}");
+  println("d3=${math.divRound(1.0, 3.0, math.RoundMode.Zero)}");
+  println("d4=${math.divRound(1.0, 3.0, math.RoundMode.Floor)}");
+  println("d5=${math.divRound(1.0, 3.0, math.RoundMode.Ceil)}");
+  println("dn4=${math.divRound(-1.0, 3.0, math.RoundMode.Floor)}");
+  println("dn5=${math.divRound(-1.0, 3.0, math.RoundMode.Ceil)}");
+  // Exact quotients answer the same value under every mode.
+  println("dx=${math.divRound(1.0, 8.0, math.RoundMode.NearAway)} ${math.divRound(1.0, 8.0, math.RoundMode.Ceil)} ${math.divRound(-1.0, 8.0, math.RoundMode.Floor)}");
+  // Exact quotients stay exact on the subnormal grid too: 6 quanta / 2
+  // is 3 quanta, representable, under every direction.
+  println("dq=${math.divRound(3.0e-323, 2.0, math.RoundMode.NearEven)} ${math.divRound(3.0e-323, 2.0, math.RoundMode.Zero)} ${math.divRound(3.0e-323, 2.0, math.RoundMode.Ceil)}");
+  // The guard tie at (1+2^-52)/4 sits on the grid exactly; the halves
+  // and directed modes split the 2.5-style tie below at the conversions.
+  println("tt=${math.divRound(1.0000000000000002, 4.0, math.RoundMode.NearEven)} ${math.divRound(1.0000000000000002, 4.0, math.RoundMode.Zero)} ${math.divRound(1.0000000000000002, 4.0, math.RoundMode.Ceil)}");
+  // The half-quantum ties: 2^-1075 between 0 and 2^-1074, and 1.5
+  // quanta between the odd 1 and the even 2 — parity decides the
+  // nearest rows, direction decides the rest.
+  println("su=${math.divRound(5.0e-324, 2.0, math.RoundMode.NearEven)} ${math.divRound(5.0e-324, 2.0, math.RoundMode.NearAway)} ${math.divRound(5.0e-324, 2.0, math.RoundMode.Zero)} ${math.divRound(5.0e-324, 2.0, math.RoundMode.Floor)} ${math.divRound(5.0e-324, 2.0, math.RoundMode.Ceil)}");
+  println("su2=${math.divRound(1.5e-323, 2.0, math.RoundMode.NearEven)} ${math.divRound(1.5e-323, 2.0, math.RoundMode.NearAway)} ${math.divRound(1.5e-323, 2.0, math.RoundMode.Floor)} ${math.divRound(1.5e-323, 2.0, math.RoundMode.Ceil)}");
+  println("sun=${math.divRound(-5.0e-324, 2.0, math.RoundMode.NearEven)} ${math.divRound(-5.0e-324, 2.0, math.RoundMode.Ceil)} ${math.divRound(-5.0e-324, 2.0, math.RoundMode.NearAway)}");
+  // A mixed operand pair whose quotient is a clean normal power of two.
+  println("mx=${math.divRound(5.0e-324, 2.2250738585072014e-308, math.RoundMode.NearAway)} ${math.divRound(2.2250738585072014e-308, 5.0e-324, math.RoundMode.NearAway)}");
+  // Overflow: nearest answers the infinity, the directed modes stop at
+  // the boundary.
+  println("o1=${math.divRound(1.7976931348623157e308, 5.0e-324, math.RoundMode.NearEven)}");
+  println("o3=${math.divRound(1.7976931348623157e308, 5.0e-324, math.RoundMode.Zero)} ${math.divRound(1.7976931348623157e308, 5.0e-324, math.RoundMode.Floor)} ${math.divRound(1.7976931348623157e308, 5.0e-324, math.RoundMode.Ceil)}");
+  println("on=${math.divRound(-1.7976931348623157e308, 5.0e-324, math.RoundMode.Zero)} ${math.divRound(-1.7976931348623157e308, 5.0e-324, math.RoundMode.Floor)} ${math.divRound(-1.7976931348623157e308, 5.0e-324, math.RoundMode.Ceil)}");
+  // Signed zeros: a zero answer keeps the quotient's sign.
+  println("z1=${math.divRound(-0.0, 1.0, math.RoundMode.Zero)}");
+  println("z2=${math.divRound(0.0, -1.0, math.RoundMode.NearEven)} ${math.divRound(-0.0, -1.0, math.RoundMode.Zero)}");
+  // The specials.
+  println("sp=${math.divRound(1.0 / 0.0, 1.0 / 0.0, math.RoundMode.NearEven)} ${math.divRound(1.0 / 0.0, 2.0, math.RoundMode.Zero)} ${math.divRound(-1.0 / 0.0, 2.0, math.RoundMode.Zero)} ${math.divRound(1.0, 1.0 / 0.0, math.RoundMode.NearEven)} ${math.divRound(-1.0, 1.0 / 0.0, math.RoundMode.NearEven)} ${math.divRound(0.0 / 0.0, 1.0, math.RoundMode.Ceil)}");
+
+  // --- sqrtRound: the mode table over an inexact root ---
+  println("s1=${math.sqrtRound(2.0, math.RoundMode.NearEven)}");
+  println("s3=${math.sqrtRound(2.0, math.RoundMode.Zero)} ${math.sqrtRound(2.0, math.RoundMode.NearAway)} ${math.sqrtRound(2.0, math.RoundMode.Ceil)}");
+  // Exact roots pass through under every mode.
+  println("sx=${math.sqrtRound(4.0, math.RoundMode.Ceil)} ${math.sqrtRound(2.25, math.RoundMode.Zero)} ${math.sqrtRound(4.0, math.RoundMode.NearAway)}");
+  // The subnormal grid: 5e-324 = 2^-1074 has the exact root 2^-537, and
+  // 1e-320's root must be Math.sqrt's own bits — the frame's subnormal
+  // reading keeps the magnitude whole.
+  println("sb=${math.sqrtRound(5.0e-324, math.RoundMode.NearEven).toBits()} ${math.sqrtRound(1.0e-320, math.RoundMode.NearEven).toBits()}");
+  println("sb2=${math.sqrtRound(1.0e-320, math.RoundMode.Zero).toBits()} ${math.sqrtRound(2.2250738585072014e-308, math.RoundMode.NearEven).toBits()}");
+  // Zero keeps its sign; the refusals pass through.
+  println("sz=${math.sqrtRound(0.0, math.RoundMode.NearAway)} ${math.sqrtRound(-0.0, math.RoundMode.Ceil)} ${math.sqrtRound(-1.0, math.RoundMode.NearEven)} ${math.sqrtRound(1.0 / 0.0, math.RoundMode.Zero)}");
+
+  // --- toI64Round: the conversion table ---
+  println("w1=${math.toI64Round(2.5, math.RoundMode.Zero)} ${math.toI64Round(2.5, math.RoundMode.NearEven)} ${math.toI64Round(2.5, math.RoundMode.NearAway)} ${math.toI64Round(2.5, math.RoundMode.Floor)} ${math.toI64Round(2.5, math.RoundMode.Ceil)}");
+  println("w2=${math.toI64Round(-2.5, math.RoundMode.Zero)} ${math.toI64Round(-2.5, math.RoundMode.NearEven)} ${math.toI64Round(-2.5, math.RoundMode.NearAway)} ${math.toI64Round(-2.5, math.RoundMode.Floor)} ${math.toI64Round(-2.5, math.RoundMode.Ceil)}");
+  println("w3=${math.toI64Round(0.5, math.RoundMode.NearEven)} ${math.toI64Round(1.5, math.RoundMode.NearEven)} ${math.toI64Round(-0.5, math.RoundMode.NearEven)} ${math.toI64Round(-1.5, math.RoundMode.NearEven)} ${math.toI64Round(-2.5, math.RoundMode.NearEven)}");
+  println("w4=${math.toI64Round(9223372036854775808.0, math.RoundMode.Zero)} ${math.toI64Round(1.0 / 0.0, math.RoundMode.Ceil)} ${math.toI64Round(-1.0 / 0.0, math.RoundMode.Floor)} ${math.toI64Round(0.0 / 0.0, math.RoundMode.NearAway)}");
+  println("w5=${math.toI64Round(9223372036854775807.0, math.RoundMode.Ceil)} ${math.toI64Round(-9223372036854775808.0, math.RoundMode.Floor)}");
+  println("w6=${math.toI64Round(-9223372036854775808.0, math.RoundMode.NearAway)} ${math.toI64Round(9223372036854775806.5, math.RoundMode.NearAway)}");
+  // Subnormals round to zero under every mode's law.
+  println("w7=${math.toI64Round(5.0e-324, math.RoundMode.Ceil)} ${math.toI64Round(-5.0e-324, math.RoundMode.Floor)} ${math.toI64Round(2.2250738585072014e-308, math.RoundMode.NearAway)}");
+
+  // --- toI32Round: the narrow bound's post-bump saturation ---
+  println("v1=${math.toI32Round(2147483647.9999999, math.RoundMode.Ceil)}");
+  println("v2=${math.toI32Round(2147483647.5, math.RoundMode.NearAway)}");
+  println("v3=${math.toI32Round(-2147483648.5, math.RoundMode.Floor)}");
+  println("v4=${math.toI32Round(2147483646.5, math.RoundMode.NearEven)} ${math.toI32Round(2147483646.5, math.RoundMode.NearAway)}");
+  println("v5=${math.toI32Round(-0.5, math.RoundMode.NearAway)} ${math.toI32Round(-0.5, math.RoundMode.NearEven)} ${math.toI32Round(0.5, math.RoundMode.NearEven)}");
+  println("v6=${math.toI32Round(2147483648.0, math.RoundMode.Zero)} ${math.toI32Round(-2147483649.0, math.RoundMode.Zero)} ${math.toI32Round(0.0 / 0.0, math.RoundMode.Ceil)}");
+
+  // --- fma: tail recovery and the specials ---
+  println("f1=${math.fma(1.0000000000000002, 1.0e16, -1.0e16)}");
+  println("f2=${math.fma(0.5, 3.0, 1.0)}");
+  println("f3=${math.fma(0.1, 0.2, -(0.1 * 0.2))}");
+  // The subnormal frame: exact sums stay exact.
+  println(
+    "f6=${math.fma(5.0e-324, 2.0, 1.5e-323).toBits()} ${math.fma(2.0e-323, 4.0, 5.0e-324).toBits()}",
+  );
+  println("f4=${math.fma(0.0 / 0.0, 1.0, 1.0)} ${math.fma(1.0 / 0.0, 0.0, 1.0)} ${math.fma(1.0 / 0.0, 2.0, -1.0 / 0.0)} ${math.fma(1.0 / 0.0, 2.0, 1.0)} ${math.fma(-1.0 / 0.0, 2.0, 1.0)} ${math.fma(2.0, 3.0, 1.0 / 0.0)} ${math.fma(2.0, 3.0, -1.0 / 0.0)}");
+  println("f5=${math.fma(0.0, -0.0, 0.0)} ${math.fma(-0.0, -0.0, -0.0)} ${math.fma(-1.0, 0.0, -0.0)} ${math.fma(1.0, 0.0, 0.0)} ${math.fma(0.0, 5.0, 7.0)} ${math.fma(5.0, 5.0, 0.0)}");
+
+  // --- divFloor: the sign table ---
+  println("g1=${math.divFloor(7i64, 2i64)} ${math.divFloor(-7i64, 2i64)} ${math.divFloor(7i64, -2i64)} ${math.divFloor(-7i64, -2i64)}");
+  println("g2=${math.divFloor(6i64, 2i64)} ${math.divFloor(-8i64, 2i64)} ${math.divFloor(1i64, 3i64)} ${math.divFloor(-1i64, 3i64)}");
+  println("g3=${math.divFloor(9223372036854775807i64, 2i64)} ${math.divFloor(-9223372036854775807i64 - 1i64, 2i64)}");
+
+  // --- ilogbAbs: the binary-exponent bounds ---
+  println("i1=${math.ilogbAbs(1.0)} ${math.ilogbAbs(2.0)} ${math.ilogbAbs(3.0)} ${math.ilogbAbs(0.5)} ${math.ilogbAbs(0.75)}");
+  println("i2=${math.ilogbAbs(5.0e-324)} ${math.ilogbAbs(2.2250738585072014e-308)} ${math.ilogbAbs(1.7976931348623157e308)} ${math.ilogbAbs(8.98846567431158e307)}");
+
+  // --- isFin: the classification ---
+  println("n1=${math.isFin(0.0 / 0.0)} ${math.isFin(1.0 / 0.0)} ${math.isFin(-1.0 / 0.0)}");
+  println("n2=${math.isFin(0.0)} ${math.isFin(-0.0)} ${math.isFin(5.0e-324)} ${math.isFin(1.7976931348623157e308)} ${math.isFin(1.0)}");
+  0
+}

@@ -1008,6 +1008,7 @@ registry disagree, so the page cannot drift from the probes.
 - `mem/str-grow-to-class-64k`
 - `mem/enum-tag-pack`
 - `mem/enum-tag-weak-retire`
+- `mem/wide-array-drop-churn`
 
 ## cov
 

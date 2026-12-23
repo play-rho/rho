@@ -425,7 +425,7 @@ describe("rho projects", () => {
       const cases = [
         ['[package]\nname "x"\n', /rho\.toml:2:6: expected '=' after key 'name'/],
         ["[package]\nnmae = \"typo\"\n", /unknown '\[package\]' key 'nmae' — known keys: name, version, entry/],
-        ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]', '\[abi\]', '\[host\]', '\[lib\]', '\[link\]', '\[web\]', '\[dependencies\]' and '\[profiles\.<name>\]' tables/],
+        ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]', '\[abi\]', '\[host\]', '\[lib\]', '\[link\]', '\[web\]', '\[dependencies\]', '\[features\]' and '\[profiles\.<name>\]' tables/],
         ["[package]\nname = \"x\"\nversion = 1\n", /'version' must be a quoted string, found integer/],
         ["[package]\nname = \"x\"\nversion = \"1\"\n", /invalid version '1' — use three numbers like '0\.1\.0'/],
         ["[package]\nname = \"bad name!\"\n", /invalid package name 'bad name!'/],
@@ -791,5 +791,104 @@ describe("rho check's file-argument shapes", () => {
         assert.match(result.stderr, new RegExp(`'${arg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' is a compiled module, not a rho source`));
         assert.match(result.stderr, /run the module with 'rho run/);
       }
+    }));
+});
+
+describe("[features]: the project's own selection vocabulary", () => {
+  /** A project whose png surface is optional: off by default, `--features png` compiles it in. */
+  function scaffoldFeatureProject(dir) {
+    const project = join(dir, "feat");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(
+      join(project, "rho.toml"),
+      '[package]\nname = "feat"\nversion = "0.1.0"\n\n[features]\npng = false\ntext = true\n',
+    );
+    writeFileSync(
+      join(project, "src", "png.rho"),
+      '#[cfg(png)]\npub fn decode() -> string {\n  "png-decoded-bytes"\n}\n\npub fn version() -> i32 {\n  1\n}\n',
+    );
+    writeFileSync(
+      join(project, "src", "main.rho"),
+      'import "png";\n\n#[cfg(png)]\nfn showPng() -> i32 {\n  println(png.decode());\n  0\n}\n\n#[cfg(not(png))]\nfn showPng() -> i32 {\n  println("png support is off");\n  0\n}\n\nfn main() -> i32 {\n  showPng()\n}\n',
+    );
+    return project;
+  }
+
+  it("the default build compiles the off surface out; --features png turns it on", () =>
+    inScratch((dir) => {
+      const project = scaffoldFeatureProject(dir);
+      const off = rhoIn(project, "run");
+      assert.equal(off.status, 0, off.stderr);
+      assert.match(off.stdout, /png support is off/);
+
+      const on = rhoIn(project, "run", "--features", "png");
+      assert.equal(on.status, 0, on.stderr);
+      assert.match(on.stdout, /png-decoded-bytes/);
+    }));
+
+  it("a compiled-out surface keeps its literal out of the built module", () =>
+    inScratch((dir) => {
+      const project = scaffoldFeatureProject(dir);
+      const out = join(project, "out", "feat.wasm");
+      assert.equal(rhoIn(project, "build", "-o", out).status, 0, rhoIn(project, "build").stderr);
+      const offBytes = readFileSync(out);
+      assert.ok(!offBytes.includes(Buffer.from("png-decoded-bytes")), "the off build carries no optional literal");
+      assert.ok(offBytes.includes(Buffer.from("png support is off")), "the off build carries its own arm's literal");
+
+      assert.equal(rhoIn(project, "build", "--features", "png", "-o", out).status, 0);
+      const onBytes = readFileSync(out);
+      assert.ok(onBytes.includes(Buffer.from("png-decoded-bytes")), "the on build carries it");
+    }));
+
+  it("the same selection rides rho test and rho run's file mode", () =>
+    inScratch((dir) => {
+      const project = scaffoldFeatureProject(dir);
+      writeFileSync(
+        join(project, "src", "main.test.rho"),
+        'import "std/test";\nimport "png";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqI32("version", png.version(), 1);\n  s.exitCode()\n}\n',
+      );
+      const run = rhoIn(project, "test");
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /1 passed/);
+      // rho run's file mode honors the manifest found above the file.
+      const fileRun = rhoIn(join(project, "src"), "run", "main.rho", "--features", "png");
+      assert.equal(fileRun.status, 0, fileRun.stderr);
+      assert.match(fileRun.stdout, /png-decoded-bytes/);
+    }));
+
+  it("--features names an undeclared name is refused naming the table", () =>
+    inScratch((dir) => {
+      const project = scaffoldFeatureProject(dir);
+      const result = rhoIn(project, "build", "--features", "jpeg");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /--features names 'jpeg'/);
+      assert.match(result.stderr, /declares: png, text/);
+    }));
+
+  it("the manifest's [features] table validates its keys and values", () =>
+    inScratch((dir) => {
+      const project = join(dir, "bad");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "src", "main.rho"), "fn main() -> i32 { 0 }\n");
+
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "bad"\nversion = "0.1.0"\n\n[features]\nsimd = true\n');
+      const tier = rhoIn(project, "build");
+      assert.equal(tier.status, 1, tier.stderr);
+      assert.match(tier.stderr, /is the wasm feature tier's name/);
+
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "bad"\nversion = "0.1.0"\n\n[features]\ntarget = true\n');
+      const target = rhoIn(project, "build");
+      assert.equal(target.status, 1, target.stderr);
+      assert.match(target.stderr, /target' is reserved — 'target' is the #\[cfg\(target/);
+
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "bad"\nversion = "0.1.0"\n\n[features]\npng = "yes"\n');
+      const nonBool = rhoIn(project, "build");
+      assert.equal(nonBool.status, 1, nonBool.stderr);
+      assert.match(nonBool.stderr, /must be true or false/);
+
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "bad"\nversion = "0.1.0"\n\n[features]\n2fast = true\n');
+      const shape = rhoIn(project, "build");
+      assert.equal(shape.status, 1, shape.stderr);
+      assert.match(shape.stderr, /invalid \[features\] name '2fast'/);
     }));
 });

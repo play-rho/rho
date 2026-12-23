@@ -16,10 +16,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readRhoAbi } from "@play-rho/compiler";
+import { compile, readRhoAbi } from "@play-rho/compiler";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -422,6 +422,255 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
     });
   });
 });
+
+/** One small entry module's sources: a string-literal door (the literal
+ * rides the module's own pool window — a colliding window corrupts it) and
+ * a scalar door. Written into `root/<name>` with its manifest. */
+function writeEntrySources(root, name, literal) {
+  const pkg = join(root, name);
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, "rho.toml"), `[package]\nname = "${name}"\nversion = "0.1.0"\nentry = "${name}.rho"\n`);
+  writeFileSync(
+    join(pkg, `${name}.rho`),
+    [
+      `pub fn mark() -> string {`,
+      `  "${literal}"`,
+      `}`,
+      "",
+      "pub fn bump(x: i32) -> i32 {",
+      "  x + 1",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  return pkg;
+}
+
+/** The two-entry consumer: imports both modules, calls all four doors. The
+ * entry modules' sources are written INSIDE the app's tree (a path
+ * dependency never climbs out of the project), so this helper moves them
+ * under the app first when they were written beside it. */
+function writeTwoEntryApp(dir, manifestExtra = "[link]\nseparate = [\"alpha\", \"beta\"]\n") {
+  const app = join(dir, "app");
+  mkdirSync(join(app, "src"), { recursive: true });
+  for (const name of ["alpha", "beta"]) {
+    const beside = join(dir, name);
+    const inside = join(app, name);
+    if (existsSync(beside)) {
+      rmSync(inside, { recursive: true, force: true });
+      renameSync(beside, inside);
+    }
+  }
+  writeFileSync(
+    join(app, "rho.toml"),
+    `[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\nalpha = "alpha"\nbeta = "beta"\n\n${manifestExtra}`,
+  );
+  writeFileSync(
+    join(app, "src", "main.rho"),
+    [
+      'import "alpha" as a;',
+      'import "beta" as b;',
+      "",
+      "fn main() -> i32 {",
+      "  println(a.mark());",
+      "  println(b.mark());",
+      "  println(a.bump(41));",
+      "  println(b.bump(41));",
+      "  0",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  return app;
+}
+
+describe("several entry modules over one core instance", () => {
+  it("two separately linked entries take disjoint pool windows and the chain runs bit-identical to the all-source build", async () => {
+    await inScratch(async (dir) => {
+      writeEntrySources(dir, "alpha", "alpha-mark-padding-padding");
+      writeEntrySources(dir, "beta", "beta-mark-more-padding-padding");
+      const app = writeTwoEntryApp(dir);
+      const build = rhoIn(app, "build");
+      assert.equal(build.status, 0, `the two-entry build failed:\n${build.stderr}`);
+      const manifest = JSON.parse(readFileSync(join(app, "target", "app", "app.link.json"), "utf8"));
+      assert.equal(manifest.dependencies.length, 2, "both entries ride the link manifest");
+      // The window law: each entry's static pool sits in its own page
+      // window, the second above the first's, the app above both — the
+      // build walked the dynamic region and never handed one window to two
+      // modules (the pools would overwrite each other's literals).
+      const [first, second] = manifest.dependencies;
+      assert.equal(first.staticDataBase, 65536, "the first entry takes the dynamic base");
+      assert.equal(first.staticDataBase % 65536, 0, "the first window is page-aligned");
+      assert.equal(second.staticDataBase % 65536, 0, "the second window is page-aligned");
+      assert.equal(
+        second.staticDataBase,
+        Math.ceil(first.heapStart / 65536) * 65536,
+        "the second window is the first page boundary past the first entry's data",
+      );
+      assert.ok(manifest.app.heapStart > second.heapStart, "the app relocates above both entries");
+      const run = rhoIn(app, "run", "target/app/app.wasm");
+      assert.equal(run.status, 0, `the two-entry run failed:\n${run.stderr}`);
+      assert.equal(
+        run.stdout,
+        "alpha-mark-padding-padding\nbeta-mark-more-padding-padding\n42\n42\n",
+        `both entries' literals read whole over the shared chain:\n${run.stdout}`,
+      );
+
+      // The all-source twin of the same program prints the same bytes.
+      const twin = join(dir, "appsrc");
+      mkdirSync(join(twin, "src"), { recursive: true });
+      writeFileSync(join(twin, "rho.toml"), '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n');
+      writeFileSync(join(twin, "src", "alpha.rho"), readFileSync(join(app, "alpha", "alpha.rho"), "utf8"));
+      writeFileSync(join(twin, "src", "beta.rho"), readFileSync(join(app, "beta", "beta.rho"), "utf8"));
+      writeFileSync(join(twin, "src", "main.rho"), readFileSync(join(app, "src", "main.rho"), "utf8"));
+      assert.equal(rhoIn(twin, "build").status, 0, "the all-source twin builds");
+      const srcRun = rhoIn(twin, "run", "target/app/app.wasm");
+      assert.equal(srcRun.status, 0, srcRun.stderr);
+      assert.equal(run.stdout, srcRun.stdout, "the several-entry run is bit-identical to the all-source build");
+    });
+  });
+
+  it("two entry modules instantiate against ONE core instance and each keeps its own literals", async () => {
+    await inScratch(async (dir) => {
+      writeEntrySources(dir, "alpha", "alpha-mark-padding-padding");
+      writeEntrySources(dir, "beta", "beta-mark-more-padding-padding");
+      const app = writeTwoEntryApp(dir);
+      assert.equal(rhoIn(app, "build").status, 0);
+      const outDir = join(app, "target", "app");
+      const manifest = JSON.parse(readFileSync(join(outDir, "app.link.json"), "utf8"));
+
+      // The chain's load, driven directly — the acceptance shape: ONE core
+      // provider instantiated once, every entry module instantiated against
+      // the SAME exports object, the shared memory grown once over the
+      // whole chain's windows.
+      const core = await makeChainCore();
+      const heapTop = Math.max(manifest.app.heapStart, ...manifest.dependencies.map((d) => d.heapStart));
+      const need = Math.ceil(heapTop / 65536);
+      const have = core.memory.buffer.byteLength / 65536;
+      if (have < need) core.memory.grow(need - have);
+      const decode = (ptr) => {
+        const view = new DataView(core.memory.buffer);
+        const len = view.getInt32(ptr + 12, true);
+        return new TextDecoder().decode(new Uint8Array(core.memory.buffer, ptr + 24, len));
+      };
+      const entries = manifest.dependencies.map((row) => {
+        const bytes = readFileSync(join(outDir, row.wasm));
+        const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), { "rho.core": core });
+        assert.equal(instance.exports.memory, core.memory, `${row.name} instantiates against the core's own memory`);
+        return { row, instance };
+      });
+      assert.equal(entries.length, 2, "both entries loaded against the one core");
+      const [alpha, beta] = entries;
+      const g1 = alpha.instance.exports.$mark();
+      const b1 = beta.instance.exports.$mark();
+      assert.equal(decode(g1), "alpha-mark-padding-padding", "the first entry's literal reads whole");
+      assert.equal(decode(b1), "beta-mark-more-padding-padding", "the second entry's literal reads whole");
+      // The second entry's instantiation did not disturb the first's pool:
+      // its door answers the same object with the same bytes after the fact.
+      const g2 = alpha.instance.exports.$mark();
+      assert.equal(g2, g1, "the first entry's literal keeps its address");
+      assert.equal(decode(g2), "alpha-mark-padding-padding", "the first entry's literal keeps its bytes");
+      assert.equal(alpha.instance.exports.$bump(41), 42);
+      assert.equal(beta.instance.exports.$bump(41), 42);
+    });
+  });
+
+  it("a second binary dependency shipped at the same window refuses naming the collision; a separate entry beside one binary dependency composes", async () => {
+    await inScratch(async (dir) => {
+      // Two prebuilt packages: every `rho build --lib` ships its window at
+      // the dynamic base, so the two shipped windows collide and the build
+      // refuses naming both — a shipped artifact's baked pool addresses
+      // cannot move, the refusal is the honest overlap law.
+      const alphaSrc = writeEntrySources(dir, "alpha", "alpha-mark-padding-padding");
+      const betaSrc = writeEntrySources(dir, "beta", "beta-mark-more-padding-padding");
+      assert.equal(rhoIn(alphaSrc, "build", "--lib").status, 0);
+      assert.equal(rhoIn(betaSrc, "build", "--lib").status, 0);
+      const stage = (built, name) => {
+        const staged = join(dir, "app", "packages", name);
+        mkdirSync(staged, { recursive: true });
+        for (const file of [`${name}.wasm`, `${name}.abi.json`, "package.json"]) {
+          copyFileSync(join(built, "dist", file), join(staged, file));
+        }
+        return staged;
+      };
+      stage(alphaSrc, "alpha");
+      stage(betaSrc, "beta");
+      const app = join(dir, "app");
+      mkdirSync(join(app, "src"), { recursive: true });
+      writeFileSync(
+        join(app, "rho.toml"),
+        '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\nalpha = "packages/alpha"\nbeta = "packages/beta"\n',
+      );
+      writeFileSync(
+        join(app, "src", "main.rho"),
+        [
+          'import "alpha" as a;',
+          'import "beta" as b;',
+          "",
+          "fn main() -> i32 {",
+          "  println(a.mark());",
+          "  println(b.mark());",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const refused = rhoIn(app, "build");
+      assert.notEqual(refused.status, 0, "two shipped windows at the dynamic base refuse");
+      assert.match(refused.stderr, /overlapping static-data windows/);
+      assert.match(refused.stderr, /'alpha' and 'beta'/);
+
+      // The composition: ship alpha as the binary dependency, link beta
+      // from sources as a separate entry — the build walks the shipped
+      // window and stages beta on the next free page, and the chain runs
+      // over one core instance.
+      const mixed = join(dir, "mixed");
+      mkdirSync(join(mixed, "src"), { recursive: true });
+      const staged = join(mixed, "packages", "alpha");
+      mkdirSync(staged, { recursive: true });
+      for (const file of ["alpha.wasm", "alpha.abi.json", "package.json"]) {
+        copyFileSync(join(alphaSrc, "dist", file), join(staged, file));
+      }
+      mkdirSync(join(mixed, "beta"), { recursive: true });
+      writeFileSync(join(mixed, "beta", "rho.toml"), '[package]\nname = "beta"\nversion = "0.1.0"\nentry = "beta.rho"\n');
+      writeFileSync(join(mixed, "beta", "beta.rho"), readFileSync(join(betaSrc, "beta.rho"), "utf8"));
+      writeFileSync(
+        join(mixed, "rho.toml"),
+        '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\nalpha = "packages/alpha"\nbeta = "beta"\n\n[link]\nseparate = ["beta"]\n',
+      );
+      writeFileSync(join(mixed, "src", "main.rho"), readFileSync(join(app, "src", "main.rho"), "utf8"));
+      const build = rhoIn(mixed, "build");
+      assert.equal(build.status, 0, `the binary-plus-separate build failed:\n${build.stderr}`);
+      const manifest = JSON.parse(readFileSync(join(mixed, "target", "app", "app.link.json"), "utf8"));
+      assert.equal(manifest.dependencies.length, 2);
+      const [binRow, sepRow] = manifest.dependencies;
+      assert.equal(binRow.name, "alpha");
+      assert.equal(sepRow.name, "beta");
+      assert.ok(
+        sepRow.staticDataBase >= Math.ceil(binRow.heapStart / 65536) * 65536,
+        `the separate entry stages above the shipped window (${sepRow.staticDataBase} past ${binRow.heapStart})`,
+      );
+      const run = rhoIn(mixed, "run", "target/app/app.wasm");
+      assert.equal(run.status, 0, `the mixed run failed:\n${run.stderr}`);
+      assert.equal(
+        run.stdout,
+        "alpha-mark-padding-padding\nbeta-mark-more-padding-padding\n",
+        `the shipped entry and the separate entry answer over one core:\n${run.stdout}`,
+      );
+    });
+  });
+});
+
+/** A core instance for the several-entry chain: the provider build over a
+ * trivial anchor, compiled in-process and instantiated in-process (the same
+ * shape the run chain drives). */
+async function makeChainCore() {
+  const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+  assert.equal(provider.ok, true, "the core provider compile failed");
+  const wasi = { fd_write: () => {}, fd_read: () => new Uint8Array(0), proc_exit: () => {} };
+  const { instance } = await WebAssembly.instantiate(provider.wasm, { wasi_snapshot_preview1: wasi });
+  return instance.exports;
+}
 
 /** Read a wasm module's code section: one body's byte array per function. */
 function codeSectionBodies(wasm) {

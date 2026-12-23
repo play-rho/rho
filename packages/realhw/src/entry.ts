@@ -4,7 +4,10 @@
  * harness's loader page. The compiler's group builders and the embedders
  * ride together, so a leg instantiates a rho module in the page with the
  * REAL backend behind the group — the same instantiate/attach/main protocol
- * the Node legs run.
+ * the Node legs run. The audio seam's pair rides too (`rhoWebAudioGroupFor`
+ * with the offline engine, and the shipped AudioWorkletProcessor source the
+ * browser half loads): the platform scenarios' audio leg renders through
+ * both halves of the seam on this page.
  */
 
 import {
@@ -18,6 +21,9 @@ import {
   replayEncoderMaker,
   replayDeviceMakerForWebgpu,
   parseSerialTranscript,
+  offlineAudioMaker,
+  rhoWebAudioGroupFor,
+  webaudioWorkletProcessorSource,
 } from "@play-rho/compiler";
 import { realWebglContextMaker, RealWebglContext } from "./webgl.js";
 import { webSerialDeviceMaker, usbSerialPorts, WebSerialDevice } from "./webserial.js";
@@ -36,6 +42,9 @@ const rhoReal = {
   rhoSerialGroupFor,
   rhoWebcodecsGroupFor,
   rhoWebgpuGroupFor,
+  rhoWebAudioGroupFor,
+  offlineAudioMaker,
+  webaudioWorkletProcessorSource,
   replayContextMaker,
   replayDeviceMaker,
   replayEncoderMaker,

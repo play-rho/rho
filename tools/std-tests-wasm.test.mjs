@@ -41,13 +41,16 @@ async function runSuite(source, entryPath) {
   );
   assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
   const stdout = { text: "" };
+  const stderr = { text: "" };
   const instance = await instantiateRho(
     project.result.wasm.slice(),
     (chunk, fd) => {
       if (fd === 1) stdout.text += chunk;
+      if (fd === 2) stderr.text += chunk;
     },
     () => null,
   );
+  if (stderr.text) console.log("DRIVER STDERR:\n" + stderr.text);
   const status = instance.exports.main();
   assert.equal(status, 0, `the suite's exit status must be 0:\n${stdout.text}`);
   assert.equal(instance.exports.__rho_live_objects(), 0, "__rho_live_objects() must be 0 after main()");
