@@ -131,6 +131,20 @@ export interface BuildConfig {
    * compiler's default applies.
    */
   overflow?: "wrap" | "trap";
+
+  /**
+   * The panic mode (`panic = "abort" | "unwind"`, item 129). `"abort"` (the
+   * default, and the floor decision's answer until every target engine
+   * carries the exception-handling proposal): a trap writes its record and
+   * stops the call, no cleanup. `"unwind"`: a trap and `std/process`'s
+   * exit throw the module's tags and unwind through `try_table` landing
+   * pads — every `defer` and every RC drop between the trap and the export
+   * boundary runs in reverse order before the host sees the trap. The
+   * build records the `exception-handling` wasm tier, so hosts probe
+   * before instantiate and refuse by name (the floor record,
+   * `lab/results/exception-handling.json`, is why this is opt-in).
+   */
+  panic?: "abort" | "unwind";
   /**
    * The source map, spelled as the `sourcemap` key: `"external"` (also what
    * a bare `--sourcemap` flag spells) writes `<output>.wasm.map` beside the
@@ -1080,6 +1094,13 @@ function parseBuildTable(
         );
       }
       build.overflow = value;
+    } else if (key === "panic") {
+      if (value !== "abort" && value !== "unwind") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'panic' must be "abort" or "unwind", found ${typeName(value)}`,
+        );
+      }
+      build.panic = value;
     } else if (key === "alloc-log") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -1552,6 +1573,15 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       '# policy name). The default ("wrap") keeps the wasm wrapping law:',
       "# 2147483647 + 1 is -2147483648, silent, documented.",
       '# overflow = "wrap"',
+      '# The panic mode (item 129): "unwind" lowers traps and std/process',
+      "# exit to throws that unwind through try_table landing pads, so",
+      "# every defer and every RC drop between the trap and the export",
+      "# boundary runs in reverse order. Needs the exception-handling wasm",
+      "# tier on every engine the module runs under (the build records the",
+      "# tier and hosts refuse by name) — the floor record",
+      '# (lab/results/exception-handling.json) keeps the default "abort":',
+      "# today's behavior, a trap stops the call with no cleanup.",
+      '# panic = "abort"',
       "# The allocation log behind `rho run --leak-report`: every heap",
       "# allocation records its type and source line, and the report prints",
       "# the live-set histogram at exit. debug = true and debug = \"full\"",

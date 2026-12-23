@@ -26,6 +26,7 @@ import { coalesceTempLocals } from "./coalesce.js";
 import { elideBorrowSandwiches, elideIndexedElementRetains, elideReadOnlyCallRetains } from "./rcborrow.js";
 import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
+import { buildUnwindPads, UnwindPadResult } from "./unwind.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
@@ -525,6 +526,10 @@ function compileChecked(
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
     ...(opts?.build?.overflow !== undefined ? { overflow: opts.build.overflow } : {}),
     ...(opts?.build?.sourcemap !== undefined ? { sourcemap: true } : {}),
+    // The panic mode (item 129): the unwind build allocates the defer
+    // registrations' pad flags and records the landing-pad facts. Abort
+    // (the default) lowers exactly as before.
+    ...(opts?.build?.panic === "unwind" ? { panic: true as const } : {}),
     // The static data's base: the dynamic-core shape's relocated pool rides
     // the same build options the emitter reads — one value, two sides (the
     // lowering bakes every literal address with it; the emitter segments and
@@ -698,6 +703,29 @@ function compileChecked(
       rcVerify,
       diagnostics: [...checked.diagnostics, ...rcBalanceDiagnostics(rcVerify)],
     };
+  }
+
+  // The unwind build's landing pads (item 129): composed after the balance
+  // verifier (the pad's drop walk is the recorded frames' walk; the pad's
+  // defer bodies were rc-inserted as a second body) and verified — the
+  // composition's own law, E0901. An abort build never reaches this: no
+  // function carries pad facts, and today's bytes stand.
+  let unwindPads: UnwindPadResult | undefined;
+  if (opts?.build?.panic === "unwind") {
+    unwindPads = buildUnwindPads(ir);
+    if (!unwindPads.ok) {
+      return {
+        ok: false,
+        ir,
+        rcVerify,
+        diagnostics: [
+          ...checked.diagnostics,
+          ...unwindPads.diagnostics.map((d) =>
+            makeError(`unwind landing pad in '${d.func}': ${d.message}`, makeSpan(0, 0), "E0901"),
+          ),
+        ],
+      };
+    }
   }
 
   // The `content` build-id mode resolves here, where the compile's own

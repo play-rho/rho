@@ -1,0 +1,23 @@
+{
+ "date": "2026-12-23",
+ "machine": "Darwin arm64",
+ "node": "v26.15.0",
+ "method": "one compile per panic mode over two fixtures through the real pipeline (compile, no opt flag); the sizes are the emitted wasm byte counts, the delta is the landing pads' cost the item asks recorded once — this is a record, not a size target, and no pass chases these numbers",
+ "fixture_heavy": "9 same-shaped functions (layer0..layer8), each carrying 3 heap locals (two Drop-hook structs A{v:n} and A{v:n+1}, one string), 2 registered defers, a trap-guarded scope (an out-of-bounds read under `if`), and println calls; main drives layer0(0) so the trap fires in layer0 and its pad is the whole audit (the other layers are declared weight, never called)",
+ "fixture_padfree": "fn main() -> i32 { 7 } — no defers, no heap locals: only the tier recording, the tag section, and main's own boundary wrapper ride the delta",
+ "numbers": {
+  "heavy_abort_bytes": 6602,
+  "heavy_unwind_bytes": 7148,
+  "heavy_delta_bytes": 546,
+  "heavy_delta_percent": 8.3,
+  "padfree_abort_bytes": 1374,
+  "padfree_unwind_bytes": 1490,
+  "padfree_delta_bytes": 116
+ },
+ "reading": {
+  "padfree_delta": "the one-time cost every unwind build pays: the rho_abi exception-handling tier bytes, the tag section (two tags), the interned trap-landing blocktype, and main's boundary (six scratch locals, the prologue's counter save, the landings' record stores and restores)",
+  "heavy_delta": "the per-function pads on top: each cleanup-carrying function's wrapper (the block/try_table shells, the catch clauses, the normal-path tail), its pad body (one flag-guarded replay per registered defer — the flag local is one extra i32 per registration — plus the recorded frame-end drop walk), and nothing else; an exit-bearing build's call site further SHRINKS by the swap (arg + throw replaces arg + call)",
+  "behavior": "the fixture's unwind run traps below the defers and prints the exact reverse order (defer b, defer a, drop 1, drop 0), the record names kind 1, and the exit check reads zero live objects; under abort the same run prints nothing and the leak counter names the three heap locals — the sizes were measured, the behavior verified, in the same session"
+ },
+ "law": "no pass or test asserts on any number in this file; the record exists so the pads' cost is stated once (todo.md item 129) and re-measured only if the lowering's shape changes"
+}

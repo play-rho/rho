@@ -1463,6 +1463,7 @@ function resolveBuildOptions(
     ...(base.features !== undefined ? { features: base.features } : {}),
     ...(base.debug !== undefined ? { debug: base.debug } : {}),
     ...(base.overflow !== undefined ? { overflow: base.overflow } : {}),
+    ...(base.panic !== undefined ? { panic: base.panic } : {}),
     ...(base.coverage === true ? { coverage: true } : {}),
     ...(allocLog ? { allocLog: true } : {}),
     ...(base.cycleCollector === true ? { cycleCollector: true } : {}),

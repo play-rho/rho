@@ -374,6 +374,15 @@ export class Lowerer {
      * emits nothing for.
      */
     sourcemapStamps = false,
+    /**
+     * The unwind build's panic mode (`EmitOptions.panic === "unwind"`,
+     * item 129): the lowering allocates a pad-flag local per `defer`
+     * registration, emits its store, and records the registration so
+     * `lowerFunction` can build the trap landing pad's guarded replays.
+     * False (the default) in every abort build — no pad, no flags, today's
+     * bytes.
+     */
+    unwindMode = false,
   ) {
     this.check = check;
     this.debugEnabled = debugEnabled || debugFull;
@@ -385,7 +394,19 @@ export class Lowerer {
     this.poolBase = poolBase;
     this.sourceText = source?.text;
     this.displayPath = source?.path;
+    this.unwindMode = unwindMode;
   }
+
+  /**
+   * The unwind build's pad registrations for the function being lowered, in
+   * registration order: each entry pairs the registration's pad-flag local
+   * with its captured action. `lowerFunction` replays them (reverse order)
+   * into `fn.padDefers` after the body completes.
+   */
+  padRegs: { flag: number; reg: DeferReg }[] = [];
+
+  /** The panic mode this lowering runs under (`EmitOptions.panic`). */
+  unwindMode = false;
 
   // ------------------------------------------------------------------
   // Helpers

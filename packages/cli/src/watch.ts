@@ -152,6 +152,7 @@ function emitOptions(build: BuildConfig, hostTarget?: string): EmitOptions {
     ...(build.moduleName !== undefined ? { moduleName: build.moduleName } : {}),
     ...(build.features !== undefined ? { features: build.features } : {}),
     ...(build.debug !== undefined ? { debug: build.debug } : {}),
+    ...(build.panic !== undefined ? { panic: build.panic } : {}),
     // The [host].target rides the watch build like every other command's
     // (the cfg(target(…)) arms select against it).
     ...(hostTarget !== undefined ? { target: hostTarget } : {}),

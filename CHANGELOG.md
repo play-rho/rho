@@ -8,6 +8,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **unwinding traps: `defer` and `Drop` run on the trap and exit paths**
+  (item 129) — `[build] panic = "abort" | "unwind"` joins the manifest
+  and the profiles (`abort` the default). Under `unwind` a trap — and a
+  `std/process` exit — throws the module's tags and unwinds through the
+  exception-handling proposal's `try_table`: every cleanup-carrying
+  function carries a landing pad that replays its not-yet-run defers
+  (one flag-guarded replay per registration, reverse registration order)
+  and drops its frames' slots (reverse initialization order, the slot
+  discipline making the walk replay-safe — a slot the body already
+  released reads 0 and `rho_drop(0)` does no memory work) before
+  rethrowing outward, so the unwinding visits the frames innermost call
+  first and each pad covers only its own frames. The only pads that
+  terminate the unwinding are the instance entries — the trap landing
+  writes the record from the caught payload, fires the panic hook under
+  the abort body's guards, and restores the frame budget to the pre-entry
+  value the entry's own prologue saved, so a host shim's recovery of a
+  re-entrant export's trap leaves every survivor with a sane counter —
+  and the plumbing doors' own typed catch. `std/process`'s exit throws
+  the module's exit tag at the call site instead of calling its host
+  import there (a host-side throw is one no `try_table` can catch); the
+  boundary's exit landing runs the same restore and hands the status to
+  the same import, so the host's `RhoExit` surfaces after every pad —
+  exit is not a trap: the record stays clean and the instance usable.
+  Under `abort` today's shape stands byte for byte (the unset/abort
+  agreement pinned), a cleanup-free function emits no wrapper and no pad,
+  and the unwind build records the `exception-handling` tier in its
+  `rho_abi` section so every host probes before instantiate and refuses
+  by name — the default stays `abort` because the floor measurement
+  (`lab/results/exception-handling.json`) found wasmtime 40 refusing the
+  proposal's bytes (the engine rows in `docs/engine-matrix.md`; the
+  matrix names the engines whose default is `unwind` the day every floor
+  answers yes). The pads compose after RC insert from facts the lowering
+  and rc-insert recorded on the IR, the pass moves nothing (trap parity
+  extends to the pads because a pad's instructions are the lowering's own
+  replay sequence and rc-insert's own recorded drops, never re-ordered),
+  the verifier refuses a bad pad with E0901 (the emit block's next code,
+  gap-free — both E09xx codes are compiler-internal), the inliner stays
+  out of pad-carrying callees, and the size cost is recorded once
+  (`lab/results/unwind-pads.json`: 116 bytes one-time per build, 546 over
+  nine cleanup-carrying functions, 8.3%) — Binaryen 125's
+  `--all-features -O2` composes, the CLI's wasm-opt suite holding an
+  optimized unwind build to the plain build's exact audit. The pins: the
+  compiler suite's `unwind.test.ts` (three nested scopes running their
+  defers and drops in reverse order with the zero exit check, the
+  exit-inside-a-defer handoff, the host re-entry unwinding to the correct
+  boundary and restoring the budget, the abort byte-identity, the happy
+  path costing nothing), the law in `spec/internals/memory.md`, and the
+  guide and spec pages carrying the user-visible rows.
+
 - **the site follows the placement; the libraries get their reference
   pages** (items 55, 51) — the std index lists no host binding:
   `webgl`, `webcodecs` and `webgpu` are units of `@rho-libs/web`
@@ -111,6 +160,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   on the committed reporters fixture (packages/cli/test/fixtures/
   reporters), and a CI workflow (.github/workflows/reporters.yml)
   produces and structurally checks the JUnit and SARIF documents.
+
 
 - **the SIMD library over item 96's families: the hot std routines' SIMD
   twins** (item 103's library row) — the FIR (`audio/dsp` `convolve`),

@@ -19,12 +19,13 @@ import {
 import { WASM_FEATURES, wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
 
 describe("engine matrix: the feature probe grid", () => {
-  it("the probe table carries a row for every canonical tier, five of them probeable", () => {
+  it("the probe table carries a row for every canonical tier, six of them probeable", () => {
     assert.deepEqual(WASM_FEATURES, [
       "simd",
       "relaxed-simd",
       "threads",
       "tail-call",
+      "exception-handling",
       "memory64",
       "js-promise-integration",
     ]);
@@ -33,6 +34,7 @@ describe("engine matrix: the feature probe grid", () => {
       "relaxed-simd",
       "threads",
       "tail-call",
+      "exception-handling",
       "memory64",
     ]);
     // The reserved import-shaped tier has no row value: the probe step
@@ -41,7 +43,8 @@ describe("engine matrix: the feature probe grid", () => {
   });
 
   it("the Node engine answers every probeable tier yes (the repo's engines)", () => {
-    // V8 shipped all five probeable features years before the repo's floor;
+    // V8 shipped every probeable feature years before the repo's floor, the
+    // exception-handling proposal included (the floor record's node row);
     // a red here is a real signal — the machine's engine is below the
     // documented matrix row, not a flaky test.
     const row = nodeProbeGrid();
@@ -50,6 +53,7 @@ describe("engine matrix: the feature probe grid", () => {
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
+      "exception-handling": true,
       memory64: true,
     });
   });
@@ -58,14 +62,17 @@ describe("engine matrix: the feature probe grid", () => {
     const row = wasmtimeProbeGrid();
     // wasmtime is the reference runtime the parity sweep names; the same
     // engines that run the corpus carry every probeable tier the toolchain
-    // can record. A tier wasmtime refuses prints as a NO cell in the
-    // published grid — the refusal law covers it — but the repo's pinned
-    // wasmtime generation carries all five.
+    // can record — except the exception-handling proposal: the pinned
+    // wasmtime 40 refuses the probe's bytes, and that NO cell is exactly
+    // why the panic mode's default stays abort (the floor record,
+    // lab/results/exception-handling.json; the refusal law covers the
+    // engine until it ships the proposal and this cell flips).
     assert.deepEqual(row.probes, {
       simd: true,
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
+      "exception-handling": false,
       memory64: true,
     });
   });

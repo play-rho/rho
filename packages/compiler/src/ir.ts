@@ -1107,6 +1107,45 @@ export interface IrFunc {
    */
   declSpan?: Span;
   /**
+   * The unwind build's landing-pad facts (item 129), carried per function.
+   * All three stay undefined in an abort build (the default) — the bytes
+   * are today's — and in an unwind build for every function without
+   * cleanup.
+   *
+   * `unwindFrames` — rc-insert's ownership frames, in creation order
+   * (outermost first), each list holding the heap slots homed in that
+   * frame in initialization order. The pad's drop walk replays them
+   * reversed (innermost frame first, each frame's slots reverse-init
+   * order, the exact shape the natural scope-end walks use), and it is
+   * exact at every trap point because every consuming instruction zeroes
+   * the source slot at emission and every `drop` stores 0 after the
+   * release: a slot the body already released reads 0 and `rho_drop(0)`
+   * is a no-op, so the pad replays the whole static walk and only the
+   * still-owned slots do memory work.
+   *
+   * `padDefers` — the lowering's guarded defer replays, one `if` per
+   * registration in reverse registration order: the guard is the
+   * registration's pad-flag local (set 1 at the `defer` statement, set 0
+   * before every natural replay), the branch body re-lowers the action
+   * over its captured operands and clears the flag first. rc-insert
+   * processes the list like a second body (a fresh frame whose every heap
+   * slot enters `maybe`), so the actions' reads dup and their moves zero
+   * exactly as they do at the natural exits. The guards make the replay
+   * trap-exact: at any trap point, precisely the registrations whose
+   * natural exit has not run yet execute — a block whose defers already
+   * replayed at its end skips in the pad.
+   *
+   * `pad` — the composed landing-pad instruction list buildUnwindPads
+   * writes: padDefers first (the defers run before any frame's drops, the
+   * defers' own captured operands still owned), then the drop walk. The
+   * emitter wraps the function in a `try_table` whose catch_all_ref lands
+   * here; the pad runs and `throw_ref` hands the SAME exception to the
+   * next enclosing handler.
+   */
+  unwindFrames?: number[][];
+  padDefers?: IrInstr[];
+  pad?: IrInstr[];
+  /**
    * The inliner must keep every call to this function a call. Set for the
    * Show printer a `Result` main's Err diagnostic renders through: the call
    * sits in main's epilogue on the path that ends at the kind-7 trap, and a

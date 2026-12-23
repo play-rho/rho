@@ -91,6 +91,8 @@ export interface AbiSectionInput {
   usedV128: boolean;
   /** Whether the emitted code carries return_call (the `tail-call` tier's body-inferred mark). */
   usedTailCall: boolean;
+  /** The exception-handling tier's per-byte mark (an unwind build, item 129). */
+  usedEH: boolean;
   opts?: EmitOptions;
   /** The `#[export]`-annotated structs and enums, in the module's definition order. */
   exportedTypes: (StructDef | EnumDef)[];
@@ -137,7 +139,7 @@ export interface AbiSectionInput {
  * canonical LEB — the byte identity law (spec/abi.md chapter 2).
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion, hookPath, fixedWasiImports } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, usedEH, opts, exportedTypes, coreVersion, hookPath, fixedWasiImports } = input;
   const abiPayload = new ByteWriter();
 
   // The prologue: four fixed-width u16s, no LEB.
@@ -412,7 +414,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
   for (const fn of keptFuncs) {
     for (const feature of fn.requires ?? []) stated.add(feature);
   }
-  const recordedFeatures = recordedWasmFeatures(usedV128, input.usedTailCall, opts?.features, [...stated]);
+  const recordedFeatures = recordedWasmFeatures(usedV128, input.usedTailCall, input.usedEH, opts?.features, [...stated]);
   const featuresRecord = new ByteWriter();
   featuresRecord.u32(recordedFeatures.length);
   for (const feature of recordedFeatures) featuresRecord.name(feature);

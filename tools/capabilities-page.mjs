@@ -63,6 +63,7 @@ export const ENGINE_GRID = [
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
+      "exception-handling": true,
       memory64: true,
     },
   },
@@ -73,6 +74,11 @@ export const ENGINE_GRID = [
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
+      // The floor measurement (lab/results/exception-handling.json): plain
+      // wasmtime 40 on the measuring machine refuses the probe. A panic =
+      // "unwind" build records the tier, so this row's refusal is what the
+      // glue names — and why the panic default stays abort.
+      "exception-handling": false,
       memory64: true,
     },
   },
@@ -83,6 +89,7 @@ export const ENGINE_GRID = [
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
+      "exception-handling": true,
       memory64: true,
     },
   },
@@ -94,6 +101,7 @@ const PROBEABLE = [
   "relaxed-simd",
   "threads",
   "tail-call",
+  "exception-handling",
   "memory64",
   "js-promise-integration",
 ];
@@ -227,7 +235,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
     "- **pure** — no capability recorded: the unit instantiates from the empty import object. The capability test pins it: every unit marked pure here compiles under `features = []` and instantiates from `{}`.",
   );
   lines.push(
-    "- The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.",
+    "- The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). The tables' `exception-handling` column is the panic mode's tier (item 129): its switch is `[build] panic = \"unwind\"`, not the features list, and the recording is per-byte like tail-call's — an abort build emits no EH byte and records nothing, an unwind build records the tier so every glue probes before instantiate and refuses by name (the engine floors live in `lab/results/exception-handling.json`; until every target engine measures clean the default panic mode stays abort). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.",
   );
   lines.push(
     "- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `env`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.",
