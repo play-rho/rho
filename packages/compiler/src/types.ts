@@ -21,6 +21,8 @@ export type PrimName =
   | "i8"
   | "i16"
   | "char"
+  | "f16"
+  | "bf16"
   | "string"
   | "unit"
   | "v128";
@@ -860,10 +862,23 @@ export function wideningTarget(from: RhoType, to: RhoType): PrimType | undefined
   }
 }
 
-/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit and V128). */
+/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit, V128 and the 16-bit float storage types). */
 export function isFormattable(type: RhoType): boolean {
-  if (type.kind === "prim" && type.name === "v128") return false; // print/interp refused loudly
+  if (type.kind === "prim" && (type.name === "v128" || type.name === "f16" || type.name === "bf16")) {
+    return false; // print/interp refused loudly
+  }
   return type.kind === "prim" && type.name !== "unit";
+}
+
+/**
+ * Whether the prim is one of the 16-bit float STORAGE types (f16/bf16,
+ * item 130): storage and the conversion surface only — no arithmetic, no
+ * literals, no ordering, no formatting. Every numeric gate reads this (via
+ * isNumeric/isFloatLike answering false) so the operator voices refuse
+ * naming the conversion cure.
+ */
+export function isHalfFloat(type: RhoType): boolean {
+  return type.kind === "prim" && (type.name === "f16" || type.name === "bf16");
 }
 
 export function isError(type: RhoType | undefined): boolean {
@@ -967,6 +982,8 @@ export const SET_HEAP_TYPE_TAG = 9;
  * true capacity, which the free-list law forbids.
  */
 export const ARRAY_BYTE_TYPE_TAG = 10;
+/** The half-packed scalar array (Array[f16]/Array[bf16], item 130): two bytes per element, the drop recycles cap * 2. */
+export const ARRAY_HALF_TYPE_TAG = 11;
 
 export function alignTo(offset: number, align: number): number {
   return Math.ceil(offset / align) * align;
@@ -981,6 +998,8 @@ export function alignOfType(type: RhoType): number {
   // the field sits byte-packed and the containing cursor advances by the
   // packed size with no rounding.
   if (type.kind === "struct" && type.def.packed === true) return 1;
+  // The 16-bit float storage types align at their own width (2).
+  if (type.kind === "prim" && (type.name === "f16" || type.name === "bf16")) return 2;
   const members = groupTypeMembers(type);
   if (members !== undefined) {
     return Math.max(4, ...members.map((m) => m.align));
@@ -993,6 +1012,10 @@ export function alignOfType(type: RhoType): number {
 
 /** Size in bytes of a rho type when stored inside a heap object. */
 export function sizeOfType(type: RhoType): number {
+  // The 16-bit float storage types occupy their own 2 bytes (the storage
+  // law — a storage type's storage is its width), unlike the integer
+  // narrow widths whose standalone placements keep the word slot.
+  if (type.kind === "prim" && (type.name === "f16" || type.name === "bf16")) return 2;
   // A group-typed field occupies exactly its members' packed span; the
   // containing layout re-aligns the cursor before the next field, so no
   // tail padding is charged to the field itself.
@@ -1076,6 +1099,8 @@ export function packedScalarByteWidth(type: RhoType): number | undefined {
       return 1;
     case "u16":
     case "i16":
+    case "f16":
+    case "bf16":
       return 2;
     case "i32":
     case "u32":
@@ -1524,6 +1549,15 @@ export class TypeContext {
       ["u64", "i64", false],
       ["i8", "i32", false],
       ["i16", "i32", false],
+      // The 16-bit float STORAGE types (item 130): IEEE binary16 and
+      // bfloat16. No arithmetic, no literals, no ordering — storage and the
+      // conversion surface only (`toF32` exact, `fromF32` round-to-nearest
+      // even, `toBits`/`fromBits` the bit pattern). The value rides the
+      // i32 lane (one wasm local per scalar, the locals law never packs);
+      // only the MEMORY placements pack (packed-struct fields at 2 bytes,
+      // Array elements at 2-byte slots — the half-packed family).
+      ["f16", "i32", false],
+      ["bf16", "i32", false],
       ["char", "i32", false],
       ["string", "i32", true],
       ["unit", "none", false],

@@ -610,6 +610,34 @@ return class extends Base {
     if (head === "f32" && member === "fromBits") {
       return this.tryCheckBuiltinFn(expr, "f32_from_bits", expected, "f32.fromBits");
     }
+    // The 16-bit float storage types' statics (item 130): `fromBits(b)`
+    // moves the 16-bit pattern as an i32 word without conversion; `fromF32(x)`
+    // rounds to nearest even, answers an infinity of the argument's sign on
+    // overflow, reaches zero through the subnormals on underflow, and
+    // answers the target width's canonical quiet NaN for a NaN input.
+    if ((head === "f16" || head === "bf16") && (member === "fromBits" || member === "fromF32")) {
+      const half = this.ctx.lookup(head);
+      if (half !== undefined && half.kind === "prim") {
+        const argType = member === "fromBits" ? this.ctx.i32 : this.ctx.f32;
+        if (expr.args.length !== 1) {
+          this.error(
+            `${head}.${member} expects 1 argument, found ${expr.args.length}`,
+            expr.span,
+            "E0205",
+          );
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, argType);
+        this.unify(at, argType, expr.args[0]!.span, `${head}.${member} argument`);
+        this.builtinCalls.set(expr, {
+          kind: member === "fromBits" ? "half_from_bits" : "half_from_f32",
+          isMethod: false,
+          argType: half,
+          halfKind: head as "f16" | "bf16",
+        });
+        return half;
+      }
+    }
     if (head === "string") {
       if (member === "fromBytes") {
         return this.tryCheckBuiltinFn(expr, "str_from_bytes", expected, "string.fromBytes");

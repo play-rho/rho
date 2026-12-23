@@ -39,6 +39,7 @@ import {
   printDirectHelper,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
+import { emitHalfToF32, emitHalfFromF32 } from "./halffloat.js";
 import { SIMD_V128_METHODS, SimdOp } from "../checker/surfaces.js";
 
 /**
@@ -890,6 +891,35 @@ return class extends Base {
           src: args[0]!.index,
           wasm: wasmOf(srcType) as WasmVal,
         });
+        return;
+      }
+      // The 16-bit float storage types' conversions (item 130). The pattern
+      // rides the i32 lane everywhere: toBits/fromBits are plain moves, and
+      // the f32 conversions expand inline (lower/halffloat.ts) — software
+      // bit math, no runtime helper. The one lane crossover sits in the
+      // reinterprets: the f16/bf16 value's dst is already an i32 slot (the
+      // types ride the i32 lane), the f32 answer's dst is an f32 slot.
+      case "half_to_bits":
+      case "half_from_bits": {
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        this.emit({ k: "loadLocal", dst: dst.index, src: args[0]!.index, wasm: "i32" });
+        return;
+      }
+      case "half_to_f32": {
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const bits = this.newTemp(I32_TYPE, "halfBits");
+        emitHalfToF32(this, args[0]!, bits, info.halfKind === "bf16");
+        this.emit({ k: "reinterpret", dst: dst.index, src: bits.index, wasm: "i32" });
+        return;
+      }
+      case "half_from_f32": {
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const wide = this.newTemp(I32_TYPE, "halfWide");
+        this.emit({ k: "reinterpret", dst: wide.index, src: args[0]!.index, wasm: "f32" });
+        emitHalfFromF32(this, wide, dst, info.halfKind === "bf16");
         return;
       }
       // The i32/i64 checked arithmetic methods, each building its Option[T]

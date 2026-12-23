@@ -865,6 +865,28 @@ return class extends Base {
     // by sign (min(+0,-0) = -0, max(+0,-0) = +0); `copysign(y)` is
     // |self|'s magnitude carrying y's sign bit. `toBits` reinterprets the
     // receiver's bits without conversion (f64 -> i64, f32 -> i32).
+    // The 16-bit float storage types' conversion surface (item 130): no
+    // arithmetic, no ordering — storage and conversion only. `toF32()` is
+    // exact (a binary16 value is a binary32 value); `fromF32` is the
+    // static twin rounding to nearest even; `toBits()`/`fromBits()` move
+    // the 16-bit pattern as an i32/u16 word without conversion.
+    if (recvType.kind === "prim" && (recvType.name === "f16" || recvType.name === "bf16")) {
+      const bitsType = this.ctx.i32;
+      if (methodName === "toF32" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, {
+          kind: "half_to_f32",
+          isMethod: true,
+          argType: recvType,
+          halfKind: recvType.name,
+        });
+        return this.ctx.f32;
+      }
+      if (methodName === "toBits" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "half_to_bits", isMethod: true, argType: recvType });
+        return bitsType;
+      }
+    }
+
     if (recvType.kind === "prim" && (recvType.name === "f64" || recvType.name === "f32")) {
       const classOp = FLOAT_CLASS_OPS.get(methodName);
       if (classOp !== undefined) {

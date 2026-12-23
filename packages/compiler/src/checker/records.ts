@@ -123,6 +123,10 @@ export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "unwrap
 export interface BuiltinCallInfo {
   kind:
     | "layout_const"
+    | "half_to_f32"
+    | "half_to_bits"
+    | "half_from_f32"
+    | "half_from_bits"
     | "weak_new"
     | "weak_upgrade"
     | "array_new"
@@ -265,6 +269,8 @@ export interface BuiltinCallInfo {
   | "enum_method";
   /** The compile-time i32 answer a `layout_const` call resolved to. */
   value?: number;
+  /** Which 16-bit float storage type a conversion rides (f16 or bf16 — the widths share one law). */
+  halfKind?: "f16" | "bf16";
   /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
   isMethod: boolean;
   /** Type arguments / metadata needed by lowering. */

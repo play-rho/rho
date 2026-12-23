@@ -535,7 +535,8 @@ return class extends Base {
   isStaticSugarHead(head: string): boolean {
     return (
       head === "Array" || head === "Map" || head === "Set" || head === "Bytes" ||
-      head === "Weak" || head === "f64" || head === "f32" || head === "string"
+      head === "Weak" || head === "f64" || head === "f32" || head === "string" ||
+      head === "f16" || head === "bf16"
     );
   }
 
