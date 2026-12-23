@@ -49,6 +49,8 @@ export type ExportSig = {
    * renders it as JSDoc.
    */
   doc?: string;
+  /** True for a `#[export(worker)]` export (the worker-exports record names it). */
+  worker?: boolean;
   result?: RhoAbiValueType;
 };
 
@@ -666,6 +668,18 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // writes NO record at all: a module with no documented export is
   // byte-identical to a build that knows none. Emitted inline, not through
   // emitRecord: that one sets the bit, and this record must not.
+  const workerExports = exports
+    .filter((exp) => exp.sig?.worker === true)
+    .map((exp) => exp.name);
+  if (workerExports.length > 0) {
+    const workerRecord = new ByteWriter();
+    workerRecord.u32(workerExports.length);
+    for (const name of workerExports) workerRecord.name(name);
+    abiPayload.byte(ABI_RECORD.workerExports)
+      .rawU32(workerRecord.bytes.length)
+      .raw(workerRecord.bytes);
+  }
+
   const docRows = exports
     .filter((exp) => exp.sig?.doc !== undefined)
     .map((exp) => [exp.name, exp.sig!.doc!] as const);

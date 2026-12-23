@@ -1037,6 +1037,15 @@ export interface IrFunc {
    */
   doc?: string;
   /**
+   * True for a `#[export(worker)]` export: the `rho_abi` section marks the
+   * export in the worker-exports record (abi 1.4's name list), and the
+   * generated glue answers the export's call with a `Promise` — the call
+   * running on a worker instance of the same module, the result crossing by
+   * value. Refused at the checker when the module declares a required
+   * extern (E0249), so the glue never meets one.
+   */
+  workerExport?: boolean;
+  /**
    * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
    * (each row `undefined` for an ordinary required parameter): the folded
    * constant VALUE the `rho_abi` section spells per defaulted parameter, so

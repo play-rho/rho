@@ -79,6 +79,14 @@ export interface Attribute {
    */
   rename?: string;
   renameSpan?: Span;
+  /**
+   * True for the worker mode, `#[export(worker)]` (or the comma form
+   * `#[export("jsName", worker)]`): the export answers a `Promise` — the
+   * glue runs the call on a worker instance of the same module, the result
+   * crossing by value. The worker form names a function export: a struct or
+   * enum carrying it refuses at the placement law.
+   */
+  worker?: boolean;
   span: Span;
 }
 

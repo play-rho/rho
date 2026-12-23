@@ -1918,6 +1918,15 @@ export interface FnSignature {
   doorKey?: string;
   exportName?: string;
   /**
+   * True for a `#[export(worker)]` export (or `#[export("jsName", worker)]`):
+   * the generated glue answers the export's call with a `Promise` — the call
+   * runs on a worker instance of the same module (its own memory, its own
+   * heap), the result crossing by value. Refused at the module level when
+   * any REQUIRED extern is declared (E0249): a worker instance binds no host
+   * function, and a JS function cannot cross postMessage.
+   */
+  workerExport?: boolean;
+  /**
    * When the function is a method that comes from a `trait` impl block, the
    * declaring trait's name; undefined for inherent methods and plain
    * functions. The checker uses this to require a matching bound when a trait

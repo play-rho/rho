@@ -214,6 +214,39 @@ function builtinRefusalNoun(kind: BuiltinCallKind): string {
 export function WithRealtime<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
+  /**
+   * The worker export's discarded-output warning (W0214): every resolved
+   * print-family call that lies inside a `#[export(worker)]` function's
+   * body warns — a worker instance's `fd_write` discards its bytes, so the
+   * text never reaches the caller. One warning per call site, at the call.
+   * Runs once after every body has checked (the same hook the real-time
+   * proof rides), so the builtin-call records are complete; a compile that
+   * already failed skips (broken records prove nothing).
+   */
+  warnWorkerExports(module: Module): void {
+    if (this.errorCount > 0) return;
+    // The worker-marked bodies: the decls whose signatures carry the mark.
+    const bodies: { name: string; start: number; end: number }[] = [];
+    for (const [name, sig] of this.functions) {
+      if (sig.workerExport !== true) continue;
+      const decl = this.fnDecls.get(name);
+      if (decl === undefined) continue;
+      bodies.push({ name, start: decl.body.span.start, end: decl.body.span.end });
+    }
+    if (bodies.length === 0) return;
+    for (const [expr, info] of this.builtinCalls) {
+      if (info.kind !== "print") continue;
+      const home = bodies.find((b) => expr.span.start >= b.start && expr.span.end <= b.end);
+      if (home === undefined) continue;
+      this.warning(
+        `#[export(worker)] on '${home.name}': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark`,
+        expr.span,
+        "W0214",
+      );
+    }
+  }
+
+  /**
    * The #[real_time] check, run once after every body has checked and the
    * resolution records are final (the same postlude position as the
    * struct-reference-cycle lint). Skipped entirely when the compile already

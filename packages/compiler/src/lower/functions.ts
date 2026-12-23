@@ -177,6 +177,10 @@ return class extends Base {
     // and roots the dead-code walk at it. The checker validated the shape.
     if (sig.isExport === true) {
       fn.exported = true;
+      // The worker mark rides the IR so the `rho_abi` section records it in
+      // the worker-exports record (abi 1.4) and the glue spells the
+      // Promise row.
+      if (sig.workerExport === true) fn.workerExport = true;
       // A `#[export("jsName")]` rename rides the IR: the export section and
       // the `rho_abi` section record the JS-facing name, while the rho-side
       // function name (the IR key, every call site) never changes.

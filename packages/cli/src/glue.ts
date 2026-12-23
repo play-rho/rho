@@ -893,6 +893,23 @@ function resolveBoundaryConfig(
   const byName = new Map<string, RhoAbiExport>();
   for (const exp of abi.exports) byName.set(exp.name, exp);
 
+  // The worker-marked exports (`#[export(worker)]` — the section's
+  // worker-exports record): their wrappers hand the call to the runtime's
+  // worker runner (one worker instance of the same module, the result
+  // crossing by value). A view configuration on one refuses: a view-mode
+  // result wraps the WORKER instance's memory, and the region crosses no
+  // postMessage — the view law (release(view) against the main instance's
+  // registry) has no meaning there.
+  const workerExports = new Set(abi.exports.filter((exp) => exp.worker === true).map((exp) => exp.name));
+  if (views !== undefined) {
+    for (const name of Object.keys(views)) {
+      if (workerExports.has(name)) {
+        throw new GlueConfigError(
+          `web.views.${name}: a worker export ([#export(worker)]) carries no view mode — a view wraps the worker instance's memory, and the region crosses no postMessage (release(view) is the main instance's registry)`,
+        );
+      }
+    }
+  }
   const resolved = new Map<string, GlueResolvedViews>();
   if (views !== undefined) {
     for (const [name, spec] of Object.entries(views)) {
@@ -1338,6 +1355,11 @@ export function generateGlueDeclarations(
       return `${rest}${paramNames[i]}${optional}: ${t}`;
     });
     const viewInfo = opts?.views?.get(method.name);
+    // A worker-marked export answers a Promise: the wrapper hands the call
+    // to the runtime's worker runner (one worker instance of the same
+    // module, the result crossing by value), so every row spells the
+    // awaited shape.
+    const worker = method.worker === true;
     // A view-mode result keeps its copy-mode type's identity (a typed array
     // over module memory) but spells the shape the payload's own law gives
     // it: byte-packed Bytes and byte-packed Array[byte] are both a
@@ -1392,6 +1414,15 @@ export function generateGlueDeclarations(
       }
       docs.push("   */");
     }
+    if (worker) {
+      docs.push(
+        "  /** Long export (`#[export(worker)]`): answers a Promise — the call runs on a",
+        "   *  worker instance of this module (its own memory and heap, its own trap",
+        "   *  record), the result crossing by value; calls serialize in call order, and",
+        "   *  a trap rejects with the same RhoError the main instance throws.",
+        "   */",
+      );
+    }
     if (throwsDoc !== undefined) {
       docs.push(
         "  /** @throws " +
@@ -1427,7 +1458,8 @@ export function generateGlueDeclarations(
         "   */",
       );
     }
-    return [...docs, `  ${method.name}(${paramsDeclared.join(", ")}): ${result};`];
+    const row = `  ${method.name}(${paramsDeclared.join(", ")}): ${worker ? `Promise<${result}>` : result};`;
+    return [...docs, row];
   });
 
   // The `#[export]`-annotated types (ABI v7's type table): a type the module
@@ -2148,6 +2180,11 @@ export function generateGlue(
   if (hasProcExit || importPairs.some(([m]) => m === "rho_process")) runtimeNames.push("RhoExit"); // the process surface's exit throws the same shape
   if (hasFeatureProbes) runtimeNames.push("RhoFeatureUnsupported");
   runtimeNames.push("instantiateModule", "compileRhoModule", "checkAbiVersion", "RhoOOM", "defaultBinding");
+  // The worker runner (`#[export(worker)]`): the glue hands its own URL and
+  // the compiled module to the runtime's spawn, lazily at the first
+  // worker-marked call.
+  const hasWorkerExports = abi.exports.some((e) => e.kind === "fn" && e.worker === true);
+  if (hasWorkerExports) runtimeNames.push("spawnRhoGlueWorker");
   emit(`import { ${[...new Set(runtimeNames)].join(", ")} } from "@play-rho/runtime";`);
   emit("");
 
@@ -2702,6 +2739,14 @@ export function generateGlue(
   // gated off the bytes, a compiled Module off its own custom section, a
   // streamed fetch off the module the engine answers). A higher abiMinor
   // loads: its unknown clear-bit records never reach this glue's wrappers.
+  if (hasWorkerExports) {
+    // The worker runner posts the COMPILED module (structured-cloneable, no
+    // recompile in the worker), so load compiles explicitly here and hands
+    // the module object to both the instantiate and the runner.
+    emit("  const __rhoCompiled = source instanceof WebAssembly.Module ? source : compileRhoModule(source);");
+    emit("  source = __rhoCompiled;");
+    emit("");
+  }
   emit(
     `  const instance = await instantiateModule(source, imports, { requiredAbi: { major: ${abi.abiVersion.major}, minor: ${abi.abiVersion.minor} } });`,
   );
@@ -2711,6 +2756,22 @@ export function generateGlue(
   emit("  // checked by identity AND byte length, because the grow detaches the old");
   emit("  // ArrayBuffer whose detached length reads 0. The cache is the runtime's.");
   emit("  const V = makeViews(MEM);");
+  if (hasWorkerExports) {
+    emit("  // The worker runner (`#[export(worker)]`): one worker instance of this");
+    emit("  // module, spawned lazily at the first worker-marked call; every such");
+    emit("  // call serializes through it (the module's globals are one heap). The");
+    emit("  // runner imports THIS glue module at its own URL and loads it with the");
+    emit("  // worker flag set — the in-worker bindings run the FULL wrapper");
+    emit("  // machinery locally (validation, conversion, the trap rendering),");
+    emit("  // never delegating again: one worker per glue, no regress.");
+    emit("  const __rhoInWorker = options.worker === true;");
+    emit("  let __rhoWorker;");
+    emit(`  const __workerCall = (name, args) => {`);
+    emit(`    __rhoWorker ??= spawnRhoGlueWorker(import.meta.url, { loadName: ${JSON.stringify(names.load)}, module: __rhoCompiled });`);
+    emit(`    return __rhoWorker.call(name, args);`);
+    emit(`  };`);
+    emit("");
+  }
   // The OPTIONAL externs: each contributes no wasm import — the
   // glue writes every pair the host provided into the module's exported
   // `rho_optional` table at its recorded slot, wrapped exactly like a
@@ -3180,7 +3241,7 @@ export function generateGlue(
         return expDefaults[i] !== undefined ? `arg${i} = ${jsDefaultLiteral(expDefaults[i]!)}` : `arg${i}`;
       })
       .join(", ");
-    emit(`  const ${exp.name} = (${wrapperParams}) => {`);
+    emit(`  const ${exp.name} = ${exp.worker === true ? "async " : ""}(${wrapperParams}) => {`);
     // Every flavor wraps the method body: a checked trap rethrows as the
     // runtime's RhoError — the debug carry's rendering under the shadow
     // stack, the release source-map carry's translated stack, the plain
@@ -3241,6 +3302,18 @@ export function generateGlue(
         : JSON.stringify(expectedOf(param));
       emit(`    if (!(${check})) fail(${JSON.stringify(exp.name)}, ${label}, ${expected});`);
     });
+    if (exp.worker === true) {
+      // The worker export's law: validated HERE (nothing crosses until every
+      // argument is checked), then the main-side wrapper hands the validated
+      // arguments to the worker instance — it builds its own objects, calls
+      // the module, and posts the answer by value. The in-worker binding
+      // (the runner loads with the worker flag set) falls through to the
+      // ordinary machinery below: the same conversion, the same trap
+      // rendering, no second delegation.
+      emit(
+        `    if (!__rhoInWorker) return await __workerCall(${JSON.stringify(exp.name)}, [${exp.params.map((_, i) => `arg${i}`).join(", ")}]);`,
+      );
+    }
     // Encode rich parameters. A flat-shape composite (the canonical-flat
     // wire) contributes its SLOT VALUES to the call arguments instead — no
     // allocation, no build walk; the module's thunk door re-assembles the

@@ -653,9 +653,12 @@ class Parser {
         span: mergeSpans(startTok.span, rbracket?.span ?? attrTok.span),
       };
     }
-    // `#[export]`'s parentheses are OPTIONAL and carry a string, never a
-    // capability name: the bare form exports under the item's own rho name,
-    // the string form renames the JS-facing export.
+    // `#[export]`'s parentheses are OPTIONAL and carry the export's MODE,
+    // never a capability name: the bare form exports under the item's own
+    // rho name; a string renames the JS-facing export; the bare word
+    // `worker` marks the long-running export (the glue answers a Promise
+    // from a worker instance of the same module); the comma form spells
+    // both — `#[export("jsName", worker)]` — the rename first.
     if (word === "export") {
       // The export mark rides ITEMS: a module has one host surface assembled
       // from its annotated items, not a mark of its own — the module-level
@@ -670,17 +673,33 @@ class Parser {
       }
       let rename: string | undefined;
       let renameSpan: Span | undefined;
+      let worker = false;
       let endSpan = attrTok.span;
       if (this.at("LParen")) {
         this.advance(); // '('
-        const strTok = this.expect("StringLit", 'a JavaScript name in quotes — #[export("jsName")]; the bare #[export] takes no parentheses');
-        if (strTok === undefined) {
-          this.syncPastAttribute();
-          return undefined;
+        if (this.at("StringLit")) {
+          const strTok = this.advance();
+          rename = unescapeStringLiteral(strTok.text);
+          renameSpan = strTok.span;
+          if (this.at("Comma")) {
+            this.advance(); // ','
+          }
         }
-        rename = unescapeStringLiteral(strTok.text);
-        renameSpan = strTok.span;
-        this.expect("RParen", "')' closing the export name");
+        if (this.at("Ident")) {
+          const modeTok = this.peek();
+          if (modeTok.text === "worker") {
+            worker = true;
+            this.advance();
+          } else {
+            this.error(
+              `unknown export mode '${modeTok.text}' — the parentheses carry the export's mode: a quoted JavaScript name (#[export("jsName")]), the bare word worker (#[export(worker)]), or the comma form #[export("jsName", worker)]`,
+              modeTok.span,
+            );
+            this.syncPastAttribute();
+            return undefined;
+          }
+        }
+        this.expect("RParen", "')' closing the export form — a quoted name, the worker word, or nothing");
       }
       const rbracket = this.expect("RBracket", "']' closing the attribute");
       const span = mergeSpans(startTok.span, rbracket?.span ?? endSpan);
@@ -691,6 +710,7 @@ class Parser {
         name: "",
         nameSpan: attrTok.span,
         ...(rename !== undefined ? { rename, renameSpan: renameSpan! } : {}),
+        ...(worker ? { worker: true } : {}),
         span,
       };
     }

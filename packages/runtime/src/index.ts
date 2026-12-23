@@ -51,6 +51,13 @@ export { compileRhoModule, instantiateModule, type InstantiateOptions } from "./
 export { defaultBinding, isBuiltinImport } from "./bindings.js";
 export { wasmBridgeFunction, bridgeValType, type BridgeValType } from "./bridges.js";
 export {
+  spawnRhoGlueWorker,
+  rhoGlueWorkerBody,
+  type RhoGlueWorkerHandle,
+  type RhoGlueWorkerOptions,
+  type RhoGlueWorkerError,
+} from "./worker.js";
+export {
   readSharedMemoryImport,
   spawnRhoWorkerPool,
   rhoPoolWorkerBody,
