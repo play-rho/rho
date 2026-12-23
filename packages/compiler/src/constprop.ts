@@ -36,13 +36,23 @@
  *    slots and copy by value, so no call can rewrite an unrelated
  *    non-heap local — the same slot-disjointness every other scalar pass
  *    here relies on. Dataflow through control flow is explicit: `if` arms
- *    run on clones of the entry table and merge at the join (a local
- *    stays constant only when both arms still carry the same value, and a
+ *    run on their own copy-on-write VIEW of the entry tables (the Layer
+ *    below: the arm reads the entry tables through its base chain and
+ *    records only its own writes) and merge at the join (a local stays
+ *    constant only when both arms still carry the same value, and a
  *    binding an arm KILLED joins as killed — never as the pre-branch
  *    value, which a later fold would read stale); `while` condition and
  *    body run on fresh tables (an iteration sees the previous body's
  *    writes) and every local written inside is killed after the loop;
  *    `blockScope` is a straight-line continuation and shares the table.
+ *    The views make an arm split O(1) where a table clone was O(entries):
+ *    a lowered 20000-arm match cloned up to 512 entries twice per arm
+ *    (~20M entry copies, half the pass's wall on that shape) where a view
+ *    allocates one small object and the join decides per key over the
+ *    arms' own writes only. The merge law is unchanged — the join still
+ *    keeps only what every arm still holds, and killed-at-join still
+ *    joins as killed — it is just computed over the deltas; the pass's
+ *    exactness pins and the byte pins hold it there.
  *
  * 2. Pure-op folding. A binop/unop/convert/convertInt/reinterpret whose
  *    every operand is a known constant is replaced by a `const` carrying
@@ -152,6 +162,18 @@ export interface ConstPropResult {
   folded: number;
   /** Redundant computations rewritten to a copy of the first. */
   cse: number;
+  /**
+   * Constant-table entries COPIED at control-flow splits and joins. The
+   * tables are shared copy-on-write across arms (the Layer below), so the
+   * arm splits — the `if`/`switch` walks whose per-arm clones the survey
+   * flagged — copy none, whatever the arm count; the counter exists so a
+   * regression back to per-arm cloning is a visible, pinnable number
+   * instead of a silent wall change (the arm-count sharing pin reads it).
+   * The one deliberate copy the law keeps, the blockScope multi-exit
+   * snapshot's own-delta copy (childFrozen), lands here too — never
+   * proportional to an arm count, never hidden.
+   */
+  clonedEntries: number;
 }
 
 /** An operand's identity for GVN: a canonical constant key or a fresh token. */
@@ -788,16 +810,355 @@ function twinOf(wasm: WasmVal): WasmVal {
 }
 
 /**
+ * One copy-on-write layer of the pass's constant tables — the arm views,
+ * the fresh `while` tables, and the walk's root all share this shape.
+ *
+ * A layer NAMES the tables it inherited (`base`) and records only its OWN
+ * writes: `binding` overrides base entries or adds brand-new ones,
+ * `killed` drops base entries, `consts` registers the constants the layer
+ * bound. A read resolves own maps first, then the base chain. This is
+ * what makes an arm split O(1): the split hands the arm a layer whose
+ * base is the parent's tables, no entry copied.
+ *
+ * The sharing law that keeps this exact (each clause is load-bearing):
+ *
+ * 1. A layer's maps are written only by that layer's own operations, or
+ *    by a merge job whose target is that layer. A merge runs strictly
+ *    after every layer BELOW it in the base chain has completed — the
+ *    explicit stack pops the arms before it pops the join — so no live
+ *    reader of the base chain exists while the merge writes it. A frame
+ *    writes its own tables only while it is the active walker (nothing
+ *    below it is alive). Hence every layer's base chain is frozen for as
+ *    long as any reader can look through it.
+ *
+ * 2. A merge that changes the parent's tables reads the arms' exit tables
+ *    while doing so, and the arms' chains pass through the parent's maps.
+ *    The merge's decisions therefore never re-read a key it has already
+ *    changed: each phase iterates one side's delta keys, the deltas are
+ *    key-disjoint (a Map), and the guard reads use the other side's or
+ *    the parent's value for keys the merge has not touched. A re-decided
+ *    key would read the pre-merge value, exactly like the old full-table
+ *    clone read it.
+ *
+ * 3. `vcache`/`ccache` memoize answers resolved through the base chain,
+ *    and a resolution pins its answer at EVERY layer it passed through,
+ *    so a deep frame's read of a root-bound local costs O(1) after the
+ *    first. A cache entry describes the BASE chain only — own
+ *    `binding`/`killed`/`consts` shadow it on every read — and base
+ *    chains are frozen while readers live (law 1), so entries never go
+ *    stale for a live reader. Skipped merge kills pin the proof (the
+ *    parent never held the local) into the parent's cache, which is what
+ *    keeps the per-arm bind classification O(1) down a long match chain.
+ *
+ * 4. `size` is the EXACT count of effectively-bound locals of this layer
+ *    (the cap-clear law reads it). It starts at the base's count and is
+ *    adjusted by every own write; the cap-clear itself forgets the base
+ *    and everything own, in O(1), exactly where the flat-table walk
+ *    cleared its over-cap table.
+ */
+class Layer {
+  /** The tables this layer reads through, or null at a fresh root. */
+  base: Layer | null;
+  /** Own effective bindings (overrides and brand-new ones). */
+  binding: Map<number, VNum> | null;
+  /** Own effective kills of base entries. */
+  killed: Set<number> | null;
+  /**
+   * Own bindings that ADDED a tracked local — the base chain lacked them.
+   * The joins read this to skip (and cache the proof of) killing locals
+   * the parent never held, without walking the parent's tables.
+   */
+  fresh: Set<number> | null;
+  /** Own constant registrations. */
+  consts: Map<VNum, ConstVal> | null;
+  /** Memoized base-chain value numbers (null = unbound below). Lazy. */
+  vcache: Map<number, VNum | null> | null;
+  /** Memoized base-chain constants (null = absent below). Lazy. */
+  ccache: Map<VNum, ConstVal | null> | null;
+  /** The exact count of effectively-bound locals (see law 4). */
+  size: number;
+
+  private constructor(base: Layer | null) {
+    this.base = base;
+    this.binding = null;
+    this.killed = null;
+    this.fresh = null;
+    this.consts = null;
+    this.vcache = null;
+    this.ccache = null;
+    this.size = base !== null ? base.size : 0;
+  }
+
+  /** A fresh root: nothing bound, nothing inherited (a `while` region, a
+   * cleared layer, the walk's entry frame). */
+  static root(): Layer {
+    return new Layer(null);
+  }
+
+  /**
+   * An arm view of these tables: O(1), nothing copied. The child reads
+   * this layer's maps through its base chain; this layer stays suspended
+   * until the child's subtree has merged (law 1), so the shared maps are
+   * frozen for exactly as long as the child can read them.
+   */
+  child(): Layer {
+    return new Layer(this);
+  }
+
+  /**
+   * A TRUE snapshot view: the child's base holds COPIES of this layer's
+   * own delta, so this layer's later writes are invisible to the child.
+   * Only the blockScope clone needs it: the flat walk copied the tables
+   * BEFORE the region's post-encounter kill-sets ran, so the region's
+   * arms never saw those kill-tokens (an arm read of a region-written
+   * local minted its own token, and the join killed it as a
+   * disagreement). A live-base child would see the kill-tokens through
+   * the base and keep the binding alive at the join — different CSE
+   * validity answers, different bytes. The copy is of this layer's own
+   * delta only (its inherited state sits in `base`, frozen by law 1), so
+   * it stays O(own writes). The copied delta lands in `count.clonedEntries`
+   * — the honest cost of this one snapshot shape, never hidden from the
+   * counter the sharing pin reads (an arm split hands out `child()` views
+   * and copies nothing; this snapshot is the walk's one deliberate copy).
+   */
+  childFrozen(count: { clonedEntries: number }): Layer {
+    const snap = new Layer(this.base);
+    if (this.binding !== null) {
+      snap.binding = new Map(this.binding);
+      count.clonedEntries += this.binding.size;
+    }
+    if (this.killed !== null) {
+      snap.killed = new Set(this.killed);
+      count.clonedEntries += this.killed.size;
+    }
+    if (this.consts !== null) {
+      snap.consts = new Map(this.consts);
+      count.clonedEntries += this.consts.size;
+    }
+    snap.size = this.size;
+    return new Layer(snap);
+  }
+
+  /**
+   * The effective value number of `local`, or undefined when unbound.
+   * Never mints — the fold probes read through this and must not grow the
+   * tables (the GVN entry point below owns the lazy minting).
+   */
+  get(local: number): VNum | undefined {
+    const binding = this.binding;
+    if (binding !== null) {
+      const own = binding.get(local);
+      if (own !== undefined) return own;
+    }
+    const killed = this.killed;
+    if (killed !== null && killed.has(local)) return undefined;
+    const vcache = this.vcache;
+    if (vcache !== null) {
+      const hit = vcache.get(local);
+      if (hit !== undefined) return hit === null ? undefined : hit;
+    }
+    return this.resolveLocal(local);
+  }
+
+  /** Resolve through the base chain, pinning the answer at every layer
+   * passed (law 3). */
+  private resolveLocal(local: number): VNum | undefined {
+    const passed = scratchLayers();
+    let layer = this.base;
+    while (layer !== null) {
+      const binding = layer.binding;
+      if (binding !== null) {
+        const own = binding.get(local);
+        if (own !== undefined) return pinLocal(passed, local, own);
+      }
+      const killed = layer.killed;
+      if (killed !== null && killed.has(local)) return pinLocal(passed, local, null);
+      const vcache = layer.vcache;
+      if (vcache !== null) {
+        const hit = vcache.get(local);
+        if (hit !== undefined) return pinLocal(passed, local, hit);
+      }
+      passed.push(layer);
+      layer = layer.base;
+    }
+    return pinLocal(passed, local, null);
+  }
+
+  /**
+   * Bind `local` to `vnum`, registering `c` on the constant side when
+   * known. `everBound` is the function-wide set of locals that have ever
+   * carried a value number; it lets a never-bound local classify as
+   * brand-new in O(1) instead of walking the base chain.
+   */
+  set(local: number, vnum: VNum, c: ConstVal | undefined, everBound: Set<number>): void {
+    const binding = this.binding ?? (this.binding = new Map());
+    if (binding.has(local)) {
+      binding.set(local, vnum); // rebind: the tracked count is unchanged
+    } else {
+      const killed = this.killed;
+      if (killed !== null && killed.has(local)) {
+        // Reviving a killed base entry with a new value number.
+        killed.delete(local);
+        binding.set(local, vnum);
+        this.size += 1;
+      } else if (everBound.has(local)) {
+        // Bound somewhere before: the base chain may or may not hold it.
+        const had = this.get(local) !== undefined;
+        binding.set(local, vnum);
+        if (had) {
+          const fresh = this.fresh;
+          if (fresh !== null) fresh.delete(local);
+        } else {
+          (this.fresh ?? (this.fresh = new Set())).add(local);
+          this.size += 1;
+        }
+      } else {
+        everBound.add(local);
+        binding.set(local, vnum);
+        (this.fresh ?? (this.fresh = new Set())).add(local);
+        this.size += 1;
+      }
+    }
+    if (c !== undefined) (this.consts ?? (this.consts = new Map())).set(vnum, c);
+  }
+
+  /** The lazy mint of the GVN value number: the caller has already seen
+   * `get` answer undefined, so the local is unbound HERE — either a killed
+   * base entry (revive, count rises) or unknown everywhere (brand new). */
+  mint(local: number, vnum: VNum, everBound: Set<number>): void {
+    const killed = this.killed;
+    if (killed !== null && killed.has(local)) {
+      killed.delete(local);
+      (this.binding ?? (this.binding = new Map())).set(local, vnum);
+      this.size += 1;
+      return;
+    }
+    (this.binding ?? (this.binding = new Map())).set(local, vnum);
+    (this.fresh ?? (this.fresh = new Set())).add(local);
+    this.size += 1;
+    everBound.add(local);
+  }
+
+  /**
+   * Kill a local the join KNOWS this layer holds (the arm deltas prove
+   * it: the local was inherited and the arm paths no longer carry it
+   * unchanged). The own-binding cases keep the base entry dead through
+   * `killed`; the fresh case never re-exposes anything.
+   */
+  killBound(local: number): void {
+    const binding = this.binding;
+    if (binding !== null && binding.has(local)) {
+      binding.delete(local);
+      if (this.fresh !== null && this.fresh.has(local)) {
+        this.fresh.delete(local); // the base lacked it: nothing to keep dead
+      } else {
+        (this.killed ?? (this.killed = new Set())).add(local); // the base holds it
+      }
+    } else {
+      (this.killed ?? (this.killed = new Set())).add(local);
+    }
+    this.size -= 1;
+  }
+
+  /** The constant a value number carries, or undefined. */
+  constGet(vnum: VNum): ConstVal | undefined {
+    const consts = this.consts;
+    if (consts !== null) {
+      const own = consts.get(vnum);
+      if (own !== undefined) return own;
+    }
+    const ccache = this.ccache;
+    if (ccache !== null) {
+      const hit = ccache.get(vnum);
+      if (hit !== undefined) return hit === null ? undefined : hit;
+    }
+    return this.resolveConst(vnum);
+  }
+
+  /** Register a constant on the constant side (the joins' refreshes). */
+  constSet(vnum: VNum, c: ConstVal): void {
+    (this.consts ?? (this.consts = new Map())).set(vnum, c);
+  }
+
+  /**
+   * Pin the proof that these tables' base chain never held `local` — the
+   * join's fresh-set skip. The pin sits below the own maps (every read
+   * checks `binding`/`killed` first), so any later own write shadows it;
+   * and the base chain is frozen for as long as any reader can look
+   * through it (law 1), so the pin never goes stale for a live reader.
+   */
+  pinUnbound(local: number): void {
+    (this.vcache ?? (this.vcache = new Map())).set(local, null);
+  }
+
+  private resolveConst(vnum: VNum): ConstVal | undefined {
+    const passed = scratchLayers();
+    let layer = this.base;
+    while (layer !== null) {
+      const consts = layer.consts;
+      if (consts !== null) {
+        const own = consts.get(vnum);
+        if (own !== undefined) return pinConst(passed, vnum, own);
+      }
+      const ccache = layer.ccache;
+      if (ccache !== null) {
+        const hit = ccache.get(vnum);
+        if (hit !== undefined) return pinConst(passed, vnum, hit);
+      }
+      passed.push(layer);
+      layer = layer.base;
+    }
+    return pinConst(passed, vnum, null);
+  }
+
+  /** Forget everything: the cap-clear law, O(1). The next read starts
+   * from nothing, exactly like the flat walk's cleared tables. */
+  forgetAll(): void {
+    this.base = null;
+    this.binding = null;
+    this.killed = null;
+    this.fresh = null;
+    this.consts = null;
+    this.vcache = null;
+    this.ccache = null;
+    this.size = 0;
+  }
+}
+
+/** The walks pin answers into the layers they pass; one scratch list
+ * serves them (a walk completes before the next begins). */
+function scratchLayers(): Layer[] {
+  const pool = pinScratch;
+  pool.length = 0;
+  return pool;
+}
+const pinScratch: Layer[] = [];
+
+function pinLocal(passed: Layer[], local: number, answer: VNum | null): VNum | undefined {
+  for (const layer of passed) {
+    (layer.vcache ?? (layer.vcache = new Map())).set(local, answer);
+  }
+  return answer === null ? undefined : answer;
+}
+
+function pinConst(passed: Layer[], vnum: VNum, answer: ConstVal | null): ConstVal | undefined {
+  for (const layer of passed) {
+    (layer.ccache ?? (layer.ccache = new Map())).set(vnum, answer);
+  }
+  return answer === null ? undefined : answer;
+}
+
+/**
  * One scan frame: an instruction list with its constant tables and its
- * GVN table. Frame tables are owned (cloned at `if` arms, fresh at
- * `while` regions, shared through `blockScope`), so the explicit-stack
- * drive below is the recursive form's exact semantics.
+ * GVN table. Frame tables are owned layers (arm views at `if`/`switch`
+ * splits, fresh roots at `while` regions, the walk's own layer through
+ * `blockScope`), so the explicit-stack drive below is the recursive
+ * form's exact semantics.
  */
 interface Frame {
   instrs: IrInstr[];
   pos: number;
-  bindingOf: Map<number, VNum>;
-  constOf: Map<VNum, ConstVal>;
+  tables: Layer;
   gvn: Map<string, { local: number; vnum: VNum }>;
   /**
    * One-entry memo of compKey's last answer (the driver calls compKey for
@@ -809,17 +1170,8 @@ interface Frame {
   lastKey?: string | undefined;
 }
 
-interface Tables {
-  bindingOf: Map<number, VNum>;
-  constOf: Map<VNum, ConstVal>;
-  gvn: Map<string, { local: number; vnum: VNum }>;
-  /** The one-entry compKey memo (see Frame). */
-  lastKeyInstr?: IrInstr | undefined;
-  lastKey?: string | undefined;
-}
-
 export function propagateConstants(module: IrModule): ConstPropResult {
-  const result: ConstPropResult = { folded: 0, cse: 0 };
+  const result: ConstPropResult = { folded: 0, cse: 0, clonedEntries: 0 };
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
     if (!hasConstpropWork(fn)) continue; // nothing bindable, foldable or CSE-able
@@ -888,41 +1240,48 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     if (instr.k === "storeLocal") storeFed.add(instr.src);
   });
 
+  /**
+   * Locals that have ever carried a value number in this function. A
+   * never-bound local classifies as brand-new in O(1) at every bind; an
+   * ever-bound one resolves through the layer chain, whose pinned cache
+   * makes the repeated classifications O(1) amortized.
+   */
+  const everBound = new Set<number>();
+
   /** The value number of a local, minting a stable token for unknowns. */
-  const vnumOf = (tables: Tables, local: number): VNum => {
-    let v = tables.bindingOf.get(local);
+  const vnumOf = (tables: Layer, local: number): VNum => {
+    let v = tables.get(local);
     if (v === undefined) {
       v = freshToken();
-      tables.bindingOf.set(local, v);
+      tables.mint(local, v, everBound);
     }
     return v;
   };
 
   /** The constant a local's current binding carries, when it carries one. */
-  const constValueOf = (tables: Tables, local: number): ConstVal | undefined => {
-    const v = tables.bindingOf.get(local);
-    return v !== undefined ? tables.constOf.get(v) : undefined;
+  const constValueOf = (tables: Layer, local: number): ConstVal | undefined => {
+    const v = tables.get(local);
+    return v !== undefined ? tables.constGet(v) : undefined;
   };
 
   /**
-   * Bind `local` to `vnum`; constants register in `constOf` so their
+   * Bind `local` to `vnum`; constants register in `consts` so their
    * ConstVal stays reachable for folding.
    */
-  const bind = (tables: Tables, local: number, c: ConstVal | undefined, vnum: VNum): void => {
-    tables.bindingOf.set(local, vnum);
-    if (c !== undefined) tables.constOf.set(vnum, c);
+  const bind = (tables: Layer, local: number, c: ConstVal | undefined, vnum: VNum): void => {
+    tables.set(local, vnum, c, everBound);
   };
 
   /** The GVN key of a pure computation, or undefined when it cannot CSE. */
-  const compKey = (tables: Tables, instr: IrInstr): string | undefined => {
-    if (tables.lastKeyInstr === instr && tables.lastKey !== undefined) return tables.lastKey;
-    const key = compKeyUncached(tables, instr);
-    tables.lastKeyInstr = instr;
-    tables.lastKey = key;
+  const compKey = (fr: Frame, instr: IrInstr): string | undefined => {
+    if (fr.lastKeyInstr === instr && fr.lastKey !== undefined) return fr.lastKey;
+    const key = compKeyUncached(fr.tables, instr);
+    fr.lastKeyInstr = instr;
+    fr.lastKey = key;
     return key;
   };
 
-  const compKeyUncached = (tables: Tables, instr: IrInstr): string | undefined => {
+  const compKeyUncached = (tables: Layer, instr: IrInstr): string | undefined => {
     switch (instr.k) {
       case "binop": {
         if (instr.wasm === "v128") return undefined;
@@ -958,7 +1317,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
    * frame (the driver has already advanced past it). Returns true when
    * the instruction was replaced.
    */
-  const visitComputation = (fr: Frame & Tables, instr: IrInstr, pos: number): boolean => {
+  const visitComputation = (fr: Frame, instr: IrInstr, pos: number): boolean => {
     if (instr.k !== "binop" && instr.k !== "unop") return false;
     if (instr.wasm === "v128") return false; // SIMD folding is a registered non-goal in v1
     if (!trackable(instr.dst, instr.wasm)) return false;
@@ -973,8 +1332,8 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       // identical operand values the second site is unreachable whenever the
       // first traps, so the rewrite is exact including the trap law.
       if (isOverflowCheckedBinop(instr)) return false;
-      const a = constValueOf(fr, instr.lhs);
-      const b = constValueOf(fr, instr.rhs);
+      const a = constValueOf(fr.tables, instr.lhs);
+      const b = constValueOf(fr.tables, instr.rhs);
       if (a !== undefined && b !== undefined) {
         const folded = foldBinop(instr.op, instr.wasm, instr.mask, a, b);
         if (folded !== undefined) {
@@ -986,7 +1345,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
         }
       }
     } else {
-      const a = constValueOf(fr, instr.src);
+      const a = constValueOf(fr.tables, instr.src);
       if (a !== undefined) {
         const folded = foldUnop(instr.op, instr.wasm, instr.mask, a);
         if (folded !== undefined) {
@@ -1004,12 +1363,12 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
    * The cast-shape folding (convert/convertInt/reinterpret), split from
    * the operator shapes above only for type-narrowing clarity.
    */
-  const visitCast = (fr: Frame & Tables, instr: IrInstr, pos: number): boolean => {
+  const visitCast = (fr: Frame, instr: IrInstr, pos: number): boolean => {
     if (instr.k === "convert") {
       const dst = instr.dst;
       if (instr.from.kind !== "prim" || instr.to.kind !== "prim") return false;
       if (instr.to.wasm === "none" || !trackable(dst, instr.to.wasm)) return false;
-      const a = constValueOf(fr, instr.src);
+      const a = constValueOf(fr.tables, instr.src);
       if (a === undefined) return false;
       const folded = foldConvert(instr.from.name, instr.to.name, a);
       if (folded === undefined) return false;
@@ -1021,7 +1380,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     if (instr.k === "convertInt") {
       const dst = instr.dst;
       if (!trackable(dst, instr.to)) return false;
-      const a = constValueOf(fr, instr.src);
+      const a = constValueOf(fr.tables, instr.src);
       if (a === undefined) return false;
       const folded = foldConvertInt(instr.to, a);
       if (folded === undefined) return false;
@@ -1033,7 +1392,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     if (instr.k === "reinterpret") {
       const dst = instr.dst;
       if (instr.wasm === "v128" || !trackable(dst, twinOf(instr.wasm))) return false;
-      const a = constValueOf(fr, instr.src);
+      const a = constValueOf(fr.tables, instr.src);
       if (a === undefined) return false;
       const folded = foldReinterpret(instr.wasm, a);
       if (folded === undefined) return false;
@@ -1051,7 +1410,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
    * record it as the region's canonical site for its key. Returns true
    * when the instruction was replaced.
    */
-  const visitGvn = (fr: Frame & Tables, instr: IrInstr, pos: number): boolean => {
+  const visitGvn = (fr: Frame, instr: IrInstr, pos: number): boolean => {
     if (
       instr.k !== "binop" && instr.k !== "unop" &&
       instr.k !== "convert" && instr.k !== "convertInt" && instr.k !== "reinterpret"
@@ -1074,7 +1433,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     if (
       hit !== undefined &&
       hit.local !== instr.dst &&
-      fr.bindingOf.get(hit.local) === hit.vnum &&
+      fr.tables.get(hit.local) === hit.vnum &&
       trackable(hit.local, copyWasm) &&
       !storeFed.has(instr.dst)
     ) {
@@ -1107,14 +1466,14 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
    * possible replacement): update the tables for its write. Every writer
    * kind either binds (the const/copy shapes) or kills.
    */
-  const bindAfter = (fr: Frame & Tables, instr: IrInstr): void => {
+  const bindAfter = (fr: Frame, instr: IrInstr): void => {
     switch (instr.k) {
       case "const": {
         const c = boundConst(instr.wasm, instr.value);
         if (c !== undefined && trackable(instr.dst, c.wasm)) {
-          bind(fr, instr.dst, c, constKey(c));
+          bind(fr.tables, instr.dst, c, constKey(c));
         } else {
-          bind(fr, instr.dst, undefined, freshToken());
+          bind(fr.tables, instr.dst, undefined, freshToken());
         }
         return;
       }
@@ -1124,20 +1483,20 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
           // A copy: the destination shares the source's value number (a
           // borrowed read cannot arise here — its source is heap-typed,
           // which the !src.heap gate already refuses).
-          const v = vnumOf(fr, instr.src);
-          bind(fr, instr.dst, fr.constOf.get(v), v);
+          const v = vnumOf(fr.tables, instr.src);
+          bind(fr.tables, instr.dst, fr.tables.constGet(v), v);
         } else {
-          bind(fr, instr.dst, undefined, freshToken());
+          bind(fr.tables, instr.dst, undefined, freshToken());
         }
         return;
       }
       case "storeLocal": {
         const src = fn.locals[instr.src];
         if (src !== undefined && !src.heap && trackable(instr.dst, instr.wasm)) {
-          const v = vnumOf(fr, instr.src);
-          bind(fr, instr.dst, fr.constOf.get(v), v);
+          const v = vnumOf(fr.tables, instr.src);
+          bind(fr.tables, instr.dst, fr.tables.constGet(v), v);
         } else {
-          bind(fr, instr.dst, undefined, freshToken());
+          bind(fr.tables, instr.dst, undefined, freshToken());
         }
         return;
       }
@@ -1154,9 +1513,9 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
         // opaque.
         const key = fr.lastKeyInstr === instr ? fr.lastKey : compKey(fr, instr);
         if (key !== undefined) {
-          bind(fr, writerOf(instr)!, undefined, `e:${key}`);
+          bind(fr.tables, writerOf(instr)!, undefined, `e:${key}`);
         } else {
-          bind(fr, writerOf(instr)!, undefined, freshToken());
+          bind(fr.tables, writerOf(instr)!, undefined, freshToken());
         }
         return;
       }
@@ -1169,15 +1528,15 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
           declared !== undefined && init !== undefined && !init.heap &&
           w !== undefined && w !== "none" && trackable(instr.local, w)
         ) {
-          bind(fr, instr.local, constValueOf(fr, instr.init), vnumOf(fr, instr.init));
+          bind(fr.tables, instr.local, constValueOf(fr.tables, instr.init), vnumOf(fr.tables, instr.init));
         } else {
-          bind(fr, instr.local, undefined, freshToken());
+          bind(fr.tables, instr.local, undefined, freshToken());
         }
         return;
       }
       default: {
         const dst = writerOf(instr);
-        if (dst !== undefined) bind(fr, dst, undefined, freshToken());
+        if (dst !== undefined) bind(fr.tables, dst, undefined, freshToken());
         return;
       }
     }
@@ -1185,105 +1544,191 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
 
   // -- the explicit-stack drive. -------------------------------------------
   /**
-   * Jobs: list frames scan one list with their tables; merge jobs fold
-   * two arm tables at an `if`'s join into the parent frame's tables (a
-   * local stays constant only when both arms agree). Push order encodes
+   * Jobs: list frames scan one list with their tables; merge jobs fold two
+   * arm views at an `if`'s join into the parent frame's tables (a local
+   * stays constant only when both arms agree). Push order encodes
    * execution order: then, else, merge. `while` regions push fresh-table
    * frames for the condition and the body and need no job — the parent
    * kills everything the loop wrote when it reaches past the loop
    * (collectWrites over the loop's two lists).
    */
   type Job =
-    | (Frame & Tables)
+    | Frame
     | {
         kind: "merge";
-        parent: Frame & Tables;
-        thenTable: Tables;
-        elseTable: Tables;
+        parent: Frame;
+        thenTable: Layer;
+        elseTable: Layer;
       }
     | {
         kind: "switchMerge";
-        parent: Frame & Tables;
-        /** Every arm's cloned exit tables, in arm order (cases, fallback). */
-        armTables: Tables[];
+        parent: Frame;
+        /** Every arm's exit view, in arm order (cases, fallback). */
+        armTables: Layer[];
       };
 
-    const makeFrame = (instrs: IrInstr[], tables: Tables | undefined): Frame & Tables => ({
+    const makeFrame = (instrs: IrInstr[], tables: Layer, gvn?: Map<string, { local: number; vnum: VNum }>): Frame => ({
     instrs,
     pos: 0,
-    bindingOf: tables?.bindingOf ?? new Map(),
-    constOf: tables?.constOf ?? new Map(),
-    gvn: tables?.gvn ?? new Map(),
+    tables,
+    gvn: gvn ?? new Map(),
     lastKeyInstr: undefined,
     lastKey: undefined,
   });
 
-  const root = makeFrame(fn.body, undefined);
+  const root = makeFrame(fn.body, Layer.root());
   const stack: Job[] = [root];
   while (stack.length > 0) {
     const job = stack[stack.length - 1]!;
     if ("kind" in job) {
       stack.pop();
       if (job.kind === "switchMerge") {
-        // The match dispatch's join: every arm ran against its own clone of
+        // The match dispatch's join: every arm ran against its own view of
         // the parent's tables, so a local keeps its binding only when every
         // arm still holds that exact value number - the `if`'s pairwise
         // agreement rule folded across N+1 arms. Anything any arm killed or
         // rebound is forgotten; the survivors keep their constant (the arms
         // agreeing on the number agree on its value).
+        //
+        // The flat walk iterated the PARENT's keys and asked every arm;
+        // the layered join asks the same question over the arms' own
+        // writes only: a local no arm touched still carries the parent's
+        // value in every arm (the bases are frozen at the split), so it
+        // survives untouched, and the constOf refresh for those is the
+        // parent's own value — a no-op. Only the arms' delta keys can
+        // disagree with the parent, and those are exactly what the loops
+        // below visit.
         const { parent, armTables } = job;
-        for (const local of [...parent.bindingOf.keys()]) {
-          const v = parent.bindingOf.get(local)!;
-          let survives = true;
-          for (const t of armTables) {
-            if (t.bindingOf.get(local) !== v) {
-              survives = false;
-              break;
+        const pt = parent.tables;
+        const decided = new Set<number>();
+        for (const arm of armTables) {
+          if (arm.binding !== null) {
+            for (const [local, vnum] of arm.binding) {
+              if (decided.has(local)) continue;
+              decided.add(local);
+              const pv = pt.get(local);
+              if (pv === undefined) continue; // an arm-only binding: never visited by the flat walk
+              let survives = pv === vnum;
+              if (survives) {
+                for (const other of armTables) {
+                  if (other.get(local) !== pv) {
+                    survives = false;
+                    break;
+                  }
+                }
+              }
+              if (survives) {
+                const c = armTables[0]!.constGet(pv);
+                if (c !== undefined && pt.constGet(pv) !== c) pt.constSet(pv, c);
+              } else {
+                pt.killBound(local);
+              }
             }
           }
-          if (!survives) parent.bindingOf.delete(local);
-          else {
-            const c = armTables[0]!.constOf.get(v);
-            if (c !== undefined) parent.constOf.set(v, c);
+          if (arm.killed !== null) {
+            for (const local of arm.killed) {
+              if (decided.has(local)) continue;
+              decided.add(local);
+              // The arm's subtree killed an inherited local: its answer is
+              // undefined, which never equals the parent's value — the join
+              // forgets it (killed-at-join).
+              if (pt.get(local) !== undefined) pt.killBound(local);
+            }
           }
         }
         continue;
       }
-      // The merge job: both arms ran (LIFO order). A local whose value
-      // number agrees across the arms keeps it; a disagreement DELETES the
-      // parent's binding (unbound = unknown; the next read mints its token
-      // lazily). Deleting instead of minting a fresh token per disagreement
+      // The merge job: both arms ran (LIFO order). The flat walk iterated
+      // the then-arm's whole exit table, asked the else-arm per key, and
+      // applied the answer to the parent; the layered join walks the same
+      // decisions over the arms' own writes only:
+      // - a local NEITHER arm touched still carries the parent's value in
+      //   both arms (the bases are frozen at the split) — it survives with
+      //   no parent write at all;
+      // - a local the then-arm REWROTE is decided against the else-arm;
+      // - a local the then-arm KILLED joins as killed (the flat walk's
+      //   keptInThen second loop: absence from the then table means the
+      //   then path no longer holds the value — the digit-class bug below);
+      // - a local only the else-arm rewrote or killed is decided against
+      //   the then-arm's inherited value.
+      // Deleting instead of minting a fresh token per disagreement
       // is what keeps the else-chain of a lowered match linear: a minted
       // token per arm would inflate the parent table all the way up the
       // chain and cost O(arms^2) (bisected at 3000 arms: 24 s minting
       // ~41M tokens; with deletion the tables stay arm-small).
-      // The parent's table at this point is exactly what the then-arm
-      // cloned (the parent frame sat suspended at the `if`), so bindings
-      // known only to the else arm are not in it and need no pass.
       const { parent, thenTable, elseTable } = job;
-      const keptInThen = new Set<number>();
-      for (const [local, vnum] of thenTable.bindingOf) {
-        keptInThen.add(local);
-        if (elseTable.bindingOf.get(local) !== vnum) {
-          parent.bindingOf.delete(local);
-        } else {
-          parent.bindingOf.set(local, vnum);
-          const c = thenTable.constOf.get(vnum);
-          if (c !== undefined) parent.constOf.set(vnum, c);
+      const pt = parent.tables;
+      // Phase 1: the then-arm's own writes, decided against the else-arm.
+      if (thenTable.binding !== null) {
+        for (const [local, vnum] of thenTable.binding) {
+          if (elseTable.get(local) !== vnum) {
+            if (thenTable.fresh !== null && thenTable.fresh.has(local)) {
+              // The then-arm minted/rebound a local the parent never held:
+              // today's unconditional delete was a no-op on the parent.
+              // Pin that proof so later arms' bind classifications stay
+              // O(1) down a long match chain.
+              pt.pinUnbound(local);
+            } else {
+              pt.killBound(local);
+            }
+          } else {
+            // Both arms agree. The parent holds every binding both arms
+            // inherited unchanged; only an agreed rebind (or an agreed
+            // brand-new binding) writes, and the constOf refresh only
+            // lands when the parent does not already carry the value.
+            if (pt.get(local) !== vnum) pt.set(local, vnum, undefined, everBound);
+            const c = thenTable.constGet(vnum);
+            if (c !== undefined && pt.constGet(vnum) !== c) pt.constSet(vnum, c);
+          }
         }
       }
-      // A binding the then-arm KILLED (its nested control flow merged it
-      // away — an assignment under a nested `if` — or an untrackable writer
-      // overwrote it) is absent from thenTable, so the loop above never
-      // visits it and the parent's stale value would silently survive the
-      // join. Every parent binding was cloned into both arms at the split,
-      // so absence from the then table means the then path no longer holds
-      // that value: the join forgets it too (the digit-class bug: a stale
-      // `let mut c = 0` binding folded a later `c * 100` to 0 even though
-      // the arm had assigned it — the printed sums were folded constants
-      // built on the stale zeros while every micro shape stayed correct).
-      for (const local of [...parent.bindingOf.keys()]) {
-        if (!keptInThen.has(local)) parent.bindingOf.delete(local);
+      // Phase 2: a binding the then-arm KILLED (its nested control flow
+      // merged it away — an assignment under a nested `if` — or an
+      // untrackable writer overwrote it) is absent from the then-arm's
+      // effective domain, so the loop above never visits it and the
+      // parent's stale value would silently survive the join. Every parent
+      // binding was cloned into both arms at the split, so absence from the
+      // then path means the then path no longer holds that value: the join
+      // forgets it too (the digit-class bug: a stale `let mut c = 0`
+      // binding folded a later `c * 100` to 0 even though the arm had
+      // assigned it — the printed sums were folded constants built on the
+      // stale zeros while every micro shape stayed correct).
+      if (thenTable.killed !== null) {
+        for (const local of thenTable.killed) {
+          pt.killBound(local);
+        }
+      }
+      // Phase 3: the else-arm's own writes against the then-arm's
+      // inherited value. Keys the then-arm decided are skipped (phases 1-2
+      // settled them; a second killBound would double-decrement `size`).
+      if (elseTable.binding !== null) {
+        for (const [local, vnum] of elseTable.binding) {
+          if (thenTable.binding !== null && thenTable.binding.has(local)) continue;
+          if (thenTable.killed !== null && thenTable.killed.has(local)) continue;
+          const tv = thenTable.get(local);
+          if (tv !== vnum) {
+            if (elseTable.fresh !== null && elseTable.fresh.has(local)) {
+              pt.pinUnbound(local); // the parent never held it (see phase 1)
+            } else {
+              pt.killBound(local);
+            }
+          } else {
+            // The else-arm rewrote the local to the value the then-arm
+            // inherited: the parent already holds it (both read the same
+            // frozen base), so only the constOf refresh can land.
+            const c = thenTable.constGet(vnum);
+            if (c !== undefined && pt.constGet(vnum) !== c) pt.constSet(vnum, c);
+          }
+        }
+      }
+      // Phase 4: the else-arm's kills of locals the then-arm carried
+      // unchanged (the else path disagrees by holding nothing).
+      if (elseTable.killed !== null) {
+        for (const local of elseTable.killed) {
+          if (thenTable.binding !== null && thenTable.binding.has(local)) continue;
+          if (thenTable.killed !== null && thenTable.killed.has(local)) continue;
+          pt.killBound(local);
+        }
       }
       continue;
     }
@@ -1296,20 +1741,20 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     const instr = job.instrs[pos]!;
 
     if (instr.k === "if") {
-      // A lowered match nests one `if` per arm, and each arm's clone costs
-      // O(table) — so a table left unbounded would make the walk quadratic
-      // in the arm count (bisected at 20000 arms: 148 s). The cap below
-      // clears the table once it grows past BLOCKING_TABLE_CAP entries:
-      // forgetting knowledge is always sound (every binding becomes
-      // unknown; nothing folds that did not), and a table that deep rarely
-      // carries a live constant anyway. Deterministic: same sizes, same
-      // clears, every run.
-      if (job.bindingOf.size > BLOCKING_TABLE_CAP) {
-        job.bindingOf.clear();
-        job.constOf.clear();
+      // A lowered match nests one `if` per arm, and each arm's table view
+      // costs O(1) — but the ENTRY table still grows with the tracked
+      // local count, so the cap below clears it once it grows past
+      // BLOCKING_TABLE_CAP entries: forgetting knowledge is always sound
+      // (every binding becomes unknown; nothing folds that did not), and
+      // a table that deep rarely carries a live constant anyway. The
+      // clearing decision reads the exact effective size, so the clears
+      // fire on exactly the same shapes the flat walk cleared.
+      // Deterministic: same sizes, same clears, every run.
+      if (job.tables.size > BLOCKING_TABLE_CAP) {
+        job.tables.forgetAll();
       }
-      const thenTables: Tables = { bindingOf: new Map(job.bindingOf), constOf: new Map(job.constOf), gvn: new Map() };
-      const elseTables: Tables = { bindingOf: new Map(job.bindingOf), constOf: new Map(job.constOf), gvn: new Map() };
+      const thenTables = job.tables.child();
+      const elseTables = job.tables.child();
       stack.push(
         { kind: "merge", parent: job, thenTable: thenTables, elseTable: elseTables },
         makeFrame(instr.else, elseTables),
@@ -1318,20 +1763,15 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       continue;
     }
     if (instr.k === "switch") {
-      // The match dispatch's arms: each walks its own clone of the entry
+      // The match dispatch's arms: each walks its own view of the entry
       // tables, and the join keeps only bindings every arm agreed on. The
-      // same table cap the `if` case applies holds here (the arms clone the
+      // same table cap the `if` case applies holds here (the arms view the
       // entry tables too).
-      if (job.bindingOf.size > BLOCKING_TABLE_CAP) {
-        job.bindingOf.clear();
-        job.constOf.clear();
+      if (job.tables.size > BLOCKING_TABLE_CAP) {
+        job.tables.forgetAll();
       }
-      const armTables = instr.cases.map(() => ({
-        bindingOf: new Map(job.bindingOf),
-        constOf: new Map(job.constOf),
-        gvn: new Map(),
-      }) as Tables);
-      armTables.push({ bindingOf: new Map(job.bindingOf), constOf: new Map(job.constOf), gvn: new Map() });
+      const armTables = instr.cases.map(() => job.tables.child());
+      armTables.push(job.tables.child());
       const arms = [...instr.cases.map((c) => c.body), instr.fallback];
       stack.push({ kind: "switchMerge", parent: job, armTables });
       for (let ai = arms.length - 1; ai >= 0; ai--) stack.push(makeFrame(arms[ai]!, armTables[ai]!));
@@ -1340,13 +1780,13 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     if (instr.k === "while") {
       // Fresh tables for both regions: an iteration enters the condition
       // after the previous body ran, so entry knowledge does not survive.
-      stack.push(makeFrame(instr.condInstrs, undefined), makeFrame(instr.body, undefined));
+      stack.push(makeFrame(instr.condInstrs, Layer.root()), makeFrame(instr.body, Layer.root()));
       // Everything the loop wrote turns opaque after it.
       const written = new Set<number>();
       collectWrites(instr.condInstrs, written);
       collectWrites(instr.body, written);
       for (const local of written) {
-        job.bindingOf.set(local, freshToken());
+        job.tables.set(local, freshToken(), undefined, everBound);
       }
       continue;
     }
@@ -1361,18 +1801,16 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       // the fall-through path wrote — and fold a later read of the
       // carrier against the wrong path's value. So: with no direct
       // exit, the region shares the tables (exact straight-line); with
-      // one, the body runs on clones and every local written inside is
-      // killed after the region (the if-arm merge discipline, applied at
-      // the region's multi-exit join).
-      const regionTables: Tables = hasDirectLeaveBlock(instr.body)
-        ? { bindingOf: new Map(job.bindingOf), constOf: new Map(job.constOf), gvn: new Map() }
-        : { bindingOf: job.bindingOf, constOf: job.constOf, gvn: job.gvn };
-      stack.push(makeFrame(instr.body, regionTables));
-      if (regionTables.bindingOf !== job.bindingOf) {
+      // one, the body runs on its own view and every local written inside
+      // is killed after the region (the if-arm merge discipline, applied
+      // at the region's multi-exit join).
+      const regionTables = hasDirectLeaveBlock(instr.body) ? job.tables.childFrozen(result) : job.tables;
+      stack.push(makeFrame(instr.body, regionTables, regionTables === job.tables ? job.gvn : undefined));
+      if (regionTables !== job.tables) {
         const written = new Set<number>();
         collectWrites(instr.body, written);
         for (const local of written) {
-          job.bindingOf.set(local, freshToken());
+          job.tables.set(local, freshToken(), undefined, everBound);
         }
       }
       continue;

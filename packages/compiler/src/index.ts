@@ -13,6 +13,7 @@ import { inlineFunctions } from "./inline.js";
 import { devirtualizeCalls } from "./devirt.js";
 import { devirtualizeAcrossCalls } from "./devirt-inter.js";
 import { propagateConstants } from "./constprop.js";
+import type { ConstPropResult } from "./constprop.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
 import { rewriteBulkCopies } from "./bulkcopy.js";
@@ -86,6 +87,14 @@ export interface CompileResult {
   wasm?: Uint8Array;
   ir?: IrModule;
   rcVerify?: RcVerifyResult;
+  /**
+   * The scalar constant-folding pass's own counts (constprop.ts), present on
+   * optimized builds. `clonedEntries` counts constant-table entries COPIED
+   * at control-flow splits and joins: the tables are shared copy-on-write
+   * across arms, so it stays zero for every arm count — the arm-count
+   * sharing law's pinnable number (constprop.test.ts).
+   */
+  constProp?: ConstPropResult;
   diagnostics: Diagnostic[];
   /**
    * The build's Source Map v3 JSON (`build.sourcemap`): the wasm debugging
@@ -618,9 +627,7 @@ function compileChecked(
   // the range analysis that reads folded producers) and the safety laws
   // (trap shapes never fold; only non-heap scalars are rewritten; the
   // balance verifier re-checks the module after it, like after every IR pass).
-  if (!skipOpts) {
-    propagateConstants(ir);
-  }
+  const constProp = skipOpts ? undefined : propagateConstants(ir);
   // Elision runs before rc-insert: the shapes it matches are the lowerer's,
   // and rc-insert treats the renamed `*_unchecked` calls like any other
   // element access when picking borrowed variants. The bulk-fill rewrite
@@ -782,6 +789,7 @@ function compileChecked(
     wasm,
     ir,
     rcVerify,
+    ...(constProp !== undefined ? { constProp } : {}),
     diagnostics: checked.diagnostics,
     ...(sourceMap !== undefined ? { sourceMap } : {}),
   };
