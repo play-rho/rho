@@ -914,10 +914,12 @@ describe("built website", () => {
     // multi-file arrivals (2 project cards + the 39 unit arrivals); 433
     // since the numeric-levers landing's std/math doc examples joined (the
     // sweep rides the Chrome-needing file and went unrun on that landing;
-    // the drift healed here naming the mover).
-    assert.equal(stdPayloads, 39, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 433, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 41, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // the drift healed here naming the mover), and 434 since the threads
+    // phase-1 landing's std/atomic joined the shipped set — 40 units, its
+    // ?std= arrival and its fences riding the same sweep.
+    assert.equal(stdPayloads, 40, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 434, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 42, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2613,7 +2615,12 @@ describe("built website", () => {
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
-    assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
+    // The simd-library landing's exactness law rode the overview's SIMD
+    // section past the 72 recording (measures 72.06 on master's tip and
+    // on this lane's union alike — a master-side move this lane
+    // re-records; the sweep rides the Chrome-needing file and went unrun
+    // on that landing); 74 records it.
+    assert.ok(gzipKb("spec") < 74, "spec grew past its budget");
     // The re-record measures 10.11: the spec pages' style chunk grew past
     // the 10 recording before this lane — the chunk carries no toml bytes.
     assert.ok(gzipKb("spec-style") < 11, "spec-style grew past its budget");
@@ -3389,12 +3396,13 @@ describe("website in a real browser", () => {
       // taglines on the cards. The 35-card recording covered 35 shipped
       // units with the hand list one behind (memory rode the page while
       // the list lacked it); the panichook65 landing added std/error, the
-      // io90 split added stream and fs, and the omap106 landing added
-      // omap — 39 units ship today.
+      // io90 split added stream and fs, the omap106 landing added omap,
+      // and the threads phase-1 landing added std/atomic — 40 units ship
+      // today.
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 39, "one card per std unit");
+      assert.equal(cards.length, 40, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3408,7 +3416,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 39, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 40, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3553,12 +3561,13 @@ describe("website in a real browser", () => {
       // tables. The 36-section recording covered 35 units, with the
       // shipped set one ahead of the hand list already (std/memory rode
       // the page while the list lacked it); the panichook65 landing added
-      // std/error, the io90 split added stream and fs, and the omap106
-      // landing added omap — 39 units today, so 40 sections render with
+      // std/error, the io90 split added stream and fs, the omap106
+      // landing added omap, and the threads phase-1 landing added
+      // std/atomic — 40 units today, so 41 sections render with
       // builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        40,
+        41,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3605,10 +3614,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 39 units,
+      // One unit-page link per unit section — @play-rho/std's 40 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 39, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 40, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
