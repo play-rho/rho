@@ -51,7 +51,7 @@ function readmeResolve(path, importingFile) {
   return path.startsWith(STD_DIR) ? resolveCandidate(path, importingFile) : null;
 }
 
-async function run(code) {
+async function run(code, host) {
   const project = compileProject(code, {
     resolve: readmeResolve,
     scopes: [{ dir: REPO_ROOT, dependencies: repoDependencyTable() }],
@@ -65,9 +65,14 @@ async function run(code) {
       .join("\n")}\n---\n${code}`,
   );
   const stdout = { text: "" };
-  const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
-    if (fd === 1) stdout.text += chunk;
-  });
+  const instance = await instantiateRho(
+    compiled.wasm.slice(),
+    (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    },
+    undefined,
+    host,
+  );
   return {
     value: instance.exports.main ? String(instance.exports.main()) : undefined,
     liveObjects: instance.exports.__rho_live_objects(),
@@ -96,6 +101,51 @@ const BLOCK_RESULTS = [
     value: "0",
     stdout: "84 / 2 = 42\npi is about 3.14\n",
   },
+  {
+    name: "the listener crossing",
+    marker: 'addEventListener("click", fn(code: i32) -> string {',
+    value: "0",
+    stdout: "the host fired 42\n",
+  },
+  {
+    name: "the worker export",
+    marker: "let total = crunch(1000);",
+    value: "0",
+    stdout: "crunch(1000) = 499500\n",
+  },
+];
+
+/**
+ * The boundary blocks instantiate against the host their externs name, the
+ * same shape any real host supplies. The listener block's host fires the
+ * handed-out callable on its own turns (the firings the block's prose pins)
+ * and releases the registration, so the exit-time leak check reads zero;
+ * the extern-class declarations bind the `rho.js_release` door the ABI's
+ * drop walk fires (spec/abi.md) — the declarations import it whole. Keyed
+ * by a distinctive line like BLOCK_RESULTS; a block whose externs no row
+ * covers fails the instantiate loudly, as a host-less run should.
+ */
+const BLOCK_HOSTS = [
+  {
+    name: "the listener host",
+    marker: 'addEventListener("click", fn(code: i32) -> string {',
+    host: {
+      typedImports: {
+        env: {
+          addEventListener: (_target, cb) => {
+            cb(4);
+            cb(38);
+            cb.release();
+          },
+        },
+      },
+    },
+  },
+  {
+    name: "the extern class's release door",
+    marker: 'extern "dom" class Window {',
+    host: { imports: { rho: { js_release: () => {} } } },
+  },
 ];
 
 describe("README", () => {
@@ -114,8 +164,9 @@ describe("README", () => {
   for (const [index, block] of blocks.entries()) {
     if (block.language !== "rho") continue;
     const pin = BLOCK_RESULTS.find((entry) => block.code.includes(entry.marker));
+    const boundaryHost = BLOCK_HOSTS.find((entry) => block.code.includes(entry.marker));
     it(`rho block ${index + 1}${pin ? ` (${pin.name})` : ""}: compiles, runs cleanly and leaks nothing`, async () => {
-      const { value, liveObjects, stdout } = await run(block.code);
+      const { value, liveObjects, stdout } = await run(block.code, boundaryHost?.host);
       assert.equal(liveObjects, 0, "the program left heap objects alive");
       if (pin) {
         assert.equal(

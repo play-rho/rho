@@ -290,6 +290,8 @@ export const SYNTAX_INVENTORY = [
       'offsetOf(Vertex, "u")',
       "Hdr.view(hdr, 0)",
       "f16.fromF32(1.5)",
+      "f16.fromF32(0.5).toBits()",
+      "bf16.fromBits(0xC000)",
     ],
     spec: [
       "packed structs",
@@ -297,6 +299,7 @@ export const SYNTAX_INVENTORY = [
       "sizeOf",
       'offsetOf(Vertex, "u")',
       "zero-copy view",
+      "zero-copy views",
       "storage-only scalar types",
     ],
     readme: [],

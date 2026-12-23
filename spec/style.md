@@ -318,25 +318,27 @@ through `rho build --web`.
   gaps: the lexer owns `E0001`–`E0011` (top `E0011`; `E0008` inside the
   block is the phase-wide report-limit note, not a family), the parser
   owns `E0100` (one family, one code).
-- The type checker owns `E0200`–`E0209` with the project driver continuing
-  the block through `E0212`, and the checker's build-feature-gates family
-  takes `E0213` (top `E0213`); emit owns `E0900` (the internal RC balance
+- The type checker and the project driver own `E02xx`, allocated
+  contiguously through `E0252` (E0200 the checker's fallback voice; among
+  the families the registry's table carries: E0225–E0228 the `#[export]`
+  attribute and the export-closure families, E0240 the comptime
+  evaluation law, E0244 the const generic arguments, E0245 the real-time
+  allocation law, E0246–E0248 the throws extern's wrap families, E0249
+  the fn-value positions, E0252 the worker export's module law), and the
+  next checker family takes `E0253`; emit owns `E0900` (the internal RC balance
   tripwire — runtime failures are wasm traps and carry no codes); the
-  checker's warnings open the warnings block at `W0200`–`W0201` (the
-  fallback voice, the naming-style lint), the
-  language server's lint voice continues it at `W0202` (camelCase
-  spelling), `W0203` (discarded results), `W0204` (float equality) and
-  `W0205` (direct reference cycles), and the checker's
-  struct-reference-cycle lint continues the block at `W0206` — one
-  append-only warnings table the two voices share, a family taking the
-  next free code whichever voice owns it.
-- A new family takes the next unallocated number in its phase's block —
+  warnings block `W02xx` is one append-only table the checker's lint
+  voice and the language server's lint voice share, allocated through
+  `W0215` (W0206 the struct-reference-cycle lint, W0214 the oversized
+  document, W0215 the worker's discarded stdout among them), a family
+  taking the next free code whichever voice owns it.
+- A new family takes the next unallocated number in its block —
   never a skipped number, never a re-use; a block that fills to the next
   hundreds boundary opens the next one (`E0900` did for emit) and this
-  allocation moves with it. Two census tests keep the law: the compiler's
-  table, spec/overview.md's Diagnostics section and the site's spec page
-  must name exactly the allocated codes, and the language server's own
-  lint codes stay the contiguous `W0202`–`W0205` run its voice allocated.
+  allocation moves with it. The census keeps the law: the compiler's
+  table, `spec/internals/diagnostics.md`, `docs/errors.md` (regenerated
+  from the registry), spec/overview.md's Diagnostics section and the
+  site's spec page must name exactly the allocated codes.
 - Shadowing is not a defect: an inner binding may reuse an outer name
   (`let x = 1; let x = x + 1;`), and no lint speaks against it — a
   shadow is one more immutable step in the same story, which rho's
