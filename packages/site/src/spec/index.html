@@ -3664,7 +3664,8 @@ fn main() -&gt; i32 {
             <code>code</code> to the host: <code>rho run</code> and <code>rho test</code> exit the
             process with it (truncated to the low byte, the way a WASI <code>proc_exit</code>
             truncates; the hosts' exit-time leak check does not run — the program ended itself, and
-            its abandoned locals are the abort mode's law until item 129's <code>unwind</code>);
+            its abandoned locals are the abort mode's law; the <code>unwind</code> build mode's
+            pads run the defers and drops on the exit path);
             <code>rho run --wasmtime</code> reaches the engine's own <code>proc_exit</code> through
             the preloaded process bridge and the engine exits natively; a Node embedder (the
             register hook, a library over the generated glue) and the browser get

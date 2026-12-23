@@ -122,9 +122,10 @@ the instance, and every later export call runs to completion correctly.
 The record stays pending across those clean calls (write-on-trap; only
 `main`'s re-entry clears it), so a host reads the `trapState()` pair right
 after the trap it responded to. Resources held only by locals — files,
-locks, host handles — leak until unwinding lands (item 129): under
-`abort` there is no drop walk on the trap path, so the count includes
-whatever those wrappers owned.
+locks, host handles — leak under the default `abort` mode: there is no
+drop walk on the trap path, so the count includes whatever those
+wrappers owned (the `unwind` build's pads run the drops — the section
+below).
 
 ## Unwinding traps: the `panic = "unwind"` build's pads
 
