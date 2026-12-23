@@ -55,72 +55,6 @@ Working rules for every item:
 
 
 
-### 80. Closures out, opaque JS references, and `extern "ns" class`
-
-**Why.** A rho closure cannot be handed to JavaScript (the boundary has no
-fn-value kind; an event listener is impossible); a JS object — an
-`AudioNode`, an event target, a canvas — cannot be named in rho at all;
-and a declared extern is a free function, so every host method is a
-free function with the receiver as a parameter.
-
-**Change.** Three pieces, in dependency order. (1) *Closures out*: an
-fn-value kind in the ABI (table index + environment pointer); JavaScript
-receives a callable that enters a `rho_invoke` export; a module-side
-registration table keeps the environment alive until the JS side releases
-the function (`release` / `FinalizationRegistry`); the re-entrancy law
-for calls that go out to JS and back in is stated and pinned, and the
-frame budget is saved and restored per entry depth — today every export
-entry zeroes it, so a nested entry (an extern's callback calling back in)
-clears the outer frame's budget. (2) *Opaque
-JS references*: `extern "ns" type Name;` declares an opaque handle — a
-reference-counted heap object, `[RC header][namespace][id]`, holding an
-id into the host's object table — storable in any rho structure,
-comparable with `==` (the same host object), usable only through its
-declared members, and never `Clone`: a handle is a capability, `clone`
-is refused, and a copy of the binding is an assignment (item 60's law);
-the last reference's drop calls `rho_js_release(id)` so the host table
-stays bounded; and a handle that would escape across an export is
-promoted by the escape pass rather than boxed at every use. (3)
-*`extern "ns" class`*: members declared in rho source —
-`new(self, …)` a constructor, `static fn` a static, a method with `self`
-a method, `get`/`set` accessors — lowered to `rho_extern_<ns>_<member>`
-calls with the host binding the object behind the handle; overloads
-resolve by arity (the language's law).
-
-**Acceptance.** A rho closure passed to `addEventListener` fires on a
-recorded event and the environment stays alive across the call; an opaque
-handle stored in an `Array` survives a GC on the host side and releases
-its id when dropped (leak-free, host table count pinned); the `extern
-class` round-trip test drives a recorded DOM-like object through methods,
-accessors, a static and a constructor; the capability page rows name the
-groups; the security review (item 88) covers the new kinds.
-
-### 81. Handles: rho objects living in JavaScript
-
-**Why.** An exported struct crosses by value (a plain object), so a large
-image, a decoder or a connection cannot be *held* by JavaScript — every
-call copies it back and forth; and impl methods are not exported, so the
-object's behavior is not callable from the host.
-
-**Change.** A `#[export]` struct may be *handle-exported* (`#[export(handle)]`
-or the explicit-mode default for types with methods): its instances cross
-as a pointer held by a JS class instance (the `Type.new(…)` of the
-dynamic shape, item 52(4), gains a live instance), the type's `pub` impl
-methods are exported through the `abi.json` method table (item 52(4)) and
-become methods
-of the class, `dispose()` and `Symbol.dispose` release the pointer,
-`FinalizationRegistry` is the fallback, the instance's live-handle table
-refuses use-after-dispose by name, and the value views of the same type
-still exist (`Type.fromValue(obj)`). A handle crossing back as a
-parameter is checked against the instance and the type.
-
-**Acceptance.** A JS caller constructs a `Decoder`, calls methods,
-disposes it and the live-object count returns to zero; a use after
-`dispose` is refused by name; a `using` block in TS (explicit resource
-management) releases it; the boundary fuzz and the security review
-(item 88) cover the handle kind; the
-`.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
-
 ### 83. Asynchronous calls
 
 **Why.** No host call can be asynchronous: a Promise-returning extern has
@@ -238,20 +172,30 @@ list is on the site's library pages with its reason.
 
 ## Toolchain, site and documentation
 
-### 116. The CLI's machine-readable surface
+### 117. Packaging: incremental builds, API stability, publishing
 
-**Why.** `test` has no JUnit or JSON reporter, `lint` no SARIF or JSON,
-`fmt` only a diff; a usage error and a compile failure exit with the
-same code; and there is no global `--quiet`/`--verbose`.
+**Why.** Builds are whole-project (a watch mode landed, no invalidation by
+file or function, no cache, no scaling test on a large code base); no
+tool diffs a package's public API between releases against semver; and
+the publish shape is built and tested but the flow — npm, the VS Code
+Marketplace — is unwritten (the word to publish is the owner's, section
+"Owner decisions"). Installing dependencies is npm's job and stays
+there: `rho.toml` carries no registry resolution, no git resolution and
+no lockfile (`manifest.ts` says so), and a binary package is a `*.wasm`
+and its section (the decisions table) — no intermediate form is shipped.
 
-**Change.** `rho test --reporter junit|json`, `rho lint --format
-sarif|json`, `rho fmt --format json`; exit 2 for usage errors against 1
-for compile failures (bench's gate keeps its own code); `--quiet` and
-`--verbose` as global flags with the per-command logs keyed to them.
+**Change.** Incremental and parallel builds over the compile cache (item
+114) with invalidation by file and function and a scaling test on a
+synthetic 2,000-file project; `rho api diff <from> <to>` classifying each
+public-API change against `spec/versions.md`; the publishing runbooks
+(`rho package`'s tarball, the npm dist-tag law of `spec/versions.md`, the
+Marketplace package) in `docs/release-gates.md`.
 
-**Acceptance.** Each reporter's schema is pinned on a fixture and a CI
-workflow consumes the JUnit and SARIF outputs; the exit-code law is in
-the CLI suite and every manual's *Exit* row.
+**Acceptance.** The scaling test's compile time is recorded and the
+regression gate watches it; an incremental rebuild after a one-function
+edit re-emits that function and its callers only; `rho api diff`
+classifies a sample of breaking, additive and patch changes correctly;
+the runbooks' steps are the ones the release workflow runs.
 
 ### 118. The engine matrix's first green composite run
 

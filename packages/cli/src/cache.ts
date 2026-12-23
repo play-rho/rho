@@ -362,12 +362,17 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
  * object-layout moves do exactly that — invalidates every entry once, the
  * way v2 rode the string header's +24 move. v3 added the module identity
  * path and the optimization level to the keyed inputs (both change the
- * emitted bytes without moving anything else the key spelled).
+ * emitted bytes without moving anything else the key spelled). v4 rides
+ * the feature selection joining the key in both run arms beside the build
+ * arms — an entry a run recorded under one selection must not answer a
+ * differently selected run, and the entries the unkeyed runs wrote under
+ * a selection poison the null key for the plain run, so every pre-v4
+ * entry invalidates once.
  */
 function cacheKey(options: RhoCachedCompileOptions): string {
   return sha256(
     stableStringify({
-      v: 3,
+      v: 4,
       toolchain: VERSION,
       abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
       dir: path.dirname(options.file).split(path.sep).join("/"),

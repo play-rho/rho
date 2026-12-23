@@ -6528,6 +6528,12 @@ async function runCommand(): Promise<void> {
           modulePath: manifest.entry,
           opt: overrides.opt,
           build: buildOpts,
+          // The feature selection moves the emitted bytes exactly as the
+          // build arm's key keeps it: a run compiled under one selection
+          // must never answer a differently selected run.
+          ...(enabledUnitFeatures(manifest, featureOverride) !== undefined
+            ? { features: enabledUnitFeatures(manifest, featureOverride)!.enabled }
+            : {}),
           compile: () => {
             const fresh = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
             freshProject = fresh;
@@ -6710,6 +6716,10 @@ async function runCommand(): Promise<void> {
           modulePath: resolve(process.cwd(), input).split(sep).join("/"),
           opt: overrides.opt,
           build: runBuildOpts,
+          // The feature selection moves the emitted bytes exactly as the
+          // build arm's key keeps it: a run compiled under one selection
+          // must never answer a differently selected run.
+          ...(runFileUnitFeatures !== undefined ? { features: runFileUnitFeatures.enabled } : {}),
           compile: () => {
             const fresh = runFileCompile();
             const result = fresh.result;
