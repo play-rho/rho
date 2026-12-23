@@ -1600,6 +1600,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "rho boundary read refused" phrase the other parameter decodes answer,
   naming the import, the span and the memory's size.
 
+- **the negative/combination audit over the newest language surfaces
+  found and fixed four compiler bugs** (the slices, const generics, packed
+  layouts and the surfaces they ride; every row a real program through the
+  real pipeline, pinned under `packages/compiler/test/view-element-audit.test.ts`
+  and `packages/compiler/test/feature-edges-audit.test.ts`). (1) A fixed
+  array, a tuple and — for the packed-struct views — a heap `Array[T]`
+  accepted the two view families into their element positions, and every
+  downstream carrier (a fn return, a closure capture, a heap-struct
+  embedding) then carried a borrowed view past its owner's scope: the
+  probe shape returned a `[Slice[i32]; 1]` whose view rooted at a dropped
+  local and the caller's element read landed in freed memory. The E0216
+  family refuses the element positions now (the fixed-array element is
+  the family's new carrier; the packed views refuse the array and tuple
+  positions in their own borrowed-address voice). (2) The group-element
+  get family (`rho_array_getg…`/`…p…`, both widths) released the receiver
+  it was handed while three of its call shapes passed a reference the
+  caller kept — the view's owner word, the binding's own local, the
+  match-slice's borrowed read — so the first element read of an
+  `Array` whose element is a struct freed the array and every later read
+  answered the freed block's bytes (a use-after-free, leak-invisible:
+  the release balanced the missing dup). The family grew the `_b`
+  borrowed twins (`rho_array_get<sig>_b`, the scalar twins' law) and the
+  borrowed-owner sites name them under `borrowRecv`; the `loadLocal`-dup
+  sites keep the owned twins, balanced as before. (3) The packed byte
+  assembly for a wide member (an f64/i64 whose stride breaks its natural
+  alignment) emitted an INVALID module both ways — the load's high half
+  OR'd its first byte against the low half's i64, the store's first byte
+  skipped the i32 wrap — `rho_array_getpdi_b` refusing at
+  `WebAssembly.Module` with a raw engine message; both assembly loops
+  start and end their words correctly now. (4) A const-generic call
+  site's IR call carried no span, so the debug build's shadow-stack trace
+  named every generic call frame `line 1, offset 0` after a trap; the
+  site's span rides the call like a plain call's and the trap trace
+  points at the written spelling. The audit also reworded the SIMD
+  carrier diagnostic that spelled `Slice[byte] (and on Slice[byte], …)`
+  for the extended loads (one honest carrier now), and the slices spec's
+  refusal list names the fixed-array element carrier.
+
 - **binary/io's `overReader` leaked its whole source chain per
   construction** — `overReader(r)` over any std/io trait object left the
   dyn box, its concrete cursor and the source bytes alive past every

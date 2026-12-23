@@ -38,7 +38,7 @@ return class extends Base {
     info: BuiltinCallInfo,
     dst: IrLocal | undefined,
     evalArgs: () => IrLocal[],
-    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span, borrowRecv?: boolean) => void,
     isHeapFlag: (t: RhoType | undefined) => number,
   ): void {
     switch (info.kind) {
@@ -194,12 +194,19 @@ return class extends Base {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        // A group element rides the get family's `_b` twin under borrowRecv:
+        // the receiver can be the BINDING's own reference (no loadLocal dup
+        // feeds it), and the owned body's release moved the array into the
+        // callee — the first read freed it (the audit's use-after-free).
+        // Scalars keep the owned name (their sites always inline-expand).
+        const groupElem = elem !== undefined && groupArrayLayout(elem) !== undefined;
         emitCall(
-          `rho_array_get${arrayElemSuffix(elem)}`,
+          `rho_array_get${arrayElemSuffix(elem)}${groupElem ? "_b" : ""}`,
           [...args.map((a) => a.index), heapFlag.index],
           undefined,
           this.f32ResultConv(elem),
           expr.span,
+          groupElem,
         );
         return;
       }
@@ -211,12 +218,14 @@ return class extends Base {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        const groupElem = elem !== undefined && groupArrayLayout(elem) !== undefined;
         emitCall(
-          `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+          `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
           [...args.map((a) => a.index), heapFlag.index],
           undefined,
           this.f32ResultConv(elem),
           expr.span,
+          groupElem,
         );
         return;
       }
@@ -717,7 +726,7 @@ return class extends Base {
     info: BuiltinCallInfo,
     dst: IrLocal | undefined,
     evalArgs: () => IrLocal[],
-    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span, borrowRecv?: boolean) => void,
     isHeapFlag: (t: RhoType | undefined) => number,
   ): void {
     switch (info.kind) {
@@ -788,7 +797,7 @@ return class extends Base {
     info: BuiltinCallInfo,
     dst: IrLocal | undefined,
     evalArgs: () => IrLocal[],
-    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span, borrowRecv?: boolean) => void,
     keyMode: (t: RhoType | undefined) => number,
     isHeapFlag: (t: RhoType | undefined) => number,
     compositeKeyFlag: (t: RhoType | undefined) => number,
@@ -1329,7 +1338,7 @@ return class extends Base {
     info: BuiltinCallInfo,
     dst: IrLocal | undefined,
     evalArgs: () => IrLocal[],
-    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span, borrowRecv?: boolean) => void,
     keyMode: (t: RhoType | undefined) => number,
     isHeapFlag: (t: RhoType | undefined) => number,
     compositeKeyFlag: (t: RhoType | undefined) => number,

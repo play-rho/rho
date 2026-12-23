@@ -1187,9 +1187,12 @@ export type ValueStructCarrier =
 /**
  * The carriers of the E0216 refusal set — every law a slice view cannot
  * satisfy (see `refuseSlicePlacement` for the messages). The value-struct
- * list plus three slice-only rows: struct fields (a value struct embeds
- * inline, a slice must not outlive one scope), slice elements (a slice of
- * slices has no creator) and construction (no literal, no `Slice.new()`).
+ * list plus four slice-only rows: struct fields (a value struct embeds
+ * inline, a slice must not outlive one scope), fixed array elements (the
+ * same outlives law one hop deeper — the array is an inline group whose
+ * every downstream carrier is a box, a capture or a return), slice
+ * elements (a slice of slices has no creator) and construction (no
+ * literal, no `Slice.new()`).
  * Function parameters are absent — they are the one allowed crossing. The
  * return splits in two: "function return" for the ordinary fn and inherent
  * methods (the phase-2 parameter law, enforced by the body), "trait method"
@@ -1206,6 +1209,7 @@ export type SliceCarrier =
   | "enum payload"
   | "weak"
   | "struct field"
+  | "fixed array element"
   | "slice element"
   | "export boundary"
   | "extern boundary"

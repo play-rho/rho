@@ -141,6 +141,7 @@ return class extends Base {
       argConv?: (IrArgConv | undefined)[],
       resultConv?: IrArgConv,
       span?: Span,
+      borrowRecv?: boolean,
     ): void => {
       const call: IrInstr =
         dst !== undefined && dst.wasm !== "none"
@@ -152,6 +153,11 @@ return class extends Base {
       }
       if (resultConv !== undefined) {
         (call as Extract<IrInstr, { k: "call" }>).resultConv = resultConv;
+      }
+      // A borrowed receiver: the caller keeps its reference (the group get
+      // family's `_b` twins' law — the scalar twins rc-insert names).
+      if (borrowRecv === true) {
+        (call as Extract<IrInstr, { k: "call" }>).borrowRecv = true;
       }
       // Element-access calls carry their expression span: the emitter puts it
       // in the trap record when the site's bounds check fails, so a host can
