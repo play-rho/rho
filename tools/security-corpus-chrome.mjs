@@ -25,12 +25,18 @@
  * The batteries: the flat scalar/buffer/typed-array exports and the
  * composite boundary (structs, nested structs, enums, Option, Result, the
  * tuple, the element arrays, the table-backed Map/Set) over module
- * `fuzzmod`, and the extern wrappers' host-return validation (poisoned
+ * `fuzzmod`, the extern wrappers' host-return validation (poisoned
  * results on fresh instances, honest recovery and round-trip calls on a
- * pristine one) over module `impmod`. Both modules build through the real
- * CLI (`rho build --web`), so the glue the page imports is the production
- * artifact — the blob-module + bundled-runtime delivery is what a bundler
- * does for a real consumer (the browser contract's GLUE_RUNNER shape).
+ * pristine one) over module `impmod`, the throws extern's catch law (the
+ * Err arm's two facts, the poisoned Ok arm's fresh-instance refusal) over
+ * the same module, and the [web.results] value mode (both arms as values,
+ * the caller mistake staying a TypeError) over module `resmod` — the kinds
+ * the 2026-12-23 review extension added to the fuzz and this corpus alike.
+ * All three modules build through the real CLI (`rho build --web`, the
+ * value mode through its project manifest), so the glue the page imports
+ * is the production artifact — the blob-module + bundled-runtime delivery
+ * is what a bundler does for a real consumer (the browser contract's
+ * GLUE_RUNNER shape).
  *
  * Node-side audits keep the leg honest (it must not pass against a
  * drifted corpus): every hostile call raises exactly a TypeError (never a
@@ -58,7 +64,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import os from "node:os";
@@ -136,6 +142,13 @@ function decodeTagged(tag, errCls) {
   if (kind === "str") return tag[1];
   if (kind === "sym") return Symbol(tag[1]);
   if (kind === "fn") return () => 1;
+  if (kind === "jerr") {
+    // A host-side throw shape for the throws-extern battery: an Error
+    // carrying the tagged constructor name and message text.
+    const e = new Error(tag[1][1]);
+    e.name = tag[1][0];
+    return e;
+  }
   if (kind === "u8") return Uint8Array.from(tag[1]);
   if (kind === "shadowed-u8") {
     const v = new Uint8Array(0);
@@ -178,6 +191,18 @@ function decodeTagged(tag, errCls) {
 }
 
 /**
+ * A plain (JSON-shaped) value's tag for the value-mode union's payloads —
+ * strings, numbers and one-level objects of both, the only shapes the
+ * results module's Err arms carry. Keys sort, so the object form is stable.
+ */
+function tagPlain(v) {
+  if (typeof v === "string") return ["s", v];
+  if (typeof v === "number") return ["num", f64bits(v)];
+  if (v === null || typeof v !== "object") return ["s", String(v)];
+  return ["o", Object.keys(v).sort().map((k) => [k, tagPlain(v[k])])];
+}
+
+/**
  * Tag one VALID call's result for the cross-engine comparison. The result
  * kind is the export's static shape (the corpus carries it), so the float
  * results ride their bit strings and the point/tuple shapes their field
@@ -198,14 +223,21 @@ function tagResult(v, res) {
     ]];
   }
   if (res === "tuple") return ["tup", [f64bits(v[0]), v[1]]];
+  if (res === "resval") {
+    // The [web.results] value union: the Ok arm's value and the Err arm's
+    // carrier name plus its converted payload, both plain-tagged.
+    if (v.ok === true) return ["res-ok", tagPlain(v.value)];
+    return ["res-err", [v.error.name, tagPlain(v.error.payload)]];
+  }
   return ["n", v];
 }
 
 /**
  * The corpus engine, in one source for both engines: walk the calls, decode
  * the tagged arguments, call the production glue, record the outcome. The
- * env abstracts the two loaders:
- *   state        — the shared host-return overrides (fetch/rows/flip)
+ * env abstracts the loaders:
+ *   state        — the shared host-return overrides (fetch/rows/flip and
+ *                  the throws extern's parseThrow/parseOk)
  *   nsOf(mod)    — the pristine module namespace
  *   errClsOf(mod)— the module-named error class (or undefined)
  *   freshImp()   — a fresh impmod instance over the same bytes, its host
@@ -213,8 +245,9 @@ function tagResult(v, res) {
  *                  strands what the raising call allocated, so each fresh
  *                  instance is discarded after its call)
  * "fresh" and "host" entries set the state first and reset it after
- * (null = the honest answer: an empty buffer, or flip mirroring its
- * argument).
+ * (null = the honest answer: an empty buffer, flip mirroring its argument,
+ * parse answering its input's length). The host array's slots: [fetch,
+ * rows, flip, parseThrow, parseOk].
  */
 async function runCorpus(env, corpus) {
   const report = [];
@@ -226,6 +259,12 @@ async function runCorpus(env, corpus) {
       state.fetch = call.host[0] === null ? null : decodeTagged(call.host[0], cls);
       state.rows = call.host[1] === null ? null : decodeTagged(call.host[1], cls);
       state.flip = call.host[2] === null ? undefined : decodeTagged(call.host[2], cls);
+      state.parseThrow = call.host[3] === undefined || call.host[3] === null
+        ? null
+        : decodeTagged(call.host[3], cls);
+      state.parseOk = call.host[4] === undefined || call.host[4] === null
+        ? null
+        : decodeTagged(call.host[4], cls);
       ns = call.k === "fresh" ? await env.freshImp() : env.nsOf(call.mod);
     } else {
       ns = env.nsOf(call.mod);
@@ -249,6 +288,8 @@ async function runCorpus(env, corpus) {
       state.fetch = null;
       state.rows = null;
       state.flip = undefined;
+      state.parseThrow = null;
+      state.parseOk = null;
     }
     report.push(outcome);
   }
@@ -471,17 +512,53 @@ const MODULE_SOURCE = [
 ].join("\n");
 
 // The import fuzz's module: rich externs whose host returns the wrappers
-// validate, verbatim from the fuzz.
+// validate, plus the throws extern whose wrapper catches — verbatim from
+// the fuzz.
 const IMPORT_MODULE_SOURCE = [
   'extern "env" fn shout(s: string) -> i32;',
   'extern "env" fn fetch(b: Bytes) -> Bytes;',
   'extern "env" fn rows() -> Array[byte];',
   'extern "env" fn flip(t: bool) -> bool;',
   'extern "env" fn note(n: i32);',
+  'extern "dom" throws fn parse(s: string) -> i32;',
   "pub fn drive(s: string, b: Bytes, t: bool, n: i32) -> i32 {",
   "  let f = fetch(b);",
   "  let mut total = shout(s) + f.len() + rows().len() + n + (if flip(t) { 1 } else { 0 });",
   "  total",
+  "}",
+  "pub fn probeParse(s: string) -> string {",
+  "  let r = parse(s);",
+  "  match r {",
+  '    Ok(v) => "ok",',
+  '    Err(e) => e.name + "|" + e.message,',
+  "  }",
+  "}",
+  "fn main() -> i32 { 0 }",
+  "",
+].join("\n");
+
+// The value-mode module: the [web.results] battery's project (the manifest
+// is project-shaped), verbatim from the fuzz's value-mode battery.
+const RESULTS_TOML = [
+  "[package]",
+  'name = "results"',
+  'version = "0.1.0"',
+  "",
+  "[web.results]",
+  'checkedDiv = "value"',
+  "",
+].join("\n");
+
+const RESULTS_MODULE_SOURCE = [
+  "pub enum MathErr { Overflow, Negative(string) }",
+  "pub fn checkedDiv(a: i32, b: i32) -> Result[i32, MathErr] {",
+  "  if b == 0 {",
+  '    Err(MathErr.Negative("division by zero"))',
+  "  } else if a == -1 && b == -1 {",
+  "    Err(MathErr.Overflow)",
+  "  } else {",
+  "    Ok(a / b)",
+  "  }",
   "}",
   "fn main() -> i32 { 0 }",
   "",
@@ -519,6 +596,7 @@ const RESULT_KIND = {
   reflect: "point", ends: "line", area: "f64", maybe: "i64", unwrap: "i32",
   echoPair: "tuple", countNames: "i32", countPts: "i32", tabSize: "i32",
   wideMap: "i32", keyI64: "i32", tagSet: "i32", setInts: "i32", drive: "i32",
+  probeParse: "string", checkedDiv: "resval",
 };
 
 const COMPOSITE_EXPORTS = [
@@ -644,6 +722,13 @@ function shadowedTable(t) {
 const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("fuzz"), 7n, true, false,
   new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
 const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
+
+// The throws extern's Ok-arm garbage: the rich-result garbage audited
+// against the declared return's i32 law (42 and -0 are VALID answers), the
+// fuzz's pool shape.
+const OK_GARBAGE = RESULT_GARBAGE.filter(
+  (v) => !(typeof v === "number" && Number.isSafeInteger(v) && v >= -2147483648 && v <= 2147483647),
+);
 
 // The composite pools — verbatim from the fuzz.
 const C_POINTS = [
@@ -954,17 +1039,39 @@ function buildWebGlue(dir, stem, source) {
   };
 }
 
+/** A project build (`rho.toml` + `src/main.rho`) — where the [web.results] table lives. */
+function buildWebProjectGlue(dir, toml, source) {
+  writeFileSync(join(dir, "rho.toml"), toml);
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "src", "main.rho"), source);
+  const build = spawnSync(
+    process.execPath,
+    [CLI, "build", "-o", "out.wasm", "--web"],
+    { encoding: "utf8", cwd: dir },
+  );
+  assert.equal(build.status, 0, `build failed: ${build.stderr}`);
+  return {
+    js: readFileSync(join(dir, "out.js"), "utf8"),
+    wasm: readFileSync(join(dir, "out.wasm")),
+  };
+}
+
 const buildDir = mkdtempSync(join(SCRATCH_ROOT, "rho-secpol-corpus-"));
 let fuzzGlueArtifacts;
 let impGlueArtifacts;
+let resGlueArtifacts;
 try {
   fuzzGlueArtifacts = buildWebGlue(buildDir, "fuzzmod", MODULE_SOURCE);
   impGlueArtifacts = buildWebGlue(buildDir, "impmod", IMPORT_MODULE_SOURCE);
+  const resDir = join(buildDir, "resproj");
+  mkdirSync(resDir, { recursive: true });
+  resGlueArtifacts = buildWebProjectGlue(resDir, RESULTS_TOML, RESULTS_MODULE_SOURCE);
   // The import side needs no error class (no Result crosses), the export
   // side does — the corpus builder hands it to the Result pools.
   const fuzzGlue = await import(pathToFileURL(join(buildDir, "fuzzmod.js")));
   const impGlue = await import(pathToFileURL(join(buildDir, "impmod.js")));
-  var glueNamespaces = { fuzzmod: fuzzGlue, impmod: impGlue };
+  const resGlue = await import(pathToFileURL(join(resDir, "out.js")));
+  var glueNamespaces = { fuzzmod: fuzzGlue, impmod: impGlue, resmod: resGlue };
 } finally {
   rmSync(buildDir, { recursive: true, force: true });
 }
@@ -972,9 +1079,12 @@ try {
 const MOD = {
   fuzzmod: { load: "loadFuzzmod", errClass: "FuzzmodRhoError" },
   impmod: { load: "loadImpmod", errClass: "__none__" },
+  resmod: { load: "loadOut", errClass: "OutRhoError" },
 };
 const ERR_CLS = glueNamespaces.fuzzmod[MOD.fuzzmod.errClass];
 assert.equal(typeof ERR_CLS, "function", "a Result export makes the glue export the module-named error class");
+const RES_ERR_CLS = glueNamespaces.resmod[MOD.resmod.errClass];
+assert.equal(typeof RES_ERR_CLS, "function", "a value-mode Result export makes its glue export the error class");
 
 // The corpus's fixed seed ranges: recorded slices of the fuzz's own seed
 // range per battery (the fuzz runs 600/300/200 in full; this leg takes the
@@ -982,6 +1092,7 @@ assert.equal(typeof ERR_CLS, "function", "a Result export makes the glue export 
 const FLAT_SEEDS = 50;
 const COMPOSITE_SEEDS = 30;
 const IMPORT_SEEDS = 20;
+const RESULTS_SEEDS = 20;
 
 /** The flat battery: the fuzz's fuzzSeed workload, minus its predictions. */
 function buildFlatBattery(calls) {
@@ -1051,10 +1162,11 @@ function buildCompositeBattery(calls) {
   }
 }
 
-/** The import battery: the fuzz's poisoned-return workload. */
+/** The import battery: the fuzz's poisoned-return workload, plus the throws extern's. */
 function buildImportBattery(calls) {
   const enc = (v) => encodeTagged(v, ERR_CLS);
   const drive = (args, res) => ({ exp: "drive", args, res });
+  const probeParse = (args, res) => ({ exp: "probeParse", args, res });
   for (let seed = 1; seed <= IMPORT_SEEDS; seed++) {
     const r = new R(seed);
     // (1) One poisoned result position per seed, on a FRESH instance (the
@@ -1076,6 +1188,78 @@ function buildImportBattery(calls) {
       k: "host", mod: "impmod", host: [null, null, null],
       ...drive([enc("héllo"), enc(new Uint8Array(0)), enc(true), enc(n2)], "i32"),
       audit: "valid",
+    });
+    // (3) The throws extern's poisoned Ok arm: the wrapper's checkV runs
+    // before anything builds, the raise takes the module call's unwind, and
+    // the fresh-instance law holds the strand. The seed picks from the
+    // Ok-arm garbage (audited i32-invalid — the fuzz's pool).
+    calls.push({
+      k: "fresh", mod: "impmod",
+      host: [null, null, null, null, enc(r.pick(OK_GARBAGE))],
+      ...probeParse([enc("s")], "string"),
+      audit: "hostile",
+    });
+    // (4) The catch row on the pristine instance: a seeded throw shape
+    // (an Error, a raw number, a plain object) lands as the Err arm's two
+    // facts — the seeded spelling the string result carries.
+    const shape = seed % 3;
+    const throwTag = shape === 0 ? ["jerr", ["TypeError", "bad input: boom"]]
+      : shape === 1 ? ["num", f64bits(42)]
+        : ["obj", []];
+    const want = shape === 0 ? "TypeError|bad input: boom" : shape === 1 ? "number|42" : "object|[object Object]";
+    calls.push({
+      k: "host", mod: "impmod", host: [null, null, null, throwTag, null],
+      ...probeParse([enc("boom")], "string"),
+      audit: "valid",
+      expect: ["str", want],
+    });
+    // (5) The Ok row: the honest answer crosses wrapped.
+    calls.push({
+      k: "host", mod: "impmod", host: [null, null, null, null, null],
+      ...probeParse([enc("hi")], "string"),
+      audit: "valid",
+      expect: ["str", "ok"],
+    });
+  }
+}
+
+/** The value-mode battery: the [web.results] module's arms and argument law. */
+function buildResultsBattery(calls) {
+  const enc = (v) => encodeTagged(v, undefined);
+  // The valid pools at the arms' edges — the seeded b pool never carries 0
+  // (the Negative arm rides pins) or -1 (with a = i32.MIN the division
+  // itself would trap), the fuzz's own law.
+  const VALID_A = [0, 5, -2, 7, 2147483647, -2147483648];
+  const VALID_B = [2, -2, 3, 7];
+  const mirror = (a, b) => {
+    if (b === 0) return { ok: false, payload: { tag: "Negative", f0: "division by zero" } };
+    if (a === -1 && b === -1) return { ok: false, payload: "Overflow" };
+    return { ok: true, value: Math.trunc(a / b) + 0 };
+  };
+  for (let seed = 1; seed <= RESULTS_SEEDS; seed++) {
+    const r = new R(seed);
+    // (1) The valid row: either arm, the mirror's answer as the expectation.
+    const a = r.pick(VALID_A);
+    const b = r.pick(VALID_B);
+    const want = mirror(a, b);
+    calls.push({
+      k: "call", mod: "resmod", exp: "checkedDiv",
+      args: [enc(a), enc(b)], res: "resval", audit: "valid",
+      expect: want.ok ? ["res-ok", ["num", f64bits(want.value)]] : ["res-err", ["RhoError", tagPlain(want.payload)]],
+    });
+    // (2) The hostile row: one garbage i32 position, the caller mistake
+    // staying a TypeError (the throw channel).
+    const ga = r.pick(GARBAGE.i32);
+    const args = r.chance(0.5) ? [ga, b] : [a, ga];
+    calls.push({
+      k: "call", mod: "resmod", exp: "checkedDiv",
+      args: [enc(args[0]), enc(args[1])], res: "resval", audit: "hostile",
+    });
+    // (3) The Err arm as a value: the business failure answers, never throws.
+    calls.push({
+      k: "call", mod: "resmod", exp: "checkedDiv",
+      args: [enc(r.pick([1, -7, 100])), enc(0)], res: "resval", audit: "valid",
+      expect: ["res-err", ["RhoError", ["o", [["f0", ["s", "division by zero"]], ["tag", ["s", "Negative"]]]]]],
     });
   }
 }
@@ -1139,6 +1323,32 @@ function buildCanonicalPins(calls) {
     ["ab", new Uint8Array(0), false, 5], tagResult(10, "i32"));
   pin("impmod", "host", [["u8", [1, 2, 3]], ["u8", []], null], "drive",
     ["ab", new Uint8Array(0), true, 3], tagResult(9, "i32"));
+
+  // The throws extern's canonical laws: the Ok arm, the Error catch (the
+  // constructor name and message text), the non-Error catch, and the honest
+  // i32 answer riding the Ok arm.
+  pin("impmod", "host", [null, null, null, null, null], "probeParse",
+    ["hi"], tagResult("ok", "string"));
+  pin("impmod", "host", [null, null, null, ["jerr", ["TypeError", "bad input: boom"]], null], "probeParse",
+    ["boom"], tagResult("TypeError|bad input: boom", "string"));
+  pin("impmod", "host", [null, null, null, ["num", f64bits(42)], null], "probeParse",
+    ["boom"], tagResult("number|42", "string"));
+  pin("impmod", "host", [null, null, null, ["obj", []], null], "probeParse",
+    ["boom"], tagResult("object|[object Object]", "string"));
+  pin("impmod", "host", [null, null, null, null, ["num", f64bits(7)]], "probeParse",
+    ["x"], tagResult("ok", "string"));
+
+  // The value mode's canonical laws: both arms as values, the carrier's
+  // name, the payload-less variant's name, and a caller mistake on the
+  // record side is covered by the hostile battery (the throw channel).
+  pin("resmod", "call", undefined, "checkedDiv",
+    [84, 2], ["res-ok", ["num", f64bits(42)]]);
+  pin("resmod", "call", undefined, "checkedDiv",
+    [1, 0], ["res-err", ["RhoError", ["o", [["f0", ["s", "division by zero"]], ["tag", ["s", "Negative"]]]]]]);
+  pin("resmod", "call", undefined, "checkedDiv",
+    [-1, -1], ["res-err", ["RhoError", ["s", "Overflow"]]]);
+  pin("resmod", "call", undefined, "checkedDiv",
+    [-7, 2], ["res-ok", ["num", f64bits(-3)]]);
 }
 
 function buildCorpus() {
@@ -1147,6 +1357,7 @@ function buildCorpus() {
   buildFlatBattery(calls);
   buildCompositeBattery(calls);
   buildImportBattery(calls);
+  buildResultsBattery(calls);
   const byAudit = { valid: 0, hostile: 0, fresh: 0 };
   for (const c of calls) {
     byAudit[c.audit] += 1;
@@ -1169,20 +1380,28 @@ function makeHostImports(state) {
         flip: (t) => (state.flip !== undefined ? state.flip : t),
         note: () => {},
       },
+      dom: {
+        parse: (s) => {
+          if (state.parseThrow !== null) throw state.parseThrow;
+          if (state.parseOk !== null) return state.parseOk;
+          return s.length;
+        },
+      },
     },
   };
 }
 
 async function makeNodeEnv() {
-  const state = { fetch: null, rows: null, flip: undefined };
+  const state = { fetch: null, rows: null, flip: undefined, parseThrow: null, parseOk: null };
   const instances = {
     fuzzmod: await glueNamespaces.fuzzmod[MOD.fuzzmod.load](fuzzGlueArtifacts.wasm),
     impmod: await glueNamespaces.impmod[MOD.impmod.load](impGlueArtifacts.wasm, makeHostImports(state)),
+    resmod: await glueNamespaces.resmod[MOD.resmod.load](resGlueArtifacts.wasm),
   };
   return {
     state,
     nsOf: (mod) => instances[mod],
-    errClsOf: (mod) => (mod === "fuzzmod" ? ERR_CLS : undefined),
+    errClsOf: (mod) => (mod === "fuzzmod" ? ERR_CLS : mod === "resmod" ? RES_ERR_CLS : undefined),
     freshImp: () => glueNamespaces.impmod[MOD.impmod.load](impGlueArtifacts.wasm, makeHostImports(state)),
   };
 }
@@ -1201,11 +1420,13 @@ const PAGE_RUNNER = `(async (args) => {
   ${makeDetachedOf.toString()}
   ${isDetached.toString()}
   ${decodeTagged.toString()}
+  ${tagPlain.toString()}
   ${tagResult.toString()}
   ${runCorpus.toString()}
   const MODS = ${JSON.stringify({
     fuzzmod: { load: MOD.fuzzmod.load, errClass: MOD.fuzzmod.errClass },
     impmod: { load: MOD.impmod.load },
+    resmod: { load: MOD.resmod.load, errClass: MOD.resmod.errClass },
   })};
   const rtUrl = URL.createObjectURL(new Blob(
     [Uint8Array.from(atob(args.runtime), (c) => c.charCodeAt(0))],
@@ -1223,22 +1444,32 @@ const PAGE_RUNNER = `(async (args) => {
   const glueNs = {};
   for (const k of Object.keys(args.glues)) glueNs[k] = await loadGlue(args.glues[k]);
   const bytesOf = (k) => Uint8Array.from(atob(args.glues[k].wasm), (c) => c.charCodeAt(0));
-  const state = { fetch: null, rows: null, flip: undefined };
-  const importsFor = (st) => ({ imports: { env: {
-    shout: (s) => new TextEncoder().encode(s).length,
-    fetch: () => (st.fetch !== null ? st.fetch : new Uint8Array(0)),
-    rows: () => (st.rows !== null ? st.rows : new Uint8Array(0)),
-    flip: (t) => (st.flip !== undefined ? st.flip : t),
-    note: () => {},
-  } } });
+  const state = { fetch: null, rows: null, flip: undefined, parseThrow: null, parseOk: null };
+  const importsFor = (st) => ({ imports: {
+    env: {
+      shout: (s) => new TextEncoder().encode(s).length,
+      fetch: () => (st.fetch !== null ? st.fetch : new Uint8Array(0)),
+      rows: () => (st.rows !== null ? st.rows : new Uint8Array(0)),
+      flip: (t) => (st.flip !== undefined ? st.flip : t),
+      note: () => {},
+    },
+    dom: {
+      parse: (s) => {
+        if (st.parseThrow !== null) throw st.parseThrow;
+        if (st.parseOk !== null) return st.parseOk;
+        return s.length;
+      },
+    },
+  } });
   const instances = {};
   for (const k of Object.keys(MODS)) {
-    instances[k] = await glueNs[k][MODS[k].load](bytesOf(k), importsFor(state));
+    // resmod declares no extern — the value-mode module loads bare.
+    instances[k] = await glueNs[k][MODS[k].load](bytesOf(k), k === "impmod" ? importsFor(state) : undefined);
   }
   const env = {
     state,
     nsOf: (mod) => instances[mod],
-    errClsOf: (mod) => (MODS[mod].errClass ? glueNs[mod][MODS[mod].errClass] : undefined),
+    errClsOf: (mod) => (MODS[mod].errClass && MODS[mod].errClass !== "__none__" ? glueNs[mod][MODS[mod].errClass] : undefined),
     freshImp: () => glueNs.impmod[MODS.impmod.load](bytesOf("impmod"), importsFor(state)),
   };
   const report = await runCorpus(env, args.corpus);
@@ -1336,6 +1567,7 @@ describe("security corpus: the boundary fuzz's recorded corpus through the produ
             glues: {
               fuzzmod: { js: fuzzGlueArtifacts.js, wasm: fuzzGlueArtifacts.wasm.toString("base64") },
               impmod: { js: impGlueArtifacts.js, wasm: impGlueArtifacts.wasm.toString("base64") },
+              resmod: { js: resGlueArtifacts.js, wasm: resGlueArtifacts.wasm.toString("base64") },
             },
             runtime,
             corpus,

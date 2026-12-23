@@ -421,6 +421,127 @@ re-probe is re-runnable — any boundary kind, glue flavor or shim added
 later lands in the fuzz's pools and rides this leg the way it rides the
 fuzz.
 
+## Re-verification against the throws-and-results surface (2026-12-23)
+
+The boundary gained kinds after the re-probe above recorded its numbers:
+item 79's tuples and heap-element collections (the tuple as the fixed-length
+array, `Array[string]`, an array over an exported struct, and the two table
+doors Map/Set cross through), item 82's `throws` externs (`extern "ns"
+throws fn …;` — the auto `Result[T, JsError]` wrapper, E0246–E0248 the
+double-wrap, optional-dispatch and unit-return families) and the
+`[web.results]` value mode (a glue flavor: the named export's Result answers
+`{ ok, value } | { ok, error }` on the Err tag instead of throwing), plus
+landings that touch the boundary's neighborhood without adding a kind.
+Item 88 is the standing law this section closes for them: the boundary fuzz
+extended to the kinds, the validation laws pinned (nothing crosses before
+every argument is checked; the refusal names the path), the soak and leak
+oracles green over them, and the recorded corpus re-probed under Chrome.
+
+**The kinds that already carried their rows.** Item 79's collection kinds
+landed with the fuzz's composite battery (the tuple's wrong arities and
+wrong elements named at `t.0`/`t.1`, the element arrays' out-of-law
+elements named at their index, the two table doors with wrong classes,
+wrong keys named at `#N.key` before the value, and the lying `size`
+properties), and the 2026-12-23 re-probe's numbers already counted them —
+the review's verdict is confirmation, both engines, nothing to add.
+
+**The throws extern — the catch law pinned, the exception's crossing facts
+recorded.** The generated import wrapper catches the host's exception and
+answers the extern's auto `Result[T, JsError]`: the module never sees the
+throw, and the Err arm carries exactly two facts — the constructor name and
+the message text (`TypeError|bad input: boom`; a non-Error throw rides
+`typeof`/`String` — `number|42`, `object|[object Object]`), so the thrown
+object itself (its stack, its own properties) never crosses into rho. The
+Ok arm is the host's plain answer, validated through the result descriptor
+BEFORE anything is built: a wrong-shaped return raises the same TypeError
+naming the import and the Ok arm (`dom.parse: parameter 'result (Ok)' must
+be an i32 (integer in [-2147483648, 2147483647])`) the unmarked wrappers
+raise, and the raising call takes the trap unwind — the decoded parameter
+the call already allocated stays stranded on that instance (the
+fresh-instance law; the instance is discarded). A caller mistake on the
+export's own parameter keeps the argument law (TypeError, zero live). The
+fuzz gained the throws battery: full-message pins for the Error catch, the
+non-Error catch, the Ok arm and the poisoned Ok arm, then 200 seeds over
+the audited Ok-arm garbage pool (the rich-result garbage with its two
+valid-i32 entries removed — the audit in code), 600 calls green. The
+corpus gained the same rows and rides them through Chrome byte for byte.
+
+**The value mode — the argument law unchanged, both arms values.** The
+manifest's `[web.results]` row moves the Err ANSWER to the value channel,
+never the validation: every argument is still checked before anything
+crosses (`checkedDiv("one", 2)` raises the same TypeError the default mode
+raises, at the same parameter, leaving zero live objects), and the arms
+answer `{ ok: true, value }` / `{ ok: false, error }` with both releasing
+the result object first — zero live on either arm, the Err riding the same
+RhoError carrier (`error.payload` the converted Err value) so the arm's
+shape does not depend on the mode. The fuzz gained the value-mode battery
+(a project build — the manifest is project-shaped): both arms
+mirror-checked per seed, hostile arguments full-message-pinned, truncated
+calls naming the missing position, 200 seeds / 464 calls green; the
+corpus gained the same rows.
+
+**The export Result's hostile-module doors — probed with hand-built bytes.**
+The export wrapper's two doors were read-but-not-probed until this
+extension: the span law (the pointer the module handed back must hold the
+whole object the shape's size names — refused with
+`rho boundary read refused: checkedDiv: the returned Result object at 65530
+names the span [65530, 65554) past the linear memory's 65536 bytes`) and
+the tag law (the +8 word's high half carries exactly 0 or 1 — any other
+word refuses with an Error naming the export, never the RhoError carrier a
+business Err rides: `rho Result: variant tag 2 is outside the declared set
+(0 Ok, 1 Err) — refused at export 'checkedDiv'`; tags 7 and 0xffff refuse
+the same way). Both probed with hand-built modules — the version prologue
+the pair law reads, one export of the real signature returning a constant
+pointer into a data segment — under BOTH modes: the default and the value
+mode refuse the same lies the same way. The honest-shape control holds: a
+tag-0 object answers the Ok arm's slot, the door only refuses lies. Pinned
+in `packages/cli/test/web-results.test.mjs` ("the export Result's
+hostile-module doors (the security review's probes)").
+
+**The neighborhood landings add no boundary surface.** #[real_time]'s
+allocation proof (E0245) and the f64/i64 reduction families (item 99's
+pass widenings) are compile-time laws and optimization families — no value
+kind, no shim, no glue flavor; the emitted module's boundary surface does
+not change. Unwinding traps (item 129) change what runs between the trap
+and the host — the landing pads replay defers and drops — and the instance
+entries still write the record, fire the hook, and restore the frame
+budget, so the boundary's contract (the trap record, the stranded-object
+law, instance reuse) is unchanged, and `abort` stays the default with
+byte-identical bytes. The rho_abi record grammar's slice 1 (item 125) is a
+section reader — no runtime surface, no new kind.
+
+**The CSP and Subresource Integrity clause has not fired.** It rides the
+shims — item 125's thunks and item 126's adapters, both unlanded — and no
+landing since the first review added a script-loading path: the throws
+wrapper is a try/catch inside the generated glue, the value mode a branch
+in the export wrapper, and the glue's delivery (the bundler's module
+import) is unchanged. The clause's story lands with the landing that needs
+it, per item 88's own law — the "what would reopen it" list below already
+names the trigger.
+
+**The corpus re-probe's new numbers.** The leg now runs 3,569 calls — 2,128
+refusals and 1,441 valid calls — with Chrome matching Node call for call:
+every refusal exactly a TypeError naming the export and the first malformed
+parameter with the identical message byte for byte (the throws battery's
+poisoned Ok arms and the value mode's caller mistakes included), every
+valid call bit-exact (the catch rows' fact strings and both value-mode arms
+included, the Err carrier's name and payload compared structurally), every
+rejected or clean call leaving zero live objects on both sides, and the
+fresh-instance poisons' stranded counts identical in both engines. The
+Node leg audits the fuzz's own law over the extended corpus first, so the
+leg still cannot pass against a drifted corpus.
+
+Pins: `tools/boundary-fuzz.test.mjs` (the throws battery and the
+value-mode battery — the full-message laws, the audited Ok-arm pool, the
+fresh-instance unwind), `packages/cli/test/web-results.test.mjs` ("the
+export Result's hostile-module doors"), `tools/security-corpus-chrome.mjs`
+(the extended corpus riding `pnpm test:browser`). The pre-existing
+mechanical contracts stay green with the extensions in place:
+`packages/cli/test/web-externs.test.mjs` (the catch law's Node pins, the
+E0246 refusal) and `packages/cli/test/web-results.test.mjs`'s original
+battery (the strict manifest configuration, the throw law on unnamed
+exports).
+
 ## Accepted risks
 
 Each with the reason accepting it is the right call.
@@ -507,11 +628,21 @@ accepted as risk 7 with its measurements, and the bounds/freeze/leak/shim
 claims carry fresh probe evidence. The 2026-12-23 re-probe extended the
 same standard to where users actually run the boundary: risk 6's Chrome
 gap is closed by the corpus leg, and the browser paths now answer the
-same refusals Node answers, re-run on every browser leg. What would
+same refusals Node answers, re-run on every browser leg. The second
+2026-12-23 re-verification (the section above) extended the same standard
+over the throws-and-results surface — the first landings under item 88's
+standing law: the fuzz's throws and value-mode batteries, the corpus's
+rows riding the Chrome leg, and the export Result's two hostile-module
+doors pinned — with no hole found and no new accepted risk. What would
 reopen it: a new boundary
 surface (a new shim, a new glue flavor, a new value kind), an ABI version
 bump, an engine-level change to how imports, traps or memory growth
 behave, or a change to the payload-slot sizing for value structs. (The
 depth-limit redesign this review named as a reopener — per-function frame
 budgets, an engine-agnostic stack guard — has since landed as the
-stack-budget check; risk 7's shape dependence is gone with it.)
+stack-budget check; risk 7's shape dependence is gone with it. The value
+mode IS a new glue flavor and the throws extern a new wrapper shape, and
+the section above is their re-run — the list and the boundary items agree:
+each of items 80–85, 126 and 132 names its review extension in its own
+acceptance, and no landing since the first review has fired the shims'
+CSP/SRI clause.)

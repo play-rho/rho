@@ -8,6 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the boundary security review rides every new kind** (item 88) — the
+  standing law lands with its first re-run, over the throws-and-results
+  surface: the boundary fuzz gains the throws-extern battery (the catch
+  law's two facts — the constructor name and the message text, a non-Error
+  throw riding `typeof`/`String` — the Ok arm, and the poisoned Ok arm's
+  fresh-instance refusal over an in-code-audited garbage pool, full
+  messages pinned, 200 seeds) and the `[web.results]` value-mode battery
+  (a project build; both arms mirror-checked per seed, the argument law the
+  mode must not have changed pinned full-message, 200 seeds); the recorded
+  corpus the Chrome leg re-probes grows to 3,569 calls — 2,128 refusals
+  byte for byte, 1,441 valid calls bit exact, zero live objects either
+  side — with the throws and value-mode rows riding both engines; and the
+  export Result's two hostile-module doors are probed with hand-built
+  modules under both modes and pinned (the span law refusing a pointer
+  past the memory by name, the tag law refusing any tag word outside {0, 1}
+  with an Error naming the export — never the RhoError carrier a business
+  Err rides). `docs/security-review.md` carries the dated section: no hole
+  found, no new accepted risk, the shims' CSP/SRI clause recorded as not
+  yet fired, and items 81, 83, 84 and 85 now name their review extension in
+  their own acceptance.
+
 - **the LSP's expected surface** — the editor side grows the whole
   editor-grade surface one expects of a language: parameter-name inlay
   hints at call sites (the checker's pinned overload instance names the
