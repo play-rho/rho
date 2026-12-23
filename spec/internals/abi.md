@@ -339,10 +339,13 @@ contract.
 
 A vite app takes the packaged form of the same story: `@play-rho/vite-plugin`
 compiles
-each `.rho` import with the builtin std dependency registered (so
-`import "std/json";` resolves into the std directory `@play-rho/cli` ships),
-its `stdRoot` option points that builtin at a vendored std or turns it off
-(`null`), and the dev server compiles through the same code path as the
+each `.rho` import with the std dependency registered — `std: true` (the
+default) resolves `import "std/json";` through the same order every host
+uses (the npm-installed `@play-rho/std` above the project, then the std
+`@play-rho/cli` bundles), an explicit `[dependencies] std = …` entry
+overrides it, and `std: false` compiles without std; the removed `stdRoot`
+spelling is refused by name with its cure (std is a dependency, not a
+root). The dev server compiles through the same code path as the
 build — pinned in the plugin's suite, default and both options, dev included.
 
 ### The native recipe

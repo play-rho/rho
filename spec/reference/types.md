@@ -371,9 +371,9 @@ section) —
 
 ### The deep copy: `x.clone()`
 
-*Landed 2026-12-22 (item 60's Clone half; the compiler suite's clone-synthesis
-pins and the `tests/examples` clone suite hold the laws below. The item's Eq,
-Cmp and `derive` work landed with the statements section's operator law and
+*Landed 2026-12-22 (the compiler suite's clone-synthesis
+pins and the `tests/examples` clone suite hold the laws below. The companion
+Eq and Cmp synthesis landed with the statements section's operator law and
 the generics section's operator traits.)*
 
 Assignment is the retain: `let y = x` binds the same object and raises its
@@ -701,9 +701,11 @@ wasm multi-value ABI; the pointer wire keeps the refusal, its wording
 naming the flat cure). E0214 is the
 family's allocated code. Slices keep their own refusal set (E0216 — a view
 cannot ride a slot it would outlive; a slice never captures, never keys a
-table, and returns only over a parameter, the phase-2 law). Out of scope
+table, and returns only over a parameter — the parameter law the slices
+section below states). Out of scope
 for 0.1.x, each named follow-up rather than a commitment: slice returns
-(phase 2) and `V128` fields (awaiting field layout's 16-byte admission).
+over an owner other than a parameter, and `V128` fields (awaiting field
+layout's 16-byte admission).
 The third named follow-up — inline enums — LANDED 2026-12-20 as the
 section below; their element, capture and flat-boundary lifts are the
 section's own law.
@@ -1004,7 +1006,7 @@ documented mutable-collection aliasing law.
 
 Refusals, family E0216 (the trio's third code): a slice return whose view
 roots at anything but one of the returning function's PARAMETERS — the
-phase-2 parameter law (module functions, inherent methods and overloads
+parameter law (module functions, inherent methods and overloads
 return a view over a parameter, the caller's argument owning the region;
 closures, fn values, trait requirements and impls keep the outright
 refusal, and a temporary owner argument refuses at the call site, whose
@@ -1151,7 +1153,7 @@ record does not spell yet).
 
 ### Packed structs: `#[repr(packed)]`, their zero-copy views, and the 16-bit float storage types
 
-*Landed 2026-12-23 (item 130; the compiler suite's `packed-structs.test.ts`
+*Landed 2026-12-23 (the compiler suite's `packed-structs.test.ts`
 and `halffloats.test.ts` pins and the boundary leg's 1,000-entry acceptance
 hold the laws below. The two zero-copy extras — the byte-total constants and
 the views — share the packed struct's record; the float storage types share
