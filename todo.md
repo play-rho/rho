@@ -412,8 +412,10 @@ reversible on its own:
    host resolves them, one per turn), timeouts as library functions over
    the clock, the playground's `fetch` against a recorded response, and
    the reference chapter.
-The `js-promise-integration` tier stays where it is — item 101's optional
-fast path for slice 4 where the engine has it; nothing here waits for it.
+The `js-promise-integration` tier stays where it is — this item's optional
+fast path for slice 4 where the engine has it (its own evaluation record
+under `lab/results/` defers it until slice 4 lands); nothing here waits
+for it.
 
 **Acceptance.** A recorded-host test resolves an async extern through the
 callback form (slice 1); a program that `await`s three dependent host
@@ -583,32 +585,6 @@ on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
 push-built kernel, the enum-churn kernel); every refusal that stays
 refused keeps its byte-identical pin; the compile-scaling pins hold.
 
-### 101. The reserved tiers: `memory64`, `js-promise-integration`, wide arithmetic
-
-**Why.** Two tiers are reserved in `features.ts` with a probe and no
-codegen, and the engine matrix states their floors (memory64: Chrome 133,
-Firefox 134, Safari 27.3, Node 24, wasmtime 30, Wasmer none; Promise
-Integration: Chrome 137, Firefox 153, Safari 27, Node 26, Deno 2.3.2,
-wasmtime never); wide arithmetic has no tier at all, although the
-runtimes have it and no browser does. wasm32's 4 GiB ceiling is the first
-limit a program will meet.
-
-**Change.** Each tier lands its codegen when a scenario needs it and its
-floors are met, behind `[build].features`: `memory64` (the memory import
-and the pointer width — a compiler-wide change, staged first as an
-evaluation record on a >4 GiB working set); `js-promise-integration`
-(item 83's optional fast path for its JS-Promise slice — the callback
-form is the portable road and waits for nothing); wide arithmetic (item
-96's `mul_wide`). The
-browserslist floors are pinned when a tier turns on; the capability page
-names the tier; the plain-wasmtime contract pins the default build.
-
-**Acceptance.** One evaluation record per tier under `lab/results/`
-(go/no-go with numbers); a landed tier's features are byte-recorded on
-the off build and exercised on every engine the matrix names in the
-GitHub Actions leg (item 118).
-
-### 102. Threads, phase 4 — per-worker heap regions, if the numbers ask
 
 **Why.** Phases 2.5–3 landed (the lab note, `lab/notes/threads.md`, carries
 them: the futex patterns as documented library shapes in `std/atomic` —
@@ -1240,7 +1216,6 @@ Wave 3 — the language
 
 Wave 4 — performance
   99 widenings ·
-  101 reserved tiers ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation

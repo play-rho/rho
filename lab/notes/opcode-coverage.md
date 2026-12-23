@@ -91,10 +91,22 @@ argument's the high); the extended loads widen an 8-byte window into
 the wide lanes (loads only — the proposal has no extended stores); the
 dot pairs the i16 products and sums adjacent pairs into i32 lanes.
 
+<<<<<<< HEAD
 Wide arithmetic (`i64.mul_wide_s`) stays behind the reserved tier
 item 101 names — that tier does not exist yet, so there is no
 measurement to take. Relaxed SIMD stays out (the settled question at
 the end of todo.md's item 96).
+=======
+Wide arithmetic (`i64.mul_wide_s`) stays deferred, now with its record:
+`lab/results/wide-arithmetic.json` (harness
+`lab/wide-arithmetic-probe.mjs`) measured the engine census — no tier in
+`features.ts`, Node's V8 refusing every candidate `0xFC` subopcode at
+validation, wasmtime 40 naming each one unknown (`i64.div_s` control
+answering on both, pinning the harness), no browser shipping the
+proposal — so the measure-against-`i64.div_s` question cannot be taken
+on this machine and the row closes until a tier exists in `features.ts`
+AND a reachable engine carries the opcodes.
+>>>>>>> lane-tiers101
 
 ## Determinism notes
 
