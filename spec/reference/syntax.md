@@ -69,7 +69,6 @@ any of the three surfaces.
 | float methods — sqrt, nearest(), min/max, copysign(y) — one wasm instruction each | `x.nearest()` `x.copysign(y)` | `tests/syntax/floats.rho` |
 | float bit reinterps — toBits() and the fromBits constructors | `x.toBits()` `f64.fromBits(b)` | `tests/syntax/float-bits.rho` |
 | casts — expr as Type between the numeric types | `expr as Type` | `tests/syntax/casts.rho` |
-| #[repr(packed)] struct Vertex — the packed layout, the layout constants, and the zero-copy view | `#[repr(packed)]` `sizeOf(T)` `offsetOf(T, "field")` `Vertex.view(bytes, byteOffset)` | `tests/syntax/packed-structs.rho` |
 | V128 — the SIMD vector primitive and its named lane operations | `V128` `f32x4Splat` `f32x4ExtractLane` | `tests/syntax/v128.rho` |
 | tuples — anonymous products with positional elements | `(3, "wasm")` `t.0` `t.1.0` | `tests/syntax/tuples.rho` |
 | value struct — the inline, unboxed struct | `value struct Vec2 { x: f64, y: f64 }` | `tests/syntax/value-struct.rho` |
