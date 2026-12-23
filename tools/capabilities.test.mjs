@@ -368,7 +368,7 @@ describe("capabilities: the pairs' identical-results law (nn/nn)", () => {
 // abi.
 // ---------------------------------------------------------------------------
 
-const SIMD_TWIN_DRIVERS = ["dsp_simd_api.rho", "audio_simd_api.rho"];
+const SIMD_TWIN_DRIVERS = ["dsp_simd_api.rho", "audio_simd_api.rho", "yuv_simd_api.rho"];
 
 describe("capabilities: the pairs' identical-results law (the item-103 SIMD twins)", () => {
   for (const name of SIMD_TWIN_DRIVERS) {
