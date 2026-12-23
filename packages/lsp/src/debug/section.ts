@@ -302,15 +302,90 @@ export function decodeLocalValue(bytes: Uint8Array, local: DebugSectionLocal, fr
   }
 }
 
-/** The rho string object's text: length at +12, UTF-8 bytes at +24 (the
- * header carries the side-index slot at +20). */
-function decodeString(bytes: Uint8Array, ptr: number): DecodedValue {
+/** The rho string object's TEXT: length at +12, UTF-8 bytes at +24 (the
+ * header carries the side-index slot at +20). Undefined past readable
+ * memory or a corrupt length. */
+function decodeStringText(bytes: Uint8Array, ptr: number): string | undefined {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (ptr <= 0 || ptr + 24 > bytes.byteLength) return { display: "(not captured)", leaf: true };
+  if (ptr <= 0 || ptr + 24 > bytes.byteLength) return undefined;
   const len = dv.getUint32(ptr + 12, true);
-  if (ptr + 24 + len > bytes.byteLength) return { display: "(corrupt string)", leaf: true };
-  const text = new TextDecoder().decode(bytes.subarray(ptr + 24, ptr + 24 + len));
-  return { display: JSON.stringify(text), leaf: true };
+  if (ptr + 24 + len > bytes.byteLength) return undefined;
+  return new TextDecoder().decode(bytes.subarray(ptr + 24, ptr + 24 + len));
+}
+
+/** The panel display of a string slot: the text JSON-quoted. */
+function decodeString(bytes: Uint8Array, ptr: number): DecodedValue {
+  const text = decodeStringText(bytes, ptr);
+  return text !== undefined
+    ? { display: JSON.stringify(text), leaf: true }
+    : { display: "(not captured)", leaf: true };
+}
+
+/**
+ * The raw comparable value of one spilled slot — the form the conditional
+ * breakpoints' predicate engine compares literals against. A number for
+ * the numeric scalars (a char's codepoint included, an i64 widened), a
+ * boolean for `bool`, the string TEXT (unquoted) for a string slot.
+ * Undefined for everything the engine must not guess about: a heap-typed
+ * slot (a struct, a collection, a fn) and a slot the frame never spilled
+ * into readable memory — a condition over one refuses, it never silently
+ * compares garbage.
+ */
+export function decodeLocalScalar(bytes: Uint8Array, local: DebugSectionLocal, frameBase: number): number | string | boolean | undefined {
+  const addr = frameBase + local.slot;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (addr < 0 || addr + 8 > bytes.byteLength) return undefined;
+  const type = local.type;
+  switch (local.wasm) {
+    case "i32":
+      if (type === "string") return decodeStringText(bytes, dv.getInt32(addr, true));
+      if (type === "bool") return dv.getInt32(addr, true) !== 0;
+      if (type === "char") return dv.getInt32(addr, true);
+      if (isHeapType(type)) return undefined;
+      return dv.getInt32(addr, true);
+    case "i64":
+      return Number(dv.getBigInt64(addr, true));
+    case "f32":
+      return dv.getFloat32(addr, true);
+    case "f64":
+      return dv.getFloat64(addr, true);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The little-endian bytes one scalar value encodes into, sized to the
+ * slot's wasm width — the write a `setVariable` lands in linear memory.
+ * Only the scalars the debugger can spell back (the same set
+ * `decodeLocalScalar` compares) accept a write; a heap-typed slot answers
+ * undefined, the caller's refusal.
+ */
+export function encodeScalarBytes(local: DebugSectionLocal, value: number | bigint | boolean): Uint8Array | undefined {
+  const out = new Uint8Array(8);
+  const dv = new DataView(out.buffer);
+  switch (local.wasm) {
+    case "i32":
+      if (typeof value === "boolean") dv.setInt32(0, value ? 1 : 0, true);
+      else if (typeof value === "number") dv.setInt32(0, value | 0, true);
+      else return undefined;
+      return out;
+    case "i64":
+      if (typeof value === "bigint") dv.setBigInt64(0, value, true);
+      else if (typeof value === "number") dv.setBigInt64(0, BigInt(Math.trunc(value)), true);
+      else return undefined;
+      return out;
+    case "f32":
+      if (typeof value === "number") dv.setFloat32(0, value, true);
+      else return undefined;
+      return out;
+    case "f64":
+      if (typeof value === "number") dv.setFloat64(0, value, true);
+      else return undefined;
+      return out;
+    default:
+      return undefined;
+  }
 }
 
 /** The heap-typed spellings the decoder summarizes instead of dereferencing. */

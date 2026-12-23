@@ -564,33 +564,45 @@ list is on the site's library pages with its reason.
 
 ## Toolchain, site and documentation
 
-### 112. The LSP's expected surface
+### 116. The CLI's machine-readable surface
 
-**Why.** The server has hover, completion, signature help, definition,
-references, rename, symbols, semantic tokens, inlay hints of one kind,
-quick fixes, folding, selection, highlight, call hierarchy and links —
-and no parameter-name inlay hints, no configuration of any kind, auto
-import as a quick fix rather than part of completion, no type hierarchy,
-declaration or type definition, semantic tokens without range/delta, no
-Testing panel (the `rho test` runner is invisible to the editor), a debugger
-without `setVariable` or conditional breakpoints, and a hand-written JSON-RPC
-client in the extension instead of `vscode-languageclient`.
+**Why.** `test` has no JUnit or JSON reporter, `lint` no SARIF or JSON,
+`fmt` only a diff; a usage error and a compile failure exit with the
+same code; and there is no global `--quiet`/`--verbose`.
 
-**Change.** Parameter-name inlay hints at call sites (quiet on
-single-argument calls and where overload resolution is uncertain, the
-roadmap's rule); `workspace/configuration` and `initializationOptions`
-(`rho.inlay.*`, `rho.lint.*`, `rho.format.*`); auto-import through
-completion's `additionalTextEdits`; `typeHierarchy`, `declaration`,
-`typeDefinition`; semantic tokens `range` and `delta`; the Testing panel
-(`TestController` over `rho test --list`, run and debug through `rho-dap`);
-`setVariable` and conditional breakpoints in the debugger;
-`vscode-languageclient` for cancel, progress and dynamic registration.
+**Change.** `rho test --reporter junit|json`, `rho lint --format
+sarif|json`, `rho fmt --format json`; exit 2 for usage errors against 1
+for compile failures (bench's gate keeps its own code); `--quiet` and
+`--verbose` as global flags with the per-command logs keyed to them.
 
-**Acceptance.** The LSP suite pins each (inlay kinds, configuration
-change re-publishing, completion with an import edit, a `relatedInformation`
-note, the Testing panel's run and debug in the VS Code integration test,
-a conditional breakpoint in the DAP test); the feature-parity test lists
-the new capabilities.
+**Acceptance.** Each reporter's schema is pinned on a fixture and a CI
+workflow consumes the JUnit and SARIF outputs; the exit-code law is in
+the CLI suite and every manual's *Exit* row.
+
+### 117. Packaging: incremental builds, API stability, publishing
+
+**Why.** Builds are whole-project (a watch mode landed, no invalidation by
+file or function, no cache, no scaling test on a large code base); no
+tool diffs a package's public API between releases against semver; and
+the publish shape is built and tested but the flow — npm, the VS Code
+Marketplace — is unwritten (the word to publish is the owner's, section
+"Owner decisions"). Installing dependencies is npm's job and stays
+there: `rho.toml` carries no registry resolution, no git resolution and
+no lockfile (`manifest.ts` says so), and a binary package is a `*.wasm`
+and its section (the decisions table) — no intermediate form is shipped.
+
+**Change.** Incremental and parallel builds over the compile cache (item
+114) with invalidation by file and function and a scaling test on a
+synthetic 2,000-file project; `rho api diff <from> <to>` classifying each
+public-API change against `spec/versions.md`; the publishing runbooks
+(`rho package`'s tarball, the npm dist-tag law of `spec/versions.md`, the
+Marketplace package) in `docs/release-gates.md`.
+
+**Acceptance.** The scaling test's compile time is recorded and the
+regression gate watches it; an incremental rebuild after a one-function
+edit re-emits that function and its callers only; `rho api diff`
+classifies a sample of breaking, additive and patch changes correctly;
+the runbooks' steps are the ones the release workflow runs.
 
 ### 118. CI: the engine matrix as GitHub Actions legs
 
@@ -1089,7 +1101,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
-  112 LSP surface · 118 CI matrix ·
+  118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·
   123's document pass
 ```
