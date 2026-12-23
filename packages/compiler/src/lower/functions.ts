@@ -157,6 +157,7 @@ return class extends Base {
       wasmRet,
       body: this.emitList,
       declSpan: decl.nameSpan,
+      ...(sig.doc !== undefined ? { doc: sig.doc } : {}),
       ...(padDefers !== undefined ? { padDefers } : {}),
     };
     // A value-struct `mut self` method's writeback channel: the self
@@ -190,6 +191,10 @@ return class extends Base {
       // tag-spelled, never built or copied (the export surface reads the
       // mark when it spells the section row).
       if (sig.boundarySelf === true) fn.handleSelf = true;
+      // The worker mark rides the IR so the `rho_abi` section records it in
+      // the worker-exports record (abi 1.6) and the glue spells the
+      // Promise row.
+      if (sig.workerExport === true) fn.workerExport = true;
       // A `#[export("jsName")]` rename rides the IR: the export section and
       // the `rho_abi` section record the JS-facing name, while the rho-side
       // function name (the IR key, every call site) never changes.

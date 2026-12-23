@@ -671,10 +671,14 @@ class Parser {
         span: mergeSpans(startTok.span, rbracket?.span ?? attrTok.span),
       };
     }
-    // `#[export]`'s parentheses are OPTIONAL and carry a string (the
-    // JS-facing rename) or the face identifier `handle` / `value` (how an
-    // annotated type's instances cross), never a capability name: the bare
-    // form exports under the item's own rho name.
+    // `#[export]`'s parentheses are OPTIONAL and carry the export's MODE,
+    // never a capability name: the bare form exports under the item's own
+    // rho name; a string renames the JS-facing export; the face identifier
+    // `handle` / `value` spells how an annotated type's instances cross; the
+    // bare word `worker` marks the long-running export (the glue answers a
+    // Promise from a worker instance of the same module); the comma form
+    // spells rename and worker together — `#[export("jsName", worker)]` —
+    // the rename first.
     if (word === "export") {
       // The export mark rides ITEMS: a module has one host surface assembled
       // from its annotated items, not a mark of its own — the module-level
@@ -689,6 +693,7 @@ class Parser {
       }
       let rename: string | undefined;
       let renameSpan: Span | undefined;
+      let worker = false;
       let mode: "handle" | "value" | undefined;
       let endSpan = attrTok.span;
       if (this.at("LParen")) {
@@ -697,25 +702,26 @@ class Parser {
           const strTok = this.advance();
           rename = unescapeStringLiteral(strTok.text);
           renameSpan = strTok.span;
-        } else if (this.at("Ident")) {
+          if (this.at("Comma")) {
+            this.advance(); // ','
+          }
+        }
+        if (this.at("Ident")) {
           const modeTok = this.advance();
-          if (modeTok.text !== "handle" && modeTok.text !== "value") {
+          if (modeTok.text === "worker") {
+            worker = true;
+          } else if (modeTok.text === "handle" || modeTok.text === "value") {
+            mode = modeTok.text as "handle" | "value";
+          } else {
             this.error(
-              `unknown export mode '${modeTok.text}' — the parentheses carry a JavaScript name in quotes (#[export("jsName")]) or the face identifier handle or value (#[export(handle)] crosses the type's instances as live handles the host class holds and releases; #[export(value)] keeps the plain by-value object)`,
+              `unknown export mode '${modeTok.text}' — the parentheses carry a JavaScript name in quotes (#[export("jsName")]), the face identifier handle or value (#[export(handle)] crosses the type's instances as live handles the host class holds and releases; #[export(value)] keeps the plain by-value object), or the bare word worker (#[export(worker)] runs the long export on a worker instance); the comma form spells rename and worker together (#[export("jsName", worker)])`,
               modeTok.span,
             );
-          } else {
-            mode = modeTok.text as "handle" | "value";
+            this.syncPastAttribute();
+            return undefined;
           }
-        } else {
-          this.error(
-            'a JavaScript name in quotes or the face identifier handle or value — #[export("jsName")], #[export(handle)], #[export(value)]; the bare #[export] takes no parentheses',
-            this.peek().span,
-          );
-          this.syncPastAttribute();
-          return undefined;
         }
-        this.expect("RParen", "')' closing the export name");
+        this.expect("RParen", "')' closing the export form — a quoted name, the face identifier, the worker word, or nothing");
       }
       const rbracket = this.expect("RBracket", "']' closing the attribute");
       const span = mergeSpans(startTok.span, rbracket?.span ?? endSpan);
@@ -727,6 +733,7 @@ class Parser {
         nameSpan: attrTok.span,
         ...(rename !== undefined ? { rename, renameSpan: renameSpan! } : {}),
         ...(mode !== undefined ? { mode } : {}),
+        ...(worker ? { worker: true } : {}),
         span,
       };
     }

@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0253` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0254` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the conversion impls (From, TryFrom) family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -112,11 +112,16 @@ The allocation policy:
   invoke set family (a callback's signature member outside the invoke set,
   or a packed signature past the invoke area's 512 bytes), E0251 the layout
   constants' shape family (a sizeOf, alignOf or offsetOf call whose shape
-  the compile-time question cannot take), E0252 the handle capability
-  family (a use breaking the opaque handle's capability law — no clone, no
-  export-side mark, a host-object namespace of the host's own), E0253 the
-  extern class member law (one host door per declared shape: the accessor
-  pair, the receiver-first method, the name-arity law), and the
+  the compile-time question cannot take — a type argument that is not a
+  type name, an arity off the law, or an offsetOf whose field name is not
+  a string literal), E0252 the worker export's module family (a
+  `#[export(worker)]` export beside a required extern — a worker instance
+  binds no host function, and a JS function cannot cross postMessage),
+  E0253 the handle capability family (a use breaking the opaque handle's
+  capability law — no clone, no export-side mark, a host-object namespace
+  of the host's own), E0254 the extern class member law (one host door
+  per declared shape: the accessor pair, the receiver-first method, the
+  name-arity law), and the
   next checker family takes the next number after the highest allocated one
   (the designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -204,8 +209,9 @@ The allocation policy:
 | `E0249` | type checker | the fn-value boundary | an `fn` value at an export's parameter or result — the closures-out door (the registration table and `rho_invoke`) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind |
 | `E0250` | type checker | the fn invoke set | a member of an `fn` parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — `rho_invoke` reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape |
 | `E0251` | type checker | the layout constants (sizeOf / alignOf / offsetOf) | a sizeOf, alignOf or offsetOf call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an `offsetOf` whose field name is not a string literal; write the type name in the argument and spell the field name as a literal (`offsetOf(Vertex, "u")`) |
-| `E0252` | type checker | the handle capability law | a use breaking the opaque handle's capability law (item 80): `.clone()` over an `extern` handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a `#[export]` or `pub` mark on the declaration (an extern declaration is import-side), an empty or `wasi_snapshot_preview1` namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members |
-| `E0253` | type checker | the extern class member law | a member of an `extern "ns" class` breaking the member law (item 80): a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without `self` first (or twice), a static carrying a receiver, a constructor carrying `self`, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one `rho_extern_<ns>` import the host binding implements, so the declared shape IS the door's signature |
+| `E0252` | type checker | the worker export's module law | a `#[export(worker)]` export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage; drop the worker mark, or make the extern(s) optional (`extern "ns" optional fn …;`) so the worker instance leaves their slots null |
+| `E0253` | type checker | the handle capability law | a use breaking the opaque handle's capability law (item 80): `.clone()` over an `extern` handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a `#[export]` or `pub` mark on the declaration (an extern declaration is import-side), an empty or `wasi_snapshot_preview1` namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members |
+| `E0254` | type checker | the extern class member law | a member of an `extern "ns" class` breaking the member law (item 80): a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without `self` first (or twice), a static carrying a receiver, a constructor carrying `self`, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one `rho_extern_<ns>` import the host binding implements, so the declared shape IS the door's signature |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `E0901` | emit | unwind landing pad verification | internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
@@ -223,6 +229,7 @@ The allocation policy:
 | `W0212` | style lint | manual unwrap-or matches | a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand; the checker records only matches it resolved over the builtin Option/Result, `rho lint --fix` rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports |
 | `W0213` | type checker | unknown build-time overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name) |
 | `W0214` | language server | oversized document | an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result; the budget is `rho.analysis.maxDocumentBytes` (1 MiB by default, 0 disables the skip) |
+| `W0215` | type checker | the worker export's discarded output | a `#[export(worker)]` export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (`-> string`), or drop the worker mark |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

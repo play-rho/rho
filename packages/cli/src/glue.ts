@@ -89,10 +89,13 @@
  *                              one-character string
  *   unit                       undefined                         void
  *   string                     string (UTF-8 on the wire)        string
- *   Bytes, Array[byte]         Uint8Array (copy, or view)        Uint8Array
- *   Array[i32]                 number[] | Int32Array in;         Int32Array (param:
- *                              copied elements out as an         number[] | Int32Array)
- *                              Int32Array the host owns — or a
+ *   Bytes, Array[byte]         Uint8Array | Uint8ClampedArray |  Uint8Array
+ *                              DataView in (the byte views over
+ *                              the right element type); Uint8Array
+ *                              out — copied by default, or a view
+ *   Array[i32]                 readonly number[] | Int32Array in; Int32Array (param:
+ *                              copied elements out as an         readonly
+ *                              Int32Array the host owns — or a   number[] | Int32Array)
  *                              zero-copy Int32Array view under
  *                              [web.views]
  *   Array[i64]                 (bigint | number)[] |             BigInt64Array
@@ -234,6 +237,7 @@ import {
   type RhoTsNames,
   type ParamDefault,
 } from "@play-rho/compiler";
+import { BYTE_VIEW_EXPECTED } from "@play-rho/runtime";
 
 /** One declared import of the module, as `WebAssembly.Module.imports` reports it. */
 export interface ModuleImport {
@@ -490,7 +494,10 @@ function expectedOf(value: RhoAbiValueType): string {
   if (value.kind === "extern-handle") {
     return `a ${value.name} host object (an opaque ${value.ns} handle)`;
   }
-  return "a Uint8Array";
+  // The byte kinds (bytes, array-byte): the byte views over the right
+  // element type — the same phrase the runtime walk's table names, so a
+  // composite field and a top-level parameter refuse with the same words.
+  return BYTE_VIEW_EXPECTED;
 }
 
 /**
@@ -537,7 +544,11 @@ function checkExpr(value: RhoAbiValueType, arg: string, charStringMode: boolean)
     // face is the host's.
     return `(${arg} !== null && ${arg} !== undefined && (typeof ${arg} === "object" || typeof ${arg} === "function"))`;
   }
-  return `${arg} instanceof Uint8Array`;
+  // The byte kinds: every ArrayBufferView over the right element type —
+  // the unsigned 8-bit views and DataView (byte granularity). An Int8Array
+  // is the WRONG element type (signed) and stays refused, like every view
+  // whose element law the kind does not name.
+  return `(${arg} instanceof Uint8Array || ${arg} instanceof Uint8ClampedArray || ${arg} instanceof DataView)`;
 }
 
 /**
@@ -963,6 +974,23 @@ function resolveBoundaryConfig(
   const byName = new Map<string, RhoAbiExport>();
   for (const exp of abi.exports) byName.set(exp.name, exp);
 
+  // The worker-marked exports (`#[export(worker)]` — the section's
+  // worker-exports record): their wrappers hand the call to the runtime's
+  // worker runner (one worker instance of the same module, the result
+  // crossing by value). A view configuration on one refuses: a view-mode
+  // result wraps the WORKER instance's memory, and the region crosses no
+  // postMessage — the view law (release(view) against the main instance's
+  // registry) has no meaning there.
+  const workerExports = new Set(abi.exports.filter((exp) => exp.worker === true).map((exp) => exp.name));
+  if (views !== undefined) {
+    for (const name of Object.keys(views)) {
+      if (workerExports.has(name)) {
+        throw new GlueConfigError(
+          `web.views.${name}: a worker export ([#export(worker)]) carries no view mode — a view wraps the worker instance's memory, and the region crosses no postMessage (release(view) is the main instance's registry)`,
+        );
+      }
+    }
+  }
   const resolved = new Map<string, GlueResolvedViews>();
   if (views !== undefined) {
     for (const [name, spec] of Object.entries(views)) {
@@ -1459,6 +1487,11 @@ export function generateGlueDeclarations(
       return `${rest}${paramNames[i]}${optional}: ${t}`;
     });
     const viewInfo = opts?.views?.get(method.name);
+    // A worker-marked export answers a Promise: the wrapper hands the call
+    // to the runtime's worker runner (one worker instance of the same
+    // module, the result crossing by value), so every row spells the
+    // awaited shape.
+    const worker = method.worker === true;
     // A view-mode result keeps its copy-mode type's identity (a typed array
     // over module memory) but spells the shape the payload's own law gives
     // it: byte-packed Bytes and byte-packed Array[byte] are both a
@@ -1507,6 +1540,25 @@ export function generateGlueDeclarations(
             : method.result;
     }
     const docs: string[] = [];
+    // The export's attached `///` run (the docs record): rendered as JSDoc
+    // first, so the author's words open the row's comment and the flavor's
+    // own annotations follow.
+    if (method.doc !== undefined) {
+      docs.push("  /**");
+      for (const line of method.doc.split("\n")) {
+        docs.push(line.trim() === "" ? "   *" : `   * ${line}`);
+      }
+      docs.push("   */");
+    }
+    if (worker) {
+      docs.push(
+        "  /** Long export (`#[export(worker)]`): answers a Promise — the call runs on a",
+        "   *  worker instance of this module (its own memory and heap, its own trap",
+        "   *  record), the result crossing by value; calls serialize in call order, and",
+        "   *  a trap rejects with the same RhoError the main instance throws.",
+        "   */",
+      );
+    }
     if (throwsDoc !== undefined) {
       docs.push(
         "  /** @throws " +
@@ -1542,7 +1594,8 @@ export function generateGlueDeclarations(
         "   */",
       );
     }
-    return [...docs, `  ${method.name}(${paramsDeclared.join(", ")}): ${result};`];
+    const row = `  ${method.name}(${paramsDeclared.join(", ")}): ${worker ? `Promise<${result}>` : result};`;
+    return [...docs, row];
   });
 
   // The `#[export]`-annotated types (ABI v7's type table): a type the module
@@ -2402,21 +2455,35 @@ export function generateGlue(
   runtimeNames.push("makeViews"); // the linear-memory view cache, always bound
   if (hasWrappedImports || hasRichFnSlots) runtimeNames.push("makeImportCodec");
   if (hasBuffers || hasTypeClasses || hasRichFnSlots) runtimeNames.push("isDetached");
+  // The byte views' DataView normalization (the detached-buffer refusal
+  // named inside it): needed exactly when a Bytes/Array[byte] parameter
+  // crosses.
+  if (abi.exports.some((e) => e.kind === "fn" && (e.params.some((p) => p.kind === "bytes" || p.kind === "array-byte")))) {
+    runtimeNames.push("byteViewBytes");
+  }
   if (hasBuffers || hasTypeClasses || hasRichFnSlots) runtimeNames.push("checkSpan"); // the reads' span law
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
   if (hasOptionalImports) runtimeNames.push("wasmBridgeFunction", "bridgeValType");
-  if (opts?.debug !== undefined) runtimeNames.push("RhoRuntimeError");
-  // The source map's release rendering (`build.sourcemap`): the trap path
-  // throws the runtime's RhoError with the translated stack. The import is
-  // ALIASED — a glue whose Result surface carries the typed Err carrier
-  // named `RhoError` (an unnamed module's bare spelling) would collide
-  // textually; the alias keeps both classes in one file, each with its own
-  // constructor and its own `name` value at run time ("RhoError" both — the
-  // string-matching hosts see the same word).
-  if (opts?.sourceMap !== undefined) runtimeNames.push("RhoError as __rhoTrapError", "translateWasmStack");
+  // The trap law's one carrier (declaration polish): every flavor's trap
+  // path rethrows the engine's RuntimeError as the runtime's RhoError — the
+  // debug carry with the record's words and the shadow stack, the release
+  // source-map carry with the translated stack, and the plain release carry
+  // with the record's kind words. The import is ALIASED — a glue whose
+  // Result surface carries the typed Err carrier named `RhoError` (an
+  // unnamed module's bare spelling) would collide textually; the alias
+  // keeps both classes in one file, each with its own constructor and its
+  // own `name` value at run time ("RhoError" both — the string-matching
+  // hosts see the same word).
+  runtimeNames.push("RhoError as __rhoTrapError");
+  if (opts?.sourceMap !== undefined) runtimeNames.push("translateWasmStack", "topWasmFrameLocation");
   if (hasProcExit || importPairs.some(([m]) => m === "rho_process")) runtimeNames.push("RhoExit"); // the process surface's exit throws the same shape
   if (hasFeatureProbes) runtimeNames.push("RhoFeatureUnsupported");
   runtimeNames.push("instantiateModule", "compileRhoModule", "checkAbiVersion", "RhoOOM", "defaultBinding");
+  // The worker runner (`#[export(worker)]`): the glue hands its own URL and
+  // the compiled module to the runtime's spawn, lazily at the first
+  // worker-marked call.
+  const hasWorkerExports = abi.exports.some((e) => e.kind === "fn" && e.worker === true);
+  if (hasWorkerExports) runtimeNames.push("spawnRhoGlueWorker");
   emit(`import { ${[...new Set(runtimeNames)].join(", ")} } from "@play-rho/runtime";`);
   emit("");
 
@@ -3109,6 +3176,14 @@ export function generateGlue(
   // gated off the bytes, a compiled Module off its own custom section, a
   // streamed fetch off the module the engine answers). A higher abiMinor
   // loads: its unknown clear-bit records never reach this glue's wrappers.
+  if (hasWorkerExports) {
+    // The worker runner posts the COMPILED module (structured-cloneable, no
+    // recompile in the worker), so load compiles explicitly here and hands
+    // the module object to both the instantiate and the runner.
+    emit("  const __rhoCompiled = source instanceof WebAssembly.Module ? source : compileRhoModule(source);");
+    emit("  source = __rhoCompiled;");
+    emit("");
+  }
   emit(
     `  const instance = await instantiateModule(source, imports, { requiredAbi: { major: ${abi.abiVersion.major}, minor: ${abi.abiVersion.minor} } });`,
   );
@@ -3118,6 +3193,22 @@ export function generateGlue(
   emit("  // checked by identity AND byte length, because the grow detaches the old");
   emit("  // ArrayBuffer whose detached length reads 0. The cache is the runtime's.");
   emit("  const V = makeViews(MEM);");
+  if (hasWorkerExports) {
+    emit("  // The worker runner (`#[export(worker)]`): one worker instance of this");
+    emit("  // module, spawned lazily at the first worker-marked call; every such");
+    emit("  // call serializes through it (the module's globals are one heap). The");
+    emit("  // runner imports THIS glue module at its own URL and loads it with the");
+    emit("  // worker flag set — the in-worker bindings run the FULL wrapper");
+    emit("  // machinery locally (validation, conversion, the trap rendering),");
+    emit("  // never delegating again: one worker per glue, no regress.");
+    emit("  const __rhoInWorker = options.worker === true;");
+    emit("  let __rhoWorker;");
+    emit(`  const __workerCall = (name, args) => {`);
+    emit(`    __rhoWorker ??= spawnRhoGlueWorker(import.meta.url, { loadName: ${JSON.stringify(names.load)}, module: __rhoCompiled });`);
+    emit(`    return __rhoWorker.call(name, args);`);
+    emit(`  };`);
+    emit("");
+  }
   // The OPTIONAL externs: each contributes no wasm import — the
   // glue writes every pair the host provided into the module's exported
   // `rho_optional` table at its recorded slot, wrapped exactly like a
@@ -3207,7 +3298,7 @@ export function generateGlue(
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
     emit(`    const at = offset > 0 ? __LOC(offset) : undefined;`);
-    emit(`    return at === undefined ? what : what + " at " + at;`);
+    emit(`    return { text: what, at };`);
     emit(`  };`);
     emit(`  const __TRACE = () => {`);
     emit(`    const { view, bytes } = V();`);
@@ -3231,14 +3322,17 @@ export function generateGlue(
     emit(`    if (rest > 0) parts.push("... " + rest + " more");`);
     emit(`    return parts.length > 0 ? parts.join(" ← ") : undefined;`);
     emit(`  };`);
-    emit(`  // A runtime error from a module call renders as the checked trap text`);
-    emit(`  // under the shadow call stack; an error the compiler did not`);
-    emit(`  // instrument (kind 0, a TypeError, an extern throw) passes through.`);
+    emit(`  // A runtime error from a module call rethrows as the runtime's`);
+    emit(`  // RhoError: the checked trap text under the shadow call stack, the`);
+    emit(`  // record's source offset resolved to its file:line:col in the at`);
+    emit(`  // field; an error the compiler did not instrument (kind 0, a`);
+    emit(`  // TypeError, an extern throw) passes through unwrapped.`);
     emit(`  const __rhoRethrow = (err) => {`);
     emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
-    emit(`    const what = __TRAP();`);
-    emit(`    if (what === null) return err;`);
-    emit(`    throw new RhoRuntimeError(what, __TRACE());`);
+    emit(`    const trap = __TRAP();`);
+    emit(`    if (trap === null) return err;`);
+    emit(`    const what = trap.at === undefined ? trap.text : trap.text + " at " + trap.at;`);
+    emit(`    throw new __rhoTrapError(what, __TRACE(), trap.at);`);
     emit(`  };`);
     if (debugCarry.leakReport === true) {
       emit(`  // The dev build's page-unload leak report: the allocation-log walk`);
@@ -3302,7 +3396,8 @@ export function generateGlue(
   // mappings are a few hundred words for a real program, the sources' names
   // only (the sources' TEXT stays in the .map file, where DevTools reads it).
   const smCarry = opts?.sourceMap;
-  if (smCarry !== undefined && debugCarry === undefined) {
+  if (debugCarry === undefined) {
+    if (smCarry !== undefined) {
     emit(`  // The source map's release rendering: the trap record's kind words,`);
     emit(`  // and the engine's wasm frames translated to their .rho lines.`);
     emit(`  const __SM = {`);
@@ -3313,6 +3408,8 @@ export function generateGlue(
     }
     emit(`    ],`);
     emit(`  };`);
+    }
+    emit(`  // The trap record's kind words, read back off the module's memory.`);
     emit(`  const __TRAP = () => {`);
     emit(`    const { view } = V();`);
     emit(`    const kind = view.getUint32(${TRAP_RECORD_ADDR}, true);`);
@@ -3346,18 +3443,35 @@ export function generateGlue(
     emit(`      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`);
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
-    emit(`    return what;`);
+    emit(`    return { text: what };`);
     emit(`  };`);
+    if (smCarry !== undefined) {
     emit(`  // A runtime error from a module call rethrows as RhoError: the kind`);
-    emit(`  // words, and the stack's wasm frames translated to their .rho lines.`);
+    emit(`  // words, the stack's wasm frames translated to their .rho lines, and`);
+    emit(`  // the top mapped frame's file:line:col as the error's at — the`);
+    emit(`  // release source location, through the source map's offset table.`);
     emit(`  // An error the map does not describe (a TypeError, an extern throw)`);
     emit(`  // passes through unwrapped, exactly as before.`);
     emit(`  const __rhoRethrow = (err) => {`);
     emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
-    emit(`    const what = __TRAP();`);
-    emit(`    if (what === null) return err;`);
-    emit(`    throw new __rhoTrapError(what, translateWasmStack(err.stack ?? "", __SM));`);
+    emit(`    const trap = __TRAP();`);
+    emit(`    if (trap === null) return err;`);
+    emit(`    const stack = err.stack ?? "";`);
+    emit(`    throw new __rhoTrapError(trap.text, translateWasmStack(stack, __SM), topWasmFrameLocation(stack, __SM));`);
     emit(`  };`);
+    } else {
+    emit(`  // A runtime error from a module call rethrows as RhoError: the kind`);
+    emit(`  // words, named the same way every build names a rho failure — no`);
+    emit(`  // table rides in this build, so the location stays unset.`);
+    emit(`  // An error the compile did not instrument (a TypeError, an extern`);
+    emit(`  // throw) passes through unwrapped.`);
+    emit(`  const __rhoRethrow = (err) => {`);
+    emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
+    emit(`    const trap = __TRAP();`);
+    emit(`    if (trap === null) return err;`);
+    emit(`    throw new __rhoTrapError(trap.text);`);
+    emit(`  };`);
+    }
     emit("");
   }
 
@@ -3437,9 +3551,10 @@ export function generateGlue(
     emit("          continue;");
     emit("        }");
     emit(`        if (s.k === "bytes" || s.k === "array-byte") {`);
-    emit(`          if (!(v instanceof Uint8Array)) fail("the callback", "argument " + i, "a Uint8Array");`);
-    emit(`          if (v.length > ${MAX_BYTES}) fail("the callback", "argument " + i, "a Uint8Array of at most ${MAX_BYTES} " + (s.k === "array-byte" ? "elements" : "bytes"));`);
-    emit(`          if (v.byteLength === 0 && isDetached(v)) fail("the callback", "argument " + i, "a live Uint8Array (one over a detached ArrayBuffer is refused)");`);
+    emit(`          const viewOk = v instanceof Uint8Array || v instanceof Uint8ClampedArray || v instanceof DataView;`);
+    emit(`          if (!viewOk) fail("the callback", "argument " + i, "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)");`);
+    emit(`          if (v.length > ${MAX_BYTES}) fail("the callback", "argument " + i, "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView) of at most ${MAX_BYTES} " + (s.k === "array-byte" ? "elements" : "bytes"));`);
+    emit(`          if (v.byteLength === 0 && isDetached(v)) fail("the callback", "argument " + i, "a live byte view (one over a detached ArrayBuffer is refused)");`);
     emit("          continue;");
     emit("        }");
     emit("        switch (s.s) {");
@@ -3715,14 +3830,13 @@ export function generateGlue(
         return expDefaults[i] !== undefined ? `arg${i} = ${jsDefaultLiteral(expDefaults[i]!)}` : `arg${i}`;
       })
       .join(", ");
-    emit(`  const ${methodBinding} = (${wrapperParams}) => {`);
-    // The debug carry wraps every method body: a checked trap renders as
-    // the record's text under the shadow call stack (the TypeError law is
-    // untouched — validation failures pass through the rethrower as they
-    // are). A source-map release carry wraps the same way: the rethrower
-    // translates the engine's wasm frames to their .rho lines. A plain
-    // release build wraps nothing.
-    if (debugCarry !== undefined || smCarry !== undefined) {
+    emit(`  const ${methodBinding} = ${exp.worker === true ? "async " : ""}(${wrapperParams}) => {`);
+    // Every flavor wraps the method body: a checked trap rethrows as the
+    // runtime's RhoError — the debug carry's rendering under the shadow
+    // stack, the release source-map carry's translated stack, the plain
+    // release's kind words (the TypeError law is untouched — validation
+    // failures pass through the rethrower as they are).
+    {
       emit("    try {");
     }
     // Validate everything first: no allocation, no crossing on a wrong call.
@@ -3777,6 +3891,18 @@ export function generateGlue(
         : JSON.stringify(expectedOf(param));
       emit(`    if (!(${check})) fail(${JSON.stringify(exp.name)}, ${label}, ${expected});`);
     });
+    if (exp.worker === true) {
+      // The worker export's law: validated HERE (nothing crosses until every
+      // argument is checked), then the main-side wrapper hands the validated
+      // arguments to the worker instance — it builds its own objects, calls
+      // the module, and posts the answer by value. The in-worker binding
+      // (the runner loads with the worker flag set) falls through to the
+      // ordinary machinery below: the same conversion, the same trap
+      // rendering, no second delegation.
+      emit(
+        `    if (!__rhoInWorker) return await __workerCall(${JSON.stringify(exp.name)}, [${exp.params.map((_, i) => `arg${i}`).join(", ")}]);`,
+      );
+    }
     // Encode rich parameters. A flat-shape composite (the canonical-flat
     // wire) contributes its SLOT VALUES to the call arguments instead — no
     // allocation, no build walk; the module's thunk door re-assembles the
@@ -3856,6 +3982,15 @@ export function generateGlue(
         emit(
           `    const ${encoded} = Array.isArray(arg${i}) ? arg${i}.map((x) => typeof x === "bigint" ? x : BigInt(x)) : arg${i};`,
         );
+      } else if (param.kind === "bytes" || param.kind === "array-byte") {
+        // The byte views (Uint8Array, Uint8ClampedArray, DataView — the
+        // check accepted them) normalize once here: a DataView has no
+        // `length` and no `set()`, so it reads through its wrapped region
+        // as one Uint8Array; the typed views pass through unchanged (zero
+        // copy either way).
+        emit(
+          `    const ${encoded} = arg${i} instanceof DataView ? byteViewBytes(arg${i}, fail, ${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}) : arg${i};`,
+        );
       } else if (i === restParam) {
         // The rest array packs from the plain JS array the wrapper gathered.
         emit(`    const ${encoded} = arg${i};`);
@@ -3876,7 +4011,7 @@ export function generateGlue(
       const unit = isByteElem ? "elements" : "bytes";
       const expected = JSON.stringify(`${expectedOf(param)} of at most ${bound} ${unit}`);
       emit(`    if (${encoded}.length > ${bound}) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${expected});`);
-      emit(`    if (${encoded}.byteLength === 0 && isDetached(${encoded})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${JSON.stringify("a live Uint8Array (one over a detached ArrayBuffer is refused)")});`);
+      emit(`    if (${encoded}.byteLength === 0 && isDetached(${encoded})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${JSON.stringify("a live byte view (one over a detached ArrayBuffer is refused)")});`);
       buffers.push({ arg: i, encoded, len: `${encoded}.length`, ptr: `p${i}` });
     });
     // Allocate + fill (views refreshed: ALLOC may grow memory). A string
@@ -4177,9 +4312,7 @@ export function generateGlue(
         emit("    return out;");
       }
     }
-    if (debugCarry !== undefined || smCarry !== undefined) {
-      emit("    } catch (err) { throw __rhoRethrow(err); }");
-    }
+    emit("    } catch (err) { throw __rhoRethrow(err); }");
     emit("  };");
     emit("");
   }

@@ -299,11 +299,13 @@ describe("diagnostics code census", () => {
     // unit-return refusals), E0249 the fn-value position family (an fn value
     // crosses OUT only as an extern's parameter) and E0250 the fn invoke set
     // family (the callback's signature carries the invoke set within the
-    // area bound), E0251 the handle capability law (an extern handle is a
-    // capability: no clone, no export-side mark) and E0252 the extern
-    // class member law (one host door per declared shape); the next new
-    // family takes E0253.
-    for (let n = 200; n <= 252; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // area bound), E0251 the layout constants' shape family (sizeOf /
+    // alignOf / offsetOf asked off the law), E0252 the worker export's
+    // module law (a worker-marked export beside a required extern), E0253
+    // the handle capability law (an extern handle is a capability: no
+    // clone, no export-side mark) and E0254 the extern class member law
+    // (one host door per declared shape); the next new family takes E0255.
+    for (let n = 200; n <= 254; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0214: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held
@@ -317,8 +319,10 @@ describe("diagnostics code census", () => {
     // cast, W0212 the manual-unwrap-or style lint, W0213 the checker's
     // unknown-build-time-override warning (the build-define landing), and
     // W0214 the language server's too-large-document skip (the degrade
-    // law's one diagnostic). The next lint family takes W0215.
-    for (let n = 200; n <= 214; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // law's one diagnostic), and W0215 the worker export's
+    // discarded-output warning (the #[export(worker)] landing). The next
+    // lint family takes W0216.
+    for (let n = 200; n <= 215; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {

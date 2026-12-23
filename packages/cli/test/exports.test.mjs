@@ -270,9 +270,9 @@ describe("cli: generateGlueDeclarations", () => {
     const glue = generateGlue(wasm, [], { moduleName: "demo" });
     assert.ok(glue, "the glue generates");
     assert.ok(glue.js.includes("const total = (arg0, ...arg1) =>"), "the wrapper spells the JS rest");
-    assert.ok(glue.dts.includes("total(a: number, ...rest: number[] | Int32Array): number;"), "the declarations spell the rest");
+    assert.ok(glue.dts.includes("total(a: number, ...rest: readonly number[] | Int32Array): number;"), "the declarations spell the rest (the plain arm readonly — the wrapper packs it)");
     const decls = generateGlueDeclarations(walkDeclarableMethods(wasm, []), { moduleName: "demo" });
-    assert.ok(decls.text.includes("total(a: number, ...rest: number[] | Int32Array): number;"), "the declarations-only flavor spells the rest");
+    assert.ok(decls.text.includes("total(a: number, ...rest: readonly number[] | Int32Array): number;"), "the declarations-only flavor spells the rest");
   });
 
   it("the glue's oom hook throws the runtime's RhoOOM over the hook's two facts; a debug carry also renders the location", () => {

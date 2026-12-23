@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0215 for warnings, E0254 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0216 for warnings, E0255 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -104,10 +104,10 @@ describe("diagnostics numbering law", () => {
     // driver's module-shadowing warning took W0210, and the checker's
     // redundant-widening-cast lint took W0211, and the manual-unwrap-or
     // style lint took W0212, and the checker's unknown-build-time-override
-    // warning took W0213, and the language server's too-large-document
-    // skip took W0214 (the degrade law's one diagnostic), so the warning
-    // block's next
-    // family takes W0215; the checker block ran through
+    // warning took W0213, the language server's too-large-document skip
+    // took W0214 (the degrade law's one diagnostic), and the worker mark's
+    // discarded-output warning took W0215, so the warning block's next
+    // family takes W0216; the checker block ran through
     // E0221 (the drop hook's impl law), E0222 (the trait impl membership
     // law), E0223 (the inline-enum placements family) and E0224 (the import
     // file spellings family — an import names a module, never a file), and
@@ -133,12 +133,15 @@ describe("diagnostics numbering law", () => {
     // optional-dispatch and its unit-return refusals), E0249 the fn-value
     // position family (an fn value crosses OUT only as an extern's
     // parameter), E0250 the fn invoke set family (the callback's
-    // signature carries the invoke set within the area bound), E0251
-    // the layout constants' shape family (sizeOf / alignOf / offsetOf
-    // asked off the law), E0252 the handle capability law (an extern
-    // handle is a capability: no clone, no export-side mark) and E0253
+    // signature carries the invoke set within the area bound), E0251 the
+    // layout constants' shape family (sizeOf / alignOf / offsetOf asked
+    // off the law — a type argument that is not a type name, an arity off
+    // the law, an offsetOf whose field name is not a string literal),
+    // E0252 the worker export's module law (a worker-marked export beside
+    // a required extern), E0253 the handle capability law (an extern
+    // handle is a capability: no clone, no export-side mark) and E0254
     // the extern class member law (one host door per declared shape) —
-    // so the next family takes E0254 —
+    // so the next family takes E0255 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -164,8 +167,8 @@ describe("diagnostics numbering law", () => {
         `${block}: the documented next code must be the block's first free slot`,
       );
     }
-    assert.equal(documented.get("W02"), "W0215");
-    assert.equal(documented.get("E02"), "E0254");
+    assert.equal(documented.get("W02"), "W0216");
+    assert.equal(documented.get("E02"), "E0255");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

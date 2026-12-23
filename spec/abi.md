@@ -120,7 +120,17 @@ bundler plugins' gate). The additions so far: 1.1 the panic-hook and
 variadic-exports records, 1.2 the VALUE-kind alphabet's growth, 1.3 the
 link and core records, 1.4 the `fn` VALUE kind (chapter 5's closures-out
 crossing, the `rho_invoke` / `rho_js_release` specification exports
-beside it — the spec's frozen export list grows by two names).
+beside it — the spec's frozen export list grows by two names), 1.5 the
+`handle` VALUE kind (chapter 5's handle face — the exported types' face
+bytes and the `rho_release` specification export beside the fn kind's
+two), 1.6 the alphabet's next growth, the `array-packed` kind (edge 22 —
+the packed-element array an `Array[S]` over a `#[repr(packed)]` struct
+crosses OUT through, chapter 5's collection law), 1.7 the docs and
+worker-exports records (the exports' attached `///` runs and the
+`#[export(worker)]` marks — declaration polish) beside the
+`extern-handle` VALUE kind (code 23 — chapter 5's alphabet row, the
+`extern "ns" type/class` declarations' opaque host-object references,
+the `rho.js_release` import the drop walk fires).
 
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law).
@@ -199,6 +209,8 @@ The assigned record kinds, in the fixed order:
 | 10 | core | library builds | `u32 nameCount` × `name` — the `rho.core` registry names the module imports, the negotiation list a host provisions a core instance against (chapter 9) |
 | 11 | panic-hook | no | one byte: 1 when the module's reachable code registers a panic hook (chapter 3's fire law), absent from every build that registers none |
 | 12 | variadic-exports | no | `u32:n name^n` — the exports whose last parameter is a variadic rest (`rest: T...`), in the export table's order; written with a clear must-understand bit and only when `n > 0`, so a module that exports no variadic function is byte-identical to a build that knows none |
+| 13 | docs | no | `u32:n (name run)^n` — the exports whose declarations carry an attached `///` doc run, keyed by export name in the export table's order, the run one `\n`-joined string; written with a clear must-understand bit and only when `n > 0`, so an undocumented module is byte-identical to a build that knows none; the consumer's declaration generator renders the run as the row's JSDoc |
+| 14 | worker-exports | no | `u32:n name^n` — the exports marked `#[export(worker)]` (the long-export law: the generated glue answers the call with a `Promise`, the call running on a worker instance of the same module, the result crossing by value), in the export table's order; written with a clear must-understand bit and only when `n > 0` |
 
 Kind 0 is not a record and refuses. The required kinds 1..7 must appear
 exactly once, in the fixed order — a duplicate, an out-of-order record or
@@ -207,9 +219,10 @@ library build's section, each exactly once, in the fixed order; a program
 module carries neither, and its section is byte-identical to the shape
 that never knew the grammar. Every record the emitter
 of this grammar writes carries the must-understand bit — the exceptions
-are the two optional annotations, the panic-hook record (kind 11) and
-the variadic-exports record (kind 12), each an annotation a 1.0 reader
-may step over, so both ride CLEAR bits and are written only when their
+are the four optional annotations, the panic-hook record (kind 11), the
+variadic-exports record (kind 12), the docs record (kind 13) and the
+worker-exports record (kind 14), each an annotation a 1.0 reader
+may step over, so all ride CLEAR bits and are written only when their
 content stands (a hook-less build's section ends at the imports record,
 the byte-identity default, and so does a module that exports no variadic
 function); a reader meeting
@@ -1332,6 +1345,30 @@ The export surface has three classes, and the law separates them:
   and a method's parameters keep the fn kind's laws: an `fn` parameter
   refuses at the position law (E0249; the callable is the extern side's
   kind, the invoke set E0250's alone).
+- **The worker mark** — `#[export(worker)]` on an exported `pub fn`
+  (or the second argument of a rename, `#[export("jsName", worker)]`) —
+  is the long-export law: the generated glue answers the export's call
+  with a `Promise`, the call running on a worker instance of the same
+  module (its own linear memory, its own heap, its own trap records),
+  the result crossing by value through the worker runner's postMessage
+  protocol (the runtime package's; the compiled module posts once and
+  every call reuses the one worker the glue spawns lazily at the first
+  worker-marked call). The mark rides the section as the worker-exports
+  record (chapter 2's kind 14) and the declarations spell the row
+  `Promise<T>`. The mark is a module-level law: a worker instance binds
+  no host function — its import table carries the WASI shims (whose
+  writes discard) and the built-in groups' defaults, and a JavaScript
+  function cannot cross postMessage — so an export marked worker beside
+  a REQUIRED extern refuses at the checker (E0251); an `optional` extern
+  stays legal, its worker-side slot null (the documented absent-binding
+  law: an optional call in the worker traps naming the extern). A direct
+  print in the worker-marked body warns (W0215) — the worker's stdout is
+  discarded, the main thread owns the program's output channel — and a
+  `[web.views]` entry naming a worker-marked export refuses the build
+  (a view wraps the main instance's memory; the worker instance's
+  regions cross no postMessage). A build with the threads feature
+  refuses the spawn at run time by name: a worker instance shares no
+  memory pool with the page.
 - **Source names** — the default mode's exports: a module that carries no
   `#[export]` keeps the entry-file rule — every root-module `pub fn` exports
   under its own name, verbatim. `main` is the program entry: a unit `main`

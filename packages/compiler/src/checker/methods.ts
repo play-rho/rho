@@ -2329,13 +2329,13 @@ return class extends Base {
     void recvType;
     void expected;
     // `.clone()` on a handle refuses with the capability law's own code
-    // (E0252) before the surface walk — the Clone mixin owns the wording,
+    // (E0253) before the surface walk — the Clone mixin owns the wording,
     // the handle law owns the code.
     if (callee.field === "clone" && expr.args.length === 0) {
       this.error(
-        `cannot clone a value of type '${typeName(recvType)}' — an extern handle is a capability (E0252): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`,
+        `cannot clone a value of type '${typeName(recvType)}' — an extern handle is a capability (E0253): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`,
         callee.fieldSpan,
-        "E0252",
+        "E0253",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -2443,7 +2443,7 @@ return class extends Base {
         this.error(
           `'${cls.name}.${fieldTarget.field}' declares no setter — the property is read-only (the getter '${getter.mangled}' answers reads only)`,
           fieldTarget.fieldSpan,
-          "E0253",
+          "E0254",
         );
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
@@ -2464,7 +2464,7 @@ return class extends Base {
       this.error(
         `cannot '${stmt.op}' a property of '${cls.name}': the setter door writes whole values — read the property into a local first, then write it back`,
         fieldTarget.fieldSpan,
-        "E0253",
+        "E0254",
       );
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;

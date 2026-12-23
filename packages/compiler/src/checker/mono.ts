@@ -1805,6 +1805,15 @@ return class extends Base {
           );
         }
       }
+      // The worker form names a function export: a type crosses by value (or
+      // as the handle face's held pointers) and carries no worker mode.
+      if (attr.worker === true) {
+        this.error(
+          `#[export(worker)] on '${item.name}' — the worker form names a function export (the long-running call a worker instance answers); a type crosses by value and carries no worker mode — drop the mark`,
+          item.nameSpan,
+          "E0225",
+        );
+      }
       if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
         if (!item.isPub) {
           this.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0225", {
@@ -2126,6 +2135,7 @@ return class extends Base {
         params,
         returnType,
         declSpan: decl.span,
+        ...(decl.doc !== undefined ? { doc: decl.doc } : {}),
         ...(variadicMarker !== undefined ? { variadic: variadicMarker } : {}),
       };
       // A variadic function never returns a view: the rest array is built at
@@ -2180,6 +2190,12 @@ return class extends Base {
         } else {
           exportJsNames.set(decl.name, { name: decl.name, nameSpan: decl.nameSpan });
           sig.isExport = true;
+        }
+        // The worker mark rides the same attribute the rename does; a
+        // default-mode `pub fn` export carries no attribute at all.
+        const exportAttr = exportAttrOf(decl);
+        if (exportAttr?.worker === true) {
+          sig.workerExport = true;
         }
       }
       this.functions.set(decl.name, sig);
@@ -2245,6 +2261,30 @@ return class extends Base {
         for (const method of entry.decl.methods) {
           report(seen, method.name, "inherent", method.nameSpan);
         }
+      }
+    }
+
+    // The worker export's module law (E0252): a `#[export(worker)]` export
+    // needs a module a worker instance can instantiate — the worker binds
+    // the WASI shims and the built-in groups' defaults, but a REQUIRED
+    // extern is a host FUNCTION, and a JS function cannot cross postMessage.
+    // The refusal names the externs, once per worker-marked export; an
+    // `optional` extern stays legal (the worker leaves its slot null — the
+    // documented absent-binding law).
+    const requiredExterns: string[] = [];
+    for (const [name, sig] of this.functions) {
+      if (sig.extern !== undefined && sig.extern.optional !== true) {
+        requiredExterns.push(`${sig.extern.module}.${sig.extern.wasmName ?? sig.extern.name}`);
+      }
+    }
+    if (requiredExterns.length > 0) {
+      for (const [name, sig] of this.functions) {
+        if (sig.workerExport !== true) continue;
+        this.error(
+          `#[export(worker)] on '${sig.exportName ?? name}' — the module imports the host function${requiredExterns.length === 1 ? "" : "s"} ${requiredExterns.map((e) => `'${e}'`).join(", ")}, and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make ${requiredExterns.length === 1 ? "that extern" : "those externs"} optional`,
+          sig.nameSpan,
+          "E0252",
+        );
       }
     }
   }

@@ -1234,6 +1234,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   },
   {
     code: "E0252",
+    name: "worker-export-required-extern",
+    phase: "type checker",
+    family: "the worker export's module law",
+    summary:
+      "a `#[export(worker)]` export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage",
+    cause:
+      "the worker mark (`#[export(worker)]`) is the long-export law: the generated glue runs the call on a worker instance of the same module, whose import table binds the WASI shims and the built-in groups' defaults only. A REQUIRED extern (`extern \"ns\" fn ...;` without `optional`) is a host function the instance must be handed at instantiation, and a JavaScript function cannot cross postMessage to the worker — the instantiation would fail with a missing import the caller cannot supply",
+    fix:
+      "drop the worker mark, or make the extern(s) optional (`extern \"ns\" optional fn ...;`) so the worker instance leaves their slots null — an optional call in the worker traps naming the extern, the documented absent-binding law",
+    example:
+      "#[export(worker)] on 'crunch' — the module imports the host function 'env.fetch', and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make that extern optional",
+    repro: {
+      source:
+        'extern "env" fn fetch(s: string) -> i32;\n#[export(worker)]\npub fn crunch(n: i32) -> i32 {\n  n * 2\n}\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
+    code: "E0253",
     name: "handle-capability",
     phase: "type checker",
     family: "the handle capability law",
@@ -1244,14 +1262,14 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "pass the handle (an assignment copies the reference, one more module-side reference on the same host object), or clone the DATA you need out of the host object through its declared members instead of the handle itself; drop the `pub`/`#[export]` mark, spell a namespace of the host's own, and keep handles out of types a `toJson`/`show` synthesis must walk",
     example:
-      "cannot clone a value of type 'Element' — an extern handle is a capability (E0252): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
+      "cannot clone a value of type 'Element' — an extern handle is a capability (E0253): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
     repro: {
       source:
         'extern "dom" class Element {\n  new();\n  get tag() -> string;\n}\nfn main() -> i32 {\n  let a = Element.new();\n  let b = a.clone();\n  return 0;\n}',
     },
   },
   {
-    code: "E0253",
+    code: "E0254",
     name: "extern-class-member",
     phase: "type checker",
     family: "the extern class member law",
@@ -1537,6 +1555,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example:
       "this document is too large to analyze (1572864 bytes; the limit is 1048576) — the language server skips it rather than serve a half-answer",
   },
+  {
+    code: "W0215",
+    name: "worker-export-prints",
+    phase: "type checker",
+    family: "the worker export's discarded output",
+    summary:
+      "a `#[export(worker)]` export whose body prints directly — a worker instance's stdout is discarded, so the text never reaches the caller",
+    cause:
+      "the worker mark runs the call on a worker instance whose `fd_write` discards its bytes (the pool's stdout discipline: the main thread owns the program's output channel), and the worker's output channel crosses no postMessage. A direct print/println/eprint/eprintln call in the worker-marked body writes text the caller never sees — the call runs, the words vanish",
+    fix:
+      "return the text instead (`-> string`), or drop the worker mark if the output is the point; a logging call whose text is deliberately disposable can silence the warning by dropping the mark from that one export",
+    example:
+      "#[export(worker)] on 'crunch': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark",
+    repro: {
+      source:
+        '#[export(worker)]\npub fn crunch(n: i32) -> i32 {\n  print("crunching", n);\n  n * 2\n}\nfn main() -> i32 { 0 }',
+    },
+  },
 ];
 
 /**
@@ -1585,8 +1621,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0253 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families (allocated on master — the double wrap, the optional dispatch and the unit return; the rows land here with the merge), E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the handle capability law, E0253 the extern class member law) and the next checker family takes the table's next code",
-    next: "E0254",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0254 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law) and the next checker family takes the table's next code",
+    next: "E0255",
   },
   {
     prefix: "E03",
@@ -1613,8 +1649,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic); append-only, so the next lint family takes the table's next code",
-    next: "W0215",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning; append-only, so the next lint family takes the table's next code",
+    next: "W0216",
   },
 ];
 

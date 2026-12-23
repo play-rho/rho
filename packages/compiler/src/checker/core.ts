@@ -1398,6 +1398,7 @@ export interface Checker {
   ): void;
   lintStructReferenceCycles(module: Module): void;
   checkRealTimeFunctions(module: Module): void;
+  warnWorkerExports(module: Module): void;
   pushScope(): void;
   popScope(): void;
   declareLocal(

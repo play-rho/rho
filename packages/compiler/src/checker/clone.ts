@@ -156,9 +156,9 @@ return class extends Base {
    */
   cloneReceiverNote(recvType: RhoType): string | undefined {
     // The handle's own voice (item 084's sibling law): a handle is a
-    // capability — the E0252 code, the wording naming the one-object law.
+    // capability — the E0253 code, the wording naming the one-object law.
     if (recvType.kind === "handle") {
-      return `an extern handle is a capability (E0252): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`;
+      return `an extern handle is a capability (E0253): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`;
     }
     if (recvType.kind === "fn") {
       return "closures and function values never copy — the value is its environment, and assignment already shares it; write the closure you mean at the use site";
