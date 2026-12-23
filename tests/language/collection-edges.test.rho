@@ -1,0 +1,202 @@
+// title: language — collection edge laws through the real pipeline
+//
+// In-code pins for the empty-container, boundary-key and growth edges the
+// workhorse surfaces ride, in the std/test form whose exit status is the
+// verdict: the empty Map and Set answer their reads and iterate zero times;
+// a cleared array reuses; the empty-string, astral and overwrite key edges
+// behave by content; removal then reinsertion restores the entry; keys()
+// and values() are snapshots whose order is the loop order; and an array
+// pushed far past its growth boundaries reads back exactly, with insert(0)
+// splicing the head. The live-object law rides the harness: every table and
+// array here dies before main returns, and the run leaks nothing.
+
+import "std/test";
+
+fn setSum(s: Set[string]) -> i32 {
+  let mut total = 0;
+  for x in s {
+    total += x.len();
+  }
+  total
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // ---- the empty Map: every read answers its absence, the loop sees nothing
+  let mut empty: Map[string, i32] = Map.new();
+  let s = test.eqI32(s, "a fresh map's len is 0", 0, empty.len());
+  let s = test.eqBool(s, "get on an empty map answers None", true, empty.get("k").isNone());
+  let s = test.eqBool(s, "has on an empty map answers false", false, empty.has("k"));
+  let s = test.eqBool(s, "remove on an empty map answers false", false, empty.remove("k"));
+  let emptyKeys = empty.keys();
+  let emptyVals = empty.values();
+  let s = test.eqI32(s, "keys() on an empty map is the empty snapshot", 0, emptyKeys.len());
+  let s = test.eqI32(s, "values() on an empty map is the empty snapshot", 0, emptyVals.len());
+  let mut flatVisits = 0;
+  for kv in empty {
+    flatVisits += kv.1;
+  }
+  let s = test.eqI32(s, "a flat loop over an empty map visits nothing", 0, flatVisits);
+  let mut ordVisits = 0;
+  let mut ordSum = 0;
+  for i, kv in empty {
+    ordVisits += 1;
+    ordSum += i + kv.1;
+  }
+  let s = test.eqI32(s, "an ordinal loop over an empty map yields nothing", 0, ordVisits);
+  let s = test.eqI32(s, "the empty map's ordinal sum stays 0", 0, ordSum);
+
+  // ---- the empty Set: membership, removal and the loop's zero visits
+  let mut emptySet: Set[string] = Set.new();
+  let s = test.eqI32(s, "a fresh set's len is 0", 0, emptySet.len());
+  let s = test.eqBool(s, "has on an empty set answers false", false, emptySet.has("x"));
+  let s = test.eqBool(s, "remove on an empty set answers false", false, emptySet.remove("x"));
+  let s = test.eqI32(s, "a loop over an empty set visits nothing", 0, setSum(emptySet));
+
+  // ---- clear-then-reuse: the emptied array takes new pushes at the front
+  let mut reuse: Array[string] = ["a", "b", "c"];
+  reuse.clear();
+  let s = test.eqI32(s, "clear empties the array", 0, reuse.len());
+  let s = test.eqBool(s, "first on the cleared array answers None", true, reuse.first().isNone());
+  let s = test.eqBool(s, "last on the cleared array answers None", true, reuse.last().isNone());
+  let mut walkedAfterClear = 0;
+  for x in reuse {
+    walkedAfterClear += 1;
+  }
+  let s = test.eqI32(s, "the cleared array loops zero times", 0, walkedAfterClear);
+  reuse.push("fresh");
+  let s = test.eqStr(s, "a push after clear lands at index 0", "fresh", reuse.get(0));
+  let s = test.eqI32(s, "the reused array's len grows from zero", 1, reuse.len());
+  reuse.truncate(0);
+  let s = test.eqI32(s, "truncate(0) leaves the empty array", 0, reuse.len());
+  reuse.push("again");
+  let s = test.eqStr(s, "the truncated array reuses too", "again", reuse.get(0));
+
+  // ---- boundary keys and values: the empty string, the astral plane
+  let mut m: Map[string, string] = Map.new();
+  m.set("", "empty key");
+  let s = test.eqStr(s, "the empty-string key hits by content", "empty key", m.getOr("", ""));
+  let s = test.eqBool(s, "the empty-string key is present", true, m.has(""));
+  m.set("😀", "astral key");
+  let s = test.eqStr(s, "an astral key hits by its UTF-8 bytes", "astral key", m.getOr("😀", ""));
+  m.set("🌍", "héllo 🌍");
+  let s = test.eqStr(s, "a unicode value rides the table untouched", "héllo 🌍", m.getOr("🌍", ""));
+  let s = test.eqI32(s, "three distinct keys, three entries", 3, m.len());
+
+  // ---- key collision with overwrite: one entry, the latest value
+  let mut ow: Map[string, i32] = Map.new();
+  ow.set("k", 1);
+  ow.set("k", 2);
+  ow.set("k", 3);
+  let s = test.eqI32(s, "an overwrite collision keeps one entry", 1, ow.len());
+  let s = test.eqI32(s, "the overwrite stored the latest value", 3, ow.getOr("k", -1));
+  let owKeys = ow.keys();
+  let s = test.eqI32(s, "the keys() snapshot counts distinct keys only", 1, owKeys.len());
+
+  // ---- the delete-then-get-again law: removal really removes, reinsertion restores
+  let s = test.eqBool(s, "remove answers present", true, ow.remove("k"));
+  let s = test.eqBool(s, "the removed key reads absent", false, ow.has("k"));
+  let s = test.eqBool(s, "get after remove answers None", true, ow.get("k").isNone());
+  let s = test.eqBool(s, "a second remove answers absent", false, ow.remove("k"));
+  ow.set("k", 9);
+  let s = test.eqI32(s, "the reinserted key hits its new value", 9, ow.getOr("k", -1));
+  let s = test.eqI32(s, "the reinsertion holds one entry", 1, ow.len());
+
+  // ---- keys() and values() are snapshots: later table changes stay out
+  let mut snap: Map[string, i32] = Map.new();
+  snap.set("a", 1);
+  snap.set("b", 2);
+  let keySnap = snap.keys();
+  let valSnap = snap.values();
+  snap.set("c", 3);
+  snap.set("a", 100);
+  let s = test.eqI32(s, "the keys() snapshot ignores later inserts", 2, keySnap.len());
+  let s = test.eqI32(s, "the values() snapshot ignores later inserts", 2, valSnap.len());
+  let s = test.eqStr(s, "the snapshot's first key is the old table's", "a", keySnap.get(0));
+  let s = test.eqI32(
+    s,
+    "the values() snapshot carries the old values, not the overwrite",
+    3,
+    valSnap.get(0) + valSnap.get(1),
+  );
+  let s = test.eqI32(
+    s,
+    "the snapshot's key still answers through the live map",
+    100,
+    snap.getOr(keySnap.get(0), 0),
+  );
+
+  // ---- keys()' order is the loop order (the snapshot walks the same slots)
+  let mut ord: Map[string, i32] = Map.new();
+  ord.set("alpha", 1);
+  ord.set("😀", 2);
+  ord.set("", 3);
+  ord.set("bb", 4);
+  let ordKeys = ord.keys();
+  let mut viaKeys = "";
+  for k in ordKeys {
+    viaKeys += "[${k}]";
+  }
+  let mut viaLoop = "";
+  for kv in ord {
+    viaLoop += "[${kv.0}]";
+  }
+  let s = test.eqStr(s, "keys() spells the loop's own order", viaKeys, viaLoop);
+
+  // ---- Set membership edges: the empty string and the astral plane dedup
+  let mut members: Set[string] = Set.new();
+  members.add("");
+  members.add("");
+  members.add("😀");
+  members.add("😀");
+  members.add("😀");
+  let s = test.eqI32(s, "empty-string and astral members dedup by content", 2, members.len());
+  let s = test.eqBool(s, "the empty string is a member", true, members.has(""));
+  let s = test.eqBool(s, "the astral member is present", true, members.has("😀"));
+  let s = test.eqBool(s, "removing a member answers present", true, members.remove("😀"));
+  let s = test.eqBool(s, "the removed member is gone", false, members.has("😀"));
+  let s = test.eqBool(s, "removing it again answers absent", false, members.remove("😀"));
+  members.add("😀");
+  let s = test.eqBool(s, "a re-added member is present again", true, members.has("😀"));
+  let s = test.eqI32(s, "the re-add restored exactly one entry", 2, members.len());
+
+  // ---- Array growth: push far past the doubling boundaries, read back exact
+  let mut grown: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 300 {
+    grown.push(i * 7 % 1000);
+    i += 1;
+  }
+  let s = test.eqI32(s, "the grown array holds every push", 300, grown.len());
+  let s = test.eqI32(s, "the first element survived the growth", 0, grown.get(0));
+  let s = test.eqI32(s, "a mid element reads back exact", 50, grown.get(150));
+  let s = test.eqI32(s, "the last element reads back exact", 93, grown.get(299));
+  let mut growthOk = true;
+  i = 0;
+  while i < 300 {
+    if grown.get(i) != i * 7 % 1000 {
+      growthOk = false;
+    }
+    i += 1;
+  }
+  let s = test.eqBool(s, "every element reads back in push order", true, growthOk);
+  let popped = grown.pop();
+  let s = test.eqI32(s, "pop returns the last pushed element", 93, popped);
+  let s = test.eqI32(s, "pop shrinks the array by one", 299, grown.len());
+
+  // ---- insert at 0: the front splice the mutator family's other edge
+  let mut head: Array[i32] = [10, 20, 30];
+  head.insert(0, 5);
+  let s = test.eqI32(s, "insert(0) puts the value at the front", 5, head.get(0));
+  let s = test.eqI32(s, "insert(0) slides the whole tail", 30, head.get(3));
+  let s = test.eqI32(s, "insert(0) grows the array by one", 4, head.len());
+  let taken = head.removeAt(0);
+  let s = test.eqI32(s, "removeAt(0) takes the inserted element", 5, taken);
+  let s = test.eqI32(s, "removeAt(0) restores the array", 3, head.len());
+  let s = test.eqI32(s, "the restored array keeps its order", 10, head.get(0));
+  let s = test.eqI32(s, "the restored tail still reads back", 30, head.get(2));
+
+  println(test.report(s));
+  test.exitCode(s)
+}
