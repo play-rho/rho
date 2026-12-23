@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { compile, compileProject, instantiateRho, rhoClockGroupFor, rhoEnvGroupFor, rhoProcessGroupFor } from "../../../packages/compiler/dist/src/index.js";
 import { diskResolver } from "../../../tools/import-resolver.mjs";
 import { listExamples } from "../../../tools/examples.mjs";
-import { GUIDE_SECTIONS, GUIDE_FACTS, quizAnswers } from "../src/assets/guide-blocks.ts";
+import { GUIDE_SECTIONS, GUIDE_FACTS, quizAnswers, GUIDE_QUIZ_ANSWERS } from "../src/assets/guide-blocks.ts";
 import { renderGuideSections } from "../src/assets/guide-render.ts";
 import { GUIDE_COPY } from "../src/assets/guide-copy.ts";
 
@@ -287,6 +287,14 @@ describe("the guide corpus (the typed block model)", () => {
     const answers = quizAnswers();
     for (const quiz of allQuizzes()) {
       assert.equal(answers.get(quiz.id), quiz.answer, `quizAnswers() disagrees with the model for '${quiz.id}'`);
+    }
+    // The page chunk's own answer table (what the route grades with) must
+    // carry exactly the model's answers — a quiz added without its row, or
+    // a row that drifted, fails the page's grading.
+    const rows = Object.entries(GUIDE_QUIZ_ANSWERS);
+    assert.equal(rows.length, allQuizzes().length, "the page's answer table covers every quiz exactly");
+    for (const [id, answer] of rows) {
+      assert.equal(answers.get(id), answer, `the page's answer row for '${id}' drifted from the model`);
     }
   });
 

@@ -358,11 +358,11 @@ const quizVerdicts = new Map<HTMLElement, boolean>();
  * answer never rode the HTML). The verdict line reads the shared copy, so
  * a language switch rewrites it like every other dynamic strip.
  */
-function wireQuizzes(quizzes: Map<string, number> | undefined): void {
-  if (quizzes === undefined || quizzes.size === 0) return;
+function wireQuizzes(quizzes: Record<string, number> | undefined): void {
+  if (quizzes === undefined || Object.keys(quizzes).length === 0) return;
   for (const quiz of document.querySelectorAll<HTMLElement>("figure.quiz-card[data-quiz]")) {
     const id = quiz.dataset["quiz"] ?? "";
-    const answer = quizzes.get(id);
+    const answer = quizzes[id];
     if (answer === undefined) continue;
     const verdict = quiz.querySelector<HTMLElement>(".quiz-verdict");
     if (verdict === null) continue;
@@ -442,7 +442,7 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
  * React i18n provider owns the language state, `<html>` attributes and
  * the document title (through `titleKey`); this mount only feeds it.
  */
-export function mountDocsPage(copy: Copy, titleKey: string, quizzes?: Map<string, number>): void {
+export function mountDocsPage(copy: Copy, titleKey: string, quizzes?: Record<string, number>): void {
   registerCopy(copy);
   registerPageTitle(titleKey);
 

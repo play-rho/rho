@@ -1094,3 +1094,17 @@ export function quizAnswers(): Map<string, number> {
   }
   return answers;
 }
+
+/**
+ * The answers the page's route chunk carries, spelled out: the guide page
+ * imports this record (three entries) rather than the whole model, so the
+ * chunk grades the quizzes without re-riding every card's source — the
+ * sources ship once, in the page body they belong to. The corpus test
+ * holds this table to the model: a quiz added without its row here, or a
+ * row that drifts from `quizAnswers()`, fails there.
+ */
+export const GUIDE_QUIZ_ANSWERS: Record<string, number> = {
+  vars: 1,
+  collections: 1,
+  errors: 1,
+};

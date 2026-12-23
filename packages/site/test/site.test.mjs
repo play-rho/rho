@@ -2591,8 +2591,10 @@ describe("built website", () => {
     // landing's host-group copy entries (EN+zh) moved it past the 82
     // recording (measures 82.29); the smaps115 debugging guide (EN+zh)
     // moved it past the 86 recording (measures 86.42 on this lane's
-    // union — a master-side move this lane re-records).
-    assert.ok(gzipKb("guide") < 88, "guide grew past its budget");
+    // union — a master-side move this lane re-records); the io lesson's
+    // doors and the three quizzes' copy (EN+zh) moved it past this lane's
+    // 88 recording (measures 88.14).
+    assert.ok(gzipKb("guide") < 90, "guide grew past its budget");
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
