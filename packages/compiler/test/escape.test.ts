@@ -15,11 +15,17 @@ import type { IrInstr } from "../src/index.js";
  *  - the promoted shapes: the allocation is gone from the final IR (a zero
  *    `allocStruct` count in the owning function is the pin), including the
  *    loop-carried reassignment form and heap-typed fields;
+ *  - the item-99 widenings: the boxed enum (a tag slot plus per-variant
+ *    payload slots at item 63's widest-word election), the field-read
+ *    receiver, the whole-value move between promoted locals, the
+ *    branch-select merge (structs and enums), and the enum payload's
+ *    consuming read (the dying-container move) — each with a firing pin
+ *    and a run-law leg;
  *  - the refusals: every escaping use — a return, a collection store, a
- *    closure capture, a whole-value copy, a mut-method receiver (direct or
- *    through a borrowed field read), a user `Drop` hook, a weak field, a
- *    group-typed field, a branch-select merge — keeps today's heap path,
- *    so a future widening cannot silently weaken the law;
+ *    closure capture, a whole-value move whose source or target cannot
+ *    dissolve, the direct mut-method receiver, a user `Drop` hook, a weak
+ *    field, a group-typed field, a whole enum copy — keeps today's heap
+ *    path, so no future widening can silently weaken the law;
  *  - the run law: every promoted program answers the same values leak-free
  *    (`__rho_live_objects() == 0`), and the promoted death points (scope
  *    end, `break`, `continue`, field overwrite) release exactly what the
@@ -49,9 +55,11 @@ function kindCounts(ir: NonNullable<ReturnType<typeof compile>["ir"]>, funcName:
   return counts;
 }
 
-/** Every `allocStruct` in the named function's body, nested flow included. */
+/** Every constructor allocation (struct or boxed enum) in the named
+ * function's body, nested flow included. */
 function allocCount(ir: NonNullable<ReturnType<typeof compile>["ir"]>, funcName: string): number {
-  return kindCounts(ir, funcName).allocStruct ?? 0;
+  const counts = kindCounts(ir, funcName);
+  return (counts.allocStruct ?? 0) + (counts.allocEnum ?? 0);
 }
 
 /** Compile, run main, and return its value, stdout and the leak counter. */
@@ -221,12 +229,12 @@ describe("escape promotion: the refusals", () => {
       expect: { main: 1 },
     },
     {
-      name: "a whole-struct copy keeps the heap path",
+      name: "a whole-struct copy dissolves both locals (the item-99 move)",
       source: `
         struct Node { id: i32 }
         fn main() -> i32 { let p = Node { id: 3 }; let q = p; q.id }
       `,
-      expect: { main: 1 },
+      expect: { main: 0 },
     },
     {
       name: "a mut-method receiver keeps the heap path",
@@ -241,10 +249,14 @@ describe("escape promotion: the refusals", () => {
           c.n
         }
       `,
+      // The item-99 widening takes the FIELD-READ receiver (o.inner.bump());
+      // the direct receiver's borrow temp feeds the call itself — a shape
+      // the widened vetting still refuses for tightness (the borrow's slot
+      // mirror has no field read to anchor it).
       expect: { main: 1 },
     },
     {
-      name: "a mut call through a borrowed field read keeps the heap path",
+      name: "a mut call through a borrowed field read promotes the container",
       source: `
         struct Inner { n: i32 }
         impl Inner { fn bump(mut self) { self.n += 1; } }
@@ -255,9 +267,10 @@ describe("escape promotion: the refusals", () => {
           o.inner.n
         }
       `,
-      // Both constructors stay: `o` refuses on the borrowed field read, the
-      // inner value is born as the outer's field source (never a pairing).
-      expect: { main: 2 },
+      // The item-99 field-read receiver: o dissolves (0), the inner value
+      // is born as the outer's field source (never a pairing) and stays
+      // heap — the slot names the real object the callee mutates.
+      expect: { main: 1 },
     },
     {
       name: "a struct with a user Drop hook keeps the heap path",
@@ -296,47 +309,24 @@ describe("escape promotion: the refusals", () => {
       expect: { main: 1 },
     },
     {
-      name: "a branch-select merge keeps both constructors on the heap path",
+      name: "a whole container as a constructor's field source keeps the heap path",
       source: `
-        struct Node { id: i32 }
+        struct Inner { n: i32 }
+        struct Holder { node: Inner }
         fn main() -> i32 {
-          let mut i = 0;
-          let mut t = 0;
-          while i < 6 {
-            let p = if i % 2 == 0 { Node { id: i } } else { Node { id: i * 10 } };
-            t += p.id;
-            i += 1;
-          }
-          t
+          let p = Inner { n: 7 };
+          let h = Holder { node: p };
+          h.node.n
         }
       `,
-      // The if-expression's carrier is read once per branch-written value —
-      // a whole-value move out of the candidate slot, refused.
-      expect: { main: 2 },
-    },
-    {
-      name: "a match-select carrier written per arm refuses every arm's constructor",
-      source: `
-        struct Node { id: i32 }
-        fn pick(n: i32) -> i32 {
-          let p = if n == 0 {
-            Node { id: 1 }
-          } else {
-            if n == 1 {
-              Node { id: 2 }
-            } else {
-              Node { id: 3 }
-            }
-          };
-          p.id
-        }
-        fn main() -> i32 { pick(1) }
-      `,
-      // The nested match arms all write one expression-result slot (the
-      // carrier is a multi-write temp, not the lowerer's write-once read
-      // temp), so each arm's constructor is a whole-value move into the
-      // carrier — every arm refuses and stays heap.
-      expect: { pick: 3 },
+      // The dying-container move's boundary: p's whole value moves into
+      // another object's field — the frame-slot shape has no reference to
+      // hand the new container, so p keeps its heap path (h still promotes:
+      // its slot names p's real object). A field READ out of the dying
+      // container promotes instead, and the boxed enum's payload move (the
+      // consuming read) rides the enum promotion — both pinned in the
+      // widenings describe.
+      expect: { main: 1 },
     },
   ];
 
@@ -354,6 +344,166 @@ describe("escape promotion: the refusals", () => {
       }
     });
   }
+});
+
+describe("escape promotion: the item-99 widenings fire", () => {
+  it("a boxed enum churns through the merge and the match with zero allocations", () => {
+    // The item-99 boxed-enum shape: the tag slot answers the dispatch's
+    // enumTag, the payload slots (each position at the widest variant's
+    // word — item 63's layout record) answer the payload reads, and the
+    // branch-select merge homes the slots at the carrier's bare declare.
+    const result = compile(`
+      enum Shape { Pt(i32), Round(f64, string) }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let mut i = 1;
+        while i <= 100 {
+          let s = if i % 2 == 0 { Shape.Pt(i) } else { Shape.Round(i as f64, "unit") };
+          match s {
+            Shape.Pt(v) => { acc += v; },
+            Shape.Round(w, u) => { acc += w as i32 + u.len() as i32; },
+          }
+          i += 1;
+        }
+        acc
+      }
+    `);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(allocCount(result.ir!, "main"), 0, "the merge arms' allocEnums dissolve");
+    const payloadReads = kindCounts(result.ir!, "main");
+    assert.ok((payloadReads.loadPayload ?? 0) === 0, "the payload reads ride the slots");
+  });
+
+  it("the boxed enum's payload moves into a consuming call and stays exact", async () => {
+    // The dying-container move on the enum shape: the payload's read feeds
+    // a consuming call, the slot read carries it, rc-insert's last-use
+    // discipline balances the transfer.
+    const { ret, liveObjects } = await runMain(`
+      enum Named { Point(i32), Tagged(string, i32) }
+      fn lenOf(s: string) -> i32 { s.len() }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 20 {
+          let n = if i % 3 == 0 { Named.Point(i) } else { Named.Tagged("xyz", i) };
+          match n {
+            Named.Point(v) => { acc += v; },
+            Named.Tagged(s, v) => { acc += lenOf(s) + v; },
+          }
+          i += 1;
+        }
+        acc
+      }
+    `);
+    // sum over i<20: i%3==0 -> i (0+3+6+9+12+15+18=63); else 3+i.
+    let expect = 0;
+    for (let i = 0; i < 20; i++) expect += i % 3 === 0 ? i : 3 + i;
+    assert.equal(ret, expect);
+    assert.equal(liveObjects, 0);
+    const result = compile(`
+      enum Named { Point(i32), Tagged(string, i32) }
+      fn lenOf(s: string) -> i32 { s.len() }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 20 {
+          let n = if i % 3 == 0 { Named.Point(i) } else { Named.Tagged("xyz", i) };
+          match n {
+            Named.Point(v) => { acc += v; },
+            Named.Tagged(s, v) => { acc += lenOf(s) + v; },
+          }
+          i += 1;
+        }
+        acc
+      }
+    `);
+    assert.equal(allocCount(result.ir!, "main"), 0, "the enum dissolves; the payload's consume rides the slot");
+  });
+
+  it("an enum with an escaping use keeps the heap path (the staying refusal)", () => {
+    const stored = compile(`
+      enum Shape { Pt(i32), Round(f64, string) }
+      fn main() -> i32 {
+        let mut xs: Array[Shape] = [];
+        let mut i = 0;
+        while i < 4 {
+          xs.push(if i % 2 == 0 { Shape.Pt(i) } else { Shape.Round(i as f64, "u") });
+          i += 1;
+        }
+        let mut t = 0;
+        for s in xs {
+          match s {
+            Shape.Pt(v) => { t += v; },
+            Shape.Round(w, _) => { t += w as i32; },
+          }
+        }
+        t
+      }
+    `);
+    assert.equal(stored.ok, true, JSON.stringify(stored.diagnostics));
+    assert.ok(allocCount(stored.ir!, "main") > 0, "a boxed enum crossing into an array stays heap");
+    const moved = compile(`
+      enum Shape { Pt(i32), Round(f64, string) }
+      fn main() -> i32 {
+        let s = Shape.Pt(1);
+        let t = s;
+        match t {
+          Shape.Pt(v) => { v },
+          Shape.Round(w, _) => { w as i32 },
+        }
+      }
+    `);
+    assert.equal(moved.ok, true, JSON.stringify(moved.diagnostics));
+    assert.ok(allocCount(moved.ir!, "main") > 0, "a whole-enum copy refuses (the inactive variants' slots are unwritten)");
+  });
+
+  it("the promoted field-read receiver mutates the slot's object and answers the mutated value", async () => {
+    const { ret, liveObjects } = await runMain(`
+      struct Inner { n: i32 }
+      impl Inner { fn bump(mut self) { self.n += 1; } }
+      struct Outer { inner: Inner }
+      fn main() -> i32 {
+        let mut o = Outer { inner: Inner { n: 1 } };
+        o.inner.bump();
+        o.inner.bump();
+        o.inner.n
+      }
+    `);
+    assert.equal(ret, 3, "the mut callee mutated the very object the slot names");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the promoted whole-value move answers the moved values leak-free", async () => {
+    const { ret, liveObjects } = await runMain(`
+      struct Node { id: i32, weight: i32 }
+      fn main() -> i32 {
+        let p = Node { id: 3, weight: 4 };
+        let q = p;
+        let r = q;
+        r.id * 10 + r.weight
+      }
+    `);
+    assert.equal(ret, 34, "the move chain copies every field slot exactly");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the promoted branch-select merge answers both arms leak-free", async () => {
+    const { ret, liveObjects } = await runMain(`
+      struct Node { id: i32 }
+      fn main() -> i32 {
+        let mut t = 0;
+        let mut i = 0;
+        while i < 6 {
+          let p = if i % 2 == 0 { Node { id: i } } else { Node { id: i * 10 } };
+          t += p.id;
+          i += 1;
+        }
+        t
+      }
+    `);
+    assert.equal(ret, 0 + 10 + 2 + 30 + 4 + 50);
+    assert.equal(liveObjects, 0);
+  });
 });
 
 describe("escape promotion: the run law", () => {

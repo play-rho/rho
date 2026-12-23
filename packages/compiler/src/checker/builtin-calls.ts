@@ -614,6 +614,8 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "atomic_region_base", isMethod: false });
         return this.ctx.i32;
       }
+      case "atomic_load_i8":
+      case "atomic_load_i16":
       case "atomic_load_i32":
       case "atomic_load_i64":
       case "atomic_add_i32":
@@ -629,7 +631,7 @@ return class extends Base {
       case "atomic_xchg_i32":
       case "atomic_xchg_i64": {
         const is64 = name.endsWith("_i64");
-        const expect = name === "atomic_load_i32" || name === "atomic_load_i64" ? 1 : 2;
+        const expect = name.startsWith("atomic_load") ? 1 : 2;
         if (expr.args.length !== expect) {
           this.error(`${name} expects ${expect} argument${expect === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
@@ -644,6 +646,8 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return valType;
       }
+      case "atomic_store_i8":
+      case "atomic_store_i16":
       case "atomic_store_i32":
       case "atomic_store_i64": {
         const is64 = name.endsWith("_i64");

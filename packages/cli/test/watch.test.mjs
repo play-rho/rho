@@ -330,26 +330,26 @@ describe("rho watch — the dev loop", () => {
     await inScratch(async (dir) => {
       // A file that does not exist.
       const missing = rho("watch", join(dir, "missing.rho"));
-      assert.equal(missing.status, 1);
+      assert.equal(missing.status, 2);
       assert.match(missing.stderr, /error: .*does not exist/);
       assert.equal(missing.stdout, "");
 
       // A compiled module: nothing to watch, the cure is rho run.
       writeFileSync(join(dir, "app.wasm"), "\0asm");
       const wasm = rho("watch", join(dir, "app.wasm"));
-      assert.equal(wasm.status, 1);
+      assert.equal(wasm.status, 2);
       assert.match(wasm.stderr, /is a compiled module/);
       assert.match(wasm.stderr, /'rho run'/);
 
       // No manifest at or above the directory.
       const bare = spawnSync(process.execPath, [CLI, "watch"], { cwd: dir, encoding: "utf8" });
-      assert.equal(bare.status, 1);
+      assert.equal(bare.status, 2);
       assert.match(bare.stderr, /error: no rho.toml found in this directory or above/);
       assert.equal(bare.stdout, "");
 
       // An unknown flag names the accepted flags and the manual.
       const flag = rho("watch", "--bogus");
-      assert.equal(flag.status, 1);
+      assert.equal(flag.status, 2);
       assert.match(flag.stderr, /error: unknown flag '--bogus' for 'rho watch'/);
       assert.match(flag.stderr, /accepted flags: --run/);
       assert.match(flag.stderr, /run 'rho help watch' for this command's manual/);
@@ -492,7 +492,7 @@ describe("rho watch — the dev loop", () => {
           env: { ...process.env, RHO_WATCH_DEBOUNCE_MS: bad },
           timeout: 15000,
         });
-        assert.equal(proc.status, 1, `RHO_WATCH_DEBOUNCE_MS=${bad} must refuse`);
+        assert.equal(proc.status, 2, `RHO_WATCH_DEBOUNCE_MS=${bad} must refuse`);
         assert.equal(
           proc.stderr,
           `error: RHO_WATCH_DEBOUNCE_MS must be a nonnegative integer (milliseconds), found '${bad}'\n`,

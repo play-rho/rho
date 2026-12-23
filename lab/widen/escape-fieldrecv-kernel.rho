@@ -1,0 +1,31 @@
+// title: Escape field-read receiver — the mut call through a field place
+//
+// A hot loop calling a mut method on a FIELD of a promoted struct: the
+// receiver read is a plain borrow loadLocal of the binding feeding one
+// borrowed loadField whose value feeds one borrowRecv call — the shape the
+// field-read receiver widening mirrors to a read of the field slot (the
+// callee mutates the very object the slot names). Under the base compiler
+// the receiver place kept the whole Outer on the heap; under the widened
+// compiler the Outer dissolves into slots and the per-iteration
+// receiver traffic rides frame slots.
+//
+// Checksum: the mutated counter's final value.
+
+struct Inner { n: i32 }
+impl Inner {
+  fn bump(mut self) { self.n += 1; }
+}
+struct Outer { inner: Inner, tag: i32 }
+
+fn main() -> i32 {
+  let n = 3000000;
+  let mut o = Outer { inner: Inner { n: 0 }, tag: 7 };
+  let mut i = 0;
+  while i < n {
+    o.inner.bump();
+    i += 1;
+  }
+  let total = o.inner.n + o.tag;
+  println("checksum ${total}");
+  0
+}

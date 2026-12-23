@@ -53,7 +53,7 @@ const OP_PREFIX_0FE = 0xfe;
 const SUB_ATOMIC_FENCE = 0x03;
 
 /** The atomic sub-opcodes the emitter writes and both walkers know. */
-const ATOMIC_SUBS_MEMARG = new Set([0x00, 0x01, 0x02, 0x10, 0x11, 0x17, 0x18, 0x1e, 0x1f, 0x25, 0x26, 0x2c, 0x2d, 0x33, 0x34, 0x3a, 0x3b, 0x41, 0x42, 0x48, 0x49]);
+const ATOMIC_SUBS_MEMARG = new Set([0x00, 0x01, 0x02, 0x10, 0x11, 0x12, 0x13, 0x17, 0x18, 0x19, 0x1a, 0x1e, 0x1f, 0x25, 0x26, 0x2c, 0x2d, 0x33, 0x34, 0x3a, 0x3b, 0x41, 0x42, 0x48, 0x49]);
 
 function scanAtomicImmediate(b: Uint8Array, pc: number, sub: number): number {
   if (sub === SUB_ATOMIC_FENCE) return pc + 1; // one reserved zero byte
@@ -551,10 +551,16 @@ function atomicDelta(sub: number): number {
       return 0;
     case 0x11: // i64.atomic.load
       return 1;
+    case 0x12: // i32.atomic.load8_u (the narrow widths are i32 words)
+    case 0x13: // i32.atomic.load16_u
+      return 0;
     case 0x17: // i32.atomic.store
       return -2;
     case 0x18: // i64.atomic.store
       return -3;
+    case 0x19: // i32.atomic.store8
+    case 0x1a: // i32.atomic.store16
+      return -2;
     case 0x02: // memory.atomic.wait64: address, expected i64, timeout i64
       return -3;
     case 0x1e: // i32.atomic.rmw.add

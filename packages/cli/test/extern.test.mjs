@@ -203,10 +203,10 @@ describe("rho run --extern", () => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       writeFileSync(join(dir, "shim.mjs"), "export const mul = (a, b) => a * b;\nexport const widen = (n) => n;\n");
       let result = rho("run", join(dir, "prog.rho"), "--extern", `=${join(dir, "shim.mjs")}`);
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /expected \[<namespace>=\]<module\.mjs>/);
       result = rho("run", join(dir, "prog.rho"), "--extern", "env=");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /expected \[<namespace>=\]<module\.mjs>/);
     }));
 
@@ -215,10 +215,10 @@ describe("rho run --extern", () => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       writeFileSync(join(dir, "shim.mjs"), "export const fd_write = () => 0;\n");
       let result = rho("run", join(dir, "prog.rho"), "--extern", `wasi_snapshot_preview1=${join(dir, "shim.mjs")}`);
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /'wasi_snapshot_preview1' is provided by rho run itself/);
       result = rho("run", join(dir, "prog.rho"), "--extern", `rho=${join(dir, "shim.mjs")}`);
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /'rho' is provided by rho run itself/);
     }));
 
@@ -233,7 +233,7 @@ describe("rho run --extern", () => {
         "--extern", `env=${join(dir, "a.mjs")}`,
         "--extern", `env=${join(dir, "b.mjs")}`,
       );
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /namespace 'env' is provided twice/);
     }));
 
@@ -241,7 +241,7 @@ describe("rho run --extern", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       const missing = rho("run", join(dir, "prog.rho"), "--extern", `env=${join(dir, "missing.mjs")}`);
-      assert.equal(missing.status, 1);
+      assert.equal(missing.status, 2);
       // The not-found shape names where the resolver looked and the path
       // law, never the loader's raw text (which reads like a bug here).
       assert.equal(
@@ -252,7 +252,7 @@ describe("rho run --extern", () => {
       // Any other failure keeps the loader's own message: it says what broke.
       writeFileSync(join(dir, "broken.mjs"), "this is ( not valid js ;;;\n");
       const broken = rho("run", join(dir, "prog.rho"), "--extern", `env=${join(dir, "broken.mjs")}`);
-      assert.equal(broken.status, 1);
+      assert.equal(broken.status, 2);
       assert.match(broken.stderr, /^error: --extern: failed to load '.*broken\.mjs': /);
       assert.doesNotMatch(broken.stderr, /no module file there/);
     }));
@@ -262,7 +262,7 @@ describe("rho run --extern", () => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       writeFileSync(join(dir, "shim.mjs"), "export const mul = (a, b) => a * b;\nexport const widen = (n) => BigInt(n);\n");
       const result = rho("run", join(dir, "prog.rho"), "--extern", `env=${join(dir, "shim.mjs")}`, "--wasmtime");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /--extern applies to the in-process engine only/);
     }));
 

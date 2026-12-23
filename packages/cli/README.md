@@ -100,6 +100,42 @@ listed. `rho doc --builtins` documents the builtin types, their methods and
 the builtin functions from the compiler's own tables. Inside a project with
 no file argument, the manifest's entry module is documented.
 
+## Machine-readable output
+
+The commands that report on your code speak for a machine as well as for a
+person. `rho test --reporter junit|json` writes the run's results as JUnit
+XML or rho's own JSON shape — one `testsuite` per test file, one `testcase`
+per suite run, failures carrying the rho source location the runner resolved,
+the suite's own stdout in `system-out`, durations the runner timed; the exit
+status is still the run's verdict. `rho lint --format sarif|json` writes the
+findings as SARIF 2.1.0 — the driver's rules are the diagnostics registry's
+rows imported, never duplicated, and one result per finding or refusing error
+carries its location, warnings to warnings and errors to errors — or as rho's
+own findings shape with the tallies and fixability. `rho fmt --format json`
+writes the pass's per-file rows: the files changed (or, under `--check`, the
+files that would change), the files already in formatted form, the files the
+never-lose-a-comment rule left byte-for-byte alone, and the failures with
+their reasons (`--diff` refuses the JSON reporter — one document per
+channel). A reporter's document is the whole of stdout: it is written
+synchronously, so a document larger than the pipe buffer lands whole, and the
+human rendering stays off the channel. An unknown reporter or format name is
+a usage refusal whose message names the valid values.
+
+The exit code tells a CI whether the invocation or the program was wrong.
+Every command exits 2 for a usage refusal — an unknown flag or command, a bad
+flag value, a flag pair that refuses each other, an input or project that
+does not resolve, an unknown reporter or format name — and 1 for a compile
+failure and every run verdict. The one exception is deliberate: `rho bench`'s
+quiet gate keeps its own 2, because a gate refusal is the measurement's
+verdict, not the invocation's. Each command's manual (`rho help <command>`)
+states its side of the law in its Exit row.
+
+Every command accepts `--quiet`/`-q` and `--verbose` as global flags. Quiet
+drops the progress chatter — the profile-selection line, the passing test
+verdicts, the per-file fmt and lint lines; verbose adds the per-step lines
+(the compile, check and per-file steps, on stderr, so a command's stdout
+stays parseable). Diagnostics and refusals print either way.
+
 ## Projects
 
 Inside a directory with a `rho.toml` manifest, `rho build`, `rho run`,

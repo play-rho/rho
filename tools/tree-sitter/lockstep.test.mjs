@@ -189,6 +189,7 @@ describe("tree-sitter rho lockstep", () => {
       ["slices and for with index", 'fn f(v: Slice[i32]) -> i32 {\n  let s = v[1..3];\n  for i, x in s {\n    if x < 0 {\n      return i;\n    }\n  }\n  -1\n}\n'],
       ["mut self receiver and default parameter", 'struct C {\n  n: i32,\n}\nimpl C {\n  pub fn bump(mut self, by: i32 = 1) -> C {\n    C { n: self.n + by }\n  }\n}\n'],
       ["fixed arrays and casts", 'fn f() -> i32 {\n  let grid: [i32; 4] = [1, 2, 3, 4];\n  grid.get(0).unwrapOr(0) as i64 as i32\n}\n'],
+      ["const generics — parameters, constant arguments, dimensions", 'struct Mat[const R: i32, const C: i32] {\n  d: Array[f64],\n}\nconst SIZE: i32 = 4;\nfn sumTo[const N: i32](xs: [f64; N]) -> f64 {\n  let mut t = 0.0;\n  for x in xs {\n    t += x;\n  }\n  t\n}\next[const N: i32] Tile[N] {\n  fn tag(self) -> i32 {\n    N\n  }\n}\nimpl Mat[2, 3] {\n  fn dims(self) -> i32 {\n    self.rows()\n  }\n}\nfn f() -> i32 {\n  let grid: [f64; SIZE * 2] = [1.0; SIZE * 2];\n  let e = Mat[2, 3] { d: Array.new(6, 0.0) };\n  sumTo([3.0; N2]) + e.d[0] as i32\n}\nstruct Tile[const N: i32] {\n  v: i32,\n}\nconst N2: i32 = 2;\n'],
       ["fallible cast and try over it", 'fn f(s: string) -> i32 {\n  (s as? i32).unwrapOr(0) + s.charsCount() as? i32?\n}\n'],
       ["question operator", 'enum E {\n  Lost(string),\n}\nfn dig() -> Result[i32, E] {\n  Ok(1)\n}\nfn work() -> Result[i32, E] {\n  let n = dig()?;\n  Ok(n)\n}\n'],
       ["binary and 0x/0b literals with suffixes", 'fn f() -> i32 {\n  0xFFbyte as i32 + 0b1010 + 1_000_000i64 as i32\n}\n'],

@@ -109,7 +109,7 @@ describe("rho run --mem-report", () => {
       const file = join(dir, "plain.rho");
       writeFileSync(file, "fn main() -> i32 { 0 }\n");
       const run = rho("run", "--wasmtime", file, "--mem-report");
-      assert.equal(run.status, 1);
+      assert.equal(run.status, 2);
       assert.match(run.stderr, /--mem-report reads the in-process engine's statistics exports/);
     }));
 });

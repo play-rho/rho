@@ -168,7 +168,8 @@ function jsOkLabOfLinear(r, g, b) {
 }
 
 gatedDescribe("std/graphics tone additions (std/tests drivers)", () => {
-  for (const name of ["image_tone_api.rho", "image_resample_api.rho", "color_space_api.rho"]) {
+  for (const name of ["image_tone_api.rho", "image_resample_api.rho", "color_space_api.rho",
+    "yuv_simd_api.rho"]) {
     it(`${name}: every check passes, leaks nothing, is formatter-clean`, async () => {
       const { rc, live, source } = await suiteDriver(name);
       assert.equal(rc, 0, `${name}: test.exitCode must be 0 — a check failed:\n${source && ""}`);

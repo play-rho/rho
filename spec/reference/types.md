@@ -131,6 +131,23 @@ rounds differently from the scalar left-to-right order, so a reassociated SIMD
 reduction is not bit-identical to its scalar twin; code that needs the exact scalar
 order keeps the scalar loop, and everything else is deterministic run for run.
 
+The std library rides the same law at the routine level. The hot routines —
+`audio/dsp`'s FIR `convolve`, `audio/audio`'s `resample`, `graphics/image`'s
+BT.601 converts — carry an accelerated arm beside their scalar twin under
+`#[cfg(simd)]` / `#[cfg(not(simd))]`, and a pair lands only when the accelerated
+arm agrees with its scalar twin bit for bit on EVERY input, no shape asterisk:
+the FIR walks the scalar loop's own ascending-tap order over a zero-padded
+signal, the resampler carries each frame's position-truncation-fraction-blend
+chain lane for lane through the scalar loop's own operations, and the integer
+converts wrap identically in any association. A walk whose SIMD shape would
+reassociate or scatter — a dependency chain one sample deep (the one-pole
+envelope, the biquad), a gather no window load spans (the FFT's two arrays) —
+stays scalar: the library refuses it, because a lane split of a chain is a
+different function. Each pair's pin holds both arms to the same naive in-code
+reference, and the capability matrix reads a unit that carries an accelerated
+arm as needing `simd` at the source level — the build's feature list picks the
+arm, and a build without it runs the bit-identical scalar twin.
+
 ### Composite types
 
 - `struct Name { field: T }`, with mutable and nested fields, including generic

@@ -94,6 +94,50 @@
 /// as documented here — NaN propagates from either side, min(+0, -0) is
 /// -0 — and the probe re-runs the corners to keep the claim honest.
 ///
+/// THE LIBRARY. The hot std routines' accelerated arms ride these
+/// families through the capability pairs (the `#[cfg(simd)]` /
+/// `#[cfg(not(simd))]` law nn/nn's kernels and graphics/image's row copies
+/// already spell), each bit-identical to its scalar twin exactly where the
+/// operation is exact — every pair's in-code pin holds both arms to the
+/// same naive reference, and tools/capabilities.test.mjs runs each driver
+/// under both builds and requires identical output. The routines:
+///
+/// - audio/dsp `convolve` — the FIR: f64x2 lanes, four output cells per
+///   step over a zero-padded signal, each lane accumulating its cell's
+///   taps in the scalar walk's own ascending order; the padded ±0.0 terms
+///   move no bit of a partial sum that can never be -0.0, so the arms
+///   agree bit for bit on EVERY input (exactness without a shape
+///   asterisk). The speed has a shape law: the arm slides the second
+///   argument, so the FIR shape (taps first, the long signal second) is
+///   where it wins — 4.3x in lab/results/simd-library.json — and a call
+///   whose first array is the longer one pays the padded traffic (the
+///   record's fir-reversed row is the honest no-go).
+/// - audio/audio `resample` — the linear-interpolation resampler: f64x2
+///   lanes carry each frame's position, truncation, fraction and blend
+///   through the scalar loop's own multiply-then-divide, cast, subtract /
+///   multiply / add, demote and clamp; the gather of the two source
+///   frames and the hold-last tail stay scalar. Bit-identical on every
+///   input; 1.3x in the record (the f64 divide per frame is the loop's
+///   floor, and the lanes halve it).
+/// - graphics/image `yuvFromRgbImage` / `rgbFromYuvImage` — the BT.601
+///   image converts: i16x8 lanes from `load8x8U` + one `i8x16Shuffle` per
+///   channel, the dot widening them to i32 lanes exactly
+///   (`i32x4DotI16x8S` against [1, 0] pairs — the fit the dot found in
+///   this library: the raw weights (38470, 65536, 116130 ...) exceed the
+///   dot's signed i16 inputs, so the dot widens and the i32 lanes
+///   multiply), then each fixed-point chain as per-lane i32x4Mul /
+///   i32x4Add with the weights the per-pixel doc spells. Integer ops wrap
+///   identically in any association, so the arms agree bit for bit on
+///   every image; 12x in the record.
+/// - The families the library does NOT reach, and why: the i16x8 audio
+///   curves no hot scalar routine walks (the mixer's gain rides f32, the
+///   limiter's envelope is a one-pole dependency chain — the biquad is
+///   another, one sample deep, and audio/dsp's FFT gathers its complex
+///   operands from two arrays no window load spans). A lane split of a
+///   dependency chain is a different function, and the extract/replace
+///   emulation is the scalar loop with overhead — those walks stay scalar
+///   by the same refusal law that predates this library.
+///
 /// Deterministic behavior: every function is a pure function of its input;
 /// no function traps except where the bounds law says a window does not fit;
 /// every run is leak-free (a V128 is not a heap object, so leak checks see
@@ -306,7 +350,7 @@ pub fn f32x4ConvertI32x4S(a: V128) -> V128 {
 }
 
 /// Per-lane conversion of the i32 lanes to f32 (unsigned; the lanes read as
-/// u32, so values above `i32.MAX` round to the nearest f32 above 2^31).
+/// u32, so values above 2^31 - 1 round to the nearest f32 above 2^31).
 #[cfg(simd)]
 pub fn f32x4ConvertI32x4U(a: V128) -> V128 {
   a.f32x4ConvertI32x4U()

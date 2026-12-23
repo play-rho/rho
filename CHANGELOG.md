@@ -8,6 +8,70 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the CLI's machine-readable surface** (item 116) — the reporters, the
+  exit-code law and the output flags: `rho test --reporter junit|json`
+  writes the run's results (the same outcomes the verdict lines read — one
+  testsuite per test file, one testcase per suite run, failures carrying
+  the rho source location the runner resolved, the suite's own stdout in
+  `system-out`, durations the runner timed) as JUnit XML or JSON on
+  stdout, the document alone on the channel, the exit status still the
+  verdict; `rho lint --format sarif|json` writes the findings as SARIF
+  2.1.0 (the driver's rules are the diagnostics registry's rows imported,
+  never duplicated; one result per finding or refusing error with its
+  location, warning to warning and error to error) or rho's own findings
+  shape, the human rendering left off the channels; `rho fmt --format
+  json` writes the pass's per-file rows (changed, unchanged, the
+  unplaced-comment law's untouched files, the failures); a reporter
+  writes stdout synchronously, so a document larger than the pipe buffer
+  lands whole. The exit-code law: 2 for a usage refusal — an unknown flag
+  or command, a bad flag value, a flag pair that refuses each other, an
+  input or project that does not resolve, an unknown reporter or format
+  name (the message names the valid values) — against 1 for a compile
+  failure and every run verdict (bench's quiet gate keeps its own 2);
+  every manual's Exit row states it. `--quiet`/`-q` and `--verbose` are
+  global flags every command accepts: quiet drops the progress chatter
+  (the profile-selection INFO line, the passing test verdicts, the
+  per-file fmt/lint lines), verbose adds the per-step lines (the compile,
+  check and per-file step lines on stderr), and the diagnostics and
+  refusals always print. Each reporter's schema is pinned field by field
+  on the committed reporters fixture (packages/cli/test/fixtures/
+  reporters), and a CI workflow (.github/workflows/reporters.yml)
+  produces and structurally checks the JUnit and SARIF documents.
+
+- **the SIMD library over item 96's families: the hot std routines' SIMD
+  twins** (item 103's library row) — the FIR (`audio/dsp` `convolve`),
+  the resampler (`audio/audio` `resample`) and the color converts
+  (`graphics/image` `yuvFromRgbImage` / `rgbFromYuvImage`, new image-level
+  twins of the per-pixel BT.601 pair) each gain an accelerated arm through
+  the capability pairs (the nn law: `#[cfg(simd)]` over the families, the
+  bit-identical baseline under `#[cfg(not(simd))]`), every arm agreeing
+  with its scalar twin BIT FOR BIT on every input — the FIR by the
+  padded-walk law (the lanes take the scalar walk's own ascending-tap
+  order over a zero-padded signal; the padded ±0.0 terms move no bit of a
+  partial sum that can never be -0.0), the resampler by the per-lane chain
+  law (each frame's position, truncation, fraction and blend through the
+  scalar loop's own operations; the gather and the hold-last tail stay
+  scalar), the converts by the order-free integer law (the byte
+  deinterleave rides `load8x8U` + `i8x16Shuffle`, the dot widens the i16
+  lanes to i32 exactly against [1, 0] pairs — the weights exceed the
+  dot's signed i16 inputs, so the dot widens and the i32 lanes multiply).
+  The pins: `std/tests/dsp_simd_api.rho`, `audio_simd_api.rho` and
+  `yuv_simd_api.rho` hold both arms of each pair to the same naive
+  in-driver references on recorded vectors (every check exact — no
+  tolerance anywhere); `tools/capabilities.test.mjs` runs each driver
+  under both builds and requires identical output; the suite legs ride
+  `tools/std-tests-media.test.mjs` and `tools/std-tests-graphics2.test.mjs`
+  (formatter-clean included). The A/B record
+  (`lab/results/simd-library.json`, `lab/simdlib-ab.mjs` + the
+  `lab/simdlib/` drivers) times each accelerated arm against its own
+  baseline on the tiered steady state — fir 4.3x, resample 1.3x, yuv 12x,
+  and the fir-reversed shape the honest no-go (the accelerated arm slides
+  the second argument; the shape law is on `convolve`'s doc and in
+  `std/simd`'s reference, whose new THE LIBRARY section lists the
+  routines, their determinism notes and the families the library refuses
+  — the one-pole and biquad dependency chains, the FFT's two-array
+  gather — with the refusal law that keeps them scalar).
+
 - **the security report policy and the Chrome re-probe** (item 119) —
   `SECURITY.md` beside the changelog: the private reporting channel (the
   repository's own GitHub vulnerability-reporting flow; public reporting
@@ -79,6 +143,97 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tests pin, and a glue that speaks the flat rows is the flat-boundary
   slice's own work.
 
+- **the `#[real_time]` allocation proof** (item 103's real-time row) —
+  the attribute states the audio-callback law in the language: the marked
+  function, and everything its call graph reaches, allocates nothing and
+  grows nothing, proven before the program ever runs. The checker walks
+  every reached body once for the direct heap shapes (a heap struct
+  literal, a boxed enum variant, an array/map/set construction or growth,
+  a closure/fn-value/method-value object, a `dyn` box, a string template
+  or concatenation, the `?` propagation's failure variant, an extern call
+  whose host side allocates) and the direct call edges, dirtiness flows
+  backwards along the edges in one bounded fixpoint, and the first site in
+  source order that reaches an allocation is the refusal (E0245) — located
+  at the call, naming the allocating callee and the hops that reach it. An
+  indirect call (a fn value, a dyn dispatch) and an extern call refuse
+  outright — the callee is a runtime choice (or a host body) no static
+  proof can cover; a value struct and an inline enum stay clean (their
+  value is a group of locals, never a heap object), and a clean cycle
+  converges — recursion among allocation-free functions passes.
+  `spec/reference/realtime.md` states the law in prose with the
+  AudioWorklet recipe; the pins live in `packages/compiler/test/realtime.test.ts`
+  (the allocating callee refused by name at the call, the two-hop chain
+  naming the intermediate hop and the far callee, each direct heap shape at
+  its own span, the clean preallocated-buffer callback, the converging
+  clean recursion, the variadic gather's refusal beside the one-spread
+  shape's pass, the growing Bytes push, the mark riding functions only, and
+  the per-template dedup). E0245 is the real-time allocation law — const
+  generics allocated E0244 first, and a code is never reused.
+- **cooperative cancellation and time-slicing in the chunk loop** (item
+  103's cancellation row) — `std/parallel`'s `cancelRun` and
+  `cancelRequested`: one flag cell in the coordination block (which grows
+  from sixteen to twenty-four bytes — `dataBase()` moves from
+  `regionBase() + 16` to `+ 24`; the extra word keeps the block's
+  8-alignment, so the i64/f64 cells a program lays at fixed offsets from
+  `dataBase()` — the folds' partial cells, the proofs' sums — stay
+  unexceptional without arithmetic of their own; programs lay out from
+  `dataBase()` relative and keep working), stored by any thread, read by
+  every party at its own chunk boundaries. The chunk IS the time slice: a worker checks
+  the flag when each chunk's sequence wakes it and arrives EMPTY on a
+  cancelled chunk (no kernel — the pool stops working the moment the flag
+  is set, the arrival keeps the barrier balanced so the run drains), and
+  main checks between chunks — the recipe in the module doc carries both
+  halves. The proof (`tests/threads/cancel-map.rho`, three rounds in
+  `tools/parallel.test.mjs`'s new pin): a cancelled chunked map stops at
+  the chunk boundary with clean state — after the fourth chunk's copy-out
+  main calls `cancelRun()` and keeps publishing; the prefix (cells 0..39)
+  holds the kernel's exact answers, the suffix (cells 40..99) keeps its
+  sentinel, each worker's kernel ran exactly four times, and the protocol
+  ends clean (every barrier answers, the shutdown drains, the exit is 0) —
+  deterministic across rounds.
+- **the bounded MPMC queue over the shared region** (item 103's queue row)
+  — `std/parallel`'s `queueInit`/`queuePush`/`queuePop` (plus `queueLen`,
+  `queueCap` and the `Queue` handle), the generalization of the SPSC ring
+  to many parties: every push and pop claims its position through a `cas`
+  on the shared cursor (two racing parties resolve through the atomics'
+  total order — exactly one claim lands, the loser re-reads), each slot
+  carries a sequence cell that turns it from writable to readable and back
+  (the Vyukov turnstile, seeded per slot by `queueInit`), and the blocking
+  directions ride the futex patterns — a full producer parks on the slot
+  sequence its decision read, an empty consumer parks on the tail cell,
+  the publish and the freeing store wake their cell. Every state change
+  notifies the cell it changed — the wasm wait wakes only through a notify
+  (or its entry-time not-equal check), never through a value change, so a
+  claim notifies the tail, a publish the slot, a pop the slot and the
+  head: no wake is lost behind the change that caused it. The FIFO law
+  holds across all parties: the i-th claim reads the i-th push's value,
+  exactly once each, whatever the interleaving. The two-producer
+  two-consumer proof (`tests/threads/queue-mpmc.rho` — workers 0/1 push
+  their contiguous halves of 40000 items through the 32-slot queue,
+  workers 2/3 pop exactly 20000 each) holds count, the exact i64 sums and
+  the out-of-range bad count in five rounds of
+  `tools/parallel.test.mjs`'s new pin — deterministic across rounds.
+- **the atomics' width matrix and the orderings chapter** (item 103's
+  atomics row) — `std/atomic` at 8/16/32/64 bits: `loadI8`/`loadI16`/
+  `storeI8`/`storeI16` join the 32/64 family (the narrow widths are i32
+  words at the site — a load zero-extends, a store truncates, the rmw
+  family and the wait stay at 32/64 exactly as the proposal gives), each
+  lowering to its one 0xFE instruction (`i32.atomic.load8_u`/`load16_u`,
+  `store8`/`store16`) with the stack-depth scan's pinned vocabulary
+  extended beside them; the `AtomicI32` handle gains the narrow twin
+  methods (`load8`/`load16`/`store8`/`store16`); the module doc carries
+  THE ORDERINGS section — every operation sequentially consistent, the one
+  total order the proposal gives, no acquire/release spellings to reach
+  for and no relaxed load in the surface — and THE WIDTH MATRIX, and
+  `spec/reference/atomics.md` states the law in prose (the publish-then-
+  flag shape, the rmw's last-write answer, the cas claim, the wait/notify
+  inheritance, the alignment law per width); the two-worker orderings
+  proof (`tests/threads/orderings.rho`, run three times by
+  `tools/threads.test.mjs`) pins the publish-then-flag behavior across
+  500 rounds with alternating payload patterns — a reordered store or a
+  hoisted read counts `bad`, and the run is deterministic across rounds;
+  the std/atomic API driver exercises the narrow widths at their
+  documented truncation/zero-extension boundary.
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -666,6 +821,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   start-up line under each file's kernel lines.
 
 ### Changed
+
+- **the optimization passes take the shapes they refused** (item 99) —
+  five widenings, each re-riding its pass's own soundness argument with
+  every kept refusal pinned byte-identical
+  (`lab/results/widenings.json` holds the A/B, one block per widening
+  on its kernel, re-taken on a calibrated-quiet machine with the
+  wasmtime engine leg, the reference-parity control and the corpus
+  compile time riding it). Hoist's loop scan takes the header-neutral
+  allocations (a fresh object has no aliases; a struct field store
+  writes no +12/+20; a dropField releases one reference while
+  survivors pin) and stops rejecting a call wholesale — it poisons
+  only the receivers its arguments can alias, by identity root through
+  write-once copies. The counting-loop unroll's init scan crosses the
+  unswitch's guard `if` under branch exclusivity (`while` ancestors
+  never cross), so guard-specialized loops unroll. The vectorizer
+  tracks push-built lengths through presize's rewrite, admits a second
+  receiver under the min-bound law (one hoisted `len(Y)` read plus one
+  `i + step <= len(Y)` conjunct — aliased receivers included) and
+  rewrites the horizontal add as four lane extracts in the exact
+  scalar association (bit-identical; Bytes and overflow-stamped adds
+  refuse). Escape promotion dissolves boxed enums (a tag slot plus
+  per-(offset, heapness, width)-word payload slots, the partial
+  variant's unwritten heap slots null-seeded), the mut receiver
+  through a borrowed field read, the whole-value move into a
+  qualifying target, the branch-select merge (slot stores out of the
+  arms' allocations, homed at the carrier's bare declare) and the
+  dying-container move (rc-insert's last-use discipline carries the
+  transfer). The widened stage-C surface needed one correctness guard:
+  the strength reducer's frozen-value law (a write-once copy whose
+  chain never reaches the induction reads the copy, never a
+  re-derivation — descending used to cancel two reads taken at
+  different program points into `i - i`). Measured: the
+  unswitch/unroll guard loop ~22x faster compiled, the escape kernels
+  2.4–34x, the push-built vectorized read ~1.5x, the hoist kernels and
+  the min-bound pair within noise to slightly ahead, the reduction
+  within noise; the reference kernels stay byte-identical with flat
+  walls, the corpus compile-time median is 1.005x and the
+  compile-scaling pins hold. The laws live in
+  `spec/internals/pipeline.md` (the pass widenings) and
+  `spec/internals/memory.md` (escape promotion).
 
 - **the compiler devirtualizes across the call boundary by per-site
   specialization** (item 98) — the same-frame pass sees only the closure
