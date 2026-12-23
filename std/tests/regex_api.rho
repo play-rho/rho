@@ -1,21 +1,25 @@
 // std/regex test driver: the 48-vector (pattern, input, matches) table
 // covering the whole documented subset, greedy vs lazy pins, anchor and
 // alternation priority, group extraction (nested, optional, unset),
-// split/replace laws with the $-reference rules, isMatch, and every
-// documented compile refusal asserting its positioned RegexErr. JS
-// asserts the exact lines and recomputes the vector table against the
-// host RegExp with the same leftmost-first advance law.
+// split/replace laws with the $-reference rules, isMatch, every
+// documented compile refusal asserting its positioned RegexErr, and the
+// scratch-reuse allocation pin (one Scratch per Regex, no per-call
+// churn). JS asserts the exact lines and recomputes the vector table
+// against the host RegExp with the same leftmost-first advance law.
+import "../memory";
 import "../regex";
 import "../text";
 
-// Compile or report: the fallback Regex matches nothing, so a refused
-// pattern in the positive tables turns into a visible empty row.
+// Compile or report: a refused pattern in the positive tables is a
+// battery bug, so the error line names it and the rows still come back
+// under the empty pattern (whose answers differ from every real
+// vector's, keeping the row visible in the exact-line pins).
 fn rx(p: string) -> regex.Regex {
   match regex.compile(p) {
     Result.Ok(re) => re,
     Result.Err(e) => {
       println("UNEXPECTED COMPILE ERR ${e.msg}@${e.pos}");
-      regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false }
+      rx("")
     },
   }
 }
@@ -394,5 +398,72 @@ fn main() -> i32 {
   println(
     "repRun=${regex.replaceAll(rx("(a)(b)"), "ab", "$12").isErr()} repLit=${regex.replaceAll(rx("(a)(b)"), "ab", "$1x$2y").unwrapOr("?")}",
   );
+
+  // --------------------------------------------- the scratch-reuse pin --
+  // One Scratch per Regex (carried from compile, vm.rho): twenty public
+  // calls on one compiled pattern churn a flat per-call cost — the
+  // input's char snapshot plus the matches returned — never a fresh
+  // scratch build. The numbers are std/memory's allocator counters
+  // (allocation counts, not walls): deterministic, engine-independent,
+  // and flat in live objects across the loops (nothing a call returns
+  // outlives its binding).
+  let reuse = rx("(\\w+)=(\\w+)");
+  let s0 = memory.allocations();
+  // The snapshot probe's own binding stays live across both live-objects
+  // readings (taken below and after the loops), so it cannot skew the
+  // live-flat row.
+  let snap = "x".chars();
+  let s1 = memory.allocations();
+  println("reuse snapshot=${s1 - s0}");
+  let liveBefore = memory.liveObjects();
+  let m0 = memory.allocations();
+  let mut mi = 0;
+  let mut hits = 0;
+  while mi < 20 {
+    if regex.isMatch(reuse, "  key=val  ") {
+      hits += 1;
+    }
+    mi += 1;
+  }
+  let m1 = memory.allocations();
+  println("reuse isMatch20=${m1 - m0} hits=${hits}");
+  let f0 = memory.allocations();
+  let mut fi = 0;
+  let mut groups = 0;
+  while fi < 20 {
+    if let Option.Some(m) = regex.find(reuse, "  key=val  ") {
+      groups += regex.groupCount(m);
+    }
+    fi += 1;
+  }
+  let f1 = memory.allocations();
+  println("reuse find20=${f1 - f0} groups=${groups}");
+  let a0 = memory.allocations();
+  let mut ai = 0;
+  let mut pieces = 0;
+  while ai < 20 {
+    let ms = regex.findAll(reuse, "a=1 b=2 c=3");
+    pieces += ms.len();
+    ai += 1;
+  }
+  let a1 = memory.allocations();
+  println("reuse findAll20=${a1 - a0} pieces=${pieces}");
+  let r0 = memory.allocations();
+  let mut ri = 0;
+  let mut same = 0;
+  while ri < 20 {
+    match regex.replaceFirst(reuse, "no match here", "<$0>") {
+      Result.Ok(s) => {
+        if s == "no match here" {
+          same += 1;
+        }
+      },
+      Result.Err(_) => {},
+    }
+    ri += 1;
+  }
+  let r1 = memory.allocations();
+  println("reuse repFirstNone20=${r1 - r0} same=${same}");
+  println("reuse liveFlat=${memory.liveObjects() == liveBefore} snapLen=${snap.len()}");
   0
 }

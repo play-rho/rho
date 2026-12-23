@@ -1402,6 +1402,19 @@ gatedDescribe("std/regex", () => {
   "splitEE=2=[,]",
   "repFirstNone=abc",
   "repRun=true repLit=axby",
+  // The scratch-reuse pin: std/memory's allocator counters around twenty
+  // public calls on one Regex. The law is the SHAPE — per call, exactly
+  // the input snapshot (1) plus the matches returned (find: match struct
+  // + caps array + Some box = 4; findAll: out array + 3 x 2 = 8; the
+  // no-match replaceFirst: snapshot + Ok box = 2) — never a fresh
+  // scratch build (the old shape churned 9/12/16/10 per call). The
+  // counters are allocation counts, not walls, and deterministic.
+  "reuse snapshot=1",
+  "reuse isMatch20=20 hits=20",
+  "reuse find20=80 groups=40",
+  "reuse findAll20=160 pieces=60",
+  "reuse repFirstNone20=40 same=20",
+  "reuse liveFlat=true snapLen=1",
   "",
 ];
 
