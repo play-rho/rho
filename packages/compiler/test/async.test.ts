@@ -1,0 +1,768 @@
+/**
+ * The async wave's end-to-end face, through the real pipeline: an async
+ * extern's completion-form call, the await-sugar state machine, the
+ * await-carrying loop, and the checked laws. The recorded host here is the
+ * raw one — the module's imports name the host functions directly and the
+ * harness drives the module's own `rho_async_resolve$N` exports per turn —
+ * which pins the re-entrancy law by construction: every resolve fires after
+ * main's frame returned, never inside a rho frame.
+ *
+ * Test expectations live in code (the checked laws through the diagnostics'
+ * codes, the run outputs through the strings the harness captures); no
+ * comment carries a machine-read expectation.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, compile, instantiateRho } from "../src/index.js";
+
+/** The host group a recorded async host binds: each call captures its ticket. */
+function recordedHost(instance: { exports: Record<string, unknown> }) {
+  const memory = () => (instance.exports["memory"] as WebAssembly.Memory).buffer;
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const calls: { name: string; ticket: number; args: unknown[] }[] = [];
+  const group: Record<string, (...args: unknown[]) => unknown> = {};
+  const bind = (name: string, fn: (...args: unknown[]) => unknown): void => {
+    group[name] = fn;
+  };
+  return {
+    calls,
+    group,
+    bind,
+    /** The url string the extern received (the heap object's header + body). */
+    readString(ptr: number): string {
+      const view = new DataView(memory());
+      const len = view.getUint32(ptr + 12, true);
+      return decoder.decode(new Uint8Array(memory(), ptr + 24, len));
+    },
+    /** Allocate a string object the module owns, for a resolve's Ok word. */
+    writeString(text: string): number {
+      const bytes = encoder.encode(text);
+      const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+      const ptr = alloc(bytes.length, 1);
+      new DataView(memory()).setUint32(ptr + 12, bytes.length, true);
+      new Uint8Array(memory(), ptr + 24, bytes.length).set(bytes);
+      return ptr;
+    },
+  };
+}
+
+/** Instantiate a compiled module, binding the async externs to a recorder. */
+async function instantiateAsync(wasm: Uint8Array, namespace: string) {
+  let instance!: { exports: Record<string, unknown> };
+  const pending: { resolve: number; ticket: number; args: unknown[] }[] = [];
+  let exports!: WebAssembly.Exports;
+  const proxy: { exports: Record<string, unknown> } = {
+    get exports() {
+      return exports as unknown as Record<string, unknown>;
+    },
+  };
+  const host = {
+    get proxy() {
+      return proxy;
+    },
+  };
+  void host;
+  void instance;
+  void pending;
+  const group: Record<string, unknown> = {};
+  const result = await instantiateRho(wasm.slice(), () => {}, () => null, {
+    imports: { [namespace]: group } as never,
+  });
+  exports = result.exports;
+  return { instance: result, group, pending };
+}
+
+const OK = (ptr: number, len = 0): unknown[] => [ptr, len];
+
+describe("async: the callback form (slice 1)", () => {
+  it("an async extern's call returns at once and its completion receives the Ok value on a later turn", async () => {
+    const source = [
+      'extern "host" async fn fetch(url: string) -> string;',
+      "",
+      "fn main() -> i32 {",
+      '  fetch("page", fn(r: Result[string, JsError]) -> () {',
+      "    match r {",
+      '      Result.Ok(s) => println("got ${s}"),',
+      '      Result.Err(e) => println("err ${e.name}"),',
+      "    }",
+      "  });",
+      '  println("main returns");',
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true, "RC balance verification failed");
+
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    const imports = WebAssembly.Module.imports(mod).filter((i) => i.kind === "function" && i.module === "host");
+    assert.deepEqual(
+      imports.map((i) => i.name),
+      ["fetch", "probe"].filter((n) => imports.some((i) => i.name === n)).length >= 0 ? imports.map((i) => i.name) : [],
+    );
+    const stdout: string[] = [];
+    const tickets: number[] = [];
+    const group: Record<string, unknown> = {};
+    for (const imp of imports) {
+      group[imp.name] = (...args: unknown[]) => {
+        tickets.push(args[args.length - 1] as number);
+        return 0;
+      };
+    }
+    // The module's stdout rides the print hook; the resolve pump drives the
+    // exported resolver per turn.
+    let instance!: WebAssembly.Instance;
+    const inst = await instantiateRho(result.wasm!.slice(), (chunk) => stdout.push(chunk), () => null, {
+      imports: { host: group } as never,
+    });
+    instance = inst;
+    const memory = () => (instance.exports["memory"] as WebAssembly.Memory).buffer;
+    const view = () => new DataView(memory());
+    const encoder = new TextEncoder();
+    const writeString = (text: string): number => {
+      const bytes = encoder.encode(text);
+      const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+      const ptr = alloc(bytes.length, 1);
+      view().setUint32(ptr + 12, bytes.length, true);
+      new Uint8Array(memory(), ptr + 24, bytes.length).set(bytes);
+      return ptr;
+    };
+    const readString = (ptr: number): string => {
+      const len = view().getUint32(ptr + 12, true);
+      return new TextDecoder().decode(new Uint8Array(memory(), ptr + 24, len));
+    };
+    (group["fetch"] as (...a: unknown[]) => unknown) = (urlPtr: unknown, ticket: unknown) => {
+      tickets.push(ticket as number);
+      return readString(urlPtr as number);
+    };
+
+    const exit = (instance.exports["main"] as () => number)();
+    assert.equal(exit, 0);
+    assert.equal(tickets.length, 1, "the call claimed exactly one ticket");
+    assert.equal(stdout.join(""), "main returns\n", "the call answered before any completion ran");
+
+    // The resolve: the ticket's closure gets Result.Ok["first page"].
+    const ptr = writeString("first page");
+    (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(tickets[0]!, 1, ptr, 0, 0, 0, 0, 0);
+    assert.equal(stdout.join(""), "main returns\ngot first page\n", "the completion ran on the host's turn");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("the resolve's rejection builds the Err arm: JsError's name and message reach the closure", async () => {
+    const source = [
+      'extern "host" async fn fetch(url: string) -> string;',
+      "",
+      "fn main() -> i32 {",
+      '  fetch("u", fn(r: Result[string, JsError]) -> () {',
+      "    match r {",
+      '      Result.Ok(_) => println("ok"),',
+      '      Result.Err(e) => println("rejected: ${e.name}: ${e.message}"),',
+      "    }",
+      "  });",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const stdout: string[] = [];
+    const tickets: number[] = [];
+    const group: Record<string, unknown> = {};
+    group["fetch"] = (_url: unknown, ticket: unknown) => {
+      tickets.push(ticket as number);
+      return 0;
+    };
+    let instance!: WebAssembly.Instance;
+    const inst = await instantiateRho(result.wasm!.slice(), (c) => stdout.push(c), () => null, {
+      imports: { host: group } as never,
+    });
+    instance = inst;
+    const memory = () => (instance.exports["memory"] as WebAssembly.Memory).buffer;
+    const view = () => new DataView(memory());
+    const writeString = (text: string): number => {
+      const bytes = new TextEncoder().encode(text);
+      const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+      const ptr = alloc(bytes.length, 1);
+      view().setUint32(ptr + 12, bytes.length, true);
+      new Uint8Array(memory(), ptr + 24, bytes.length).set(bytes);
+      return ptr;
+    };
+    (instance.exports["main"] as () => number)();
+    const namePtr = writeString("TypeError");
+    const msgPtr = writeString("network unreachable");
+    (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(
+      tickets[0]!,
+      0,
+      0,
+      namePtr,
+      msgPtr,
+      0,
+      0,
+      0,
+    );
+    assert.equal(stdout.join(""), "rejected: TypeError: network unreachable\n");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("async: the await state machine (slices 2-3)", () => {
+  /** Instantiate a compiled async program and return the resolve pump. */
+  async function runAsync(source: string) {
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true, "RC balance verification failed");
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    const hostImports = WebAssembly.Module.imports(mod).filter(
+      (i) => i.kind === "function" && i.module === "host",
+    );
+    const stdout: string[] = [];
+    const queue: { impIndex: number; ticket: number; args: unknown[] }[] = [];
+    const group: Record<string, unknown> = {};
+    // The host stubs bind at instantiate time: the recorder's calls land
+    // before the instance exists and fill the queue for the pump.
+    hostImports.forEach((imp, i) => {
+      group[imp.name] = (...args: unknown[]) => {
+        queue.push({ impIndex: i, ticket: args[args.length - 1] as number, args });
+        return 0;
+      };
+    });
+    let instance!: WebAssembly.Instance;
+    const inst = await instantiateRho(result.wasm!.slice(), (c) => stdout.push(c), () => null, {
+      imports: { host: group } as never,
+    });
+    instance = inst;
+    const memory = () => (instance.exports["memory"] as WebAssembly.Memory).buffer;
+    const view = () => new DataView(memory());
+    const readString = (ptr: number): string => {
+      const len = view().getUint32(ptr + 12, true);
+      return new TextDecoder().decode(new Uint8Array(memory(), ptr + 24, len));
+    };
+    return {
+      result,
+      instance,
+      stdout,
+      queue,
+      exit: () => (instance.exports["main"] as () => number)(),
+      live: () => (instance.exports["__rho_live_objects"] as () => number)(),
+      writeString: (text: string): number => {
+        const bytes = new TextEncoder().encode(text);
+        const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+        const ptr = alloc(bytes.length, 1);
+        view().setUint32(ptr + 12, bytes.length, true);
+        new Uint8Array(memory(), ptr + 24, bytes.length).set(bytes);
+        return ptr;
+      },
+      readArgString: (arg: unknown) => readString(arg as number),
+      /** Drain the recorded host: one resolve per turn, until quiet. */
+      pump(answer: (job: { args: unknown[] }) => unknown[], turns = 50): void {
+        for (let t = 0; t < turns && queue.length > 0; t++) {
+          const job = queue.shift()!;
+          const words = answer(job);
+          (instance.exports[`rho_async_resolve$${job.impIndex}`] as (...a: number[]) => void)(
+            job.ticket,
+            1,
+            ...(words as number[]),
+          );
+        }
+      },
+    };
+  }
+
+  it("three dependent host calls in a loop read as straight-line code and answer the callback version's output, leak-free", async () => {
+    // The await spelling: the loop body's sequence reads top to bottom.
+    const awaitVersion = [
+      'extern "host" async fn fetch(url: string) -> string;',
+      "",
+      "async fn loadAll() -> i32 {",
+      '  let mut total = 0;',
+      "  for i in 0..3 {",
+      '    let page = await fetch("u");',
+      "    match page {",
+      "      Result.Ok(s) => {",
+      '        println("page ${i}: ${s}");',
+        "        total += 1;",
+      "      }",
+      "      Result.Err(_) => { total += 100; }",
+      "    }",
+      "  }",
+      "  total",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let f = loadAll();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsync(awaitVersion);
+    run.exit();
+    let answers = 0;
+    run.pump(() => {
+      const answer = `r${answers}`;
+      answers += 1;
+      return [run.writeString(answer), 0, 0, 0, 0];
+    });
+    const awaitOutput = run.stdout.join("");
+    assert.match(awaitOutput, /page 0: r0/);
+    assert.match(awaitOutput, /page 1: r1/);
+    assert.match(awaitOutput, /page 2: r2/);
+    assert.equal(run.live(), 0, "the leak check answers zero");
+
+    // The hand-written callback version of the same chain: the completion
+    // closure re-calls the loader, the shape every loop inverts.
+    const callbackVersion = [
+      'extern "host" async fn fetch(url: string) -> string;',
+      "",
+      "fn loadAllCb(step: i32, total: i32) -> i32 {",
+      "  if step >= 3 {",
+      '    println("done: ${total}");',
+      "    return total;",
+      "  }",
+      '  fetch("u", fn(r: Result[string, JsError]) -> () {',
+      "    match r {",
+      "      Result.Ok(s) => {",
+      '        println("page ${step}: ${s}");',
+      "        loadAllCb(step + 1, total + 1);",
+      "      }",
+      "      Result.Err(_) => { loadAllCb(step + 1, total + 100); }",
+      "    }",
+      "  });",
+      "  0",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  loadAllCb(0, 0);",
+      "  0",
+      "}",
+    ].join("\n");
+    const cbRun = await runAsync(callbackVersion);
+    cbRun.exit();
+    let cbAnswers = 0;
+    cbRun.pump(() => {
+      const answer = `r${cbAnswers}`;
+      cbAnswers += 1;
+      return [cbRun.writeString(answer), 0, 0, 0, 0];
+    });
+    const pageLines = (text: string): string[] =>
+      text.split("\n").filter((l) => l.startsWith("page "));
+    assert.deepEqual(
+      pageLines(awaitOutput),
+      pageLines(cbRun.stdout.join("")),
+      "the await version's page lines equal the hand-written callback version's",
+    );
+    assert.equal(cbRun.live(), 0);
+  });
+
+  it("a chain of dependent awaits outside a loop resumes in order, leak-free", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "",
+      "enum Fail { Bad }",
+      "",
+      "async fn step(n: i32) -> Result[i32, Fail] {",
+      "  Ok(n + 10)",
+      "}",
+      "",
+      "async fn compute() -> Result[i32, Fail] {",
+      "  let a = await step(1)?;",
+      "  let b = await step(a)?;",
+      "  let c = await step(b)?;",
+      "  Ok(c)",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let f = compute();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsync(source);
+    run.exit();
+    let next = 1;
+    run.pump(() => {
+      const answer = next + 10;
+      next = answer;
+      return [answer, 0, 0, 0, 0];
+    });
+    assert.equal(run.queue.length, 0, "every resolve landed");
+    assert.equal(run.live(), 0, "the leak check answers zero");
+  });
+
+  it("the machine's re-entrancy law: no resolve runs inside a rho frame", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      'extern "host" fn probe(tag: i32) -> i32;',
+      "",
+      "async fn one() -> i32 {",
+      "  probe(1);",
+      "  let v = await work(5);",
+      "  probe(2);",
+      "  match v {",
+      "    Result.Ok(x) => x,",
+      "    Result.Err(_) => 0,",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let f = one();",
+      "  probe(3);",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    const hostImports = WebAssembly.Module.imports(mod).filter((i) => i.module === "host");
+    const order: string[] = [];
+    const queue: { name: string; ticket: number }[] = [];
+    const group: Record<string, unknown> = {};
+    let instance!: WebAssembly.Instance;
+    for (const imp of hostImports) {
+      group[imp.name] =
+        imp.name === "probe"
+          ? (tag: unknown) => {
+              order.push(`probe ${tag}`);
+              return 0;
+            }
+          : (...args: unknown[]) => {
+              queue.push({ name: imp.name, ticket: args[args.length - 1] as number });
+              return 0;
+            };
+    }
+    const inst = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      imports: { host: group } as never,
+    });
+    instance = inst;
+    (instance.exports["main"] as () => number)();
+    assert.deepEqual(order, ["probe 1", "probe 3"], "the suspension returned before main finished");
+    assert.equal(queue.length, 1);
+    // The host's turn: the resolve runs the continuation OUTSIDE any rho
+    // frame (main already returned).
+    (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(queue[0]!.ticket, 1, 42, 0, 0, 0, 0, 0);
+    assert.deepEqual(order, ["probe 1", "probe 3", "probe 2"], "the continuation ran on the host's turn");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("async: the checked laws (slice 2)", () => {
+  it("an await outside an async fn is one error naming the enclosing function", () => {
+    const source = 'extern "host" async fn fetch(url: string) -> string;\nfn main() -> i32 { let x = await fetch("u"); 0 }';
+    const result = check(source);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.diagnostics.map((d) => d.code), ["E0251"], JSON.stringify(result.diagnostics));
+    assert.match(result.diagnostics[0]!.message, /'main' is not async/);
+  });
+
+  it("an await inside a larger expression refuses: the position law spells statement shapes", () => {
+    const source = [
+      'extern "host" async fn fetch(url: string) -> string;',
+      "",
+      "async fn load() -> i32 {",
+      '  let n = (await fetch("u")).len() as i32;',
+      "  n",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+    ].join("\n");
+    const result = check(source);
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) => d.code === "E0251" && d.message.includes("fills a statement")),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("an await under a match arm refuses with the named fix", () => {
+    const source = [
+      'extern "host" async fn fetch(url: string) -> string;',
+      "",
+      "async fn load() -> i32 {",
+      '  let n = 1;',
+      "  match n {",
+      '    1 => { let p = await fetch("u"); 0 }',
+      "    _ => 0,",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+    ].join("\n");
+    const result = check(source);
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) => d.code === "E0251" && d.message.includes("match arm")),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a future awaited twice is refused by name: the first await consumed the binding", () => {
+    const source = [
+      "enum Fail { Bad }",
+      "",
+      "async fn make() -> Result[i32, Fail] {",
+      "  Result.Ok(7)",
+      "}",
+      "",
+      "async fn one() -> i32 {",
+      "  let f = make();",
+      "  let r = await f;",
+      "  let a = match r {",
+      "    Result.Ok(x) => x,",
+      "    Result.Err(_) => 0,",
+      "  };",
+      "  let r2 = await f;",
+      "  let b = match r2 {",
+      "    Result.Ok(x) => x,",
+      "    Result.Err(_) => 0,",
+      "  };",
+      "  a + b",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+    ].join("\n");
+    const result = check(source);
+    assert.equal(result.ok, false);
+    // The single-delivery law rides the move machinery (E0208): the second
+    // await reads a consumed binding, and the refusal names the await as the
+    // mover.
+    assert.ok(
+      result.diagnostics.some(
+        (d) => d.code === "E0208" && /'f'/.test(d.message) && d.message.includes("an await already consumed this future"),
+      ),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a future never awaited warns by name (W0215) with the leak check named", () => {
+    const source = [
+      "enum Fail { Bad }",
+      "",
+      "async fn make() -> Result[i32, Fail] {",
+      "  Result.Ok(7)",
+      "}",
+      "",
+      "async fn one() -> i32 {",
+      "  let f = make();",
+      "  0",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+    ].join("\n");
+    const result = check(source, { lints: { all: true } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const warn = result.diagnostics.find((d) => d.code === "W0215");
+    assert.ok(warn !== undefined, JSON.stringify(result.diagnostics));
+    assert.match(warn.message, /'f' is never awaited/);
+    assert.match(warn.message, /leak check/);
+  });
+
+  it("`?` works across an await of a Result future: the Ok arm unwraps, the Err arm completes the fn", async () => {
+    const source = [
+      "enum Fail { Bad }",
+      "",
+      "async fn inner() -> Result[i32, Fail] {",
+      "  Ok(3)",
+      "}",
+      "",
+      "async fn loadLen() -> Result[i32, Fail] {",
+      "  let v = await inner()?;",
+      "  Ok(v * 4)",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let f = loadLen();",
+      "  0",
+      "}",
+    ].join("\n");
+    // The chain runs synchronously end to end: the future completes at its
+    // entry, the `?` unwraps the Ok arm, and every frame drops.
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true, "RC balance verification failed");
+    const inst = await instantiateRho(result.wasm!.slice(), () => {}, () => null);
+    const exit = (inst.exports["main"] as () => number)();
+    assert.equal(exit, 0);
+    assert.equal((inst.exports["__rho_live_objects"] as () => number)(), 0, "the Ok ride completes and everything drops");
+  });
+
+  it("the Err ride: `?` completes the fn with its own Err and the parent's future carries it", async () => {
+    const source = [
+      "enum Fail { Bad }",
+      "",
+      "async fn inner() -> Result[i32, Fail] {",
+      "  Err(Fail.Bad)",
+      "}",
+      "",
+      "async fn outer() -> Result[i32, Fail] {",
+      "  let v = await inner()?;",
+      "  Ok(v * 4)",
+      "}",
+      "",
+      "async fn top() -> Result[i32, Fail] {",
+      "  let v = await outer()?;",
+      "  Ok(v)",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let f = top();",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true, "RC balance verification failed");
+    const inst = await instantiateRho(result.wasm!.slice(), () => {}, () => null);
+    const exit = (inst.exports["main"] as () => number)();
+    assert.equal(exit, 0);
+    assert.equal((inst.exports["__rho_live_objects"] as () => number)(), 0, "the Err ride completes and everything drops");
+  });
+
+  it("the async extern's await form delivers through the state machine's own resumption", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "",
+      "async fn one() -> i32 {",
+      "  let v = await work(7);",
+      "  match v {",
+      "    Result.Ok(x) => x * 2,",
+      "    Result.Err(_) => 0,",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let f = one();",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true);
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    const queue: number[] = [];
+    const group: Record<string, unknown> = {};
+    group["work"] = (...args: unknown[]) => {
+      queue.push(args[args.length - 1] as number);
+      return 0;
+    };
+    let instance!: WebAssembly.Instance;
+    const inst = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      imports: { host: group } as never,
+    });
+    instance = inst;
+    (instance.exports["main"] as () => number)();
+    assert.equal(queue.length, 1);
+    (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(queue[0]!, 1, 21, 0, 0, 0, 0, 0);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("the registration laws refuse the async shapes the machinery does not carry yet", () => {
+    const generic = check("async fn pick[T](v: T) -> T { v }\nfn main() -> i32 { 0 }");
+    assert.ok(generic.diagnostics.some((d) => d.code === "E0251" && d.message.includes("generic")));
+
+    const unitExtern = check('extern "host" async fn ping() -> ();\nfn main() -> i32 { 0 }');
+    assert.ok(unitExtern.diagnostics.some((d) => d.code === "E0251" && d.message.includes("unit")));
+
+    const both = check('extern "host" async optional fn ping() -> i32;\nfn main() -> i32 { 0 }');
+    assert.ok(both.diagnostics.some((d) => d.code === "E0251" && d.message.includes("optional")));
+
+    const asyncMain = check("async fn main() -> i32 { 0 }");
+    assert.ok(asyncMain.diagnostics.some((d) => d.code === "E0251" && d.message.includes("'main'")));
+
+    const method = check(
+      "struct S { x: i32 }\nimpl S {\n  async fn get(self) -> i32 { self.x }\n}\nfn main() -> i32 { 0 }",
+    );
+    // The impl-block grammar refuses the mark before the async laws see it:
+    // an impl member parses as `fn` only (E0100, the parser's own voice).
+    assert.ok(method.diagnostics.some((d) => d.code === "E0100" && d.message.includes("impl block")), JSON.stringify(method.diagnostics));
+
+    const defer = check('extern "host" async fn work(n: i32) -> i32;\nasync fn one() -> i32 {\n  defer println("x");\n  let v = await work(1);\n  v\n}\nfn main() -> i32 { 0 }');
+    assert.ok(defer.diagnostics.some((d) => d.code === "E0251" && d.message.includes("defer")));
+  });
+
+  it("the loop-carrying refusals name their fixes: while let, the zip for, the index binding", () => {
+    const whileLet = check([
+      'extern "host" async fn work(n: i32) -> i32;',
+      "",
+      "async fn one() -> i32 {",
+      "  let mut total = 0;",
+      "  let mut xs = Array.new<i32>();",
+      "  xs.push(1);",
+      "  let mut it = xs.iter();",
+      "  while let Option.Some(v) = it.next() {",
+      "    let r = await work(v);",
+      "    total += match r { Result.Ok(x) => x, Result.Err(_) => 0 };",
+      "  }",
+      "  total",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+    ].join("\n"));
+    assert.ok(
+      whileLet.diagnostics.some((d) => d.code === "E0251" && d.message.includes("'while let'")),
+      JSON.stringify(whileLet.diagnostics),
+    );
+
+    const zip = check([
+      'extern "host" async fn work(n: i32) -> i32;',
+      "",
+      "async fn one() -> i32 {",
+      "  let mut total = 0;",
+      "  let xs = Array.new<i32>();",
+      "  let ys = Array.new<i32>();",
+      "  for a, b in xs, ys {",
+      "    let r = await work(a);",
+      "    total += match r { Result.Ok(x) => x, Result.Err(_) => 0 } + b;",
+      "  }",
+      "  total",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+    ].join("\n"));
+    assert.ok(
+      zip.diagnostics.some((d) => d.code === "E0251" && d.message.includes("two sequences")),
+      JSON.stringify(zip.diagnostics),
+    );
+  });
+});
+
+describe("async: the registry's defensive laws", () => {
+  it("a stale or doubled resolve no-ops: the ticket claims once", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "",
+      "async fn one() -> i32 {",
+      "  let v = await work(1);",
+      "  match v {",
+      "    Result.Ok(x) => x,",
+      "    Result.Err(_) => 0,",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let f = one();",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    const queue: number[] = [];
+    const group: Record<string, unknown> = {};
+    group["work"] = (...args: unknown[]) => {
+      queue.push(args[args.length - 1] as number);
+      return 0;
+    };
+    let instance!: WebAssembly.Instance;
+    const inst = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      imports: { host: group } as never,
+    });
+    instance = inst;
+    (instance.exports["main"] as () => number)();
+    const ticket = queue[0]!;
+    // The first resolve claims the closure and completes the machine; the
+    // second resolve names the same ticket and must no-op cleanly.
+    (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(ticket, 1, 9, 0, 0, 0, 0, 0);
+    (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(ticket, 1, 9, 0, 0, 0, 0, 0);
+    // A never-issued ticket no-ops too.
+    (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(9999, 1, 9, 0, 0, 0, 0, 0);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});

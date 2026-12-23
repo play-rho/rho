@@ -1662,6 +1662,8 @@ export interface Checker {
   asyncFrames: Map<string, import("./async.js").AsyncFramePlan>;
   /** The await sites the statement walk pre-approved (the position law). */
   legalAwaits: Set<AwaitExpr>;
+  /** The calls an await's operand spells under a `?` (the sugar's typing). */
+  readonly awaitSugarCalls: Set<CallExpr>;
   /** Per-await resolution for the lowerer. */
   awaitInfos: Map<AwaitExpr, import("./async.js").AwaitInfo>;
   checkAsyncExternCall(expr: CallExpr, name: string, sig: FnSignature): RhoType;

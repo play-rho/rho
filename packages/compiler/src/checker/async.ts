@@ -344,6 +344,13 @@ return class extends Base {
   readonly legalAwaits = new Set<AwaitExpr>();
   /** Per-await resolution for the lowerer. */
   readonly awaitInfos = new Map<AwaitExpr, AwaitInfo>();
+  /**
+   * The calls an await's operand spells under a `?` (`await f()?` — the
+   * parser nests the `?` inside the await's operand). The plain-call check
+   * routes these to the await-sugar typing: the call answers the DELIVERED
+   * type (the Result the `?` unwraps), not the callback form's unit.
+   */
+  readonly awaitSugarCalls = new Set<CallExpr>();
   /** The future-typed bindings this async fn's body declared, in order. */
   futureBindings: { id: number; name: string; span: Span }[] = [];
   /** The future binding ids an await consumed. */
@@ -392,6 +399,27 @@ return class extends Base {
     }
 
     const operand = expr.expr;
+    // `await f()?` — the parser nests the `?` inside the await's operand
+    // (Await(Try(call))). The call types as the await sugar (its answer is
+    // the delivered Result), and the `?` unwraps it: the await's answer is
+    // the Ok type, the Err arm completing the fn. The try law (the fn's own
+    // Result matching the delivered error) is checkTryExpr's ordinary law.
+    if (operand.kind === "TryExpr" && operand.expr.kind === "CallExpr") {
+      const call = operand.expr as CallExpr;
+      const name = plainCalleeName(call);
+      const calleeSig = name !== undefined ? this.functions.get(name) : undefined;
+      if (calleeSig?.extern?.async === true || calleeSig?.async === true) {
+        this.awaitSugarCalls.add(call);
+        const delivered = this.typeAsyncSugarCall(call, name!, calleeSig, expr);
+        const answer = this.checkTryExpr(operand);
+        if (answer.kind === "error") {
+          this.typeOf.set(expr, delivered);
+          return delivered;
+        }
+        this.typeOf.set(expr, answer);
+        return answer;
+      }
+    }
     // An async extern call: the completion is synthesized — the await's own
     // machinery registers the resumption, so the call checks against its
     // declared parameters only and delivers the boundary's Result.
@@ -450,6 +478,41 @@ return class extends Base {
     const def = (frameType as StructType).def;
     const field = def.fields.find((f) => f.name === "__result");
     return field !== undefined ? field.type : this.ctx.unit;
+  }
+
+  /**
+   * The `await f()?` sugar's call typing: the arguments check against the
+   * declared parameters, the call node answers the DELIVERED type (the Result
+   * the `?` unwraps — the callback form's unit would refuse the `?`), and the
+   * await's resolution records under the await node. Returns the delivered
+   * type.
+   */
+  typeAsyncSugarCall(call: CallExpr, name: string, calleeSig: import("../types.js").FnSignature, expr: AwaitExpr): RhoType {
+    if (call.args.length !== calleeSig.params.length) {
+      this.error(
+        `'${name}' expects ${calleeSig.params.length} argument${calleeSig.params.length === 1 ? "" : "s"} in its await form (the completion is the awaiting frame's own resumption), found ${call.args.length}`,
+        call.span,
+        "E0205",
+      );
+      for (const arg of call.args) this.checkExpr(arg, undefined);
+      return this.ctx.unit;
+    }
+    for (let i = 0; i < call.args.length; i++) {
+      const param = calleeSig.params[i]!;
+      const argType = this.checkExpr(call.args[i]!, param.type);
+      this.unify(argType, param.type, call.args[i]!.span, `argument ${i + 1} of '${name}'`, call.args[i]!);
+    }
+    const delivered =
+      calleeSig.extern?.async === true
+        ? this.ctx.getOrCreateResult(calleeSig.returnType, this.ctx.getOrCreateJsError())
+        : calleeSig.returnType;
+    if (calleeSig.extern?.async !== true) {
+      this.awaitInfos.set(expr, { kind: "future", delivered });
+    } else {
+      this.awaitInfos.set(expr, { kind: "extern", delivered });
+    }
+    this.typeOf.set(call, delivered);
+    return delivered;
   }
 
   /**
@@ -610,6 +673,12 @@ return class extends Base {
       seenFields.add(field);
       return field;
     };
+    // The parameters first, in order: the entry stores them into their frame
+    // fields before the step runs, and the step's prologue restores them the
+    // same way it restores every later binding.
+    for (const param of sig.params) {
+      spills.push({ name: param.name, field: uniqueField(`__p_${param.name}`), type: param.type });
+    }
     const letBindings: { node: LetStmt; id: number }[] = [];
     const movedSpillNodes = new Set<LetStmt>();
     const forNodes: ForStmt[] = [];
@@ -619,7 +688,7 @@ return class extends Base {
       this.error(
         `${what} has no form inside an async fn yet — the state machine splits the body at each await, and ${what} splits it in ways the first cut does not lower; ${fix}`,
         span,
-        "E0249",
+        "E0251",
       );
     };
     const walkBlock = (block: BlockExpr, inMatchArm: boolean, inLoopExpr: boolean): void => {

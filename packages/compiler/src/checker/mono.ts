@@ -2165,14 +2165,12 @@ return class extends Base {
       // Promise face the async export machinery owns — refused until that
       // machinery lands, with the callback form as the boundary's answer.
       if (decl.async === true) {
-        if (returnType !== undefined && isGroupType(returnType)) {
-          this.error(
-            `async fn '${decl.name}' cannot return a value struct — the future's frame buffers the answer in one field, and a group's members ride the call ABI, not a heap field; return a heap struct or a scalar`,
-            decl.returnType?.span ?? decl.nameSpan,
-            "E0251",
-          );
-          continue;
-        }
+        // A group return (a value struct or an inline enum — the user-spelled
+        // Result/Option ride the inline layout) buffers through the frame
+        // like any other value: the frame def's __result field expands into
+        // the group's member words under the ordinary struct law, and the
+        // completion's store/delivery speak the member-wise ABI the heap
+        // struct's group fields already use.
         if (decl.name === "main") {
           this.error(
             "'main' cannot be 'async' — the entry point has no driver for a future answer: keep 'main' synchronous and start the chain through the callback form (the completion closure the async extern's call spells)",

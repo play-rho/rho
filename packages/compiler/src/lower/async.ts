@@ -960,6 +960,19 @@ return class extends Base {
       this.asyncPathMax = beforeMax;
       return;
     }
+    // The `?` sugar (`await f()?` — the parser nests the Try inside the
+    // await's operand): the delivered Result unwraps per the try law before
+    // the binding consumes it, the Err arm completing the fn. The START
+    // machinery works on the unwrapped operand (the call, or the binding
+    // read the await moves).
+    const rawOperand = awaitExpr.expr;
+    const underTry = rawOperand.kind === "TryExpr";
+    const operand = underTry ? (rawOperand as TryExpr).expr : rawOperand;
+    const unwrappedConsume = underTry
+      ? (value: IrLocal): void => {
+          this.lowerAsyncTry(rawOperand as TryExpr, value, consume);
+        }
+      : consume;
     const resOffset = this.awOffset(`__res$${ordinal}`);
     const state = this.awLoadState();
     const kT = this.awConst(ordinal);
@@ -977,11 +990,15 @@ return class extends Base {
         wasm: wasmOf(info.delivered) as WasmVal,
         heap: isHeap(info.delivered),
       });
-      // Move the delivery out of its field: the cleared word reads 0, and
-      // the frame's end-of-life drop of the field is a no-op.
-      const zero = this.awConst(0);
-      this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: resOffset, wasm: "i32", src: zero.index });
-      consume(value);
+      // Move the delivery out of its field. A heap field clears behind the
+      // read (the cleared word reads 0, the frame's end-of-life drop of the
+      // field is a no-op); a group field (the inline Result a `?` unwraps)
+      // holds scalars — no reference, nothing to clear.
+      if (isHeap(info.delivered)) {
+        const zero = this.awConst(0);
+        this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: resOffset, wasm: "i32", src: zero.index });
+      }
+      unwrappedConsume(value);
     });
 
     const notResume: IrInstr[] = [];
@@ -990,7 +1007,7 @@ return class extends Base {
       this.emit({ k: "binop", dst: smaller.index, op: "lt", wasm: "i32", lhs: state.index, rhs: kT.index });
       const start: IrInstr[] = [];
       this.intoList(start, () => {
-        this.startAwait(awaitExpr, info, ordinal, consume);
+        this.startAwait(operand, info, ordinal, unwrappedConsume);
       });
       this.emit({ k: "if", cond: smaller.index, then: start, else: [] });
     });
@@ -1000,12 +1017,11 @@ return class extends Base {
 
   /** The START arm: begin the awaited operation, then suspend or continue. */
   startAwait(
-    awaitExpr: AwaitExpr,
+    operand: Expr,
     info: { kind: "future" | "extern"; delivered: RhoType },
     ordinal: number,
     consume: (value: IrLocal) => void,
   ): void {
-    const operand = awaitExpr.expr;
     if (info.kind === "extern") {
       const call = operand as CallExpr;
       const name = this.plainCalleeNameOf(call);
@@ -1104,8 +1120,12 @@ return class extends Base {
         wasm: wasmOf(childPlan.resultType) as WasmVal,
         heap: isHeap(childPlan.resultType),
       });
-      const zero = this.awConst(0);
-      this.emit({ k: "storeField", local: fut.index, offset: childResultOff, wasm: "i32", src: zero.index });
+      // The same heap/group split the resume arm keeps: a heap result field
+      // clears behind the read, a group result field is scalars.
+      if (isHeap(childPlan.resultType)) {
+        const zero = this.awConst(0);
+        this.emit({ k: "storeField", local: fut.index, offset: childResultOff, wasm: "i32", src: zero.index });
+      }
       // The await consumed the future: this frame's reference is its last.
       this.emit({ k: "drop", local: fut.index });
       consume(value);
@@ -1307,7 +1327,12 @@ return class extends Base {
         wasm: wasmOf(okType) as WasmVal,
         heap: isHeap(okType),
       });
-      this.emit({ k: "drop", local: delivered.index });
+      // A boxed delivered releases behind the extraction; a group delivered
+      // (the inline Result a `?` unwraps) is scalars — it dies with its
+      // locals, and a rho_drop on its tag word would be garbage.
+      if (isHeap(delivered.type)) {
+        this.emit({ k: "drop", local: delivered.index });
+      }
       withOk(okValue);
     });
     const errBody: IrInstr[] = [];
@@ -1317,7 +1342,9 @@ return class extends Base {
         // None propagates: the completion delivers the fn's own None.
         const retEnum = this.newTemp(info.fnRetType as RhoType, "fnNone");
         this.emitAllocEnum({ def: fnRetDef, variantIndex: 1, payloadTypes: [] }, retEnum, []);
-        this.emit({ k: "drop", local: delivered.index });
+        if (isHeap(delivered.type)) {
+          this.emit({ k: "drop", local: delivered.index });
+        }
         this.awComplete(retEnum);
         return;
       }
@@ -1332,7 +1359,9 @@ return class extends Base {
         wasm: wasmOf(errType) as WasmVal,
         heap: isHeap(errType),
       });
-      this.emit({ k: "drop", local: delivered.index });
+      if (isHeap(delivered.type)) {
+        this.emit({ k: "drop", local: delivered.index });
+      }
       // The fn's own Err variant carries the payload to the completion.
       const errTemp = this.newTemp(info.fnRetType as RhoType, "fnErr");
       this.emitAllocEnum({ def: fnRetDef, variantIndex: 1, payloadTypes: [errType] }, errTemp, [errValue]);

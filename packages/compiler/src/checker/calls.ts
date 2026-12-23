@@ -331,7 +331,17 @@ return class extends Base {
     // The async surfaces leave the ordinary argument law before it applies:
     // an async fn's call answers the fn's future, an async extern's call
     // takes the completion closure and answers unit. Inside an await the
-    // operand call never reaches this path (checkAwait types it directly).
+    // operand call reaches this path only under the `?` sugar (`await f()?`
+    // — the parser nests the `?` inside the await's operand), where the
+    // sugar typing answers the delivered type so the `?` unwraps it.
+    if (this.awaitSugarCalls.has(expr) && (sig.extern?.async === true || sig.async === true)) {
+      // The sugar typing ran first (checkAwait types the call, then hands
+      // the operand to checkTryExpr): the recorded answer is the delivered
+      // type the `?` unwraps.
+      const delivered = this.typeOf.get(expr);
+      if (delivered !== undefined) return delivered;
+      return { kind: "error" as const };
+    }
     if (sig.extern?.async === true) {
       return this.checkAsyncExternCall(expr, name, sig);
     }

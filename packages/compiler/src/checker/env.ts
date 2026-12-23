@@ -554,6 +554,15 @@ return class extends Base {
               "E0200",
             );
           }
+        } else if (binding.movedKind === "await") {
+          // The async single-delivery law: the first await consumed the
+          // future (the delivery needs one awaiter — a second would silently
+          // drop the first). The refusal names the await as the mover.
+          this.error(
+            `cannot use '${name}': an await already consumed this future — one delivery per future, and a second await would silently drop the first awaiter; bind the second completion through a new call`,
+            span,
+            "E0208",
+          );
         } else {
           this.error(
             `cannot use '${name}': it was moved into a closure and is no longer usable here`,
@@ -632,6 +641,12 @@ return class extends Base {
           `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
           span,
           "E0200",
+        );
+      } else if (binding.movedKind === "await") {
+        this.error(
+          `cannot use '${name}': an await already consumed this future — one delivery per future, and a second await would silently drop the first awaiter; bind the second completion through a new call`,
+          span,
+          "E0208",
         );
       } else {
         this.error(
