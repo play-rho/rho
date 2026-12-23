@@ -262,6 +262,43 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
       );
     }
   });
+
+  it("a request landing MID-CHUNK never tears a slice and never maps a later chunk (rho run --workers 2)", () => {
+    // tests/threads/cancel-map-midchunk.rho: main publishes chunk 0 and
+    // sets the flag before the wait — the request lands while the chunk
+    // is in flight. The observation point is each worker's own chunk
+    // entry (a fast worker can run its whole slice and finish the chunk
+    // before a slow worker's first check — the pool spawn race — so
+    // WHICH workers map chunk 0 is the scheduler's business), and the
+    // proof holds only what every schedule answers: cells 10..99 keep
+    // their sentinel (no worker's chunk-1 check can precede the set),
+    // each worker's half of chunk 0 is all-or-nothing (a torn slice is
+    // the failure the cooperative law forbids — the kernel is never
+    // interrupted mid-slice), the drain ran no kernel, and the protocol
+    // ends clean. Three rounds.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "cancel-map-midchunk.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.match(run.stdout, /cancel=ok mapped=\d+ w0=\d w1=\d/, `round ${round} stdout: ${run.stdout}`);
+    }
+  });
+
+  it("a request landing BEFORE any work drains the run whole — zero kernels, clean exit (rho run --workers 2)", () => {
+    // tests/threads/cancel-map-immediate.rho: main sets the flag before
+    // the first publish. Every chunk arrives empty, no output cell is
+    // ever touched (all 100 keep the sentinel), the worked counters read
+    // 0 and 0, and the shutdown drains a pool that never worked — a
+    // cancel that arrives before any work is the run's ordinary end, not
+    // a stuck pool. Three rounds.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "cancel-map-immediate.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("cancel=ok prefix=0 w0=0 w1=0"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
 });
 
 describe("std/parallel: the capacity-1 ring's two-worker proof", () => {
