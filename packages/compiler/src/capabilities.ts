@@ -231,6 +231,7 @@ export const BUILD_POLICY_NAMES = [
   "canonical-flat",
   "fn-values",
   "handles",
+  "component",
   "target-wasm",
   "target-browser",
   "target-node",
@@ -298,6 +299,9 @@ export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
  * copied.
  */
 export const HANDLES_POLICY: BuildPolicyName = "handles";
+
+/** The component face (item 126): the canonical wire speaks the component model. */
+export const COMPONENT_POLICY: BuildPolicyName = "component";
 
 /**
  * The build-policy name a build whose manifest names a target records (`[host]

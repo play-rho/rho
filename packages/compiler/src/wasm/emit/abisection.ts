@@ -17,7 +17,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, COMPONENT_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import { fnv1a64Hex, structuralSpelling } from "../../link.js";
 import { boundaryRegionEmit } from "./state.js";
@@ -492,6 +492,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // CANONICAL_FLAT_POLICY). A reader without the name refuses the module —
   // calling the flat wire with the heap convention corrupts the crossing.
   if (opts?.canonical === "flat") policies.push(CANONICAL_FLAT_POLICY);
+  // The component face states its own policy (EmitOptions.component): the
+  // module's exports speak the canonical ABI — flattened parameters, one
+  // flat word or an area pointer per result, the `cabi_realloc` export
+  // beside the API, the `cabi_post_return_*` doors — and a host binds them
+  // through the component model's own embed (see COMPONENT_POLICY).
+  if (opts?.component === true) policies.push(COMPONENT_POLICY);
   // An `optional` extern in the kept set states the policy itself (the
   // source spelled it — no manifest knob): the module declares host
   // functions the loader MAY bind through the `rho_optional` table, and a
