@@ -425,6 +425,27 @@ export const SYNTAX_INVENTORY = [
     sections: ["Generics"],
   },
   {
+    file: "const-generics.rho",
+    group: "composite",
+    spellings: [
+      "struct Mat[const R: i32, const C: i32] { }",
+      "fn sumTo[const N: i32](xs: [f64; N]) -> f64",
+      "eye[3, 4]()",
+      "impl Tile[8] { }",
+      "ext[const N: i32] Tile[N] { }",
+    ],
+    spec: [
+      "const generics",
+      "const N: i32",
+      "one compiled body per argument tuple",
+      "the dimensions law: nothing solves",
+      "const argument is never inferred",
+      "sumTo__4096",
+    ],
+    readme: [],
+    sections: ["Const generics"],
+  },
+  {
     file: "generic-methods.rho",
     group: "composite",
     spellings: ["fn project[V](self, g: (U) -> V) -> View[T, V]", "impl View[T, i32] { }", "xs.project[string](g)", "let f = id[i32]"],

@@ -746,13 +746,19 @@ describe("parser: diagnostic messages are pinned", () => {
     expectMessage("fn main() { let x: = 1; }", "expected type, found '='");
   });
 
-  it("a bracketed call whose entries spell no types stays the refused index spelling", () => {
-    // A list that spells types before `(` is the typed-call gate (the checker
-    // answers for it); a comma after an entry that is no type still lands on
-    // the postfix index path, whose message names both readings.
-    expectMessage(
-      "fn id[T](x: T) -> T { x } fn main() { id[1, 2](5); }",
-      "expected ']' after the index; brackets before a '(' read as explicit type arguments ('f[T](...)' — every entry a type), so a comma here is never an index; if this meant indexing, write one expression: 'a[i]'",
+  it("a bracketed call whose entries spell no types is now the const-argument reading, refused at the checker", () => {
+    // The const-generics landing grew the entry grammar: an integer literal
+    // (or arithmetic over constants) is a CONST argument slot, so `id[1,
+    // 2](5)` parses clean as the typed-call shape it spells — and the
+    // CHECKER refuses it, naming the arity (`id` takes one type parameter,
+    // and neither entry names a type). The old index-reading message moved
+    // with the grammar; the single-entry numeric list on a local callee
+    // still heals to an index at the checker (pinned in generics.test).
+    const res = check("fn id[T](x: T) -> T { x } fn main() { id[1, 2](5); }");
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("'id' expects 1 type argument(s), found 2")),
+      `expected the arity refusal, got: ${JSON.stringify(res.diagnostics.map((d) => d.message))}`,
     );
   });
 });

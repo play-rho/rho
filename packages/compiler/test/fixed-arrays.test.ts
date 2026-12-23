@@ -776,10 +776,14 @@ describe("fixed arrays: the parser", () => {
     );
   });
 
-  it("reports a missing length with the '[T; N]' fix", () => {
+  it("reports a missing length with the const-argument voice", () => {
+    // The const-generics landing grew the length grammar: a bare name is a
+    // constant-expression length (`[f64; N]` over a const parameter or a
+    // const item), so `[i32; x]` now folds `x` — and an unknown name
+    // refuses there, naming the shapes the length reads.
     expectError(
       "fn main() -> i32 { let a: [i32; x] = [1]; a[0] }",
-      "must be a plain positive integer literal",
+      "names no constant in scope",
     );
   });
 });
