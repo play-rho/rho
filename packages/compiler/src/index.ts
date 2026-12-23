@@ -1371,7 +1371,7 @@ export {
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece, RawStringLayoutError } from "./lexer.js";
 export { parse } from "./parser.js";
 export type { ParseResult };
-export { format, formatResult, formatConstDefault } from "./format.js";
+export { format, formatResult, formatConstDefault, formatConstArgExpr } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
 export type { AssocUse, CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";

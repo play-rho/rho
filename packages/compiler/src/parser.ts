@@ -46,7 +46,9 @@ import {
   AssocConstraint,
   AssocTypeBinding,
   AssocTypeDecl,
+  ConstArgTypeExpr,
   ConstDecl,
+  ConstParamDecl,
   Module,
   OrPat,
   Param,
@@ -1010,14 +1012,38 @@ class Parser {
 
   /**
    * Parse the `[T, U: Draw + Hashable]` type parameter list of a declaration.
-   * Returns the bare parameter names plus, when at least one parameter carries
-   * a `: Trait (+ Trait)*` bound, the bounds as written.
+   * Returns every parameter's bare name — the plain type parameters AND the
+   * `const N: i32` value parameters, in written order — plus the const
+   * parameters' own declarations and, when at least one plain parameter
+   * carries a `: Trait (+ Trait)*` bound, the bounds as written. A `const`
+   * parameter takes no trait bound (its argument is a value the type system
+   * compares, never a type a trait impl satisfies); the `const` keyword and
+   * the `: Type` are its whole head.
    */
-  private parseTypeParams(): { names: string[]; bounds?: TypeParamBound[] } | undefined {
+  private parseTypeParams(): {
+    names: string[];
+    constParams?: ConstParamDecl[];
+    bounds?: TypeParamBound[];
+  } | undefined {
     if (!this.eat("LBracket")) return undefined;
     const params: string[] = [];
+    let constParams: ConstParamDecl[] | undefined;
     let bounds: TypeParamBound[] | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
+      if (this.at("Const")) {
+        const kw = this.advance(); // 'const'
+        const nameTok = this.expect("Ident", "const parameter name");
+        if (!nameTok) break;
+        const name = nameTok.text;
+        const nameSpan = nameTok.span;
+        this.expect("Colon", "':' after the const parameter's name — spell its scalar type: 'const N: i32'");
+        const ptype = this.parseTypeExpr();
+        constParams = constParams ?? [];
+        constParams.push({ name, nameSpan, type: ptype });
+        params.push(name);
+        if (!this.eat("Comma")) break;
+        continue;
+      }
       const tok = this.expect("Ident", "type parameter name");
       if (!tok) break;
       params.push(tok.text);
@@ -1080,7 +1106,10 @@ class Parser {
       if (!this.eat("Comma")) break;
     }
     this.expect("RBracket", "']'");
-    return bounds !== undefined ? { names: params, bounds } : { names: params };
+    const out: { names: string[]; constParams?: ConstParamDecl[]; bounds?: TypeParamBound[] } = { names: params };
+    if (constParams !== undefined) out.constParams = constParams;
+    if (bounds !== undefined) out.bounds = bounds;
+    return out;
   }
 
   private parseParamList(): Param[] {
@@ -1569,6 +1598,7 @@ class Parser {
     if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
+      if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
     }
     return decl;
@@ -1603,6 +1633,7 @@ class Parser {
     if (attributes.length > 0) fn.attributes = attributes;
     if (typeParams !== undefined) {
       fn.typeParams = typeParams.names;
+      if (typeParams.constParams !== undefined) fn.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) fn.typeParamBounds = typeParams.bounds;
     }
     if (returnType !== undefined) fn.returnType = returnType;
@@ -1660,6 +1691,7 @@ class Parser {
     if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
+      if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
     }
     return decl;
@@ -1735,6 +1767,7 @@ class Parser {
     if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
+      if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
     }
     return decl;
@@ -1751,6 +1784,57 @@ class Parser {
    * and only here: the `[` that leads an EXPRESSION is the array literal, so
    * the two never collide — the grammar disambiguates by position.
    */
+  /**
+   * Whether the tokens from the current position to this slot's closing
+   * bracket read as a CONSTANT EXPRESSION rather than a type — the shape
+   * test behind a type-argument slot (`Row[SIZE * 2]` vs `Row[Vec[T]]`) and
+   * a fixed-array length slot (`[f64; N + 1]`). The scan walks the token
+   * run at THIS slot's own bracket depth: an integer, float, char, `true`
+   * or `false` token first is a constant; a `-` first is the negated
+   * constant; a name spelling with an arithmetic operator at depth zero
+   * (`SIZE * 2`, `mat.SIZE - 1`) is one too, while the same name alone
+   * stays ambiguous (`SIZE` names a constant at a const position, `Pair`
+   * names a type at a type position — only the checker can tell those
+   * apart, so the parser keeps it a `NamedType`) and any arithmetic INSIDE
+   * nested brackets (a `[f64; SIZE * 2]` element type's own length) does
+   * not make the outer slot a constant.
+   */
+  private constExprShaped(): boolean {
+    let depth = 0;
+    let pos = this.pos;
+    let first = true;
+    while (pos < this.tokens.length) {
+      const kind = this.tokens[pos]!.kind;
+      if (depth === 0) {
+        if (kind === "RBracket" || kind === "Comma") break;
+        if (first && (kind === "IntLit" || kind === "FloatLit" || kind === "CharLit" || kind === "True" || kind === "False" || kind === "Minus")) {
+          return true;
+        }
+        if (kind === "Plus" || kind === "Minus" || kind === "Star" || kind === "Slash" || kind === "Percent" || kind === "Shl" || kind === "Shr" || kind === "Amp" || kind === "Pipe" || kind === "Caret") {
+          return true;
+        }
+      }
+      if (kind === "LBracket" || kind === "LParen" || kind === "LBrace") depth++;
+      else if (kind === "RBracket" || kind === "RParen" || kind === "RBrace") depth--;
+      first = false;
+      pos++;
+    }
+    return false;
+  }
+
+  /**
+   * Parse a constant-expression type slot (`Row[SIZE * 2]`, the length of
+   * `[f64; N + 1]`): the ordinary expression grammar — the checker folds
+   * it under the const-argument law and refuses whatever a constant cannot
+   * be (a call, a runtime binding) by name — wrapped in the type-position
+   * carrier.
+   */
+  private parseConstExprTypeArg(): ConstArgTypeExpr {
+    const start = this.peek().span;
+    const expr = this.parseExpr(false);
+    return { kind: "ConstArgTypeExpr", expr, span: mergeSpans(start, this.prev().span) };
+  }
+
   private parseTypeExpr(): TypeExpr {
     // Type expressions nest by direct recursion (`A[A[i32]]`, `() -> (i32)`),
     // so the entry is guarded like the expression entry points.
@@ -1816,9 +1900,40 @@ class Parser {
             span: mergeSpans(start, rbP?.span ?? this.prev().span),
           };
         }
+        // A constant-expression length (`[f64; N]` over a `const N: i32`
+        // parameter, `[f64; SIZE * 2]` over a `const` item): the checker
+        // folds it per resolution and lands the value in `length`/`lengthText`,
+        // the same law the associated-const projection follows. A bare name
+        // is one of these shapes too (`N` names a constant or a const
+        // parameter — the checker resolves which); only the projection
+        // spelling keeps its own field, and a plain integer literal keeps
+        // the literal fields it always had.
+        if (lenTok.kind === "IntLit" && /^[0-9]+$/.test(lenTok.text)) {
+          this.advance();
+          const rb = this.expect("RBracket", "']' after the fixed-array length");
+          return {
+            kind: "ArrayTypeExpr",
+            elem,
+            lengthText: lenTok.text,
+            length: Number(lenTok.text),
+            span: mergeSpans(start, rb?.span ?? this.prev().span),
+          };
+        }
+        if (lenTok.kind === "Ident" || this.constExprShaped()) {
+          const lengthArg = this.parseConstExprTypeArg();
+          const rbE = this.expect("RBracket", "']' after the fixed-array length");
+          return {
+            kind: "ArrayTypeExpr",
+            elem,
+            lengthText: "",
+            length: 0,
+            lengthExpr: lengthArg.expr,
+            span: mergeSpans(start, rbE?.span ?? this.prev().span),
+          };
+        }
         if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
           this.error(
-            "the length of a fixed-array type must be a plain positive integer literal, or an associated-const projection 'T.CAP' over a bounded type parameter: write '[T; N]', e.g. '[i32; 4]' or '[f32; T.CAP]'",
+            "the length of a fixed-array type must be a plain positive integer literal, an associated-const projection 'T.CAP' over a bounded type parameter, or a constant expression over a const item or a const parameter: write '[T; N]', e.g. '[i32; 4]', '[f32; T.CAP]' or '[f64; SIZE * 2]'",
             lenTok.span,
           );
           while (!this.at("RBracket") && !this.atEof()) this.advance();
@@ -1933,7 +2048,14 @@ class Parser {
         }
         if (this.eat("LBracket")) {
           while (!this.at("RBracket") && !this.atEof()) {
-            typeArgs.push(this.parseTypeExpr());
+            // A slot that starts a constant expression (`Mat[3, 4]`,
+            // `Row[f64, SIZE * 2]`) parses as the const argument; anything
+            // else parses as a type, and a bare name stays ambiguous until
+            // the checker resolves the slot's position (a const parameter
+            // reads its constant, a type parameter its type).
+            typeArgs.push(
+              this.constExprShaped() ? this.parseConstExprTypeArg() : this.parseTypeExpr(),
+            );
             if (!this.eat("Comma")) break;
           }
           const rb = this.expect("RBracket", "']'");
@@ -3460,7 +3582,10 @@ class Parser {
     const args: TypeExpr[] = [];
     const beforeDiagnostics = this.diagnostics.length;
     while (!this.at("RBracket") && !this.atEof()) {
-      const arg = this.parseTypeExpr();
+      // The same slot law a type expression's own brackets follow: a slot
+      // that starts a constant expression (`Mat[3, 4] { ... }`) parses as
+      // the const argument, everything else as a type.
+      const arg = this.constExprShaped() ? this.parseConstExprTypeArg() : this.parseTypeExpr();
       if (arg.kind === "ErrorType") {
         this.diagnostics.length = beforeDiagnostics;
         return undefined;
@@ -3864,7 +3989,7 @@ class Parser {
   private parseArrayLitExpr(): Expr {
     const start = this.advance().span; // '['
     const elems: Expr[] = [];
-    let repeat: { count: number; countProj?: { head: string; headSpan: Span; member: string; memberSpan: Span } } | undefined;
+    let repeat: { count: number; countProj?: { head: string; headSpan: Span; member: string; memberSpan: Span }; countExpr?: Expr } | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
       elems.push(this.parseExpr(true));
       if (!this.eat("Comma")) break;
@@ -3892,15 +4017,23 @@ class Parser {
           this.advance();
           this.advance();
           repeat = { count: 0, countProj: proj };
-        } else if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
+        } else if (lenTok.kind === "IntLit" && /^[0-9]+$/.test(lenTok.text)) {
+          this.advance();
+          repeat = { count: Number(lenTok.text) };
+        } else if (lenTok.kind === "Ident" || this.constExprShaped()) {
+          // A constant-expression count (`[0.0; N]` over a const parameter,
+          // `[0.0; SIZE * 2]` over a const item): the checker folds it per
+          // instantiation, the same law the fixed-array type's length
+          // expression follows. The closing bracket belongs to the outer
+          // expect, exactly like the literal and projection counts.
+          const countArg = this.parseConstExprTypeArg();
+          repeat = { count: 0, countExpr: countArg.expr };
+        } else {
           this.error(
-            "the repeat count of a '[v; N]' literal must be a plain positive integer literal, or an associated-const projection 'T.CAP' over a bounded type parameter: write '[0.0; 16]' or '[0.0; T.CAP]'",
+            "the repeat count of a '[v; N]' literal must be a plain positive integer literal, an associated-const projection 'T.CAP' over a bounded type parameter, or a constant expression over a const item or a const parameter: write '[0.0; 16]', '[0.0; T.CAP]' or '[0.0; SIZE * 2]'",
             lenTok.span,
           );
           while (!this.at("RBracket") && !this.atEof()) this.advance();
-        } else {
-          this.advance();
-          repeat = { count: Number(lenTok.text) };
         }
       } else {
         this.error(
