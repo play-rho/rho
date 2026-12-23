@@ -333,6 +333,16 @@ export interface GlueDynamicSpec {
   coreMinor: number;
   heapStart: number;
   poolBase: number;
+  /**
+   * The shared flavor (`rho build --lib --shared`): the load options' `core`
+   * turns OPTIONAL and the loader acquires the core itself when the call
+   * omits it — one `createCore()` call into the runtime package (the
+   * shipped core.wasm, the caller's write/read riding along), then the same
+   * validation path an explicit core takes. The override stays: an
+   * `options.core` a host hands is validated and used exactly as the
+   * non-shared flavor's.
+   */
+  shared?: boolean;
 }
 
 /** Raised when the per-export configuration names something the module's own signature does not carry. */
@@ -1286,7 +1296,10 @@ export interface GlueDeclarationOptions {
    * required `core` instance (the CoreExports interface spells what the
    * loader reads off it: the shared memory, the heap-pointer global, the
    * identity hash), and the module object interface gains one constructor
-   * property per exported type (`typeClasses`).
+   * property per exported type (`typeClasses`). The spec's `shared` flag
+   * (`rho build --lib --shared`) makes `core` optional instead: the loader
+   * acquires a default core through the runtime package's `createCore`
+   * when the call omits it.
    */
   dynamic?: GlueDynamicSpec;
   /**
@@ -2170,12 +2183,26 @@ export function generateGlueDeclarations(
     lines.push("");
     lines.push(`export interface ${names.loadOptions} {`);
     if (opts?.dynamic !== undefined) {
-      lines.push(
-        "  /** The core instance's exports this dynamic library loads against (see " +
-          names.coreExports +
-          "). */",
-      );
-      lines.push(`  core: ${names.coreExports};`);
+      if (opts.dynamic.shared === true) {
+        lines.push(
+          "  /** The core instance's exports to load against (see " +
+            names.coreExports +
+            "). Optional: the loader creates a default core through the",
+        );
+        lines.push(
+          "   * runtime package's createCore when the call omits it — a host-managed",
+        );
+        lines.push(
+          "   * core (one heap shared across libraries) rides this option instead.",
+        );
+      } else {
+        lines.push(
+          "  /** The core instance's exports this dynamic library loads against (see " +
+            names.coreExports +
+            "). */",
+        );
+      }
+      lines.push(`  core${opts.dynamic.shared === true ? "?" : ""}: ${names.coreExports};`);
     }
     lines.push(
       "  /** Receives the program's fd 1/fd 2 text, one call per write. */",
@@ -2213,6 +2240,20 @@ export function generateGlueDeclarations(
       lines.push(
         " * major differs or whose minor does not meet the module's, naming both).",
       );
+      if (opts.dynamic.shared === true) {
+        lines.push(
+          " * Omit it and the loader creates the default core for you (one core",
+        );
+        lines.push(
+          " * instance — one shared heap — per library); pass one to compose several",
+        );
+        lines.push(
+          " * libraries over a single host-managed heap, or to hand a core built by",
+        );
+        lines.push(
+          " * the runtime package's createCore with your own write/read sinks.",
+        );
+      }
       lines.push(" */");
       lines.push(`export interface ${names.coreExports} {`);
       lines.push("  readonly memory: WebAssembly.Memory;");
@@ -2225,12 +2266,26 @@ export function generateGlueDeclarations(
     lines.push("");
     lines.push(`export interface ${names.loadOptions} {`);
     if (opts?.dynamic !== undefined) {
-      lines.push(
-        "  /** The core instance's exports this dynamic library loads against (see " +
-          names.coreExports +
-          "). */",
-      );
-      lines.push(`  core: ${names.coreExports};`);
+      if (opts.dynamic.shared === true) {
+        lines.push(
+          "  /** The core instance's exports to load against (see " +
+            names.coreExports +
+            "). Optional: the loader creates a default core through the",
+        );
+        lines.push(
+          "   * runtime package's createCore when the call omits it — a host-managed",
+        );
+        lines.push(
+          "   * core (one heap shared across libraries) rides this option instead.",
+        );
+      } else {
+        lines.push(
+          "  /** The core instance's exports this dynamic library loads against (see " +
+            names.coreExports +
+            "). */",
+        );
+      }
+      lines.push(`  core${opts.dynamic.shared === true ? "?" : ""}: ${names.coreExports};`);
     }
     lines.push(
       "  /** Receives the program's fd 1/fd 2 text, one call per write. */",
@@ -2268,6 +2323,20 @@ export function generateGlueDeclarations(
       lines.push(
         " * major differs or whose minor does not meet the module's, naming both).",
       );
+      if (opts.dynamic.shared === true) {
+        lines.push(
+          " * Omit it and the loader creates the default core for you (one core",
+        );
+        lines.push(
+          " * instance — one shared heap — per library); pass one to compose several",
+        );
+        lines.push(
+          " * libraries over a single host-managed heap, or to hand a core built by",
+        );
+        lines.push(
+          " * the runtime package's createCore with your own write/read sinks.",
+        );
+      }
       lines.push(" */");
       lines.push(`export interface ${names.coreExports} {`);
       lines.push("  readonly memory: WebAssembly.Memory;");
@@ -2500,8 +2569,12 @@ export function generateGlue(
      * whose major differs or whose minor does not meet the module's before
      * anything instantiates, and returns the
      * class surface for the module's exported types on top of the methods.
-     * Absent (every static shape): none of it is emitted and the text stays
-     * byte-identical to the plain shape.
+     * The spec's `shared` flag (`rho build --lib --shared`) keeps every one
+     * of those laws and makes the option optional: a call without a core
+     * creates the default one through the runtime package's `createCore`
+     * (this call's write/read riding along) before the same validation
+     * path runs. Absent (every static shape): none of it is emitted and
+     * the text stays byte-identical to the plain shape.
      */
     dynamic?: GlueDynamicSpec;
   },
@@ -2959,6 +3032,7 @@ export function generateGlue(
   // this module actually reaches are imported; the import header is
   // emitted first, so the name list must settle before the body below.
   const runtimeNames: string[] = [];
+  if (dynamic?.shared === true) runtimeNames.push("createCore"); // the auto-core leg (below)
   if (hasWasiStreams || hasProcExit) runtimeNames.push("wasiStreams");
   runtimeNames.push("makeViews"); // the linear-memory view cache, always bound
   if (hasWrappedImports || hasRichFnSlots) runtimeNames.push("makeImportCodec");
@@ -3571,10 +3645,26 @@ export function generateGlue(
     // module imports). Then the exact rho.core surface this module imports
     // is validated by name, the shared memory is grown over this module's
     // relocated static data, and the shared heap begins above it.
-    emit("  const CORE = options.core;");
+    if (dynamic.shared === true) {
+      // The shared flavor's zero-configuration leg: no core on the call,
+      // the loader creates the default one — the runtime package's
+      // createCore over the core.wasm its build ships, this call's
+      // write/read riding along so a print a CORE helper formats lands on
+      // the same sink the module's own writes do. One core instance (one
+      // shared heap) per load; the explicit option below stays the
+      // host-managed override, validated by the same path.
+      emit("  let CORE = options.core;");
+      emit("  if (CORE === undefined || CORE === null) {");
+      emit("    CORE = await createCore({ write, read });");
+      emit("  }");
+    } else {
+      emit("  const CORE = options.core;");
+    }
     emit(`  if (CORE === null || typeof CORE !== "object") {`);
     emit(
-      `    throw new TypeError(${JSON.stringify("load: options.core is required — the core instance's exports object this dynamic library loads against (spec/abi.md chapter 9)")});`,
+      dynamic.shared === true
+        ? `    throw new TypeError(${JSON.stringify("load: options.core, when given, must be the core instance's exports object this dynamic library loads against (spec/abi.md chapter 9)")});`
+        : `    throw new TypeError(${JSON.stringify("load: options.core is required — the core instance's exports object this dynamic library loads against (spec/abi.md chapter 9)")});`,
     );
     emit("  }");
     emit(`  if (typeof CORE.${CORE_VERSION_EXPORT} !== "function") {`);

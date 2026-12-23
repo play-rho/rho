@@ -23,6 +23,7 @@ import {
   type Dirent,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { parseWasmSourceMap } from "@play-rho/runtime";
 import { isMainThread, Worker } from "node:worker_threads";
@@ -1788,6 +1789,8 @@ function writeLibPackage(
   moduleName: string | undefined,
   web: WebConfig | undefined,
   report: { coreVersion: { major: number; minor: number }; heapStart: number },
+  /** The loader flavors the package carries: the plain explicit-core loader, the auto-core shared loader, or both. */
+  flavors: readonly ("explicit" | "shared")[],
 ): void {
   const moduleTsName = moduleName ?? name;
   let declaredImports: ModuleImport[];
@@ -1798,109 +1801,146 @@ function writeLibPackage(
     console.error(`error: failed to inspect the module's imports: ${msg}`);
     process.exit(1);
   }
-  const dynamic = {
+  const sharedWanted = flavors.includes("shared");
+  const explicitWanted = flavors.includes("explicit");
+  // Both flavors requested: the auto-core loader is the package's main
+  // entry (the zero-configuration reading is the default one) and the
+  // explicit-core loader rides the `./core` subpath — one wasm, one
+  // abi.json, two loaders each holding one law.
+  const primary: "explicit" | "shared" = sharedWanted ? "shared" : "explicit";
+  const jsNameOf = (flavor: "explicit" | "shared"): string =>
+    flavor === primary ? `${name}.js` : `${name}.core.js`;
+  const dtsNameOf = (flavor: "explicit" | "shared"): string =>
+    flavor === primary ? `${name}.d.ts` : `${name}.core.d.ts`;
+  const dynamicOf = (flavor: "explicit" | "shared") => ({
     coreMajor: report.coreVersion.major,
     coreMinor: report.coreVersion.minor,
     heapStart: report.heapStart,
     poolBase: DYNAMIC_POOL_BASE,
-  };
-  let generated: ReturnType<typeof generateGlue>;
-  try {
-    generated = generateGlue(wasm, declaredImports, {
-      moduleName: moduleTsName,
-      ...(web?.views !== undefined ? { views: web.views } : {}),
-      ...(web?.chars !== undefined ? { chars: web.chars } : {}),
-      ...(web?.results !== undefined ? { results: web.results } : {}),
-      wasmName: `${name}.wasm`,
-      dynamic,
-    });
-  } catch (err) {
-    if (err instanceof GlueConfigError) {
-      console.error(`error: ${err.message}`);
+    ...(flavor === "shared" ? { shared: true } : {}),
+  });
+  const generated = new Map<"explicit" | "shared", NonNullable<ReturnType<typeof generateGlue>>>();
+  for (const flavor of flavors) {
+    let one: ReturnType<typeof generateGlue>;
+    try {
+      one = generateGlue(wasm, declaredImports, {
+        moduleName: moduleTsName,
+        ...(web?.views !== undefined ? { views: web.views } : {}),
+        ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+        ...(web?.results !== undefined ? { results: web.results } : {}),
+        wasmName: `${name}.wasm`,
+        dynamic: dynamicOf(flavor),
+      });
+    } catch (err) {
+      if (err instanceof GlueConfigError) {
+        console.error(`error: ${err.message}`);
+        process.exit(1);
+      }
+      throw err;
+    }
+    if (one === undefined) {
+      console.error(
+        "error: the compiled module carries no rho_abi section (or one this compiler cannot read) — nothing to package",
+      );
       process.exit(1);
     }
-    throw err;
-  }
-  if (generated === undefined) {
-    console.error(
-      "error: the compiled module carries no rho_abi section (or one this compiler cannot read) — nothing to package",
-    );
-    process.exit(1);
+    generated.set(flavor, one);
   }
   const names = rhoTsNames(moduleTsName);
   const loadFromUrl = `load${names.prefix}FromUrl`;
   const wasmName = `${name}.wasm`;
-  const jsName = `${name}.js`;
-  const dtsName = `${name}.d.ts`;
   const abiJsonName = `${name}.abi.json`;
-  // The glue plus the loader tail: the named `load<Name>(source, options)`
-  // stays for a host that already holds the bytes; the default export wraps
-  // it with the sibling-file read.
-  const js = [
-    generated.js,
-    libLoaderJs(wasmName),
-    ``,
-    `export default async function ${loadFromUrl}(options) {`,
-    `  return ${names.load}(await __rhoLoadPackageBytes(new URL(${JSON.stringify(`./${wasmName}`)}, import.meta.url)), options);`,
-    `}`,
-    ``,
-  ].join("\n");
-  // The declarations plus the default export's own signature.
-  const dts = [
-    generated.dts,
-    ``,
-    `/**`,
-    ` * Loads the module from ${wasmName}, read from beside this package's`,
-    ` * ${jsName} (Node fs or fetch). Same surface as ${names.load}: one`,
-    ` * validated method per export on the returned module.`,
-    ` */`,
-    `export default function ${loadFromUrl}(options?: ${names.loadOptions}): Promise<${names.module}>;`,
-    ``,
-  ].join("\n");
+  // Per flavor: the glue plus the loader tail (the named
+  // `load<Name>(source, options)` stays for a host that already holds the
+  // bytes; the default export wraps it with the sibling-file read), and the
+  // declarations plus the default export's own signature.
+  const jsOf = (flavor: "explicit" | "shared"): string => {
+    const one = generated.get(flavor)!;
+    return [
+      one.js,
+      libLoaderJs(wasmName),
+      ``,
+      `export default async function ${loadFromUrl}(options) {`,
+      `  return ${names.load}(await __rhoLoadPackageBytes(new URL(${JSON.stringify(`./${wasmName}`)}, import.meta.url)), options);`,
+      `}`,
+      ``,
+    ].join("\n");
+  };
+  const dtsOf = (flavor: "explicit" | "shared"): string => {
+    const one = generated.get(flavor)!;
+    return [
+      one.dts,
+      ``,
+      `/**`,
+      ` * Loads the module from ${wasmName}, read from beside this package's`,
+      ` * ${jsNameOf(flavor)} (Node fs or fetch). Same surface as ${names.load}: one`,
+      ` * validated method per export on the returned module.`,
+      ` */`,
+      `export default function ${loadFromUrl}(options?: ${names.loadOptions}): Promise<${names.module}>;`,
+      ``,
+    ].join("\n");
+  };
   // The ABI's fourth artifact: the per-module instance of
   // spec/abi.md's chapters 1, 3 and 5 — identity (the core version pair
   // riding the section), the dynamic memory law (where this module's static
   // data sits in the shared linear memory, where the shared heap begins),
   // and the boundary (every export's signature and the exported types'
-  // shape records). A consumer reads it without parsing the wasm.
+  // shape records). A consumer reads it without parsing the wasm. Both
+  // flavors describe the same module: one abi.json serves the set.
   const abiJson = generateAbiJson(wasm, {
     ...(moduleTsName !== undefined ? { moduleName: moduleTsName } : {}),
-    dynamic: { staticDataBase: dynamic.poolBase, heapStart: report.heapStart },
+    dynamic: { staticDataBase: DYNAMIC_POOL_BASE, heapStart: report.heapStart },
   });
   if (abiJson === undefined) {
     console.error("error: the compiled module carries no rho_abi section — no abi.json to write");
     process.exit(1);
   }
+  const exportsMap: Record<string, { types: string; default: string }> = {
+    ".": { types: `./${dtsNameOf(primary)}`, default: `./${jsNameOf(primary)}` },
+  };
+  if (explicitWanted && sharedWanted) {
+    exportsMap["./core"] = { types: `./${dtsNameOf("explicit")}`, default: `./${jsNameOf("explicit")}` };
+  }
+  const files: string[] = [wasmName];
+  for (const flavor of flavors) files.push(jsNameOf(flavor), dtsNameOf(flavor));
+  files.push(abiJsonName);
   const packageJson = JSON.stringify(
     {
       name,
       version: "0.0.0",
       description: `rho library ${name} — fill in the real name, version and description before publishing.`,
       type: "module",
-      exports: { ".": { types: `./${dtsName}`, default: `./${jsName}` } },
-      types: `./${dtsName}`,
-      files: [wasmName, jsName, dtsName, abiJsonName],
+      exports: exportsMap,
+      types: `./${dtsNameOf(primary)}`,
+      files,
       sideEffects: false,
       license: "MIT",
+      // The shared flavor's loader imports its machinery from the runtime
+      // package (the auto-core leg creates the default core through it), so
+      // the package declares the dependency — a fresh consumer's install
+      // resolves it, no repo, no hand wiring. The explicit-only skeleton
+      // stays dependency-free exactly as before.
+      ...(sharedWanted ? { dependencies: { "@play-rho/runtime": `^${runtimePackageVersion()}` } } : {}),
       rho: {
         abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
         module: `./${wasmName}`,
         core: { major: report.coreVersion.major, minor: report.coreVersion.minor },
+        ...(sharedWanted ? { shared: true } : {}),
       },
     },
     null,
     2,
   ) + "\n";
   const wasmPath = join(outDir, wasmName);
-  const jsPath = join(outDir, jsName);
-  const dtsPath = join(outDir, dtsName);
   const abiJsonPath = join(outDir, abiJsonName);
   const manifestPath = join(outDir, "package.json");
   try {
     mkdirSync(outDir, { recursive: true });
     writeFileSync(wasmPath, wasm);
-    writeFileSync(jsPath, js, "utf8");
-    writeFileSync(dtsPath, dts, "utf8");
+    for (const flavor of flavors) {
+      writeFileSync(join(outDir, jsNameOf(flavor)), jsOf(flavor), "utf8");
+      writeFileSync(join(outDir, dtsNameOf(flavor)), dtsOf(flavor), "utf8");
+    }
     writeFileSync(abiJsonPath, abiJson, "utf8");
     writeFileSync(manifestPath, packageJson, "utf8");
   } catch (err) {
@@ -1909,14 +1949,45 @@ function writeLibPackage(
     process.exit(1);
   }
   console.log(`wrote ${displayPath(wasmPath)} (${wasm.length} bytes)`);
-  const plural = generated.exports === 1 ? "" : "s";
-  console.log(`wrote ${displayPath(jsPath)} (glue + package loader, ${generated.exports} export${plural})`);
-  console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+  for (const flavor of flavors) {
+    const one = generated.get(flavor)!;
+    const plural = one.exports === 1 ? "" : "s";
+    const kind =
+      flavor === "shared"
+        ? explicitWanted
+          ? "glue + package loader, the auto-core flavor (options.core optional)"
+          : "glue + package loader, the auto-core flavor (a load without options.core creates the default core)"
+        : "glue + package loader, the explicit-core flavor (options.core required)";
+    console.log(`wrote ${displayPath(join(outDir, jsNameOf(flavor)))} (${kind}, ${one.exports} export${plural})`);
+    console.log(`wrote ${displayPath(join(outDir, dtsNameOf(flavor)))} (glue declarations)`);
+  }
   console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
   console.log(`wrote ${displayPath(manifestPath)} (package skeleton — fill in name and version before publishing)`);
-  if (generated.skipped.length > 0) {
-    console.log(`note: skipped ${generated.skipped.join(", ")}`);
+  const skipped = [...new Set(flavors.flatMap((flavor) => generated.get(flavor)!.skipped))];
+  if (skipped.length > 0) {
+    console.log(`note: skipped ${skipped.join(", ")}`);
   }
+}
+
+/**
+ * The npm version of this build's `@play-rho/runtime` — the dependency
+ * range a shared library package's skeleton declares. Read once from the
+ * runtime package's own manifest through the same resolution the embed's
+ * ABI-pair reader uses; a missing version is a refused build, never a
+ * guessed range.
+ */
+let cachedRuntimePackageVersion: string | undefined;
+function runtimePackageVersion(): string {
+  if (cachedRuntimePackageVersion === undefined) {
+    const pkgJson = createRequire(import.meta.url).resolve("@play-rho/runtime/package.json");
+    const parsed = JSON.parse(readFileSync(pkgJson, "utf8")) as { version?: unknown };
+    if (typeof parsed.version !== "string" || parsed.version === "") {
+      console.error(`error: ${displayPath(pkgJson)} carries no version — reinstall @play-rho/runtime`);
+      process.exit(1);
+    }
+    cachedRuntimePackageVersion = parsed.version;
+  }
+  return cachedRuntimePackageVersion;
 }
 
 /**
@@ -5710,6 +5781,24 @@ async function runCommand(): Promise<void> {
     // bare `--out` once silently wrote out.wasm — the parse must keep
     // refusing that spelling).
     const libMode = args.includes("--lib");
+    // The shared flavor and the both-flavors spelling, each meaningful only
+    // beside `--lib`: without it the flags are unknown, the same refusal the
+    // bare `--out` keeps. `--shared` writes the auto-core package; `--both`
+    // writes that AND the explicit-core package in one artifact set.
+    const sharedMode = args.includes("--shared");
+    const bothMode = args.includes("--both");
+    if (!libMode && (sharedMode || bothMode)) {
+      console.error(
+        `error: ${sharedMode ? "--shared" : "--both"} is a library-packaging flag and needs --lib — 'rho build --lib --${sharedMode ? "shared" : "both"} --out <dir>'`,
+      );
+      process.exit(USAGE_EXIT);
+    }
+    if (sharedMode && bothMode) {
+      console.error(
+        "error: --shared and --both name the artifact set's flavors — --shared writes the auto-core package, --both writes that and the explicit-core loader beside it; pass one",
+      );
+      process.exit(USAGE_EXIT);
+    }
     // `--report` spelled bare means stdout: `--report[=file]` is a value
     // flag whose value defaults to the `-` sentinel, so the bare spelling
     // is rewritten before the parser sees it and never eats the next
@@ -5743,7 +5832,7 @@ async function runCommand(): Promise<void> {
       "--build-id",
       "--features",
       "--inline-max-bytes",
-      ...(libMode ? ["--lib", "--out", "--names"] : []),
+      ...(libMode ? ["--lib", "--out", "--names", "--shared", "--both"] : []),
       ...BUILD_FLAG_FLAGS,
       ...COMPILE_VALUE_FLAGS,
     ];
@@ -5751,7 +5840,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>, --shared, --both" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -5996,7 +6085,7 @@ async function runCommand(): Promise<void> {
         writeLibPackage(wasm, libOut, libName, libModuleName, manifest.web, {
           coreVersion: libReport.coreVersion!,
           heapStart: libReport.heapStart!,
-        });
+        }, bothMode ? ["explicit", "shared"] : sharedMode ? ["shared"] : ["explicit"]);
         process.exit(0);
       }
       if (reportValue !== undefined || comparePath !== undefined || binaryDeps.length > 0) {
@@ -6269,7 +6358,7 @@ async function runCommand(): Promise<void> {
         writeLibPackage(wasm, libOut, libName, libModuleName, undefined, {
           coreVersion: singleFileLibReport!.coreVersion!,
           heapStart: singleFileLibReport!.heapStart!,
-        });
+        }, bothMode ? ["explicit", "shared"] : sharedMode ? ["shared"] : ["explicit"]);
         process.exit(0);
       }
     }
