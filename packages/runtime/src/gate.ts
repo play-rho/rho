@@ -30,10 +30,13 @@ export interface AbiIdentity {
  * prologue-only fast path never parses either. Minor 3 is the link and
  * core records (the writers slice 3's landing, behind every
  * `rho build --lib` module): records this reader's load gate never
- * parses either.
+ * parses either. Minor 4 is the VALUE alphabet's second growth — the
+ * `array-packed` kind (edge 20), the packed-element array crossing OUT
+ * through (item 130): an edge this reader's prologue-only fast path
+ * never parses.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 3;
+export const RHO_ABI_MINOR = 4;
 
 /**
  * The ABI identity a compiled module carries, or undefined when the bytes
