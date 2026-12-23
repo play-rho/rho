@@ -35,6 +35,7 @@
 
 import { readRhoAbi, type RhoAbi, type RhoAbiLink, type RhoAbiValueType } from "./abi.js";
 import { CORE_REGISTRY_EXPORT, CORE_REGISTRY_MAX_ENTRIES } from "./wasm/emit/dynamiccore.js";
+import { ByteWriter } from "./wasm/encoder.js";
 
 /** The door name of a link key: `$` + the key (no rho identifier can collide). */
 export function doorNameOf(key: string): string {
@@ -166,25 +167,11 @@ export function signatureContentHash(params: RhoAbiValueType[], result?: RhoAbiV
   return fnv1a64Hex(text);
 }
 
-/** Unsigned LEB128 writer (the module's section headers and counts). */
-function writeU32(out: number[], value: number): void {
-  let v = value;
-  for (;;) {
-    const byte = v & 0x7f;
-    v >>>= 7;
-    if (v === 0) {
-      out.push(byte);
-      return;
-    }
-    out.push(byte | 0x80);
-  }
-}
-
 /** A name writer: u32 byte length, then the UTF-8 bytes. */
-function writeName(out: number[], text: string): void {
+function writeName(out: ByteWriter, text: string): void {
   const bytes = new TextEncoder().encode(text);
-  writeU32(out, bytes.length);
-  for (const b of bytes) out.push(b);
+  out.u32(bytes.length);
+  out.raw(bytes);
 }
 
 /**
@@ -408,28 +395,41 @@ export function pruneLinkedModule(
 
   // -- rewrite the module -----------------------------------------------------
 
+  // The builders are growable Uint8Array views (the compiler's ByteWriter —
+  // the same one the emitter assembles with), never JS number arrays: every
+  // verbatim span copies in one bulk `set`, and the link's heap transient is
+  // the writer capacity (~2x the section bytes) instead of a tagged slot per
+  // byte across several full-size arrays. The bytes written are IDENTICAL to
+  // the number[] builders' — the LEB and fixed-width encodings are the
+  // writer's, and the pin is byte identity across the corpus (link.test +
+  // lab/perfopts2-linkbuf.mjs).
+
   // The code section: reached bodies verbatim, unreached bodies the three
   // bytes `00 00 0b` (no locals, unreachable, end) — the index space and the
   // type table never move, so nothing else in the module does either.
-  const UNREACHED_BODY = [0x00, 0x00, 0x0b];
-  const codeOut: number[] = [];
-  writeU32(codeOut, codeCount);
+  const UNREACHED_BODY: number[] = [0x00, 0x00, 0x0b];
+  const codeOut = new ByteWriter();
+  codeOut.u32(codeCount);
   for (let i = 0; i < codeCount; i++) {
-    const body = reached.has(i) ? [...wasm.slice(codeBodies[i]!.start, codeBodies[i]!.start + codeBodies[i]!.len)] : UNREACHED_BODY;
-    writeU32(codeOut, body.length);
-    for (const b of body) codeOut.push(b);
+    const body = codeBodies[i]!;
+    if (reached.has(i)) {
+      codeOut.u32(body.len);
+      codeOut.raw(wasm.subarray(body.start, body.start + body.len));
+    } else {
+      codeOut.u32(UNREACHED_BODY.length);
+      codeOut.raw(UNREACHED_BODY);
+    }
   }
 
   // The data section: the kept segments, in their original relative order,
   // header and bytes verbatim (a dropped segment's span simply leaves).
-  const dataOut: number[] = [];
-  writeU32(dataOut, keptSegs.size);
+  const dataOut = new ByteWriter();
+  dataOut.u32(keptSegs.size);
   for (let i = 0; i < dataSegments.length; i++) {
     if (!keptSegs.has(i)) continue;
     const seg = dataSegments[i]!;
-    for (let k = seg.headerStart; k < seg.start + seg.len; k++) dataOut.push(readByte(k));
+    dataOut.raw(wasm.subarray(seg.headerStart, seg.start + seg.len));
   }
-  void abiLen;
 
   // The section: the link record's segment indices remap onto the pruned
   // data section; every other record rides verbatim.
@@ -450,8 +450,12 @@ export function pruneLinkedModule(
 
   // -- assemble ----------------------------------------------------------------
 
-  const out: number[] = [];
-  for (let i = 0; i < 8; i++) out.push(readByte(i)); // the magic + version header
+  // Every section is smaller or equal to its original (bodies prune to
+  // three-byte stubs, dropped segments leave whole, the record's remapped
+  // segment ids never widen), so the module's own length is a floor the
+  // writer grows from — usually with no reallocation at all.
+  const out = new ByteWriter(wasm.length + 64);
+  out.raw(wasm.subarray(0, 8)); // the magic + version header
   let q = 8;
   while (q < wasm.length) {
     const id = readByte(q++);
@@ -460,29 +464,31 @@ export function pruneLinkedModule(
     const bodyStart = q;
     const bodyEnd = q + size;
     if (id === 10) {
-      out.push(id);
-      writeU32(out, codeOut.length);
-      for (const b of codeOut) out.push(b);
+      out.byte(id);
+      out.u32(codeOut.length);
+      out.raw(codeOut.bytes);
     } else if (id === 11) {
       if (keptSegs.size > 0) {
-        out.push(id);
-        writeU32(out, dataOut.length);
-        for (const b of dataOut) out.push(b);
+        out.byte(id);
+        out.u32(dataOut.length);
+        out.raw(dataOut.bytes);
       }
     } else if (id === 0 && abiStart === bodyStart + readName(bodyStart)[1]) {
       // The rho_abi section: the rewritten payload.
-      out.push(id);
-      writeU32(out, abiOut.length);
-      for (const b of abiOut) out.push(b);
+      out.byte(id);
+      out.u32(abiOut.length);
+      out.raw(abiOut.bytes);
     } else {
-      out.push(id);
-      writeU32(out, size);
-      for (let k = 0; k < size; k++) out.push(readByte(bodyStart + k));
+      out.byte(id);
+      out.u32(size);
+      out.raw(wasm.subarray(bodyStart, bodyEnd));
     }
     q = bodyEnd;
   }
   void abiLen;
-  return { wasm: new Uint8Array(out), prunedFuncs, droppedSegments };
+  // `.slice()` detaches the exact result length from the writer's doubling
+  // buffer — the same fresh-copy contract `new Uint8Array(number[])` kept.
+  return { wasm: out.bytes.slice(), prunedFuncs, droppedSegments };
 }
 
 /**
@@ -491,14 +497,14 @@ export function pruneLinkedModule(
  * `link` with the pruned data section's segment indices. The prologue and
  * the fixed record order are the grammar's, so the walk is structural.
  */
-function rewriteAbiSection(wasm: Uint8Array, start: number, len: number, link: RhoAbiLink): number[] {
-  const out: number[] = [];
+function rewriteAbiSection(wasm: Uint8Array, start: number, len: number, link: RhoAbiLink): ByteWriter {
+  const out = new ByteWriter();
   // The custom section's own name field, before the payload (the grammar's
   // section = name payload; the reader steps over it to the records).
   writeName(out, "rho_abi");
   const readByte = (p: number): number => wasm[p]!;
   // The prologue: 8 fixed bytes.
-  for (let i = 0; i < 8; i++) out.push(readByte(start + i));
+  out.raw(wasm.subarray(start, start + 8));
   let p = start + 8;
   const end = start + len;
   while (p < end) {
@@ -510,68 +516,48 @@ function rewriteAbiSection(wasm: Uint8Array, start: number, len: number, link: R
     const payloadStart = p;
     p += size;
     if ((kindByte & 0x7f) === 9) {
-      out.push(kindByte);
       const payload = encodeLinkRecord(link);
-      const n = payload.length;
-      out.push(n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff);
-      for (const b of payload) out.push(b);
+      out.byte(kindByte);
+      out.rawU32(payload.length);
+      out.raw(payload);
     } else {
-      out.push(kindByte);
-      out.push(size & 0xff, (size >>> 8) & 0xff, (size >>> 16) & 0xff, (size >>> 24) & 0xff);
-      for (let k = 0; k < size; k++) out.push(readByte(payloadStart + k));
+      out.byte(kindByte);
+      out.rawU32(size);
+      out.raw(wasm.subarray(payloadStart, payloadStart + size));
     }
   }
   return out;
 }
 
 /** The link record's payload encoder — the writer's grammar, spelled for the pruning's rewrite. */
-export function encodeLinkRecord(link: RhoAbiLink): number[] {
-  const out: number[] = [];
-  const writeU32 = (value: number): void => {
-    let v = value;
-    for (;;) {
-      const byte = v & 0x7f;
-      v >>>= 7;
-      if (v === 0) {
-        out.push(byte);
-        return;
-      }
-      out.push(byte | 0x80);
-    }
-  };
-  const writeU64 = (value: bigint): void => {
-    // Fixed-width little-endian u64 (the byte identity law — the same
-    // spelling the type pool's structural hashes ride).
-    let v = value;
-    for (let i = 0; i < 8; i++) {
-      out.push(Number(v & 0xffn));
-      v >>= 8n;
-    }
-  };
-  writeU32(link.importFuncCount);
-  writeU32(link.doors.length);
+export function encodeLinkRecord(link: RhoAbiLink): Uint8Array {
+  const out = new ByteWriter();
+  out.u32(link.importFuncCount);
+  out.u32(link.doors.length);
   for (const door of link.doors) {
     const bytes = new TextEncoder().encode(door.name);
-    writeU32(bytes.length);
-    for (const b of bytes) out.push(b);
-    writeU32(door.funcIndex);
-    writeU64(BigInt("0x" + door.signatureHash));
+    out.u32(bytes.length);
+    out.raw(bytes);
+    out.u32(door.funcIndex);
+    // Fixed-width little-endian u64 (the byte identity law — the same
+    // spelling the type pool's structural hashes ride).
+    out.u64(BigInt("0x" + door.signatureHash));
   }
-  writeU32(link.funcs.length);
+  out.u32(link.funcs.length);
   for (const row of link.funcs) {
-    writeU32(row.callees.length);
-    for (const c of row.callees) writeU32(c);
-    writeU32(row.segments.length);
-    for (const s of row.segments) writeU32(s);
+    out.u32(row.callees.length);
+    for (const c of row.callees) out.u32(c);
+    out.u32(row.segments.length);
+    for (const s of row.segments) out.u32(s);
   }
-  writeU32(link.keptSegments.length);
-  for (const s of link.keptSegments) writeU32(s);
-  writeU32(link.registry.length);
+  out.u32(link.keptSegments.length);
+  for (const s of link.keptSegments) out.u32(s);
+  out.u32(link.registry.length);
   for (const row of link.registry) {
-    writeU32(row.tag);
-    writeU64(BigInt("0x" + row.hash));
+    out.u32(row.tag);
+    out.u64(BigInt("0x" + row.hash));
   }
-  return out;
+  return out.bytes.slice();
 }
 
 /**
