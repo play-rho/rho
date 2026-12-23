@@ -258,20 +258,30 @@ list is on the site's library pages with its reason.
 
 ## Toolchain, site and documentation
 
-### 116. The CLI's machine-readable surface
+### 117. Packaging: incremental builds, API stability, publishing
 
-**Why.** `test` has no JUnit or JSON reporter, `lint` no SARIF or JSON,
-`fmt` only a diff; a usage error and a compile failure exit with the
-same code; and there is no global `--quiet`/`--verbose`.
+**Why.** Builds are whole-project (a watch mode landed, no invalidation by
+file or function, no cache, no scaling test on a large code base); no
+tool diffs a package's public API between releases against semver; and
+the publish shape is built and tested but the flow — npm, the VS Code
+Marketplace — is unwritten (the word to publish is the owner's, section
+"Owner decisions"). Installing dependencies is npm's job and stays
+there: `rho.toml` carries no registry resolution, no git resolution and
+no lockfile (`manifest.ts` says so), and a binary package is a `*.wasm`
+and its section (the decisions table) — no intermediate form is shipped.
 
-**Change.** `rho test --reporter junit|json`, `rho lint --format
-sarif|json`, `rho fmt --format json`; exit 2 for usage errors against 1
-for compile failures (bench's gate keeps its own code); `--quiet` and
-`--verbose` as global flags with the per-command logs keyed to them.
+**Change.** Incremental and parallel builds over the compile cache (item
+114) with invalidation by file and function and a scaling test on a
+synthetic 2,000-file project; `rho api diff <from> <to>` classifying each
+public-API change against `spec/versions.md`; the publishing runbooks
+(`rho package`'s tarball, the npm dist-tag law of `spec/versions.md`, the
+Marketplace package) in `docs/release-gates.md`.
 
-**Acceptance.** Each reporter's schema is pinned on a fixture and a CI
-workflow consumes the JUnit and SARIF outputs; the exit-code law is in
-the CLI suite and every manual's *Exit* row.
+**Acceptance.** The scaling test's compile time is recorded and the
+regression gate watches it; an incremental rebuild after a one-function
+edit re-emits that function and its callers only; `rho api diff`
+classifies a sample of breaking, additive and patch changes correctly;
+the runbooks' steps are the ones the release workflow runs.
 
 ### 118. The engine matrix's first green composite run
 
