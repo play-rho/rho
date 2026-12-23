@@ -238,11 +238,7 @@ fn yuvFromRgbImpl(img: Image) -> Image {
   }
   while p < n {
     let at = p * 3;
-    let yuv = yuvFromRgb(
-      img.pixels[at] as i32,
-      img.pixels[at + 1] as i32,
-      img.pixels[at + 2] as i32,
-    );
+    let yuv = yuvFromRgb(img.pixels[at], img.pixels[at + 1], img.pixels[at + 2]);
     out.pixels[at] = yuv.0;
     out.pixels[at + 1] = yuv.1;
     out.pixels[at + 2] = yuv.2;
@@ -261,11 +257,7 @@ fn yuvFromRgbImpl(img: Image) -> Image {
   let mut p = 0;
   while p < n {
     let at = p * 3;
-    let yuv = yuvFromRgb(
-      img.pixels[at] as i32,
-      img.pixels[at + 1] as i32,
-      img.pixels[at + 2] as i32,
-    );
+    let yuv = yuvFromRgb(img.pixels[at], img.pixels[at + 1], img.pixels[at + 2]);
     out.pixels[at] = yuv.0;
     out.pixels[at + 1] = yuv.1;
     out.pixels[at + 2] = yuv.2;
@@ -365,11 +357,7 @@ fn rgbFromYuvImpl(img: Image) -> Image {
   }
   while p < n {
     let at = p * 3;
-    let rgb = rgbFromYuv(
-      img.pixels[at] as i32,
-      img.pixels[at + 1] as i32,
-      img.pixels[at + 2] as i32,
-    );
+    let rgb = rgbFromYuv(img.pixels[at], img.pixels[at + 1], img.pixels[at + 2]);
     out.pixels[at] = rgb.0;
     out.pixels[at + 1] = rgb.1;
     out.pixels[at + 2] = rgb.2;
@@ -387,11 +375,7 @@ fn rgbFromYuvImpl(img: Image) -> Image {
   let mut p = 0;
   while p < n {
     let at = p * 3;
-    let rgb = rgbFromYuv(
-      img.pixels[at] as i32,
-      img.pixels[at + 1] as i32,
-      img.pixels[at + 2] as i32,
-    );
+    let rgb = rgbFromYuv(img.pixels[at], img.pixels[at + 1], img.pixels[at + 2]);
     out.pixels[at] = rgb.0;
     out.pixels[at + 1] = rgb.1;
     out.pixels[at + 2] = rgb.2;
