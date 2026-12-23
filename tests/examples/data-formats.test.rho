@@ -8,6 +8,7 @@ import "csv/csv";
 import "std/json";
 import "std/parse";
 import "std/test";
+import "std/toml";
 
 // --- 39-csv-to-json.rho: a CSV table becomes a canonical JSON array ---
 // (each row is a Record whose tree the compiler-written ToJson/FromJson
@@ -219,6 +220,68 @@ fn typedArgsEx82() -> (i32, string) {
   (nums.items.len() * 16 + u as i32, out)
 }
 
+// --- 93-toml-config.rho: a TOML config parsed, read and canonically rewritten ---
+
+// The example's exact printed lines and main's answer, built the same way.
+fn tomlConfigEx93() -> (i32, string) {
+  let src = "app = \"Greenhouse\"\n\n[device]\nname = \"esp32-c6\"\nfirmware = 7\n\n[schedule.water]\noffset_ms = 0x1F40\nratio = 0.75\nwindow = 2026-12-24T06:30:00Z\n\n[[zones]]\nname = \"north\"\nvalves = [1, 3, 5]\n\n[[zones]]\nname = \"south\"\nvalves = [2, 4]\n".intoBytes();
+  let mut out = "";
+  let doc = match toml.parse(src) {
+    Result.Err(e) => return (0 - 1, "plan: ${toml.errMsg(e)}"),
+    Result.Ok(d) => d,
+  };
+  let app = toml.asText(toml.getOr(doc, "app", toml.TomlValue.Null)).unwrapOr("?");
+  let offset = toml.asInt(
+    toml.getPath(doc, "schedule.water.offset_ms").unwrapOr(toml.TomlValue.Null),
+  );
+  let ratio = toml.asFloat(toml.getPath(doc, "schedule.water.ratio").unwrapOr(toml.TomlValue.Null));
+  let mut window = "?";
+  if let Option.Some(b) = toml.asDatetime(
+    toml.getPath(doc, "schedule.water.window").unwrapOr(toml.TomlValue.Null),
+  ) {
+    if let Option.Some(s) = string.fromBytes(b) {
+      window = s;
+    }
+  }
+  out += "app ${app}, offset_ms ${offset.unwrapOr(-1)}, ratio ${ratio.unwrapOr(0.0)}, window ${window}";
+  let mut names = "";
+  let mut valveSum: i64 = 0;
+  let mut zoneCount = 0;
+  if let Option.Some(zones) = toml.asArray(toml.getOr(doc, "zones", toml.TomlValue.Null)) {
+    zoneCount = zones.len();
+    let mut z = 0;
+    while z < zones.len() {
+      if z > 0 {
+        names += ", ";
+      }
+      names += toml.asText(toml.getOr(zones[z], "name", toml.TomlValue.Null)).unwrapOr("?");
+      if let Option.Some(vs) = toml.asArray(toml.getOr(zones[z], "valves", toml.TomlValue.Null)) {
+        let mut v = 0;
+        while v < vs.len() {
+          valveSum += toml.asInt(vs[v]).unwrapOr(0i64);
+          v += 1;
+        }
+      }
+      z += 1;
+    }
+  }
+  out += "\nzones ${names} hold ${valveSum} valves in all";
+  let canon = toml.formatDoc(doc);
+  let again = match toml.parse(canon.intoBytes()) {
+    Result.Err(e) => return (0 - 1, "rewrite: ${toml.errMsg(e)}"),
+    Result.Ok(d) => d,
+  };
+  out += "\nrewrite parses equal: ${toml.equal(doc, again)} (${canon.len()} chars)";
+  out += "\nformatting the rewrite is the rewrite: ${toml.formatDoc(again) == canon}";
+  match toml.parse("app = \"Greenhouse\nfirmware = 7\n".intoBytes()) {
+    Result.Ok(_) => return (0 - 1, "a broken document parsed?!"),
+    Result.Err(e) => {
+      out += "\nbroken doc: ${toml.errMsg(e)} at ${toml.errLine(e)}:${toml.errCol(e)}";
+    },
+  }
+  (zoneCount * 10 + valveSum as i32, out)
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -234,6 +297,9 @@ fn main() -> i32 {
   s.eqI32("82-typed-args: two stack items x16 + the pinned u 12", 44, taValue);
   s.eqStr("82-typed-args: printed lines", "[n=1, w=2]\ncache depth=2", taLines);
 
+  let (tomlValue, tomlLines) = tomlConfigEx93();
+  s.eqI32("93-toml-config: two zones x10 + 15 valves", 35, tomlValue);
+  s.eqStr("93-toml-config: printed lines", "app Greenhouse, offset_ms 8000, ratio 0.75, window 2026-12-24T06:30:00Z\nzones north, south hold 15 valves in all\nrewrite parses equal: true (232 chars)\nformatting the rewrite is the rewrite: true\nbroken doc: unterminated string at 1:18", tomlLines);
   println(s.report());
   s.exitCode()
 }

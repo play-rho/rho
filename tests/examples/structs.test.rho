@@ -5,6 +5,7 @@
 // answers (and, where it prints, the exact lines it writes).
 
 import "std/fmt";
+import "std/hex";
 import "std/test";
 
 // --- 02-structs-and-traits.rho: static and dyn dispatch on one trait ---
@@ -464,6 +465,51 @@ fn structPunningEx79() -> i32 {
   d.x * 100 + d.y * 10 + d.z
 }
 
+// --- 97-packed-frames.rho: layout as a promise, views over raw bytes ---
+
+#[repr(packed)]
+struct FrameEx97 {
+  tag: byte,
+  gain: u16,
+  stamp: u32,
+}
+
+// One frame's line, the example's helper shape: the view's parameter is
+// its own owner, and the packed reads ride the compile-time offsets.
+fn frameLineEx97(mut buf: Bytes, at: i32) -> (string, i32) {
+  let f = FrameEx97.view(buf, at);
+  ("frame ${f.tag}: gain ${f.gain}, stamp ${f.stamp}", f.gain as i32)
+}
+
+// One write through a view: the store lands in the bytes, and a copy
+// of the view reads the same window.
+fn bumpGainEx97(mut buf: Bytes, at: i32, gain: u16) -> i32 {
+  let mut f = FrameEx97.view(buf, at);
+  f.gain = gain;
+  let alias = f;
+  alias.gain as i32
+}
+
+// The example's exact printed lines and main's answer, built the same way.
+fn packedFramesEx97() -> (i32, string) {
+  let mut out = "";
+  out += "Frame is ${sizeOf(FrameEx97)} bytes, align ${alignOf(FrameEx97)}, stamp at ${offsetOf(FrameEx97, "stamp")}";
+  let buf = hex.decode("01200040e20100026400201e0000").unwrapOr(Bytes.new());
+  let (first, firstGain) = frameLineEx97(buf, 0);
+  out += "\n${first}";
+  let (second, _) = frameLineEx97(buf, sizeOf(FrameEx97));
+  out += "\n${second}";
+  let wrote = bumpGainEx97(buf, sizeOf(FrameEx97), 200);
+  out += "\nwrite answered ${wrote}, buffer now ${hex.encode(buf, false)}";
+  let (reread, rereadGain) = frameLineEx97(buf, sizeOf(FrameEx97));
+  out += "\n${reread}";
+  out += "\nthe caller's byte 8 is the new gain's low byte: ${buf.get(8)}";
+  let gain16 = f16.fromF32(1.5);
+  out += "\n1.5 stores as pattern ${gain16.toBits()}, widens back: ${gain16.toF32() == 1.5}";
+  out += "\n0.5 stores as pattern ${f16.fromF32(0.5).toBits()}";
+  (firstGain + rereadGain, out)
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -508,6 +554,9 @@ fn main() -> i32 {
     1e-9,
   );
 
+  let (packedValue, packedLines) = packedFramesEx97();
+  s.eqI32("97-packed-frames: the gains read before and after the write", 232, packedValue);
+  s.eqStr("97-packed-frames: printed lines", "Frame is 7 bytes, align 1, stamp at 3\nframe 1: gain 32, stamp 123456\nframe 2: gain 100, stamp 7712\nwrite answered 200, buffer now 01200040e2010002c800201e0000\nframe 2: gain 200, stamp 7712\nthe caller's byte 8 is the new gain's low byte: 200\n1.5 stores as pattern 15872, widens back: true\n0.5 stores as pattern 14336", packedLines);
   println(s.report());
   s.exitCode()
 }

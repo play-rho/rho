@@ -5,6 +5,7 @@
 // example answers (and, where it prints, the exact lines it writes).
 
 import "collections/bitset";
+import "decimal/decimal";
 import "std/bigint";
 import "std/bits";
 import "std/checked";
@@ -317,6 +318,40 @@ fn bigintEx68() -> i32 {
   bigint.compare(f34, bigint.pow2(100))
 }
 
+// --- 94-decimal-money.rho: money math that stays exact ---
+
+// The example's exact printed lines and main's answer, built the same way.
+fn decimalMoneyEx94() -> (i32, string) {
+  let mut out = "";
+  let fa: f64 = 0.1;
+  let fb: f64 = 0.2;
+  let sum = decimal.fromString("0.1").0 + decimal.fromString("0.2").0;
+  out += "0.1 + 0.2 == 0.3 \u2014 f64: ${fa + fb == 0.3}, Dec: ${sum == decimal.fromI64Scaled(3, 1)}";
+  let coffee = decimal.fromString("12.99").0;
+  let mug = decimal.fromString("4.25").0;
+  let beans = decimal.fromString("3.30").0;
+  let subtotal = coffee + mug + beans;
+  out += "\nsubtotal ${decimal.toDecimalString(subtotal)}";
+  let rate = decimal.fromI64Scaled(15, 2);
+  let discount = decimal.quantize(subtotal * rate, 2, decimal.Round.HalfAway);
+  let total = subtotal - discount;
+  out += "\n15% off: ${decimal.toDecimalString(discount)}, total ${decimal.toDecimalString(total)}";
+  let tie = decimal.fromString("2.725").0;
+  out += "\n2.725 to cents \u2014 HalfAway ${decimal.toDecimalString(decimal.quantize(tie, 2, decimal.Round.HalfAway))}, Banker ${decimal.toDecimalString(decimal.quantize(tie, 2, decimal.Round.Banker))}";
+  let fifty = decimal.fromString("5.50").0;
+  out += "\n\"5.50\" prints ${decimal.toDecimalString(fifty)} and reparses equal: ${decimal.fromString(decimal.toDecimalString(fifty)).0 == fifty}";
+  let parts = decimal.fmtParts(decimal.fromString("1234567.50").0, true);
+  out += "\nbudget EUR ${parts.0}${parts.1}.${parts.2}";
+  match decimal.fromString("12.3.4").1 {
+    Option.Some(e) => {
+      out += "\n\"12.3.4\" refused: ${e.msg} at ${e.pos}";
+    },
+    Option.None => return (0 - 1, "garbage parsed?!"),
+  }
+  let cents = decimal.quantize(total * decimal.fromI64(100), 0, decimal.Round.HalfAway);
+  (decimal.toF64(cents) as i32, out)
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -338,6 +373,9 @@ fn main() -> i32 {
   s.eqI32("68-bigint: 34! stands above 2^100", 1, bigintEx68());
   s.eqStr("68-bigint: printed lines", "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: false\n2^100 - 34! clamps to 0\n34! is 5 limbs of 30 bits\n\"0067\" parses to 67, \"6-7\" is rejected: true", bigintLinesEx68());
 
+  let (decValue, decLines) = decimalMoneyEx94();
+  s.eqI32("94-decimal-money: the receipt answers 1746 cents", 1746, decValue);
+  s.eqStr("94-decimal-money: printed lines", "0.1 + 0.2 == 0.3 — f64: false, Dec: true\nsubtotal 20.54\n15% off: 3.08, total 17.46\n2.725 to cents — HalfAway 2.73, Banker 2.72\n\"5.50\" prints 5.50 and reparses equal: true\nbudget EUR 1,234,567.50\n\"12.3.4\" refused: unexpected character at 4", decLines);
   println(s.report());
   s.exitCode()
 }
