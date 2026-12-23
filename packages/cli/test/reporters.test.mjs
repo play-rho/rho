@@ -187,4 +187,122 @@ describe("rho test --reporter json — the JSON document's schema", { skip: load
   });
 });
 
+describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip: loadSkip }, () => {
+  it("the driver's rules are the registry's rows; the finding is one result with its location", () => {
+    const dir = fixtureCopy("rho-sarif-");
+    try {
+      const result = rhoIn(dir, "lint", "--format", "sarif", "src");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const doc = JSON.parse(result.stdout);
+      assert.equal(doc.$schema, "https://json.schemastore.org/sarif-2.1.0.json");
+      assert.equal(doc.version, "2.1.0");
+      assert.equal(doc.runs.length, 1);
+      const run = doc.runs[0];
+      assert.equal(run.tool.driver.name, "rho");
+      assert.equal(run.tool.driver.version, VERSION);
+      assert.equal(run.tool.driver.informationUri, "https://github.com/play-rho/rho");
+      // The rules are the diagnostics registry's rows, serialized — never a
+      // hand-maintained copy.
+      assert.equal(run.tool.driver.rules.length, DIAGNOSTIC_CODES.length);
+      const w0209 = run.tool.driver.rules.find((rule) => rule.id === "W0209");
+      assert.deepEqual(w0209, {
+        id: "W0209",
+        name: "manual-index-loop",
+        shortDescription: { text: "a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling of the same walk" },
+        fullDescription: {
+          text: "a `let mut` counter starts at 0 and a `while` compares it against a `.len()` whose sequence the body indexes by that counter, stepping it with a trailing `i += 1` — the manual spelling of the range loop. The lints ride `rho lint` and the language server, never a plain compile; a loop whose body lacks the `xs[i]` read (a bare counting loop) is not the shape and stays silent",
+        },
+        help: {
+          text: "write `for i in 0..xs.len()` — the counter comes with the loop and the body keeps every `xs[i]`; `rho lint --fix` rewrites it when the rewrite is proven safe (no second counter write, no `continue` targeting the loop, the sequence not touched by name, the counter unread after the loop, no comment in the rewritten region)",
+        },
+        helpUri: errorsUrl("W0209"),
+      });
+      // One result: the fixture's deliberate finding, warning level, located.
+      assert.equal(run.results.length, 1);
+      assert.deepEqual(run.results[0], {
+        ruleId: "W0209",
+        level: "warning",
+        message: {
+          text: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)",
+        },
+        locations: [
+          {
+            physicalLocation: {
+              artifactLocation: { uri: "src/loop.rho" },
+              region: { startLine: 7, startColumn: 3 },
+            },
+          },
+        ],
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
+  it("a file the compiler refuses carries its diagnostics as error-level results", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-sarif-"));
+    try {
+      // A refusing file beside the fixture's clean one: the error rides the
+      // document at its own location, and the exit status stays 1.
+      writeFileSync(
+        join(dir, "broken.rho"),
+        'fn main() -> i32 {\n  let count: i32 = "four";\n  0\n}\n',
+      );
+      writeFileSync(join(dir, "clean.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const result = rhoIn(dir, "lint", "--format", "sarif", ".");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const doc = JSON.parse(result.stdout);
+      const errors = doc.runs[0].results.filter((row) => row.level === "error");
+      assert.ok(errors.length >= 1, "the refusing file's diagnostic is in the results");
+      const first = errors[0];
+      assert.equal(first.level, "error");
+      assert.match(first.ruleId ?? "", /^E\d{4}$/);
+      assert.equal(first.locations[0].physicalLocation.artifactLocation.uri, "broken.rho");
+      assert.equal(first.locations[0].physicalLocation.region.startLine, 2);
+      assert.ok(typeof first.locations[0].physicalLocation.region.startColumn, "number");
+      assert.match(first.message.text, /expected 'i32', found 'string'/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an unknown format name is a usage refusal naming the valid values", () => {
+    const dir = fixtureCopy("rho-sarif-");
+    try {
+      const result = rhoIn(dir, "lint", "--format", "xml", "src");
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, /error: unknown format 'xml' for 'rho lint' \(accepted: human, sarif, json\)/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("rho lint --format json — the plain JSON document's schema", { skip: loadSkip }, () => {
+  it("the tallies and the findings with their locations and fixability", () => {
+    const dir = fixtureCopy("rho-lintjson-");
+    try {
+      const result = rhoIn(dir, "lint", "--format", "json", "src");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const doc = JSON.parse(result.stdout);
+      assert.deepEqual(doc, {
+        tool: "rho",
+        command: "lint",
+        summary: { files: 2, findings: 1, errors: 0, failedFiles: 0, keptFindings: 0 },
+        findings: [
+          {
+            code: "W0209",
+            message: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)",
+            file: "src/loop.rho",
+            line: 7,
+            column: 3,
+            fixable: true,
+          },
+        ],
+        errors: [],
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

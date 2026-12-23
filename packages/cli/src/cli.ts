@@ -175,8 +175,11 @@ import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
 import { runWatch } from "./watch.js";
 import {
+  renderLintJson,
+  renderLintSarif,
   renderTestJson,
   renderTestJunit,
+  type LintFindingRow,
   type TestCoverageFile,
   type TestFailureLocation,
   type TestOutcome,
@@ -7662,15 +7665,28 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "lint") {
-    const { inputs, flags } = parseArgs(
+    const { inputs, flags, values } = parseArgs(
       "lint",
       args.slice(1),
-      ["--fix", "--list"],
-      "accepted flags: --fix, --list",
-      [],
+      ["--fix", "--list", "--format"],
+      "accepted flags: --fix, --list, --format <human|sarif|json>",
+      ["--format"],
       true,
       true,
     );
+
+    // The machine reporters: `--format sarif` writes the findings as one
+    // SARIF 2.1.0 document on stdout (the rules are the diagnostics
+    // registry's rows), `--format json` the same rows in rho's own shape;
+    // both leave the human rendering off the channels — the document
+    // carries the findings, the exit status carries the verdict. An
+    // unknown format name is a usage refusal naming the valid values.
+    const lintFormat = values.get("--format") ?? "human";
+    if (lintFormat !== "human" && lintFormat !== "sarif" && lintFormat !== "json") {
+      console.error(`error: unknown format '${lintFormat}' for 'rho lint' (accepted: human, sarif, json)`);
+      process.exit(USAGE_EXIT);
+    }
+    const lintMachine = lintFormat !== "human";
 
     // --list is the registry: the W02xx rows in the shape the errors page
     // and `rho --explain` print, read straight from the compiler's table so
@@ -7761,6 +7777,29 @@ async function runCommand(): Promise<void> {
     let firstLeft: string | undefined;
     let failedFiles = 0;
     let keptFindings = 0;
+    // The machine reporters' rows, in sweep order: one entry per unkept
+    // finding and per refusing error, each with its resolved position. The
+    // human reporter reads the same entries as it prints them.
+    const lintRows: LintFindingRow[] = [];
+    // One finding or error as the reporters serialize it: the file's label,
+    // the diagnostic's message and code, the 1-based position the human
+    // block prints, and whether a mechanical fix rode the finding.
+    const lintRow = (
+      label: string,
+      entry: { d: Diagnostic; module: ProjectModuleInfo; local: Diagnostic },
+      fixable: boolean,
+    ): LintFindingRow => {
+      const at = offsetToLineCol(entry.module.source, entry.local.start);
+      return {
+        severity: entry.d.severity === "error" ? "error" : "warning",
+        code: entry.d.code ?? null,
+        message: entry.d.message,
+        file: label,
+        line: at.line,
+        column: at.col,
+        fixable,
+      };
+    };
     const keepFilesSeen = new Map<string, LoadedLintKeeps>();
     const consumedKeeps = new Set<LintKeepEntry>();
     const notedCodes = new Set<string>();
@@ -7876,7 +7915,12 @@ async function runCommand(): Promise<void> {
         }
       };
       if (errors.length > 0) {
-        for (const entry of own) printDiagnostic(entry);
+        // The machine reporters carry the refusing errors as rows; the
+        // human rendering (and its per-code notes) stays off stderr.
+        for (const entry of own) {
+          if (entry.d.severity === "error") lintRows.push(lintRow(label, entry, false));
+          if (!lintMachine) printDiagnostic(entry);
+        }
         failedFiles += 1;
         continue;
       }
@@ -7908,6 +7952,9 @@ async function runCommand(): Promise<void> {
       if (unkeptFindings.length === 0) continue;
       findings += unkeptFindings.length;
       findingFiles += 1;
+      for (const entry of unkeptFindings) {
+        lintRows.push(lintRow(label, entry, entry.d.fix !== undefined));
+      }
       const allFixable = unkeptFindings.every(({ d }) => d.fix !== undefined);
       if (fixMode && allFixable) {
         // Apply right-to-left over the target file's own source, then
@@ -7925,7 +7972,7 @@ async function runCommand(): Promise<void> {
         if (overlap) {
           // The lint pass refuses overlapping fixes; this guard is honesty,
           // not reachability.
-          for (const entry of unkeptFindings) printDiagnostic(entry);
+          if (!lintMachine) for (const entry of unkeptFindings) printDiagnostic(entry);
           console.error(`${label}: left unchanged, the fixes overlap`);
           leftFiles += 1;
           if (firstLeft === undefined) firstLeft = label;
@@ -7984,14 +8031,16 @@ async function runCommand(): Promise<void> {
           failedFiles += 1;
           continue;
         }
-        console.log(`fixed ${label} (${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"})`);
+        if (!lintMachine) console.log(`fixed ${label} (${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"})`);
         fixedFiles += 1;
       } else {
-        for (const entry of unkeptFindings) printDiagnostic(entry);
+        if (!lintMachine) for (const entry of unkeptFindings) printDiagnostic(entry);
         if (fixMode) {
-          console.error(
-            `${label}: left unchanged, ${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"} with no mechanical fix`,
-          );
+          if (!lintMachine) {
+            console.error(
+              `${label}: left unchanged, ${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"} with no mechanical fix`,
+            );
+          }
           leftFiles += 1;
           if (firstLeft === undefined) firstLeft = label;
         }
@@ -8017,9 +8066,27 @@ async function runCommand(): Promise<void> {
 
     const failed = failedFiles > 0;
     const dirty = fixMode ? leftFiles > 0 : findings > 0;
+    // The machine reporters write their one document on stdout — the exit
+    // status still says whether any finding stands.
+    if (lintFormat === "sarif") {
+      writeStdout(renderLintSarif(lintRows, VERSION));
+    } else if (lintFormat === "json") {
+      writeStdout(
+        renderLintJson(lintRows, {
+          files: ordered.length,
+          findings,
+          errors: lintRows.filter((row) => row.severity === "error").length,
+          failedFiles,
+          keptFindings,
+        }),
+      );
+    }
     // One explicitly named file keeps the quiet single-file shape (fmt's
     // law): the findings are the output, the exit status the verdict.
     if (inputs.length === 1 && !hadDirectory) {
+      process.exit(dirty || failed ? 1 : 0);
+    }
+    if (lintMachine) {
       process.exit(dirty || failed ? 1 : 0);
     }
     const parts: string[] = [];

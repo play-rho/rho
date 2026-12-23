@@ -10,6 +10,8 @@
  * reported, never asserted, by the pins.
  */
 
+import { DIAGNOSTIC_CODES, errorsUrl, type DiagnosticCodeInfo } from "@play-rho/compiler";
+
 /** Per-file statement coverage, as `rho test --coverage` reads it out. */
 export interface TestCoverageFile {
   /** The source's display path (the diagnostic law's label). */
@@ -78,6 +80,33 @@ export interface TestRunSummary {
   filteredOut: number;
   /** The whole run's wall-clock duration in milliseconds. */
   durationMs: number;
+}
+
+/** One lint pass row, shared by the SARIF and the plain-JSON reporter. */
+export interface LintFindingRow {
+  /** warning (a lint finding) or error (a diagnostic that refused the file). */
+  severity: "warning" | "error";
+  /** The diagnostic's registry code, null when the diagnostic carries none. */
+  code: string | null;
+  message: string;
+  /** The file's path from the working directory (forward slashes). */
+  file: string;
+  line: number;
+  column: number;
+  /** Whether a mechanical fix rode the finding (`rho lint --fix` applies it). */
+  fixable: boolean;
+}
+
+/** The tallies a lint run's reporters close with. */
+export interface LintRunSummary {
+  /** Files the search swept. */
+  files: number;
+  findings: number;
+  errors: number;
+  /** Files the pass could not read, check or fix; stale keeps included. */
+  failedFiles: number;
+  /** Findings a lint-keeps.toml suppressed, honored this run. */
+  keptFindings: number;
 }
 
 /** JUnit's seconds spelling: milliseconds over a 3-decimal string. */
@@ -197,3 +226,76 @@ export function renderTestJson(outcomes: TestOutcome[], summary: TestRunSummary)
   return JSON.stringify(doc, null, 2) + "\n";
 }
 
+/** The SARIF spelling of one registry row: the rule the results cite. */
+function sarifRule(row: DiagnosticCodeInfo): Record<string, unknown> {
+  return {
+    id: row.code,
+    name: row.name,
+    shortDescription: { text: row.summary },
+    fullDescription: { text: row.cause },
+    help: { text: row.fix },
+    helpUri: errorsUrl(row.code),
+  };
+}
+
+/** A path as an artifactLocation URI: forward slashes, spaces escaped. */
+function sarifUri(file: string): string {
+  return file.split("\\").join("/").replace(/ /g, "%20");
+}
+
+/**
+ * The lint pass as one SARIF 2.1.0 document: the tool is "rho", the driver's
+ * rules are the diagnostics registry's rows (imported, never duplicated),
+ * and each result is one finding or refusing diagnostic with its location
+ * and level (warning -> warning, error -> error).
+ */
+export function renderLintSarif(findings: LintFindingRow[], version: string): string {
+  const doc = {
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: "rho",
+            version,
+            informationUri: "https://github.com/play-rho/rho",
+            rules: DIAGNOSTIC_CODES.map(sarifRule),
+          },
+        },
+        results: findings.map((finding) => ({
+          ruleId: finding.code,
+          level: finding.severity,
+          message: { text: finding.message },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: { uri: sarifUri(finding.file) },
+                region: { startLine: finding.line, startColumn: finding.column },
+              },
+            },
+          ],
+        })),
+      },
+    ],
+  };
+  return JSON.stringify(doc, null, 2) + "\n";
+}
+
+/**
+ * The lint pass as one plain JSON document: the run's tallies plus one row
+ * per finding and per refusing diagnostic, in sweep order, each with its
+ * location and — for findings — whether `rho lint --fix` applies a fix.
+ */
+export function renderLintJson(findings: LintFindingRow[], summary: LintRunSummary): string {
+  const doc = {
+    tool: "rho",
+    command: "lint",
+    summary: summary,
+    findings: findings
+      .filter((row) => row.severity === "warning")
+      .map(({ severity, ...row }) => ({ ...row, fixable: row.fixable })),
+    errors: findings.filter((row) => row.severity === "error"),
+  };
+  return JSON.stringify(doc, null, 2) + "\n";
+}
