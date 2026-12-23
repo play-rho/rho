@@ -194,8 +194,33 @@ describe("the std picker's capability marking law (BOUND_HOST_GROUPS)", () => {
   it("names exactly the groups a page-side run binds", () => {
     assert.deepEqual(
       [...BOUND_HOST_GROUPS].sort(),
-      ["rho_canvas", "rho_clock", "rho_env", "rho_process", "rho_webaudio"],
+      ["rho_canvas", "rho_clock", "rho_env", "rho_fetch", "rho_process", "rho_webaudio"],
     );
+  });
+
+  it("the recorded net answers an async fetch example's shape through the page run path", async () => {
+    // The same program shape examples/93-async-timeout.rho runs: the
+    // recorded group serves the greeting page, the delivery lands after
+    // main's frame returned, and the run reports zero live objects.
+    const wasm = stdProjectWasm(
+      [
+        'extern "rho_fetch" async fn fetch(url: string) -> string;',
+        "",
+        "fn main() -> i32 {",
+        '  fetch("https://rho.example/greeting", fn(r: Result[string, JsError]) -> unit {',
+        "    match r {",
+        '      Result.Ok(v) => println("got ${v}"),',
+        '      Result.Err(_) => println("err"),',
+        "    }",
+        "  });",
+        "  0",
+        "}",
+      ].join("\n"),
+    );
+    const result = await executeProgram(new Uint8Array(wasm));
+    assert.equal(result.ok, true, result.runtimeError);
+    assert.equal(result.printed, "got hello from the recorded net\n");
+    assert.equal(result.liveObjects, 0);
   });
 
   it("a clock unit's run goes through: the group is bound", async () => {

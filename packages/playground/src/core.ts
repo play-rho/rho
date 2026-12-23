@@ -29,6 +29,7 @@ import {
 import type { Diagnostic, EmitOptions } from "@play-rho/compiler";
 import { parseWasmSourceMap, type WasmStackFrameTable } from "@play-rho/runtime";
 import { browserCanvasSurfaceMaker } from "./canvas.js";
+import { rhoFetchGroupFor } from "./fetch.js";
 import { wasiFileRootImports, type FsSeedFiles } from "./fs.js";
 export type { FsSeedFiles };
 
@@ -329,6 +330,7 @@ export const BOUND_HOST_GROUPS: readonly string[] = [
   "rho_webaudio",
   "rho_env",
   "rho_process",
+  "rho_fetch",
 ];
 
 /**
@@ -364,12 +366,20 @@ function hostRunOptions(wasm: Uint8Array): {
   );
   const audio = rhoWebAudioGroupFor(wasm);
   const env = rhoEnvGroupFor(wasm, emptyEnvSnapshot());
+  const fetchGroup = rhoFetchGroupFor(wasm);
   // The process surface: exit throws the run's end (executeProgram's caller
   // reports it), the cancellation poll answers false — the page interrupts a
   // long loop by terminating the worker, not by the flag — and the
   // interrupt registration refuses by name.
   const proc = rhoProcessGroupFor(wasm);
-  if (clock === undefined && canvas === undefined && audio === undefined && env === undefined && proc === undefined) {
+  if (
+    clock === undefined &&
+    canvas === undefined &&
+    audio === undefined &&
+    env === undefined &&
+    proc === undefined &&
+    fetchGroup === undefined
+  ) {
     return undefined;
   }
   return {
@@ -379,12 +389,14 @@ function hostRunOptions(wasm: Uint8Array): {
       ...(audio?.imports ?? {}),
       ...(env ?? {}),
       ...(proc ?? {}),
+      ...(fetchGroup?.imports ?? {}),
     },
-    ...(canvas !== undefined || audio !== undefined
+    ...(canvas !== undefined || audio !== undefined || fetchGroup !== undefined
       ? {
           attach: (instance: WebAssembly.Instance) => {
             canvas?.attach(instance);
             audio?.attach(instance);
+            fetchGroup?.attach(instance);
           },
         }
       : {}),
@@ -455,7 +467,7 @@ export async function executeProgram(
     // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
     instance = await instantiateRho(new Uint8Array(wasm), (text) => {
       printed += text;
-    }, read, options);
+    }, read, { ...options, asyncHosts: true });
     // The canvas and audio groups' functions touch module memory during
     // each pixel or capture call — hand them the instance before any
     // module code runs. The fs shim's memory hook rides the same moment.
@@ -466,7 +478,16 @@ export async function executeProgram(
       return { ok: false, noMain: true };
     }
     const value = main();
+    // The async face's deliveries land after main's frame returned (the
+    // re-entrancy law): give the queued resolves and the clock's timer
+    // their turns before the run reads its output — the poll ends at the
+    // settled state (a program with no pending async face reads it on the
+    // first turn and answers exactly as before).
     const live = instance.exports["__rho_live_objects"] as (() => number) | undefined;
+    for (let turn = 0; turn < 50; turn++) {
+      await new Promise((r) => setTimeout(r, 5));
+      if (live === undefined || live() === 0) break;
+    }
     return {
       ok: true,
       value: formatValue(value),

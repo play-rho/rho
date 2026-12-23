@@ -1,0 +1,90 @@
+/// future — the async face over the clock and the net: the awaited sleep,
+/// the timeout race, and the Timed outcome, spelled as library functions
+/// over the host groups exactly as std/clock spells the blocking reads.
+/// Written in rho; the async host function it needs rides the `rho_clock`
+/// extern namespace, and the operations it races are the caller's own
+/// async externs passed as the completion-form start.
+///
+/// THE DELIVERY LAW. Every async extern's call returns at once and
+/// delivers a Result to the completion closure the call spells, on the
+/// host's turn — never re-entrantly inside a rho frame. `await` is the
+/// statement-shape spelling of the same delivery inside an async fn (the
+/// state machine), and the callback form is the spelling available to
+/// ordinary functions — which is what makes the race below a LIBRARY
+/// function: it takes the operation as the completion-form start, not as
+/// a future (a future belongs to one awaiting frame).
+///
+/// THE SLEEP. `sleep(ms)` awaits the host's `rho_clock.sleepMs` — the
+/// async member of the clock namespace the sync pair (monotonicMs,
+/// wallEpochMs) already belongs to. The host resolves the call after the
+/// span (or refuses with the negated-law error it spells); the answer is
+/// the bool the host hands back, `false` on a refusal. The face runs
+/// where the host drives async deliveries — the page's run paths, the
+/// recorded test harnesses; a host that binds the sync pair but not the
+/// async member refuses the module at instantiate naming
+/// `rho_clock.sleepMs` (the loud refusal every extern gives).
+///
+/// THE TIMEOUT. `withTimeout(ms, start, consume)` races the caller's
+/// operation against the clock: `start` is the completion-form spelling
+/// of the operation (a function that takes the Result consumer and
+/// returns at once — `fetch(url, done)` is the shape), and the first
+/// delivery wins: the operation's Ok answers `Timed.Ran`, the
+/// operation's Err or the clock's span answers `Timed.TimedOut`. The
+/// losing delivery still runs its turn — the race's decided flag makes
+/// it a no-op — so a late answer costs nothing and the balance holds.
+///
+/// Deterministic behavior: the race's outcome is the delivery ORDER the
+/// host chooses, never a wall reading; the recorded harnesses order the
+/// deliveries, so a test pins each outcome exactly.
+
+/// The clock's async member: the host resolves the delivery after the
+/// span `ms` names. Declared HERE, beside the sync pair std/clock spells
+/// (the namespace's third member; a host binds the three together).
+extern "rho_clock" async fn sleepMs(ms: f64) -> bool;
+
+/// Await the span: the awaited face of the clock's async member. Answers
+/// the host's bool, `false` on a refused delivery.
+pub async fn sleep(ms: f64) -> bool {
+  let r = await sleepMs(ms);
+  match r {
+    Result.Ok(v) => v,
+    Result.Err(_) => false,
+  }
+}
+
+/// The race's outcome: the operation's Ok value, or the clock's span.
+pub enum Timed[T] {
+  Ran(T),
+  TimedOut,
+}
+
+/// Race the operation against the clock. `start` is the operation in its
+/// completion-form spelling — a function that takes the Result consumer
+/// and returns at once (`fetch(url, done)` is the shape, spelled inline
+/// as `fn(done) { fetch(url, done) }` when the arity differs). The first
+/// delivery decides: the operation's Ok answers `Timed.Ran`, the
+/// operation's Err or the span answers `Timed.TimedOut`. The losing
+/// delivery's turn is a no-op (the decided flag), so a late answer is
+/// free and the balance holds.
+pub fn withTimeout[T](
+  ms: f64,
+  start: ((Result[T, JsError]) -> unit) -> unit,
+  consume: (Timed[T]) -> unit,
+) -> unit {
+  let mut decided: i32 = 0;
+  start(fn(r: Result[T, JsError]) -> unit {
+    if decided == 0 {
+      decided = 1;
+      match r {
+        Result.Ok(v) => consume(Timed.Ran(v)),
+        Result.Err(_) => consume(Timed.TimedOut),
+      }
+    }
+  });
+  sleepMs(ms, fn(r: Result[bool, JsError]) -> unit {
+    if decided == 0 {
+      decided = 2;
+      consume(Timed.TimedOut);
+    }
+  });
+}

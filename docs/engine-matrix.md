@@ -147,7 +147,13 @@ What this means per tier:
   targets.
 - **`js-promise-integration`** is a browser-and-embedder tier by nature:
   wasmtime will never carry it, so its hosts are the web glue, Node 26 and
-  Deno 2.3.2.
+  Deno 2.3.2. The async wave's own face does not wait for it: the
+  async externs' completion form, the `await` state machine and the
+  exported async fn's Promise face (the watch/done protocol over the
+  module's own imports and plumbing exports) run on every engine the
+  baseline serves — the tier's engine-native suspensions are only the
+  JS glue's flavor, and that stays deferred with its evaluation record
+  (`lab/results/js-promise-integration.json`).
 
 ### Phase 4 — standardizing
 

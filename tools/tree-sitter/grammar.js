@@ -290,6 +290,12 @@ module.exports = grammar({
         optional("pub"),
         "extern",
         field("module", $.string_literal),
+        // The contextual marks, in the canonical order the formatter
+        // prints (throws, optional, async — the parser takes them in
+        // either order; the grammar spells the canonical one).
+        optional("throws"),
+        optional("optional"),
+        optional("async"),
         "fn",
         field("name", $.identifier),
         optional($.type_parameters),
@@ -301,6 +307,9 @@ module.exports = grammar({
     function_declaration: ($) =>
       seq(
         optional("pub"),
+        // The async mark: `async fn` / `pub async fn` — the state machine
+        // declaration the await surface spells.
+        optional("async"),
         "fn",
         field("name", $.identifier),
         optional($.type_parameters),
@@ -811,6 +820,7 @@ module.exports = grammar({
         $.index_expression,
         $.slice_expression,
         $.try_expression,
+        $.await_expression,
         $.cast_expression,
       ),
 
@@ -863,6 +873,15 @@ module.exports = grammar({
         PREC.UNARY,
         seq(
           field("operator", choice("!", "-")),
+          field("operand", $._expression),
+        ),
+      ),
+
+    await_expression: ($) =>
+      prec.right(
+        PREC.UNARY,
+        seq(
+          "await",
           field("operand", $._expression),
         ),
       ),
