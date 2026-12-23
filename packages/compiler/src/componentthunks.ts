@@ -126,6 +126,15 @@ function componentCoreAddress(packageId: string, interfaceName: string, fnName: 
   return `${base}/${interfaceName}${version}#${fnName}`;
 }
 
+/**
+ * The command door's own address: main's run lift exports as the
+ * `wasi:cli/run@0.2.6` interface's `run` — the spelling wasmtime's command
+ * runner binds (zero status lifts Ok, any nonzero lifts Err, exactly the
+ * interface's `result` arms). The world file spells the same foreign
+ * package (wit.ts's command face), and the embed binds the two by name.
+ */
+const WASI_RUN_ADDRESS = "wasi:cli/run@0.2.6#run";
+
 /** What the injection did: the omissions and the core names, in section order. */
 export interface ComponentInjection {
   omitted: { name: string; kind: string }[];
@@ -1506,8 +1515,9 @@ export function injectComponentThunks(ir: IrModule, opts: ComponentThunkOptions)
     if (isMain && opts.mainExportName === undefined) continue; // a library build has no main door
     if (!isMain && fn.name.includes(".")) continue; // the handle face's method rows stay heap-form extras
     if (isMain) {
-      const runName = opts.mainExportName!;
-      const synth = new RunDoorSynth(fn, componentCoreAddress(opts.packageId, opts.interfaceName, runName));
+      // The command door is the wasi:cli face: its core name spells the
+      // wasi:cli/run address whatever the module's own interface is.
+      const synth = new RunDoorSynth(fn, WASI_RUN_ADDRESS);
       const { thunk } = synth.synthesize();
       fn.exported = false;
       delete fn.exportName;

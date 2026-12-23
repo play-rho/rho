@@ -427,7 +427,9 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   // main and its `_start` wrapper export only in a program build. A library
   // build never reaches here with main reachable unless a pub export's body
   // calls `main()` itself — the guard keeps even that corner a library.
-  const mainIdx = input.libraryBuild ? undefined : funcIndices.get("main");
+  // The component face's command surface is the run door: the plain
+  // main/_start exports stay off beside the library build's.
+  const mainIdx = input.libraryBuild || input.componentFace === true ? undefined : funcIndices.get("main");
   if (mainIdx !== undefined) {
     const mainIr = input.allFuncs.get("main")!;
     // main is checker-restricted to i32, i64 and unit results, so its

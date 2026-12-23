@@ -1245,8 +1245,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.has("rho_print_char");
   const wantsRead = called.has("rho_read_line");
   // A library build has no `_start` wrapper, so a `main` defined in the
-  // source is inert: no proc_exit import may ride on it.
-  const mainFunc = libraryBuild ? undefined : module.funcs.find((fn) => fn.name === "main");
+  // source is inert: no proc_exit import may ride on it. The component face
+  // is the same shape one door over: the run door (the injection's own
+  // export) replaces the WASI-command face, so main's wrapper, its proc_exit
+  // import and the plain main/_start exports stay off — the component's
+  // command surface carries no imports at all.
+  const mainFunc = libraryBuild || opts?.component === true ? undefined : module.funcs.find((fn) => fn.name === "main");
   // proc_exit is only called by the `_start` wrapper of a status-returning
   // main (i32 or i64); a unit main's wrapper returns to the engine, so a
   // quiet unit-main program imports nothing at all.

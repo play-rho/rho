@@ -199,6 +199,14 @@ export interface WitGeneration {
   /** The full world file's text, newline-terminated. */
   text: string;
   /**
+   * The command face's foreign-package file (the `wasi:cli@0.2.6` run
+   * interface the world exports), when the module carried a main — the
+   * world references it, and the wasm-tools embed reads it from the
+   * directory layout's `deps/wasi-cli/` beside the world file. Undefined on
+   * a library build (one package, one file).
+   */
+  depsText?: string;
+  /**
    * The exports the component face OMITTED, in section order, each naming
    * the export and the kind that refused it. The core module keeps every
    * export — the omission is the component face's alone. The kinds:
@@ -681,6 +689,9 @@ export function generateWit(
     // unwraps to its API row (a component core spelling's `#kebab`) or
     // stays itself, and the internal filter runs on that row name.
     if (exp.name.startsWith("cabi_")) continue;
+    // The command door's row is the world's wasi:cli/run export, not an api
+    // function (the world spelling below carries it).
+    if (exp.name.startsWith("wasi:cli/")) continue;
     const rowName = componentApiName(exp.name) ?? exp.name;
     if (isInternal(rowName)) continue;
     if (exp.uncallable !== undefined) {
@@ -778,8 +789,27 @@ export function generateWit(
   functions.push(...keptFns.map((fn) => fn.name));
   out.push(`}`);
   out.push("");
+  // The command face: main's run door carries the wasi:cli address (the
+  // injection names it for the wasmtime command runner) — the world exports
+  // the foreign interface beside the api, and the foreign package's own
+  // file rides the answer (the embed reads the directory layout's deps).
+  const commandDoor = abi.exports.find(
+    (exp) => componentApiName(exp.name) === "run" && exp.name.startsWith("wasi:cli/run"),
+  );
   out.push(`world ${opts.worldName} {`);
   out.push(`  export ${opts.interfaceName};`);
+  let depsText: string | undefined;
+  if (commandDoor !== undefined) {
+    out.push(`  export wasi:cli/run@0.2.6;`);
+    depsText = [
+      "package wasi:cli@0.2.6;",
+      "",
+      "interface run {",
+      "  run: func() -> result;",
+      "}",
+      "",
+    ].join("\n");
+  }
   out.push(`}`);
-  return { text: out.join("\n") + "\n", omitted, functions };
+  return { text: out.join("\n") + "\n", ...(depsText !== undefined ? { depsText } : {}), omitted, functions };
 }

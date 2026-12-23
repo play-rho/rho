@@ -478,11 +478,25 @@ describe("component face: refusals and the run door", () => {
     );
   });
 
-  it("the run door lifts main's status: zero Ok, nonzero Err", async () => {
+  it("the run door lifts main's status: zero Ok, nonzero Err, under the wasi:cli address", async () => {
+    // The command door is the wasi:cli face: its core export spells the
+    // wasi:cli/run address whatever the module's own interface is, and the
+    // world generator spells the foreign interface beside it.
+    const runCore = "wasi:cli/run@0.2.6#run";
     const d = await drive(compileComponent("fn main() -> i32 { 0 }\n", "run"));
-    assert.equal(d.call(core("run")), 0, "a zero status lifts as Ok");
+    assert.equal(d.call(runCore), 0, "a zero status lifts as Ok");
     const d2 = await drive(compileComponent("fn main() -> i32 { 3 }\n", "run"));
-    assert.equal(d2.call(core("run")), 1, "any nonzero status lifts as Err");
+    assert.equal(d2.call(runCore), 1, "any nonzero status lifts as Err");
+    const wit = generateWit(compileComponent("fn main() -> i32 { 0 }\n", "run"), {
+      packageId: "acme:demo@1.0.0",
+      worldName: "demo",
+      interfaceName: "api",
+    });
+    assert.ok(wit);
+    assert.match(wit.text, /export wasi:cli\/run@0\.2\.6;/, "the world exports the foreign run interface");
+    assert.equal(wit.depsText !== undefined, true, "the foreign package's file rides the answer");
+    assert.match(wit.depsText!, /package wasi:cli@0\.2\.6;/);
+    assert.ok(!wit.functions.includes("run"), "the door is not an api function");
     assert.equal(d.live(), 0);
     assert.equal(d2.live(), 0);
   });

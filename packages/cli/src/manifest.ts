@@ -79,6 +79,16 @@ export interface BuildConfig {
    */
   dts?: boolean;
   /**
+   * The component face (`rho build --component`, or this key): the build
+   * speaks the component model instead of the JavaScript boundary — the
+   * core module carries the canonical lift/lower adapters and
+   * `cabi_realloc`, the WIT world beside the artifact spells the `#[export]`
+   * surface, and the offline `wasm-tools` embed wraps the pair into a
+   * binary component. The artifact set is the component (`<out>.wasm`) and
+   * its world (`<out>.wit`). Absent or false: the plain build.
+   */
+  component?: boolean;
+  /**
    * The wasm feature tiers the build declares, spelled as the `features`
    * key: an array of names from the compiler's tier table (`"simd"`,
    * `"relaxed-simd"`, `"threads"`, `"tail-call"`, `"memory64"`,
@@ -399,6 +409,13 @@ export interface Manifest {
   name: string;
   /** The package version (explicit, or `0.1.0`). */
   version: string;
+  /**
+   * The `[package] namespace` key: the WIT namespace the component face's
+   * package id spells (`acme:pkg@1.0.0`). Absent: `"rho"`, the toolchain's
+   * own producer namespace — a WIT namespace is a producer convention, so
+   * the key is how everyone else names theirs.
+   */
+  namespace?: string;
   /** The entry file, relative to the manifest directory (`src/main.rho`). */
   entry: string;
   /** The resolved `[build]` section: memory shape and OOM reporting. */
@@ -552,19 +569,21 @@ export function loadManifest(filePath: string): Manifest {
   let name = basename(dir);
   let version = "0.1.0";
   let entry = "src/main.rho";
+  let namespace: string | undefined;
   let build: BuildConfig = { oom: "trap", fixedMemory: false };
   for (const key of Object.keys(pkg)) {
     const value = pkg[key];
-    if (key === "name" || key === "version" || key === "entry") {
+    if (key === "name" || key === "version" || key === "entry" || key === "namespace") {
       if (typeof value !== "string") {
         throw new ManifestError(`${disp(filePath)}: '${key}' must be a quoted string, found ${typeName(value)}`);
       }
       if (key === "name") name = value;
       else if (key === "version") version = value;
+      else if (key === "namespace") namespace = value;
       else entry = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, entry`,
+        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, entry, namespace`,
       );
     }
   }
@@ -781,7 +800,22 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled, libInstantiate, linkSeparate };
+  return {
+    dir,
+    filePath,
+    name,
+    version,
+    entry,
+    ...(namespace !== undefined ? { namespace } : {}),
+    build,
+    profiles,
+    web,
+    host,
+    dependencies,
+    stdDisabled,
+    libInstantiate,
+    linkSeparate,
+  };
 }
 
 /**
@@ -1143,6 +1177,13 @@ function parseBuildTable(
         );
       }
       build.wasmOpt = value;
+    } else if (key === "component") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'component' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.component = value;
     } else if (key === "sourcemap") {
       if (value !== "external" && value !== "embedded") {
         throw new ManifestError(
