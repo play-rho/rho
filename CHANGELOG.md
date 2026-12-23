@@ -1387,6 +1387,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `instantiate_ms` and `first_call_ms`) in the `--json` record and a
   start-up line under each file's kernel lines.
 
+### Fixed
+
+- **binary/io's `overReader` leaked its whole source chain per
+  construction** — `overReader(r)` over any std/io trait object left the
+  dyn box, its concrete cursor and the source bytes alive past every
+  scope (3 stray live objects per overReader at the exit census, 3 more
+  for every further construction). Two compiler halves on the mut dyn
+  dispatch's fallback path — the receiver that is not a borrowable
+  place, here the pull closure's capture of the dyn parameter. The
+  lowering materialized an owned receiver temp and still dispatched
+  under the consumed-box law, so the reference-count insert transferred
+  the temp to the vtable thunk and the thunk (built for the borrowed
+  convention, which never releases the box) dropped it never; and the
+  `call_indirect` emitter cleared the callee slot unconditionally where
+  the plain-call and tail-call paths already skip the clear for a
+  borrowed receiver — with the borrowed spelling in place the clear
+  zeroed the slot before its frame-end drop could fire. A mut dispatch
+  now always takes the borrowed shape at every receiver (the call reads
+  the box; the caller's own reference drops at the frame end), and the
+  indirect dispatch skips the clear exactly as the other two paths
+  spell. Programs end with zero live objects again; the leak oracle
+  (std/memory.liveObjects) rides the binary/io battery
+  (`std/tests/io_api.rho`) with one baseline across four stages — the
+  first read, the typed round trip, the drained read-to-end, and a
+  three-iteration construction loop — each pinned at zero.
+
 ### Changed
 
 - **std/math's exact-op family reads subnormal operands whole** — the
