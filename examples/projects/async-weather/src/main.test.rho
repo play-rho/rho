@@ -1,0 +1,73 @@
+// title: async-weather — the forecast table the host awaits, checked in code
+
+import "std/test";
+
+// The project's own suite. The entry file cannot be imported (it owns
+// `main`), so the suite replicates its computation — the same table and
+// advisory the two worker-marked exports answer — and holds it to the
+// exact values the host driver in host/driver.mjs asserts on the
+// JavaScript side, both spellings included.
+struct Day {
+  high: i32,
+  low: i32,
+  sky: string,
+}
+
+fn dayAt(d: i32) -> Day {
+  let high = 12 + d * 7 % 15;
+  let step = d * 5 % 4;
+  let mut sky = "sun";
+  if step == 1 {
+    sky = "cloud";
+  }
+  if step == 2 {
+    sky = "rain";
+  }
+  Day { high: high, low: high - 6, sky: sky }
+}
+
+fn forecast(days: i32) -> Array[Day] {
+  let mut out: Array[Day] = Array.new();
+  let mut d = 0;
+  while d < days {
+    out.push(dayAt(d));
+    d += 1;
+  }
+  out
+}
+
+fn advisory(high: i32) -> string {
+  if high < 12 {
+    "coat"
+  } else if high > 25 {
+    "shade"
+  } else {
+    "none"
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let rows = forecast(4);
+  s.eqI32("four rows for four days", 4, rows.len());
+  s.eqI32("day 0 high", 12, rows.get(0).high);
+  s.eqI32("day 0 low", 6, rows.get(0).low);
+  s.eqStr("day 0 sky", "sun", rows.get(0).sky);
+  s.eqI32("day 1 high", 19, rows.get(1).high);
+  s.eqStr("day 1 sky", "cloud", rows.get(1).sky);
+  s.eqI32("day 2 high", 26, rows.get(2).high);
+  s.eqStr("day 2 sky", "rain", rows.get(2).sky);
+  s.eqI32("day 3 high", 18, rows.get(3).high);
+  s.eqI32("day 3 low", 12, rows.get(3).low);
+  s.eqStr("day 3 sky", "sun", rows.get(3).sky);
+
+  s.eqStr("a cold high advises a coat", "coat", advisory(-5));
+  s.eqStr("the boundary high advises nothing", "none", advisory(12));
+  s.eqStr("a mild high advises nothing", "none", advisory(25));
+  s.eqStr("the rain day's high advises shade", "shade", advisory(26));
+  s.eqStr("a hot high advises shade", "shade", advisory(33));
+
+  println(s.report());
+  s.exitCode()
+}

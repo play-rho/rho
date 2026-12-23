@@ -1,0 +1,17 @@
+[package]
+name = "parse-results"
+version = "0.1.0"
+
+# The value-mode Result face, the third of the JS-boundary showcases: the
+# `[web.results]` table names an export whose `Result` answers the
+# JavaScript boundary the value union `{ ok: true, value } | { ok: false,
+# error }` instead of throwing the RhoError on the Err tag. A business Err
+# — the hot path's expected failure — reads as a value; the boundary's own
+# TypeError (a caller mistake, refused before the module runs) stays on
+# the throw channel; the two tell apart by `instanceof`, never by parsing
+# a message. The rho side is src/main.rho; the host side is
+# host/driver.mjs, and the boundary runner (the host drivers section of
+# tools/examples.test.mjs) builds this project with `rho build --web` and
+# runs the driver against the glue it generates.
+[web.results]
+parseSetting = "value"
