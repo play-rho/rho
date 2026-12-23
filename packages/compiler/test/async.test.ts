@@ -961,6 +961,9 @@ describe("async: the exported Promise face (slice 4)", () => {
       { export: "load", ordinal: 0 },
       { export: "five", ordinal: 1 },
     ]);
+    // The async externs' resolve rows: the (module, field) pair and the
+    // ordinal the host driver resolves through.
+    assert.deepEqual(abi.asyncImports, [{ module: "host", name: "work", ordinal: 0 }]);
     const load = abi.exports.find((e) => e.name === "load");
     assert.ok(load !== undefined);
     assert.deepEqual(load.params, [{ kind: "scalar", name: "i32" }]);
@@ -977,6 +980,102 @@ describe("async: the exported Promise face (slice 4)", () => {
     const plainAbi = readRhoAbi(plain.wasm!);
     assert.ok(plainAbi !== undefined);
     assert.deepEqual(plainAbi.asyncExports, []);
+    assert.deepEqual(plainAbi.asyncImports, []);
+  });
+
+  const RACE_SOURCE = [
+    'extern "env" async fn fetch(url: string) -> string;',
+    'extern "rho_clock" async fn sleepMs(ms: f64) -> bool;',
+    "",
+    "enum Timed[T] {",
+    "  Ran(T),",
+    "  TimedOut,",
+    "}",
+    "",
+    "fn race(url: string, ms: f64, consume: (Timed[string]) -> unit) -> unit {",
+    "  let mut decided: i32 = 0;",
+    "  fetch(url, fn(r: Result[string, JsError]) -> unit {",
+    "    if decided == 0 {",
+    "      decided = 1;",
+    "      match r {",
+    '        Result.Ok(v) => println("ran ${v}"),',
+    '        Result.Err(_) => println("fetch failed"),',
+    "      }",
+    "    }",
+    "  });",
+    "  sleepMs(ms, fn(_r: Result[bool, JsError]) -> unit {",
+    "    if decided == 0 {",
+    "      decided = 2;",
+    '      println("timed out");',
+    "    }",
+    "  });",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    '  race("https://rho.example/greeting", 5.0, fn(_t: Timed[string]) -> unit {});',
+    '  race("https://rho.example/slow", 5.0, fn(_t: Timed[string]) -> unit {});',
+    "  0",
+    "}",
+  ].join("\n");
+
+  it("the async host face: the asyncHosts wrap hands each extern's shim its own resolve", async () => {
+    const result = compile(RACE_SOURCE);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true, "RC balance verification failed");
+    const stdout: string[] = [];
+    const fetchJobs: { url: number; resolve: (ok: number, value?: number) => void }[] = [];
+    const sleepJobs: { resolve: (ok: number) => void }[] = [];
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    let instance!: WebAssembly.Instance;
+    const memory = () => (instance.exports["memory"] as WebAssembly.Memory).buffer;
+    const writeString = (text: string): number => {
+      const bytes = new TextEncoder().encode(text);
+      const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+      const ptr = alloc(bytes.length, 1);
+      new DataView(memory()).setUint32(ptr + 12, bytes.length, true);
+      new Uint8Array(memory(), ptr + 24, bytes.length).set(bytes);
+      return ptr;
+    };
+    instance = await instantiateRho(result.wasm!.slice(), (c) => stdout.push(c), () => null, {
+      imports: {
+        env: {
+          // The shim's signature: (declared args..., ticket, resolve) — the
+          // wrap appended the resolve; the ticket stays the second-to-last.
+          fetch: (url: unknown, _ticket: unknown, resolve: (ok: number, value?: number) => void) => {
+            fetchJobs.push({ url: url as number, resolve });
+            return 0;
+          },
+        },
+        rho_clock: {
+          sleepMs: (_ms: unknown, _ticket: unknown, resolve: (ok: number) => void) => {
+            sleepJobs.push({ resolve });
+            return 0;
+          },
+        },
+      },
+      asyncHosts: true,
+    });
+    const view = () => new DataView(memory());
+    const readString = (ptr: number): string => {
+      const len = view().getUint32(ptr + 12, true);
+      return new TextDecoder().decode(new Uint8Array(memory(), ptr + 24, len));
+    };
+    (instance.exports["main"] as () => number)();
+    assert.equal(fetchJobs.length, 2);
+    assert.equal(sleepJobs.length, 2);
+    assert.equal(readString(fetchJobs[0]!.url), "https://rho.example/greeting");
+    // Race 1: the fetch lands first — its completion wins, and the later
+    // sleep resolve no-ops the decided race.
+    fetchJobs[0]!.resolve(1, writeString("hello"));
+    assert.ok(stdout.join("").includes("ran hello"), stdout.join(""));
+    sleepJobs[0]!.resolve(1);
+    assert.ok(!stdout.join("").includes("timed out"), stdout.join(""));
+    // Race 2: the timeout lands first.
+    sleepJobs[1]!.resolve(1);
+    assert.ok(stdout.join("").includes("timed out"), stdout.join(""));
+    fetchJobs[1]!.resolve(1, writeString("late"));
+    assert.ok(!stdout.join("").includes("ran late"), stdout.join(""));
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 
   it("cancelled() reads the frame's state: pending answers true, completed answers false", async () => {

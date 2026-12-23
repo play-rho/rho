@@ -129,6 +129,17 @@ export const ABI_RECORD = {
    */
   asyncExports: 13,
   /**
+   * The async externs' resolve ordinals: one row per DECLARED async extern
+   * — the (module, field) pair the import section spells and the ordinal
+   * naming the module's `rho_async_resolve$<ordinal>` export (whose
+   * boundary signature spells the delivered Result). Written with a CLEAR
+   * must-understand bit (the async-exports record's forward-compatibility
+   * law): a reader that does not know it skips by the record's own length,
+   * and a module with no async extern stays byte-identical to a build that
+   * knows none.
+   */
+  asyncImports: 14,
+  /**
    * The link record (the link slices' `$name` doors): a library build's
    * cross-module surface — the doors keyed by signature content hash, the
    * per-function callee and segment lists the consumer's link prunes from,
@@ -677,6 +688,14 @@ export interface RhoAbi {
    * plumbing export key.
    */
   asyncExports: { export: string; ordinal: number }[];
+  /**
+   * The async externs' resolve ordinals (the async-imports record; empty
+   * when the module declares no async extern): the (module, field) pair
+   * the import table spells and the ordinal keying the module's
+   * `rho_async_resolve$<ordinal>` export — the resolve a host driver calls
+   * to deliver the Result on its own turn.
+   */
+  asyncImports: { module: string; name: string; ordinal: number }[];
   /** The compiler version string the module was built with (may be empty). */
   compilerVersion: string;
   /**
@@ -1576,6 +1595,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   let buildId = "";
   const variadicExports: string[] = [];
   const asyncExports: { export: string; ordinal: number }[] = [];
+  const asyncImports: { module: string; name: string; ordinal: number }[] = [];
   let hookPath = false;
   let link: RhoAbiLink | undefined;
   let core: RhoAbiCoreRequires | undefined;
@@ -1722,6 +1742,24 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       if (p !== recordEnd) {
         refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
       }
+    } else if (kind === ABI_RECORD.asyncImports) {
+      // The async imports' ordinals (kind 14, written only when the module
+      // declares an async extern, with a clear must-understand bit). The
+      // order law covers it like every must-understand kind.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      for (let a = 0; a < count; a++) {
+        const rowModule = readName();
+        const rowName = readName();
+        const ordinal = readU32();
+        asyncImports.push({ module: rowModule, name: rowName, ordinal });
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
     } else if (kind === ABI_RECORD.variadicExports) {
       // The grammar's other optional record (the producer writes it only
       // when the list is non-empty, with a clear must-understand bit — an
@@ -1786,6 +1824,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     hookPath,
     variadicExports,
     asyncExports,
+    asyncImports,
     ...(link !== undefined ? { link } : {}),
     ...(core !== undefined ? { core } : {}),
   };

@@ -594,7 +594,22 @@ describe("abi: absent and synthetic sections", () => {
       hookPath: false,
       variadicExports: [],
       asyncExports: [],
+      asyncImports: [],
     });
+  });
+
+  it("reads the async-imports record: the rows carry the pair and its ordinal, absent reads none", () => {
+    // The record 14 payload: u32 count 1, the module "env", the name
+    // "fetch", the ordinal 0 — spelled byte-wise like every extra record.
+    const withAsync = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      extraRecords: [[ABI_RECORD.asyncImports, ...rawU32Bytes(12), 1, 3, 101, 110, 118, 5, 102, 101, 116, 99, 104, 0]],
+    })));
+    assert.deepEqual(readRhoAbi(withAsync)!.asyncImports, [{ module: "env", name: "fetch", ordinal: 0 }]);
+    const without = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+    })));
+    assert.deepEqual(readRhoAbi(without)!.asyncImports, []);
   });
 
   it("reads the async-exports record: the rows carry the export and its ordinal, absent reads none", () => {

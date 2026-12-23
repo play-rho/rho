@@ -132,6 +132,14 @@ export interface AbiSectionInput {
    * exports no async fn is byte-identical to a build that knows none.
    */
   asyncExports?: { export: string; ordinal: number }[];
+  /**
+   * The async externs' resolve-ordinal rows, in declaration order: the
+   * (module, field) pair and the ordinal keying the module's
+   * `rho_async_resolve$<ordinal>` export. The async-imports record (14)
+   * rides the rows — the async-exports record's forward-compatibility law
+   * exactly: a clear must-understand bit, an empty list writes NO record.
+   */
+  asyncImports?: { module: string; name: string; ordinal: number }[];
 }
 
 /**
@@ -765,6 +773,21 @@ export function emitAbiSection(input: AbiSectionInput): void {
     abiPayload.byte(ABI_RECORD.asyncExports)
       .rawU32(asyncRecord.bytes.length)
       .raw(asyncRecord.bytes);
+  }
+
+  // 14 async imports, optional: a u32 count, then per row the (module,
+  // field) pair the import table spells and the u32 ordinal — the ordinal
+  // names the module's `rho_async_resolve$<ordinal>` export, the resolve a
+  // host driver calls to deliver the extern's Result on its own turn. The
+  // same clear-bit law record 13 keeps.
+  const asyncImports = input.asyncImports ?? [];
+  if (asyncImports.length > 0) {
+    const asyncImportRecord = new ByteWriter();
+    asyncImportRecord.u32(asyncImports.length);
+    for (const row of asyncImports) asyncImportRecord.name(row.module).name(row.name).u32(row.ordinal);
+    abiPayload.byte(ABI_RECORD.asyncImports)
+      .rawU32(asyncImportRecord.bytes.length)
+      .raw(asyncImportRecord.bytes);
   }
 
   const abiSection = new ByteWriter();

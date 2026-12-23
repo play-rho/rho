@@ -1660,6 +1660,12 @@ return class extends Base {
         );
         return;
       }
+      // The delivery's Err facts materialize at registration: the
+      // completion closure's Result[T, JsError] is spellable from here on —
+      // a signature annotation (a helper taking the completion type) names
+      // it exactly as the call sites' own annotations do, without waiting
+      // for the first call to mint it.
+      this.ctx.getOrCreateJsError();
     }
 
     // The boundary diagnostics run on the DECLARED return: the mark changes

@@ -2443,6 +2443,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           asyncExports: module.asyncExports.map((row) => ({ export: row.export, ordinal: row.ordinal })),
         }
       : {}),
+    ...(() => {
+      const rows = keptExterns
+        .filter((fn) => fn.extern?.asyncResolve !== undefined)
+        .map((fn) => ({ module: fn.extern!.module, name: fn.extern!.name, ordinal: fn.extern!.asyncResolve!.ordinal }));
+      return rows.length > 0 ? { asyncImports: rows } : {};
+    })(),
   });
 
   // Custom section `sourceMappingURL` — the source map's pointer (the map
