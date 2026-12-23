@@ -1300,6 +1300,13 @@
     ]
    },
    "note": "the pass-widenings A/B (item 99): base = master db3a50ba's compiler dist (the record's own base field names it, so the era side is exact), post = the current master dist; a calibration ratio breaching the load factor names walls re-take owed instead of claiming"
+  },
+  {
+   "record": "complexity-survey-2026-12-23.json",
+   "kind": "absolute",
+   "harness": "lab/memsurvey/stress.mjs (the per-candidate back-to-back N=200/N=2000 stress pairs; lab/memsurvey/widen-judge.mjs the judge probe)",
+   "reason": "one-shot complexity audit: the numbers are the audit's before/after stress exponents and the acquittal walk's verdicts, produced by an inspection-plus-measurement process rather than a re-takeable harness; the next audit writes its own dated survey file",
+   "note": "the memsurvey lane's toolchain audit (six quadratic sites fixed, the acquittal walk over the merged landings); the timings it carries are the stress pairs' measured exponents, not wall baselines"
   }
  ]
 }
