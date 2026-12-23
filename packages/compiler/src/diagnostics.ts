@@ -1092,6 +1092,42 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   },
   {
     code: "E0244",
+    name: "const-generic-argument",
+    phase: "type checker",
+    family: "const generic arguments",
+    summary:
+      "a `const` parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the `[3, 4]` of `Mat[3, 4]`, the length of `[f64; N]`) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero",
+    cause:
+      "a const argument is a compile-time VALUE the instantiation is built from: each distinct argument tuple is its own instance (the mangled key spells the value), so the argument must fold to one number the parameter's declared width holds — a literal, a `const` item, a `const` parameter of the enclosing declaration, or arithmetic over those. Nothing runtime-shaped can answer, a constant is never inferred from a call's arguments, and a float (or a string) has no value identity a type can pin",
+    fix:
+      "spell a constant expression of the parameter's declared type — an integer, bool or char literal, a `const` item, arithmetic over those — and declare the const parameter over an integer type, bool or char; a method takes the const parameter from the type its impl targets",
+    example:
+      "the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0244)",
+    repro: {
+      source:
+        'struct Row[const N: i32] { xs: [f64; N] }\nfn main() -> i32 {\n  let n = 4;\n  let r: Row[n] = Row { xs: [0.0; 4] };\n  return 0;\n}',
+    },
+  },
+  {
+    code: "E0245",
+    name: "real-time-allocation",
+    phase: "type checker",
+    family: "the real-time allocation law",
+    summary:
+      "a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function",
+    cause:
+      "`#[real_time]` states the audio-callback law: the audio thread runs the marked function against a deadline budget, and one allocation (or one buffer growth, or one linear-memory growth) can blow it — so the checker proves the whole transitive call graph allocation-free: every function's body is walked once for the direct heap shapes and the direct call edges (the same resolution records the lowering reads — the escape pass and the alloc-log's site table answer the same question from the IR side), dirtiness flows backwards along the edges in one bounded fixpoint, and the first site in source order that reaches an allocation is the refusal, located at that call and naming the allocating callee and the hops that reach it. An indirect call (a fn value, a dyn dispatch) refuses: the callee is a runtime choice no static proof can cover. An extern refuses: the host side is outside the proof. A clean cycle converges — recursion among allocation-free functions passes",
+    fix:
+      "make the refused callee allocate nothing (compute into preallocated buffers, return raw words, spell callbacks as named functions instead of closures), or drop the #[real_time] mark from the function that legitimately allocates — a mark that states a law the body cannot keep is the compiler's to refuse, not the reviewer's to catch",
+    example:
+      "#[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)",
+    repro: {
+      source:
+        "fn build() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs[0]\n}\n#[real_time]\nfn pull() -> i32 {\n  build()\n}\nfn main() -> i32 {\n  0\n}",
+    },
+  },
+  {
+    code: "E0246",
     name: "fn-value-position",
     phase: "type checker",
     family: "the fn-value boundary",
@@ -1109,7 +1145,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "E0245",
+    code: "E0247",
     name: "fn-invoke-set",
     phase: "type checker",
     family: "the fn invoke set",
@@ -1125,7 +1161,6 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
         'struct Point { x: i32, y: i32 }\nextern "env" fn fire(cb: (Point) -> i32);\nfn main() -> i32 { 0 }',
     },
   },
-
   {
     code: "E0900",
     name: "rc-balance-tripwire",
@@ -1369,7 +1404,6 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       define: { GIT_HASH: "abc1234" },
     },
   },
-
 ];
 
 /**
@@ -1418,8 +1452,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the fn-value position family, E0245 the fn invoke set family) and the next checker family takes the table's next code",
-    next: "E0246",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0247 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246 the fn-value position family, E0247 the fn invoke set family) and the next checker family takes the table's next code",
+    next: "E0248",
   },
   {
     prefix: "E03",

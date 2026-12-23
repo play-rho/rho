@@ -44,11 +44,38 @@ if (port === null) {
 }
 
 const task = workerData as RunWorkerTask;
+
+/**
+ * This worker's own trap record, read AT TRAP TIME from the instance's
+ * (shared) linear memory before the verdict posts: the fixed record the
+ * lowering fills just before a checked failure traps — kind, the operands'
+ * low words, the failing site's source offset — the same layout the CLI's
+ * readTrapRecord walks. The memory is shared, but the record is this
+ * worker's diagnosis: two workers trapping in one run race the shared
+ * cells, and the verdict that carries the read-at-trap fields is the one
+ * whose report names its own failure. An instance without a memory export
+ * (a hand-built module) or a memory too small to hold the record answers
+ * undefined, and the verdict carries the engine's raw trap text alone.
+ */
+function readOwnTrapRecord(instance: WebAssembly.Instance): { kind: number; index: number; length: number; offset: number } | undefined {
+  const memory = instance.exports["memory"];
+  if (!(memory instanceof WebAssembly.Memory)) return undefined;
+  const base = 3840; // TRAP_RECORD_ADDR (ir.ts) — the record's fixed address
+  if (memory.buffer.byteLength < base + 16) return undefined;
+  const view = new DataView(memory.buffer);
+  return {
+    kind: view.getUint32(base, true),
+    index: view.getInt32(base + 4, true),
+    length: view.getUint32(base + 8, true),
+    offset: view.getUint32(base + 12, true),
+  };
+}
 // A plain-ArrayBuffer view for the compiler API (a posted Buffer's backing
 // store types as ArrayBufferLike; the copy is the same widening re-wrap
 // instantiateRho documents — no trust added, the bytes came from the parent).
 const bytes = new Uint8Array(task.wasm);
 
+  let instance: WebAssembly.Instance | undefined;
   try {
     const module = new WebAssembly.Module(bytes);
     // WASI errno: bad file descriptor — a worker never reads.
@@ -79,7 +106,7 @@ const bytes = new Uint8Array(task.wasm);
                 throw refused;
               };
     }
-    const instance = new WebAssembly.Instance(module, {
+    instance = new WebAssembly.Instance(module, {
       rho: { memory: task.memory },
       ...(procFields.length > 0 ? { rho_process: procGroup } : {}),
       wasi_snapshot_preview1: {
@@ -102,5 +129,11 @@ const bytes = new Uint8Array(task.wasm);
     port.postMessage({ ok: true, result: typeof result === "bigint" ? result.toString() : result });
   }
 } catch (err) {
-  port.postMessage({ ok: false, message: err instanceof Error ? err.message : String(err) });
+  const trap = instance !== undefined ? readOwnTrapRecord(instance) : undefined;
+  const record = trap !== undefined && trap.kind !== 0 ? trap : undefined;
+  port.postMessage({
+    ok: false,
+    message: err instanceof Error ? err.message : String(err),
+    ...(record !== undefined ? { trap: record } : {}),
+  });
 }

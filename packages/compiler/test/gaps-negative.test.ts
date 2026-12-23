@@ -132,9 +132,9 @@ describe("never-fired refusal diagnostics", () => {
     });
   });
 
-  it("a splat of the wrong lane family names the receiver's own family", () => {
+  it("a splat of the wrong lane family names the called method's own family", () => {
     expectDiag("fn main() -> i32 { let x: f32 = 1.0; let v = x.i32x4Splat(); return 0; }", {
-      message: "SIMD method 'i32x4Splat' is not defined on 'f32'; the f32x4 splat is the receiver's own family",
+      message: "SIMD method 'i32x4Splat' is not defined on 'f32'; the i32x4 splat takes an i32 receiver",
       code: "E0206",
     });
   });

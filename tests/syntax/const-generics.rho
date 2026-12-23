@@ -1,0 +1,154 @@
+// title: const generics — const parameters, constant arguments, dimensions
+
+import "std/test";
+
+struct Mat[const R: i32, const C: i32] {
+  d: Array[f64],
+}
+
+impl Mat[R, C] {
+  fn at(self, r: i32, c: i32) -> f64 {
+    self.d[r * C + c]
+  }
+
+  fn rows(self) -> i32 {
+    R
+  }
+
+  fn cols(self) -> i32 {
+    C
+  }
+
+  fn transpose(self) -> Mat[C, R] {
+    let mut t = Mat[C, R] { d: Array.new(R * C, 0.0) };
+    for r in 0..R {
+      for c in 0..C {
+        t.d[c * R + r] = self.at(r, c);
+      }
+    }
+    t
+  }
+}
+
+fn eye[const R: i32, const C: i32]() -> Mat[R, C] {
+  let mut m = Mat[R, C] { d: Array.new(R * C, 0.0) };
+  for k in 0..R {
+    if k < C {
+      m.d[k * C + k] = 1.0;
+    }
+  }
+  m
+}
+
+fn mul[const R: i32, const C: i32, const K: i32](a: Mat[R, C], b: Mat[C, K]) -> Mat[R, K] {
+  let out = Mat[R, K] { d: Array.new(R * K, 0.0) };
+  out
+}
+
+struct Tile[const N: i32] {
+  v: i32,
+}
+
+impl Tile[8] {
+  fn tag(self) -> i32 {
+    100 + self.v
+  }
+}
+
+impl Tile[N] {
+  fn tag(self) -> i32 {
+    self.v + N
+  }
+}
+
+ext[const N: i32] Tile[N] {
+  fn doubled(self) -> i32 {
+    self.v * 2 + N
+  }
+}
+
+fn sumTo[const N: i32](xs: [f64; N]) -> f64 {
+  let mut s = 0.0;
+  for v in xs {
+    s += v;
+  }
+  s
+}
+
+const SIZE: i32 = 8;
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let m = eye[3, 4]();
+  let s = test.eqI32(s, "a const-generic function instantiates at [3, 4]", 4, m.cols());
+  let s = test.eqI32(s, "the body reads the const parameters as values", 3, m.rows());
+
+  let t = m.transpose();
+  let s = test.eqI32(s, "the impl's transpose spells Mat[C, R]", 4, t.rows());
+  let s = test.eqF64(s, "the transpose moves the diagonal", 1.0, t.at(0, 0));
+
+  let a = eye[3, 3]();
+  let b = eye[3, 1]();
+  let p = mul(a, b);
+  let s = test.eqBool(
+    s,
+    "Mat[R, C] with Mat[C, K] chains: mul gives Mat[3, 1]",
+    true,
+    p.rows() == 3 && p.cols() == 1,
+  );
+
+  let big: [f64; 4096] = [1.0; 4096];
+  let s = test.eqF64(
+    s,
+    "a [f64; N] sum instantiates at 4,096 — one loop, no unrolling",
+    4096.0,
+    sumTo[4096](big),
+  );
+
+  let sized: [f64; SIZE * 2] = [1.0; SIZE * 2];
+  let s = test.eqF64(
+    s,
+    "a const item folds in the length slot: [f64; SIZE * 2] sums to 16",
+    16.0,
+    sumTo[16](sized),
+  );
+
+  let s = test.eqI32(
+    s,
+    "the outer const parameter fills an inner call's const slot",
+    36,
+    outerThree(),
+  );
+
+  let t8 = Tile[8] { v: 1 };
+  let t5 = Tile[5] { v: 2 };
+  let s = test.eqI32(
+    s,
+    "a fixed const impl pattern wins at its value; the free pattern carries the rest",
+    101,
+    t8.tag(),
+  );
+  let s = test.eqI32(s, "the free const pattern reads its parameter", 7, t5.tag());
+  let s = test.eqI32(s, "an ext block's const parameter reads N in its body", 9, t5.doubled());
+
+  println(test.report(s));
+  test.exitCode(s)
+}
+
+fn outer[const M: i32](xs: [f64; M]) -> i32 {
+  let n = sumToInt(xs);
+  n * 10 + constLen[M * 2]([0.0; M * 2])
+}
+
+fn outerThree() -> i32 {
+  outer[3]([1.0, 2.0, 3.0])
+}
+
+fn sumToInt(xs: [f64; 3]) -> i32 {
+  3
+}
+
+fn constLen[const N: i32](xs: [f64; N]) -> i32 {
+  N
+}

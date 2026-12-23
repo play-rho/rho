@@ -60,28 +60,46 @@ the scan pin re-record (`scan.test.ts`), and the atomic surface's driver
   unwritten) and `memory.atomic.wait64` (0x02) as `pollI64`/
   `AtomicI64.poll`, so the wide cell parks on the i64 word itself.
 
-## The remainder's floor (not landed, named)
+## The SIMD families (landed, the item's second half)
 
-The std/simd families the item names — `f64x2`, `i16x8`, `i8x16`,
-`i64x2`, the compare family, `bitselect`, the
-convert/trunc_sat/rounding families, the extended loads, and
-`i32x4.dot_i16x8_s` — plus the auto-vectorizer's widening to them are
-not landed. The floor is mechanical and known: one intrinsic name per
-op through `checker/surfaces.ts`'s method tables, one lowering case
-(the binop/unop families) or IR shape (bitselect's ternary, the
-8-byte extended-load windows, compares' mask results), one
-`simdBinOpEnc`/unop row in the emitter, a `std/simd` wrapper with its
-determinism note (compares produce lane masks of all-ones/all-zeros;
-the saturating ops clamp at the family's width; `narrow` truncates
-with saturation; the extended loads sign/zero-extend an 8-byte window
-into the wide lanes), and a compile+run pin per family. The item's
-kernel list stands ready: the f64 kernel for `f64x2`, an audio kernel
-for `i16x8`, a Bytes codec for `i8x16`, the nn dot for
-`dot_i16x8_s`. Roughly one hundred twenty method names end to end.
+The std/simd families — `f64x2`, `i16x8`, `i8x16`, `i64x2`, the
+compare family, `bitselect`, the convert/trunc_sat/rounding families,
+the extended loads, and `i32x4.dot_i16x8_s` — are landed end to end:
+one intrinsic name per op through `checker/surfaces.ts`'s method
+tables (~120 names), the lowering's shape dispatch over
+`SIMD_V128_METHODS` (bin/shift/un/extract/replace/select/shuffle), the
+emitter's 0xFD encodings keyed on the IR's snake-case op names, the
+`std/simd` wrappers with their determinism notes, the emit/run pins in
+`instruction-coverage.test.ts` (one kernel per family: bytes census
+plus an exact-answer run), and the lab A/B in
+`lab/results/opcodes.json`'s families block (the f64 mix kernel for
+`f64x2`, the audio limiter for `i16x8`, the Bytes codec for `i8x16`,
+the nn dot for `dot_i16x8_s` — each row's twins answer byte-identical
+stdout).
 
-Wide arithmetic (`i64.mul_wide_s`) stays behind the reserved tier
-item 101 names — that tier does not exist yet, so there is no
-measurement to take.
+The auto-vectorizer widened where the loop's lane types say so:
+`Array[f64]` element loops map onto the `f64x2` windows (stride 2),
+`Array[i64]` loops onto the `i64x2` windows, and the Bytes wrap ops
+carry their exact `i8x16` lane map (the scalar byte op wraps at 8
+bits, and so does `i8x16.add/sub` per lane) for the day item 99's
+push-built length tracking lands — the Bytes candidates still refuse
+on that law, which is the widened pin's stated reason. The compares
+answer the wasm lane masks (all-ones/all-zeros per lane); the
+saturating ops clamp at the family's lane width; `narrow` truncates
+with saturation (the receiver's lanes give the low half, the
+argument's the high); the extended loads widen an 8-byte window into
+the wide lanes (loads only — the proposal has no extended stores); the
+dot pairs the i16 products and sums adjacent pairs into i32 lanes.
+
+Wide arithmetic (`i64.mul_wide_s`) stays deferred, now with its record:
+`lab/results/wide-arithmetic.json` (harness
+`lab/wide-arithmetic-probe.mjs`) measured the engine census — no tier in
+`features.ts`, Node's V8 refusing every candidate `0xFC` subopcode at
+validation, wasmtime 40 naming each one unknown (`i64.div_s` control
+answering on both, pinning the harness), no browser shipping the
+proposal — so the measure-against-`i64.div_s` question cannot be taken
+on this machine and the row closes until a tier exists in `features.ts`
+AND a reachable engine carries the opcodes.
 
 ## Determinism notes
 

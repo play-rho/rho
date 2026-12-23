@@ -1,42 +1,302 @@
 {
- "record": "opcodes A/B: item 96's instruction coverage — the signed narrow reductions (i32.extend8_s/extend16_s), the enum-match switch dispatch (one br_table over one nested block per target), the constant splat's v128.const literal, and the temp-IR diet's adjacent stack ride, each measured against the tree one fold away",
- "date": "2026-12-23",
- "lever": "FOUR emit shapes: (1) every signed narrow reduction — the emitNarrowReduction law and the reduce8/reduce16 helpers — spells ONE i32.extend8_s/extend16_s where the emitter wrote const+shl+const+shr_s (four instructions, five-plus bytes, a dependent four-op chain down to one decode); (2) an enum match whose pre-terminator arms are all payload-free variant patterns over contiguous tags lowers to ONE IR switch node (lower/match.ts's tryLowerSwitchDispatch) the emitter spells as one br_table over one nested void block per target — the armOk flag chain it replaced built a test `if` per arm plus a flag temp and its two constants per arm; (3) a splat whose operand the plan serves as a constant emits the whole vector as one v128.const literal (the lane value replicated little-endian across the sixteen payload bytes) instead of the scalar const push plus the splat op; (4) the temp-IR diet: a producer whose sole read is the ADJACENT next instruction's condition, store source or return source loses its trailing local.set and the consumer loses its local.get (the value rides the operand stack one step — the while-condition fold's straight-line twin)",
- "provenance": "the four shapes landed in the tree on lane-instrcov96 (commits 039de239 reconstruct, then the diet and the pins); the BEFORE side is the same tree with the four law bodies disabled in a scratch build (scratch emitNarrowReduction/reduce8/reduce16 bodies = the shift-pair spelling, tryLowerSwitchDispatch gated false, the diet pairing walk's list set emptied, the splat's constAt gate false), so both sides are one compiler differing only in the item's shapes, measured in one session on one machine",
- "machine": {
-  "node": "v26.15.0",
-  "platform": "darwin arm64",
-  "model": "Apple M4 Pro",
-  "load_1m": 17.0,
-  "load_note": "parallel agent lanes share this machine; every claim below is an instruction/byte CENSUS (deterministic decode of the emitted module's code section), not a wall — the compile-ms columns are interleaved sanity only and carry no claim"
- },
- "method": "each kernel compiled through both compilers in one process; every module's code section decoded op-by-op (the scanner's immediate discipline: LEB consts, memargs, lane immediates, br_table label vectors, v128.const's sixteen raw payload bytes, the 0xFE atomic space) and the family's opcodes counted; kernels run through instantiateRho after-side and answer the exact values an independent off-tree reimplementation computes (narrow -63701, dispatch 42001, splat 38400 — the run pins live in packages/compiler/test/instruction-coverage.test.ts)",
- "kernels": {
-  "dispatch-six-arm": {
-   "what": "a six-arm payload-free enum match (the item's own probe shape) driven 200 times through an inlined apply() — the match dispatch's family",
-   "before": { "bytes": 6269, "if": 111, "local.set": 256, "local.get": 607, "br_table": 0 },
-   "after": { "bytes": 6084, "if": 99, "local.set": 233, "local.get": 585, "br_table": 1 },
-   "delta": "bytes -185 (-3.0%); the chain's per-arm test ifs -12; the diet's adjacent ride takes the set/get pairs with it (-23 sets, -22 gets); one br_table replaces the flag chain (the item's six-arm probe counted 16 if / 34 local.set for the chain in the pre-diet tree — the after tree's dispatch is the one br_table and the arms' own bodies)"
+  "record": "opcodes A/B: item 96's instruction coverage \u2014 part one, the emitter shapes (the signed narrow reductions, the enum-match switch dispatch, the constant splat's v128.const, the temp-IR diet's adjacent stack ride), and part two, the SIMD families remainder (f64x2, i16x8, i8x16, i64x2, the compares + bitselect, the convert/trunc_sat/rounding families, the extended loads, i32x4.dot_i16x8_s) with the auto-vectorizer's widening to the families the loop's lane types name",
+  "date": "2026-12-23",
+  "lever": "PART ONE: four emit shapes (the narrow reductions' one extend per signed narrow site, the contiguous payload-free match dispatch's one br_table, the constant splat's one literal, the diet's adjacent stack ride). PART TWO: roughly one hundred twenty method names end to end \u2014 one intrinsic per op through checker/surfaces.ts's method tables, the lowering's shape dispatch (bin/shift/un/extract/replace/select/shuffle), the emitter's 0xFD encodings keyed on the IR's snake-case op names, the std/simd wrappers with their determinism notes, the census pins in instruction-coverage.test.ts (bytes and runs, one kernel per family), and the vectorizer's new flavors (f64 over Array[f64] onto the f64x2 windows at stride 2, i64 over Array[i64] onto the i64x2 windows, and the Bytes wrap ops' exact i8x16 map for the day item 99's push-built length tracking lands)",
+  "provenance": "part one landed on lane-instrcov96 (commits 039de239, 3d651bc7); part two lands on lane-simd96. Both A/Bs are intra-compiler: both sides of every row compile through ONE built compiler in ONE process (part one through a scratch build disabling the four law bodies; part two through the scalar twin versus the family twin of each kernel), measured in one session on one machine",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "model": "Apple M4 Pro",
+    "load_1m": 24.9,
+    "load_note": "parallel agent lanes share this machine; every claim below is an instruction/byte CENSUS (deterministic decode of the emitted module's code section), not a wall \u2014 the wallMs columns are interleaved sanity only, recorded with their run-to-run spread, and carry no claim"
   },
-  "fir-tap-narrow": {
-   "what": "an i16 FIR tap loop (64 taps, i16 coefficients and samples, byte-truncated sign check per output) — the narrowing family's kernel, the item's named shape",
-   "before": { "bytes": 6027, "extend8_s": 0, "extend16_s": 0, "shift-pair-sites": 4 },
-   "after": { "bytes": 6007, "extend8_s": 1, "extend16_s": 3 },
-   "delta": "bytes -20; every signed narrow site one instruction in place of four (the sites: clamp16's return cast, the tap coefficient and sample loads' casts, the per-output i8 sign read); the result is bit-identical by construction — the extend reads the same two's-complement word the shifts produced"
+  "method": "each kernel compiled through the same compiler in one process; every module's code section decoded op-by-op (the scanner's immediate discipline: LEB consts and memargs, lane immediates, br_table label vectors, v128.const's sixteen raw payload bytes, i8x16.shuffle's sixteen lane bytes, the 0xFE atomic space) and the family's sub-opcodes counted; every family row's twins run through instantiateRho and answer the same stdout byte-for-byte (each pair is bit-identical by std/simd's per-lane laws: the integer families wrap/clamp like the scalar ops of the lane width, the f64 row keeps the IEEE op order, the dot row's values stay in the range where the pair sums fit i32); the emit/run pins live in packages/compiler/test/instruction-coverage.test.ts and the wrappers' flatten/leak pins in simd.test.ts",
+  "kernels": {
+    "dispatch-six-arm": {
+      "what": "a six-arm payload-free enum match (the item's own probe shape) driven 200 times through an inlined apply() \u2014 the match dispatch's family",
+      "before": {
+        "bytes": 6269,
+        "if": 111,
+        "local.set": 256,
+        "local.get": 607,
+        "br_table": 0
+      },
+      "after": {
+        "bytes": 6084,
+        "if": 99,
+        "local.set": 233,
+        "local.get": 585,
+        "br_table": 1
+      },
+      "delta": "bytes -185 (-3.0%); the chain's per-arm test ifs -12; the diet's adjacent ride takes the set/get pairs with it (-23 sets, -22 gets); one br_table replaces the flag chain (the item's six-arm probe counted 16 if / 34 local.set for the chain in the pre-diet tree \u2014 the after tree's dispatch is the one br_table and the arms' own bodies)"
+    },
+    "fir-tap-narrow": {
+      "what": "an i16 FIR tap loop (64 taps, i16 coefficients and samples, byte-truncated sign check per output) \u2014 the narrowing family's kernel, the item's named shape",
+      "before": {
+        "bytes": 6027,
+        "extend8_s": 0,
+        "extend16_s": 0,
+        "shift-pair-sites": 4
+      },
+      "after": {
+        "bytes": 6007,
+        "extend8_s": 1,
+        "extend16_s": 3
+      },
+      "delta": "bytes -20; every signed narrow site one instruction in place of four (the sites: clamp16's return cast, the tap coefficient and sample loads' casts, the per-output i8 sign read); the result is bit-identical by construction \u2014 the extend reads the same two's-complement word the shifts produced"
+    },
+    "const-splat": {
+      "what": "constant f32x4 splats feeding window stores and SIMD arithmetic \u2014 the constant-splat family",
+      "before": {
+        "bytes": 1511,
+        "f32x4.splat": 2,
+        "v128.const": 0
+      },
+      "after": {
+        "bytes": 1533,
+        "f32x4.splat": 0,
+        "v128.const": 2
+      },
+      "delta": "instructions -2 (one per site: the scalar const push plus the splat op become the one literal), bytes +22 (the sixteen raw payload bytes per literal outweigh the dropped pushes on a two-site module \u2014 the instruction, not the byte, is the win: the engines constant-fold through the literal on every tier, and a consumer the loop re-enters reads it as data; the byte law is honesty, not dieting, and this kernel's +22 is recorded as measured)"
+    }
   },
-  "const-splat": {
-   "what": "constant f32x4 splats feeding window stores and SIMD arithmetic — the constant-splat family",
-   "before": { "bytes": 1511, "f32x4.splat": 2, "v128.const": 0 },
-   "after": { "bytes": 1533, "f32x4.splat": 0, "v128.const": 2 },
-   "delta": "instructions -2 (one per site: the scalar const push plus the splat op become the one literal), bytes +22 (the sixteen raw payload bytes per literal outweigh the dropped pushes on a two-site module — the instruction, not the byte, is the win: the engines constant-fold through the literal on every tier, and a consumer the loop re-enters reads it as data; the byte law is honesty, not dieting, and this kernel's +22 is recorded as measured)"
+  "families": {
+    "method": "one row per family kernel the item names: the scalar twin (BEFORE) versus the family spelling (AFTER), same LCG fills, same checksum, stdout compared byte-for-byte across 9 interleaved runs; the census columns are the claim",
+    "rows": {
+      "f64mix": {
+        "what": "an element-wise f64 mix (mul+add+min over 65536 lanes) \u2014 the f64x2 family's kernel, the auto-vectorizer's widened flavor",
+        "census": {
+          "scalar": {
+            "bytes": 5423,
+            "simdTotal": 0,
+            "subs": {
+              "0": 0,
+              "11": 0,
+              "20": 0,
+              "240": 0,
+              "241": 0,
+              "242": 0,
+              "244": 0
+            }
+          },
+          "family": {
+            "bytes": 5581,
+            "simdTotal": 7,
+            "subs": {
+              "0": 2,
+              "11": 1,
+              "20": 0,
+              "240": 1,
+              "241": 0,
+              "242": 1,
+              "244": 1
+            }
+          }
+        },
+        "stdout": "-4277297666326528000",
+        "wallMs": {
+          "scalarRounds": [
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4
+          ],
+          "familyRounds": [
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4,
+            0.4
+          ],
+          "scalarMin": 0.4,
+          "familyMin": 0.4
+        }
+      },
+      "limiter": {
+        "what": "a 16-bit audio limiter's boost stage (Q15 rounding multiply + saturating mix over 32768 frames in Bytes) \u2014 the i16x8 family's kernel",
+        "census": {
+          "scalar": {
+            "bytes": 5421,
+            "simdTotal": 0,
+            "subs": {
+              "0": 0,
+              "11": 0,
+              "16": 0,
+              "130": 0,
+              "143": 0
+            }
+          },
+          "family": {
+            "bytes": 5376,
+            "simdTotal": 5,
+            "subs": {
+              "0": 1,
+              "11": 1,
+              "16": 1,
+              "130": 1,
+              "143": 1
+            }
+          }
+        },
+        "stdout": "2669202",
+        "wallMs": {
+          "scalarRounds": [
+            1.1,
+            0.6,
+            0.6,
+            0.3,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2
+          ],
+          "familyRounds": [
+            0.5,
+            0.4,
+            0.2,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1
+          ],
+          "scalarMin": 0.2,
+          "familyMin": 0.1
+        }
+      },
+      "codec": {
+        "what": "a two-plane byte codec's saturating mix over 65536 byte pairs \u2014 the i8x16 family's kernel",
+        "census": {
+          "scalar": {
+            "bytes": 5020,
+            "simdTotal": 0,
+            "subs": {
+              "0": 0,
+              "11": 0,
+              "15": 0,
+              "112": 0
+            }
+          },
+          "family": {
+            "bytes": 5161,
+            "simdTotal": 4,
+            "subs": {
+              "0": 2,
+              "11": 1,
+              "15": 0,
+              "112": 1
+            }
+          }
+        },
+        "stdout": "13919810",
+        "wallMs": {
+          "scalarRounds": [
+            0.8,
+            0.5,
+            0.3,
+            0.3,
+            0.3,
+            0.3,
+            0.3,
+            0.3,
+            0.3
+          ],
+          "familyRounds": [
+            1.2,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1
+          ],
+          "scalarMin": 0.3,
+          "familyMin": 0.1
+        }
+      },
+      "nndot": {
+        "what": "a quantized two-layer dot over 65536 i16 lanes \u2014 the i32x4.dot_i16x8_s row's kernel",
+        "census": {
+          "scalar": {
+            "bytes": 5473,
+            "simdTotal": 0,
+            "subs": {
+              "0": 0,
+              "11": 0,
+              "186": 0
+            }
+          },
+          "family": {
+            "bytes": 5037,
+            "simdTotal": 7,
+            "subs": {
+              "0": 2,
+              "11": 0,
+              "186": 1
+            }
+          }
+        },
+        "stdout": "-227486332296",
+        "wallMs": {
+          "scalarRounds": [
+            1.3,
+            1.3,
+            1.4,
+            0.8,
+            0.6,
+            0.6,
+            0.3,
+            0.3,
+            0.3
+          ],
+          "familyRounds": [
+            0.2,
+            0.2,
+            0.2,
+            0.5,
+            0.4,
+            0.7,
+            0.2,
+            0.2,
+            0.2
+          ],
+          "scalarMin": 0.3,
+          "familyMin": 0.2
+        }
+      }
+    },
+    "readings": {
+      "f64mix": "the family side carries the whole mix in 7 SIMD instructions (2 window loads, add, mul, min, 1 window store, the constant cap as one v128.const) where the scalar side has none; bytes +158 (the window call expansions' check arithmetic on unproven loads \u2014 the auto-vectorizer's unchecked spelling is where the per-lane walls move, and this hand twin deliberately keeps the checked loads); walls equal at this size (sanity, loaded machine)",
+      "limiter": "one q15mulr_sat_s + one add_sat_s + one splat + 1 window load + 1 window store replace the scalar byte decode/encode chain; bytes -45; the saturating add IS the clamp the scalar twin spells by hand \u2014 bit-identical stdout, min 0.2 vs 0.1 ms (sanity)",
+      "codec": "one add_sat_u + 2 window loads + 1 window store over sixteen byte pairs; bytes +141 (the checked windows again); min 0.3 vs 0.1 ms (sanity)",
+      "nndot": "one i32x4.dot_i16x8_s + 2 window loads + 4 lane extracts replace the scalar product loop; bytes -436; the lane extracts widen the four i32 pair-sums into the i64 accumulator in lane order \u2014 the scalar loop's own order; min 0.3 vs 0.2 ms (sanity)"
+    },
+    "vectorizerWidening": {
+      "what": "the pass now recognizes the f64 flavor (Array[f64] element loops map onto the f64x2 windows at stride 2: add/sub/mul/div/min/max and abs/neg/sqrt) and the i64 flavor (Array[i64] loops onto the i64x2 windows: add/sub/mul and the lane-blind bitwise ops); the Bytes wrap ops gained their exact lane map (i8x16_add/sub wrap at 8 bits per lane, exactly the scalar byte op) but the Bytes candidates keep refusing on the push-built length law \u2014 item 99's widening, not this one's",
+      "pins": "vec.test.ts: the f64x2 and i64x2 fire pins (rho_simd_load_f64x2_unchecked_b / store twins, i64x2 twins) and the 1..257 exactness sweeps for the f64 add/mul and i64 add/xor bodies (bad=0 on every size, the tail included); the byte-add refusal pin stays, re-reasoned: the refusal is the push-built length law, not the lane law",
+      "buildLaw": "the fill-chase law widened to the slot twins: rho_array_fill_val8/8f join BUILD_FILL so Array.new(n, fill) proves the wide-slot receivers exactly as the word-slot ones"
+    }
+  },
+  "crossChecks": {
+    "byteIdentityPins": "the diet's per-module deltas stay pinned by the re-recorded byte-identity pins with the mover named (drop.test.ts structs -4, weak -4, strings -12, inline-enums.test.ts Option[string] -4); the families land no new fold over non-SIMD code, so those pins hold unchanged",
+    "offTier": "a features=[] build refuses every new name at its call site (E0213, the tier's law); the off-tier build is byte-identical because the whole surface rides #[cfg(simd)] and the vectorizer gates on simdSurfaceEnabled",
+    "compileBudget": "the four family kernels compile in 60-120 ms each side on the loaded machine (interleaved sanity, no wall claim); the compile-scaling pins (constprop.test.ts's perf pin, scaling.test.ts's cadence and ceilings) are untouched by the widening \u2014 the recognizer's new flavors are table lookups on the existing walk"
+  },
+  "remainder": {
+    "relaxedSimd": "stays out (the settled question in lab/notes/relaxsimd.md: implementation-defined answers are a fact of the spec, and no std kernel exists whose calls could move to a relaxed op)",
+    "wideArithmetic": "i64.mul_wide_s stays deferred with its record: lab/results/wide-arithmetic.json measured the engine census \u2014 no tier in features.ts, no reachable engine carries the opcodes, no browser ships them \u2014 so the measure-against-i64.div_s question closes until a tier exists AND an engine carries it"
   }
- },
- "crossChecks": {
-  "byteIdentityPins": "the diet's per-module deltas are pinned by the re-recorded byte-identity pins with the mover named: drop.test.ts structs -4 (6581->6577), weak -4 (5181->5177), strings -12 (8738->8726), inline-enums.test.ts Option[string] -4 (5874->5870) — two bytes per adjacent pair the fold removes",
-  "compileBudget": "compile total across the three kernels 44 ms before, 44 ms after (interleaved sanity on a loaded machine, no wall claim); the compile-scaling pins (constprop.test.ts's perf pin, scaling.test.ts's cadence and ceilings) passed on the composite — the pairing walk is one linear pass over each function's lists"
- },
- "remainder": {
-  "simdFamilies": "the std/simd families the item names (f64x2, i16x8, i8x16, i64x2, the compare family, bitselect, the convert/trunc_sat/rounding families, the extended loads, i32x4.dot_i16x8_s) and the auto-vectorizer's widening to them are NOT landed — their floor is the surface's own machinery: one intrinsic name per op through checker/surfaces.ts, the lowering's simd case, the emitter's 0xFD encodings, a std/simd wrapper with its determinism note, and a compile+run pin; the item's kernel list for the remainder (the f64 kernel, an audio kernel, a Bytes codec, the nn dot) stands ready in the todo section",
-  "wideArithmetic": "i64.mul_wide_s stays behind the reserved tier item 101 names — the tier does not exist yet, so there is no switch to measure against"
- }
 }

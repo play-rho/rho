@@ -80,7 +80,7 @@ function makeApp(extraFiles = {}, source = null) {
   );
   writeFileSync(
     join(dir, "index.ts"),
-    'import { main } from "./app.rho";\nexport const status = main();\n',
+    'import { main } from "./app.rho";\nexport const status = await main();\n',
   );
   for (const [name, text] of Object.entries(extraFiles)) {
     const path = join(dir, name);

@@ -204,6 +204,42 @@ fn main() -> i32 { 0 }`);
     assert.ok(names.includes("rho_simd_store_i32x4_unchecked_b"));
   });
 
+  it("the f64 lane family maps onto the f64x2 windows (the 2-element stride)", () => {
+    const r = compileOk(`fn main() -> i32 {
+  let mut a: Array[f64] = Array.new(1024, 0.0);
+  let mut b: Array[f64] = Array.new(1024, 0.0);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, a.get(j) * b.get(j) + 0.5);
+    j += 1;
+  }
+  0
+}`);
+    assert.equal(whileCount(r.ir!), 2);
+    const names = simdNames(r.ir!);
+    assert.ok(names.includes("rho_simd_load_f64x2_unchecked_b"));
+    assert.ok(names.includes("rho_simd_store_f64x2_unchecked_b"));
+  });
+
+  it("the i64 lane family maps onto the i64x2 windows", () => {
+    const r = compileOk(`fn main() -> i32 {
+  let mut a: Array[i64] = Array.new(1024, 0i64);
+  let mut b: Array[i64] = Array.new(1024, 0i64);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, (a.get(j) ^ b.get(j)) + 1i64);
+    j += 1;
+  }
+  0
+}`);
+    assert.equal(whileCount(r.ir!), 2);
+    const names = simdNames(r.ir!);
+    assert.ok(names.includes("rho_simd_load_i64x2_unchecked_b"));
+    assert.ok(names.includes("rho_simd_store_i64x2_unchecked_b"));
+  });
+
   it("the never-trapping float ops fire: division, min, abs, sqrt", () => {
     const r = compileOk(`fn main() -> i32 {
   let mut a: Array[f32] = Array.new(1024, 0.0);
@@ -319,7 +355,7 @@ fn main() -> i32 { 0 }`);
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
-  it("a byte add refuses (the scalar wraps at 8 bits, the lane at 32)", () => {
+  it("a byte add still refuses (the Bytes build's pushes sit in the scanned stretch — item 99's push-built length tracking; the i8x16 wrap map itself is exact)", () => {
     const r = compileOk(`fn main() -> i32 {
   let mut b: Bytes = Bytes.new(64);
   let mut i = 0;
@@ -528,6 +564,46 @@ describe("vec: exactness", () => {
       ),
     );
     assert.equal(bits.at(-2), "bad=0");
+  });
+
+  it("the 1..257 sweep is exact for the f64 add/mul and i64 add/xor bodies", async () => {
+    const fadd = await runMain(
+      sweep(
+        "f64",
+        "0.0",
+        "((i % 17) as f64) / 8.0 - 1.0",
+        "((i % 13) as f64) / 4.0",
+        "a.get(j) + b.get(j)",
+        "a.get(k) + b.get(k)",
+      ),
+    );
+    assert.equal(fadd.at(-2), "bad=0");
+    const fmul = await runMain(
+      sweep(
+        "f64",
+        "0.0",
+        "((i % 17) as f64) / 8.0 - 1.0",
+        "((i % 13) as f64) / 4.0",
+        "c.get(j) + a.get(j) * b.get(j)",
+        "d.get(k) + a.get(k) * b.get(k)",
+      ),
+    );
+    assert.equal(fmul.at(-2), "bad=0");
+    const iadd = await runMain(
+      sweep("i64", "0i64", "(i * 1664525) as i64", "(i >> 3) as i64", "a.get(j) + b.get(j)", "a.get(k) + b.get(k)"),
+    );
+    assert.equal(iadd.at(-2), "bad=0");
+    const ixor = await runMain(
+      sweep(
+        "i64",
+        "0i64",
+        "(i * 1664525) as i64",
+        "(i >> 3) as i64",
+        "(a.get(j) ^ b.get(j)) + 7i64",
+        "(a.get(k) ^ b.get(k)) + 7i64",
+      ),
+    );
+    assert.equal(ixor.at(-2), "bad=0");
   });
 
   it("the 1..257 sweep is exact for the never-trapping float ops", async () => {

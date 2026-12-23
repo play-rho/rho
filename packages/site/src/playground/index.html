@@ -241,6 +241,16 @@
                   <input id="debug-toggle" type="checkbox" />
                   <span data-i18n="pg.debug.toggle">Debugger (gutter breakpoints)</span>
                 </label>
+                <!-- The threads tier's switch: on, Run compiles the threads
+                     build and the runtime package's worker pool runs
+                     workerMain beside main over one shared memory. A page
+                     without cross-origin isolation (COOP/COEP response
+                     headers, which GitHub Pages cannot send) refuses the
+                     toggle with the reason. -->
+                <label class="pg-tools-check">
+                  <input id="threads-toggle" type="checkbox" />
+                  <span data-i18n="pg.threads.toggle">Threads (worker pool)</span>
+                </label>
                 <!-- The keyboard block: the chords the page answers to,
                      listed where the settings live. The editor's tooltips
                      and context menu name their chords at the point of

@@ -1,0 +1,319 @@
+{
+ "record": "memory64: the staged evaluation of the reserved memory64 tier — engine ceilings, a >4 GiB working set served above the wasm32 line, the address-width parity, the realistic near-ceiling working sets both shapes serve, the grow path, the JS-boundary tax, the compiler survey and the verdict",
+ "date": "2026-12-23",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "Apple M4 Pro",
+  "os": "darwin arm64",
+  "ram_bytes": 25769803776,
+  "load_1m": 21.59326171875
+ },
+ "proposal_note": "memory64 (64-bit memory indices) shipped: Chrome 133, Firefox 134, Safari 27.3, Node 24, Deno 2.2, wasmtime 30, wasm3 0.9.1, Wasmer none — the engine matrix's floor row. The >4 GiB legs use an 81,920-page (5 GiB) memory, 64 KiB past the 65,536-page wasm32 ceiling.",
+ "ladder": [
+  {
+   "pages": 65537,
+   "ok": false,
+   "error": "Cannot mix BigInt and other types, use explicit conversions"
+  },
+  {
+   "pages": 81920,
+   "ok": false,
+   "error": "Cannot mix BigInt and other types, use explicit conversions"
+  },
+  {
+   "pages": 131072,
+   "ok": false,
+   "error": "Cannot mix BigInt and other types, use explicit conversions"
+  },
+  {
+   "pages": 262144,
+   "ok": false,
+   "error": "Cannot mix BigInt and other types, use explicit conversions"
+  },
+  {
+   "pages": 524288,
+   "ok": false,
+   "error": "WebAssembly.Memory(): Property 'initial': value 524288 is above the upper bound 262144"
+  }
+ ],
+ "realistic": {
+  "rounds": 3,
+  "rows": [
+   {
+    "gib": 1.5,
+    "bytes": 1610612736,
+    "iters": 201326592,
+    "m64_pages": 90112,
+    "m32_pages": 25600,
+    "m64_above_line_min_ms": 310.9,
+    "m32_low_memory_min_ms": 441.8,
+    "m64_all_walls_ms": [
+     624.9,
+     313.7,
+     310.9
+    ],
+    "m32_all_walls_ms": [
+     774.5,
+     441.8,
+     446.7
+    ],
+    "ms_per_gib_m64": 207.3,
+    "ms_per_gib_m32": 294.5,
+    "width_ratio": 0.704,
+    "parity_checksum_equal": true,
+    "note": "the same working set served by both shapes: m64's region sits just above the 4 GiB line (unreachable to wasm32), m32's at 64 MiB; interleaved, min across rounds; instances dropped before the next size"
+   },
+   {
+    "gib": 2,
+    "bytes": 2147483648,
+    "iters": 268435456,
+    "m64_pages": 98304,
+    "m32_pages": 33792,
+    "m64_above_line_min_ms": 417.1,
+    "m32_low_memory_min_ms": 589.4,
+    "m64_all_walls_ms": [
+     922.5,
+     441.3,
+     417.1
+    ],
+    "m32_all_walls_ms": [
+     933.1,
+     590.5,
+     589.4
+    ],
+    "ms_per_gib_m64": 208.6,
+    "ms_per_gib_m32": 294.7,
+    "width_ratio": 0.708,
+    "parity_checksum_equal": true,
+    "note": "the same working set served by both shapes: m64's region sits just above the 4 GiB line (unreachable to wasm32), m32's at 64 MiB; interleaved, min across rounds; instances dropped before the next size"
+   },
+   {
+    "gib": 3,
+    "bytes": 3221225472,
+    "iters": 402653184,
+    "m64_pages": 114688,
+    "m32_pages": 50176,
+    "m64_above_line_min_ms": 733.5,
+    "m32_low_memory_min_ms": 883.8,
+    "m64_all_walls_ms": [
+     1229.6,
+     753.2,
+     733.5
+    ],
+    "m32_all_walls_ms": [
+     1426.6,
+     1385.6,
+     883.8
+    ],
+    "ms_per_gib_m64": 244.5,
+    "ms_per_gib_m32": 294.6,
+    "width_ratio": 0.83,
+    "parity_checksum_equal": true,
+    "note": "the same working set served by both shapes: m64's region sits just above the 4 GiB line (unreachable to wasm32), m32's at 64 MiB; interleaved, min across rounds; instances dropped before the next size"
+   }
+  ]
+ },
+ "grow_boundary": {
+  "grow": {
+   "old_pages": "1024",
+   "new_pages": 65537,
+   "gib": 4,
+   "grow_ms": 0,
+   "touch_above_line": "1515870810",
+   "run_export_matches_stepwise": true,
+   "note": "run(0) touches above the line on the already-grown instance; the value must equal the stepwise touch's"
+  },
+  "boundary_sums": {
+   "i32": 50000005000000,
+   "i64": "50000005000000"
+  },
+  "boundary_tax": {
+   "calls": 10000000,
+   "i32_number_min_ms": 14.2,
+   "i64_bigint_min_ms": 125.6,
+   "i32_all_walls_ms": [
+    63.6,
+    58,
+    67.8,
+    15.2,
+    14.2
+   ],
+   "i64_all_walls_ms": [
+    125.6,
+    127.3,
+    132.7,
+    133,
+    160.2
+   ],
+   "ns_per_call_i32": 1.42,
+   "ns_per_call_i64": 12.56,
+   "tax_ratio": 8.845,
+   "note": "the i64 signature crosses the JS boundary as BigInt both ways — what every rho pointer return becomes under memory64"
+  }
+ },
+ "engines": {
+  "node": {
+   "probe_validates": true,
+   "instantiate_5gib_ms": 4.7,
+   "instantiate_4gib_wasm32_ms": 3.6,
+   "parity_checksum_equal": true,
+   "parity_checksum": "-8000000",
+   "sweep": {
+    "iters": 8000000,
+    "bytes_moved_each_leg": 128000000,
+    "m64_above_line_min_ms": 12.31,
+    "m32_low_memory_min_ms": 17.84,
+    "m64_all_walls_ms": [
+     28.9,
+     13.27,
+     12.35,
+     12.31,
+     12.33
+    ],
+    "m32_all_walls_ms": [
+     39.03,
+     17.85,
+     17.84,
+     17.84,
+     17.9
+    ],
+    "width_ratio": 0.69,
+    "note": "m64 sweeps START at the 4 GiB line (every access above it); m32 sweeps the same byte count at 64 MiB; interleaved, min across rounds"
+   }
+  },
+  "wasmtime40": {
+   "bin": "wasmtime",
+   "version": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+   "runs": {
+    "compile_5gib": {
+     "ok": true,
+     "ms": 38
+    },
+    "sweep_above_line": {
+     "iters": 8000000,
+     "min_wall_ms": 71,
+     "walls": [
+      92,
+      71,
+      83
+     ],
+     "answer": "-8000000",
+     "note": "the answer is an i64 checksum printed as a signed decimal; equal to the Node leg's is not expected (the printed form differs) — the parity claim rides the Node leg's in-process identity"
+    },
+    "compile_wasm32_4gib": {
+     "ok": true
+    },
+    "grow_above_line": {
+     "run_ok": true,
+     "run_stdout": "1515870810",
+     "note": "run(64513) = grow 64 MiB -> 5 GiB then store+load at the 4 GiB line, one process; the answer 1515870810 (0x5a5a5a5a) is the touch's round-trip"
+    }
+   }
+  },
+  "chrome": {
+   "probe_validate": true,
+   "ua": "Mozilla/5.0 (HeadlessChrome) rho-site-test",
+   "ladder": [
+    {
+     "pages": 65537,
+     "ok": true,
+     "bytes": 4295032832
+    },
+    {
+     "pages": 81920,
+     "ok": true,
+     "bytes": 5368709120
+    },
+    {
+     "pages": 131072,
+     "ok": true,
+     "bytes": 8589934592
+    },
+    {
+     "pages": 262144,
+     "ok": true,
+     "bytes": 17179869184
+    },
+    {
+     "pages": 524288,
+     "ok": false,
+     "error": "WebAssembly.Memory(): Property 'initial': value 524288 is above the upper bound 262144"
+    }
+   ],
+   "instantiate_5gib_ms": 0.2,
+   "instantiate_4gib_wasm32_ms": 0.6,
+   "sweep": {
+    "m64_above_line_min_ms": 12.3,
+    "m32_low_memory_min_ms": 17.8,
+    "m64_walls": [
+     24.9,
+     12.3,
+     12.3
+    ],
+    "m32_walls": [
+     34,
+     17.8,
+     18.3
+    ],
+    "width_ratio": 0.691,
+    "parity_checksum_equal": true
+   },
+   "grow": {
+    "old_pages": "1024",
+    "touch_above_line": "1515870810"
+   }
+  }
+ },
+ "load": [
+  {
+   "label": "start",
+   "load_1m": 21.6
+  },
+  {
+   "label": "after ladder",
+   "load_1m": 21.6
+  },
+  {
+   "label": "after parity legs",
+   "load_1m": 21.6
+  },
+  {
+   "label": "after realistic legs",
+   "load_1m": 21.5
+  },
+  {
+   "label": "after grow+boundary legs",
+   "load_1m": 22.3
+  },
+  {
+   "label": "after chrome leg",
+   "load_1m": 22.3
+  },
+  {
+   "label": "end",
+   "load_1m": 22.3
+  }
+ ],
+ "verdict": {
+  "engines_serve_5gib": {
+   "node": true,
+   "wasmtime40": true,
+   "chrome": true
+  },
+  "width_cost": "the wider address operand costs nothing measured — every ratio at or below parity: the 5 GiB sweep above the line reads 0.69x on node, 0.691x on chrome, and the realistic near-ceiling sets read 1.5 GiB 0.704x, 2 GiB 0.708x, 3 GiB 0.83x (checksums identical throughout) — the run-time cost is not the blocker",
+  "boundary_cost": "the JS boundary is: every i64 crossing pays the BigInt conversion (8.845x the i32 signature's per-call cost, 1.42 vs 12.56 ns/call at 10,000,000 calls)",
+  "prize": "the proposal buys exactly the slice above 4 GiB and nothing below it: wasm32 already serves 1.5 GiB, 2 GiB, 3 GiB working sets (the realistic rows, every ratio at or below parity), so the tier's value arrives only with the first program whose heap must cross the line",
+  "compiler_survey": {
+   "pointer_is_i32_everywhere": "the heap pointer is one i32 global (emit/layout.ts GLOBAL_HEAP_PTR, 9 write sites); every load/store address is an i32 the RC pass, the allocator (emit/alloc.ts) and the access helpers compute in i32; the fixed layout's base addresses (emit/layout.ts) are i32 constants; traps carry an i32 offset global; the ABI exports i32 pointers (abi.ts, 19 i32 signature sites) and the generated glue does its view arithmetic on JS numbers (cli/src/glue.ts, 31 ptr sites)",
+   "what_memory64_retouches": [
+    "the memory declaration: emit/module.ts's 65,536-page law and the limits flags (0x01 -> 0x05, page counts become BigInt at the JS Memory boundary)",
+    "every address operand: the i32 heap pointer global re-types to i64 and every site that pushes, compares or extends an address follows (the allocator, the free lists, the bounds checks' compares, the string/hashtable/collection helpers — the six loadOp/storeOp users: funcemitter, fe-instr, composite, hashtable, ops, collections)",
+    "the ABI boundary: exported pointer params/returns become i64 (BigInt in the glue), the glue's number-based view math re-types, WASI preview1's fd_write/fd_read signatures stay i32-fixed so io buffer addresses cannot ride above the line",
+    "the balance checker and the RC pass's address arithmetic (rc.ts) follow the pointer width"
+   ],
+   "scenario_census": "no rho surface reaches for the ceiling: the memory survey's heaviest rows (lab/notes/mem-survey.md) are MiB-scale (a string chain's peak is single-digit pages; the fine band tops out at 32 MiB classes); the corpus's examples, the std suite, the benchmark kernels and the browser legs all live orders of magnitude below 4 GiB; nothing in the roadmap names a >4 GiB scenario",
+   "floors": "browser-complete (Chrome 133, Firefox 134, Safari 27.3, Node 24, Deno 2.2, wasmtime 30, wasm3 0.9.1) — the floors are MET; Wasmer has none, so a memory64 artifact never ships to a Wasmer target (the relaxed-simd shape)"
+  },
+  "verdict": "NO-GO for codegen, the tier stays reserved: the engines serve a >4 GiB working set at no measured address-width cost (this record's numbers), the floors are met — but no scenario needs the ceiling today (the census above), the tier buys nothing below the line (the realistic rows read at or below parity at 1.5/2/3 GiB), the JS boundary pays BigInt on every pointer crossing (8.845x per call measured), and the pointer-width change is the compiler-wide retouch the survey lists. The staging order when a scenario arrives: memory declaration, address re-type, allocator + checks, ABI/glue boundary — each its own slice behind [build].features with the off build byte-identical. Re-open on the first program whose working set approaches 4 GiB."
+ }
+}

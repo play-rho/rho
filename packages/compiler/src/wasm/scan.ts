@@ -53,7 +53,7 @@ const OP_PREFIX_0FE = 0xfe;
 const SUB_ATOMIC_FENCE = 0x03;
 
 /** The atomic sub-opcodes the emitter writes and both walkers know. */
-const ATOMIC_SUBS_MEMARG = new Set([0x00, 0x01, 0x02, 0x10, 0x11, 0x17, 0x18, 0x1e, 0x1f, 0x25, 0x26, 0x2c, 0x2d, 0x33, 0x34, 0x3a, 0x3b, 0x41, 0x42, 0x48, 0x49]);
+const ATOMIC_SUBS_MEMARG = new Set([0x00, 0x01, 0x02, 0x10, 0x11, 0x12, 0x13, 0x17, 0x18, 0x19, 0x1a, 0x1e, 0x1f, 0x25, 0x26, 0x2c, 0x2d, 0x33, 0x34, 0x3a, 0x3b, 0x41, 0x42, 0x48, 0x49]);
 
 function scanAtomicImmediate(b: Uint8Array, pc: number, sub: number): number {
   if (sub === SUB_ATOMIC_FENCE) return pc + 1; // one reserved zero byte
@@ -205,22 +205,25 @@ export function scanBodyCalls(body: Uint8Array): number[] {
         }
         case OP_PREFIX_0FD: {
           // The SIMD space: sub-opcode u32, then the instruction's own
-          // immediates. Loads/stores (0/11) take a memarg; the lane
-          // instructions (21..34, the extract/replace family) take one
-          // lane-index u32; v128.const (12) carries the sixteen raw
-          // payload bytes; everything else the emitter writes is
-          // immediate-free. The emitter's whole 0xFD vocabulary is pinned
-          // by scan.test.ts's emitted-body sweep, and anything outside it
-          // would mis-decode here and throw at the structural checksum
-          // below, with that sweep as the guard.
+          // immediates. The window loads/stores (0..11, the extended loads
+          // 1..6 included) take a memarg; the lane instructions (21..34,
+          // the extract/replace family) take one lane-index u32; v128.const
+          // (12) carries the sixteen raw payload bytes; i8x16.shuffle (13)
+          // its sixteen lane-immediate bytes; everything else the emitter
+          // writes is immediate-free. The emitter's whole 0xFD vocabulary
+          // is pinned by scan.test.ts's emitted-body sweep, and anything
+          // outside it would mis-decode here and throw at the structural
+          // checksum below, with that sweep as the guard.
           const [sub, next] = readU32(b, pc);
           pc = next;
-          if (sub === 0 || sub === 11) {
+          if (sub <= 11) {
             const [, afterAlign] = readU32(b, pc);
             const [, afterOffset] = readU32(b, afterAlign);
             pc = afterOffset;
           } else if (sub === 12) {
             pc += 16; // the literal's raw little-endian lanes
+          } else if (sub === 13) {
+            pc += 16; // the shuffle's sixteen lane immediates
           } else if (sub >= 21 && sub <= 34) {
             const [, afterLane] = readU32(b, pc);
             pc = afterLane;
@@ -320,43 +323,205 @@ function storeWeight(op: number): number {
 
 /**
  * The SIMD (0xfd) sub-opcodes the emitter writes, with their unit deltas.
- * Loads pop an i32 address and push a v128 (+1), splats push over a scalar
- * (+1), stores pop a v128 and an address (-3), the lane extracts trade a
- * vector for a scalar (-1), the replaces fold a scalar in (-1), and the
- * binary families (and/or/xor, the lane arithmetic) pop two vectors for one
- * (-1); the unary f32x4 families (abs/neg/sqrt) keep the height (-0).
+ * Loads pop an i32 address and push a v128 (+1), the narrow splats push
+ * over a scalar (+1), stores pop a v128 and an address (-3), the lane
+ * extracts trade a vector for a scalar (the i64x2/f64x2 extracts answer a
+ * 2-unit scalar: 0), the replaces fold a scalar in (-1; the i64x2/f64x2
+ * replaces -2), the binary families (and/or/xor, the lane arithmetic, the
+ * compares, the shifts, the narrow pair, the swizzle and the shuffle) pop
+ * two vectors for one (-1; the shifts take an i32 count: still -1), the
+ * ternary bitselect pops three vectors for one (-4), and the unary
+ * families (abs/neg/sqrt/rounding, the conversions, the extends, popcnt)
+ * keep the height (-0).
  */
 function simdDelta(sub: number): number {
   switch (sub) {
     case 0: // v128.load
+    case 1: // v128.load8x8_s
+    case 2: // v128.load8x8_u
+    case 3: // v128.load16x4_s
+    case 4: // v128.load16x4_u
+    case 5: // v128.load32x2_s
+    case 6: // v128.load32x2_u
+    case 12: // v128.const: the literal vector (the constant splat's shape)
+    case 15: // i8x16.splat
+    case 16: // i16x8.splat
     case 17: // i32x4.splat
     case 19: // f32x4.splat
       return 1;
-    case 12: // v128.const: the literal vector (the constant splat's shape)
-      return 1;
     case 11: // v128.store
       return -3;
+    case 13: // i8x16.shuffle (two vectors in, one out)
+    case 14: // i8x16.swizzle
+      return -2;
+    case 21: // i8x16.extract_lane_s
+    case 22: // i8x16.extract_lane_u
+    case 23: // i8x16.replace_lane
+    case 24: // i16x8.extract_lane_s
+    case 25: // i16x8.extract_lane_u
+    case 26: // i16x8.replace_lane
     case 27: // i32x4.extract_lane
     case 28: // i32x4.replace_lane
     case 31: // f32x4.extract_lane
     case 32: // f32x4.replace_lane
+    case 35: // i8x16.eq
+    case 36: // i8x16.ne
+    case 37: // i8x16.lt_s
+    case 38: // i8x16.lt_u
+    case 39: // i8x16.gt_s
+    case 40: // i8x16.gt_u
+    case 41: // i8x16.le_s
+    case 42: // i8x16.le_u
+    case 43: // i8x16.ge_s
+    case 44: // i8x16.ge_u
+    case 45: // i16x8.eq
+    case 46: // i16x8.ne
+    case 47: // i16x8.lt_s
+    case 48: // i16x8.lt_u
+    case 49: // i16x8.gt_s
+    case 50: // i16x8.gt_u
+    case 51: // i16x8.le_s
+    case 52: // i16x8.le_u
+    case 53: // i16x8.ge_s
+    case 54: // i16x8.ge_u
+    case 55: // i32x4.eq
+    case 56: // i32x4.ne
+    case 57: // i32x4.lt_s
+    case 58: // i32x4.lt_u
+    case 59: // i32x4.gt_s
+    case 60: // i32x4.gt_u
+    case 61: // i32x4.le_s
+    case 62: // i32x4.le_u
+    case 63: // i32x4.ge_s
+    case 64: // i32x4.ge_u
+    case 65: // f32x4.eq
+    case 66: // f32x4.ne
+    case 67: // f32x4.lt
+    case 68: // f32x4.gt
+    case 69: // f32x4.le
+    case 70: // f32x4.ge
+    case 71: // f64x2.eq
+    case 72: // f64x2.ne
+    case 73: // f64x2.lt
+    case 74: // f64x2.gt
+    case 75: // f64x2.le
+    case 76: // f64x2.ge
     case 78: // v128.and
     case 80: // v128.or
     case 81: // v128.xor
+    case 101: // i8x16.narrow_i16x8_s
+    case 102: // i8x16.narrow_i16x8_u
+    case 107: // i8x16.shl
+    case 108: // i8x16.shr_s
+    case 109: // i8x16.shr_u
+    case 110: // i8x16.add
+    case 111: // i8x16.add_sat_s
+    case 112: // i8x16.add_sat_u
+    case 113: // i8x16.sub
+    case 114: // i8x16.sub_sat_s
+    case 115: // i8x16.sub_sat_u
+    case 118: // i8x16.min_s
+    case 119: // i8x16.min_u
+    case 120: // i8x16.max_s
+    case 121: // i8x16.max_u
+    case 123: // i8x16.avgr_u
+    case 130: // i16x8.q15mulr_sat_s
+    case 133: // i16x8.narrow_i32x4_s
+    case 134: // i16x8.narrow_i32x4_u
+    case 139: // i16x8.shl
+    case 140: // i16x8.shr_s
+    case 141: // i16x8.shr_u
+    case 142: // i16x8.add
+    case 143: // i16x8.add_sat_s
+    case 144: // i16x8.add_sat_u
+    case 145: // i16x8.sub
+    case 146: // i16x8.sub_sat_s
+    case 147: // i16x8.sub_sat_u
+    case 149: // i16x8.mul
+    case 150: // i16x8.min_s
+    case 151: // i16x8.min_u
+    case 152: // i16x8.max_s
+    case 153: // i16x8.max_u
+    case 155: // i16x8.avgr_u
+    case 171: // i32x4.shl
+    case 172: // i32x4.shr_s
+    case 173: // i32x4.shr_u
     case 174: // i32x4.add
     case 177: // i32x4.sub
     case 181: // i32x4.mul
+    case 182: // i32x4.min_s
+    case 183: // i32x4.min_u
+    case 184: // i32x4.max_s
+    case 185: // i32x4.max_u
+    case 186: // i32x4.dot_i16x8_s
+    case 203: // i64x2.shl
+    case 204: // i64x2.shr_s
+    case 205: // i64x2.shr_u
+    case 206: // i64x2.add
+    case 209: // i64x2.sub
+    case 213: // i64x2.mul
+    case 214: // i64x2.eq
+    case 215: // i64x2.ne
+    case 216: // i64x2.lt_s
+    case 217: // i64x2.gt_s
+    case 218: // i64x2.le_s
+    case 219: // i64x2.ge_s
     case 228: // f32x4.add
     case 229: // f32x4.sub
     case 230: // f32x4.mul
     case 231: // f32x4.div
     case 232: // f32x4.min
     case 233: // f32x4.max
+    case 240: // f64x2.add
+    case 241: // f64x2.sub
+    case 242: // f64x2.mul
+    case 243: // f64x2.div
+    case 244: // f64x2.min
+    case 245: // f64x2.max
       return -1;
+    case 29: // i64x2.extract_lane (a 2-unit scalar out of a 2-unit vector)
+    case 33: // f64x2.extract_lane
+    case 96: // i8x16.abs
+    case 97: // i8x16.neg
+    case 98: // i8x16.popcnt
+    case 103: // f32x4.ceil
+    case 104: // f32x4.floor
+    case 105: // f32x4.trunc
+    case 106: // f32x4.nearest
+    case 116: // f64x2.ceil
+    case 117: // f64x2.floor
+    case 122: // f64x2.trunc
+    case 128: // i16x8.abs
+    case 129: // i16x8.neg
+    case 135: // i16x8.extend_low_i8x16_s
+    case 136: // i16x8.extend_high_i8x16_s
+    case 137: // i16x8.extend_low_i8x16_u
+    case 138: // i16x8.extend_high_i8x16_u
+    case 148: // f64x2.nearest
     case 224: // f32x4.abs
     case 225: // f32x4.neg
     case 227: // f32x4.sqrt
+    case 236: // f64x2.abs
+    case 237: // f64x2.neg
+    case 239: // f64x2.sqrt
+    case 248: // i32x4.trunc_sat_f32x4_s
+    case 249: // i32x4.trunc_sat_f32x4_u
+    case 250: // f32x4.convert_i32x4_s
+    case 251: // f32x4.convert_i32x4_u
+    case 252: // i32x4.trunc_sat_f64x2_s_zero
+    case 253: // i32x4.trunc_sat_f64x2_u_zero
+    case 254: // f64x2.convert_low_i32x4_s
+    case 255: // f64x2.convert_low_i32x4_u
+    case 94: // f32x4.demote_f64x2_zero
+    case 95: // f64x2.promote_low_f32x4
       return 0;
+    case 18: // i64x2.splat (a 2-unit scalar in, a 2-unit vector out)
+    case 20: // f64x2.splat
+    case 30: // i64x2.replace_lane (2+2 in, 2 out)
+    case 34: // f64x2.replace_lane
+      return 0;
+    case 82: // v128.bitselect (three vectors in, one out)
+      return -4;
     default:
       throw new Error(`internal: the stack-depth scan met the SIMD sub-opcode ${sub}, outside the emitter's known set`);
   }
@@ -386,10 +551,16 @@ function atomicDelta(sub: number): number {
       return 0;
     case 0x11: // i64.atomic.load
       return 1;
+    case 0x12: // i32.atomic.load8_u (the narrow widths are i32 words)
+    case 0x13: // i32.atomic.load16_u
+      return 0;
     case 0x17: // i32.atomic.store
       return -2;
     case 0x18: // i64.atomic.store
       return -3;
+    case 0x19: // i32.atomic.store8
+    case 0x1a: // i32.atomic.store16
+      return -2;
     case 0x02: // memory.atomic.wait64: address, expected i64, timeout i64
       return -3;
     case 0x1e: // i32.atomic.rmw.add
@@ -647,12 +818,15 @@ export function scanBodyMaxStack(
     } else if (op === 0xfd) {
       const [sub, next] = readU32(b, pc);
       pc = next;
-      if (sub === 0 || sub === 11) {
+      if (sub <= 11) {
+        // The window loads/stores and the extended loads: a memarg.
         const [, afterAlign] = readU32(b, pc);
         const [, afterOffset] = readU32(b, afterAlign);
         pc = afterOffset;
       } else if (sub === 12) {
         pc += 16; // v128.const's raw little-endian lanes
+      } else if (sub === 13) {
+        pc += 16; // i8x16.shuffle's sixteen lane immediates
       } else if (sub >= 21 && sub <= 34) {
         const [, afterLane] = readU32(b, pc);
         pc = afterLane;

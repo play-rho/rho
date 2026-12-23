@@ -2565,8 +2565,14 @@ describe("built website", () => {
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page; the composite's
     // compiler — the defer walk, the optional externs, the float-fit
-    // checker, the memory-statistics getters — rides it (measures 13.24).
-    assert.ok(gzipKb("core") < 16, "core grew past its budget");
+    // checker, the memory-statistics getters — rides it (measured 13.24
+    // before the comptime evaluator, the link records and the
+    // trait-system pieces joined the composite: 16.63 over the earlier
+    // batch's union tree, then the interprocedural devirtualization, the
+    // SIMD method tables, the const-generic argument slots and the
+    // string-pool reachability joined — measures 16.81 on the composite's
+    // union).
+    assert.ok(gzipKb("core") < 18, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
     assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
@@ -2627,11 +2633,16 @@ describe("built website", () => {
     // table and the overflow wrap law rode in with their landings; the
     // chunk carries no toml bytes). The char-access landing's
     // byte-surface and side-index spec sections moved it to 61.03 beside
-    // the associated-types section, and the generic-methods sections (the
-    // four generics.md portings) join beside them — 63.16 on the
-    // generic-methods union over the same base; 66 records the composite
-    // with all three movers.
-    assert.ok(gzipKb("spec-alias") < 66, "spec-alias grew past its budget");
+    // the associated-types section, the generic-methods sections (the
+    // four generics.md portings) joined beside them — 63.16 on the
+    // generic-methods union — and the batch's spec chapters joined after
+    // (the trait-system's dyn rows, supertraits and default bodies, the
+    // comptime sections, the path-alias/cfg(target) sections and the
+    // flat-boundary value-struct rows): 68.59 over the earlier batch's
+    // union tree, then the const-generics chapters and the diagnostics
+    // registry's E0244 row joined the copy — measures 71.12 on the
+    // composite's union; 72 records it.
+    assert.ok(gzipKb("spec-alias") < 72, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2673,23 +2684,17 @@ describe("built website", () => {
     // chunk 12.92 to 18.50, the ordered-map landing's std/omap chunk
     // joined at 16.31, and the std-side doc landings after the 592
     // record — the implementations listing, the byte-surface rows, the
-    // Show reference — grew the generated bodies: the union measures
-    // 603.69 on master's own tip; the path-aliases/targets lane adds no
-    // std unit). The library modules' sources ship in their own
-    // per-package chunks beside these. Raise when the library's docs or
-    // sources grow.
+    // Show reference — grew the generated bodies: the union measured
+    // 603.69 on master's own tip; the numeric-levers landing's std/math
+    // growth carried it there, and 608 records that composite). The
+    // browser-seams lane's std/net joined after (its chunk at 5.83),
+    // beside the regex unit's Slot/Cell re-spell and the iter growth the
+    // inline-collections landing rode in with — the union measures
+    // 613.46 over the batch's tree; 624 records it. The library modules'
+    // sources ship in their own per-package chunks beside these. Raise
+    // when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 604,
-    // chunk 12.92 to 18.50, and the ordered-map landing's std/omap chunk
-    // joined at 16.31 — the union measures 585.92). The numeric-levers
-    // landing's std/math growth (the lever family's law docs and per-item
-    // examples — +913 source lines) then carried the union to 603.69; 608
-    // records it (this leg rides the Chrome-needing file and went unrun on
-    // that landing; the drift healed here naming the mover). The library
-    // modules' sources ship in their own per-package chunks beside these.
-    // Raise when the library's docs or sources grow.
-    assert.ok(
-      unitChunkTotal < 608,
+      unitChunkTotal < 624,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2720,19 +2725,13 @@ describe("built website", () => {
       // landing moved its cells onto Slot/Cell, growing the highlighted
       // source the chunk carries (measures 23.01).
       ["regex", 24],
-      // math: the integer-scalar family with its clamp/abs/round law docs,
-      // divFloor's floor-division docs and the implementations listing's
-      // per-impl rows (the listing era's generated body measures 41.19 on
-      // master's own tip — the ceiling's 31 predates the listing).
-      ["math", 42],
       // math: the integer-scalar family with its clamp/abs/round law docs
-      // plus divFloor's floor-division docs (measures 29.18 — the helper
-      // census gave the floor division one home with its own example,
-      // growing both the generated body and the highlighted source this
-      // chunk carries); the numeric-levers landing's exact-op family then
-      // grew the unit's source ~900 lines (RoundMode, the exact division
-      // and sqrt kernels) — 41.19 on this union, a master-tip drift this
-      // lane heals naming the mover.
+      // plus divFloor's floor-division docs, the implementations listing's
+      // per-impl rows, and the numeric-levers landing's exact-op family
+      // (RoundMode, the exact division and sqrt kernels — ~900 source
+      // lines that grew both the generated body and the highlighted
+      // source this chunk carries; measures 41.19 on that union — the
+      // ceiling's 31 predates the listing).
       ["math", 43],
     ]) {
       assert.ok(
@@ -2783,8 +2782,12 @@ describe("built website", () => {
     // the composite of all four sums past those singles — 224 records
     // the composite; the wave gate re-measures. The item-63 landing's
     // entry (inline collections: the element, capture and flat-boundary
-    // laws) joined after — the union measures 220.13, still under 224.
-    assert.ok(gzipKb("changelog") < 224, "changelog grew past its budget");
+    // laws) joined after — the union measures 220.13 — and the batch's
+    // own entries joined beside it (the trait system, comptime, the
+    // link slice, the platform libraries, the browser seams, the path
+    // aliases, scheduling and the index/conversions card): measures
+    // 231.59 over the batch's union tree; 240 records it.
+    assert.ok(gzipKb("changelog") < 240, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2820,9 +2823,12 @@ describe("built website", () => {
     // the ~10% margin over the measurement this tripwire has always
     // carried. It moves when a unit's source grows or a unit joins:
     // memory, the 33rd unit, joined with the item-94 statistics landing,
-    // the IO landing's stream and fs sources joined, and the ordered-map
-    // landing's std/omap joined (the union measures 619.65).
-    assert.ok(gzipKb("std-sources") < 650, "std-sources grew past its budget");
+    // the IO landing's stream and fs sources joined, the ordered-map
+    // landing's std/omap joined (that union measured 619.65; 650
+    // recorded it), and the browser-seams lane's std/net joined after,
+    // beside the math lever family's and regex's source growth —
+    // measures 668.71 over the batch's tree; 690 records it.
+    assert.ok(gzipKb("std-sources") < 690, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
@@ -2830,9 +2836,12 @@ describe("built website", () => {
     // rides the host shim it imports (the validate probe, the named
     // RhoSimdUnsupported error, the validate-before-instantiate gate). The
     // chunk carries the host groups the run paths merge — clock, canvas,
-    // webaudio, and the scalar rho_env group the args/env landing added
-    // (measures 9.68).
-    assert.ok(gzipKb("run-worker") < 16, "run-worker grew past its budget");
+    // webaudio, the scalar rho_env group the args/env landing added
+    // (measured 9.68 there), and the net and poll seam groups the
+    // browser-seams lane joined (the run paths merge the socket and
+    // blocking-wait shims beside the rest) — measures 16.39; 18 records
+    // it.
+    assert.ok(gzipKb("run-worker") < 18, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
@@ -2876,22 +2885,18 @@ describe("built website", () => {
     // beside them (checker/genmethods.ts, the probe-first method dispatch,
     // the partial-impl and ext collectors, the generic-fn-value
     // materialization — 343.00 on the generic-methods union; 348 recorded
-    // the composite with all four movers); the comptime landing's
-    // evaluator joins on top (checker/comptime.ts: the queue drain, the
-    // tree-walking evaluator, the carried builtin surface — 358.00 on
-    // this lane's union); 360 records the composite.
-    assert.ok(gzipKb("compiler") < 360, "compiler.js grew past its budget");
-    // materialization — 343.00 on the generic-methods union); 348 records
-    // the composite with all four movers. The link landing's compiler-side
-    // surface joins on top (the section's link and core records, the door
-    // planners and the checker's instantiation seed — 351.95 on the link
-    // union), and the trait-system landing's four pieces join beside it
-    // (the supertrait resolution and impl-law drain, the dyn-to-dyn
-    // upcast's compare-and-re-box plan, the boxed-result object form and
-    // the default-body synthesis — 350.64 on its union; comptime's own
-    // union measured 358.00). The composite's own number lands with the
-    // gate's re-record over all movers; 364 holds it meanwhile.
-    assert.ok(gzipKb("compiler") < 364, "compiler.js grew past its budget");
+    // that composite); the comptime landing's evaluator joins on top
+    // (checker/comptime.ts: the queue drain, the tree-walking evaluator,
+    // the carried builtin surface — 358.00 on its union), the link
+    // landing's compiler-side surface joins beside it (the section's link
+    // and core records, the door planners and the checker's instantiation
+    // seed — 351.95 on the link union), and the trait-system landing's
+    // four pieces join beside both (the supertrait resolution and
+    // impl-law drain, the dyn-to-dyn upcast's compare-and-re-box plan,
+    // the boxed-result object form and the default-body synthesis —
+    // 350.64 on its union). The composite over all the movers measures
+    // 369.45 on the batch's union tree; 380 records it.
+    assert.ok(gzipKb("compiler") < 380, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -5476,6 +5481,58 @@ describe("website in a real browser", () => {
       assert.match(
         await page.evaluate("document.querySelector('#output .value').textContent"),
         /main\(\) → 0/,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: the threads toggle runs the worker pool and reads exactly 2N", { skip }, async () => {
+    // The acceptance leg for the runtime package's browser pool: the page
+    // compiles the workers-add proof under the threads build, spawns the
+    // pool (two workers over one shared memory, the --workers law), runs
+    // main in the run worker against the pool's memory, and reads the
+    // atomic total EXACTLY — counter=2000, the pool's whole mechanism on
+    // a cross-origin-isolated page (the COOP/COEP headers the local
+    // preview sends; GitHub Pages cannot, and the toggle refuses there).
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("window.crossOriginIsolated === true", 30000);
+      await page.waitFor("document.querySelector('#output .value') !== null", 60000);
+      const program = [
+        'import "std/atomic";',
+        "",
+        "#[cfg(threads)]",
+        "pub fn workerMain(workerId: i32) -> i32 {",
+        "  let base = atomic.regionBase();",
+        "  let mut i = 0;",
+        "  while i < 1000 {",
+        "    atomic.addI32(base + 0, 1);",
+        "    i += 1;",
+        "  }",
+        "  atomic.storeI32(base + 8 + workerId * 4, 1);",
+        "  0",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  let base = atomic.regionBase();",
+        "  while atomic.loadI32(base + 8) == 0 {}",
+        "  while atomic.loadI32(base + 12) == 0 {}",
+        "  let total = atomic.loadI32(base + 0);",
+        '  println("counter=${total}");',
+        "  if total != 2000 { return 1; }",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.click("#threads-toggle");
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .printed') !== null", 60000);
+      assert.match(
+        await page.evaluate("document.querySelector('#output .printed').textContent"),
+        /counter=2000/,
       );
       assert.deepEqual(page.problems, []);
     } finally {

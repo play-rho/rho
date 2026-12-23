@@ -458,6 +458,56 @@ release is the host's explicit word.
 
 
 
+## Re-probe under Chrome (2026-12-23)
+
+Risk 6's gap — the browser paths were reviewed by reading, never probed
+where users run them — is closed by a standing leg,
+`tools/security-corpus-chrome.mjs` (item 119, riding `pnpm test:browser`,
+which skips cleanly with a named reason when no Chrome or Chromium is
+found). The leg is the boundary fuzz's recorded corpus, not a new corpus:
+it regenerates `tools/boundary-fuzz.test.mjs`'s own seeded workloads (the
+same PRNG, the same audited garbage and valid pools, the same per-seed
+call shapes) over the opening slice of each battery, ships the calls to
+the page as JSON, and runs the IDENTICAL calls against the IDENTICAL
+glue in both engines. The glue is the production artifact — both modules
+build through the real CLI (`rho build --web`), and the page imports the
+generated ES module as a blob with its `@play-rho/runtime` import
+rewritten to the bundled runtime, the delivery a bundler gives a real
+consumer. The decode/tag functions are literally the same source in both
+engines (the page runner embeds their `.toString()`), so the two sides
+cannot drift.
+
+What was probed: the flat boundary kinds (i32, i64, f32, f64, byte, bool,
+char, string, Bytes, `Array[byte]`, the six typed scalar-array kinds, the
+six-kind mix) with seeded garbage at every position, all-garbage tuples,
+truncated calls, shadowed lengths and detached buffers; the composite
+boundary (struct, nested struct, enum, `Option`, `Result` with the
+module-named error class, tuple, `Array[string]`, `Array[Point]`, the
+table-backed Map/Set with lying `size` properties) with the fuzz's
+hostile shape builders; and the extern wrappers' host-return validation
+(poisoned results on fresh instances, honest recovery and rich-result
+round trips on a pristine one). What answered, at the leg's first green
+run: 3440 calls — 2088 refusals and 1352 valid calls — with Chrome
+matching Node call for call: every refusal is exactly a TypeError naming
+the export and the first malformed parameter with the identical message
+byte for byte (never a `WebAssembly.RuntimeError`, in either engine),
+every rejected call leaves the same live-object count (zero), and every
+valid call returns the bit-exact result (floats compared as IEEE-754 bit
+patterns, i64 as integers) with zero live objects on both sides. The
+Node leg additionally audits the fuzz's own law over the whole corpus
+(a hostile call that Node accepted would fail the run before Chrome is
+asked anything), so the leg cannot pass against a drifted corpus. The
+engine was headless Chrome through the DevTools driver the site tests
+use (`RHO_BROWSER` names an alternative), on the 12-core development
+machine at 1-minute load 57 — under load, like the suite's other legs.
+
+What the closure means for this record: the review's standing claims
+about the glue's argument validation and the wrappers' result law now
+hold against a second engine's event loop, not only Node's V8, and the
+re-probe is re-runnable — any boundary kind, glue flavor or shim added
+later lands in the fuzz's pools and rides this leg the way it rides the
+fuzz.
+
 ## Accepted risks
 
 Each with the reason accepting it is the right call.
@@ -503,14 +553,18 @@ Each with the reason accepting it is the right call.
    that instantiates untrusted wasm accepts code execution by definition —
    the boundary's job is to keep it inside the engine, which the traps and
    records above pin.
-6. **The browser legs were reviewed by reading, not probed under Chrome.**
-   The site's interop worker and runner route through the same
-   `instantiateRho` and shim code this review fixed, and the worker's
-   time-limit termination is containment by restart. The Chrome-backed
-   contract tests (`tools/browser-contract.test.mjs`, the site's page test)
-   were not re-run for this review — they are the pre-existing slow legs
-   and their surface (the same APIs, a different event loop) gained nothing
-   this review changed without pinning in-process first.
+6. **(Closed by the corpus leg.)** The browser legs were reviewed by
+   reading, not probed under Chrome. The site's interop worker and runner
+   route through the same `instantiateRho` and shim code this review
+   fixed, and the worker's time-limit termination is containment by
+   restart. The Chrome-backed contract tests
+   (`tools/browser-contract.test.mjs`, the site's page test) were not
+   re-run for the original review — they are the pre-existing slow legs
+   and their surface (the same APIs, a different event loop) gained
+   nothing the review changed without pinning in-process first. The gap
+   is closed by `tools/security-corpus-chrome.mjs` (item 119), which
+   re-probes the boundary under Chrome the way the review probed it in
+   process — see "Re-probe under Chrome" below.
 7. **(Resolved by the stack budget.)** The call-depth record was
    shape-dependent; heavy frames died at the
    engine's stack first. The kind-4 record fired at the limit for the
@@ -537,15 +591,18 @@ mechanical contracts the row already named green stay green. The
 2026-12-19 re-verification extended the same standard over the slice-view
 surface: F7 is fixed and pinned, the depth-record shape dependence is
 accepted as risk 7 with its measurements, and the bounds/freeze/leak/shim
-claims carry fresh probe evidence. The 2026-12-23 re-verification extended
-it again over the closures-out surface (the fn value kind, rho_abi 1.4):
-F8 is fixed and pinned, the raw-export trust class is accepted for
-`rho_invoke` with the same reasons as risks 4 and 6, and the
-registration/leak claims carry fresh probe evidence. What would reopen it:
-a new boundary surface (a new shim, a new glue flavor, a new value kind),
-an ABI version bump, an engine-level change to how imports, traps or
-memory growth behave, or a change to the payload-slot sizing for value
-structs. (The depth-limit redesign this review named as a reopener —
-per-function frame budgets, an engine-agnostic stack guard — has since
-landed as the stack-budget check; risk 7's shape dependence is gone with
-it.)
+claims carry fresh probe evidence. The 2026-12-23 re-probe extended the
+same standard to where users actually run the boundary: risk 6's Chrome
+gap is closed by the corpus leg, and the browser paths now answer the
+same refusals Node answers, re-run on every browser leg. The same day's
+re-verification extended it again over the closures-out surface (the fn
+value kind, rho_abi 1.4): F8 is fixed and pinned, the raw-export trust
+class is accepted for `rho_invoke` with the same reasons as risks 4 and
+6, and the registration/leak claims carry fresh probe evidence. What
+would reopen it: a new boundary surface (a new shim, a new glue flavor, a
+new value kind), an ABI version bump, an engine-level change to how
+imports, traps or memory growth behave, or a change to the payload-slot
+sizing for value structs. (The depth-limit redesign this review named as
+a reopener — per-function frame budgets, an engine-agnostic stack guard —
+has since landed as the stack-budget check; risk 7's shape dependence is
+gone with it.)

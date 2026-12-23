@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the fn-value position family, E0245 the fn invoke set family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0246` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0247 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246 the fn-value position family, E0247 the fn invoke set family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0248` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1842,9 +1842,82 @@ main.rho:1:1: error[E0243]: the [lib.instantiate] door 'make[S]' cannot carry 'S
 
 <a id="E0244"></a>
 
-### E0244 — fn-value-position
+### E0244 — const-generic-argument
 
-`E0244` · type checker · the fn-value boundary
+`E0244` · type checker · const generic arguments
+
+a `const` parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the `[3, 4]` of `Mat[3, 4]`, the length of `[f64; N]`) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero
+
+**Cause.** a const argument is a compile-time VALUE the instantiation is built from: each distinct argument tuple is its own instance (the mangled key spells the value), so the argument must fold to one number the parameter's declared width holds — a literal, a `const` item, a `const` parameter of the enclosing declaration, or arithmetic over those. Nothing runtime-shaped can answer, a constant is never inferred from a call's arguments, and a float (or a string) has no value identity a type can pin
+
+**Fix.** spell a constant expression of the parameter's declared type — an integer, bool or char literal, a `const` item, arithmetic over those — and declare the const parameter over an integer type, bool or char; a method takes the const parameter from the type its impl targets
+
+**Example message.**
+
+```text
+the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0244)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct Row[const N: i32] { xs: [f64; N] }
+fn main() -> i32 {
+  let n = 4;
+  let r: Row[n] = Row { xs: [0.0; 4] };
+  return 0;
+}
+```
+
+```text
+main.rho:4:14: error[E0244]: the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0244)
+main.rho:1:38: error[E0244]: the fixed-array length: the name 'N' (it names no constant in scope) — a const argument must be a literal of the parameter's scalar type, a const item, a const parameter of the enclosing declaration, or an arithmetic expression over those (E0244)
+```
+
+<a id="E0245"></a>
+
+### E0245 — real-time-allocation
+
+`E0245` · type checker · the real-time allocation law
+
+a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function
+
+**Cause.** `#[real_time]` states the audio-callback law: the audio thread runs the marked function against a deadline budget, and one allocation (or one buffer growth, or one linear-memory growth) can blow it — so the checker proves the whole transitive call graph allocation-free: every function's body is walked once for the direct heap shapes and the direct call edges (the same resolution records the lowering reads — the escape pass and the alloc-log's site table answer the same question from the IR side), dirtiness flows backwards along the edges in one bounded fixpoint, and the first site in source order that reaches an allocation is the refusal, located at that call and naming the allocating callee and the hops that reach it. An indirect call (a fn value, a dyn dispatch) refuses: the callee is a runtime choice no static proof can cover. An extern refuses: the host side is outside the proof. A clean cycle converges — recursion among allocation-free functions passes
+
+**Fix.** make the refused callee allocate nothing (compute into preallocated buffers, return raw words, spell callbacks as named functions instead of closures), or drop the #[real_time] mark from the function that legitimately allocates — a mark that states a law the body cannot keep is the compiler's to refuse, not the reviewer's to catch
+
+**Example message.**
+
+```text
+#[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn build() -> i32 {
+  let mut xs: Array[i32] = Array.new();
+  xs.push(1);
+  xs[0]
+}
+#[real_time]
+fn pull() -> i32 {
+  build()
+}
+fn main() -> i32 {
+  0
+}
+```
+
+```text
+main.rho:8:3: error[E0245]: #[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
+```
+
+<a id="E0246"></a>
+
+### E0246 — fn-value-position
+
+`E0246` · type checker · the fn-value boundary
 
 an `fn` value at a host-boundary position that cannot carry one: an export's parameter or result. An fn value crosses OUT to the host only as an extern declaration's parameter
 
@@ -1869,14 +1942,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:8: error[E0244]: exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+main.rho:2:8: error[E0246]: exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
 ```
 
-<a id="E0245"></a>
+<a id="E0247"></a>
 
-### E0245 — fn-invoke-set
+### E0247 — fn-invoke-set
 
-`E0245` · type checker · the fn invoke set
+`E0247` · type checker · the fn invoke set
 
 a member of an `fn` parameter's signature is outside the invoke set, or the packed signature passes the invoke area: an fn value's parameters and result carry the boundary scalars, string, Bytes and Array[byte] only, packed within 512 bytes
 
@@ -1899,7 +1972,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:22: error[E0245]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+main.rho:2:22: error[E0247]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
 ```
 
 <a id="E0900"></a>

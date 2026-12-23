@@ -37,6 +37,12 @@ export interface RunRequestMessage {
    * build's shadow stack.
    */
   sourceMap?: string | undefined;
+
+  /** The threads run's shared memory (the pool's — the page spawned the
+   * worker pool over the same module bytes and hands its memory here, so
+   * the run's main half and every pool worker share one linear memory). */
+  memory?: WebAssembly.Memory | undefined;
+
 }
 
 /**
@@ -108,8 +114,9 @@ export function runInWorker(
   source?: string,
   fsFiles?: Record<string, string>,
   sourceMap?: string,
+  memory?: WebAssembly.Memory,
 ): Promise<ExecutionResult> {
-  return viaWorker(wasm, limitMs, { input, source, fsFiles, sourceMap }, () =>
-    executeProgram(wasm, input, source, fsFiles, sourceMap),
+  return viaWorker(wasm, limitMs, { input, source, fsFiles, sourceMap, memory }, () =>
+    executeProgram(wasm, input, source, fsFiles, sourceMap, memory),
   );
 }

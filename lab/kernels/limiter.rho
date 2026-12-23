@@ -1,0 +1,50 @@
+// Lab kernel (item 96, i16x8 family): a 16-bit audio limiter's boost stage.
+//
+// 32768 signed i16 frames (little-endian byte pairs in a Bytes object) pass
+// through one gain: boost = (frame * g + 16384) >> 15 (the Q15 rounding
+// multiply, computed in i32), then out = clamp(frame + boost, -32768, 32767)
+// — the saturating mix the i16x8 family spells with q15mulr + add_sat. The
+// checksum sums the output frames into an i64, so the scalar and family
+// twins compare bit-exactly: every op is the scalar integer op of the lane's
+// width, applied in the same order (std/simd's law; the saturating add is
+// the family's own clamp, and the scalar twin spells the identical clamp).
+
+fn main() -> i32 {
+  let frames = 32768;
+  let g = 12000;
+  let mut b = Bytes.new();
+  let mut s = 987654321;
+  let mut i = 0;
+  while i < frames {
+    s = s * 1664525 + 1013904223;
+    let v = (s >> 12) & 65535;
+    let signed = if v >= 32768 { v - 65536 } else { v };
+    let u = signed + 32768;
+    b.push(u & 255);
+    b.push((u >> 8) & 255);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < frames {
+    let lo = b.get(j * 2);
+    let hi = b.get(j * 2 + 1);
+    let frame = (((lo as i32 | hi as i32 << 8) << 16) >> 16);
+    let boost = (frame * g + 16384) >> 15;
+    let mut sum = frame + boost;
+    if sum > 32767 { sum = 32767; }
+    if sum < -32768 { sum = -32768; }
+    b.set(j * 2, sum & 255);
+    b.set(j * 2 + 1, (sum >> 8) & 255);
+    j += 1;
+  }
+  let mut acc = 0i64;
+  let mut k = 0;
+  while k < frames {
+    let lo = b.get(k * 2);
+    let hi = b.get(k * 2 + 1);
+    acc += ((((lo as i32 | hi as i32 << 8) << 16) >> 16)) as i64;
+    k += 1;
+  }
+  println("${acc}");
+  0
+}

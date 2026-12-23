@@ -173,15 +173,20 @@ describe("rho check's code notes", () => {
 
   it("a diagnostic's help footer prints under the pretty report in the rustc shape", () =>
     inScratch((dir) => {
-      // The parser's not-yet-language refusal carries the cure as `help`:
-      // the CLI prints it as a `help:` line under the diagnostic's snippet,
-      // never restating the file:line:col header a problem matcher keys on.
-      const file = join(dir, "default-body.rho");
-      writeFileSync(file, "trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { 0 }\n");
+      // The parser's reserved-word refusal carries the cure as `help` (the
+      // trait default body the old fixture named is the language since the
+      // trait-system landing): the CLI prints it as a `help:` line under
+      // the diagnostic's snippet, never restating the file:line:col header
+      // a problem matcher keys on.
+      const file = join(dir, "reserved.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  let async = 1;\n  async\n}\n");
       const r = rho("check", file);
       assert.equal(r.status, 1);
-      assert.match(r.stderr, /error\[E0100\]: a trait method cannot carry a default body yet/);
-      assert.match(r.stderr, /help: declare the requirement bare/);
+      assert.match(
+        r.stderr,
+        /error\[E0100\]: 'async' is a reserved word — reserved for a future 'async fn' declaration/,
+      );
+      assert.match(r.stderr, /help: rename the binding/);
       // The footer line never restates the file:line:col header, so a
       // problem matcher keyed on that shape cannot misread it as a second
       // diagnostic (the same law the compiler's renderer pins).

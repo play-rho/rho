@@ -106,15 +106,15 @@ const HEADER_NEUTRAL: ReadonlySet<string> = new Set(
     "rho_array_len",
     "rho_bytes_len",
     // SIMD window loads/stores (std/simd): the same no-header-write law as
-    // the scalar accesses, so their length/pointer operands hoist too.
-    "rho_simd_load_f32x4",
-    "rho_simd_store_f32x4",
-    "rho_simd_load_i32x4",
-    "rho_simd_store_i32x4",
-    "rho_simd_bytes_load_f32x4",
-    "rho_simd_bytes_store_f32x4",
-    "rho_simd_bytes_load_i32x4",
-    "rho_simd_bytes_store_i32x4",
+    // the scalar accesses, so their length/pointer operands hoist too — the
+    // array families' element windows, every family's Bytes reinterpret and
+    // the extended loads.
+    ...["f32x4", "i32x4", "f64x2", "i64x2"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+    ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
+      `rho_simd_bytes_load_${l}`,
+      `rho_simd_bytes_store_${l}`,
+    ]),
+    ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}`),
     // String length: the same count-at-+12 read as the collection lens, and
     // a string's header is immutable (concat allocates fresh), so the call
     // is header-neutral too. No `_unchecked` spelling exists; the phantom

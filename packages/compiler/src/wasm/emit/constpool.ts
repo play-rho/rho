@@ -9,6 +9,22 @@ export interface ConstPoolPlan {
   segments: { addr: number; bytes: number[] }[];
   /** The live objects' total byte weight (the report's `constPoolBytes`). */
   bytesTotal: number;
+  /**
+   * The live objects' ids, in id order — the string pool's own liveness walk
+   * reads their bytes (a live object's slots may point at pool literals, and
+   * only a live object's pointers root their literals; see strpool.ts).
+   */
+  liveObjects: number[];
+  /**
+   * Per segment (parallel to `segments`), the kept functions whose
+   * `constAddr` mentions root the objects the run carries, in first-mention
+   * order — the report's data-block roots (the analyzer's keep chains).
+   */
+  runRoots: string[][];
+  /** Per live object id, the kept function whose mention keeps it (the dep
+   * closure attributes through the parent) — the string pool's walk reads
+   * it so a constant-rooted literal names the same kept function. */
+  mentions: ReadonlyMap<number, string>;
 }
 
 /** Walk every instruction of one body, nested bodies included, in order. */
@@ -41,7 +57,7 @@ function walkBody(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
 export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): ConstPoolPlan {
   if (module.constPool === undefined) {
     setConstPoolEmit(undefined);
-    return { segments: [], bytesTotal: 0 };
+    return { segments: [], bytesTotal: 0, liveObjects: [], runRoots: [], mentions: new Map() };
   }
   const pool = module.constPool;
   const rootIdByName = new Map<string, number>();
@@ -50,6 +66,9 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
   });
   const live = new Set<number>();
   const liveStack: number[] = [];
+  // The first kept function mentioning each live object — the data-block
+  // roots (the keep chain starts at the mention's owner).
+  const mentionByObject = new Map<number, string>();
   for (const fn of keptFuncs) {
     walkBody(fn.body, (instr) => {
       if (instr.k !== "constAddr") return;
@@ -57,14 +76,20 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
       if (id !== undefined && !live.has(id)) {
         live.add(id);
         liveStack.push(id);
+        mentionByObject.set(id, fn.name);
       }
     });
   }
+  // The dep closure: an object kept as another's dep attributes to the same
+  // kept function (the chain runs through the parent's mention).
   while (liveStack.length > 0) {
-    for (const dep of pool.objects[liveStack.pop()!]!.deps) {
+    const parent = liveStack.pop()!;
+    for (const dep of pool.objects[parent]!.deps) {
       if (!live.has(dep)) {
         live.add(dep);
         liveStack.push(dep);
+        const by = mentionByObject.get(parent);
+        if (by !== undefined && !mentionByObject.has(dep)) mentionByObject.set(dep, by);
       }
     }
   }
@@ -74,11 +99,15 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
   }
   setConstPoolEmit(emitMap);
   // Maximal runs of live objects, one segment per run: each run's bytes
-  // start zeroed, every live object copied at its own offset.
+  // start zeroed, every live object copied at its own offset. The run's
+  // roots are the mentioning functions of the objects it carries, in
+  // first-mention order.
   const liveSorted = [...live].sort((a, b) => pool.objects[a]!.offset - pool.objects[b]!.offset);
   const segments: { addr: number; bytes: number[] }[] = [];
+  const runRoots: string[][] = [];
   let runStart = -1;
   let runEnd = -1;
+  let runMentions = new Map<string, true>();
   const flushRun = (): void => {
     if (runStart < 0) return;
     const bytes = new Array<number>(runEnd - runStart).fill(0);
@@ -91,11 +120,17 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
       }
     }
     segments.push({ addr: pool.base + runStart, bytes });
+    runRoots.push([...runMentions.keys()]);
+    runMentions = new Map();
     runStart = -1;
     runEnd = -1;
   };
   for (const id of liveSorted) {
     const obj = pool.objects[id]!;
+    // The boundary first, the mention second: a flush resets the run's
+    // root list, so the new run's first object must attribute AFTER the
+    // flush (attributing first would leak its mention into the run before
+    // the gap and leave the new run's list without it).
     if (runStart < 0) {
       runStart = obj.offset;
       runEnd = obj.offset + obj.bytes.length;
@@ -106,11 +141,17 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
       runStart = obj.offset;
       runEnd = obj.offset + obj.bytes.length;
     }
+    const mention = mentionByObject.get(id);
+    if (mention !== undefined) runMentions.set(mention, true);
   }
   flushRun();
   let bytesTotal = 0;
   for (let i = 0; i < pool.objects.length; i++) {
     if (live.has(i)) bytesTotal += pool.objects[i]!.bytes.length;
   }
-  return { segments, bytesTotal };
+  const liveObjects: number[] = [];
+  for (let i = 0; i < pool.objects.length; i++) {
+    if (live.has(i)) liveObjects.push(i);
+  }
+  return { segments, bytesTotal, liveObjects, runRoots, mentions: mentionByObject };
 }

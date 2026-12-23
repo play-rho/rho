@@ -27,6 +27,7 @@
 /// section states).
 
 import "std/math";
+
 ///
 /// THE DIVISION OF LABOUR — what the CPU side does and what it hands the
 /// GPU. Everything in this unit runs on the CPU at content time (build
@@ -257,7 +258,7 @@ pub fn sphereMesh(radius: f32, lat: i32, lon: i32) -> Mesh {
   let mut i = 0;
   while i <= la {
     let v = i as f32 / la as f32;
-    let theta = pi * v as f64;
+    let theta = pi * v;
     let sinT = math.sin(theta);
     let cosT = math.cos(theta);
     let mut j = 0;

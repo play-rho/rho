@@ -621,6 +621,8 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
       simdSplat: { instr: { k: "simdSplat", dst: 9, src: 1, lanes: "f32x4" }, reads: [1] },
       simdExtractLane: { instr: { k: "simdExtractLane", dst: 9, src: 1, lane: 0, lanes: "f32x4" }, reads: [1] },
       simdReplaceLane: { instr: { k: "simdReplaceLane", dst: 9, src: 1, value: 2, lane: 0, lanes: "f32x4" }, reads: [1, 2] },
+      simdBitSelect: { instr: { k: "simdBitSelect", dst: 9, a: 1, b: 2, mask: 3 }, reads: [1, 2, 3] },
+      simdShuffle: { instr: { k: "simdShuffle", dst: 9, a: 1, b: 2, lanes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] }, reads: [1, 2] },
     };
     const candidates = [0, 1, 2, 3, 4, 5, 7, 8, 9, -1];
     for (const [kind, row] of Object.entries(battery) as Array<[IrInstr["k"], { instr: IrInstr; reads: number[] }]>) {

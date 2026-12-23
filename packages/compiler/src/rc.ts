@@ -133,26 +133,25 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   "rho_array_set8f_unchecked",
   "rho_array_get1_unchecked",
   "rho_array_set1_unchecked",
-  // SIMD window loads/stores (std/simd): scalar windows over Array[f32],
-  // Array[i32] and Bytes — the same no-dup receiver law as the scalar access
+  // SIMD window loads/stores (std/simd): scalar windows over the array
+  // families and Bytes — the same no-dup receiver law as the scalar access
   // helpers. The blind `_b` suffix produces the borrowed twins.
-  "rho_simd_load_f32x4",
-  "rho_simd_store_f32x4",
-  "rho_simd_load_i32x4",
-  "rho_simd_store_i32x4",
-  "rho_simd_bytes_load_f32x4",
-  "rho_simd_bytes_store_f32x4",
-  "rho_simd_bytes_load_i32x4",
-  "rho_simd_bytes_store_i32x4",
+  ...["f32x4", "i32x4", "f64x2", "i64x2"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
+    `rho_simd_bytes_load_${l}`,
+    `rho_simd_bytes_store_${l}`,
+  ]),
+  ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}`),
   // The escape-hatch spellings borrow exactly like their checked twins.
-  "rho_simd_load_f32x4_unchecked",
-  "rho_simd_store_f32x4_unchecked",
-  "rho_simd_load_i32x4_unchecked",
-  "rho_simd_store_i32x4_unchecked",
-  "rho_simd_bytes_load_f32x4_unchecked",
-  "rho_simd_bytes_store_f32x4_unchecked",
-  "rho_simd_bytes_load_i32x4_unchecked",
-  "rho_simd_bytes_store_i32x4_unchecked",
+  ...["f32x4", "i32x4", "f64x2", "i64x2"].flatMap((l) => [
+    `rho_simd_load_${l}_unchecked`,
+    `rho_simd_store_${l}_unchecked`,
+  ]),
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
+    `rho_simd_bytes_load_${l}_unchecked`,
+    `rho_simd_bytes_store_${l}_unchecked`,
+  ]),
+  ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}_unchecked`),
 ]);
 
 /**
@@ -513,6 +512,10 @@ function instrLocalMentions(instr: IrInstr): number[] {
       return [instr.dst, instr.src];
     case "simdReplaceLane":
       return [instr.dst, instr.src, instr.value];
+    case "simdBitSelect":
+      return [instr.dst, instr.a, instr.b, instr.mask];
+    case "simdShuffle":
+      return [instr.dst, instr.a, instr.b];
     case "enumTag":
       return [instr.dst, instr.local];
     case "loadField":
@@ -1262,6 +1265,19 @@ class RcInserter {
           // nothing to drop.
           this.consumeSlot(instr.src, state);
           if (instr.k === "simdReplaceLane") this.consumeSlot(instr.value, state);
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "simdBitSelect":
+        case "simdShuffle": {
+          // The ternary blend and the byte permute: the same all-non-heap
+          // law as the lane intrinsics above — the scalar consume/init
+          // bookkeeping, nothing to dup, nothing to drop.
+          this.consumeSlot(instr.a, state);
+          this.consumeSlot(instr.b, state);
+          if (instr.k === "simdBitSelect") this.consumeSlot(instr.mask, state);
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
           break;
@@ -2322,6 +2338,16 @@ class RcVerifier {
           } else {
             this.consumeSlot(instr.src);
           }
+          this.writeSlot(instr.dst);
+          break;
+
+        case "simdBitSelect":
+        case "simdShuffle":
+          // The SIMD blend/permute: the same all-non-heap law as the lane
+          // intrinsics — the scalar consume, the scalar slot write.
+          this.consumeSlot(instr.a);
+          this.consumeSlot(instr.b);
+          if (instr.k === "simdBitSelect") this.consumeSlot(instr.mask);
           this.writeSlot(instr.dst);
           break;
       }

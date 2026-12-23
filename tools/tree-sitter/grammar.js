@@ -113,6 +113,18 @@ module.exports = grammar({
     // (a match scrutinee, an ordinary value). GLR keeps both alive and the
     // tokens after the chain decide.
     [$.qualified_path, $._simple_expression],
+    // Inside the const-generics' slots (`Mat[R, C]`, `[f64; SIZE * 2]`)
+    // the same `identifier .` step is the associated-length projection, a
+    // field tower on the expression, or a module-qualified path. GLR
+    // holds the fork; the tokens decide.
+    [$.associated_length, $._simple_expression, $.qualified_path],
+    // The const generics' slots — the type-argument list, the fixed
+    // array's length, the repeat literal's count — fork the same
+    // `identifier`-shaped token between a type path, an expression's
+    // part, a length/count literal, and the slot itself; GLR holds the
+    // forks and the enclosing shape decides.
+    [$.fixed_array_type_expression, $._simple_expression],
+    [$.array_literal, $._simple_expression],
   ],
 
   rules: {
@@ -487,7 +499,14 @@ module.exports = grammar({
         "[",
         field("element", $._type_expression),
         ";",
-        field("length", choice($.integer_literal, $.associated_length)),
+        field(
+          "length",
+          // The const generics' length slot: a literal, an
+          // associated-const projection, or the constant-expression forms
+          // (`[f64; N]`, `[f64; SIZE * 2]`) — the same shapes a const
+          // item's initializer takes.
+          choice($.integer_literal, $.associated_length, $._expression),
+        ),
         "]",
       ),
 
@@ -498,15 +517,39 @@ module.exports = grammar({
       seq("(", field("type", $._type_expression), ")"),
 
     type_arguments: ($) =>
-      seq("[", commaSep1(field("argument", $._type_expression)), "]"),
+      seq(
+        "[",
+        commaSep1(
+          field(
+            "argument",
+            // A slot takes a type or a constant expression — the const
+            // generics' arguments (`Mat[3, 4]`, `eye[3, 4]()`, a bare
+            // const parameter). The type reading keeps the higher
+            // dynamic precedence: `Mat[C, R]` spells const parameters
+            // that read exactly like named types.
+            choice(prec.dynamic(2, $._type_expression), $._expression),
+          ),
+        ),
+        "]",
+      ),
 
     type_parameters: ($) =>
       seq("[", commaSep1($.type_parameter), "]"),
 
     type_parameter: ($) =>
-      seq(
-        field("name", $.identifier),
-        optional(seq(":", field("bounds", $.trait_bounds))),
+      choice(
+        seq(
+          field("name", $.identifier),
+          optional(seq(":", field("bounds", $.trait_bounds))),
+        ),
+        // The const generics' parameter head (`const R: i32`) — the
+        // parameter declares a compile-time constant of a scalar type.
+        seq(
+          "const",
+          field("name", $.identifier),
+          ":",
+          field("type", $._type_expression),
+        ),
       ),
 
     trait_bounds: ($) =>
@@ -972,14 +1015,15 @@ module.exports = grammar({
       seq(
         "[",
         optionalCommaSepTrailing1(field("element", $._expression)),
-        // The repeat spelling `[v; N]` — the count a plain integer literal,
-        // or the associated-const projection `[v; T.CAP]`.
+        // The repeat spelling `[v; N]` — the count a plain integer
+        // literal, the associated-const projection `[v; T.CAP]`, or the
+        // const generics' constant-expression forms (`[0.0; M * 2]`).
         optional(
           seq(
             ";",
             field(
               "count",
-              choice($.integer_literal, $.associated_length),
+              choice($.integer_literal, $.associated_length, $._expression),
             ),
           ),
         ),

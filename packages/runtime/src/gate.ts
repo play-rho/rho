@@ -28,7 +28,8 @@ export interface AbiIdentity {
  * never needs to. Minor 2 is the tuple and element-walking collection
  * kinds (the reserved band's first allocations): edge codes this reader's
  * prologue-only fast path never parses either. Minor 3 is the link and
- * core records; minor 4 is the fn value kind (code 20 — the
+ * core records (the writers slice 3's landing, behind every
+ * `rho build --lib` module); minor 4 is the fn value kind (code 20 — the
  * `rho_invoke`/`rho_js_release` specification exports and the
  * registration law): records this reader's fast path never parses, the
  * generic-machinery layers it serves being exactly what the kind's

@@ -1,0 +1,9 @@
+# The threads fixture: the opt-in tier declared, exactly as an app's own
+# manifest would spell it — the pool the vite plugin's `workers` option
+# spawns runs this program's workerMain beside main.
+[package]
+name = "threads-app"
+version = "0.1.0"
+
+[build]
+features = ["threads"]
