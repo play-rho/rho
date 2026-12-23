@@ -6,33 +6,11 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { VERSION } from "@play-rho/compiler";
-import { LspServer, MessageType, type LogMessageParams } from "./handlers.js";
-import { identityCheckMessage, selfCheckCompilerIdentity } from "./identity.js";
+import { LspServer } from "./handlers.js";
 import { StdioTransport, type JsonRpcMessage } from "./transport.js";
 
 export function serverInfo(): { name: string; version: string } {
   return { name: "@play-rho/lsp", version: VERSION };
-}
-
-/**
- * The startup self-check of the compiler's identity: the artifact's
- * recorded hash against the compiler this process actually resolved.
- * Inert by law — the answer only lands in the client's log (a warning on a
- * mismatch, a quiet line otherwise) and the session always continues. The
- * degrade laws' page documents the shape; the identity module owns the
- * mechanics.
- */
-export function runStartupSelfCheck(notify: (method: string, params: unknown) => void): void {
-  try {
-    const result = selfCheckCompilerIdentity();
-    notify("window/logMessage", {
-      type: result.status === "mismatch" ? MessageType.Warning : MessageType.Log,
-      message: identityCheckMessage(result),
-    } satisfies LogMessageParams);
-  } catch {
-    // The check itself threw: inert means inert — the session continues
-    // with no verdict logged rather than a startup failure.
-  }
 }
 
 export interface RunningServer {
@@ -117,12 +95,6 @@ export function startStdioServer(
     onParseError: (code, message) => {
       transport.sendError(null, code, message);
     },
-  });
-
-  // The startup self-check rides the same transport the session uses; its
-  // log line is the first thing in the client's output channel.
-  runStartupSelfCheck((method, params) => {
-    transport.sendNotification(method, params);
   });
 
   return {

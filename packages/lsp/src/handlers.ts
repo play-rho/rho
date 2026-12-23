@@ -52,6 +52,7 @@ function manifestTarget(filePath: string): { target: string } | {} {
 }
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
+import { identityCheckMessage, selfCheckCompilerIdentity } from "./identity.js";
 import {
   runAnalysis,
   reviveAnalysisState,
@@ -1842,6 +1843,11 @@ export class LspServer {
           // channels — initializationOptions and didChangeConfiguration —
           // work without this; a host with no request channel loses nothing.
           this.pullClientConfiguration();
+          // The startup self-check rides the initialized moment (the first
+          // moment the protocol allows server-to-client traffic): the
+          // artifact's recorded compiler hash against the compiler this
+          // process resolved, inert by law.
+          this.logStartupSelfCheck();
           // The degraded latch's first announcement: the client learns the
           // server's health state once, then hears every transition.
           this.sendDegradedState();
@@ -2053,6 +2059,24 @@ export class LspServer {
       degraded: this.degraded,
       failures: this.consecutiveAnalysisFailures,
     } satisfies DegradedStateParams);
+  }
+
+  /**
+   * The startup self-check of the compiler's identity: the artifact's
+   * recorded hash against the compiler this process resolved. Inert on
+   * every path — the verdict only lands in the client's log (a warning on
+   * a mismatch, a quiet line otherwise) and the session always continues.
+   */
+  private logStartupSelfCheck(): void {
+    try {
+      const result = selfCheckCompilerIdentity();
+      this.sendNotification("window/logMessage", {
+        type: result.status === "mismatch" ? MessageType.Warning : MessageType.Log,
+        message: identityCheckMessage(result),
+      } satisfies LogMessageParams);
+    } catch {
+      // The check itself threw: inert means inert — no verdict, no failure.
+    }
   }
 
   /** The degraded latch's current state, for hosts and tests. */
@@ -2897,7 +2921,8 @@ export class LspServer {
     if (params?.textDocument === undefined) return;
     const { uri, version } = params.textDocument;
     const existing = this.documents.get(uri);
-    if (existing === undefined) {
+    const live = this.liveDocuments.get(uri);
+    if (existing === undefined && live === undefined) {
       // A didChange for a never-opened document has no base text: applying
       // its ranged changes against "" would invent a document the client
       // never opened. Notifications cannot error, so the change is dropped
@@ -2905,21 +2930,24 @@ export class LspServer {
       // into the document store.
       return;
     }
+    // A failed analysis never replaced the analyzed state, so the base the
+    // edits apply against is the live layer — the exact text of the last
+    // didOpen/didChange, which is what the client edited against. The
+    // analyzed state is only the fallback for a document the live layer
+    // somehow lost.
+    const baseText = live?.text ?? existing!.text;
+    const baseVersion = live?.version ?? existing!.version;
     // A version below the stored one is an out-of-order or replayed
     // notification: its edits are stale, the stored state is already newer.
     // An equal-or-newer version is the document moving forward and is
     // analyzed. A client that omits the version (the interface types it as
     // required, but the wire is not to be trusted) keeps the old behavior:
     // every change is analyzed.
-    if (
-      typeof version === "number" &&
-      typeof existing.version === "number" &&
-      version < existing.version
-    ) {
+    if (typeof version === "number" && typeof baseVersion === "number" && version < baseVersion) {
       return;
     }
     const updatedText = applyContentChanges(
-      existing.text,
+      baseText,
       params.contentChanges ?? [],
     );
     this.trackLiveDocument(uri, updatedText, version);
