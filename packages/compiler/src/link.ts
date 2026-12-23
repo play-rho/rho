@@ -116,6 +116,11 @@ export function structuralSpelling(value: RhoAbiValueType): string {
       );
     case "array-string":
       return "array-string";
+    case "handle":
+      // The namespace and the declared name spell the identity (the module-
+      // local tag excluded, like every composite's): two modules that name
+      // one handle type agree byte for byte.
+      return `handle ${JSON.stringify(value.ns)}:${JSON.stringify(value.name)}`;
     case "array-ref":
       return `array-ref(${structuralSpelling(value.elem)})`;
     case "map":

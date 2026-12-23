@@ -53,7 +53,7 @@ function isBoundaryArrayElem(name: string): boolean {
  * outside the set, or a layout past the area, refuses at the declaration
  * with the set named — E0247, the invoke door has no other spelling.
  */
-function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extract<RhoType, { kind: "fn" }>, span: Span): void {
+export function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extract<RhoType, { kind: "fn" }>, span: Span): void {
   const refuseMember = (what: string, member: RhoType): void => {
     checker.error(
       externRestriction(
@@ -366,6 +366,10 @@ export function exportClosureWalk(
     // refuses with its kind's clause.
     if (type.kind === "prim") return false; // the scalars and string cross; V128 never reaches a field
     if (type.kind === "bytes") return false;
+    // A handle is a leaf crossing at any depth (item 80): the wire is the
+    // module-side object's pointer, the edge is self-contained, and the
+    // drop walk releases the host table's row — no shape to walk.
+    if (type.kind === "handle") return false;
     if (type.kind === "array") {
       const elem = type.elem;
       // The element kinds the boundary carries: byte-packed, the typed
@@ -392,7 +396,7 @@ export function exportClosureWalk(
  * before this runs), a boxed enum, or the Option/Result generics over them.
  * Every other kind is one leaf judgement the boundary set settles.
  */
-function isClosureComposite(type: RhoType): boolean {
+export function isClosureComposite(type: RhoType): boolean {
   if (type.kind === "struct") return type.def.value !== true;
   if (type.kind === "enum") return type.def.inline !== true;
   // A table kind walks its key/value edges through the closure walk (the
@@ -648,7 +652,8 @@ export function externSignatureDiagnostics(
     const ok =
       value === undefined
         ? returnType.kind === "prim" && returnType.name === "unit"
-        : !isObjectValue(value) && !isArrayValue(value) && !isCollectionValue(value);
+        : value.kind === "handle" ||
+          (!isObjectValue(value) && !isArrayValue(value) && !isCollectionValue(value));
     if (!ok) {
       checker.error(
         externRestriction(
@@ -670,7 +675,7 @@ export function externSignatureDiagnostics(
  * the section's import row spells the shape exactly like an export's does,
  * so the law (pub in public, members inside the boundary set) is one law.
  */
-function externClosureVoice(
+export function externClosureVoice(
   checker: Checker,
   fnName: string,
   root: RhoType,

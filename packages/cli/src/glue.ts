@@ -471,6 +471,9 @@ function expectedOf(value: RhoAbiValueType): string {
     const ret = value.result === undefined ? "void" : expectedOf(value.result);
     return `a function of (${parts.join(", ")}) => ${ret}`;
   }
+  if (value.kind === "handle") {
+    return `a ${value.name} host object (an opaque ${value.ns} handle)`;
+  }
   return "a Uint8Array";
 }
 
@@ -512,6 +515,12 @@ function checkExpr(value: RhoAbiValueType, arg: string, charStringMode: boolean)
     return SCALAR_CHECKS[value.name ?? ""]?.(arg);
   }
   if (value.kind === "string") return `typeof ${arg} === "string"`;
+  if (value.kind === "handle") {
+    // A handle is the host's own object (item 80): anything reference-
+    // shaped passes — the module names no fields, the object's face is
+    // the host's.
+    return `(${arg} !== null && ${arg} !== undefined && (typeof ${arg} === "object" || typeof ${arg} === "function"))`;
+  }
   return `${arg} instanceof Uint8Array`;
 }
 
@@ -646,6 +655,9 @@ function descExpected(value: RhoAbiValueType): string {
   if (value.kind === "set") {
     return `a Set whose elements are each ${descExpected(value.elem)}`;
   }
+  if (value.kind === "handle") {
+    return `a ${value.name} host object (the module holds it as an opaque ${value.ns} handle; the same object you passed in answers identity)`;
+  }
   return "a value this module's boundary table maps";
 }
 
@@ -747,6 +759,12 @@ function descNode(value: RhoAbiValueType): unknown {
     // The fn kind: the callable the wrapper builds — no shape walk, the
     // descriptor carries only the expected-phrase the refusals name.
     return { k: "fn", x: descExpected(value) };
+  }
+  if (value.kind === "handle") {
+    // The handle kind (item 80): the host table's row answers the reads —
+    // the descriptor carries the door facts (the materialization tag and
+    // namespace rank the alloc_obj + writes need) and the refusal phrase.
+    return { k: "handle", n: value.name, s: value.size, t: value.tag, ns: value.ns, nsi: value.nsIndex, x: descExpected(value) };
   }
   return {
     k: "result",
@@ -1110,6 +1128,8 @@ class CompositeTsTypes {
   private readonly byKey = new Map<string, string>();
   /** The `export interface`/`export type` lines, in first-use order. */
   readonly decls: string[] = [];
+  /** The opaque handle interfaces (item 80): one named empty face per declared class. */
+  readonly namedInterfaces = new Set<string>();
   /** True once a Result-shaped value crossed (the error class is emitted). */
   hasResult = false;
 
@@ -1231,6 +1251,15 @@ class CompositeTsTypes {
       // The callable the wrapper builds: the invoke-set parameters in
       // order, the result (unit reads void) — rhoValueTsType's fn row.
       return rhoValueTsType(value) ?? "unknown";
+    }
+    if (value.kind === "handle") {
+      // An opaque host handle (item 80): the declaration's own nominal
+      // interface — the module stores and passes the value, the object's
+      // usable face is the host's own. One empty interface per declared
+      // name, emitted beside the other named shapes.
+      const name = this.typeClassName(value.name, value, "obj");
+      this.namedInterfaces.add(name);
+      return name;
     }
     // result: the Err arm rides the module's error class, its payload the type arg.
     // (A parameter's Err arm is handed back as a value — the parameter side's
@@ -1428,6 +1457,9 @@ export function generateGlueDeclarations(
     lines.push("// a struct as an interface, an enum as a discriminated union (payload-less");
     lines.push("// variants are their name strings), Option as `T | null`, and a Result's Err");
     lines.push(`// arm as the ${names.error} class below.`);
+    for (const name of types.namedInterfaces) {
+      lines.push(`export interface ${name} {}`);
+    }
     lines.push(...types.decls);
     if (types.hasResult) {
       lines.push(
@@ -2276,6 +2308,14 @@ export function generateGlue(
           callArgs.push(`t${i}`);
           return;
         }
+        if (param.kind === "handle") {
+          // The handle crosses IN as the module object's pointer; the id
+          // word resolves to the host object the table holds.
+          const desc = JSON.stringify({ n: param.name, x: expectedOf(param) });
+          emit(`      const t${i} = __handleIn(${arg}, ${desc});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
         if (param.kind === "scalar") {
           callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
           return;
@@ -2320,6 +2360,12 @@ export function generateGlue(
         emit("      return r ? 1 : 0;");
       } else if (result.kind === "scalar") {
         emit(`      return ${call};`);
+      } else if (result.kind === "handle") {
+        // The host answers the door with the object; the module receives
+        // its materialized handle (one table reference per crossing — the
+        // drop walk's release pays it back).
+        const desc = JSON.stringify({ n: result.name, s: result.size, t: result.tag, ns: result.ns, nsi: result.nsIndex, x: expectedOf(result) });
+        emit(`      return __handleOut(${call}, ${desc});`);
       } else if (result.kind === "string") {
         emit(`      return __codec.storeString(${key}, ${call});`);
       } else {
@@ -2448,6 +2494,17 @@ export function generateGlue(
   // the interrupt registration refuses by name on every host. A host
   // table for the namespace replaces the group wholesale.
   const hasProcImports = importPairs.some(([m]) => m === "rho_process");
+  // The handle machinery (item 80): one row when any signature carries the
+  // kind — the host table (id -> { obj, count }), the two crossing helpers
+  // (materialize on the way in, resolve on the way out), and the release
+  // the module's `rho.js_release` import lands on. The id space is this
+  // instance's own (a monotonic counter): a stale id can never alias a
+  // fresh row, and the count the release answers is the pin.
+  const hasHandles =
+    abi.imports.some((imp) => imp.params.some((p) => p.kind === "handle") || imp.result?.kind === "handle") ||
+    abi.exports.some(
+      (e) => e.kind === "fn" && (e.params.some((p) => p.kind === "handle") || e.result?.kind === "handle"),
+    );
   if (hasProcImports) {
     emit("  let PROC_CANCELLED = false;");
     emit("  const PROC_FNS = {");
@@ -2458,6 +2515,51 @@ export function generateGlue(
     emit('      refused.name = "RhoRefused";');
     emit("      throw refused;");
     emit("    },");
+    emit("  };");
+    emit("");
+  }
+  if (hasHandles) {
+    emit("  // The handle door's shell allocator: the module exports it for every");
+    emit("  // object-shaped boundary (the exportsurface law), so a signature");
+    emit("  // carrying a handle can always name it. Lazy — M exists after the");
+    emit("  // instantiate, the first call is a crossing.");
+    emit("  const __ALLOC_OBJ = (s, t) => M.rho_abi_alloc_obj(s, t);");
+    emit("  // The host object table (item 80): one entry per crossing-in, the");
+    emit("  // count mirroring the module-side references exactly (one per");
+    emit("  // materialization, one per drop). A host GC sees the object exactly");
+    emit("  // as long as rho does.");
+    emit("  const __handles = new Map();");
+    emit("  let __nextHandleId = 1;");
+    emit("  const __handleOut = (obj, d) => {");
+    emit("    if (obj === null || obj === undefined || (typeof obj !== \"object\" && typeof obj !== \"function\")) {");
+    emit("      throw new TypeError(`the handle value must be ${d.x}`);");
+    emit("    }");
+    emit("    let id = 0;");
+    emit("    for (const [k, row] of __handles) { if (row.obj === obj) { id = k; break; } }");
+    emit("    if (id === 0) { id = __nextHandleId++; __handles.set(id, { obj, count: 0 }); }");
+    emit("    const row = __handles.get(id);");
+    emit("    row.count += 1;");
+    emit("    const ptr = __ALLOC_OBJ(d.s, d.t);");
+    emit("    const v = V();");
+    emit("    v.view.setUint32(ptr + 12, d.nsi, true);");
+    emit("    v.view.setInt32(ptr + 16, id, true);");
+    emit("    return ptr;");
+    emit("  };");
+    emit("  const __handleIn = (ptr, d) => {");
+    emit("    const { view } = V();");
+    emit("    const id = view.getInt32(ptr + 16, true);");
+    emit("    const row = __handles.get(id);");
+    emit("    if (row === undefined) {");
+    emit("      throw new Error(`the module handed back an unknown ${d.n} handle (id ${id}) — the host table has no such entry`);");
+    emit("    }");
+    emit("    return row.obj;");
+    emit("  };");
+    emit("  const __handleRelease = (id) => {");
+    emit("    const row = __handles.get(id);");
+    emit("    if (row === undefined) return __handles.size;");
+    emit("    row.count -= 1;");
+    emit("    if (row.count <= 0) __handles.delete(id);");
+    emit("    return __handles.size;");
     emit("  };");
     emit("");
   }
@@ -2545,6 +2647,18 @@ export function generateGlue(
     emit("        }");
     emit("        imports.rho_process[field] = fallback;");
     emit("      }");
+  }
+  if (hasHandles) {
+    emit("    } else if (module === \"rho\" && field === \"js_release\") {");
+    emit("      // The handles' release door (item 80): the drop walk's branch");
+    emit("      // answers it with the dying handle's id — the entry's module-side");
+    emit("      // count decrements, at zero the host drops its strong reference");
+    emit("      // (a later GC collects the object), and the answer is the table's");
+    emit("      // live entries. An unknown id answers the count unchanged: the");
+    emit("      // release is idempotent, exactly like the closure door's.");
+    emit("      imports.rho = imports.rho ?? {};");
+    emit("      imports.rho.js_release = __handleRelease;");
+    emit("      continue;");
   }
   emit("    } else {");
   emit("      // std's system-service groups carry defaults in the runtime: a library");
@@ -3300,6 +3414,15 @@ export function generateGlue(
         compositePtrs.set(i, `b${i}`);
         return;
       }
+      if (param.kind === "handle") {
+        // The handle materializes at the encode step (the table keeps one
+        // reference per crossing; the module object carries the id). The
+        // pointer joins the call arguments directly.
+        const desc = JSON.stringify({ n: param.name, s: param.size, t: param.tag, ns: param.ns, nsi: param.nsIndex, x: expectedOf(param) });
+        emit(`    const b${i} = __handleOut(arg${i}, ${desc});`);
+        compositePtrs.set(i, `b${i}`);
+        return;
+      }
       if (param.kind === "scalar") return;
       const encoded = `b${i}`;
       if (param.kind === "string") {
@@ -3482,6 +3605,14 @@ export function generateGlue(
         emit("    FREE(r);");
         emit("    return out;");
       }
+    } else if (exp.result !== undefined && exp.result.kind === "handle") {
+      // A handle result (item 80): the module hands back its object's
+      // pointer; the id word resolves through the host table (the entry
+      // lives while any module-side reference does). The table's OWN
+      // reference count is untouched — the host receiving the object holds
+      // its own JS reference, exactly like any return value.
+      emit(`    const r = ${call};`);
+      emit(`    return __handleIn(r, ${JSON.stringify({ n: exp.result.name, x: expectedOf(exp.result) })});`);
     } else if (!richResult) {
       if (exp.result !== undefined && exp.result.kind === "scalar" && exp.result.name === "char" && charString) {
         // A char in the string mapping converts back to a one-character

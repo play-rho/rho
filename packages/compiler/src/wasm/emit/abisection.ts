@@ -266,9 +266,17 @@ export function emitAbiSection(input: AbiSectionInput): void {
    * ever joins the exported-type table or the registry). The structured
    * spelling carries what both the wire writer and the canonical text need.
    */
+  // The namespaces the module's handle edges name: the rank table is the
+  // sorted set (one entry per distinct namespace), written into each handle
+  // edge so a host materializes the object's namespace word without a
+  // second table.
+  const handleNamespaces = new Set<string>();
+  let nsRank: (ns: string) => number = () => 0;
+
   type EdgeSpelling =
     | { readonly t: "ref"; readonly id: number }
     | { readonly t: "scalar"; readonly name: string }
+    | { readonly t: "handle"; readonly size: number; readonly tag: number; readonly ns: string; readonly name: string }
     | { readonly t: "plain"; readonly kind: keyof typeof ABI_VALUE_KIND_CODES }
     | {
         readonly t: "tuple";
@@ -304,6 +312,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
         elems: value.elems.map((e) => ({ offset: e.offset, edge: internEdge(e.value) })),
       };
     }
+    if (value.kind === "handle") {
+      // The nsIndex is not known until every edge has interned (the rank is
+      // the sorted namespace table's); writeEdge fills it.
+      handleNamespaces.add(value.ns);
+      return { t: "handle", size: value.size, tag: value.tag, ns: value.ns, name: value.name };
+    }
     if (value.kind === "array-string") return { t: "plain", kind: "array-string" };
     if (value.kind === "array-ref") return { t: "single", kind: "array-ref", elem: internEdge(value.elem) };
     if (value.kind === "map") return { t: "pair", key: internEdge(value.key), value: internEdge(value.value) };
@@ -328,6 +342,8 @@ export function emitAbiSection(input: AbiSectionInput): void {
         return `ref(${spelling.id})`;
       case "scalar":
         return `scalar:${spelling.name}`;
+      case "handle":
+        return `handle ${JSON.stringify(spelling.ns)}:${JSON.stringify(spelling.name)} @${spelling.tag}`;
       case "plain":
         return spelling.kind;
       case "tuple":
@@ -378,6 +394,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
         writeEdge(out, spelling.key);
         writeEdge(out, spelling.value);
         return;
+      case "handle":
+        // The reader's order (self-delimiting): tag, namespace rank, then
+        // the two length-prefixed names (namespace, declared name) — the
+        // object size is the kind's own constant (20), never spelled.
+        out.byte(ABI_VALUE_KIND_CODES.handle).u32(spelling.tag).u32(nsRank(spelling.ns)).name(spelling.ns).name(spelling.name);
+        return;
       case "fn":
         out.byte(ABI_VALUE_KIND_CODES.fn).u32(spelling.area).u32(spelling.slots.length);
         for (const s of spelling.slots) {
@@ -419,6 +441,10 @@ export function emitAbiSection(input: AbiSectionInput): void {
     params: fn.params.map((p) => internEdge(boundaryAbiValue(p.type)!)),
     result: fn.wasmRet === "none" ? undefined : internEdge(boundaryAbiValue(fn.retType)!),
   }));
+  // Every edge has interned: the namespace table is final, so the ranks bind.
+  const nsList = [...handleNamespaces].sort();
+  nsRank = (ns) => nsList.indexOf(ns);
+
 
   // -- the records ---------------------------------------------------------
 

@@ -23,6 +23,8 @@ import {
   ExprStmt,
   FieldExpr,
   ExternDecl,
+  ExternTypeDecl,
+  ExternTypeMember,
   FnDecl,
   ForIterable,
   ForStmt,
@@ -1059,7 +1061,7 @@ class Parser {
    * is bounded: everything up to the next top-level `;` or item keyword is
    * skipped, so the misspelling reports once.
    */
-  private parseExternDecl(attributes: Attribute[]): ExternDecl {
+  private parseExternDecl(attributes: Attribute[]): ExternDecl | ExternTypeDecl {
     const start = this.advance().span;
 
     let module = "";
@@ -1072,6 +1074,15 @@ class Parser {
         `expected the extern's module name as a string literal (for example "env"), found ${this.tokenDesc(modTok)}`,
         modTok.span,
       );
+    }
+
+    // The handle form (`extern "ns" type Name;` / `extern "ns" class Name
+    // { ... }` — the item-80 declarations): the contextual `type`/`class`
+    // word right after the module string picks the opaque-reference
+    // declaration; anything else keeps the function path.
+    const formTok = this.peek();
+    if (formTok.kind === "Ident" && (formTok.text === "type" || formTok.text === "class")) {
+      return this.parseExternTypeDecl(formTok.text === "class", attributes);
     }
 
     // The optional mark: `extern "env" optional fn now();` — the host may
@@ -1127,6 +1138,177 @@ class Parser {
     }
     if (returnType !== undefined) decl.returnType = returnType;
     return decl;
+  }
+
+  /**
+   * `extern "ns" type Name;` and `extern "ns" class Name { members }` —
+   * the opaque host-object declarations (item 80). The bare `type` form
+   * ends at `;`; the `class` form carries a body whose members mirror the
+   * host surface: `new(params);` (the constructor), `static fn name(...);`
+   * (a static), `fn name(self, ...);` (a method, the receiver spelled
+   * `self` first), `get name() -> T;` and `set name(value: T);` (the
+   * accessors). Members end at `;` — none carries a rho body. A stray body
+   * brace recovers to the member boundary, so the one error stands.
+   */
+  private parseExternTypeDecl(isClass: boolean, attributes: Attribute[]): ExternTypeDecl {
+    const start = this.prev().span; // the module string's span, advanced past
+    const formTok = this.prev();
+    this.advance(); // the `type`/`class` word
+    const nameTok = this.expect("Ident", isClass ? "class name" : "type name");
+    const name = nameTok?.text ?? RECOVERY_NAME;
+    const nameSpan = nameTok?.span ?? this.peek().span;
+    const members: ExternTypeMember[] = [];
+    let end: Span | undefined;
+    if (!isClass) {
+      const semi = this.expect("Semi", "';' after the extern type declaration");
+      end = semi?.span ?? this.prev().span;
+    } else {
+      const brace = this.expect("LBrace", "'{' to open the extern class's member list (or spell the bare 'extern \"ns\" type Name;' form)");
+      if (brace !== undefined) {
+        while (!this.atEof() && !this.at("RBrace")) {
+          const member = this.parseExternTypeMember();
+          if (member !== undefined) members.push(member);
+        }
+        const closing = this.expect("RBrace", "'}' to close the extern class's member list");
+        end = closing?.span ?? this.prev().span;
+      } else {
+        end = this.prev().span;
+      }
+    }
+    const decl: ExternTypeDecl = {
+      kind: "ExternTypeDecl",
+      ns: unescapeStringLiteral(formTok.text),
+      isClass,
+      name,
+      nameSpan,
+      members,
+      span: mergeSpans(start, end),
+    };
+    if (attributes.length > 0) decl.attributes = attributes;
+    return decl;
+  }
+
+  /**
+   * One extern class member, up to its `;`. The member kind is the
+   * contextual head: `new` (the constructor), `static` (a static follows),
+   * `get` (the accessor read), `set` (the accessor write), or `fn` (a
+   * method). Everything else reports once and skips to the member
+   * boundary, so a misspelled head cannot cascade.
+   */
+  private parseExternTypeMember(): ExternTypeMember | undefined {
+    const headTok = this.peek();
+    if (headTok.kind === "Fn") {
+      this.advance();
+      const nameTok = this.expect("Ident", "method name");
+      const name = nameTok?.text ?? RECOVERY_NAME;
+      const nameSpan = nameTok?.span ?? this.peek().span;
+      const params = this.parseParamList();
+      let returnType: TypeExpr | undefined;
+      if (this.eat("Arrow")) returnType = this.parseTypeExpr();
+      const semi = this.expect("Semi", "';' after the method declaration (a member carries no body)");
+      this.skipExternMemberRemainder();
+      const span = mergeSpans(nameSpan, semi?.span ?? this.prev().span);
+      return { kind: "method", name, nameSpan, params, ...(returnType !== undefined ? { returnType } : {}), span };
+    }
+    if (headTok.kind === "Ident" && headTok.text === "new") {
+      const nameSpan = headTok.span;
+      this.advance();
+      const params = this.parseParamList();
+      if (this.eat("Arrow")) {
+        this.error("a constructor declares no result type — it builds the class's own handle", this.prev().span);
+        this.parseTypeExpr();
+      }
+      const semi = this.expect("Semi", "';' after the constructor declaration");
+      this.skipExternMemberRemainder();
+      const span = mergeSpans(nameSpan, semi?.span ?? this.prev().span);
+      return { kind: "constructor", params, span };
+    }
+    if (headTok.kind === "Ident" && headTok.text === "static") {
+      this.advance();
+      const fnTok = this.expect("Fn", "'fn' after 'static'");
+      if (fnTok === undefined) {
+        this.skipExternMemberRemainder();
+        return undefined;
+      }
+      const nameTok = this.expect("Ident", "static member name");
+      const name = nameTok?.text ?? RECOVERY_NAME;
+      const nameSpan = nameTok?.span ?? this.peek().span;
+      const params = this.parseParamList();
+      let returnType: TypeExpr | undefined;
+      if (this.eat("Arrow")) returnType = this.parseTypeExpr();
+      const semi = this.expect("Semi", "';' after the static member declaration");
+      this.skipExternMemberRemainder();
+      const span = mergeSpans(nameSpan, semi?.span ?? this.prev().span);
+      return { kind: "static", name, nameSpan, params, ...(returnType !== undefined ? { returnType } : {}), span };
+    }
+    if (headTok.kind === "Ident" && headTok.text === "get") {
+      const nameSpan = headTok.span;
+      this.advance();
+      const nameTok = this.expect("Ident", "accessor name");
+      const name = nameTok?.text ?? RECOVERY_NAME;
+      // The empty parens are the canonical spelling (`get name() -> T;`);
+      // a parameter spelled inside refuses — the read carries the receiver
+      // only. The recovery skips to the member boundary.
+      if (this.at("LParen")) {
+        const params = this.parseParamList();
+        if (params.length > 0) {
+          this.error("a getter takes no parameters — the read carries the receiver only", headTok.span);
+        }
+      }
+      let returnType: TypeExpr | undefined;
+      if (this.eat("Arrow")) returnType = this.parseTypeExpr();
+      const semi = this.expect("Semi", "';' after the getter declaration");
+      this.skipExternMemberRemainder();
+      const span = mergeSpans(nameSpan, semi?.span ?? this.prev().span);
+      return { kind: "getter", name, nameSpan, ...(returnType !== undefined ? { returnType } : {}), span };
+    }
+    if (headTok.kind === "Ident" && headTok.text === "set") {
+      const nameSpan = headTok.span;
+      this.advance();
+      const nameTok = this.expect("Ident", "accessor name");
+      const name = nameTok?.text ?? RECOVERY_NAME;
+      const params = this.parseParamList();
+      if (this.at("Arrow")) {
+        this.error("a setter declares no result type — the write answers unit", this.peek().span);
+        this.advance();
+        this.parseTypeExpr();
+      }
+      const semi = this.expect("Semi", "';' after the setter declaration");
+      this.skipExternMemberRemainder();
+      const span = mergeSpans(nameSpan, semi?.span ?? this.prev().span);
+      const fallback: Param = {
+        name: RECOVERY_NAME,
+        nameSpan,
+        type: { kind: "NamedType", name: "i32", typeArgs: [], span: nameSpan },
+        span: mergeSpans(nameSpan, nameSpan),
+      };
+      const param = params[0] ?? fallback;
+      if (params.length !== 1) {
+        this.error("a setter takes exactly one parameter — the written value", nameSpan);
+      }
+      return { kind: "setter", name, nameSpan, param, span };
+    }
+    this.error(
+      `expected a class member ('new', 'static fn', 'fn', 'get' or 'set'), found ${this.tokenDesc(headTok)}`,
+      headTok.span,
+    );
+    this.skipExternMemberRemainder();
+    return undefined;
+  }
+
+  /** Skip a member's stray remainder to its `;` or the next member head. */
+  private skipExternMemberRemainder(): void {
+    while (!this.atEof() && !this.at("Semi") && !this.at("RBrace")) {
+      const t = this.peek();
+      if (
+        t.kind === "Ident" && (t.text === "new" || t.text === "static" || t.text === "get" || t.text === "set")
+      ) {
+        return; // the next member head: leave it for the loop
+      }
+      if (t.kind === "Fn") return;
+      this.advance();
+    }
+    this.eat("Semi");
   }
 
   /**

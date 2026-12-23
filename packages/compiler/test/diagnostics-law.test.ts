@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0248 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0250 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -128,9 +128,11 @@ describe("diagnostics numbering law", () => {
     // parameter's law), E0245 the real-time allocation law (the
     // #[real_time] transitive proof's refusal), the fn-value position
     // family (E0246 — an fn value crosses OUT only as an extern's
-    // parameter) and the fn invoke set family (E0247 — the callback's
-    // signature carries the invoke set within the area bound) — so the
-    // next family takes E0248 —
+    // parameter), the fn invoke set family (E0247 — the callback's
+    // signature carries the invoke set within the area bound), the handle
+    // capability law (E0248 — an extern handle is a capability: no clone,
+    // no export-side mark) and the extern class member law (E0249 — one
+    // host door per declared shape) — so the next family takes E0250 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -157,7 +159,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0248");
+    assert.equal(documented.get("E02"), "E0250");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

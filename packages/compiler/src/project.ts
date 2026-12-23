@@ -1594,6 +1594,25 @@ function rewriteModule(
     } else if (item.kind === "ExtDecl") {
       rewriteExtDecl(item, ctx);
       out.push(item);
+    } else if (item.kind === "ExternTypeDecl") {
+      // An opaque handle declaration (item 80): the type name mangles like
+      // any declaration's, the member doors' types rewrite like any type
+      // position (the doors are the module's own imports, so a second
+      // module declaring one namespace's class binds its own doors).
+      if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
+      for (const member of item.members) {
+        if (member.kind === "getter") {
+          if (member.returnType !== undefined) rewriteTypeExpr(member.returnType, ctx);
+        } else if (member.kind === "setter") {
+          rewriteTypeExpr(member.param.type, ctx);
+        } else if (member.kind === "constructor") {
+          for (const param of member.params) rewriteTypeExpr(param.type, ctx);
+        } else {
+          for (const param of member.params) rewriteTypeExpr(param.type, ctx);
+          if (member.returnType !== undefined) rewriteTypeExpr(member.returnType, ctx);
+        }
+      }
+      out.push(item);
     }
   }
   emitShadowLints(ctx);

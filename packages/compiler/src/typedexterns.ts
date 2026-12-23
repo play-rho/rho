@@ -131,6 +131,62 @@ export function typedExternImports(
     return (fn as (len: number, kind: number) => number)(len, kind);
   };
 
+  /**
+   * The host object table (item 80): one entry per crossing-in, the count
+   * mirroring the module-side references exactly — one keep per
+   * materialization (a handle RESULT the host answers), one release per
+   * module-side drop (the `rho.js_release` import this layer provides when
+   * any declared signature carries the kind). The id space is this
+   * wrapper's own (a monotonic counter): a stale id can never alias a
+   * fresh row.
+   */
+  const handleTable = new Map<number, { obj: unknown; count: number }>();
+  let nextHandleId = 1;
+  const ALLOC_OBJ_KIND = 20; // the handle object's size (header 16 + ns 4 + id 4)
+
+  /**
+   * Materialize the module-side handle for one JS object: the table keeps
+   * one reference per crossing, the object carries the namespace rank at
+   * +12 and the id at +16 (the record's own numbers), the pointer returns.
+   */
+  const makeHandle = (value: Extract<RhoAbiValueType, { kind: "handle" }>, obj: unknown, key: string): number => {
+    const fn = instance?.exports["rho_abi_alloc_obj"];
+    if (typeof fn !== "function") {
+      throw new TypeError(`${key}: the module exports no rho_abi_alloc_obj — a handle result cannot materialize`);
+    }
+    if (obj === null || obj === undefined || (typeof obj !== "object" && typeof obj !== "function")) {
+      throw resultTypeError(key, `a ${value.name} host object (an opaque ${value.ns} handle)`);
+    }
+    let id = 0;
+    for (const [k, row] of handleTable) {
+      if (row.obj === obj) {
+        id = k;
+        break;
+      }
+    }
+    if (id === 0) {
+      id = nextHandleId++;
+      handleTable.set(id, { obj, count: 0 });
+    }
+    handleTable.get(id)!.count += 1;
+    const ptr = (fn as (size: number, tag: number) => number)(ALLOC_OBJ_KIND, value.tag);
+    const { view } = views();
+    view.setUint32(ptr + 12, value.nsIndex, true);
+    view.setInt32(ptr + 16, id, true);
+    return ptr;
+  };
+
+  /** Resolve one handle pointer to its host object (the table's row). */
+  const readHandle = (value: Extract<RhoAbiValueType, { kind: "handle" }>, ptr: number): unknown => {
+    const { view } = views();
+    const id = view.getInt32(ptr + 16, true);
+    const row = handleTable.get(id);
+    if (row === undefined) {
+      throw new TypeError(`the module handed back an unknown ${value.name} handle (id ${id}) — the host table has no such entry`);
+    }
+    return row.obj;
+  };
+
   /** The typed scalar-array kinds' exact JS class, or null for bool. */
   const ARRAY_CLASSES: Record<string, any> = {
     "array-i32": Int32Array,
@@ -150,6 +206,11 @@ export function typedExternImports(
    */
   const decodeParam = (value: RhoAbiValueType, ptr: number): unknown => {
     const { view, bytes } = views();
+    if (value.kind === "handle") {
+      // The id word resolves through the table — the object the host
+      // passed in answers identity (the same object out).
+      return readHandle(value, ptr);
+    }
     if (value.kind === "string") {
       const len = view.getUint32(ptr + 12, true);
       return decoder.decode(bytes.subarray(ptr + 24, ptr + 24 + len));
@@ -231,6 +292,9 @@ export function typedExternImports(
   /** Marshal one rich result into the pointer the module receives. */
   const result = (value: RhoAbiValueType, key: string, ret: unknown): number => {
     if (ret === null || ret === undefined) return 0;
+    if (value.kind === "handle") {
+      return makeHandle(value, ret, key);
+    }
     if (value.kind === "string") {
       if (typeof ret !== "string") throw resultTypeError(key, "a string");
       const encoded = encoder.encode(ret);
@@ -490,8 +554,28 @@ export function typedExternImports(
     }
     covered.push(key);
   }
+  // The release import joins the returned object when any declared
+  // signature carries a handle: the module's drop walk answers it with the
+  // dying handle's id, the entry's count decrements, at zero the row
+  // drops (the host's strong reference goes with it). The answer is the
+  // table's live entries; an unknown id answers the count unchanged (the
+  // release is idempotent, exactly like the closure door's).
+  const carriesHandles = declared.some(
+    (imp) => imp.params.some((p) => p.kind === "handle") || imp.result?.kind === "handle",
+  );
+  if (carriesHandles) {
+    imports.rho = imports.rho ?? {};
+    (imports.rho as Record<string, (...args: unknown[]) => unknown>).js_release = (raw: unknown) => {
+      const id = raw as number;
+      const row = handleTable.get(id);
+      if (row === undefined) return handleTable.size;
+      row.count -= 1;
+      if (row.count <= 0) handleTable.delete(id);
+      return handleTable.size;
+    };
+  }
   if (covered.length === 0) {
-    return { imports: {}, attach: () => {}, covered, optionalBindings: [] };
+    return { imports: carriesHandles ? imports : {}, attach: () => {}, covered, optionalBindings: [] };
   }
   return {
     imports,
