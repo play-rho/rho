@@ -117,8 +117,8 @@ const LIB_PKG = new Map([
   ["csv", ["csv"]],
   ["ini", ["ini"]],
   ["xml", ["xml"]],
-  ["graphics", ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf"]],
-  ["audio", ["audio", "dsp", "wav", "video"]],
+  ["graphics", ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"]],
+  ["audio", ["audio", "dsp", "wav", "video", "blocks"]],
   ["web", ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
 ]);

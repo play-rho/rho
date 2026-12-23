@@ -79,14 +79,14 @@ export async function recordRealEncoderSession(options: {
   height: number;
 }): Promise<RealEncoderSession> {
   const { name, codec, width, height } = options;
-  const chunks: { bytes: Uint8Array; key: boolean }[] = [];
+  const chunks: { bytes: Uint8Array; key: boolean; timestampUs: bigint }[] = [];
   let decoderConfig: VideoDecoderConfig | undefined;
   let encodeError: string | undefined;
   const encoder = new VideoEncoder({
     output: (chunk, metadata) => {
       const bytes = new Uint8Array(chunk.byteLength);
       chunk.copyTo(bytes);
-      chunks.push({ bytes, key: chunk.type === "key" });
+      chunks.push({ bytes, key: chunk.type === "key", timestampUs: BigInt(chunk.timestamp) });
       if (decoderConfig === undefined && metadata?.decoderConfig !== undefined) {
         decoderConfig = metadata.decoderConfig;
       }
@@ -124,7 +124,7 @@ export async function recordRealEncoderSession(options: {
       codec,
       width,
       height,
-      chunks: chunks.map((chunk) => ({ bytes: chunk.bytes, key: chunk.key })),
+      chunks: chunks.map((chunk) => ({ bytes: chunk.bytes, key: chunk.key, timestampUs: chunk.timestampUs })),
     },
     decoderConfig,
     sourceBytes: canonicalFrameBytes(width, height),

@@ -828,51 +828,28 @@ output feeds the "why is my module large" walkthrough (item 123).
 
 ## The standard library and the platform libraries
 
-### 107. The platform libraries' remainder
+### 107. The platform libraries' remainder — the measured scenarios
 
-**Why.** The host bindings carry the bytes across; the libraries that
-work on them are the remainder, and its size is the problem: listed
-whole — Canvas 2D beyond bilinear, the CPU side of WebGL/WebGPU, the
-Web Audio DSP rack, the WebCodecs pipeline — it reads as one item and
-lands as none. What follows is the list, cut once: what the first
-release ships, and what is deferred and says so.
+**Why.** The libraries landed (the CHANGELOG's Unreleased entry names
+every surface and its driver): the graphics tone and resampling and
+compositing and color-space additions with the canvas bridge, the full
+DSP rack with the streaming block path and the envelope, the WebCodecs
+timestamps and YUV views and pipeline, the CPU side of WebGL/WebGPU
+(bounding volumes, frustum culling, content generation, the half-float
+bulk storage, the division of labour on the mesh unit's page). The
+deferred list is on the site's std page with its reason. What remains of
+the acceptance is the one-time measurement: the three scenarios' budgets.
 
-**Change.** Each library feature lands in its package (`graphics`, `audio`,
-`web`) with a kernel, a reference implementation it agrees with (bit-exact
-where the operation is exact) and a recorded-host test where a host is
-involved; the generated worklet glue (the author writes only signal code;
-a module that loads in a worklet scope with no WASI imports) rides item
-83 and item 52's `wasi = "none"` tier. *The first release ships:*
-- `graphics` — the host decode/encode bridge (`createImageBitmap`, the
-  offscreen canvas); a separable Gaussian blur (a box blur and a 3×3
-  convolution exist); levels and curves; premultiplied alpha with the
-  Porter-Duff operators (only `over` exists); the sRGB, linear and OKLab
-  conversions (only HSL exists); Lanczos-3 and area downsampling
-  (bilinear and bicubic exist);
-- `audio` — band-limited oscillators; the RBJ biquad family in full (a
-  low-pass and a high-pass exist); a streaming block interface; an
-  envelope generator; the delay-based effects (echo, chorus); one
-  convolution reverb (a block convolution and an FFT exist); a
-  compressor/limiter; and the STFT;
-- `web` (WebCodecs) — the 64-bit microsecond timestamps with a stated
-  wrap rule, YUV frame views, and a sequential decode → process →
-  encode pipeline;
-- the CPU side of WebGL/WebGPU — bounding volumes and frustum culling,
-  content generation, the half-float storage types (item 130), and the
-  division of labour against compute shaders written down.
-*Deferred, and recorded here as deferred:* separable and arbitrary-radius
-morphology (the 3×3 forms exist), dithering, anti-aliased shape
-rasterization, wide gamut and HDR, parallel tiles (after item 102's
-phase 3), skinning, voice management, glitch detection, worker pipelines
-with backpressure, camera and screen capture (the async form of item
-83), and audio alongside video — each returns as its own item when a
-program asks for it.
+**Change.** Measure the three scenarios once through the real hosts and
+record the budgets beside the libraries: a minute of audio callbacks
+with zero overruns (the offline engine and the worklet path); the
+target frame rate at 1080p over the recorded WebGL/WebGPU draw; a
+stable frame rate at a stated particle count on the CPU-side cull path.
+The scenarios ride the browser leg (`pnpm test:browser`); the budgets
+live in `lab/results/` with the load named beside every number.
 
-**Acceptance.** One driver per shipped feature with its reference
-agreement; the three scenarios measured once and their budgets recorded
-(zero overruns in a minute of callbacks; the target frame rate at 1080p;
-a stable frame rate at a stated particle count); the deferred list is on
-the site's library pages with its reason.
+**Acceptance.** The three scenario runs exist, their budgets are
+recorded, and a red budget names the regression.
 
 ### 108. The protocol toolkit's first cut, Web MIDI, and the other host APIs
 
@@ -1558,7 +1535,8 @@ Wave 4 — performance
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
-  107 and 108 the first-release library list · 90 slices 2–3 ·
+  107 the measured scenarios · 108 the first-release library list ·
+  90 slices 2–3 ·
   55 the site follows the placement ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·

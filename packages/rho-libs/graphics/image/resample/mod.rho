@@ -1,6 +1,7 @@
 /// resample — the geometry and filtering half of image: grayscale,
-/// bilinear and bicubic resizing, cropping, the flips and the 3x3
-/// convolution, with the blur and the morphology beside it.
+/// bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips
+/// and the 3x3 convolution, with the box blur, the fixed-point Gaussian
+/// blur and the morphology beside it.
 ///
 /// THE KERNELS' SHAPE LAWS. The 1.2.0 kernels carry them over — the box
 /// blur, the 3x3 morphology and its composites and the bicubic resampler
@@ -379,6 +380,286 @@ pub fn resizeBicubic(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
       x += 1;
     }
     y += 1;
+  }
+  Result.Ok(out)
+}
+
+// ------------------------------------------------- lanczos and area --
+
+// The Lanczos window at parameter a: sinc(x) * sinc(x / a) inside
+// (-a, a), 0 outside, sinc(0) = 1 spelled as its own case (the sinc's
+// sin(pi x)/(pi x) limit).
+fn lanczosKernel(x: f64, a: f64) -> f64 {
+  let ax = if x < 0.0 {
+    0.0 - x
+  } else {
+    x
+  };
+  if ax >= a {
+    0.0
+  } else {
+    if ax == 0.0 {
+      1.0
+    } else {
+      let piX = math.acos(-1.0) * ax;
+      let s = math.sin(piX) / piX;
+      let piXa = piX / a;
+      s * math.sin(piXa) / piXa
+    }
+  }
+}
+
+/// Lanczos-3 resize to `w2` x `h2` (both at least 1): the separable
+/// windowed-sinc filter, a = 3 — each destination pixel reads the source
+/// window its scale names (the support is 3 source pixels on an upscale,
+/// 3 * (srcSize / dstSize) on a downscale, so the filter widens with the
+/// decimation the way the resampling law wants), the weights are the
+/// kernel at the pixel centers over their sum, and the passes run
+/// horizontal then vertical with each pass rounding half up into bytes
+/// (`clampByte`'s law, the sample mapping `resizeBilinear` states —
+/// `(dst + 0.5) * srcSize / dstSize - 0.5`, clamped at the edges). The
+/// exact corners: same-size is the bit-for-bit identity (every window is
+/// the pixel alone, its weight 1), a constant image passes through
+/// unchanged (the weights sum to exactly 1.0 and stay there), and the
+/// grid points of an integer-scale upscale keep their source values where
+/// the kernel's zero crossings sit on them. The kernel is transcendental,
+/// so the general answer is pinned by the drivers against the unit's own
+/// recorded vectors — the identity laws are the bit-exact part. The
+/// weights live in f64; nothing is allocated per pixel beyond the two
+/// passes' buffers. Fresh image; the argument's pixels are untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The identity: same size in, same bytes out, bit for bit.
+///   let mut img = image.newImage(2, 1);
+///   img.pixels[0] = 10;
+///   img.pixels[1] = 20;
+///   img.pixels[2] = 30;
+///   img.pixels[3] = 40;
+///   img.pixels[4] = 50;
+///   img.pixels[5] = 60;
+///   match image.resizeLanczos3(img, 2, 1) {
+///     Result.Ok(out) => println("${out.pixels[0]} ${out.pixels[5]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `10 60` — the identity law on the whole pixel run.
+pub fn resizeLanczos3(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
+  if w2 < 1 || h2 < 1 {
+    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+  }
+  let mut out = resizeLanczosAxis(img, w2, img.height, true);
+  out = resizeLanczosAxis(out, w2, h2, false);
+  Result.Ok(out)
+}
+
+// One axis of the Lanczos walk: `horizontal` squeezes the width to `w2`
+// (height untouched), the vertical pass the height. The weights build per
+// destination row/column once, normalized to sum exactly 1.0 in f64.
+fn resizeLanczosAxis(img: Image, w2: i32, h2: i32, horizontal: bool) -> Image {
+  let srcSize = if horizontal { img.width } else { img.height };
+  let dstSize = if horizontal { w2 } else { h2 };
+  let scale = if dstSize < srcSize {
+    srcSize as f64 / dstSize as f64
+  } else {
+    1.0
+  };
+  let support = 3.0 * scale;
+  // The per-destination-column (or -row) plan: first and last source
+  // index, the normalized weights.
+  let mut lo: Array[i32] = Array.new(dstSize);
+  let mut hi: Array[i32] = Array.new(dstSize);
+  let mut wts: Array[Array[f64]] = Array.new(dstSize);
+  let mut d = 0;
+  while d < dstSize {
+    let center = (d as f64 + 0.5) * srcSize as f64 / dstSize as f64 - 0.5;
+    let mut first = (center - support) as i32 - 1;
+    if first < 0 {
+      first = 0;
+    }
+    let mut last = (center + support) as i32 + 1;
+    if last > srcSize - 1 {
+      last = srcSize - 1;
+    }
+    let mut ws: Array[f64] = Array.new();
+    let mut sum = 0.0;
+    let mut s = first;
+    while s <= last {
+      let dist = (s as f64 - center) / scale;
+      let wt = lanczosKernel(dist, 3.0);
+      ws.push(wt);
+      sum += wt;
+      s += 1;
+    }
+    // The exact-1.0 renormalization: the drift lands on the strongest
+    // tap, keeping the sum exactly 1.0 (the constant-image law's anchor).
+    let mut peak = 0;
+    let mut pk = 1;
+    while pk < ws.len() {
+      if ws[pk] > ws[peak] {
+        peak = pk;
+      }
+      pk += 1;
+    }
+    let drift = 1.0 - sum;
+    ws.set(peak, ws[peak] + drift);
+    lo.push(first);
+    hi.push(last);
+    wts.push(ws);
+    d += 1;
+  }
+  let wOut = if horizontal { w2 } else { img.width };
+  let hOut = if horizontal { img.height } else { h2 };
+  let mut out = blankImage(wOut, hOut);
+  let mut y = 0;
+  while y < hOut {
+    let mut x = 0;
+    while x < wOut {
+      let mut c = 0;
+      while c < 3 {
+        let mut acc = 0.0;
+        let mut s = lo[if horizontal { x } else { y }];
+        let end = hi[if horizontal { x } else { y }];
+        let ws = wts[if horizontal { x } else { y }];
+        let mut wi = 0;
+        while s <= end {
+          let v = if horizontal {
+            img.pixels[(y * img.width + s) * 3 + c]
+          } else {
+            img.pixels[(s * img.width + x) * 3 + c]
+          };
+          acc += ws[wi] * v as f64;
+          wi += 1;
+          s += 1;
+        }
+        out.pixels.push(clampByte(acc));
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+/// The area average, downscale-only, to `w2` x `h2`: each destination
+/// pixel averages the EXACT source rectangle it covers — the box
+/// `(dst * srcSize / dstSize, (dst + 1) * srcSize / dstSize)` on each
+/// axis, the source pixels of the box weighted by their true overlap
+/// (integers in 255ths of nothing: the weights are the overlap products
+/// `Ox * Oy` in scaled units whose whole-window sum is exactly
+/// `srcW * srcH`), and the one divide rounds half up. This is the direct
+/// 2D area average, not a box filter on samples: a 2x shrink averages
+/// each 2x2 block exactly, an uneven shrink weights the straddled edge
+/// pixels by the fraction each contributes. The exact corners: same-size
+/// is the bit-for-bit identity, a constant image passes through unchanged,
+/// and an exact integer shrink is the plain block average. The laws:
+/// `w2 <= width` and `h2 <= height` (the area filter is a downscale's
+/// tool; an upscale refuses with BadArgs, pos 0), both at least 1, and
+/// the exact sums need `srcW * srcH <= 2^31` (a two-gigapixel source
+/// refuses the same way). The arithmetic is exact i64 end to end — the
+/// answer is the direct average bit for bit, the separability the box
+/// blur's own. Fresh image; the argument's pixels are untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The exact 2x shrink: each destination pixel is its 2x2 block's
+///   // plain average, round half up.
+///   let mut img = image.newImage(2, 2);
+///   img.pixels[0] = 10;
+///   img.pixels[1] = 20;
+///   img.pixels[2] = 30;
+///   img.pixels[3] = 40;
+///   img.pixels[4] = 50;
+///   img.pixels[5] = 60;
+///   img.pixels[6] = 70;
+///   img.pixels[7] = 80;
+///   img.pixels[8] = 90;
+///   img.pixels[9] = 100;
+///   img.pixels[10] = 110;
+///   img.pixels[11] = 120;
+///   match image.resizeArea(img, 1, 1) {
+///     Result.Ok(out) => println("${out.pixels[0]} ${out.pixels[1]} ${out.pixels[2]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `55 65 75` — the 2x2 block average per channel: the red bytes
+/// 10, 40, 70, 100 average to 55, the greens to 65, the blues to 75.
+pub fn resizeArea(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
+  if w2 < 1 || h2 < 1 || w2 > img.width || h2 > img.height {
+    return Result.Err(ImageErr.BadArgs("area resize needs 1 <= dst <= src per axis", 0));
+  }
+  if img.width as i64 * img.height as i64 > 2147483648 {
+    return Result.Err(ImageErr.BadArgs("area resize needs srcW * srcH <= 2^31", 0));
+  }
+  let sw = img.width;
+  let sh = img.height;
+  let dw = w2;
+  let dh = h2;
+  let mut out = blankImage(w2, h2);
+  let denom: i64 = sw as i64 * sh as i64;
+  let mut dy = 0;
+  while dy < h2 {
+    // The row window in scaled units (source-space multiplied by dh):
+    // [dy * sh, (dy + 1) * sh); source row sy covers [sy * dh,
+    // (sy + 1) * dh) and weighs its overlap. The overlaps' sum over the
+    // window is exactly sh, the axis law the denominator reads. The edge
+    // products live in i64 (math.minI64/maxI64), so the exactness never
+    // leans on the sides staying small.
+    let yTop = dy as i64 * sh as i64;
+    let yEdge = (dy as i64 + 1) * sh as i64;
+    let y0 = (yTop / dh as i64) as i32;
+    let mut y1 = ((yEdge + dh as i64 - 1) / dh as i64) as i32;
+    if y1 > sh {
+      y1 = sh;
+    }
+    let mut dx = 0;
+    while dx < w2 {
+      let xLeft = dx as i64 * sw as i64;
+      let xEdge = (dx as i64 + 1) * sw as i64;
+      let x0 = (xLeft / dw as i64) as i32;
+      let mut x1 = ((xEdge + dw as i64 - 1) / dw as i64) as i32;
+      if x1 > sw {
+        x1 = sw;
+      }
+      let mut acc0: i64 = 0;
+      let mut acc1: i64 = 0;
+      let mut acc2: i64 = 0;
+      let mut sy = y0;
+      while sy < y1 {
+        let oy = math.minI64((sy + 1) as i64 * dh as i64, yEdge) - math.maxI64(sy as i64 * dh as i64, yTop);
+        let mut sx = x0;
+        while sx < x1 {
+          let ox = math.minI64((sx + 1) as i64 * dw as i64, xEdge) - math.maxI64(sx as i64 * dw as i64, xLeft);
+          let wt = ox * oy;
+          let at = (sy * sw + sx) * 3;
+          acc0 += img.pixels[at] as i64 * wt;
+          acc1 += img.pixels[at + 1] as i64 * wt;
+          acc2 += img.pixels[at + 2] as i64 * wt;
+          sx += 1;
+        }
+        sy += 1;
+      }
+      out.pixels.push(((acc0 * 2 + denom) / (denom * 2)) as i32);
+      out.pixels.push(((acc1 * 2 + denom) / (denom * 2)) as i32);
+      out.pixels.push(((acc2 * 2 + denom) / (denom * 2)) as i32);
+      dx += 1;
+    }
+    dy += 1;
   }
   Result.Ok(out)
 }

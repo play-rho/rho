@@ -77,6 +77,39 @@ export function driverLines(name, withClock = false, extraOpts = undefined) {
   return runDriver(readFileSync(join(testsDir, name), "utf8"), join(testsDir, name), withClock, extraOpts);
 }
 
+/**
+ * The std/test suite drivers (the exit-code style): a `std/tests/*.rho`
+ * program whose in-code `std/test` checks pin the unit's laws, judged by
+ * its run's exit status. Compiles under the std tests' resolver, asserts
+ * the compile and the RC balance, runs `main` once, and answers
+ * `{ rc, live, stdout, source }` — rc 0 only when every check passed,
+ * live the leak census the caller pins at 0.
+ */
+export async function suiteDriver(name) {
+  const source = readFileSync(join(testsDir, name), "utf8");
+  const project = compileProject(source, {
+    path: join(testsDir, name),
+    scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+    resolve: diskResolver(),
+  });
+  assert.equal(
+    project.result.ok,
+    true,
+    `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+  const stdout = { text: "" };
+  const instance = await instantiateRho(
+    project.result.wasm.slice(),
+    (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    },
+  );
+  const rc = instance.exports.main();
+  const live = instance.exports.__rho_live_objects();
+  return { rc, live, stdout: stdout.text, source };
+}
+
 /** rho's float printing is the shortest round-trip form; parse it back. */
 export function toNum(line) {
   if (line === "inf") return Infinity;

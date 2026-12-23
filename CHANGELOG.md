@@ -8,6 +8,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the platform libraries' remainder** (item 107) — the first-release
+  library cut, each surface with its in-code driver, its recorded vectors
+  and its reference agreement: `graphics` grows the separable fixed-point
+  Gaussian blur (`blurGaussian`, the SCALE-normalized kernel whose
+  constant law holds bit for bit), Lanczos-3 (`resizeLanczos3`, the
+  windowed-sinc resampler whose support widens with the decimation, the
+  exact-1.0 weight renormalization, same-size the bit-for-bit identity)
+  and the exact-weighted area average (`resizeArea`, i64 end to end,
+  downscale-only), the tone tools (`levels`' in/out windows around the
+  gamma exponent, `curves`' control-point LUT), the premultiplied
+  Porter-Duff family (`premultiply`/`unpremultiply` and `porterDuff` over
+  the twelve classical operators plus `Plus`, pixel-exact in 255ths over
+  the premultiplied form), the color spaces (`toLinearSrgb`/
+  `fromLinearSrgb`'s IEC 61966-2-1 transfer, `toOkLab`/`fromOkLab`'s
+  published-matrix walk with the anchors pinned to the exact doubles —
+  white's l carries the M1 matrix's own 0.9999999999 row sum), and the
+  host canvas decode/encode seam (`rgbaForCanvas`/`pngFromCanvasView`);
+  `graphics/linalg` grows the frustum (the Gribb-Hartmann extraction over
+  the generic float, the sphere's slack form and the box's positive-
+  vertex test) and the half-float bulk storage (`f32ArrayToF16Bits`/
+  `f16ArrayToF32`, entry for entry the scalar twins' own bits), and
+  `graphics/mesh` is the content generation the CPU side runs at content
+  time (the grid, box and UV-sphere generators, interleaved scalar runs,
+  exact counts); `audio/dsp` grows the RBJ biquad cookbook in full
+  (band-pass both gains, notch, all-pass, peaking, both shelves — the
+  coefficients pinned against the exact doubles the formulas answer),
+  the FFT convolution (`fftConvolve`, the direct walk's answer at
+  O(n log n), the two routes pinned within 1e-9) and the STFT
+  (`stftForward`/`stftInverse`, the weighted overlap-add that
+  reconstructs within the transforms' f64 rounding, the zero-energy
+  boundary answering silence); `audio/audio` grows the PolyBLEP
+  band-limited saw/square/triangle (pure +-*/ over f64 — bit-exact
+  functions of the arguments, the triangle pinned as the integrated
+  square), the modulated chorus (frame-domain delay line, linear
+  interpolation, the input's own length), the convolution reverb (the
+  FFT route over the direct walk, the tail the convolution law states)
+  and the compressor/limiter (the one-pole envelope at the frame peak,
+  the dB-domain gain at the stated ratio, the level starting AT the
+  first frame's peak); `audio/blocks` is new — the streaming block
+  interface (the chunk-to-block adapter answering whole blocks in
+  arrival order, `finish` the zero-padded tail), the stateful processors
+  (gain, the streaming biquad whose answers are the whole-clip
+  `biquadApply` walk sample for sample across arbitrary block cuts, the
+  two-stage chain) and the ADSR envelope generator (the state machine
+  whose retrigger restarts from the level the voice sits at, its
+  segments the clip-domain curve's own linear laws one frame behind);
+  `web/webcodecs` grows the 64-bit microsecond timestamps with the
+  stated wrap rule (`makeFrameAt`/`timestampUs` on frames and recorded
+  chunks, `tsAddUs`/`tsSubUs` the wrapping half-arithmetic,
+  `tsBefore` the serial-number order), the i420 YUV views
+  (`yuvView`'s pixel-addressed planes, bounds answering zero) and the
+  sequential decode -> process -> encode pipeline (`newPipeline`/`step`/
+  `flush` and `pipelineRun`, the key cadence stated, each chunk's
+  recorded metadata riding, the processed frames constructed under the
+  source's own layout and timestamp) — the recorded-host side carrying
+  the chunk `timestampUs` metadata and the BigInt chunk-time readback
+  (the sixteenth extern). Drivers: `std/tests/color_space_api.rho`,
+  `image_resample_api.rho`, `image_tone_api.rho`, `dsp_filters_api.rho`,
+  `audio_fx_api.rho`, `audio_blocks_api.rho` and `gfx_cpu_api.rho` (the
+  exit-code suites whose JS oracles in `tools/std-tests-graphics2.test.mjs`
+  and the media/gfx legs re-derive the recorded vectors byte for byte),
+  `webcodecs_api.rho` extended over the recorded transcript (the
+  timestamp arithmetic, the layout round trip, the YUV reads, the
+  pipeline's cadence and flushes, the lifetime count 31/31); the doc
+  examples of every new module compile and run. The deferred list —
+  morphology past 3x3, dithering, anti-aliased rasterization, wide
+  gamut and HDR, parallel tiles, skinning, voice management, glitch
+  detection, worker pipelines with backpressure, camera and screen
+  capture, audio alongside video, each with its reason — is on the
+  site's std page, and the new modules' reference pages (audio/blocks,
+  graphics/mesh) generate from their sources.
 - **source maps — the DevTools layer** — `rho build --sourcemap[=embedded|external]`
   (and the manifest's `[build] sourcemap` key, the flag overriding it)
   emits a Source Map v3 in the wasm debugging dialect the browsers'

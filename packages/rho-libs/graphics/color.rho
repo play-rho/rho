@@ -961,3 +961,138 @@ pub fn overPx(src: Rgba, dst: Rgba) -> Rgba {
     a: image.blendChannel(255, dst.a, sa),
   }
 }
+
+// ------------------------------------------- sRGB, linear, OKLab --
+
+/// A linear-light RGB triple on the 0..1 scale: the working space the
+/// conversions compose in (`toLinearSrgb` produces one, `fromLinearSrgb`
+/// consumes one, `toOkLab`/`fromOkLab` cross it to the perceptual space).
+/// A value struct — three floats, no heap object — and the caller's own
+/// law to keep the components inside 0..1: the conversions take the unit
+/// cube as their domain, and outside it they stay the honest formulas
+/// (the transfer function extends past 1, matrices run everywhere; the
+/// caller who needs clamping clamps).
+pub value struct LinearRgb {
+  r: f64,
+  g: f64,
+  b: f64,
+}
+
+/// A color in the OKLab perceptual space (Björn Ottosson's): `l` the
+/// lightness on the 0..1 scale (a color at `l` 0.5 sits at the same
+/// lightness whatever its hue), `a` and `b` the two opponent axes, unitless,
+/// roughly -0.4..0.4 for the sRGB gamut. A value struct; produced by
+/// `toOkLab`, consumed by `fromOkLab`.
+pub value struct OkLab {
+  l: f64,
+  a: f64,
+  b: f64,
+}
+
+// The sRGB electro-optical transfer, byte to linear: the IEC 61966-2-1
+// piecewise function at f64 precision — the linear segment below 0.04045,
+// the 2.4 exponent above it.
+fn srgbEotf(c: i32) -> f64 {
+  let cd = c as f64 / 255.0;
+  if cd <= 0.04045 {
+    cd / 12.92
+  } else {
+    math.pow((cd + 0.055) / 1.055, 2.4)
+  }
+}
+
+// The sRGB inverse transfer, linear to byte: the piecewise function's
+// other leg, then the round-half-up into the byte range.
+fn srgbOetf(v: f64) -> i32 {
+  let s = if v <= 0.0031308 {
+    v * 12.92
+  } else {
+    1.055 * math.pow(v, 1.0 / 2.4) - 0.055
+  };
+  let r = s * 255.0 + 0.5;
+  let b = r as i32;
+  math.clamp(b, 0, 255)
+}
+
+/// The color's linear-light reading: each byte channel through the sRGB
+/// transfer function (the IEC 61966-2-1 piecewise law — the linear
+/// segment at or below 0.04045, the 2.4 exponent above it), the exact
+/// anchors included: black is exactly 0.0 in every channel, white exactly
+/// 1.0, and every gray keeps its three channels equal.
+pub fn toLinearSrgb(c: Color) -> LinearRgb {
+  LinearRgb { r: srgbEotf(c.r), g: srgbEotf(c.g), b: srgbEotf(c.b) }
+}
+
+/// The color a linear reading spells: each component through the inverse
+/// sRGB transfer, then round-half-up into the byte range (clamped — the
+/// round of a component that sits a rounding step outside 0..1 stays a
+/// byte). The pair is the rounding-closed inverse, not an involution:
+/// `fromLinearSrgb(toLinearSrgb(c))` answers `c` for every color the
+/// suite pins (the transfer's inverse round-trips every byte through its
+/// own cell), and the drift beyond lives on the fn, never hidden.
+pub fn fromLinearSrgb(rgb: LinearRgb) -> Color {
+  Color { r: srgbOetf(rgb.r), g: srgbOetf(rgb.g), b: srgbOetf(rgb.b) }
+}
+
+/// The OKLab reading of a linear-light triple: the M1 lms matrix (the
+/// published constants), the cube-root nonlinearity on each of the three
+/// cones (`math.pow(x, 1/3)` on the non-negative cone values the unit
+/// cube produces — the cube root of a negative is not in this unit's
+/// domain), then the M2 lab matrix. The published anchors hold: linear
+/// white answers `l` 1, `a` 0, `b` 0 (within f64 rounding), black answers
+/// all zeros, and grays keep `a`/`b` at their rounding noise.
+pub fn toOkLab(rgb: LinearRgb) -> OkLab {
+  let lr = rgb.r;
+  let lg = rgb.g;
+  let lb = rgb.b;
+  let l = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb;
+  let m = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb;
+  let s = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb;
+  let cube = 1.0 / 3.0;
+  let lc = math.pow(l, cube);
+  let mc = math.pow(m, cube);
+  let sc = math.pow(s, cube);
+  OkLab {
+    l: 0.2104542553 * lc + 0.7936177850 * mc - 0.0040720468 * sc,
+    a: 1.9779984951 * lc - 2.4285922050 * mc + 0.4505937099 * sc,
+    b: 0.0259040371 * lc + 0.7827717662 * mc - 0.8086757660 * sc,
+  }
+}
+
+/// The linear-light triple an OKLab reading spells: the inverse matrices
+/// and the cube, the exact mirror of `toOkLab`'s walk. The round trip
+/// `toOkLab` then `fromOkLab` answers the input within the f64 rounding
+/// the two matrix chains carry (the suite pins the drift's bound at
+/// 1e-6 per channel over the sampled gamut), not bit-for-bit — the
+/// perceptual space's own nonlinearity is the honest cost.
+pub fn fromOkLab(lab: OkLab) -> LinearRgb {
+  // The inverse walk: the lab-to-lms matrix, the cube, then the
+  // lms-to-linear matrix. The primes the published matrices carry spell
+  // as the Cone suffix here (the style law: locals are camelCase).
+  let lCone = lab.l + 0.3963377774 * lab.a + 0.2158037573 * lab.b;
+  let mCone = lab.l - 0.1055613458 * lab.a - 0.0638541728 * lab.b;
+  let sCone = lab.l - 0.0894841775 * lab.a - 1.2914855480 * lab.b;
+  let lc = lCone * lCone * lCone;
+  let mc = mCone * mCone * mCone;
+  let sc = sCone * sCone * sCone;
+  let r = 4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc;
+  let g = -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc;
+  let b = -0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc;
+  LinearRgb { r, g, b }
+}
+
+/// The whole bridge at color scale: a byte color's OKLab reading — the
+/// transfer function, then the matrices, `toLinearSrgb` and `toOkLab`
+/// composed. The reading the palette tools want (`fromOkLab` of it is the
+/// caller's, through `fromLinearSrgb`, when a color must come back).
+pub fn colorToOkLab(c: Color) -> OkLab {
+  toOkLab(toLinearSrgb(c))
+}
+
+/// The byte color an OKLab reading spells — `fromOkLab` then
+/// `fromLinearSrgb` composed, the clamp law `fromLinearSrgb` states
+/// carrying the gamut's edge (an OKLab point outside the sRGB gamut lands
+/// on its nearest byte wall, not a promise about perceptual matching).
+pub fn okLabToColor(lab: OkLab) -> Color {
+  fromLinearSrgb(fromOkLab(lab))
+}

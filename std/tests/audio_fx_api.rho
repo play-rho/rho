@@ -1,0 +1,387 @@
+// title: std/docs — the audio effects: band-limited tones, chorus,
+// convolution reverb and the compressor
+//
+// The in-code pins for audio/audio's additions: the PolyBLEP generators'
+// exact samples (pure arithmetic — the JS oracle mirrors the walks and
+// answers the same f32 bits), the delay effects' laws, the reverb's
+// agreement with the naive convolution the driver spells beside it, and
+// the compressor's gain laws — every check a real computation held to
+// its stated tolerance.
+
+import "audio/audio";
+import "std/math";
+import "std/test";
+
+// The driver's own naive convolution: out[i] = sum_k x[k] * ir[i - k],
+// the direct walk the reverb's FFT route must answer.
+fn naiveConvolve(x: Array[f32], ir: Array[f32]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  let n = x.len() + ir.len() - 1;
+  let mut i = 0;
+  while i < n {
+    let mut acc = 0.0;
+    let mut k = 0;
+    while k < x.len() {
+      if i >= k && i - k < ir.len() {
+        acc += x[k] as f64 * ir[i - k] as f64;
+      }
+      k += 1;
+    }
+    out.push(acc);
+    i += 1;
+  }
+  out
+}
+
+// A mono clip of n constant samples (the shape probes' input).
+fn constClip(n: i32, v: f32) -> audio.Clip {
+  let mut xs: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    xs.push(v);
+    i += 1;
+  }
+  audio.Clip { samples: xs, rate: 48000, channels: 1 }
+}
+
+fn main() -> i32 {
+  let s = test.suite();
+
+  // --- the band-limited generators: the exact samples ---
+  // Pure +-*/ over f64, stored f32 once — bit-exact functions of the
+  // arguments, pinned against the JS oracle's mirror of the same walk
+  // (1000 Hz at 48 kHz: the period 48 frames, the edge's correction
+  // riding frames 46..50).
+  match audio.sawBandLimited(1000.0, 0.002, 48000) {
+    Result.Err(_) => {
+      test.isTrue(s, "saw bl refused", false);
+    },
+    Result.Ok(c) => {
+      test.eqI64(s, "saw bl length", 96i64, c.samples.len() as i64);
+      test.eqI32(s, "saw bl rate", 48000, c.rate);
+      test.eqI32(s, "saw bl channels", 1, c.channels);
+      test.eqF64(s, "saw bl k0 (leading correction full step)", 0.0, c.samples[0] as f64);
+      test.eqF64(s, "saw bl k1", 0.0 - 0.9583333134651184, c.samples[1] as f64);
+      test.eqF64(s, "saw bl k3", 0.0 - 0.875, c.samples[3] as f64);
+      test.eqF64(s, "saw bl k47 (edge ramp top)", 0.9583333134651184, c.samples[47] as f64);
+      test.eqF64(s, "saw bl k48 (corrected edge)", 0.0, c.samples[48] as f64);
+      test.eqF64(s, "saw bl k49", 0.0 - 0.9583333134651184, c.samples[49] as f64);
+    },
+  }
+  match audio.squareBandLimited(1000.0, 0.002, 48000) {
+    Result.Err(_) => {
+      test.isTrue(s, "square bl refused", false);
+    },
+    Result.Ok(c) => {
+      // The difference of two band-limited saws a half cycle apart: the
+      // first half-cycle rides -0.5 (the leading corrections cancel in
+      // the difference), and the range stays inside [-1, 1].
+      test.eqF64(s, "square bl k0", 0.0, c.samples[0] as f64);
+      test.eqF64(s, "square bl k1", 0.0 - 0.5, c.samples[1] as f64);
+      test.eqF64(s, "square bl k3", 0.0 - 0.5, c.samples[3] as f64);
+      let mut inRange = true;
+      let mut k = 0;
+      while k < c.samples.len() {
+        if c.samples[k] > 1.0 || c.samples[k] < 0.0 - 1.0 {
+          inRange = false;
+        }
+        k += 1;
+      }
+      test.isTrue(s, "square bl stays in range", inRange);
+    },
+  }
+  match audio.triangleBandLimited(1000.0, 0.002, 48000) {
+    Result.Err(_) => {
+      test.isTrue(s, "triangle bl refused", false);
+    },
+    Result.Ok(c) => {
+      // The construction's own law, pinned in the same arithmetic: the
+      // triangle IS the running sum of the band-limited square at dt*4
+      // per frame — the driver walks the square's f32 samples itself and
+      // the answers agree bit for bit (the k0 and k3 exact cells
+      // beside: the walk's start, and the exact quarter-way point the
+      // -0.5 ride accumulates to).
+      test.eqF64(s, "triangle bl k0", 0.0, c.samples[0] as f64);
+      test.eqF64(s, "triangle bl k3", 0.0 - 0.125, c.samples[3] as f64);
+      match audio.squareBandLimited(1000.0, 0.002, 48000) {
+        Result.Err(_) => {
+          test.isTrue(s, "triangle source refused", false);
+        },
+        Result.Ok(sq) => {
+          let scale = 1000.0 / 48000.0 * 4.0;
+          let mut acc = 0.0;
+          let mut same = true;
+          let mut k = 0;
+          while k < c.samples.len() {
+            acc += sq.samples[k] as f64 * scale;
+            if c.samples[k] != acc as f32 {
+              same = false;
+            }
+            k += 1;
+          }
+          test.isTrue(s, "triangle bl is the integrated square", same);
+        },
+      }
+      let mut inRange = true;
+      let mut k = 0;
+      while k < c.samples.len() {
+        if c.samples[k] > 1.0 || c.samples[k] < 0.0 - 1.0 {
+          inRange = false;
+        }
+        k += 1;
+      }
+      test.isTrue(s, "triangle bl stays in range", inRange);
+    },
+  }
+  // The argument law is the naive generators' own: rate 0, a duration
+  // naming no frame, and a frequency at or past Nyquist refuse.
+  match audio.sawBandLimited(1000.0, 0.002, 0) {
+    Result.Err(_) => {
+      test.isTrue(s, "saw bl refuses rate 0", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "saw bl accepted rate 0", false);
+    },
+  }
+  match audio.squareBandLimited(1000.0, 0.0, 48000) {
+    Result.Err(_) => {
+      test.isTrue(s, "square bl refuses empty", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "square bl accepted empty", false);
+    },
+  }
+  match audio.triangleBandLimited(24000.0, 0.002, 48000) {
+    Result.Err(_) => {
+      test.isTrue(s, "triangle bl refuses nyquist", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "triangle bl accepted nyquist", false);
+    },
+  }
+
+  // --- the chorus: the modulated delay's laws ---
+  // A constant 0.25 with mix 0.5: once the read point lands inside the
+  // line the wet copy is the same constant, so the answer is the
+  // constant's own mix sum 0.375 — exact at f32 — while the head (the
+  // reads before the line's start) stays dry at 0.25.
+  match audio.chorus(constClip(2000, 0.25), 0.01, 0.001, 1.0, 0.5) {
+    Result.Err(_) => {
+      test.isTrue(s, "chorus refused", false);
+    },
+    Result.Ok(c) => {
+      test.eqI64(s, "chorus keeps the length", 2000i64, c.samples.len() as i64);
+      test.eqI32(s, "chorus keeps the rate", 48000, c.rate);
+      test.eqF64(s, "chorus head stays dry", 0.25, c.samples[0] as f64);
+      test.eqF64(s, "chorus settled mixes the wobble copy", 0.375, c.samples[1000] as f64);
+    },
+  }
+  // Silence stays silence (every read of the zero line is zero).
+  match audio.chorus(constClip(480, 0.0), 0.005, 0.001, 1.0, 1.0) {
+    Result.Err(_) => {
+      test.isTrue(s, "chorus silence refused", false);
+    },
+    Result.Ok(c) => {
+      let mut allZero = true;
+      let mut k = 0;
+      while k < c.samples.len() {
+        if c.samples[k] != 0.0 {
+          allZero = false;
+        }
+        k += 1;
+      }
+      test.isTrue(s, "chorus silence stays silent", allZero);
+    },
+  }
+  // The refusals: an empty clip, a delay naming no frame, a
+  // non-positive wobble rate.
+  match audio.chorus(
+    audio.Clip { samples: Array.new(), rate: 48000, channels: 1 },
+    0.005,
+    0.001,
+    1.0,
+    0.5,
+  ) {
+    Result.Err(audio.AudioErr.EmptyBuffer) => {
+      test.isTrue(s, "chorus refuses empty", true);
+    },
+    _ => {
+      test.isTrue(s, "chorus empty law", false);
+    },
+  }
+  match audio.chorus(constClip(480, 0.5), 0.0, 0.001, 1.0, 0.5) {
+    Result.Err(audio.AudioErr.BadParams) => {
+      test.isTrue(s, "chorus refuses a zero delay", true);
+    },
+    _ => {
+      test.isTrue(s, "chorus zero delay law", false);
+    },
+  }
+  match audio.chorus(constClip(480, 0.5), 0.005, 0.001, 0.0, 0.5) {
+    Result.Err(audio.AudioErr.BadParams) => {
+      test.isTrue(s, "chorus refuses rate 0", true);
+    },
+    _ => {
+      test.isTrue(s, "chorus rate 0 law", false);
+    },
+  }
+
+  // --- the reverb: the FFT route answers the direct walk ---
+  // A 64-sample input through a 8-tap exponential decay at mix 1: the
+  // answer IS the pure convolution (clamped), pinned against the
+  // driver's own naive walk within the transform's rounding.
+  let mut xs: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < 64 {
+    xs.push((i * 13 % 31) as f32 / 31.0 - 0.5);
+    i += 1;
+  }
+  let mut ir: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < 8 {
+    ir.push(math.pow(0.6, k as f64) as f32);
+    k += 1;
+  }
+  let wet = naiveConvolve(xs, ir);
+  match audio.reverb(audio.Clip { samples: xs, rate: 48000, channels: 1 }, ir, 1.0) {
+    Result.Err(_) => {
+      test.isTrue(s, "reverb refused", false);
+    },
+    Result.Ok(c) => {
+      test.eqI64(s, "reverb length carries the tail", (64 + 8 - 1) as i64, c.samples.len() as i64);
+      let mut worst = 0.0;
+      let mut j = 0;
+      while j < wet.len() {
+        let d = c.samples[j] as f64 - wet[j];
+        let ad = if d < 0.0 { 0.0 - d } else { d };
+        if ad > worst {
+          worst = ad;
+        }
+        j += 1;
+      }
+      test.approx(s, "reverb answers the direct walk", 0.0, worst, 0, 1e-06);
+    },
+  }
+  // Mix 0 is the dry identity bit for bit; the refusals name themselves.
+  match audio.reverb(audio.Clip { samples: xs, rate: 48000, channels: 1 }, ir, 0.0) {
+    Result.Err(_) => {
+      test.isTrue(s, "reverb dry refused", false);
+    },
+    Result.Ok(c) => {
+      let mut same = true;
+      let mut j = 0;
+      while j < 64 {
+        if c.samples[j] != xs[j] {
+          same = false;
+        }
+        j += 1;
+      }
+      test.isTrue(s, "reverb mix 0 is the dry identity", same);
+    },
+  }
+  match audio.reverb(audio.Clip { samples: Array.new(), rate: 48000, channels: 1 }, ir, 0.5) {
+    Result.Err(audio.AudioErr.EmptyBuffer) => {
+      test.isTrue(s, "reverb refuses empty", true);
+    },
+    _ => {
+      test.isTrue(s, "reverb empty law", false);
+    },
+  }
+  match audio.reverb(audio.Clip { samples: xs, rate: 48000, channels: 1 }, Array.new(), 0.5) {
+    Result.Err(audio.AudioErr.BadParams) => {
+      test.isTrue(s, "reverb refuses an empty ir", true);
+    },
+    _ => {
+      test.isTrue(s, "reverb empty ir law", false);
+    },
+  }
+
+  // --- the compressor: the gain laws ---
+  // A quiet constant 0.1 sits 20 dB under the -6 dB threshold: no
+  // compression, the multiply by gain 1 exact — the answer bit for bit.
+  match audio.compress(constClip(480, 0.1), 0.0 - 6.0, 4.0, 0.005, 0.05) {
+    Result.Err(_) => {
+      test.isTrue(s, "compress quiet refused", false);
+    },
+    Result.Ok(c) => {
+      let mut same = true;
+      let mut k = 0;
+      while k < 480 {
+        if c.samples[k] != 0.1 {
+          same = false;
+        }
+        k += 1;
+      }
+      test.isTrue(s, "compress quiet is the identity", same);
+    },
+  }
+  // A loud constant 0.9: the level sits 20*log10(0.9) = -0.915 dB, which
+  // is 5.085 dB over the -6 dB threshold — ratio 4 answers the over-run
+  // compressed to a quarter, -5.085 * 0.75 = -3.814 dB of gain
+  // reduction, the settled output 0.9 * 10^(gainDb/20) (the level starts
+  // AT the first frame's peak, so the whole run is the settled state;
+  // the 1% room is the smoother's own rounding).
+  match audio.compress(constClip(480, 0.9), 0.0 - 6.0, 4.0, 0.005, 0.05) {
+    Result.Err(_) => {
+      test.isTrue(s, "compress loud refused", false);
+    },
+    Result.Ok(c) => {
+      test.eqI64(s, "compress keeps the length", 480i64, c.samples.len() as i64);
+      let over = 20.0 * math.log10(0.9) + 6.0;
+      let want = 0.9 * math.pow(10.0, (0.0 - over * (1.0 - 1.0 / 4.0)) / 20.0);
+      test.approx(s, "compress loud rides the ratio law", want, c.samples[479] as f64, 0, 0.01);
+      let reduced = c.samples[479] < 0.9;
+      test.isTrue(s, "compress loud is reduced", reduced);
+      // Above the hard limiter's floor: the output's own dB sits above
+      // the threshold (the ratio law keeps the over-run positive).
+      let outDb = 20.0 * math.log10(c.samples[479] as f64);
+      test.isTrue(s, "compress stays above the threshold", outDb > 0.0 - 6.0);
+    },
+  }
+  // The refusals: an empty clip, a threshold outside [-60, 0], a ratio
+  // under 1, a non-positive attack.
+  match audio.compress(
+    audio.Clip { samples: Array.new(), rate: 48000, channels: 1 },
+    0.0 - 6.0,
+    4.0,
+    0.005,
+    0.05,
+  ) {
+    Result.Err(audio.AudioErr.EmptyBuffer) => {
+      test.isTrue(s, "compress refuses empty", true);
+    },
+    _ => {
+      test.isTrue(s, "compress empty law", false);
+    },
+  }
+  match audio.compress(constClip(480, 0.5), 0.0 - 61.0, 4.0, 0.005, 0.05) {
+    Result.Err(audio.AudioErr.BadParams) => {
+      test.isTrue(s, "compress refuses threshold -61", true);
+    },
+    _ => {
+      test.isTrue(s, "compress threshold law", false);
+    },
+  }
+  match audio.compress(constClip(480, 0.5), 0.0 - 6.0, 0.5, 0.005, 0.05) {
+    Result.Err(audio.AudioErr.BadParams) => {
+      test.isTrue(s, "compress refuses ratio 0.5", true);
+    },
+    _ => {
+      test.isTrue(s, "compress ratio law", false);
+    },
+  }
+  match audio.compress(constClip(480, 0.5), 0.0 - 6.0, 4.0, 0.0, 0.05) {
+    Result.Err(audio.AudioErr.BadParams) => {
+      test.isTrue(s, "compress refuses attack 0", true);
+    },
+    _ => {
+      test.isTrue(s, "compress attack law", false);
+    },
+  }
+
+  let code = test.exitCode(s);
+  if code != 0 {
+    println(test.report(s));
+  }
+  code
+}

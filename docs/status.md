@@ -1244,6 +1244,16 @@ registry disagree, so the page cannot drift from the probes.
 - `webgpu/round-trip-law`
 - `webgpu/lifetime-law`
 
+## libs
+
+- `libs/color-spaces-driver`
+- `libs/resample-lanczos-area-driver`
+- `libs/tone-porterduff-canvas-driver`
+- `libs/dsp-rbj-fftconv-stft-driver`
+- `libs/audio-fx-driver`
+- `libs/audio-blocks-driver`
+- `libs/gfx-cpu-half-frustum-mesh-driver`
+
 ## assoc
 
 - `assoc/projection-and-binding`

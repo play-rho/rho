@@ -136,3 +136,50 @@ pub fn f16BitsToF32(h: i32) -> f32 {
   }
   f32.fromBits(sign | exp + 112 << 23 | man << 13)
 }
+
+// ------------------------------------------------ the bulk storage --
+
+/// The array form: every f32 through `f32ToF16Bits`, same order, one
+/// output entry per input value — the GPU storage array (the packed
+/// `Array[i32]` of half bit patterns) an upload path fills. The element
+/// law is `f32ToF16Bits`'s own, entry for entry.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let mut vs: Array[f32] = Array.new();
+///   vs.push(1.0);
+///   vs.push(0.0 - 2.0);
+///   let bits = linalg.f32ArrayToF16Bits(vs);
+///   println("${bits[0]} ${bits[1]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `15360 49344` — 0x3C00 and 0xC0C0 read as plain i32, the half
+/// patterns of 1.0 and -2.0.
+pub fn f32ArrayToF16Bits(vs: Array[f32]) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < vs.len() {
+    out.push(f32ToF16Bits(vs[i]));
+    i += 1;
+  }
+  out
+}
+
+/// The array form back: every 16-bit pattern through `f16BitsToF32`,
+/// same order — the storage array a download path reads. The element law
+/// is `f16BitsToF32`'s own, entry for entry.
+pub fn f16ArrayToF32(bits: Array[i32]) -> Array[f32] {
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < bits.len() {
+    out.push(f16BitsToF32(bits[i]));
+    i += 1;
+  }
+  out
+}

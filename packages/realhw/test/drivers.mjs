@@ -676,7 +676,7 @@ export const WEBCODECS_ENCODER = [
   "    i += 1;",
   "  }",
   "  match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, 64 * 4)) {",
-  "    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0 },",
+  "    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },",
   "    Result.Ok(f) => f,",
   "  }",
   "}",

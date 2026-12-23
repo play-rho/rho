@@ -218,4 +218,101 @@ fn main() -> i32 {
         <div id="std-units"><!-- @std-units --></div>
       </div>
     </section>
+
+    <section class="section" id="deferred">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="std.deferred.eyebrow">Deferred, and why</p>
+          <h2 data-i18n="std.deferred.title">What the media libraries do not ship yet</h2>
+          <p data-i18n-html="std.deferred.lede">
+            The first release's media cut ships what every program asks for first — the
+            blur and resampling family, tone, premultiplied compositing, the color spaces,
+            the DSP rack, the streaming block path, the codec pipeline, the CPU side of the
+            GPU pipeline. Each entry below returns as its own item when a program asks for it.
+          </p>
+        </div>
+        <div class="deferred-grid">
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.morphology.t">Morphology beyond 3x3</h3>
+            <p data-i18n-html="std.deferred.morphology.d">
+              The separable and arbitrary-radius erosion/dilation (the 3x3 forms and their
+              composites exist today). Waits for a program that needs big structuring
+              elements fast.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.dithering.t">Dithering</h3>
+            <p data-i18n-html="std.deferred.dithering.d">
+              Ordered and error-diffusion dithering for low-color targets. Waits for a
+              program that quantizes to palettes.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.raster.t">Anti-aliased shape rasterization</h3>
+            <p data-i18n-html="std.deferred.raster.d">
+              Analytic-coverage polygon rasterization beside graphics/geom's scanline fill
+              and design's strokes. Waits for a program that needs free shape AA off the
+              host canvas.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.widegamut.t">Wide gamut and HDR</h3>
+            <p data-i18n-html="std.deferred.widegamut.d">
+              Display-P3/Rec-2020 transfer and gamut mapping, scene-referred float frames.
+              The OKLab bridge exists; the encodings wait for a display that asks.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.tiles.t">Parallel tiles</h3>
+            <p data-i18n-html="std.deferred.tiles.d">
+              Tiled image processing over the shared region, after the threads tier's
+              phase 3 lands the scheduling it needs.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.skinning.t">Skinning</h3>
+            <p data-i18n-html="std.deferred.skinning.d">
+              Matrix-palette vertex skinning beside the mesh generators. Waits for an
+              animated character program; the GPU path is where it lands.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.voices.t">Voice management</h3>
+            <p data-i18n-html="std.deferred.voices.d">
+              Polyphonic voice allocation and stealing over audio/blocks' envelope
+              generator. Waits for a synthesizer program.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.glitch.t">Glitch detection</h3>
+            <p data-i18n-html="std.deferred.glitch.d">
+              Dropout and discontinuity detection over the block stream. Waits for a
+              capture/monitoring program.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.workers.t">Worker pipelines with backpressure</h3>
+            <p data-i18n-html="std.deferred.workers.d">
+              Off-thread decode/process/encode with bounded queues. Waits for the threads
+              tier's worker story and a program long enough to need it.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.capture.t">Camera and screen capture</h3>
+            <p data-i18n-html="std.deferred.capture.d">
+              getUserMedia/getDisplayMedia over the async host seam. The async extern tier
+              it needs is item 83's; the recorded-transcript replay does not cover live
+              devices.
+            </p>
+          </div>
+          <div class="deferred-card">
+            <h3 data-i18n="std.deferred.avsync.t">Audio alongside video</h3>
+            <p data-i18n-html="std.deferred.avsync.d">
+              A muxing/demuxing seam over webcodecs' frames and chunks. Waits for a program
+              that produces finished files rather than streams.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>

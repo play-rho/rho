@@ -4636,6 +4636,35 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
   letter-spacing: -0.015em;
 }
 
+/* The std page's deferred list: one card per deferred capability, the
+   reason beside the name — the libraries' honest boundary, on the page
+   the libraries live on. */
+.deferred-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 18px;
+  margin-top: 22px;
+}
+
+.deferred-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+  background: var(--panel);
+}
+
+.deferred-card h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+}
+
+.deferred-card p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+
 /* The guide's teaching prose is the page's primary content, not a caption:
    full body ink (the muted pass used to leave every paragraph washed out).
    The genuinely secondary lines — the tooling note's .muted — keep the
