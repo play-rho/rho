@@ -7,7 +7,7 @@
  */
 
 import { callRhoExport, type ExecutionResult, type RhoExportSignature, type ScalarValue } from "@play-rho/playground/core";
-import { DEFAULT_LIMIT_MS, viaWorker, type RunRequestMessage } from "./runner.js";
+import { RUN_LIMIT_MS, viaWorker, type RunRequestMessage } from "./runner.js";
 
 /** One call of an exported function, as the panel builds it. */
 export interface ExportCallRequest extends RhoExportSignature {
@@ -21,7 +21,7 @@ type ExportRunMessage = RunRequestMessage & { call: ExportCallRequest };
 export function runExportInWorker(
   wasm: Uint8Array,
   call: ExportCallRequest,
-  limitMs: number = DEFAULT_LIMIT_MS,
+  limitMs: number = RUN_LIMIT_MS,
   source?: string,
   sourceMap?: string,
 ): Promise<ExecutionResult> {

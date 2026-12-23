@@ -291,6 +291,23 @@ export interface CompositeEnv {
    * keyMode)` — the insert half of the same pair.
    */
   tableInsert?: (obj: number, keyLo: number, keyHi: number, valueLo: number, valueHi: number, keyMode: number) => void;
+  /**
+   * The handle face's accept half (the handle wave): validate `v` as a LIVE
+   * instance of the named struct's handle class — the exact class (a plain
+   * object or another type's instance refuses, naming the type), never a
+   * disposed one (the refusal names the type and the use-after-dispose law)
+   * — and answer the pointer the class holds. Required when a descriptor
+   * carries the handle kind (the glue wires the registry exactly then);
+   * the walk never meets a handle without it.
+   */
+  handleAccept?: (name: string, v: unknown, fn: string, param: string) => number;
+  /**
+   * The handle face's wrap half: wrap a returned pointer as a LIVE instance
+   * of the named struct's handle class (the instance joins the module's
+   * live-handle table; the finalizer is the fallback release). Required
+   * under the same condition as `handleAccept`.
+   */
+  handleWrap?: (name: string, ptr: number) => unknown;
 }
 
 /**
@@ -309,7 +326,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
   readSlot: (d: never, base: number, off: number) => unknown;
   readObj: (d: never, ptr: number) => unknown;
 } {
-  const { views, alloc, allocObj, free, enc, error, fail, tableNew, tableInsert } = env;
+  const { views, alloc, allocObj, free, enc, error, fail, tableNew, tableInsert, handleAccept, handleWrap } = env;
   const V = views;
 
   // The view the walk holds between allocations: every allocation event
@@ -344,6 +361,14 @@ export function makeCompositeWalk(env: CompositeEnv): {
   // field by field against the descriptor the section recorded.
   const checkV = (fn: string, param: string, d: any, v: unknown, path: string): void => {
     const k = d.k;
+    if (k === "handle") {
+      // The handle face (item 81): the instance and the type, checked
+      // before anything moves — the exact class, never a disposed one. The
+      // refusal names the type (the registry's law), the walk adds nothing.
+      if (handleAccept === undefined) fail(fn, param + path, descPhrase(d));
+      handleAccept!(d.n, v, fn, param + path);
+      return;
+    }
     if (k === "struct") {
       if (!isObj(v)) fail(fn, param + path, d.x);
       const obj = v as Record<string, unknown>;
@@ -739,6 +764,12 @@ export function makeCompositeWalk(env: CompositeEnv): {
   };
 
   const buildV = (d: any, v: any): number => {
+    if (d.k === "handle") {
+      // The handle face: nothing allocates — the instance's own pointer
+      // crosses (validated once at check time; the accept answers it).
+      if (handleAccept === undefined) throw new Error("rho boundary: a handle crossing met a glue with no handle registry");
+      return handleAccept(d.n, v, "", "");
+    }
     // The heap-element arrays (Array[string], Array[struct]): the allocator's
     // kind-14 object (the heap-array tag, word-pointer slots), then one
     // element object per slot — a string's own allocation, a composite's
@@ -827,6 +858,13 @@ export function makeCompositeWalk(env: CompositeEnv): {
   };
 
   const readObjInto = (d: any, ptr: number): unknown => {
+    if (d.k === "handle") {
+      // The handle face: the returned pointer wraps LIVE — the instance
+      // owns the reference from here (the held-longer class), so no release
+      // runs and the finalizer is the fallback.
+      if (handleWrap === undefined) throw new Error("rho boundary: a handle crossing met a glue with no handle registry");
+      return handleWrap(d.n, ptr);
+    }
     if (d.k === "struct") {
       checkSpan(cur.size, ptr, d.s, "the rho " + d.n + " object at " + ptr);
       const out: Record<string, unknown> = {};

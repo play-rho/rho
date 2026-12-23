@@ -80,6 +80,15 @@ export interface Attribute {
   rename?: string;
   renameSpan?: Span;
   /**
+   * The export face `#[export(handle)]` / `#[export(value)]` spells — how an
+   * annotated type's instances cross (a live pointer the host class holds
+   * and releases, or the plain by-value object). Present only on the
+   * identifier parenthesized form; the bare `#[export]` lets the explicit
+   * mode's default answer (handle for a struct with `pub` methods, value
+   * otherwise), and the string rename form is mutually exclusive with it.
+   */
+  mode?: "handle" | "value";
+  /**
    * True for the worker mode, `#[export(worker)]` (or the comma form
    * `#[export("jsName", worker)]`): the export answers a `Promise` — the
    * glue runs the call on a worker instance of the same module, the result
@@ -87,6 +96,7 @@ export interface Attribute {
    * enum carrying it refuses at the placement law.
    */
   worker?: boolean;
+
   span: Span;
 }
 

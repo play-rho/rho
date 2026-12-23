@@ -292,8 +292,13 @@ describe("diagnostics code census", () => {
     // call), E0242 the [lib.instantiate] instantiation list family (a key
     // that is not an instantiation spelling of the package), and E0243 the
     // link door boundary family (an instantiation whose signature leaves the
-    // flat boundary set); the next new family takes E0244.
-    for (let n = 200; n <= 243; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // flat boundary set); E0244 the const-generic-argument family, E0245 the
+    // real-time allocation law, E0246-E0248 the throws extern's wrap
+    // families (the double wrap, the optional dispatch, the unit return),
+    // E0249 the fn-value position family, E0250 the fn invoke set family,
+    // and E0251 the worker export's module law (the #[export(worker)]
+    // landing); the next new family takes E0252.
+    for (let n = 200; n <= 251; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held
@@ -304,10 +309,11 @@ describe("diagnostics code census", () => {
     // reference cycles; W0206 the struct-reference-cycle lint, W0207-W0209
     // the lint command's documentation-coverage and manual-index-loop lints,
     // W0210 the driver's module-shadowing lint, W0211 the redundant-widening
-    // cast, W0212 the manual-unwrap-or style lint, and W0213 the checker's
-    // unknown-build-time-override warning (the build-define landing). The
-    // next lint family takes W0214.
-    for (let n = 200; n <= 213; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // cast, W0212 the manual-unwrap-or style lint, W0213 the checker's
+    // unknown-build-time-override warning (the build-define landing), and
+    // W0214 the worker export's discarded-output warning (the
+    // #[export(worker)] landing). The next lint family takes W0215.
+    for (let n = 200; n <= 214; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {

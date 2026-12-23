@@ -29,11 +29,11 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0249` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0251 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the worker export's module law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0252` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0214` |
+| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the worker export's discarded-output warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0215` |
 
 ## The codes
 
@@ -1923,12 +1923,12 @@ a `throws`-marked extern whose declared return is already a `Result` — the mar
 
 **Cause.** the `throws` mark on an extern group (`extern "ns" throws fn ...;`) is the boundary's catch law: the declared return type becomes the extern's own `Result[T, JsError]` automatically, the Err arm built from the caught host exception (`JsError { name, message }`). A source-declared Result return leaves the mark nothing to do that it does not already do — the spelling the source wrote would be wrapped AGAIN, a Result whose Ok arm is itself a Result no boundary mapping answers
 
-**Fix.** declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, MyErr]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers
+**Fix.** declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, string]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers
 
 **Example message.**
 
 ```text
-extern 'parse' already returns 'Result[i32, MyErr]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
+extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1957,7 +1957,7 @@ an extern marked both `optional` and `throws` — the optional dispatch runs ins
 **Example message.**
 
 ```text
-extern 'bonus' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
+extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1998,6 +1998,101 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:1:24: error[E0248]: extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
+```
+
+<a id="E0249"></a>
+
+### E0249 — fn-value-position
+
+`E0249` · type checker · the fn-value boundary
+
+an `fn` value at a host-boundary position that cannot carry one: an export's parameter or result. An fn value crosses OUT to the host only as an extern declaration's parameter
+
+**Cause.** a closure that crosses to the host is retained by the module's registration table and invoked through the `rho_invoke` specification export — a door only the extern (import) side spells today; an export's surface has no fn-value door yet, so a signature position there cannot carry one
+
+**Fix.** hand the closure to the host through a declared extern (`extern "env" fn onEvent(cb: (i32) -> unit);`) instead of an export, or change the export's signature to a boundary kind
+
+**Example message.**
+
+```text
+exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "env" fn fire(cb: (i32) -> unit);
+pub fn make() -> (i32) -> unit {
+  fn(cb: i32) -> unit {}
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:8: error[E0249]: exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+```
+
+<a id="E0250"></a>
+
+### E0250 — fn-invoke-set
+
+`E0250` · type checker · the fn invoke set
+
+a member of an `fn` parameter's signature is outside the invoke set, or the packed signature passes the invoke area: an fn value's parameters and result carry the boundary scalars, string, Bytes and Array[byte] only, packed within 512 bytes
+
+**Cause.** a closure the host calls runs through `rho_invoke`, which reads its arguments from the module's fixed invoke area — the kinds a host builds and reads through `rho_abi_alloc` alone (the scalars, string, Bytes, Array[byte]); a composite, a collection, a typed scalar array, a nested fn value, or a signature too wide to pack has no invoke-area spelling
+
+**Fix.** keep the callback's parameters and result to the invoke set (the scalars, string, Bytes, Array[byte]), or carry the richer shape in the closure's captures instead of its signature
+
+**Example message.**
+
+```text
+extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct Point { x: i32, y: i32 }
+extern "env" fn fire(cb: (Point) -> i32);
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:22: error[E0250]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+```
+
+<a id="E0251"></a>
+
+### E0251 — worker-export-required-extern
+
+`E0251` · type checker · the worker export's module law
+
+a `#[export(worker)]` export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage
+
+**Cause.** the worker mark (`#[export(worker)]`) is the long-export law: the generated glue runs the call on a worker instance of the same module, whose import table binds the WASI shims and the built-in groups' defaults only. A REQUIRED extern (`extern "ns" fn ...;` without `optional`) is a host function the instance must be handed at instantiation, and a JavaScript function cannot cross postMessage to the worker — the instantiation would fail with a missing import the caller cannot supply
+
+**Fix.** drop the worker mark, or make the extern(s) optional (`extern "ns" optional fn ...;`) so the worker instance leaves their slots null — an optional call in the worker traps naming the extern, the documented absent-binding law
+
+**Example message.**
+
+```text
+#[export(worker)] on 'crunch' — the module imports the host function 'env.fetch', and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make that extern optional
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "env" fn fetch(s: string) -> i32;
+#[export(worker)]
+pub fn crunch(n: i32) -> i32 {
+  n * 2
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:3:8: error[E0251]: #[export(worker)] on 'crunch' — the module imports the host function 'env.fetch', and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make that extern optional
 ```
 
 <a id="E0900"></a>
@@ -2436,4 +2531,37 @@ fn main() -> i32 { RELEASE }
 
 ```text
 main.rho:1:1: warning[W0213]: build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override
+```
+
+<a id="W0214"></a>
+
+### W0214 — worker-export-prints
+
+`W0214` · type checker · the worker export's discarded output
+
+a `#[export(worker)]` export whose body prints directly — a worker instance's stdout is discarded, so the text never reaches the caller
+
+**Cause.** the worker mark runs the call on a worker instance whose `fd_write` discards its bytes (the pool's stdout discipline: the main thread owns the program's output channel), and the worker's output channel crosses no postMessage. A direct print/println/eprint/eprintln call in the worker-marked body writes text the caller never sees — the call runs, the words vanish
+
+**Fix.** return the text instead (`-> string`), or drop the worker mark if the output is the point; a logging call whose text is deliberately disposable can silence the warning by dropping the mark from that one export
+
+**Example message.**
+
+```text
+#[export(worker)] on 'crunch': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+#[export(worker)]
+pub fn crunch(n: i32) -> i32 {
+  print("crunching", n);
+  n * 2
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:3:3: warning[W0214]: #[export(worker)] on 'crunch': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark
 ```

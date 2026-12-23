@@ -456,6 +456,319 @@ describe("const generics: one compiled body per N", () => {
   });
 });
 
+describe("const generics: the width boundaries", () => {
+  /** One (family, in-range ends, one-past-each-end refusal needle) row per width. */
+  const widths: Array<{ family: string; read: (expr: string) => string; low: string; high: string; lowOver?: string; highOver: string; range: string }> = [
+    { family: "i8", read: (e) => e, low: "-128", high: "127", lowOver: "-129", highOver: "128", range: "-128..127" },
+    { family: "i16", read: (e) => e, low: "-32768", high: "32767", lowOver: "-32769", highOver: "32768", range: "-32768..32767" },
+    { family: "u16", read: (e) => e, low: "0", high: "65535", highOver: "65536", range: "0..65535" },
+    { family: "byte", read: (e) => e, low: "0", high: "255", lowOver: "-1", highOver: "256", range: "0..255" },
+    { family: "i32", read: (e) => e, low: "-2147483648", high: "2147483647", lowOver: "-2147483649", highOver: "2147483648", range: "-2147483648..2147483647" },
+    { family: "u32", read: (e) => `(if ${e} == ${e} { 1 } else { 0 })`, low: "0", high: "4294967295", highOver: "4294967296", range: "0..4294967295" },
+    { family: "i64", read: (e) => `(if ${e} == ${e} { 1i64 } else { 0i64 })`, low: "-9223372036854775808", high: "9223372036854775807", lowOver: "-9223372036854775809", highOver: "9223372036854775808", range: "-9223372036854775808..9223372036854775807" },
+    { family: "u64", read: (e) => `(if ${e} == ${e} { 1u64 } else { 0u64 })`, low: "0", high: "18446744073709551615", highOver: "18446744073709551616", range: "0..18446744073709551615" },
+  ];
+
+  it("every declared width takes both of its end values; the read answers the value", async () => {
+    const fns = widths
+      .map(
+        (w) =>
+          `fn take_${w.family.replace("8", "E").replace("16", "S").replace("32", "T").replace("64", "F")}[const N: ${w.family}]() -> i64 { return ${w.read("N")} as i64; }`,
+      )
+      .join("\n");
+    const calls = widths
+      .flatMap((w) => [w.low, w.high].map((v) => `  acc += take_${w.family.replace("8", "E").replace("16", "S").replace("32", "T").replace("64", "F")}[${v}]();`))
+      .join("\n");
+    const { value, live } = await runMain(`
+      ${fns}
+      fn main() -> i64 {
+        let mut acc: i64 = 0;
+        ${calls}
+        return acc;
+      }
+    `);
+    // The narrow rows answer the value itself: 127-128 = -1 (i8), -1 (i16),
+    // 65535 (u16), -1 (i32), 255 (byte). The wide rows' reads answer one 1
+    // per end call: i64 1+1, u64 1+1, u32 1+1.
+    // -1 -1 + 65535 - 1 + 255 + 2 + 2 + 2 = 65793.
+    assert.equal(value, 65793n);
+    assert.equal(live, 0);
+  });
+
+  it("one past each end refuses naming the width's own range text", () => {
+    for (const w of widths) {
+      for (const over of [w.lowOver, w.highOver]) {
+        if (over === undefined) continue;
+        expectError(
+          `fn take[const N: ${w.family}]() -> i64 { return 0; }
+           fn main() -> i32 { return 0; }
+           fn caller() -> i64 { return take[${over}]() as i64; }`,
+          `does not fit in ${w.family} (${w.range})`,
+        );
+        expectCode(
+          `fn take[const N: ${w.family}]() -> i64 { return 0; }
+           fn main() -> i32 { return 0; }
+           fn caller() -> i64 { return take[${over}]() as i64; }`,
+          "E0244",
+        );
+      }
+    }
+  });
+
+  it("the fold computes in exact integers: an i32 add overflow refuses instead of wrapping", () => {
+    expectError(
+      `struct Row[const N: i32] { xs: [f64; N] }
+       fn main() -> i32 { return 0; }
+       fn f() -> i32 { let r: Row[2147483647 + 1] = Row { xs: [0.0] }; return 0; }`,
+      "the constant 2147483648 does not fit in i32",
+    );
+    expectError(
+      `struct Row[const N: i32] { xs: [f64; N] }
+       fn main() -> i32 { return 0; }
+       fn f() -> i32 { let r: Row[-2147483648 - 1] = Row { xs: [0.0] }; return 0; }`,
+      "the constant -2147483649 does not fit in i32",
+    );
+    expectError(
+      `fn take[const N: i32]() -> i32 { return 0; }
+       fn main() -> i32 { return 0; }
+       fn f() -> i32 { return take[1073741824 * 2](); }`,
+      "the constant 2147483648 does not fit in i32",
+    );
+    // The same sum in i64 carries the value: no intermediate i32 width exists.
+    const ok = check(
+      `fn take[const N: i64]() -> i64 { return N; }
+       fn main() -> i32 { return 0; }
+       fn f() -> i64 { return take[2147483647 + 1](); }`,
+    );
+    assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+  });
+
+  it("the char family folds char-over-char arithmetic into both range ends, and refuses past them", async () => {
+    const { value, live } = await runMain(`
+      fn code[const C: char]() -> i32 { return C as i32; }
+      fn main() -> i32 {
+        return code['a']() * 10000
+          + code['a' + '\\u{1}']() * 100
+          + code['\\u{10FFFF}']() % 97;
+      }
+    `);
+    // 'a' = 97 -> 970000; 'b' = 98 -> 9800; 0x10FFFF % 97 = 66.
+    assert.equal(value, 979866);
+    assert.equal(live, 0);
+    expectError(
+      `fn f[const C: char]() -> i32 { return 0; }
+       fn main() -> i32 { return f['\\u{10FFFF}' + '\\u{1}'](); }`,
+      "1114112 is no character code point",
+    );
+    expectError(
+      `fn f[const C: char]() -> i32 { return 0; }
+       fn main() -> i32 { return f['a' - 'b'](); }`,
+      "-1 is no character code point",
+    );
+    // An integer leaf at a char slot refuses (the family's literal is a character literal).
+    expectError(
+      `fn f[const C: char]() -> i32 { return 0; }
+       fn main() -> i32 { return f['a' + 1](); }`,
+      "expected a a character literal, found the integer '1'",
+    );
+  });
+
+  it("the bool family: an integer at the slot, arithmetic over bools, and unary minus each refuse by name", () => {
+    expectError(
+      `fn f[const B: bool]() -> i32 { return 0; }
+       fn main() -> i32 { return f[1](); }`,
+      "expected a 'true' or 'false', found the integer '1'",
+    );
+    expectError(
+      `const FLAG: bool = true;
+       fn f[const B: bool]() -> i32 { return 0; }
+       fn main() -> i32 { return f[FLAG + FLAG](); }`,
+      "'+' is an integer form, and a bool is not an integer",
+    );
+    expectError(
+      `const FLAG: bool = true;
+       fn f[const B: bool]() -> i32 { return 0; }
+       fn main() -> i32 { return f[-FLAG](); }`,
+      "'-' negates an integer constant, not 'true'",
+    );
+    // A bool const ITEM fills a bool slot; the never-inferred law holds for it too.
+    const ok = check(
+      `const FLAG: bool = true;
+       fn f[const B: bool]() -> i32 { return if B { 1 } else { 0 }; }
+       fn main() -> i32 { return f[FLAG](); }`,
+    );
+    assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+  });
+});
+
+describe("const generics: the shadow law", () => {
+  it("a const parameter shadows a module constant of the same name in its own body and its nested slots", async () => {
+    const { value, live } = await runMain(`
+      const N: i32 = 1000;
+      const M: i32 = 7;
+      fn inner[const N: i32](xs: [f64; N]) -> i32 { return N; }
+      fn moduleRead[const K: i32]() -> i32 { return K + M; }
+      fn outer[const N: i32](xs: [f64; N]) -> i32 {
+        let a: [f64; N] = [0.0; N];
+        let b: [f64; 3] = [0.0; 3];
+        // inner[N] reads the PARAMETER (2), never the module const (1000);
+        // inner[N + 1] folds over the parameter; moduleRead[N] passes the
+        // parameter into a slot whose own body reads the unshadowed M.
+        return inner[N](a) * 100 + inner[N + 1](b) * 10 + moduleRead[N]();
+      }
+      fn main() -> i32 { return outer[2]([1.0, 2.0]); }
+    `);
+    // 2 * 100 + 3 * 10 + (2 + 7) = 239.
+    assert.equal(value, 239);
+    assert.equal(live, 0);
+  });
+});
+
+describe("const generics: enum positions", () => {
+  const ENUM_GRID = `
+    enum Grid[const N: i32] { Full, Part(Array[i32]) }
+    impl Grid[N] {
+      fn cells(self) -> i32 { return N * 10; }
+    }
+    fn count[const N: i32](g: Grid[N]) -> i32 {
+      return match g {
+        Grid.Full() => N,
+        Grid.Part(xs) => xs.len(),
+      };
+    }
+  `;
+
+  it("a const-generic enum constructs from the expectation, dispatches its impl and its match per N", async () => {
+    const { value, live } = await runMain(`
+      ${ENUM_GRID}
+      fn main() -> i32 {
+        let a = count[4](Grid.Part([1, 2, 3, 4]));
+        let b = count[4](Grid.Full());
+        let g3: Grid[3] = Grid.Full();
+        let c = g3.cells();
+        return a * 10000 + b * 1000 + c;
+      }
+    `);
+    // Part answers the payload length (4), Full answers N (4), the Grid[3]
+    // instance's impl answers 30: 40000 + 4000 + 30.
+    assert.equal(value, 44030);
+    assert.equal(live, 0);
+  });
+
+  it("a const argument is never inferred from a variant's payload: the unpinned call refuses naming the law", () => {
+    expectError(
+      `${ENUM_GRID}
+       fn main() -> i32 { return count(Grid.Part([1, 2, 3, 4])); }`,
+      "a constant is never inferred",
+    );
+    expectCode(
+      `${ENUM_GRID}
+       fn main() -> i32 { return count(Grid.Part([1, 2, 3, 4])); }`,
+      "E0207",
+    );
+  });
+});
+
+describe("const generics: nested types, trait dispatch, the instance budget", () => {
+  it("nested generics carry the const args through: Outer[R, C] wraps Mat[R, C] and the impl reads both", async () => {
+    const { value, live } = await runMain(`
+      struct Mat[const R: i32, const C: i32] { d: Array[f64] }
+      struct Outer[const R: i32, const C: i32] { m: Mat[R, C] }
+      impl Outer[R, C] {
+        fn area(self) -> i32 { return R * C; }
+      }
+      fn main() -> i32 {
+        let o = Outer[2, 3] { m: Mat[2, 3] { d: Array.new(6, 1.0) } };
+        let mut n = 0;
+        for v in o.m.d {
+          if v == 1.0 { n += 1; }
+        }
+        return o.area() * 100 + n;
+      }
+    `);
+    assert.equal(value, 606);
+    assert.equal(live, 0);
+  });
+
+  it("a trait impl over Tile[N] dispatches per N through a bounded call", async () => {
+    const { value, live } = await runMain(`
+      trait Tag { fn tag(self) -> i32; }
+      struct Tile[const N: i32] { v: i32 }
+      impl Tag for Tile[N] {
+        fn tag(self) -> i32 { return self.v + N; }
+      }
+      fn useIt[T: Tag](t: T) -> i32 { return t.tag(); }
+      fn main() -> i32 {
+        return useIt(Tile[7] { v: 3 }) * 100 + useIt(Tile[40] { v: 3 });
+      }
+    `);
+    // Tile[7] answers 10, Tile[40] answers 43: 1000 + 43.
+    assert.equal(value, 1043);
+    assert.equal(live, 0);
+  });
+
+  it("fixed const patterns dispatch for the bool and char families too", async () => {
+    const { value } = await runMain(`
+      struct Flag[const on: bool] { v: i32 }
+      impl Flag[true] {
+        fn tag(self) -> i32 { return 100 + self.v; }
+      }
+      impl Flag[on] {
+        fn tag(self) -> i32 { return self.v; }
+      }
+      struct Ch[const C: char] { v: i32 }
+      impl Ch['x'] {
+        fn tag(self) -> i32 { return 1000 + self.v; }
+      }
+      impl Ch[C] {
+        fn tag(self) -> i32 { return self.v; }
+      }
+      fn main() -> i32 {
+        let t = Flag[true] { v: 1 };
+        let f = Flag[false] { v: 2 };
+        let a = Ch['x'] { v: 1 };
+        let b = Ch['y'] { v: 2 };
+        return t.tag() * 100000 + f.tag() * 1000 + a.tag() * 10 + b.tag();
+      }
+    `);
+    // 101 * 100000 + 2 * 1000 + 1001 * 10 + 2 = 10112012.
+    assert.equal(value, 10112012);
+  });
+
+  it("a runaway recursion through a const argument trips the depth guard, naming the instance at the declaration", () => {
+    expectError(
+      `fn f[const N: i32]() -> i32 { return f[N + 1](); }
+       fn main() -> i32 { return f[0](); }`,
+      "generic instantiation depth limit (64) exceeded while instantiating 'f__64'",
+    );
+  });
+
+  it("hundreds of distinct N values instantiate budget-free, and every instance answers its own N", async () => {
+    // The instance budget is the depth guard above: breadth is not budgeted,
+    // so 120 distinct N values compile to 120 bodies, each correct — no
+    // cross-contamination between instances, no shared-body shortcut that
+    // loses a value.
+    const calls: string[] = [];
+    for (let k = 1; k <= 120; k++) {
+      calls.push(`  let b${k}: [f64; ${k}] = [1.0; ${k}];`, `  if total[${k}](b${k}) == ${k}.0 { acc += 1; }`);
+    }
+    const { value, live } = await runMain(`
+      fn total[const N: i32](xs: [f64; N]) -> f64 {
+        let mut s = 0.0;
+        for v in xs { s += v; }
+        return s;
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        ${calls.join("\n")}
+        return acc;
+      }
+    `);
+    assert.equal(value, 120);
+    assert.equal(live, 0);
+  });
+});
+
 describe("const generics: the formatter", () => {
   it("prints the const head, the const arguments and the length expression back, and is idempotent", () => {
     const src = [

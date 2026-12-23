@@ -53,6 +53,17 @@ export interface StructDef {
    */
   exported?: boolean;
   /**
+   * True when the exported struct's face is the HANDLE face
+   * (`#[export(handle)]`, or the explicit mode's default for a struct with
+   * `pub` inherent methods): the type's instances cross as live handles — a
+   * pointer the host class holds across calls and releases once through the
+   * handle surface's release door — and the type's `pub` inherent methods
+   * join the boundary as the class's methods (the `rho_abi` section's method
+   * table spells them). The value face (`#[export(value)]`, or the plain
+   * annotated struct without methods) keeps the by-value crossing only.
+   */
+  exportHandle?: boolean;
+  /**
    * For a monomorphized instantiation of a user-generic struct: the bare
    * declared name (`Pair` for `Pair[i32, string]`). Undefined on concrete
    * structs. `name` itself carries the canonical mangled key with arguments.
@@ -1922,7 +1933,7 @@ export interface FnSignature {
    * the generated glue answers the export's call with a `Promise` — the call
    * runs on a worker instance of the same module (its own memory, its own
    * heap), the result crossing by value. Refused at the module level when
-   * any REQUIRED extern is declared (E0249): a worker instance binds no host
+   * any REQUIRED extern is declared (E0251): a worker instance binds no host
    * function, and a JS function cannot cross postMessage.
    */
   workerExport?: boolean;
@@ -1944,6 +1955,19 @@ export interface FnSignature {
    * and impls, operator-trait impls, enums, and value structs (E0217).
    */
   mutSelf?: boolean;
+  /**
+   * True for a handle-exported type's `pub` inherent method (the handle face
+   * of `#[export]`): the receiver crosses the boundary as the live handle's
+   * pointer, so the calling convention is the borrowed receiver's — the call
+   * site keeps the receiver's reference (no retain at the call, the same
+   * spelling a `mut self` call takes) and the callee never drops the
+   * receiver at frame end (the RC pass initializes params[0] to its borrowed
+   * slot state). The module's live-handle side holds the strong reference for
+   * as long as the host class holds the handle; the method borrows it for the
+   * turn. Set with `isExport` and the dotted `exportName` by the impl
+   * registration.
+   */
+  boundarySelf?: boolean;
   /**
    * True for a method declared inside an impl block (inherent, trait, Drop,
    * From, FromJson, and their generic-instantiation twins). The body pass

@@ -27,13 +27,22 @@ export interface AbiIdentity {
  * first addition): an annotation this reader's fast path never parses and
  * never needs to. Minor 2 is the tuple and element-walking collection
  * kinds (the reserved band's first allocations): edge codes this reader's
- * prologue-only fast path never parses either. Minor 4 is the docs and
- * worker-exports records (declaration polish's additions, both written
- * with clear must-understand bits): records this reader's load gate never
- * parses either; minor 3 was the link and core records.
+ * prologue-only fast path never parses either. Minor 3 is the link and
+ * core records (the writers slice 3's landing, behind every
+ * `rho build --lib` module): records this reader's load gate never
+ * parses either; minor 4 is the fn value kind (code 20 — the
+ * `rho_invoke`/`rho_js_release` specification exports and the
+ * registration law) and minor 5 the handle kind (code 21 — the handle
+ * face's method exports, the exported-type rows' face bytes and the
+ * `rho_release` specification export); minor 6 is the docs record and
+ * the worker-exports record (declaration polish's additions, both
+ * written with clear must-understand bits): records this reader's fast
+ * path never parses, the generic-machinery layers they serve being
+ * exactly what the kinds' crossings ride, and the two records riding
+ * the load gate's skip law.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 4;
+export const RHO_ABI_MINOR = 6;
 
 /**
  * The ABI identity a compiled module carries, or undefined when the bytes

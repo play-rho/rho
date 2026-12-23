@@ -452,6 +452,8 @@ function mentionedLocals(instr: IrInstr): number[] {
     case "loadStaticString":
     case "constAddr":
       return [instr.dst];
+    case "closureKeepAlive":
+      return [instr.src];
     case "convertInt":
     case "convert":
     case "reinterpret":

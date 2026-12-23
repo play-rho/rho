@@ -150,7 +150,7 @@ describe("rho build --lib", () => {
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
       assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-      assert.equal(RHO_ABI_MINOR, 3, "abiMinor 3: the link and core records — the writers the link landing put behind every `rho build --lib` module (1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+      assert.equal(RHO_ABI_MINOR, 6, "abiMinor 6: the docs and worker-exports records (declaration polish) ride beside 1.5's handle kind (code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door), 1.4's fn value kind (code 20, the closures-out slice), 1.3's link and core records, 1.2's tuple and element-walking collection kinds and 1.1's panic-hook and variadic-exports records");
       assert.equal(RHO_CORE_MAJOR, 1, "core 1.0: the core counter restarts beside it");
     });
   });
@@ -631,10 +631,10 @@ describe("rho build --lib", () => {
       assert.match(gpioDts, /export interface GpioRhoModule \{/);
       assert.match(gpioDts, /setPin\(pin: number, high: boolean\): number;/, "the ABI v2 source names in the glue d.ts");
       assert.match(gpioDts, /pulse\(width: bigint \| number\): bigint;/);
-      assert.match(gpioDts, /scale\(ys: number\[\] \| Int32Array, k: number\): Int32Array;/, "the typed-array union on a collection parameter, the exact class on its result");
+      assert.match(gpioDts, /scale\(ys: readonly number\[\] \| Int32Array, k: number\): Int32Array;/, "the readonly plain-array arm on a collection parameter (the wrapper only reads a parameter), the exact class on its result");
       assert.match(packDts, /export interface SensorpackRhoModule \{/);
       assert.match(packDts, /readChannel\(ch: number\): number;/);
-      assert.match(packDts, /smooth\(xs: number\[\] \| Float32Array\): Float32Array;/);
+      assert.match(packDts, /smooth\(xs: readonly number\[\] \| Float32Array\): Float32Array;/);
       // The generated package.json resolves each set's own named files: two
       // such packages installed side by side resolve independently, never to
       // a shared generic artifact.
@@ -780,7 +780,7 @@ describe("rho build --lib", () => {
       // there — the engine hands the host a bigint and takes one back).
       assert.match(dts, /pulse\(width: bigint \| number\): bigint;/);
       assert.match(dts, /echo64\(v: bigint \| number\): bigint;/);
-      assert.match(dts, /evens\(xs: \(bigint \| number\)\[\] \| BigInt64Array\): BigInt64Array;/, "the Array[i64] union on the parameter, the exact class on the result");
+      assert.match(dts, /evens\(xs: readonly \(bigint \| number\)\[\] \| BigInt64Array\): BigInt64Array;/, "the Array[i64] union on the parameter (the plain-array arm readonly — the wrapper only reads a parameter), the exact class on the result");
       assert.match(dts, /"tick"\(t: bigint\): bigint;/, "the extern's i64s spell bigint on the import side too");
 
       // The positive consumer: ONE strict TypeScript source passing BigInt

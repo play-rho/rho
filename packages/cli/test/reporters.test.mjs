@@ -3,11 +3,13 @@
  * `rho lint --format sarif|json` and `rho fmt --format json`, asserted
  * field by field on the committed fixture project
  * (test/fixtures/reporters — one clean module, one deliberate W0209
- * finding, and three test files: passing, failing a check, not
- * compiling). Each run starts the built CLI as a new process, exactly the
- * way a user does. The in-code expectations below are the schemas; a
- * field a duration would make nondeterministic is pinned by shape (the
- * format the serializers spell), never by value.
+ * finding, and five test files: passing, failing a check, not compiling,
+ * trapping at runtime, leaking at exit — one fixture per failure family,
+ * so every evidence field the reporters carry is populated by some
+ * suite). Each run starts the built CLI as a new process, exactly the way
+ * a user does. The in-code expectations below are the schemas; a field a
+ * duration would make nondeterministic is pinned by shape (the format the
+ * serializers spell), never by value.
  */
 
 import { describe, it } from "node:test";
@@ -42,6 +44,17 @@ function fixtureCopy(prefix) {
   return dir;
 }
 
+/** Escape text the serializer's way, for the expected document bodies. */
+function xmlEscape(text) {
+  return text
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 /**
  * The fixture's compile-failure evidence, byte for byte: the failed test's
  * location and the diagnostic the runner attaches — the same strings the
@@ -60,19 +73,38 @@ const TYPO_DIAGNOSTIC = [
   "  |              ^^^",
 ].join("\n");
 
+/**
+ * The trap family's evidence: the trap's own message at the rho source
+ * offset the record resolves, the JUnit body carrying the location line.
+ */
+const TRAP_REASON = "index 9 out of bounds (length 0) at tests/trap.test.rho:7:3";
+const TRAP_BODY = "at tests/trap.test.rho:7:3";
+
+/**
+ * The leak family's evidence: the exit check's verdict line and the full
+ * report — the type and the allocation site per object, the fix note last.
+ */
+const LEAK_REASON = "4 live objects at exit at tests/leak.test.rho:12:15";
+const LEAK_REPORT = [
+  "leak report: 4 live objects at exit",
+  "  2 × Node (allocated at tests/leak.test.rho:12, tests/leak.test.rho:13)",
+  "  2 × Option[Node] (allocated at tests/leak.test.rho:14, tests/leak.test.rho:15)",
+  "leak fix: break the cycle with a weak reference — store 'Weak.new(x)', read it back with '.upgrade()' — or drop every owner before main returns; '[build] allow-leaks = true' turns this check off",
+].join("\n");
+
 describe("rho test --reporter junit — the JUnit document's schema", { skip: loadSkip }, () => {
   it("one testsuite per test file, one testcase per suite run, failures carry the location", () => {
     const dir = fixtureCopy("rho-junit-");
     try {
       const result = rhoIn(dir, "test", "--reporter", "junit");
-      // The verdict is the exit status, reporter or not: two failures.
+      // The verdict is the exit status, reporter or not: four failures.
       assert.equal(result.status, 1, result.stdout + result.stderr);
       // stdout carries the document and nothing else.
       const doc = result.stdout;
       assert.match(doc, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n/);
       // Every time attribute is a duration spelled in JUnit seconds.
       const times = [...doc.matchAll(/time="([^"]+)"/g)].map((m) => m[1]);
-      assert.ok(times.length >= 7, `the run's, the suites' and the cases' times are present: ${times.length}`);
+      assert.ok(times.length >= 11, `the run's, the suites' and the cases' times are present: ${times.length}`);
       for (const time of times) assert.match(time, /^\d+\.\d{3}$/, `a JUnit seconds spelling: '${time}'`);
       // The whole document, with the durations normalized away: the schema,
       // the order, the messages and the XML escaping, field by field.
@@ -81,7 +113,7 @@ describe("rho test --reporter junit — the JUnit document's schema", { skip: lo
         normalized,
         [
           '<?xml version="1.0" encoding="UTF-8"?>',
-          '<testsuites name="rho test" tests="3" failures="2" time="T">',
+          '<testsuites name="rho test" tests="5" failures="4" time="T">',
           '  <testsuite name="Reporter Fixture Two Plus Two" tests="1" failures="1" time="T">',
           '    <testcase name="Reporter Fixture Two Plus Two" classname="tests/fail.test.rho" time="T">',
           '      <failure message="main() returned 1"/>',
@@ -89,17 +121,46 @@ describe("rho test --reporter junit — the JUnit document's schema", { skip: lo
           "</system-out>",
           "    </testcase>",
           "  </testsuite>",
+          '  <testsuite name="Reporter Fixture Leak" tests="1" failures="1" time="T">',
+          '    <testcase name="Reporter Fixture Leak" classname="tests/leak.test.rho" time="T">',
+          `      <failure message="${xmlEscape(LEAK_REASON)}">${xmlEscape(LEAK_REPORT)}</failure>`,
+          "    </testcase>",
+          "  </testsuite>",
           '  <testsuite name="Reporter Fixture Math" tests="1" failures="0" time="T">',
           '    <testcase name="Reporter Fixture Math" classname="tests/math.test.rho" time="T"/>',
           "  </testsuite>",
+          '  <testsuite name="tests/trap.test.rho" tests="1" failures="1" time="T">',
+          '    <testcase name="tests/trap.test.rho" classname="tests/trap.test.rho" time="T">',
+          `      <failure message="${xmlEscape(TRAP_REASON)}">${xmlEscape(TRAP_BODY)}</failure>`,
+          "    </testcase>",
+          "  </testsuite>",
           '  <testsuite name="Reporter Fixture Typo" tests="1" failures="1" time="T">',
           '    <testcase name="Reporter Fixture Typo" classname="tests/typo.test.rho" time="T">',
-          "      <failure message=\"failed to compile\">" +
-            TYPO_AT.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/'/g, "&apos;") +
-            "\n" +
-            TYPO_DIAGNOSTIC.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;") +
-          "</failure>",
+          `      <failure message="failed to compile">${xmlEscape(TYPO_AT)}\n${xmlEscape(TYPO_DIAGNOSTIC)}</failure>`,
           "    </testcase>",
+          "  </testsuite>",
+          "</testsuites>",
+          "",
+        ].join("\n"),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a filter shapes the document: only the matching suite rides, the count follows", () => {
+    const dir = fixtureCopy("rho-junit-");
+    try {
+      const result = rhoIn(dir, "test", "--reporter", "junit", "--filter", "Math");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const normalized = result.stdout.replace(/time="[^"]+"/g, 'time="T"');
+      assert.equal(
+        normalized,
+        [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<testsuites name="rho test" tests="1" failures="0" time="T">',
+          '  <testsuite name="Reporter Fixture Math" tests="1" failures="0" time="T">',
+          '    <testcase name="Reporter Fixture Math" classname="tests/math.test.rho" time="T"/>',
           "  </testsuite>",
           "</testsuites>",
           "",
@@ -133,13 +194,13 @@ describe("rho test --reporter json — the JSON document's schema", { skip: load
       assert.equal(doc.tool, "rho");
       assert.equal(doc.command, "test");
       assert.equal(doc.passed, 1);
-      assert.equal(doc.failed, 2);
+      assert.equal(doc.failed, 4);
       assert.equal(doc.filteredOut, 0);
       assert.equal(typeof doc.durationMs, "number");
       assert.ok(doc.durationMs >= 0);
       // One entry per file, in discovery order.
-      assert.equal(doc.suites.length, 3);
-      const [fail, math, typo] = doc.suites;
+      assert.equal(doc.suites.length, 5);
+      const [fail, leak, math, trap, typo] = doc.suites;
       // A passing entry stops at the verdict plus its duration.
       assert.deepEqual(
         { name: math.name, file: math.file, passed: math.passed, reason: math.reason, location: math.location },
@@ -165,6 +226,22 @@ describe("rho test --reporter json — the JSON document's schema", { skip: load
       assert.equal(typo.diagnostic, TYPO_DIAGNOSTIC);
       assert.equal(typo.stdout, undefined);
       assert.equal(typo.leakReport, undefined);
+      // A trap carries the trap's own message at the resolved offset and
+      // the location it names; a file without a title line names itself by
+      // its path.
+      assert.equal(trap.name, "tests/trap.test.rho");
+      assert.equal(trap.file, "tests/trap.test.rho");
+      assert.equal(trap.reason, TRAP_REASON);
+      assert.deepEqual(trap.location, { file: "tests/trap.test.rho", line: 7, column: 3 });
+      assert.equal(trap.stdout, "");
+      assert.equal(trap.diagnostic, undefined);
+      // A leak carries the exit check's verdict and the full report —
+      // nothing else, and no location beyond the reason's own spelling.
+      assert.equal(leak.reason, LEAK_REASON);
+      assert.equal(leak.leakReport, LEAK_REPORT);
+      assert.equal(leak.stdout, "");
+      assert.equal(leak.location, undefined);
+      assert.equal(leak.diagnostic, undefined);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -178,7 +255,7 @@ describe("rho test --reporter json — the JSON document's schema", { skip: load
       const doc = JSON.parse(result.stdout);
       assert.equal(doc.passed, 1);
       assert.equal(doc.failed, 0);
-      assert.equal(doc.filteredOut, 2);
+      assert.equal(doc.filteredOut, 4);
       assert.equal(doc.suites.length, 1);
       assert.equal(doc.suites[0].name, "Reporter Fixture Math");
     } finally {
@@ -266,6 +343,22 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
     }
   });
 
+  it("a clean tree answers the empty success document: no results, the rules still whole, exit 0", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-sarif-"));
+    try {
+      writeFileSync(join(dir, "clean.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const result = rhoIn(dir, "lint", "--format", "sarif", ".");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const doc = JSON.parse(result.stdout);
+      assert.equal(doc.version, "2.1.0");
+      assert.equal(doc.runs.length, 1);
+      assert.equal(doc.runs[0].tool.driver.rules.length, DIAGNOSTIC_CODES.length, "the rules ride even with nothing to report");
+      assert.deepEqual(doc.runs[0].results, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("an unknown format name is a usage refusal naming the valid values", () => {
     const dir = fixtureCopy("rho-sarif-");
     try {
@@ -305,6 +398,24 @@ describe("rho lint --format json — the plain JSON document's schema", { skip: 
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("a clean tree answers the empty success document, exit 0", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lintjson-"));
+    try {
+      writeFileSync(join(dir, "clean.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const result = rhoIn(dir, "lint", "--format", "json", ".");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout), {
+        tool: "rho",
+        command: "lint",
+        summary: { files: 1, findings: 0, errors: 0, failedFiles: 0, keptFindings: 0 },
+        findings: [],
+        errors: [],
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("rho fmt --format json — the JSON document's schema", { skip: loadSkip }, () => {
@@ -333,15 +444,17 @@ describe("rho fmt --format json — the JSON document's schema", { skip: loadSki
           changed: ["sloppy.rho"],
           unplacedComments: [],
           failed: [],
-          summary: { changed: 1, unchanged: 5, unplacedComments: 0, failed: 0 },
+          summary: { changed: 1, unchanged: 7, unplacedComments: 0, failed: 0 },
         },
       );
-      // The unchanged list: the fixture's five files, sorted, paths from cwd.
+      // The unchanged list: the fixture's seven files, sorted, paths from cwd.
       assert.deepEqual(doc.unchanged, [
         "src/loop.rho",
         "src/main.rho",
         "tests/fail.test.rho",
+        "tests/leak.test.rho",
         "tests/math.test.rho",
+        "tests/trap.test.rho",
         "tests/typo.test.rho",
       ]);
       // A clean tree exits 0 and answers the same shape.
@@ -352,7 +465,7 @@ describe("rho fmt --format json — the JSON document's schema", { skip: loadSki
       assert.equal(cleanDoc.mode, "check");
       assert.deepEqual(cleanDoc.changed, []);
       assert.equal(cleanDoc.summary.changed, 0);
-      assert.equal(cleanDoc.summary.unchanged, 5);
+      assert.equal(cleanDoc.summary.unchanged, 7);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -368,7 +481,7 @@ describe("rho fmt --format json — the JSON document's schema", { skip: loadSki
       const doc = JSON.parse(result.stdout);
       assert.equal(doc.mode, "write");
       assert.deepEqual(doc.changed, ["sloppy.rho"]);
-      assert.deepEqual(doc.summary, { changed: 1, unchanged: 5, unplacedComments: 0, failed: 0 });
+      assert.deepEqual(doc.summary, { changed: 1, unchanged: 7, unplacedComments: 0, failed: 0 });
       // The rewrite happened: the file is the canonical form now.
       assert.equal(readFileSync(sloppy, "utf8"), "fn main() -> i32 {\n  0\n}\n");
     } finally {

@@ -511,6 +511,89 @@ fn main() -> i32 {
     assert.equal(whileCount(release.ir!), 2);
   });
 
+  it("two separately-spelled same-size builds refuse: the build law chases to ONE constant", () => {
+    // The almost shape: both receivers are Array.new(64, ...) with the same
+    // SIZE, but the counts are two spellings — two constants, not one — so
+    // len(b) >= end has no proof and the loop stays scalar: no window calls,
+    // no main/tail split.
+    const r = compileOk(`fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(64, 0.0);
+  let mut b: Array[f32] = Array.new(64, 0.0);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, a.get(j) + 1.0);
+    b.set(j, b.get(j) + 2.0);
+    j += 1;
+  }
+  (a.get(3) + b.get(3)) as i32
+}`);
+    assert.equal(simdNames(r.ir!).length, 0);
+    assert.equal(whileCount(r.ir!), 1);
+    const proof = compileOk(`fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(64, 0.0);
+  let mut b: Array[f32] = Array.new(64, 0.0);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, a.get(j) + 1.0);
+    b.set(j, b.get(j) + 2.0);
+    j += 1;
+  }
+  (a.get(3) + b.get(3)) as i32
+}`, { build: { features: [] } });
+    assert.deepEqual(r.wasm, proof.wasm, "the refused build's bytes equal the off-tier control's");
+  });
+
+  it("mixed element families in ONE body refuse wholesale (the map shape is one family)", () => {
+    // The almost shape: each statement alone is a clean f32 or i32 map, but
+    // the body mixes two lane families — the rewrite is per-loop, so the
+    // whole loop stays scalar, byte for byte the off-tier control's.
+    const src = `fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(64, 0.0);
+  let mut b: Array[i32] = Array.new(64, 0);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, a.get(j) + 1.0);
+    b.set(j, b.get(j) + 1);
+    j += 1;
+  }
+  a.get(3) as i32 + b.get(3)
+}`;
+    const r = compileOk(src);
+    assert.equal(simdNames(r.ir!).length, 0);
+    assert.equal(whileCount(r.ir!), 1);
+    const proof = compileOk(src, { build: { features: [] } });
+    assert.deepEqual(r.wasm, proof.wasm, "the refused build's bytes equal the off-tier control's");
+  });
+
+  it("mixed element families in SEPARATE loops each fire (the per-loop law's boundary)", () => {
+    const r = compileOk(`fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(64, 0.0);
+  let mut b: Array[i32] = Array.new(64, 0);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, a.get(j) + 1.0);
+    j += 1;
+  }
+  let n2 = b.len();
+  let mut k = 0;
+  while k < n2 {
+    b.set(k, b.get(k) + 1);
+    k += 1;
+  }
+  a.get(3) as i32 + b.get(3)
+}`);
+    // Two rewrites: each loop's main/tail carries its own family's windows
+    // (load + store per family, two loops).
+    const names = simdNames(r.ir!);
+    assert.equal(names.length, 4, `expected the two families' windows, got ${JSON.stringify(names)}`);
+    assert.ok(names.some((n) => n.startsWith("rho_simd_load_f32x4")), "the f32 windows fired");
+    assert.ok(names.some((n) => n.startsWith("rho_simd_load_i32x4")), "the i32 windows fired");
+  });
+
   it("the off-tier build is untouched (the feature law)", () => {
     const r = compileOk(`fn main() -> i32 {
   let mut a: Array[f32] = Array.new(1024, 0.0);

@@ -573,6 +573,10 @@ class Parser {
    *   JavaScript can construct);
    * - `#[export("jsName")]`: the same mark with a JS-facing rename for the
    *   function export;
+   * - `#[export(handle)]` / `#[export(value)]`: the export FACE an annotated
+   *   struct's instances cross with — a live handle the host class holds and
+   *   releases, or the plain by-value object (the bare mark lets the
+   *   explicit mode's default answer);
    * - `#[real_time]` on a function: the item states the real-time law — its
    *   body, and everything it calls, must allocate nothing and grow nothing
    *   (the checker's transitive proof refuses the first allocating call).
@@ -616,7 +620,7 @@ class Parser {
     const word = attrTok.text;
     if (word !== "cfg" && word !== "requires" && word !== "export" && word !== "real_time") {
       this.error(
-        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")] and #[real_time] on an item, #![requires(name)] at the top of a module`,
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")], #[export(handle)] and #[real_time] on an item, #![requires(name)] at the top of a module`,
         attrTok.span,
       );
       this.syncPastAttribute();
@@ -655,10 +659,12 @@ class Parser {
     }
     // `#[export]`'s parentheses are OPTIONAL and carry the export's MODE,
     // never a capability name: the bare form exports under the item's own
-    // rho name; a string renames the JS-facing export; the bare word
-    // `worker` marks the long-running export (the glue answers a Promise
-    // from a worker instance of the same module); the comma form spells
-    // both — `#[export("jsName", worker)]` — the rename first.
+    // rho name; a string renames the JS-facing export; the face identifier
+    // `handle` / `value` spells how an annotated type's instances cross; the
+    // bare word `worker` marks the long-running export (the glue answers a
+    // Promise from a worker instance of the same module); the comma form
+    // spells rename and worker together — `#[export("jsName", worker)]` —
+    // the rename first.
     if (word === "export") {
       // The export mark rides ITEMS: a module has one host surface assembled
       // from its annotated items, not a mark of its own — the module-level
@@ -674,6 +680,7 @@ class Parser {
       let rename: string | undefined;
       let renameSpan: Span | undefined;
       let worker = false;
+      let mode: "handle" | "value" | undefined;
       let endSpan = attrTok.span;
       if (this.at("LParen")) {
         this.advance(); // '('
@@ -686,20 +693,21 @@ class Parser {
           }
         }
         if (this.at("Ident")) {
-          const modeTok = this.peek();
+          const modeTok = this.advance();
           if (modeTok.text === "worker") {
             worker = true;
-            this.advance();
+          } else if (modeTok.text === "handle" || modeTok.text === "value") {
+            mode = modeTok.text as "handle" | "value";
           } else {
             this.error(
-              `unknown export mode '${modeTok.text}' — the parentheses carry the export's mode: a quoted JavaScript name (#[export("jsName")]), the bare word worker (#[export(worker)]), or the comma form #[export("jsName", worker)]`,
+              `unknown export mode '${modeTok.text}' — the parentheses carry a JavaScript name in quotes (#[export("jsName")]), the face identifier handle or value (#[export(handle)] crosses the type's instances as live handles the host class holds and releases; #[export(value)] keeps the plain by-value object), or the bare word worker (#[export(worker)] runs the long export on a worker instance); the comma form spells rename and worker together (#[export("jsName", worker)])`,
               modeTok.span,
             );
             this.syncPastAttribute();
             return undefined;
           }
         }
-        this.expect("RParen", "')' closing the export form — a quoted name, the worker word, or nothing");
+        this.expect("RParen", "')' closing the export form — a quoted name, the face identifier, the worker word, or nothing");
       }
       const rbracket = this.expect("RBracket", "']' closing the attribute");
       const span = mergeSpans(startTok.span, rbracket?.span ?? endSpan);
@@ -710,6 +718,7 @@ class Parser {
         name: "",
         nameSpan: attrTok.span,
         ...(rename !== undefined ? { rename, renameSpan: renameSpan! } : {}),
+        ...(mode !== undefined ? { mode } : {}),
         ...(worker ? { worker: true } : {}),
         span,
       };

@@ -466,16 +466,18 @@ describe("built website", () => {
       );
 
     // Per-page link counts, so a page losing its affordances fails loudly.
-    // guide's 43 = its 42 single-file cards + the project card; interop's 3
-    // are the vite-project trio (the figures have no Run button — the link
-    // is their run affordance); the extern-carrying src/app.rho card and
-    // every non-rho figure (TypeScript, glue, terminal demos) carry none.
+    // guide's 44 = its 41 single-file cards + the project card + the
+    // interactive lesson card (which renders as an inline card beside its
+    // stdin doors); interop's 3 are the vite-project trio (the figures have
+    // no Run button — the link is their run affordance); the extern-carrying
+    // src/app.rho card and every non-rho figure (TypeScript, glue, terminal
+    // demos) carry none.
     const counts = {
       "index.html": 5,
       // One linked card per guide stop's example card: every example card
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
-      "docs/guide/index.html": 43,
+      "docs/guide/index.html": 44,
       // One linked card per ported rho card: the three origins' ports plus
       // the after-the-port suite card. The source-language cards
       // (TypeScript, Rust, AssemblyScript) carry no Run button and no link.
@@ -951,10 +953,15 @@ describe("built website", () => {
     // count the arrivals' two-file shape (77 = 2 project cards + 75 ?std=
     // projects) — and the real-time, atomics and cancellation landings'
     // fences and cards joined on master after, on the pages' existing
-    // units (no new ?std= arrival): the sweep reads 670 here, the drift
-    // healed naming the mover.
+    // units (no new ?std= arrival): the sweep read 670 on the healer's
+    // union — the merged tree measures 672 (the same unrun-leg drift
+    // class, the pin recorded one union away from the tree it landed on;
+    // healed here against the merged tree), and this lane's interactive
+    // lesson card adds its playground link beside them: 673 records the
+    // merged tree plus the lesson. The ?std= and multi-file counts stand
+    // (75 / 77 — the lesson is a ?code= payload).
     assert.equal(stdPayloads, 75, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 670, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 673, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 77, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2895,8 +2902,10 @@ describe("built website", () => {
     // landing's host-group copy entries (EN+zh) moved it past the 82
     // recording (measures 82.29); the smaps115 debugging guide (EN+zh)
     // moved it past the 86 recording (measures 86.42 on this lane's
-    // union — a master-side move this lane re-records).
-    assert.ok(gzipKb("guide") < 88, "guide grew past its budget");
+    // union — a master-side move this lane re-records); the io lesson's
+    // doors and the three quizzes' copy (EN+zh) moved it past this lane's
+    // 88 recording (measures 88.14).
+    assert.ok(gzipKb("guide") < 90, "guide grew past its budget");
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
@@ -2912,7 +2921,11 @@ describe("built website", () => {
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
-    assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
+    // The copy grew past the 72 recording under master's unrun browser
+    // leg — 73.85 measured byte-identical on master's own tree and this
+    // lane's (the lane's ABI-law edits ride the separate spec-abi chunk,
+    // 38.56 there); 76 records the composite.
+    assert.ok(gzipKb("spec") < 76, "spec grew past its budget");
     // The re-record measures 10.11: the spec pages' style chunk grew past
     // the 10 recording before this lane — the chunk carries no toml bytes.
     assert.ok(gzipKb("spec-style") < 11, "spec-style grew past its budget");
@@ -2944,8 +2957,10 @@ describe("built website", () => {
     // flat-boundary value-struct rows): 68.59 over the earlier batch's
     // union tree, then the const-generics chapters and the diagnostics
     // registry's E0244 row joined the copy — measures 71.12 on the
-    // composite's union; 72 records it.
-    assert.ok(gzipKb("spec-alias") < 72, "spec-alias grew past its budget");
+    // composite's union; 72 records it. The copy grew past that under
+    // master's unrun browser leg — 73.87 measured byte-identical on
+    // master's own tree and this lane's; 76 records the composite.
+    assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -3074,20 +3089,37 @@ describe("built website", () => {
       libChunkTotal < 830,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
-    for (const [module, ceiling] of [
+    // The per-module ceilings resolve each module's chunk from the module's
+    // own prerendered page — the page's asset reference is the ground truth
+    // of which emitted chunk carries the module's body (the emitted name can
+    // grow a build-graph dedup segment — this lane's union emitted
+    // lib-graphics-linalg-d-<hash>.js for the same 374,315 bytes master's
+    // build emitted as lib-graphics-linalg-<hash>.js — and the name, not the
+    // body, would break a name-keyed lookup).
+    const moduleChunkOf = (route) => {
+      const html = readFileSync(join(DIST, route, "index.html"), "utf8");
+      const match = /assets\/(lib-[A-Za-z0-9_-]+\.js)/.exec(html);
+      assert.ok(match !== undefined, `libs/${route}: its page carries no module chunk reference`);
+      return match[1];
+    };
+    for (const [route, ceiling] of [
       // image: the media stack's reference — every resampling, tone and
       // compositing signature with its law docs and the full composite
-      // source (measures 65.63).
-      ["graphics-image", 69],
+      // source (measures 65.63). The docs' growth under master's unrun
+      // browser leg carried it past that — 69.37 measured byte-identical
+      // on master's own tree and this lane's; 72 records it.
+      ["graphics-image", 72],
       // linalg: the 3D math surface with its four sub-modules' entries
       // (measures 49.46).
-      ["graphics-linalg", 53],
+      ["libs/graphics/linalg", 53],
       // webcodecs: the frames-and-encoders surface (measures 36.48).
-      ["web-webcodecs", 40],
+      ["libs/web/webcodecs", 40],
     ]) {
+      const name = moduleChunkOf(route);
+      const kb = gzipSync(readFileSync(join(assets, name))).length / 1024;
       assert.ok(
-        libChunks.get(module) < ceiling,
-        `libs/${module.replace("-", "/")}'s chunk grew past its budget (${libChunks.get(module)?.toFixed(2)})`,
+        kb < ceiling,
+        `${route}'s chunk grew past its budget (${name}: ${kb.toFixed(2)})`,
       );
     }
     let pkgChunkTotal = 0;
@@ -3147,8 +3179,14 @@ describe("built website", () => {
     // own entries joined beside it (the trait system, comptime, the
     // link slice, the platform libraries, the browser seams, the path
     // aliases, scheduling and the index/conversions card): measures
-    // 231.59 over the batch's union tree; 240 records it.
-    assert.ok(gzipKb("changelog") < 240, "changelog grew past its budget");
+    // 231.59 over the batch's union tree; 240 records it. The entries the
+    // unrun browser leg carried since (unwinding traps, the LSP's editor
+    // surface, the security policy and the coverage closures among them)
+    // measure 248.25 on master's own tree — the page's release notes
+    // tracking the composite again — and the type registry's entry joins
+    // at +0.75 (249.00 measured on the union); 252 records the composite;
+    // the wave gate re-measures.
+    assert.ok(gzipKb("changelog") < 252, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -3264,8 +3302,13 @@ describe("built website", () => {
     // 369.45 on the batch's union tree, and the merged tree lands the
     // lane's fully un-shadowed trait-system and inline-collection bodies
     // beside master's const-generic, devirtualization and real-time
-    // additions at once — measures 388.27; 392 records it.
-    assert.ok(gzipKb("compiler") < 392, "compiler.js grew past its budget");
+    // additions at once — measures 388.27; 392 records it. The batch the
+    // unrun browser leg carried since (the LSP surface, the coverage and
+    // hygiene closures) measured 395.93 on master's own tree, and this
+    // lane's type-registry surface joins on top (+0.30 — registerLinkTypes
+    // beside the link's prune and the registry constants; 396.23 measured
+    // on the union); 400 records the composite; the wave gate re-measures.
+    assert.ok(gzipKb("compiler") < 400, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3565,15 +3608,43 @@ describe("website in a real browser", () => {
       // Every card the guide page teaches runs in the browser: example
       // cards compile their own file, project cards compile a directory as
       // one project (main.rho + geometry.rho, like the CLI compiles a
-      // directory), and test cards run std/test.rho's Suite through
-      // data-needs. Raise the count when the guide teaches a new card.
-      assert.equal(report.cards.length, 43, "every guide card runs");
+      // directory), test cards run std/test.rho's Suite through
+      // data-needs, and the interactive lesson card runs against its
+      // pre-filled stdin form. Raise the count when the guide teaches a new
+      // card.
+      assert.equal(report.cards.length, 44, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);
         assert.ok(
           card.output.includes(`main() → ${want}`),
           `${card.name}: expected main() → ${want}, got ${card.output}`,
+        );
+      }
+      // The interactive lesson ran through one of its two stdin doors and
+      // greeted the walk's sample line; which door opened follows the
+      // engine's JSPI pair, and the card must show it. The corpus test
+      // pins the bytes both doors feed the program; this leg pins that the
+      // lesson completes under either door and that the chosen door is
+      // the one the markup offers.
+      const engineJspi = await page.evaluate(
+        "typeof WebAssembly.promising === 'function' && typeof WebAssembly.Suspending === 'function'",
+      );
+      const lesson = report.cards.find((card) => card.name === "hello-input.rho");
+      assert.ok(lesson !== undefined, "the interactive lesson card ran");
+      assert.match(lesson.output, /What is your name\?/, "the lesson's prompt must show");
+      assert.match(lesson.output, /Hello, Ada!/, "the lesson must greet the sample line");
+      if (engineJspi) {
+        assert.equal(
+          await page.evaluate("document.querySelector('[data-stdin] .stdin-box').hidden"),
+          true,
+          "under JSPI the pre-filled form steps aside for the terminal line",
+        );
+      } else {
+        assert.equal(
+          await page.evaluate("document.querySelector('[data-stdin] .stdin-box').hidden"),
+          false,
+          "without JSPI the pre-filled form stays",
         );
       }
       // The language switch translates the page's prose end to end — head,

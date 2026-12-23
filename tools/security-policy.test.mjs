@@ -1,6 +1,6 @@
 /**
  * The security-policy gate: SECURITY.md exists beside the CHANGELOG and
- * carries the four things todo item 119 names — the private reporting
+ * carries the four things the policy states — the private reporting
  * channel (the repository's own, never a public issue), the supported-
  * versions statement (pre-0.1.0: master only), the response window and
  * the coordinated-disclosure law — and the release checklist

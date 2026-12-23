@@ -102,6 +102,27 @@ const serviceChannel = (): { resume: ResumeMode } => {
       }
       continue;
     }
+    if (cmd === 7) {
+      // The memory write (setVariable): the absolute address rides ARG0,
+      // the byte count ARG1, the bytes the payload region. Only the paused
+      // debuggee's memory answers; a running or uninstantiated module
+      // refuses.
+      const seq = Atomics.load(cells, CELLS.seq);
+      const addr = Atomics.load(cells, CELLS.arg0);
+      const len = Atomics.load(cells, CELLS.arg1);
+      if (memory === undefined) {
+        complete(seq, 0, true);
+        continue;
+      }
+      const bytes = new Uint8Array(memory.buffer);
+      if (addr < 0 || addr + len > bytes.byteLength) {
+        complete(seq, 0, true);
+        continue;
+      }
+      bytes.set(payload.subarray(0, len), addr);
+      complete(seq, 0);
+      continue;
+    }
     // An unknown command: acknowledge and keep waiting.
     complete(Atomics.load(cells, CELLS.seq), 0, true);
   }

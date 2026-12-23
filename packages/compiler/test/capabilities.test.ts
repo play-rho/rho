@@ -24,6 +24,7 @@ import {
   RHO_ABI_MAJOR,
   RHO_ABI_MINOR,
   instantiateRho,
+  BUILD_POLICY_NAMES,
   HOST_GROUP_NAMES,
   WASI_TIERS,
   WASM_FEATURES,
@@ -407,12 +408,13 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
       assert.ok(
         WASM_FEATURES.includes(capability as never) ||
         HOST_GROUP_NAMES.includes(capability as never) ||
-        WASI_TIERS.includes(capability as never),
+        WASI_TIERS.includes(capability as never) ||
+        BUILD_POLICY_NAMES.includes(capability as never),
         `unknown capability '${capability}' in the section`,
       );
     }
     assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-    assert.equal(RHO_ABI_MINOR, 4, "abiMinor 4: the docs and worker-exports records — declaration polish's additions (1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+    assert.equal(RHO_ABI_MINOR, 6, "abiMinor 6: the docs and worker-exports records — declaration polish's additions (1.5 the handle kind — code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door, the handle wave; 1.4 the fn value kind — code 20, the rho_invoke/rho_js_release specification exports and the registration law, the closures-out slice; 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
   });
 
   it("the source-level inference matches the abi recording on the same source", () => {

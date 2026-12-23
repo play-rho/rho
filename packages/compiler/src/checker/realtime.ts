@@ -155,6 +155,12 @@ const CLEAN_ENUM_METHODS: ReadonlySet<string> = new Set([
   "unwrapOr",
 ]);
 
+/** The indefinite article a spelled noun takes: vowel-initial spellings take 'an' ('an Array.new'), the rest 'a' ('a Map.new'). */
+function articleFor(spelled: string): "n" | "" {
+  const first = spelled[0];
+  return first !== undefined && "aeiou".includes(first.toLowerCase()) ? "n" : "";
+}
+
 /** A short noun per refusing builtin kind group, for the message. */
 function builtinRefusalNoun(kind: BuiltinCallKind): string {
   // The surface spellings a program writes, for the common kinds.
@@ -201,7 +207,7 @@ function builtinRefusalNoun(kind: BuiltinCallKind): string {
     mem_stats_hist: "histogram (builds the array)",
   };
   const spelled = surface[kind];
-  if (spelled !== undefined) return `an '${spelled}' call`;
+  if (spelled !== undefined) return `a${articleFor(spelled)} '${spelled}' call`;
   if (kind === "enum_method") {
     return "an Option/Result 'map'/'mapErr'/'andThen' call (builds the variant box)";
   }
@@ -569,6 +575,18 @@ return class extends Base {
           // Default-argument fills lower at the call site: their shapes are
           // the caller's own.
           for (const fill of this.defaultArgs.get(expr) ?? []) walkExpr(fill);
+          // The arguments and the callee expression are this body's shapes
+          // too: a dirty edge or a heap shape inside an argument —
+          // `print("x" + s)`, `cell.set(k, build())` — is the marked
+          // function's own allocation exactly as much as one spelled in a
+          // let init, and the walk must reach it for the fixpoint to see
+          // the edge. The callee descends when it is itself an expression
+          // that can carry shapes (a nested call, a field chain off one);
+          // the plain name and path spellings carry none.
+          for (const arg of expr.args) walkExpr(arg);
+          if (expr.callee.kind !== "IdentExpr" && expr.callee.kind !== "PathExpr") {
+            walkExpr(expr.callee);
+          }
           this.recordCallSite(expr, push);
           return;
         }

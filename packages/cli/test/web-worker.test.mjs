@@ -6,7 +6,7 @@
  * spawn; these legs drive the runner's BODY seam in-process — the same
  * protocol (import the glue at its URL, load the compiled module, answer
  * call messages, post results by value, post a trap's RhoError facts) —
- * beside the checker's laws: E0249 (a required extern beside the mark),
+ * beside the checker's laws: E0251 (a required extern beside the mark),
  * W0214 (the discarded stdout a direct print rides), the Promise rows in
  * the declarations, and the view configuration's refusal.
  */
@@ -177,7 +177,7 @@ describe("web glue: the worker export's runner protocol", () => {
 });
 
 describe("web glue: the worker mark's checker laws", () => {
-  it("E0249: a worker export beside a required extern refuses by name", () => {
+  it("E0251: a worker export beside a required extern refuses by name", () => {
     const result = compile([
       'extern "env" fn fetch(s: string) -> i32;',
       "#[export(worker)]",
@@ -189,14 +189,14 @@ describe("web glue: the worker mark's checker laws", () => {
       "",
     ].join("\n"));
     assert.equal(result.ok, false);
-    const e = result.diagnostics.find((d) => d.code === "E0249");
-    assert.ok(e !== undefined, `the refusal carries E0249: ${result.diagnostics.map((d) => d.code).join(",")}`);
+    const e = result.diagnostics.find((d) => d.code === "E0251");
+    assert.ok(e !== undefined, `the refusal carries E0251: ${result.diagnostics.map((d) => d.code).join(",")}`);
     assert.match(e.message, /#\[export\(worker\)\] on 'crunch'/);
     assert.match(e.message, /'env\.fetch'/, "the extern is named");
     assert.match(e.message, /optional/, "the fix names the optional spelling");
   });
 
-  it("E0249 accepts an optional extern: the worker leaves its slot null", () => {
+  it("E0251 accepts an optional extern: the worker leaves its slot null", () => {
     const result = compile([
       'extern "env" optional fn fetch(s: string) -> i32;',
       "#[export(worker)]",

@@ -1,5 +1,6 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { SHARED_COPY } from "../src/assets/i18n.ts";
 
 /**
  * The run worker's round-trip laws, driven through `viaWorker` with a fake
@@ -210,5 +211,86 @@ describe("viaWorker: the run worker round trip", () => {
         clock.restore();
       }
     });
+  });
+});
+
+describe("the three named time caps", () => {
+  it("carries three distinct, positive, named ceilings, the run one keeping its original name", async () => {
+    const { DOWNLOAD_LIMIT_MS, COMPILE_LIMIT_MS, RUN_LIMIT_MS, DEFAULT_LIMIT_MS } = await import("../src/assets/runner.ts");
+    assert.equal(typeof DOWNLOAD_LIMIT_MS, "number", "the download ceiling is a number");
+    assert.equal(typeof COMPILE_LIMIT_MS, "number", "the compile ceiling is a number");
+    assert.equal(typeof RUN_LIMIT_MS, "number", "the run ceiling is a number");
+    assert.ok(DOWNLOAD_LIMIT_MS > 0 && COMPILE_LIMIT_MS > 0 && RUN_LIMIT_MS > 0, "every ceiling is positive");
+    assert.equal(
+      new Set([DOWNLOAD_LIMIT_MS, COMPILE_LIMIT_MS, RUN_LIMIT_MS]).size,
+      3,
+      "the three ceilings are distinct — each is its own decision",
+    );
+    assert.equal(DEFAULT_LIMIT_MS, RUN_LIMIT_MS, "the runner's original single limit is the run ceiling");
+  });
+
+  it("the download cap races a hung engine download and rejects with its own error at the limit", async () => {
+    const { withDownloadCap, DownloadCapError, DOWNLOAD_LIMIT_MS } = await import("../src/assets/runner.ts");
+    const clock = mockTimers();
+    try {
+      // A load that never settles: the ceiling answers first, naming itself.
+      const hung = withDownloadCap(() => new Promise(() => {}));
+      const refusal = clock.tick(DOWNLOAD_LIMIT_MS);
+      await assert.rejects(hung, (error) => {
+        assert.ok(error instanceof DownloadCapError, "the breach is a DownloadCapError");
+        assert.equal(error.limitMs, DOWNLOAD_LIMIT_MS, "the error carries its ceiling");
+        assert.match(error.message, /15\d\d\d|15000/, "the error's text names the window");
+        return true;
+      });
+      assert.equal(refusal, undefined);
+      // A load that settles before the ceiling wins the race whole.
+      const settled = await withDownloadCap(() => Promise.resolve("engine"), DOWNLOAD_LIMIT_MS);
+      assert.equal(settled, "engine", "a timely download rides through");
+      // A different window, same race: the configurable ceiling holds.
+      const quick = withDownloadCap(() => new Promise(() => {}), 50);
+      clock.tick(50);
+      await assert.rejects(quick, (error) => error instanceof DownloadCapError && error.limitMs === 50);
+    } finally {
+      clock.restore();
+    }
+  });
+
+  it("the compile ceiling's check is a strict over-the-line measurement", async () => {
+    const { compileOverrunsCeiling, COMPILE_LIMIT_MS } = await import("../src/assets/runner.ts");
+    assert.equal(compileOverrunsCeiling(COMPILE_LIMIT_MS - 1), false, "under the ceiling is not over");
+    assert.equal(compileOverrunsCeiling(COMPILE_LIMIT_MS), false, "at the ceiling is not over");
+    assert.equal(compileOverrunsCeiling(COMPILE_LIMIT_MS + 1), true, "past the ceiling is over");
+    assert.equal(compileOverrunsCeiling(1, 10), false, "the ceiling is configurable downward");
+  });
+
+  it("each cap's message is pinned, in both languages, and the compile hang's is its own", () => {
+    // The three caps' copy keys, exactly as the card engines show them:
+    // the run ceiling's long-standing message, and the download and
+    // compile ceilings' own lines. The compile message must not be the
+    // run timeout's — a hung compile reads differently from a looping run.
+    const runEn = SHARED_COPY.en["card.stopped"];
+    const downloadEn = SHARED_COPY.en["card.cap.download"];
+    const compileEn = SHARED_COPY.en["card.cap.compile"];
+    assert.match(runEn, /^Stopped: the program did not finish within \{seconds\} seconds\.$/, "the run cap's message");
+    assert.match(
+      downloadEn,
+      /^Stopped: the compiler engine took longer than \{seconds\} seconds to download/,
+      "the download cap's message",
+    );
+    assert.match(
+      compileEn,
+      /^Stopped: compiling took longer than the \{seconds\}-second ceiling, so the run did not start\.$/,
+      "the compile cap's message",
+    );
+    for (const message of [runEn, downloadEn, compileEn]) {
+      assert.ok(!message.includes("undefined"), "every cap's message renders its seconds");
+    }
+    assert.notEqual(compileEn, runEn, "the compile hang's message is its own, not the run timeout's");
+    assert.notEqual(downloadEn, runEn, "the download cap's message is its own");
+    assert.notEqual(downloadEn, compileEn, "the download and compile messages are distinct");
+    assert.equal(typeof SHARED_COPY.zh["card.stopped"], "string");
+    assert.match(SHARED_COPY.zh["card.cap.download"], /下载/, "the download cap speaks Chinese too");
+    assert.match(SHARED_COPY.zh["card.cap.compile"], /编译/, "the compile cap speaks Chinese too");
+    assert.notEqual(SHARED_COPY.zh["card.cap.compile"], SHARED_COPY.zh["card.stopped"], "zh compile message is its own");
   });
 });

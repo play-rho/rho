@@ -90,6 +90,16 @@ describe("the exit-code law: 2 a usage refusal, 1 a compile failure", { skip: lo
       assert.equal(rhoIn(dir, "test", "--filter", "zzz-no-such-test").status, 2);
       assert.equal(rhoIn(dir, "fmt", "missing.rho").status, 2);
       assert.equal(rhoIn(dir, "package", "missing-dir").status, 2);
+      // The empty test run: no '*.test.rho' files under the root is the
+      // invocation's own problem — 2, with the constraint named.
+      const empty = mkdtempSync(join(tmpdir(), "rho-exitlaw-empty-"));
+      try {
+        const run = rhoIn(empty, "test");
+        assert.equal(run.status, 2);
+        assert.match(run.stderr, /no '\*\.test\.rho' test files found/);
+      } finally {
+        rmSync(empty, { recursive: true, force: true });
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

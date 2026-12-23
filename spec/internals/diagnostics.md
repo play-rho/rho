@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0248` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0251` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the conversion impls (From, TryFrom) family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -107,6 +107,14 @@ The allocation policy:
   catch a host exception at), E0248 the throws extern's unit-return family
   (a unit-returning `throws` extern — the wrap's Ok arm has no boundary
   spelling on the section's edge alphabet), and the
+  refusal sits at the first allocating call and names the callee), E0249
+  the fn-value boundary family (an `fn` value at an export's parameter or
+  result — the closures-out door serves the extern side only), E0250 the fn
+  invoke set family (a callback's signature member outside the invoke set,
+  or a packed signature past the invoke area's 512 bytes), E0251 the worker
+  export's module family (a `#[export(worker)]` export beside a required
+  extern — a worker instance binds no host function, and a JS function cannot
+  cross postMessage), and the
   next checker family takes the next number after the highest allocated one
   (the designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -191,6 +199,9 @@ The allocation policy:
 | `E0246` | type checker | the throws extern's Result wrap | a `throws`-marked extern group (`extern "ns" throws fn …;`, the boundary catch law — the declared return wraps into `Result[T, JsError]`, the Err arm built from the caught host exception's constructor name and message) whose declared return is already a `Result`: the mark wraps it itself, so a `Result` return would be wrapped twice — declare the plain Ok type and let the mark add the Result |
 | `E0247` | type checker | the throws extern (the optional dispatch) | an extern marked both `optional` and `throws` — the optional dispatch runs inside the module through the `rho_optional` table (`call_indirect`), where no JavaScript boundary exists to catch a host exception at; drop one of the two marks |
 | `E0248` | type checker | the throws extern (the unit return) | a unit-returning `throws` extern — the wrap's Ok arm has no boundary spelling on the section's edge alphabet (nothing crosses for `()`), so the wrapped shape could not be recorded; declare a value return (`-> bool`, answering true), or drop the mark |
+| `E0249` | type checker | the fn-value boundary | an `fn` value at an export's parameter or result — the closures-out door (the registration table and `rho_invoke`) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind |
+| `E0250` | type checker | the fn invoke set | a member of an `fn` parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — `rho_invoke` reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape |
+| `E0251` | type checker | the worker export's module law | a `#[export(worker)]` export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage; drop the worker mark, or make the extern(s) optional (`extern "ns" optional fn …;`) so the worker instance leaves their slots null |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `E0901` | emit | unwind landing pad verification | internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
@@ -207,6 +218,7 @@ The allocation policy:
 | `W0211` | type checker | redundant widening casts | a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides `rho lint` and the language server, and the fix deletes the `as T` text |
 | `W0212` | style lint | manual unwrap-or matches | a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand; the checker records only matches it resolved over the builtin Option/Result, `rho lint --fix` rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports |
 | `W0213` | type checker | unknown build-time overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name) |
+| `W0214` | type checker | the worker export's discarded output | a `#[export(worker)]` export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (`-> string`), or drop the worker mark |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded
