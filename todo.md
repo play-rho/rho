@@ -809,21 +809,6 @@ note, the Testing panel's run and debug in the VS Code integration test,
 a conditional breakpoint in the DAP test); the feature-parity test lists
 the new capabilities.
 
-### 116. The CLI's machine-readable surface
-
-**Why.** `test` has no JUnit or JSON reporter, `lint` no SARIF or JSON,
-`fmt` only a diff; a usage error and a compile failure exit with the
-same code; and there is no global `--quiet`/`--verbose`.
-
-**Change.** `rho test --reporter junit|json`, `rho lint --format
-sarif|json`, `rho fmt --format json`; exit 2 for usage errors against 1
-for compile failures (bench's gate keeps its own code); `--quiet` and
-`--verbose` as global flags with the per-command logs keyed to them.
-
-**Acceptance.** Each reporter's schema is pinned on a fixture and a CI
-workflow consumes the JUnit and SARIF outputs; the exit-code law is in
-the CLI suite and every manual's *Exit* row.
-
 ### 117. Packaging: incremental builds, API stability, publishing
 
 **Why.** Builds are whole-project (a watch mode landed, no invalidation by
@@ -1242,7 +1227,7 @@ Wave 4 — performance
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
   55 the site follows the placement ·
-  112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
+  112 LSP surface · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·
   123's document pass · 51 the libraries' module pages
 ```

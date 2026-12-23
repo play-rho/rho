@@ -2457,6 +2457,17 @@ answers -1. The decoder's per-character test.</code></pre>
             order. <code>rho fmt --check</code> verifies formatted form without writing; the
             language server and the playground's Format button share the same machinery.
           </p>
+          <p>
+            The pass also has a machine face: <code>rho fmt --format json</code> writes one JSON
+            document on stdout — the mode (<code>write</code> or <code>check</code>), a row per
+            file (changed, unchanged, the <code>unplacedComments</code> files left
+            byte-for-byte alone, the failures with their reasons) — with the human rendering off
+            the channel and the document written synchronously, so a document larger than the
+            pipe buffer lands whole. <code>--diff</code> refuses the JSON reporter (one document
+            per channel), and an unknown format name is a usage refusal naming the valid values —
+            part of the CLI's exit-code law: 2 for a usage refusal, 1 for a compile failure and
+            every run verdict, with each command's manual stating its side in its Exit row.
+          </p>
           <figure class="code-card" data-open-after="// after `rho fmt`">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>

@@ -112,8 +112,10 @@ The allocation policy:
   is pinned by at least one test. Lints keep landing in `W02xx` under the same
   rules — the next lint family takes the next free warning number. `rho lint`
   runs the `W02xx` set as a first-class command — `rho lint [paths] [--fix]
-  [--list]` — applying every mechanical fix in place under the formatter's
-  never-lose-a-comment law.
+  [--list]`, the findings rendered for a person or, under `--format
+  sarif|json`, as the machine documents (SARIF 2.1.0 whose rules are this
+  registry's rows imported, or rho's own findings shape) — applying every
+  mechanical fix in place under the formatter's never-lose-a-comment law.
 
 | code | phase | family | covers |
 |---|---|---|---|
