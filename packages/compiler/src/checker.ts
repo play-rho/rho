@@ -169,6 +169,21 @@ export function checkModule(
     libraryBuild?: boolean;
     /** The comptime evaluation budgets (`EmitOptions.comptime`); absent: the defaults. */
     comptime?: { maxSteps?: number; maxDepth?: number };
+    /**
+     * The library build's `[lib.instantiate]` keys (the manifest's table):
+     * each names a generic item instantiation compiled into the module
+     * without a call site, owning a `$name` door in the section's link
+     * record. Seeded after the module's own bodies check, before the
+     * monomorphization drain.
+     */
+    libInstantiate?: readonly string[];
+    /**
+     * The link dependencies' generic items, by the surface modules' internal
+     * names: the inventory the unknown-name diagnostics consult for the
+     * E0241 refusal (an unlisted instantiation of a binary dependency's
+     * generic item names the two fixes instead of a plain undefined name).
+     */
+    linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);
@@ -236,12 +251,18 @@ export function checkModule(
   // anywhere in the file must win over the synthesized default), and the
   // printer bodies it queued check with everything else in this drain.
   checker.ensureMainErrShow();
+  // The `[lib.instantiate]` doors: seeded after the module's own bodies
+  // check (the generic decls are all registered), before the drain — the
+  // seeded instances check in it exactly once.
+  if (opts?.libInstantiate !== undefined && opts.libInstantiate.length > 0) {
+    checker.seedLinkInstantiations(opts.libInstantiate);
+  }
   checker.processPendingInstances();
   // The comptime family: every body (and every queued instance) has checked,
   // so the queued `comptime f(args)` calls evaluate now — each callee's
   // checked types and resolution records are complete, and the constants
   // registered before them carry their final values. A refusal is this
-  // compile's error (the E0239 family); a success fills the def's `value`,
+  // compile's error (the E0240 family); a success fills the def's `value`,
   // which the lowering reads exactly as the aggregate family's.
   checker.runComptimeEvals();
   // The variadic refinement: every body (and every queued instance) has

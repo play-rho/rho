@@ -121,7 +121,9 @@ identifier, every exported type through `Type.new`).) (Phase 6 landed:
 the `[host] wasi`
 setting — `none | streams | fs | full`, the manifest spelling over the
 tier recording — with `none` making `print` a compile error naming the
-setting (E0237), the declared subset recorded in `rho_abi` with the
+setting (E0238 — the host-surface family renumbered when the
+generic-methods landing took E0237), the declared subset recorded in
+`rho_abi` with the
 fixed imports riding it, and a host binding no fs shim refusing by name
 at instantiate on `rho run`'s loader and the shared runtime loader
 alike; the bootstrap module itself is `packages/core/no_core`, landed
@@ -1095,191 +1097,6 @@ pages and the errors page regenerate; no comment that states a law was
 lost (the pass is reviewed diff by diff, and the reviewers' law is the
 header of this file).
 
-### 125. The ABI, scoped: the JS path's rules, a self-describing section, and the core link
-
-**Why.** The `rho_abi` section is positional with one integer version
-(`RHO_ABI_VERSION = 8`): every addition so far — parameter names, slot
-offsets, parameter defaults, the feature list, the capability list, the
-exported-type table — was inserted at a fixed offset and bumped the
-number, so every reader of every other version refuses, and the spec's
-promise that "additive changes may ride a minor" has no mechanism behind
-it. Six hand-written walkers parse it (`readRhoAbi`, `readRhoAbiFeatures`,
-`readRhoAbiVersion`, the glue's inline walker, the hand parsers of two
-tool tests) and already disagree in their words (`abi.ts`'s header says
-"ABI v6"). The glue reads and writes rho's **heap objects** from the
-section's recorded offsets, allocating with `rho_abi_alloc_obj(size, tag)`
-and writing variant tags the module never checks — every RC, allocator or
-heap-layout change is an ABI change, and a hostile host's tag is a
-control-flow hazard. Nothing states what happens when modules from
-different compiler versions meet, when a dependency ships as a `*.wasm`
-with no source, or when a foreign module has no section at all.
-
-**Scope.** This ABI serves two consumers only: the JavaScript host and
-rho↔rho linking — the one thing a shared heap gives that no standard does.
-Everything outside them — non-JS hosts, foreign languages, composition,
-binary-only distribution to the world — is the component model's job
-(item 126), and nothing here is built for it.
-
-**Change.**
-1. *Layer 0 — the core calling convention, as rules and not a type list.*
-   Scalars pass as their wasm types (`bool` 0/1 and `char` a scalar
-   value, validated in wasm). `string`, `Bytes` and scalar arrays cross
-   as **owned transfers**: parameters are allocated by the host through
-   `rho_abi_alloc` and owned by the module; a rich result is one i32 freed
-   by `rho_abi_free`, the module walking the disposal itself. A **flat
-   scalar struct and the scalar slots of a boxed enum** cross as
-   multi-value (at most 16 slots; beyond, a pointer): the compiler emits a
-   thunk per such export as an ordinary IR function injected before the
-   escape pass, so the whole pass chain and the RC balance check see it;
-   the thunk validates variant tags, ranges and spans in wasm, and an
-   invalid value is a deterministic trap (a new trap kind, "invalid
-   boundary span"). Every other composite stays in heap form, described by
-   the section. Three ownership classes are stated once: owned blob, owned
-   heap reference (the handle of item 81, released through
-   `rho_release`), and borrow — **only** on the extern import side and
-   between rho modules. The trap is read through a new specification
-   export `rho_trap(ptr, cap) -> len`; every export entry clears the trap
-   record, and `reset` requires an outstanding count of zero. The
-   specification export names are **frozen now**: `memory` (imported as
-   `rho.memory` under threads), `rho_abi_alloc`, `rho_abi_alloc_obj`,
-   `rho_abi_free`, `rho_trap`, `__rho_live_objects`.
-2. *Layer 1 — the section as the module's complete self-description.* An
-   8-byte fixed-width prologue with no LEB — `[u16 abiMajor][u16 abiMinor]
-   [u16 coreMajor][u16 coreMinor]` — so a host that only reads a trap or
-   memory compares two u16s and parses nothing. Then records: `[u8 kind |
-   bit7 must-understand][u32 byte length][payload]`; a reader skips an
-   unknown record whose bit is clear, refuses one whose bit is set naming
-   the record number, refuses a duplicate or a missing required record,
-   and every record's payload must be consumed exactly. The records:
-   identity (compiler version; the build id of item 86 as a content hash),
-   features and capabilities (name lists, an unknown name refuses by
-   name), **types** (a pool of the module's *concrete* types — no type
-   parameter crosses a binary interface: node id = index, a by-value edge
-   may reference only smaller ids, a cycle goes through a `type-ref` leaf
-   and a by-value cycle refuses in O(1); one node per instantiated type,
-   keyed by its **structural content hash** — the bytes of the node's
-   canonical encoding — never by a compiler's mangled name, so two
-   separately compiled modules that name the same struct share one id),
-   **layouts** (the heap form's
-   header size, field offsets and widths, variant packing, string form,
-   and a `layoutFamily` name — object internals only, never the RC
-   semantics), exports and imports (signatures by type id; attributes
-   `default`, `doc`, `by: value|handle`, `results: throw|value`; each
-   import's origin: rho core, a rho module, a host group, WASI),
-   exported-types (the `#[export]` types' constructors and methods, for
-   handles), and under `--lib` the `link` record (`$a…` exports keyed by
-   **signature content hash**, the type keys for the registry) and the
-   `core` record. VALUE kinds: 0..15 assigned, 16..127 reserved, 128..255
-   refused; every kind carries a feature name so a refusal says "needs
-   `handle`", and an unknown kind makes **that one export uncallable**,
-   never the module. Byte identity: fixed-width lengths, canonical LEB
-   elsewhere (overlong refused), fixed record order.
-3. *Versioning.* `abiMinor` rises once per allocated number and never
-   refuses. `abiMajor` rises only when the prologue, the record header, the
-   meaning of a known kind or a Layer 0 rule changes — and it refuses,
-   naming both numbers and the fix. `coreMajor`/`coreMinor` version the
-   core (Layer 2) and rise only for the core, with `coreMajor↑ ⇒
-   abiMajor↑`. After a release: a reader of major N+1 also reads N for one
-   compiler-major window, then refuses with "rebuild with rho ≥ x.y"; no
-   migration shim is ever written. The rule is written into the spec now;
-   no code implements it until a release exists.
-4. *Layer 2/3 — the core and the four link cases.* The core (allocator, RC
-   header, container layouts, trap record, shadow stack, type-id registry)
-   is frozen within a `coreMajor` as the compiler's code-generation
-   contract. (a) *rho↔rho from source*: the same compiler, the same core.
-   (b) *rho against a precompiled rho `*.wasm` with no source*: the package
-   ships the module and, optionally, `abi.json` (the section as JSON for
-   tools — the section is the truth); the consuming compiler reads it with
-   the one reader and type-checks against the types, signatures, defaults
-   and docs it carries; linking is dynamic — a core instance, the
-   `$name` door of every export, type ids resolved at instantiation by
-   `rho.core.register_type(key)` with equal structural keys deduplicated.
-   The surface is concrete (the decisions table): a generic `pub` item of
-   a binary package is callable only in an instantiation the package
-   lists under `[lib.instantiate]` in its `rho.toml` — each listed one is
-   compiled into the module and owns a `$name` door — and an unlisted
-   instantiation is refused by a new E-code naming the two fixes (depend
-   on the package's sources; ask its owner to list it). The consuming
-   compiler prunes the linked module to the doors the program reaches
-   (bodies → `unreachable`, unreferenced data segments dropped, module
-   and section rewritten together). A new command `rho abi <file.wasm>`
-   emits the `.d.ts`, the `abi.json` and the capability list of any rho
-   module. (c) *rho against a foreign
-   module with no section*: a C-shaped signature under
-   `extern "m" "f"`, the foreign module importing rho's `memory` — shared
-   memory is the whole contract, composites are item 126's business. (d)
-   *modules from different compiler versions*: `abiMinor` never matters;
-   they link when `coreMajor` is equal and each side's required
-   `coreMinor` is met by the running core, refused with both named.
-   During the toolchain's 0.x a core change rebuilds every dynamic library
-   with the toolchain — the rebuild is the fix — and the law is written
-   into the user docs; a host may run several core generations side by
-   side in separate memories, with the same reader.
-5. *One reader.* `readRhoAbi` is written once, in `@play-rho/runtime`;
-   every consumer that walks a section today — the compiler's own
-   feature and host readers, the glue's inline walker, the declarations,
-   the LSP, the capability page, a consuming compiler and the hand
-   parsers of the tool tests — imports it, and its own walker is deleted.
-   The one duplicate the law allows is the conformance test's parser,
-   written from the spec alone. The numbering starts at abi 1.0 / core
-   1.0 in slice 1 and the numbers 1..8 leave the tree.
-6. *What this item does not build*, because item 126 or the standards
-   replace it: a static merger of precompiled modules, `.raw` shim exports,
-   composite values for foreign modules, and the interprocedural
-   parameter-escape summary that would let a flat parameter skip its
-   object entirely (the flat thunk lands without it; the summary is a
-   later performance item).
-7. *Slices*, the three that remain, each green and reversible and
-   merged in order (the grammar slice has landed: the 8-byte fixed
-   prologue, the record grammar, the type pool, the one reader, and the
-   numbering restarted at abi 1.0 / core 1.0 — every addition now rides
-   the grammar instead of an offset).
-   *Slice 2 — Layer
-   0 and the glue:* the glue's no-ABI-change cleanups (the
-   `Object.keys`/`Set` walk of the composite check replaced by a per-field
-   check, the view refreshed once per allocation); the frozen
-   specification export names; the `rho_trap(ptr, cap) -> len` export,
-   every export entry clearing the trap record and `reset` requiring an
-   outstanding count of zero; the three ownership classes and the
-   "invalid boundary span" trap kind written into the spec; then the
-   `canonical` attribute with the heap form still emitted, the flat thunks
-   under `[abi] canonical = "flat" | "off"`, and the enum slots.
-   *Slice 3 — the link only:* the `$name` doors, the instantiation lists,
-   the link-time pruning, the link keys and `rho abi` (item 52(5) carries
-   the same work from the linking side). *Slice 4 — the spec:*
-   `spec/abi.md` rewritten as the four layers, the numbering frozen at
-   1.0.
-
-**Acceptance.** The conformance test's grammar leg parses the section by
-hand from the spec alone; a forward-compatibility leg reads a section
-carrying an unknown clear-bit record and skips it, a set-bit record
-refuses naming its number, another `abiMajor` refuses naming both numbers,
-a higher `abiMinor` loads, reserved record and VALUE kinds refuse by
-number, a missing or duplicate required record refuses; an unknown VALUE
-kind leaves its export uncallable and the others callable; the pure-load
-leg instantiates with the three WASI shims after the section is corrupted
-and still runs leak-free (a custom section never invalidates a module);
-the bytes of a module's section are recorded once under
-`lab/results/abi-section.json` and two builds match; the link legs load
-two modules of different `abiMinor` against one core, refuse a differing
-`coreMajor` and an unmet `coreMinor` naming both, load a precompiled
-`*.wasm` dependency from its section alone, and load a foreign module
-under the shared `memory`; a recursive type (a linked list's node) is
-described through a `type-ref` leaf and a by-value cycle refuses; a type
-described by two separately compiled modules resolves to one id; a
-consumer that reaches two of a dependency's forty exports links only
-those two bodies; an instantiation absent from a package's list is
-refused with both fixes; a module built by a newer toolchain loads on an
-older runtime package whenever `abiMajor` is equal — a higher `abiMinor`
-never refuses, its unknown clear-bit records are skipped, and only an
-unknown must-understand record refuses, by number; `rho abi` on a library
-reproduces the `.d.ts` its source build emits; a grep test finds no second
-section walker outside the conformance test; the flat-struct calls are
-recorded A/B under `lab/results/` with the thunks on and off; the boundary
-fuzz covers the thunk's tag and span checks; `pnpm build && pnpm test`,
-claimcheck, `rho fmt --check` and `rho lint` are green; the site's spec
-pages and the errors page regenerate.
-
 ### 126. `rho build --component` — the stable face for everything that is not JavaScript
 
 **Why.** The ABI of item 125 is deliberately scoped to the JavaScript host
@@ -1453,8 +1270,7 @@ Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   lab/results/slice-window-ab.json.
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
-  124 no records, no dead comments, no compatibility code ·
-  125 slices 3–4 (the link, the spec rewrite)
+  124 no records, no dead comments, no compatibility code
 
 Wave 2 — the boundary
   52 (5) with link-time pruning ·
@@ -1477,7 +1293,7 @@ Wave 4 — performance
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
-  107 the measured scenarios ·
+  107 the measured scenarios · 108 the protocol toolkit ·
   55 the site follows the placement ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·

@@ -100,6 +100,7 @@
  * disk is the resolver callback's job (CLI / LSP provide it).
  */
 
+import { generateLinkDepSurface, type LinkDependency, type LinkDepSurface } from "./linkdeps.js";
 import {
   BlockExpr,
   DestructurePattern,
@@ -168,6 +169,18 @@ export interface ProjectOptions {
   resolve?: (path: string, importingFile: string) => string | LocatedSource | ResolvedModule | null;
   /** Observe each import encountered: the importing file and the path as written. */
   onPath?: (importingFile: string, path: string) => void;
+  /**
+   * The binary dependencies the build links through the doors (the link
+   * slices' consumer path): each names a precompiled `*.wasm` whose own
+   * `rho_abi` section spells the surface. An import whose path names one
+   * binds the SYNTHESIZED surface module (generateLinkDepSurface's externs
+   * under the `rho.link.<name>` import key) — the consumer's calls
+   * type-check against the signatures the dependency shipped and lower to
+   * imports of its `$name` doors; the CLI prunes the dependency module to
+   * the doors the program reaches before anything ships. The compile
+   * receives bytes and reports the door surface — no file IO here.
+   */
+  linkDeps?: LinkDependency[];
   /**
    * The project's dependency scopes, as resolved from the rho.toml manifests
    * by the host (the CLI and the LSP read and validate them; this driver only
@@ -325,6 +338,14 @@ export interface ProjectModuleInfo {
 export interface ResolvedModuleFile {
   path: string;
   source: string;
+  /**
+   * The wasm import fields a synthesized module's externs bind (extern rho
+   * name -> field): the link dependencies' surface module spells its
+   * `$name` doors this way — the same channel the WASI shims' plain names
+   * ride. Absent for every real file, whose externs bind under their
+   * declared names.
+   */
+  externWasmFields?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -406,6 +427,8 @@ export interface ProjectCheck {
 }
 
 const MODULE_EXT = ".rho";
+
+export type { LinkDependency } from "./linkdeps.js";
 
 /** Keywords: a module stem must not be one, or `stem.item` cannot parse. */
 const KEYWORD_MODULE_NAMES = new Set([
@@ -551,6 +574,19 @@ interface LoaderState {
    */
   projectScopes: ProjectScope[];
   /**
+   * The link dependencies' synthesized surfaces, by dependency name: built
+   * once (the dep's section is the truth), bound by every import that names
+   * the dependency, and loaded as one virtual module per dependency.
+   */
+  linkDepSurfaces: Map<string, LinkDepSurface>;
+  /**
+   * The generic items each link dependency offers over the link, by the
+   * VIRTUAL MODULE's internal name — the inventory the checker's
+   * unknown-name diagnostics consult for the E0241 refusal (an unlisted
+   * instantiation names the two fixes instead of a plain undefined name).
+   */
+  linkDepGenericItems: Map<string, string[]>;
+  /**
    * The build's enabled feature set (the `[build].features` list, the
    * deprecated `simd` alias folded; the default surface when the build
    * spells neither). The selection law reads it: `#[cfg]` attributes select
@@ -662,6 +698,8 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
         root: normalizeScopeDir(dep.root),
       })),
     })),
+    linkDepSurfaces: new Map(),
+    linkDepGenericItems: new Map(),
     features: enabledFeatures(options.build),
     target: buildTarget(options.build),
     cfgDropped: new Map<string, string>(),
@@ -808,6 +846,16 @@ function loadModuleFile(
   const base = nextBase(state);
 
   const parsed = parse(source);
+  // A synthesized module's extern fields (the link dependencies' `$name`
+  // doors): the source spells legal rho identifiers, the wasm field rides
+  // this map — the same loader-set channel the WASI shims' plain names use.
+  if (file.externWasmFields !== undefined) {
+    for (const item of parsed.module.items) {
+      if (item.kind !== "ExternDecl") continue;
+      const field = file.externWasmFields.get(item.name);
+      if (field !== undefined) item.wasmName = field;
+    }
+  }
   for (const diag of parsed.diagnostics) {
     state.diagnostics.push(shiftDiagnostic(diag, base));
   }
@@ -937,6 +985,57 @@ function loadModuleFile(
     const invalid = validateImportPath(decl.path);
     if (invalid !== undefined) {
       errorAt(state.diagnostics, invalid, decl.span);
+      continue;
+    }
+
+    // The link dependencies: an import whose path names a binary dependency
+    // binds the dependency's synthesized surface module — no candidates, no
+    // resolver. The surface is built once from the dep's own section; its
+    // generic items join the checker's E0241 inventory.
+    const linkDep = state.options.linkDeps?.find((d) => d.name === decl.path);
+    if (linkDep !== undefined) {
+      let surface = state.linkDepSurfaces.get(linkDep.name);
+      if (surface === undefined) {
+        const generated = generateLinkDepSurface(linkDep);
+        if (generated === undefined) {
+          errorAt(
+            state.diagnostics,
+            `the binary dependency '${linkDep.name}' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'`,
+            decl.span,
+            "E0241",
+          );
+          fileScope.failedImports.add(localName);
+          continue;
+        }
+        surface = generated;
+        state.linkDepSurfaces.set(linkDep.name, surface);
+      }
+      const entryPath = `linkdep:${linkDep.name}`;
+      const child = loadModule(
+        state,
+        linkDep.name,
+        entryPath,
+        [{ path: `<${linkDep.name} link surface>`, source: surface.source, externWasmFields: surface.externWasmFields }],
+        decl,
+        role.rootImportSpan ?? decl.span,
+      );
+      if (child === undefined) continue;
+      if (surface.genericItems.length > 0) {
+        state.linkDepGenericItems.set(child.name, surface.genericItems);
+      }
+      const earlier = bound.get(localName);
+      if (earlier !== undefined && earlier.module !== child.name) {
+        errorAt(
+          state.diagnostics,
+          `two imports of this file both bind the module name '${localName}' (line ${lineOf(earlier.decl.span)} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example import "${decl.path}" as ${localName}2;`,
+          decl.span,
+        );
+        fileScope.failedImports.add(localName);
+        continue;
+      }
+      fileScope.imports.set(localName, child.name);
+      importInfo.module = child.name;
+      if (earlier === undefined) bound.set(localName, { module: child.name, decl });
       continue;
     }
 
@@ -2598,6 +2697,8 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     // The comptime budgets: the build's `[build.comptime]` ceilings, handed
     // to the checker whose drain runs the evaluations.
     ...(options.build?.comptime !== undefined ? { comptime: options.build.comptime } : {}),
+    ...(options.build?.libInstantiate !== undefined ? { libInstantiate: options.build.libInstantiate } : {}),
+    ...(state.linkDepGenericItems.size > 0 ? { linkDepGenericItems: state.linkDepGenericItems } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

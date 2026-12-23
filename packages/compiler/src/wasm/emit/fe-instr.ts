@@ -11,7 +11,7 @@ import { TRAP_STAGE_FUNCS } from "./plan.js";
 import { poolBaseEmit } from "./state.js";
 import { RAW_INLINE } from "./fe-access.js";
 import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
-import { closurePoolEmit, constPoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, smEmit, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
+import { closurePoolEmit, constPoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, segRefEmit, smEmit, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitOptionalExternGuard } from "./optionalextern.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
@@ -294,6 +294,7 @@ return class extends Base {
         if (dst === undefined) return;
         // A plain pointer to the immortal pool object: no call, no allocation.
         w.byte(OP_I32_CONST).s32(poolBaseEmit + instr.dataOffset);
+        segRefEmit?.(poolBaseEmit + instr.dataOffset);
         this.endDst(instr, dst);
         return;
       }
@@ -311,6 +312,7 @@ return class extends Base {
           throw new Error(`internal: constAddr '${instr.name}' names no live pool object`);
         }
         w.byte(OP_I32_CONST).s32(addr);
+        segRefEmit?.(addr);
         this.endDst(instr, dst);
         return;
       }
@@ -1545,6 +1547,7 @@ return class extends Base {
         const poolAddr = closurePoolEmit?.get(instr);
         if (poolAddr !== undefined) {
           w.byte(OP_I32_CONST).s32(poolAddr);
+          segRefEmit?.(poolAddr);
           w.byte(OP_LOCAL_SET).u32(dst);
           return;
         }

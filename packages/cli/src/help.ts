@@ -125,6 +125,23 @@ const COMMAND_MANUALS: CommandManual[] = [
     exit: "Exit status: 0 the module emitted; 1 on every refusal — an unknown flag, an unreadable file, a compile failure.",
   },
   {
+    name: "abi",
+    usage: "abi <file.wasm> [--out <dir>]",
+    summary: "Spell a module's rho_abi section out: declarations, abi.json, capabilities, doors",
+    options: [
+      { flag: "<file.wasm>", text: "any rho module — a program, a library, a pruned link artifact" },
+      { flag: "--out <dir>", text: "where the .d.ts and .abi.json land (default: beside the module)" },
+    ],
+    notes: [
+      "The one reader walks the section; a module without a readable rho_abi refuses naming the reason. The declarations are the raw flavor (every composite one pointer), the abi.json the identity, memory law and boundary a consumer reads with JSON.parse, and the capability list the one answer to 'what does this module need'. A library build's link doors print beside them.",
+    ],
+    examples: [
+      { line: "rho abi dist/app.wasm", comment: "write app.d.ts and app.abi.json beside the module" },
+      { line: "rho abi image.wasm --out gen", comment: "the dependency's surface for a code generator" },
+    ],
+    exit: "Exit status: 0 the artifacts wrote; 1 on every refusal — an unreadable file, no section, a refusal the reader names.",
+  },
+  {
     name: "check",
     usage: "check [<file.rho>|<dir>] [--diagnostics json]",
     summary: "Type-check without emitting a module",

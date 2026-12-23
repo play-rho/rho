@@ -250,6 +250,14 @@ export interface EmitOptions {
    * whose only callable surface is `main` comes out as the boundary helpers
    * and the leak counter alone. Default false (a program build).
    */
+  /**
+   * The library build's `[lib.instantiate]` keys (the manifest's table):
+   * each names a generic item instantiation compiled into the module
+   * without a call site, owning a `$name` door in the section's link
+   * record. The check reads it (the seeding) and the emitter reads the
+   * doors off the resulting door-keyed functions.
+   */
+  libInstantiate?: string[];
   library?: boolean;
   /**
    * Report sink: when set, `emitWasm` calls it once with the build report

@@ -2518,6 +2518,8 @@ fn main() -&gt; i32 {
               <code>E0238</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the conversion impls (From, TryFrom)
               family,
+              <code>E0241</code> (E0217 the top-level-constant family, E0218 the
+              mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
               inline-enum placements family, E0224 the import file spellings
@@ -2548,6 +2550,9 @@ fn main() -&gt; i32 {
               <code>[build.comptime]</code> budget exceeded, or a trap
               the compile-time world has no runtime for — each refusal
               naming the offending function or site)), and
+              naming the setting), E0241 the binary dependency link
+              family, E0242 the <code>[lib.instantiate]</code> instantiation
+              list family, E0243 the link door boundary family), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2884,9 +2889,30 @@ fn main() -&gt; i32 {
                   <td>project driver</td>
                   <td>target arm coverage</td>
                   <td>a name whose declarations all carry a <code>cfg(target(…))</code> selection keeps no arm under this build's target (the manifest's <code>[host].target</code> names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0240</code></th>
                   <td>type checker</td>
                   <td>the comptime evaluation law</td>
                   <td>a <code>const NAME: T = comptime f(args);</code> evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function — comptime evaluates source this compile carries only), a reached construct the evaluator does not carry (closures, fn values, slices, <code>?</code>, maps and sets, string templates, variadic gathers, loop expressions), an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's <code>[build.comptime]</code> <code>max-steps</code>/<code>max-depth</code> ceilings), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert); every refusal names the offending function or site, and comptime constants evaluate in declaration order</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0241</code></th>
+                  <td>type checker, project driver</td>
+                  <td>binary dependency link surfaces</td>
+                  <td>a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable <code>rho_abi</code> section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its <code>[lib.instantiate]</code> list does not ship, so no door answers the call; rebuild the dependency with <code>rho build --lib</code>, depend on its sources, or ask its owner to list the instantiation</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0242</code></th>
+                  <td>type checker</td>
+                  <td><code>[lib.instantiate]</code> instantiation lists</td>
+                  <td>a <code>[lib.instantiate]</code> key that is not an instantiation spelling of the package — not spelled as <code>item[T]</code> (or the checker's <code>__</code>-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its <code>$name</code> link door, so anything else has no door to write</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0243</code></th>
+                  <td>type checker</td>
+                  <td>the link door boundary</td>
+                  <td>a <code>[lib.instantiate]</code> key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

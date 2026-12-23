@@ -350,6 +350,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       // The comptime budgets ride the single-file path exactly as the
       // project driver applies them.
       ...(opts?.build?.comptime !== undefined ? { comptime: opts.build.comptime } : {}),
+      ...(opts?.build?.libInstantiate !== undefined ? { libInstantiate: opts.build.libInstantiate } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
@@ -1473,6 +1474,8 @@ export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, ABI_RECORD, ABI_VALUE_KIND_CODES, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, isObjectValue, isArrayValue, isCollectionValue } from "./abi.js";
+export { doorNameOf, linkImportModule, signatureContentHash, structuralSpelling, fnv1a64Hex, pruneLinkedModule, verifyLinkDoors } from "./link.js";
+export type { RhoAbiLink, RhoAbiLinkDoor, RhoAbiLinkFuncEdges, RhoAbiCoreRequires } from "./abi.js";
 export { hostFunctionBridge, bridgeValType } from "./hostbridge.js";
 export { OPTIONAL_TABLE_EXPORT } from "./wasm/emit/exportsurface.js";
 export type { BridgeValType } from "./hostbridge.js";

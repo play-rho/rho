@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0240 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0240 the target-arm coverage family, E0240 the comptime evaluation law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0241` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0244` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1710,12 +1710,22 @@ a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses �
 **Cause.** the comptime prefix evaluates a pure function at compile time under a stated budget: the callee is a function this compile holds the source of, everything it reaches stays inside that world (no externs — the binary-package law — no I/O, no clocks), its arguments are the constant-expression family (literals, constants declared before it, the arithmetic over them), its computation runs on the language's pure data and control flow (locals, arrays, structs, tuples, enums, if/match/while/for, and the carried pure builtins), and every failure the runtime would trap on refuses instead — a constant has no runtime to trap in. Comptime constants evaluate in declaration order, so a callee reads only constants declared before its own
 
 **Fix.** spell the callee as a plain function whose body this compile carries, keep its computation pure and inside the budgets (raise [build.comptime] max-steps or max-depth when the computation is genuinely large), pass only compile-time argument values, and replace the constructs the evaluator does not carry (closures, fn values, slices, `?`, maps and sets, string templates, variadic gathers) with the carried spellings; a call whose body is an extern or a binary package's function cannot evaluate — compute the value in source, or keep the call at runtime
+### E0241 — binary-dependency-link
+
+`E0241` · type checker, project driver · binary dependency link surfaces
+
+a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship
+
+**Cause.** a binary dependency offers its surface only through its own `rho_abi` section's link record — the doors it shipped, each keyed by a signature content hash — and only the instantiations its rho.toml listed under `[lib.instantiate]` exist as doors; a module without the record is not a linkable package, and a call whose instantiation was never listed has no door to bind
+
+**Fix.** rebuild the dependency with `rho build --lib` (a linked package always ships the section and the record), or — for a generic call — depend on the package's sources so the instantiation compiles into your program, or ask its owner to list the instantiation under `[lib.instantiate]` in its rho.toml and rebuild
 
 **Example message.**
 
 ```text
 no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
 comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
+the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1731,14 +1741,74 @@ fn main() -> i32 { readConfig() }
 ```
 
 ```text
-main.rho:2:4: error[E0239]: no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
+main.rho:2:4: error[E0241]: no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
 extern "rho_clock" fn now() -> f64;
 const T: f64 = comptime now();
+import "image";
 fn main() -> i32 { 0 }
 ```
 
 ```text
 main.rho:2:25: error[E0240]: comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
+main.rho:1:1: error[E0241]: the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
+```
+
+<a id="E0241"></a>
+
+### E0242 — lib-instantiate-key
+
+`E0242` · type checker · [lib.instantiate] instantiation lists
+
+a `[lib.instantiate]` key that is not an instantiation spelling of this package: not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve
+
+**Cause.** each listed key seeds one compiled instantiation of a generic function the package ships, marked with its `$name` link door — so a key must spell a generic item the package declares with exactly as many type arguments as it declares, each argument resolving as a rho type of the package; anything else has no instantiation to compile and no door to write
+
+**Fix.** spell the key as the item's name with its type arguments in brackets (`map[i32]`, `Pair[i32, string]`) naming a generic function of the package with the matching arity, or drop the key
+
+**Example message.**
+
+```text
+the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:1: error[E0242]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
+```
+
+<a id="E0242"></a>
+
+### E0243 — link-door-boundary
+
+`E0243` · type checker · the link door boundary
+
+a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)
+
+**Cause.** a link door's signature is what the two modules agree on at the link (the section's signature content hash), and the boundary set is exactly the kinds a shared-heap call hands over raw; a user struct, a fn value or any other composite has no door spelling (a fn value would be called through a table the two modules do not share — the handle wave's business), so an instantiation whose parameter or return carries one cannot ship a door
+
+**Fix.** drop the parameter (or spell the value as a boundary kind), or drop the key — the consumer that needs the composite crosses the host export surface instead, not a link door
+
+**Example message.**
+
+```text
+the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct S { a: i32 }
+fn make[T](v: T) -> T { v }
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:1: error[E0243]: the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
 ```
 
 <a id="E0900"></a>

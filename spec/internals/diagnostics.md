@@ -35,6 +35,7 @@ The allocation policy:
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
   allocated through `E0238` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0242` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the conversion impls (From, TryFrom) family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -76,14 +77,22 @@ The allocation policy:
   `none` — refuses at its site, naming the setting), E0239 the target-arm
   coverage family (a name whose every declaration is target-selected keeps no
   arm under this build's target and no unconditional fallback — the build
-  refuses by name), and E0240 the comptime evaluation law (a
+  refuses by name), E0240 the comptime evaluation law (a
   `const NAME: T = comptime f(args);` evaluation the compile-time law refuses —
   a prefix that wraps anything but one call, an argument that is not a
   compile-time value, a callee whose source this compile does not hold, a
   construct the evaluator does not carry, an impure builtin, a budget
-  exceeded, or a trap the compile-time world has no runtime for), and the
-  next checker family takes the next number after
-  the highest allocated one (the
+  exceeded, or a trap the compile-time world has no runtime for), E0241 the
+  binary dependency link family (a link through a binary dependency that
+  cannot answer it — its bytes carry no readable `rho_abi` section or no link
+  record, or a call under an instantiation its `[lib.instantiate]` list does
+  not ship), E0242 the `[lib.instantiate]` instantiation list family (a key
+  that is not an instantiation spelling of the package — not `item[T]`,
+  naming no generic function, the wrong arity, or an unresolvable type
+  argument), and E0243 the link door boundary family (an instantiation whose
+  signature leaves the flat boundary set the two modules' shared-heap call
+  hands over raw)), and the next
+  checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
 - Rule for extension: a new rule takes a new family code (the next free number of
@@ -157,6 +166,10 @@ The allocation policy:
 | `E0238` | type checker | the host surface's wasi-tier gate | a use or declaration whose WASI tier the build's `[host] wasi` setting withholds: `print`/`println`/`eprint`/`eprintln` and `readLine` lower to the streams tier (the `fd_write`/`fd_read` imports), a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration is the import need itself — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs; the refusal names the setting and the raise-to spellings (`none | streams | fs | full`, the default `full` offering every tier) |
 | `E0239` | project driver | target arm coverage | a name whose declarations all carry a `cfg(target(…))` selection keeps no arm under this build's target (the manifest's `[host].target` names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target) |
 | `E0240` | type checker | the comptime evaluation law | a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function — comptime evaluates source this compile carries only), a reached construct the evaluator does not carry (closures, fn values, slices, `?`, maps and sets, string templates, variadic gathers, loop expressions), an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's `[build.comptime]` `max-steps`/`max-depth` ceilings), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert); every refusal names the offending function or site, and comptime constants evaluate in declaration order |
+| `E0241` | type checker, project driver | binary dependency link surfaces | a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable `rho_abi` section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship, so no door answers the call; rebuild the dependency with `rho build --lib`, depend on its sources, or ask its owner to list the instantiation |
+| `E0242` | type checker | `[lib.instantiate]` instantiation lists | a `[lib.instantiate]` key that is not an instantiation spelling of the package — not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its `$name` link door, so anything else has no door to write |
+| `E0243` | type checker | the link door boundary | a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling |
+
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

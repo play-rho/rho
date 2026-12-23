@@ -408,7 +408,7 @@ describe("rho build options", () => {
         ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],
         [
           "[builds]\n",
-          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[lib]', '[link]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
         ],
       ];
       // Manifest-level refusals render after "error: rho.toml: "; the

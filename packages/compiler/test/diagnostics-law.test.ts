@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0240 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0243 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -121,8 +121,10 @@ describe("diagnostics numbering law", () => {
     // families (E0237), the host surface's wasi-tier gate (E0238) and the
     // target-arm coverage family (E0239 — a name whose every declaration is
     // target-selected keeps no arm under this build's target and no
-    // fallback) and the comptime evaluation law (E0240 — the compile-time
-    // evaluation's refusals) — so the next family takes E0241 —
+    // fallback), the comptime evaluation law (E0240 — the compile-time
+    // evaluation's refusals), E0241 the binary dependency link surfaces,
+    // E0242 the [lib.instantiate] instantiation lists, and E0243 the link
+    // door boundary) — so the next family takes E0244 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -150,6 +152,7 @@ describe("diagnostics numbering law", () => {
     }
     assert.equal(documented.get("W02"), "W0214");
     assert.equal(documented.get("E02"), "E0240");
+    assert.equal(documented.get("E02"), "E0243");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

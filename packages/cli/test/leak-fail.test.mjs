@@ -183,6 +183,8 @@ describe("the leak exit check (leaks fail by default)", () => {
       // tier beside the policy name (the host-surface recording law: the
       // list follows the import section; the pin is the policy name's
       // presence, the tier its position after the groups).
+      // The streams tier rides the status-main wrapper's proc_exit import
+      // beside the policy name (the [host] wasi recording law).
       assert.deepEqual(capabilitiesOf(join(dir, "target", "leakproj", "leakproj.wasm")), [
         "wasi-streams",
         "allow-leaks",
@@ -197,6 +199,10 @@ describe("the leak exit check (leaks fail by default)", () => {
       // No policy name rides the default build; the fixture's status main
       // still records the wasi-streams seam tier (the import section's own
       // proc_exit — the host-surface recording law).
+      // The recording follows the whole import section (the [host] wasi
+      // landing's law): a status-returning main's _start wrapper imports
+      // proc_exit, so the module records the streams tier — no policy
+      // name either way.
       assert.deepEqual(capabilitiesOf(join(dir, "target", "leakproj", "leakproj.wasm")), [
         "wasi-streams",
       ]);

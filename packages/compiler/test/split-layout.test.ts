@@ -164,7 +164,9 @@ describe("the split packages' layout law", () => {
           // overload-resolution surface grew checker/methods.ts. +4 more
           // (2110 → 2114): the fixed-array landing's `.show()` dispatch
           // case in methods.ts, the resolution itself living in the Show
-          // mixin's fixArrayShowCall (2113 lines measured on this union).
+          // mixin's fixArrayShowCall. The link landing keeps its ceiling by
+          // moving its parsing half into checker/linkseed.ts (methods.ts
+          // measured 2113 lines on this union).
           lines <= 2114,
           `${join(dir, f)} is ${lines} lines — the split's ceiling is 2114; the monolith is reforming`,
         );

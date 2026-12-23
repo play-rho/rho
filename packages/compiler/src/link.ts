@@ -1,0 +1,570 @@
+/**
+ * The link law (item 125's slice 3, spec/abi.md's link chapters): the
+ * `$name` door surface a library build records, the structural content
+ * hashes that key it, and the consumer's link-time pruning.
+ *
+ * A library's module carries TWO doors per link surface item: the plain
+ * `name` export the host calls through the boundary protocol, and the
+ * `$name` door another rho module calls — the raw wasm function, the same
+ * index the plain export points at, under a name no rho identifier can
+ * spell (the `$` prefix). The door's row lives in the section's link
+ * record (kind 9, library builds only): the door name, the absolute wasm
+ * function index, and the SIGNATURE CONTENT HASH — FNV-1a over the
+ * signature's structural spelling, every composite resolved to its shape
+ * with the module-local runtime tag EXCLUDED, so two separately compiled
+ * modules that spell the same boundary signature compute the same hash and
+ * a consumer verifies the door it imports against the signature it
+ * type-checked. The same tag-free spelling is the REGISTRY key: the link
+ * record carries the module's named types as (tag, structural hash) rows,
+ * and a core instance's type registry deduplicates equal keys to one id.
+ *
+ * The record also carries the module's PER-FUNCTION callee and segment
+ * lists: for every internal function, the internal functions its body can
+ * call (direct calls; a closure or vtable call contributes the table
+ * entries it can reach — the conservative edge) and the data segments its
+ * code references (the string-literal pool, the constant pool's runs, the
+ * static-closures pool). The consumer's link prunes the linked module FROM
+ * these lists alone: every function the program does not reach has its
+ * body replaced with `unreachable` (no index remap, no instruction
+ * decoded), every data segment no reached function references is dropped
+ * whole, and the module and its section are rewritten together (the link
+ * record's segment indices remap onto the pruned data section).
+ *
+ * Zero Node-only dependencies for browser compatibility.
+ */
+
+import { readRhoAbi, type RhoAbi, type RhoAbiLink, type RhoAbiValueType } from "./abi.js";
+
+/** The door name of a link key: `$` + the key (no rho identifier can collide). */
+export function doorNameOf(key: string): string {
+  return `$${key}`;
+}
+
+/** The import module key a consumer's calls to one dependency's doors ride. */
+export function linkImportModule(depName: string): string {
+  return `rho.link.${depName}`;
+}
+
+/** FNV-1a (64-bit) over a text's UTF-8 bytes — the structural hash. */
+export function fnv1a64(text: string): bigint {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(text)) {
+    hash ^= BigInt(byte);
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return hash;
+}
+
+/** The structural hash as the section's fixed-width hex spelling (16 hex digits). */
+export function fnv1a64Hex(text: string): string {
+  return fnv1a64(text).toString(16).padStart(16, "0");
+}
+
+/**
+ * The STRUCTURAL spelling of one boundary value: the shape with every
+ * composite resolved (a pool reference spells its referent whole) and the
+ * module-local runtime type tag EXCLUDED — the encoding two separately
+ * compiled modules that name the same type agree on byte for byte. The
+ * registry keys a type by the hash of this text; a link door keys its
+ * signature by the hash of the spellings its rows join.
+ */
+export function structuralSpelling(value: RhoAbiValueType): string {
+  switch (value.kind) {
+    case "scalar":
+      return `s(${value.name ?? ""})`;
+    case "string":
+      return "string";
+    case "bytes":
+      return "bytes";
+    case "array-byte":
+    case "array-i32":
+    case "array-i64":
+    case "array-f32":
+    case "array-f64":
+    case "array-bool":
+    case "array-char":
+      return value.kind;
+    case "struct":
+      return (
+        `struct ${JSON.stringify(value.name)} ${value.size} [` +
+        value.fields.map((f) => `${JSON.stringify(f.name)}@${f.offset}=${structuralSpelling(f.value)}`).join(",") +
+        "]"
+      );
+    case "enum":
+      return (
+        `enum ${JSON.stringify(value.name)} ${value.size} [` +
+        value.variants
+          .map((v) => `${JSON.stringify(v.name)}(${v.payloads.map((p) => `${p.offset}=${structuralSpelling(p.value)}`).join(",")})`)
+          .join(",") +
+        "]"
+      );
+    case "option":
+      return `option ${value.size} ${value.offset}=${structuralSpelling(value.inner)}`;
+    case "result":
+      return (
+        `result ${value.size} ok@${value.okOffset}=${structuralSpelling(value.ok)}` +
+        ` err@${value.errOffset}=${structuralSpelling(value.err)}`
+      );
+    case "array-string":
+      return "array-string";
+    case "array-ref":
+      return `array-ref(${structuralSpelling(value.elem)})`;
+    case "map":
+      return `map(${structuralSpelling(value.key)}=${structuralSpelling(value.value)})`;
+    case "set":
+      return `set(${structuralSpelling(value.elem)})`;
+    case "tuple":
+      return (
+        `tuple ${JSON.stringify(value.name)} ${value.size} [` +
+        value.elems.map((e) => `${e.offset}=${structuralSpelling(e.value)}`).join(",") +
+        "]"
+      );
+    case "type-ref":
+      // A decoded surface materializes references whole; a hand-built tree
+      // that still carries a leaf spells its node id — stable within one
+      // section, never a cross-module key.
+      return `ref(${value.node})`;
+  }
+}
+
+/** The structural hash of one boundary signature (the door's content key). */
+export function signatureContentHash(params: RhoAbiValueType[], result?: RhoAbiValueType): string {
+  const text =
+    params.map((p) => structuralSpelling(p)).join(" ") + " -> " + (result !== undefined ? structuralSpelling(result) : "()");
+  return fnv1a64Hex(text);
+}
+
+/** Unsigned LEB128 writer (the module's section headers and counts). */
+function writeU32(out: number[], value: number): void {
+  let v = value;
+  for (;;) {
+    const byte = v & 0x7f;
+    v >>>= 7;
+    if (v === 0) {
+      out.push(byte);
+      return;
+    }
+    out.push(byte | 0x80);
+  }
+}
+
+/** A name writer: u32 byte length, then the UTF-8 bytes. */
+function writeName(out: number[], text: string): void {
+  const bytes = new TextEncoder().encode(text);
+  writeU32(out, bytes.length);
+  for (const b of bytes) out.push(b);
+}
+
+/**
+ * Prune a linked module to the doors the program reaches, from the link
+ * record's lists alone: every function the program does not reach gets its
+ * body replaced with `unreachable` (no index remap, no instruction
+ * decoded), every data segment no reached function references is dropped
+ * whole, and the module and its section are rewritten together (the link
+ * record's segment indices remap onto the pruned data section). The doors,
+ * the callee lists and the registry rows ride unchanged — the function
+ * indices never move.
+ *
+ * `reachedDoors` names the doors the consumer's program reaches (the
+ * `$name`s its imports bind). A door that is a callee of a reached function
+ * stays reachable without being named. Everything else — the dependency's
+ * forty unreached exports among them — keeps its export entry and its
+ * section row, but its body is three bytes: `unreachable`.
+ *
+ * Returns the pruned module bytes and the two counts the consumer's build
+ * reports. Refuses (throws) a module whose link record is missing or whose
+ * code/data sections disagree with it — the pruning never guesses.
+ */
+export function pruneLinkedModule(
+  wasm: Uint8Array,
+  reachedDoors: string[],
+): { wasm: Uint8Array; prunedFuncs: number; droppedSegments: number } {
+  const abi = readRhoAbi(wasm);
+  if (abi === undefined || abi.link === undefined) {
+    throw new Error("the module carries no rho_abi link record — a linkable library always does");
+  }
+  const link = abi.link;
+  const readByte = (p: number): number => wasm[p]!;
+  const readU32 = (p: number): [number, number] => {
+    let result = 0;
+    let shift = 0;
+    let bytes = 0;
+    let at = p;
+    for (;;) {
+      const byte = readByte(at++);
+      bytes += 1;
+      result += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) return [result, at - p];
+    }
+  };
+  const readS32 = (p: number): [number, number] => {
+    let result = 0;
+    let shift = 0;
+    let at = p;
+    for (;;) {
+      const byte = readByte(at++);
+      result |= (byte & 0x7f) << shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) {
+        if (shift < 32 && (byte & 0x40) !== 0) result |= -1 << shift;
+        return [result, at - p];
+      }
+    }
+  };
+  const readName = (p: number): [string, number] => {
+    const [len, n] = readU32(p);
+    let text = "";
+    for (let i = 0; i < len; i++) text += String.fromCharCode(readByte(p + n + i));
+    return [text, n + len];
+  };
+
+  // -- walk the module's sections (structure only; no instruction decoded) --
+
+  let p = 8;
+  let importFuncCount = 0;
+  let codeCount = -1;
+  const codeBodies: { start: number; len: number }[] = [];
+  const dataSegments: { headerStart: number; start: number; len: number }[] = [];
+  let abiStart = -1;
+  let abiLen = -1;
+  while (p < wasm.length) {
+    const id = readByte(p++);
+    const [size, n] = readU32(p);
+    p += n;
+    const bodyEnd = p + size;
+    if (bodyEnd > wasm.length) throw new Error("a section runs past the module's end");
+    if (id === 0) {
+      const [name, nn] = readName(p);
+      if (name === "rho_abi") {
+        abiStart = p + nn;
+        abiLen = size - nn;
+      }
+    } else if (id === 2) {
+      // The import section: count the function imports (each entry's kind
+      // byte: 0 function, 1 table, 2 memory, 3 global).
+      let q = p;
+      const [count, cn] = readU32(q);
+      q += cn;
+      for (let i = 0; i < count; i++) {
+        const [, mn] = readName(q);
+        q += mn;
+        const [, fn2] = readName(q);
+        q += fn2;
+        const kind = readByte(q++);
+        if (kind === 0) {
+          q += readU32(q)[1];
+          importFuncCount += 1;
+        } else if (kind === 1) {
+          q += 1; // elemtype
+          const [, flags] = readU32(q);
+          q += flags;
+          const [hasMax, hn] = readU32(q);
+          q += hn;
+          if (hasMax === 1) q += readU32(q)[1];
+          q += readU32(q)[1]; // initial
+        } else if (kind === 2) {
+          const [flags] = readU32(q);
+          const fl = readU32(q)[1];
+          q += fl;
+          q += readU32(q)[1]; // initial
+          if ((flags & 0x1) !== 0) q += readU32(q)[1]; // maximum
+        } else if (kind === 3) {
+          q += 2; // valtype + mutability
+        } else {
+          throw new Error(`an import entry carries unknown kind byte ${kind}`);
+        }
+      }
+      if (importFuncCount !== link.importFuncCount) {
+        throw new Error("the module's function imports disagree with its link record");
+      }
+    } else if (id === 10) {
+      // The code section: u32 count, then per function a u32 body size and
+      // the body bytes (locals + instructions) — kept as opaque ranges.
+      let q = p;
+      const [count, cn] = readU32(q);
+      q += cn;
+      codeCount = count;
+      for (let i = 0; i < count; i++) {
+        const [len, ln] = readU32(q);
+        q += ln;
+        codeBodies.push({ start: q, len });
+        q += len;
+      }
+    } else if (id === 11) {
+      // The data section: u32 count, then per segment the flag byte (0
+      // active, memory 0), the offset expression (i32.const + end), the u32
+      // byte length and the bytes.
+      let q = p;
+      const [count, cn] = readU32(q);
+      q += cn;
+      for (let i = 0; i < count; i++) {
+        const headerStart = q;
+        const flags = readByte(q++);
+        if ((flags & 0x01) !== 0) {
+          // The flags byte's bit 0 carries an explicit memory index; this
+          // module's single memory is index 0 either way.
+          const memIdx = readByte(q++);
+          if (memIdx !== 0) throw new Error("the data section names a memory other than 0");
+        }
+        const op = readByte(q++);
+        if (op !== 0x41) throw new Error("a segment's offset expression is not an i32.const");
+        const [, sn] = readS32(q);
+        q += sn;
+        if (readByte(q++) !== 0x0b) throw new Error("a segment's offset expression does not end");
+        const [len, ln] = readU32(q);
+        q += ln;
+        dataSegments.push({ headerStart, start: q, len });
+        q += len;
+      }
+    }
+    p = bodyEnd;
+  }
+  if (codeCount < 0 || codeCount !== codeBodies.length) throw new Error("the module carries no code section");
+  if (codeCount !== link.funcs.length) {
+    throw new Error("the code section's function count disagrees with the link record");
+  }
+  if (abiStart < 0) throw new Error("the module carries no rho_abi section");
+
+  // -- reachability over the link record's lists -----------------------------
+
+  const reached = new Set<number>(); // internal indices
+  const doorByFunc = new Map<number, string>();
+  for (const door of link.doors) doorByFunc.set(door.funcIndex, door.name);
+  const work: number[] = [];
+  const reachDoor = (name: string): void => {
+    const door = link.doors.find((d) => d.name === name);
+    if (door === undefined) throw new Error(`the program imports door '${name}', which the module's link record does not carry`);
+    const internal = door.funcIndex - link.importFuncCount;
+    if (internal < 0 || internal >= link.funcs.length) {
+      throw new Error(`door '${name}' names function ${door.funcIndex}, outside the module's code`);
+    }
+    if (!reached.has(internal)) {
+      reached.add(internal);
+      work.push(internal);
+    }
+  };
+  for (const name of reachedDoors) reachDoor(name);
+  while (work.length > 0) {
+    const at = work.pop()!;
+    for (const callee of link.funcs[at]!.callees) {
+      const internal = callee - link.importFuncCount;
+      if (internal < 0 || internal >= link.funcs.length) continue; // an import: nothing to keep
+      if (!reached.has(internal)) {
+        reached.add(internal);
+        work.push(internal);
+      }
+    }
+  }
+  const prunedFuncs = link.funcs.length - reached.size;
+
+  // -- the kept segments ------------------------------------------------------
+
+  const keptSegs = new Set<number>(link.keptSegments);
+  for (const at of reached) {
+    for (const seg of link.funcs[at]!.segments) keptSegs.add(seg);
+  }
+  for (const seg of keptSegs) {
+    if (seg >= dataSegments.length) throw new Error("the link record names a data segment past the section's end");
+  }
+  const droppedSegments = dataSegments.length - keptSegs.size;
+
+  // -- rewrite the module -----------------------------------------------------
+
+  // The code section: reached bodies verbatim, unreached bodies the three
+  // bytes `00 00 0b` (no locals, unreachable, end) — the index space and the
+  // type table never move, so nothing else in the module does either.
+  const UNREACHED_BODY = [0x00, 0x00, 0x0b];
+  const codeOut: number[] = [];
+  writeU32(codeOut, codeCount);
+  for (let i = 0; i < codeCount; i++) {
+    const body = reached.has(i) ? [...wasm.slice(codeBodies[i]!.start, codeBodies[i]!.start + codeBodies[i]!.len)] : UNREACHED_BODY;
+    writeU32(codeOut, body.length);
+    for (const b of body) codeOut.push(b);
+  }
+
+  // The data section: the kept segments, in their original relative order,
+  // header and bytes verbatim (a dropped segment's span simply leaves).
+  const dataOut: number[] = [];
+  writeU32(dataOut, keptSegs.size);
+  for (let i = 0; i < dataSegments.length; i++) {
+    if (!keptSegs.has(i)) continue;
+    const seg = dataSegments[i]!;
+    for (let k = seg.headerStart; k < seg.start + seg.len; k++) dataOut.push(readByte(k));
+  }
+  void abiLen;
+
+  // The section: the link record's segment indices remap onto the pruned
+  // data section; every other record rides verbatim.
+  const segRemap = new Map<number, number>();
+  let nextSeg = 0;
+  for (let i = 0; i < dataSegments.length; i++) {
+    if (keptSegs.has(i)) segRemap.set(i, nextSeg++);
+  }
+  const remapSegs = (ids: number[]): number[] => ids.map((id) => segRemap.get(id)!).filter((id) => id !== undefined);
+  const newLink: RhoAbiLink = {
+    importFuncCount: link.importFuncCount,
+    doors: link.doors,
+    funcs: link.funcs.map((f) => ({ callees: f.callees, segments: remapSegs(f.segments) })),
+    keptSegments: remapSegs(link.keptSegments),
+    registry: link.registry,
+  };
+  const abiOut = rewriteAbiSection(wasm, abiStart, abiLen, newLink);
+
+  // -- assemble ----------------------------------------------------------------
+
+  const out: number[] = [];
+  for (let i = 0; i < 8; i++) out.push(readByte(i)); // the magic + version header
+  let q = 8;
+  while (q < wasm.length) {
+    const id = readByte(q++);
+    const [size, n] = readU32(q);
+    q += n;
+    const bodyStart = q;
+    const bodyEnd = q + size;
+    if (id === 10) {
+      out.push(id);
+      writeU32(out, codeOut.length);
+      for (const b of codeOut) out.push(b);
+    } else if (id === 11) {
+      if (keptSegs.size > 0) {
+        out.push(id);
+        writeU32(out, dataOut.length);
+        for (const b of dataOut) out.push(b);
+      }
+    } else if (id === 0 && abiStart === bodyStart + readName(bodyStart)[1]) {
+      // The rho_abi section: the rewritten payload.
+      out.push(id);
+      writeU32(out, abiOut.length);
+      for (const b of abiOut) out.push(b);
+    } else {
+      out.push(id);
+      writeU32(out, size);
+      for (let k = 0; k < size; k++) out.push(readByte(bodyStart + k));
+    }
+    q = bodyEnd;
+  }
+  void abiLen;
+  return { wasm: new Uint8Array(out), prunedFuncs, droppedSegments };
+}
+
+/**
+ * Rewrite the `rho_abi` custom section's payload: every record rides its
+ * original bytes verbatim except the link record (kind 9), re-encoded from
+ * `link` with the pruned data section's segment indices. The prologue and
+ * the fixed record order are the grammar's, so the walk is structural.
+ */
+function rewriteAbiSection(wasm: Uint8Array, start: number, len: number, link: RhoAbiLink): number[] {
+  const out: number[] = [];
+  // The custom section's own name field, before the payload (the grammar's
+  // section = name payload; the reader steps over it to the records).
+  writeName(out, "rho_abi");
+  const readByte = (p: number): number => wasm[p]!;
+  // The prologue: 8 fixed bytes.
+  for (let i = 0; i < 8; i++) out.push(readByte(start + i));
+  let p = start + 8;
+  const end = start + len;
+  while (p < end) {
+    const kindByte = readByte(p++);
+    // The record header's length is fixed-width little-endian u32 (the byte
+    // identity law), not LEB.
+    const size = (readByte(p) | (readByte(p + 1) << 8) | (readByte(p + 2) << 16) | (readByte(p + 3) << 24)) >>> 0;
+    p += 4;
+    const payloadStart = p;
+    p += size;
+    if ((kindByte & 0x7f) === 9) {
+      out.push(kindByte);
+      const payload = encodeLinkRecord(link);
+      const n = payload.length;
+      out.push(n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff);
+      for (const b of payload) out.push(b);
+    } else {
+      out.push(kindByte);
+      out.push(size & 0xff, (size >>> 8) & 0xff, (size >>> 16) & 0xff, (size >>> 24) & 0xff);
+      for (let k = 0; k < size; k++) out.push(readByte(payloadStart + k));
+    }
+  }
+  return out;
+}
+
+/** The link record's payload encoder — the writer's grammar, spelled for the pruning's rewrite. */
+export function encodeLinkRecord(link: RhoAbiLink): number[] {
+  const out: number[] = [];
+  const writeU32 = (value: number): void => {
+    let v = value;
+    for (;;) {
+      const byte = v & 0x7f;
+      v >>>= 7;
+      if (v === 0) {
+        out.push(byte);
+        return;
+      }
+      out.push(byte | 0x80);
+    }
+  };
+  const writeU64 = (value: bigint): void => {
+    // Fixed-width little-endian u64 (the byte identity law — the same
+    // spelling the type pool's structural hashes ride).
+    let v = value;
+    for (let i = 0; i < 8; i++) {
+      out.push(Number(v & 0xffn));
+      v >>= 8n;
+    }
+  };
+  writeU32(link.importFuncCount);
+  writeU32(link.doors.length);
+  for (const door of link.doors) {
+    const bytes = new TextEncoder().encode(door.name);
+    writeU32(bytes.length);
+    for (const b of bytes) out.push(b);
+    writeU32(door.funcIndex);
+    writeU64(BigInt("0x" + door.signatureHash));
+  }
+  writeU32(link.funcs.length);
+  for (const row of link.funcs) {
+    writeU32(row.callees.length);
+    for (const c of row.callees) writeU32(c);
+    writeU32(row.segments.length);
+    for (const s of row.segments) writeU32(s);
+  }
+  writeU32(link.keptSegments.length);
+  for (const s of link.keptSegments) writeU32(s);
+  writeU32(link.registry.length);
+  for (const row of link.registry) {
+    writeU32(row.tag);
+    writeU64(BigInt("0x" + row.hash));
+  }
+  return out;
+}
+
+/**
+ * The consumer's link check: verify every door the program imports against
+ * the signature the consumer type-checked. `expected` maps a door name to
+ * the signature content hash the consumer computed over the boundary
+ * signature it resolved; a door whose hash differs refuses — the module
+ * shipped under a different surface than the one the program was checked
+ * against, and the fix is rebuilding against the dependency's current
+ * artifact.
+ */
+export function verifyLinkDoors(
+  abi: RhoAbi,
+  expected: Map<string, string>,
+): void {
+  if (abi.link === undefined) {
+    if (expected.size > 0) {
+      throw new Error("the dependency module carries no link record — rebuild it with a rho that knows the link grammar");
+    }
+    return;
+  }
+  for (const [name, hash] of expected) {
+    const door = abi.link.doors.find((d) => d.name === name);
+    if (door === undefined) {
+      throw new Error(`door '${name}' is missing from the dependency's link record — the shipped module does not offer the surface the program was checked against; rebuild against the dependency's current artifact`);
+    }
+    if (door.signatureHash !== hash) {
+      throw new Error(
+        `door '${name}' carries signature hash ${door.signatureHash}, the program was checked against ${hash} — the dependency's surface moved; rebuild against the dependency's current artifact`,
+      );
+    }
+  }
+}

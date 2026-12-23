@@ -13,14 +13,15 @@ import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWa
 import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
 import { RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { rootHookFamilies } from "./hooksroot.js";
-import { AbiExportEntry, ExportSig, emitAbiSection } from "./abisection.js";
+import { AbiExportEntry, ExportSig, LinkPlan, emitAbiSection } from "./abisection.js";
+import { buildLinkPlan } from "./linkplan.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
 import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, writeWasmImport } from "./threads.js";
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildFixArrayHelper, buildGroupArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
@@ -377,7 +378,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     reachWorklist.push(mainRoot);
   }
   for (const fn of module.funcs) {
-    if (fn.exported === true && !reachable.has(fn.name)) {
+    // A link door (the library build's `[lib.instantiate]` surface) roots
+    // the walk exactly like an export: the door must survive tree-shaking
+    // although no wasm-side caller vouches for it — the consumer's import
+    // is the caller, and it resolves at link time.
+    if ((fn.exported === true || fn.doorKey !== undefined) && !reachable.has(fn.name)) {
       reachable.add(fn.name);
       keptVia.set(fn.name, { parent: undefined, how: "export" });
       reachWorklist.push(fn);
@@ -615,6 +620,26 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     setClosurePoolEmit(pool.addrs);
     closurePoolBytes = pool.bytes;
   }
+
+  // The data section's segment EXTENTS assemble before the bodies emit (the
+  // same builder, the same order): the link build's segment-reference hook
+  // resolves every pool address the emitter bakes against this very list —
+  // the ids the link record spells. The section itself serializes at
+  // assembly from a FRESH build: the gc shape table's hook words patch after
+  // the kept functions are numbered, and the serialized bytes must carry the
+  // patched table (the extents' addresses and lengths are identical — only
+  // the hook words differ — so the ids match).
+  const segmentExtents = buildDataSegments({
+    stringPool: module.stringPool,
+    poolBase,
+    ...(sourcePath !== undefined ? { sourcePath } : {}),
+    skipSourceName: coreProvider,
+    ...(gcShapeInfo !== undefined ? { gcShapeWords: gcShapeInfo.words } : {}),
+    gcShapesBase,
+    ...(closurePoolBytes !== undefined ? { closurePoolBytes } : {}),
+    closurePoolBase,
+    constPoolSegments: constPoolPlan.segments,
+  });
 
   const called = new Set<string>();
   if (coreProvider) {
@@ -1677,6 +1702,22 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // build — nothing records into a body's list.
   const smEmitterSites = new Map<IrFunc, { at: number; src: number }[]>();
   keptFuncs.forEach((fn, ordinal) => {
+    // The link build's segment-reference hook: this function's pool
+    // addresses collect into its own set, riding the IrFunc as `segRefs`
+    // for the link record's per-function segment lists. Resolved against
+    // the same segment list the data section serializes.
+    const fnSegRefs = new Set<number>();
+    if (libraryBuild) {
+      setSegRefEmit((addr) => {
+        for (let i = 0; i < segmentExtents.length; i++) {
+          const seg = segmentExtents[i]!;
+          if (addr >= seg.addr && addr < seg.addr + seg.bytes.length) {
+            fnSegRefs.add(i);
+            return;
+          }
+        }
+      });
+    }
     const emitter = new FuncEmitterFull(
       fn,
       funcIndices,
@@ -1706,6 +1747,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     if (smSpec !== undefined && emitter.mapSites.length > 0) {
       smEmitterSites.set(fn, emitter.mapSites);
     }
+    setSegRefEmit(undefined);
+    if (libraryBuild && fnSegRefs.size > 0) fn.segRefs = [...fnSegRefs].sort((a, b) => a - b);
     if (emitter.usesV128) usedV128 = true;
     if (emitter.usesReturnCall) usedTailCall = true;
     if (stackEmit.on) {
@@ -1849,9 +1892,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   out.section(SectionId.Code, codePayload.bytes);
 
   // Data section: the segments assemble in datasection.ts (the pool, the
-  // trap-name region, the gc shape table, the static-closures pool). The
-  // ASCII marking mutates the pool in place and is idempotent, so a second
-  // emission of the same module produces the same bytes.
+  // trap-name region, the gc shape table, the static-closures pool) — a
+  // FRESH build at assembly, so the gc hook words the numbering patched
+  // ride the serialized bytes (the extents above only fixed the addresses
+  // the link build's hook resolved against; the ASCII marking is
+  // idempotent, so the rebuild produces the same segment order).
   const dataSegments = buildDataSegments({
     stringPool: module.stringPool,
     poolBase,
@@ -2018,6 +2063,25 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     };
   }
 
+  // The link plan (a library build): the `$name` doors, the per-function
+  // callee and segment lists, and the rho.core registry names — the link
+  // (9) and core (10) records' payload, built from the finished build's
+  // own facts.
+  let linkPlan: LinkPlan | undefined;
+  if (libraryBuild) {
+    linkPlan = buildLinkPlan({
+      keptFuncs,
+      funcIndices,
+      importedFuncs,
+      segments: segmentExtents.map((seg) => ({ addr: seg.addr, len: seg.bytes.length })),
+      table: keptTable ?? rawTable,
+      bodies,
+      coreRequires: imports
+        .filter((imp) => imp.module === RHO_CORE_MODULE)
+        .map((imp) => imp.name),
+    });
+  }
+
   // Custom section `rho_abi` — the module's self-description (the writer
   // lives in abisection.ts, beside the reader abi.ts spells back).
   emitAbiSection({
@@ -2038,6 +2102,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     exportedTypes,
     coreVersion,
     hookPath: panicHookSite,
+    ...(linkPlan !== undefined ? { link: linkPlan } : {}),
   });
 
   // Custom section `sourceMappingURL` — the source map's pointer (the map

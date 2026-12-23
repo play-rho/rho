@@ -125,6 +125,18 @@ export interface DiagnosticRepro {
    * default (`wasi = "full"` — the gate never fires).
    */
   host?: { wasi?: "none" | "streams" | "fs" | "full" };
+  /**
+   * `[lib.instantiate]` instantiation keys for the repro's compile, exactly
+   * as a rho.toml `[lib.instantiate]` table lists them (`build.libInstantiate`).
+   * Absent: no seeding.
+   */
+  libInstantiate?: string[];
+  /**
+   * Binary link dependencies for a project-shaped repro, exactly as
+   * `ProjectOptions.linkDeps` takes them (`{ name, wasm }`). Absent: the
+   * compile links no binary dependency.
+   */
+  linkDeps?: Array<{ name: string; wasm: Uint8Array }>;
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -1003,6 +1015,252 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       source:
         "#[cfg(target(browser))]\nfn readConfig() -> i32 { 1 }\n\n#[cfg(target(node))]\nfn readConfig() -> i32 { 2 }\n\nfn main() -> i32 { readConfig() }",
       target: "wasm",
+    },
+  },
+  {
+    code: "E0241",
+    name: "binary-dependency-link",
+    phase: "type checker, project driver",
+    family: "binary dependency link surfaces",
+    summary:
+      "a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship",
+    cause:
+      "a binary dependency offers its surface only through its own `rho_abi` section's link record — the doors it shipped, each keyed by a signature content hash — and only the instantiations its rho.toml listed under `[lib.instantiate]` exist as doors; a module without the record is not a linkable package, and a call whose instantiation was never listed has no door to bind",
+    fix:
+      "rebuild the dependency with `rho build --lib` (a linked package always ships the section and the record), or — for a generic call — depend on the package's sources so the instantiation compiles into your program, or ask its owner to list the instantiation under `[lib.instantiate]` in its rho.toml and rebuild",
+    example:
+      "the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'",
+    repro: {
+      source: 'import "image";\nfn main() -> i32 { 0 }',
+      files: {},
+      linkDeps: [{ name: "image", wasm: new Uint8Array(0) }],
+    },
+  },
+  {
+    code: "E0241",
+    name: "lib-instantiate-key",
+    phase: "type checker",
+    family: "[lib.instantiate] instantiation lists",
+    summary:
+      "a `[lib.instantiate]` key that is not an instantiation spelling of this package: not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve",
+    cause:
+      "each listed key seeds one compiled instantiation of a generic function the package ships, marked with its `$name` link door — so a key must spell a generic item the package declares with exactly as many type arguments as it declares, each argument resolving as a rho type of the package; anything else has no instantiation to compile and no door to write",
+    fix:
+      "spell the key as the item's name with its type arguments in brackets (`map[i32]`, `Pair[i32, string]`) naming a generic function of the package with the matching arity, or drop the key",
+    example:
+      "the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key",
+    repro: {
+      source: "fn main() -> i32 { 0 }",
+      libInstantiate: ["map[i32]"],
+    },
+  },
+  {
+    code: "E0242",
+    name: "link-door-boundary",
+    phase: "type checker",
+    family: "the link door boundary",
+    summary:
+      "a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)",
+    cause:
+      "a link door's signature is what the two modules agree on at the link (the section's signature content hash), and the boundary set is exactly the kinds a shared-heap call hands over raw; a user struct, a fn value or any other composite has no door spelling (a fn value would be called through a table the two modules do not share — the handle wave's business), so an instantiation whose parameter or return carries one cannot ship a door",
+    fix:
+      "drop the parameter (or spell the value as a boundary kind), or drop the key — the consumer that needs the composite crosses the host export surface instead, not a link door",
+    example:
+      "the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key",
+    repro: {
+      source: "struct S { a: i32 }\nfn make[T](v: T) -> T { v }\nfn main() -> i32 { 0 }",
+      libInstantiate: ["make[S]"],
+    },
+  },
+  {
+    code: "E0900",
+    name: "rc-balance-tripwire",
+    phase: "emit",
+    family: "RC balance tripwire",
+    summary:
+      "internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input",
+    cause:
+      "an internal invariant broke: the deterministic RC pass inserted increment/decrement pairs the verifier cannot balance. No rho program can cause this — it is a compiler bug",
+    fix: "report it to the compiler's maintainers with the program that tripped it; a user workaround does not exist",
+    example: "internal RC balance error in 'f': slot 3 is consumed after its last use",
+    internal: true,
+  },
+  {
+    code: "W0200",
+    name: "checker-warning",
+    phase: "type checker",
+    family: "warnings (fallback)",
+    summary: "checker warnings: field-less structs, discarded `if` values, unreachable match arms",
+    cause:
+      "the program compiles but carries a shape the checker warns about — a struct with no fields, an `if` whose value is computed and dropped, or a match arm that can never fire",
+    fix: "give the struct a field (or make it an enum), discard the `if` value explicitly (`let _ = ...`) if the drop is intended, or remove/repair the unreachable arm",
+    example: "unreachable match arm",
+    repro: { source: "struct S {}\nfn main() -> i32 { 0 }" },
+  },
+  {
+    code: "W0201",
+    name: "naming-style",
+    phase: "type checker",
+    family: "naming style",
+    summary:
+      "a declaration breaks spec/style.md's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once",
+    cause:
+      "a declaration's name breaks spec/style.md's naming laws — an underscore inside a function, method, parameter or local name, or a type/trait/enum member that is not PascalCase with acronyms capitalized once",
+    fix: "rename to the style the message spells — camelCase for functions, methods, parameters and locals (drop the underscore), PascalCase for types, traits and enum members",
+    example:
+      "'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'textSub')",
+    repro: {
+      source: "fn main() -> i32 { let text_sub = 1; text_sub }",
+    },
+  },
+  {
+    code: "W0202",
+    name: "camelcase-law",
+    phase: "language server",
+    family: "camelCase law",
+    summary:
+      "a value or function name that starts uppercase — the camelCase law of spec/style.md, served by the language server's lint voice over the open buffer",
+    cause:
+      "a value or function binding is spelled like a type — the name starts uppercase where the camelCase law wants lowercase (single-letter names of either case, `self` and the wildcard `_` are the documented exceptions)",
+    fix: "rename to the camelCase spelling the lint suggests — shouting acronym members fold (`CSVParser` to `csvParser`), the first character lowercases (`Total` to `total`)",
+    example:
+      "'Total' is not camelCase — locals are camelCase per spec/style.md's naming laws (write 'total')",
+  },
+  {
+    code: "W0203",
+    name: "discarded-result",
+    phase: "language server",
+    family: "discarded statement values",
+    summary:
+      "an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes",
+    cause:
+      "a statement evaluates a value and discards it — no call produced it, so nothing else can read it, which is almost always a forgotten assignment (error-typed and unresolved expressions stay silent: a broken program is the checker's voice, not the lint's)",
+    fix: "assign the value, or write `let _ = ...;` if the discard is deliberate",
+    example:
+      "this statement's value of type 'i32' is discarded — no call produced it, so nothing else can read it (assign it, 'let _ = ...;', if the discard is deliberate)",
+  },
+  {
+    code: "W0204",
+    name: "float-equality",
+    phase: "language server",
+    family: "float equality",
+    summary:
+      "exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold",
+    cause:
+      "`==` or `!=` compares two computed `f32`/`f64` values — two roundings built on the way to each other, so exact equality almost never holds; the deliberate shapes stay quiet (one side a written constant, exact by construction, or the NaN probe `x != x`)",
+    fix: "compare with an epsilon — `(a - b).abs() < eps` — or anchor one side to a written constant if the exact comparison is intended",
+    example:
+      "'==' on computed 'f64' operands compares floats exactly — rounding makes it almost never hold; compare with an epsilon (e.g. '(a - b).abs() < eps'), or anchor one side to a written constant if the exact comparison is intended",
+  },
+  {
+    code: "W0205",
+    name: "reference-cycle",
+    phase: "language server",
+    family: "reference cycles",
+    summary:
+      "a store that ties a reference-counted object to itself — `a.next = Option.Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check",
+    cause:
+      "an assignment or push stores an object into a slot of itself; reference counting cannot free a cycle (no cycle collector), so the objects stay counted live forever — the leak the host's exit-time check reports, caught here at the write. Chains, field write-backs, weak spellings and self-referential type definitions stay quiet",
+    fix: "break the cycle with a weak reference — store `weak_new(a)` and read it back with `weak_upgrade` — or remove the self-reference",
+    example:
+      "this assignment stores 'a' inside itself — a reference cycle: reference counting cannot free it, so the objects stay live forever (break the cycle: store 'weak_new(a)' instead and read it back with 'weak_upgrade', or remove the self-reference)",
+  },
+  {
+    code: "W0206",
+    name: "struct-reference-cycle",
+    phase: "type checker",
+    family: "struct reference cycles",
+    summary:
+      "two or more structs whose strong fields reference one another in a cycle — the type graph's shape for a leak reference counting cannot free",
+    cause:
+      "the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a `Weak[T]` back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0205 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)",
+    fix: "make one direction of the cycle weak: declare that field `Weak[T]`, store it with `Weak.new(value)` and read it back with `.upgrade()` — or restructure so one struct no longer names the other",
+    example:
+      "structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'Weak[B]' in struct 'A' (store it with 'Weak.new', read it back with '.upgrade()')",
+    repro: {
+      source:
+        "struct A { b: B }\nstruct B { a: A }\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
+    code: "W0207",
+    name: "missing-doc",
+    phase: "documentation",
+    family: "missing doc paragraphs",
+    summary:
+      "a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it: the pub surface is the module's contract, and an undocumented item is a contract nobody wrote",
+    cause:
+      "a `pub` item's nearest comment run above it is missing, empty, or carries no summary paragraph (only `# ` sections) — the doc-comment run must end on the line directly above the declaration and open with un-sectioned prose. The lints ride `rho lint` and the language server, never a plain compile; inside the std tree the same warning is what the std suite gates on",
+    fix: "write a /// paragraph directly above the item describing what it does — one sentence of prose above the declaration; `rho lint --fix` and the LSP's quick fix insert a skeleton to fill in",
+    example:
+      "'shout' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn shout'; the LSP's quick fix inserts the skeleton)",
+    repro: {
+      source: "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }",
+      lint: true,
+    },
+  },
+  {
+    code: "W0208",
+    name: "missing-module-example",
+    phase: "documentation",
+    family: "module example coverage",
+    summary:
+      "a std unit whose header `///` run carries no fenced `rho` example — the unit's page documents itself with a block the tested-examples law compiles and runs",
+    cause:
+      "the file's header doc-comment run (the `///` block opening the file, before the first item) holds no fenced code block in the `rho` language — or no header run at all. Only a unit under the std dependency root carries this lint; it rides `rho lint` and the std suite's gate, never a plain compile",
+    fix: "add a '# Example' section with a ```rho fenced block to the unit's header run — a small driver that imports the unit and calls its surface; the block must compile and run clean, because tools/doc-examples.test.mjs runs every one",
+    example:
+      "std unit 'hex' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)",
+    repro: {
+      source:
+        "/// A tiny unit.\n///\n/// Prose but no example block.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }",
+      path: "/rho-std-root/probe.rho",
+      scopes: [{ dir: "/rho-work", dependencies: [{ name: "std", root: "/rho-std-root" }] }],
+      lint: true,
+    },
+  },
+  {
+    code: "W0209",
+    name: "manual-index-loop",
+    phase: "style lint",
+    family: "manual index loops",
+    summary:
+      "a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling of the same walk",
+    cause:
+      "a `let mut` counter starts at 0 and a `while` compares it against a `.len()` whose sequence the body indexes by that counter, stepping it with a trailing `i += 1` — the manual spelling of the range loop. The lints ride `rho lint` and the language server, never a plain compile; a loop whose body lacks the `xs[i]` read (a bare counting loop) is not the shape and stays silent",
+    fix: "write `for i in 0..xs.len()` — the counter comes with the loop and the body keeps every `xs[i]`; `rho lint --fix` rewrites it when the rewrite is proven safe (no second counter write, no `continue` targeting the loop, the sequence not touched by name, the counter unread after the loop, no comment in the rewritten region)",
+    example:
+      "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)",
+    repro: {
+      source:
+        "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let mut total = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    total += xs[i];\n    i += 1;\n  }\n  total\n}",
+      lint: true,
+    },
+  },
+  {
+    code: "W0210",
+    name: "module-shadowing",
+    phase: "project driver",
+    family: "module shadowing",
+    summary:
+      "a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding",
+    cause:
+      "a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import \"json.rho\"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use",
+    fix: "import the module under an alias and spell its uses through the alias ('import \"json\" as jsonMod'), or rename the binding",
+    example:
+      "'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import \"json\" as jsonMod') and spell its uses through the alias",
+    repro: {
+      source:
+        'import "lib";\nfn main() -> i32 {\n  let lib = lib.make();\n  let _ = lib.used();\n  0\n}',
+      files: {
+        "lib.rho":
+          "pub struct Box { n: i32 }\npub fn make() -> Box { Box { n: 0 } }\npub fn used(self: Box) -> i32 { self.n }",
+      },
+      path: "main.rho",
+    },
+  },
+  {
+    code: "E0240",
     name: "comptime-eval",
     phase: "type checker",
     family: "the comptime evaluation law",
@@ -1017,8 +1275,114 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         'extern "rho_clock" fn now() -> f64;\nconst T: f64 = comptime now();\nfn main() -> i32 { 0 }',
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0239 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law) and the next checker family takes the table's next code",
-    next: "E0240",
+    },
+  },
+  {
+    code: "E0241",
+    name: "binary-dependency-link",
+    phase: "type checker, project driver",
+    family: "binary dependency link surfaces",
+    summary:
+      "a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship",
+    cause:
+      "a binary dependency offers its surface only through its own `rho_abi` section's link record — the doors it shipped, each keyed by a signature content hash — and only the instantiations its rho.toml listed under `[lib.instantiate]` exist as doors; a module without the record is not a linkable package, and a call whose instantiation was never listed has no door to bind",
+    fix:
+      "rebuild the dependency with `rho build --lib` (a linked package always ships the section and the record), or — for a generic call — depend on the package's sources so the instantiation compiles into your program, or ask its owner to list the instantiation under `[lib.instantiate]` in its rho.toml and rebuild",
+    example:
+      "the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'",
+    repro: {
+      source: 'import "image";\nfn main() -> i32 { 0 }',
+      files: {},
+      linkDeps: [{ name: "image", wasm: new Uint8Array(0) }],
+    },
+  },
+  {
+    code: "E0242",
+    name: "lib-instantiate-key",
+    phase: "type checker",
+    family: "[lib.instantiate] instantiation lists",
+    summary:
+      "a `[lib.instantiate]` key that is not an instantiation spelling of this package: not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve",
+    cause:
+      "each listed key seeds one compiled instantiation of a generic function the package ships, marked with its `$name` link door — so a key must spell a generic item the package declares with exactly as many type arguments as it declares, each argument resolving as a rho type of the package; anything else has no instantiation to compile and no door to write",
+    fix:
+      "spell the key as the item's name with its type arguments in brackets (`map[i32]`, `Pair[i32, string]`) naming a generic function of the package with the matching arity, or drop the key",
+    example:
+      "the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key",
+    repro: {
+      source: "fn main() -> i32 { 0 }",
+      libInstantiate: ["map[i32]"],
+    },
+  },
+  {
+    code: "E0243",
+    name: "link-door-boundary",
+    phase: "type checker",
+    family: "the link door boundary",
+    summary:
+      "a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)",
+    cause:
+      "a link door's signature is what the two modules agree on at the link (the section's signature content hash), and the boundary set is exactly the kinds a shared-heap call hands over raw; a user struct, a fn value or any other composite has no door spelling (a fn value would be called through a table the two modules do not share — the handle wave's business), so an instantiation whose parameter or return carries one cannot ship a door",
+    fix:
+      "drop the parameter (or spell the value as a boundary kind), or drop the key — the consumer that needs the composite crosses the host export surface instead, not a link door",
+    example:
+      "the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key",
+    repro: {
+      source: "struct S { a: i32 }\nfn make[T](v: T) -> T { v }\nfn main() -> i32 { 0 }",
+      libInstantiate: ["make[S]"],
+    },
+  },
+
+];
+
+/**
+ * One phase block of the allocation policy, as data. Reserved blocks are
+ * documented skips: the policy names them before any code lands there, and
+ * the census holds them empty until a design allocates into them.
+ */
+export interface DiagnosticBlockInfo {
+  /** The block's code prefix: the letter plus the hundreds digit (`E02`). */
+  prefix: string;
+  /** The phase (or phases) the block belongs to. */
+  phase: string;
+  /** What the block is allocated (or reserved) for. */
+  purpose: string;
+  /** True while the block holds no allocated codes yet. */
+  reserved?: boolean;
+  /**
+   * The block's next free code, for blocks that still take allocations —
+   * kept in the table so the census can pin the derivation.
+   */
+  next?: string;
+  /**
+   * Codes another branch allocated inside this open block, landing here
+   * with its merge: documented holes the numbering walks admit until the
+   * rows arrive. Data, not a walk special case — a merge deletes the
+   * entry once the codes' own rows sit in the registry.
+   */
+  reservedCodes?: readonly string[];
+}
+
+export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
+  {
+    prefix: "E00",
+    phase: "lexer",
+    purpose:
+      "lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note",
+    next: "E0012",
+  },
+  {
+    prefix: "E01",
+    phase: "parser",
+    purpose: "parsing: every syntax error carries E0100",
+    next: "E0101",
+  },
+  {
+    prefix: "E02",
+    phase: "type checker, project driver",
+    purpose:
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary) and the next checker family takes the table's next code",
+    next: "E0244",
   },
   {
     prefix: "E03",

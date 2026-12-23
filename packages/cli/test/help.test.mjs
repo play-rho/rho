@@ -62,7 +62,7 @@ import { fileURLToPath } from "node:url";
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
 /** The commands with a per-command manual, in help order. */
-const COMMANDS = ["build", "check", "dts", "run", "watch", "test", "bench", "fmt", "lint", "doc", "init", "new", "package", "help"];
+const COMMANDS = ["build", "abi", "check", "dts", "run", "watch", "test", "bench", "fmt", "lint", "doc", "init", "new", "package", "help"];
 
 /**
  * The one-screen budget for a page. Measured from this implementation: the

@@ -800,6 +800,30 @@ export interface IrFunc {
    */
   exportOf?: string;
   /**
+   * The link door this function serves (the library build's `$name` surface,
+   * the link slices' cross-module doors): the door's KEY — the function's own
+   * name for a concrete `pub fn`, or the instantiation's canonical key
+   * (`map__i32`, the checker's mangled spelling) for a `[lib.instantiate]`
+   * instantiation compiled in without a call site. A door-keyed function is
+   * a reachability ROOT exactly like an exported one (the door must survive
+   * tree-shaking with no wasm-side caller), but it never joins the host's
+   * export surface: its wasm export is the `$`-prefixed door name, recorded
+   * in the section's link record beside its signature content hash (see
+   * emit/linkplan.ts), never in the declarations or the glue. Absent on
+   * every function but a door.
+   */
+  doorKey?: string;
+  /**
+   * The data segment ids this function's emitted code references (the
+   * emitter records each pool address it bakes — the string-literal pool,
+   * the constant pool's runs, the static-closures pool — against the
+   * section's assembly order). The link record's per-function segment list
+   * is what the consumer's link prunes from; filled by the body emitter,
+   * read by the link plan. Present only on a library build's kept
+   * functions.
+   */
+  segRefs?: number[];
+  /**
    * True for a variadic function: the last parameter is the rest parameter
    * the call sites gather into. The `rho_abi` section reads it off the kept
    * functions to mark the variadic exports (ABI v10's export-name list), so

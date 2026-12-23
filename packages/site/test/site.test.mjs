@@ -682,6 +682,9 @@ describe("built website", () => {
     // per-item examples joined (its module intro's fence renders on the
     // unit page) — 101 since numlever100's published std/math re-sync
     // carried the exact-op family's per-item examples onto the page.
+    // unit page) — then 101 since the numeric-levers landing's std/math
+    // per-item examples joined (this leg rides the Chrome-needing file and
+    // went unrun on that landing; the drift healed here naming the mover).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
     assert.equal(apiFigures.length, 101, "the api page's doc-fence count drifted");
@@ -906,9 +909,12 @@ describe("built website", () => {
     // and the file seam's three tools (87-cat, 88-wc, 89-grep) joined the
     // gallery with their own group's three card payloads (+3). The unionheal
     // gate measures 421 unique payloads, 39 ?std= arrivals and 41
-    // multi-file arrivals (2 project cards + the 39 unit arrivals).
+    // multi-file arrivals (2 project cards + the 39 unit arrivals); 433
+    // since the numeric-levers landing's std/math doc examples joined (the
+    // sweep rides the Chrome-needing file and went unrun on that landing;
+    // the drift healed here naming the mover).
     assert.equal(stdPayloads, 39, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 421, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 433, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 41, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2674,6 +2680,16 @@ describe("built website", () => {
     // sources grow.
     assert.ok(
       unitChunkTotal < 604,
+    // chunk 12.92 to 18.50, and the ordered-map landing's std/omap chunk
+    // joined at 16.31 — the union measures 585.92). The numeric-levers
+    // landing's std/math growth (the lever family's law docs and per-item
+    // examples — +913 source lines) then carried the union to 603.69; 608
+    // records it (this leg rides the Chrome-needing file and went unrun on
+    // that landing; the drift healed here naming the mover). The library
+    // modules' sources ship in their own per-package chunks beside these.
+    // Raise when the library's docs or sources grow.
+    assert.ok(
+      unitChunkTotal < 608,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2709,6 +2725,14 @@ describe("built website", () => {
       // per-impl rows (the listing era's generated body measures 41.19 on
       // master's own tip — the ceiling's 31 predates the listing).
       ["math", 42],
+      // math: the integer-scalar family with its clamp/abs/round law docs
+      // plus divFloor's floor-division docs (measures 29.18 — the helper
+      // census gave the floor division one home with its own example,
+      // growing both the generated body and the highlighted source this
+      // chunk carries); the numeric-levers landing's lever family then
+      // carried it to 41.19 (its law docs and per-item examples riding the
+      // same unrun leg as the union total above).
+      ["math", 43],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,
@@ -2854,6 +2878,12 @@ describe("built website", () => {
     // tree-walking evaluator, the carried builtin surface — 358.00 on
     // this lane's union); 360 records the composite.
     assert.ok(gzipKb("compiler") < 360, "compiler.js grew past its budget");
+    // materialization — 343.00 on the generic-methods union); 348 records
+    // the composite with all four movers. The link landing's compiler-side
+    // surface joins on top (the section's link and core records, the door
+    // planners and the checker's instantiation seed — 351.95 on the link
+    // union); 356 records the composite with all five movers.
+    assert.ok(gzipKb("compiler") < 356, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3693,6 +3723,14 @@ describe("website in a real browser", () => {
       // Added+Changed pairs around it; fixedarr67's Added-lead restructure
       // finally moved the Unreleased Added section over the Changed lead,
       // so the list now opens on Added before Changed.
+      // landing had opened a leading Unreleased Changed section for a
+      // window (the language change rides above the additions), and the
+      // later landings restored the Added head (the added-entries-first
+      // convention the CHANGELOG's Added-head merges kept — the Unreleased
+      // head opens on Added again; this leg rides the Chrome-needing file
+      // and went unrun across those landings, so the pin healed here
+      // naming the movers — the Unreleased sections now read Added,
+      // Changed, Added, Changed, Added, Changed).
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
@@ -5550,8 +5588,13 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
+      // The program spells io90's match shape (readLine answers
+      // Option[string] — None at EOF, Some(line) without the newline): the
+      // playground package's own fixtures were re-spelled at that landing,
+      // but these browser-only legs carried the pre-Option spelling and
+      // went unrun until this union; healed here naming the mover.
       await page.evaluate(
-        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = readLine();\\n  print(line);\\n  print(\"\\\\n\");\\n  line.len()\\n}\\n')",
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = match readLine() {\\n    Option.Some(l) => l,\\n    Option.None => \"\",\\n  };\\n  print(line);\\n  print(\"\\\\n\");\\n  line.len()\\n}')",
       );
       await page.type("#stdin", "typed input\nand a second line\n");
       await page.click("#run");
@@ -5795,9 +5838,12 @@ describe("website in a real browser", () => {
       // U+0080..U+00FF encode to 256 raw bytes (none of them 0x0A or
       // 0x0D), so a total of 256 proves the worker's postMessage clone and
       // the host's fd_read carried the high bytes one to one — a UTF-8
-      // validation pass anywhere would have rewritten the count.
+      // validation pass anywhere would have rewritten the count. The
+      // program spells io90's match shape (readLine answers
+      // Option[string]; the pre-Option spelling this leg carried went
+      // unrun until this union — healed beside the readLine leg above).
       await page.evaluate(
-        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let mut total = 0;\\n  while true {\\n    let line = readLine();\\n    if line == \"\" {\\n      break;\\n    }\\n    total += line.len();\\n  }\\n  println(\"${total}\");\\n  total\\n}\\n')",
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let mut total = 0;\\n  let mut done = false;\\n  while done == false {\\n    let line = match readLine() {\\n      Option.Some(l) => l,\\n      Option.None => {\\n        done = true;\\n        \"\"\\n      },\\n    };\\n    if done == false {\\n      total += line.len();\\n    }\\n  }\\n  println(\"${total}\");\\n  total\\n}\\n')",
       );
       const text = Array.from({ length: 128 }, (_, i) => String.fromCharCode(0x80 + i)).join("");
       await page.evaluate(

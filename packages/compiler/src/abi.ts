@@ -58,17 +58,24 @@ import type { ParamDefault, RhoType } from "./types.js";
  * run time (the unknown records ride their must-understand bits); a BREAK
  * — the prologue, the record header, the meaning of a known kind — bumps
  * `RHO_ABI_MAJOR` and refuses at load, naming both numbers and the fix.
+ * The additions so far: 1.1 the panic-hook and variadic-exports records,
+ * 1.2 the VALUE-kind alphabet's growth (the tuple and the table-backed
+ * collections), 1.3 the link and core records — the writers slice 3's
+ * landing put behind every `rho build --lib` module (the grammar had
+ * reserved the numbers; the writers' landing is the addition that rides
+ * the minor). The numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 2;
+export const RHO_ABI_MINOR = 3;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
  * identity law). A kind's bit 7 is the must-understand bit; every kind the
- * emitter writes today carries it set. 8 (layouts), 9 (link) and 10 (core)
- * are assigned numbers whose writers land with the later slices — the
- * grammar reserves the numbers now so those lands ride a minor, never a
- * renumber. 11 (the panic hook's flag) is the one kind written with a CLEAR
+ * emitter writes today carries it set. 9 (link) and 10 (core) write with
+ * `--lib` builds since the link landing (abi 1.3); 8 (layouts) stays an
+ * assigned number whose writer lands with the layout slices — the grammar
+ * reserved the number so that landing rides a minor, never a renumber.
+ * 11 (the panic hook's flag) is the one kind written with a CLEAR
  * bit: it is an annotation a 1.0 host may skip (the trap path's own bytes
  * are major-law, and a host that never learns the flag loses nothing it
  * could act on), so a 1.0 reader skips it and a 1.1 reader reads it.
@@ -90,8 +97,9 @@ export const ABI_RECORD = {
   imports: 7,
   /** The panic hook's flag: one byte, 1 when the build registers a hook. */
   panicHook: 11,
-  // 8 layouts, 9 link, 10 core — assigned to the ABI slices in flight
-  // (spec/abi.md's grammar chapter).
+  // 8 layouts — assigned to the layout slices (spec/abi.md's grammar
+  // chapter); the link (9) and core (10) records carry the link slices'
+  // surface, below.
   /**
    * The variadic exports' names — the exports whose last parameter is a
    * variadic rest (`rest: T...`). Optional: the producer writes the record
@@ -103,6 +111,21 @@ export const ABI_RECORD = {
    * records are the grammar's additions at this minor.
    */
   variadicExports: 12,
+  /**
+   * The link record (the link slices' `$name` doors): a library build's
+   * cross-module surface — the doors keyed by signature content hash, the
+   * per-function callee and segment lists the consumer's link prunes from,
+   * and the type registry rows. Written with the must-understand bit,
+   * after the import record, only when the build is a library.
+   */
+  link: 9,
+  /**
+   * The core record (the link slices' core negotiation): the rho.core
+   * registry names a dynamic module imports. Written with the
+   * must-understand bit, after the link record, only when the build is a
+   * library.
+   */
+  core: 10,
 } as const;
 
 /** The must-understand bit of a record kind byte. */
@@ -472,6 +495,47 @@ export interface RhoAbiImport {
   uncallable?: string;
 }
 
+/**
+ * One door of the section's link record (kind 9, library builds): the
+ * `$name` another rho module calls through, the absolute wasm function
+ * index its export points at, and the signature content hash — the
+ * structural hash of the boundary signature with every composite resolved
+ * and the module-local runtime tag excluded (link.ts's spelling), so two
+ * separately compiled modules that spell the same signature compute the
+ * same hash.
+ */
+export interface RhoAbiLinkDoor {
+  name: string;
+  funcIndex: number;
+  signatureHash: string;
+}
+
+/** One internal function's pruning edges, in the link record's index order. */
+export interface RhoAbiLinkFuncEdges {
+  /** The absolute wasm function indices this body can call (internal only). */
+  callees: number[];
+  /** The data segment indices this body's code references. */
+  segments: number[];
+}
+
+/** The link record (kind 9) decoded — the consumer's link prunes from these lists. */
+export interface RhoAbiLink {
+  /** The wasm function-index base the internal functions sit above (the import count). */
+  importFuncCount: number;
+  doors: RhoAbiLinkDoor[];
+  /** One row per internal function (code-section order). */
+  funcs: RhoAbiLinkFuncEdges[];
+  /** The module-level segments the pruning keeps regardless of reachability. */
+  keptSegments: number[];
+  /** The module's named types: the runtime tag and the tag-free structural hash — the registry rows. */
+  registry: { tag: number; hash: string }[];
+}
+
+/** The core record (kind 10) decoded: the rho.core registry names the module imports. */
+export interface RhoAbiCoreRequires {
+  names: string[];
+}
+
 /** What a module's `rho_abi` section says, decoded. */
 export interface RhoAbi {
   /**
@@ -561,6 +625,21 @@ export interface RhoAbi {
    * the trap. False for every other build (no record; the default).
    */
   hookPath: boolean;
+  /**
+   * The link record (kind 9), decoded — present only on a library build
+   * (the `--lib` shape): the `$name` doors keyed by signature content hash,
+   * the per-function callee and segment lists the consumer's link prunes
+   * from, and the type registry rows. Absent on every other build (a
+   * program module carries no link surface).
+   */
+  link?: RhoAbiLink;
+  /**
+   * The core record (kind 10), decoded — present only on a library build:
+   * the exact rho.core registry names the module imports (the negotiation
+   * list a host provisions a core instance against, the loader's field-set
+   * validation spelled in the section).
+   */
+  core?: RhoAbiCoreRequires;
 }
 
 /**
@@ -741,6 +820,38 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  */
 export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType | undefined {
   return boundaryAbiValueWalk(type, nested, new Set<object>());
+}
+
+/**
+ * The LINK DOOR boundary: the flat set only — the kinds a shared-heap call
+ * between two modules hands over raw (the scalars, `string`, `Bytes`, the
+ * scalar arrays). Everything else the host boundary takes (a heap struct,
+ * an enum, `Option`, `Result`) stays outside: a door's two sides agree on
+ * nothing but the flat shapes today — a composite crossing resolves its
+ * type identity at instantiation (`rho.core.register_type`, the link's
+ * registry rows), which is the handle wave's business, not this slice's.
+ * A value struct, a fn value, `unit`, a weak reference and a recursive
+ * type are outside both sets (the host walk refuses them first), so the
+ * door check is this table's flat kinds on top of the host walk.
+ */
+export function flatDoorValue(type: RhoType): RhoAbiValueType | undefined {
+  const value = boundaryAbiValue(type);
+  if (value === undefined) return undefined;
+  switch (value.kind) {
+    case "scalar":
+    case "string":
+    case "bytes":
+    case "array-byte":
+    case "array-i32":
+    case "array-i64":
+    case "array-f32":
+    case "array-f64":
+    case "array-bool":
+    case "array-char":
+      return value;
+    default:
+      return undefined;
+  }
 }
 
 /** The walk behind `boundaryAbiValue`: `active` holds the composite defs on the current path. */
@@ -1184,6 +1295,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   let buildId = "";
   const variadicExports: string[] = [];
   let hookPath = false;
+  let link: RhoAbiLink | undefined;
+  let core: RhoAbiCoreRequires | undefined;
   const features: string[] = [];
   const capabilities: string[] = [];
   let lastKind = 0; // the kinds must appear in strictly increasing order
@@ -1253,6 +1366,33 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       if (p !== recordEnd) {
         refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
       }
+    } else if (kind === ABI_RECORD.link) {
+      // The link record (kind 9, library builds): the `$name` doors keyed by
+      // signature content hash, the per-function callee and segment lists,
+      // the registry rows. A must-understand record of this ABI minor, in
+      // the fixed order — a reader without it refuses, exactly the law the
+      // required kinds live by.
+      if (!mustUnderstand) refuse(`record ${kind} carries a clear must-understand bit`);
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      link = readLinkRecord(recordEnd);
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.core) {
+      // The core record (kind 10, library builds): the rho.core registry
+      // names the module imports — the core negotiation's list.
+      if (!mustUnderstand) refuse(`record ${kind} carries a clear must-understand bit`);
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      core = readCoreRecord(recordEnd);
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
     } else if (kind === ABI_RECORD.panicHook) {
       // 1.1's addition, written with a CLEAR must-understand bit: an
       // annotation a 1.0 host skips whole (the forward-compatibility law),
@@ -1303,7 +1443,21 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   // a cycle keeps its `type-ref` leaf here (the construction shape is still
   // visible), while a SIGNATURE that reaches it goes uncallable.
   const types = exportedTypeIds.map((id) => materializeTolerant(pool[id]!.tree!));
-  return { abiVersion, buildId, compilerVersion, features, capabilities, exports, imports, types, coreVersion, hookPath, variadicExports };
+  return {
+    abiVersion,
+    buildId,
+    compilerVersion,
+    features,
+    capabilities,
+    exports,
+    imports,
+    types,
+    coreVersion,
+    hookPath,
+    variadicExports,
+    ...(link !== undefined ? { link } : {}),
+    ...(core !== undefined ? { core } : {}),
+  };
 
   // -- the type pool --------------------------------------------------------
 
@@ -1714,5 +1868,65 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       });
     }
     return rows;
+  }
+
+  /**
+   * The link record (kind 9): the library build's cross-module surface —
+   * `u32 importFuncCount`, the doors (`u32 count`, per door `name`,
+   * `u32 funcIndex`, fixed-width `u64` signature hash), the per-function
+   * pruning lists (`u32 funcCount`, per function the callees then the data
+   * segments), the module-level kept segments, and the registry rows (tag,
+   * hash). Every index is a plain u32 LEB; every hash is fixed-width
+   * little-endian u64, the byte identity law.
+   */
+  function readLinkRecord(recordEnd: number): RhoAbiLink {
+    const importFuncCount = readU32();
+    const doorCount = readU32();
+    const doors: RhoAbiLinkDoor[] = [];
+    for (let i = 0; i < doorCount; i++) {
+      const name = readName();
+      const funcIndex = readU32();
+      if (p + 8 > recordEnd) refuse(`door '${name}'s hash runs past the record's end`);
+      let hash = 0n;
+      for (let b = 0; b < 8; b++) hash |= BigInt(readByte()) << BigInt(8 * b);
+      if (funcIndex < importFuncCount) {
+        refuse(`door '${name}' names function ${funcIndex}, inside the import span`);
+      }
+      doors.push({ name, funcIndex, signatureHash: hash.toString(16).padStart(16, "0") });
+    }
+    const funcCount = readU32();
+    const funcs: RhoAbiLinkFuncEdges[] = [];
+    for (let i = 0; i < funcCount; i++) {
+      const calleeCount = readU32();
+      const callees: number[] = [];
+      for (let c = 0; c < calleeCount; c++) callees.push(readU32());
+      const segCount = readU32();
+      const segments: number[] = [];
+      for (const _s of Array.from({ length: segCount })) segments.push(readU32());
+      funcs.push({ callees, segments });
+    }
+    const keptCount = readU32();
+    const keptSegments: number[] = [];
+    for (let i = 0; i < keptCount; i++) keptSegments.push(readU32());
+    const registryCount = readU32();
+    const registry: { tag: number; hash: string }[] = [];
+    for (let i = 0; i < registryCount; i++) {
+      const tag = readU32();
+      if (p + 8 > recordEnd) refuse(`registry row ${i}'s hash runs past the record's end`);
+      let hash = 0n;
+      for (let b = 0; b < 8; b++) hash |= BigInt(readByte()) << BigInt(8 * b);
+      registry.push({ tag, hash: hash.toString(16).padStart(16, "0") });
+    }
+    void recordEnd;
+    return { importFuncCount, doors, funcs, keptSegments, registry };
+  }
+
+  /** The core record (kind 10): the rho.core registry names, in import order. */
+  function readCoreRecord(recordEnd: number): RhoAbiCoreRequires {
+    const count = readU32();
+    const names: string[] = [];
+    for (let i = 0; i < count; i++) names.push(readName());
+    void recordEnd;
+    return { names };
   }
 }

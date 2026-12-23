@@ -280,6 +280,95 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the three-deep alias, the plain form, a directory-module binding, the
   file-local alias, an aliased use riding a target arm, the four targets'
   arm selections, the fallback refusal and the fallback closure).
+- **the ABI spec rewritten as the four layers, the numbering frozen**
+  (item 125's slice 4, and the item leaves todo.md whole) — spec/abi.md
+  opens with the layer map its chapters serve (Layer 0 the core calling
+  convention, Layer 1 the section as the module's complete
+  self-description, the versioning law, Layers 2/3 the core and the four
+  link cases), and the freeze makes the abi-numbering call: the pair
+  moves 1.2 → 1.3 — the link and core records (kinds 9 and 10) are the
+  third addition, their writers the link landing put behind every
+  `rho build --lib` module, and the law's letter (an addition bumps a
+  minor and never refuses at run time; the build-time gate is the one
+  place a minor refuses) names the writer's landing as the bump, exactly
+  as 1.1 rode the panic-hook and variadic-exports records and 1.2 rode
+  the VALUE alphabet's growth. The chapters write the landed law whole:
+  the kinds table's 9/10 rows carry their payload laws (the doors keyed
+  by signature content hash, the callee and segment lists the consumer's
+  link prunes from, the type-registry rows; the core record's negotiation
+  names), chapter 6 states the four link cases and the consumer's prune
+  (the door verification, the one-binary-dependency window law, the
+  `rho.link.<dep>` import row), chapter 7's export surface gains the
+  doors class, chapter 9 carries the link path's mechanics (the pruned
+  module, the link manifest, the run chain, `[link] separate`,
+  `rho abi`), and chapter 10's conformance gains the link legs. The
+  stale in-flight notes leave (the cross-module link, the `$`-prefixed
+  exports, the no_core bootstrap); the genuinely open work keeps its
+  note (the layouts record, the `by: handle` attribute and the shared
+  type registry — the handle wave's; the post-release reading rules —
+  awaiting the first release). spec/versions.md and
+  spec/internals/abi.md re-state the pair (the retired pre-grammar
+  counter's v1..v10 history leaves the tree), the runtime package's
+  marker and the vite README's example re-stamp 1.3, and the
+  esbuild/vite fixture declarations re-stamp through their own
+  generators. Pins healed naming the mover: drop.test's four sha256
+  re-captured (byte lengths unchanged — the minor is a u16 value, not a
+  width), the conformance file's reader-identity asserts derive from the
+  constants, and capabilities.test's and lib-build's minor pins carry
+  the new narrative. Battery: compiler fast 5260 tests / 5247 pass / 0
+  fail / 13 named wall-load skips; abi-conformance + libpack + versions
+  + package-readmes 102/102; drop 23/23; the compiler's abi/dts/
+  capabilities/features/builddefine/interop/lower-edges/overloads/
+  host-wasi suites 184/184; cli dts-cache/lib-build/link/host-wasi
+  32/32; esbuild 8/8, vite plugin/mode/package 35/35; std-tests-wasm
+  3/3; claimcheck unfiltered GREEN=905 RED=0; the site's deterministic
+  legs and the changelog browser leg green on the healed pins, and the
+  site build renders the rewritten spec through the strict ABI renderer.
+
+- **the link: a package ships its compiled module and another program
+  links it through its doors** (item 125's slice 3, the binary-dependency
+  half of item 52's phase 5) — a `rho build --lib` module records its link
+  surface in the section's new kind-9 record: one `$name` door per host
+  export (the plain `name` export the host calls, the `$name` door another
+  rho module calls, the same function index under a name no rho identifier
+  can spell), each keyed by a SIGNATURE CONTENT HASH — FNV-1a over the
+  signature's structural spelling with the module-local runtime tag
+  excluded, so two separately compiled modules that spell the same boundary
+  signature compute the same hash — and the per-function callee and segment
+  lists the consumer's link prunes from; the new kind-10 core record
+  carries the rho.core registry names a host provisions a core instance
+  against. A package lists the generic instantiations it offers under
+  `[lib.instantiate]` in its rho.toml — each listed key compiles one
+  instantiation into the module under its own `$name` door (the checker's
+  mangled spelling, `dup[i32]` under `dup__i32`), a key that is not an
+  instantiation spelling of the package refuses (E0241) and one whose
+  signature leaves the door boundary set — the flat shared-heap kinds,
+  scalars, string, Bytes and the scalar arrays, a fn value having no door
+  spelling — refuses (E0242). The consumer links the binary dependency the
+  loader's own law: a dependency root carrying `<name>.wasm` beside its
+  `abi.json` and no sources binds a SURFACE synthesized from the
+  dependency's own section (never a hand-spelled copy — the checker
+  type-checks against what the dependency shipped), an unlisted generic
+  call refuses naming the two fixes (E0239: depend on the package's
+  sources, or ask its owner to list the instantiation), and the build
+  PRUNES the linked module to the doors the program reaches — every
+  unreached function's body becomes three bytes `unreachable` (no index
+  remap, no instruction decoded), every unreferenced data segment drops
+  whole, module and section rewritten together — and writes the link
+  manifest beside the app's module. `rho run` chains the load: one core
+  instance (the compiler's core-provider build), then every pruned
+  dependency against it, the shared bump heap aimed above every module's
+  static pool, then the app — the linked program's output is bit-identical
+  to the all-source build's. `[link] separate = ["image"]` builds a SOURCE
+  dependency with the lib shape and links the resulting module. The new
+  `rho abi <file.wasm>` reads any rho module's self-description — the
+  declarations (.d.ts), the abi.json and the capability list, the link
+  doors printed for a linkable one. The boundary's flat-door check
+  (`flatDoorValue`) sits beside the host boundary's table so the two
+  crossing surfaces cannot drift; the split's checker successor keeps its
+  ceiling with the seed's parsing half in its own fragment
+  (checker/linkseed.ts).
+
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range
@@ -580,7 +669,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `RhoFsUnavailable` — the functions and the shim cure named, on the
   bytes, compiled-module and streamed source shapes alike — never the
   engine's bare missing-import error.
-
 
 - **generic methods, partial impls, ext blocks and generic fns as values**
   (item 58) — the four surfaces that close the lazy-view note's walls: a

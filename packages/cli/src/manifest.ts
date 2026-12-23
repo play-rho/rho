@@ -400,6 +400,22 @@ export interface Manifest {
    * REPLACEMENT (it rides `dependencies` like any dependency), not a removal.
    */
   stdDisabled: boolean;
+  /**
+   * The `[lib.instantiate]` table's keys, in manifest order (a library
+   * build's cross-module doors): each key spells one generic item
+   * instantiation the package offers over the link (`dup[i32]` — the item's
+   * name with its type arguments in brackets). Empty when the section is
+   * absent; a build that is not a library ignores it (the doors exist for
+   * the link's consumers).
+   */
+  libInstantiate: string[];
+  /**
+   * The `[link] separate` list: the dependencies (or own-project units) the
+   * application build compiles as SEPARATE modules linked through the doors
+   * (the cross-module shape), instead of merged into the program's module.
+   * Empty when the table is absent.
+   */
+  linkSeparate: string[];
 }
 
 /**
@@ -482,9 +498,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "abi" && key !== "host" && key !== "web" && key !== "dependencies" && key !== "profiles") {
+    if (key !== "package" && key !== "build" && key !== "abi" && key !== "host" && key !== "lib" && key !== "link" && key !== "web" && key !== "dependencies" && key !== "profiles") {
       throw new ManifestError(
-        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[lib]', '[link]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -601,6 +617,72 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
+  // The `[lib]` table: the library build's own knobs — today one sub-table,
+  // `[lib.instantiate]`, whose KEYS are the generic instantiations the
+  // package offers over the link (`dup[i32]`): each listed instantiation is
+  // compiled into the module and owns a `$name` door in the section's link
+  // record; a consumer whose call resolves to an unlisted instantiation is
+  // refused naming the two fixes. A value must be `true` (the include flag).
+  const libInstantiate: string[] = [];
+  if (root["lib"] !== undefined) {
+    const lib = root["lib"];
+    if (typeof lib !== "object" || lib === null || Array.isArray(lib)) {
+      throw new ManifestError(`${disp(filePath)}: '[lib]' must be a table`);
+    }
+    const libRec = lib as Record<string, TomlValue | undefined>;
+    for (const key of Object.keys(libRec)) {
+      if (key !== "instantiate") {
+        throw new ManifestError(
+          `${disp(filePath)}: unknown '[lib]' key '${key}' — known keys: instantiate`,
+        );
+      }
+    }
+    const inst = libRec["instantiate"];
+    if (inst !== undefined) {
+      if (typeof inst !== "object" || inst === null || Array.isArray(inst)) {
+        throw new ManifestError(`${disp(filePath)}: '[lib.instantiate]' must be a table`);
+      }
+      for (const key of Object.keys(inst as Record<string, TomlValue | undefined>)) {
+        const value = (inst as Record<string, TomlValue | undefined>)[key];
+        if (value !== true) {
+          throw new ManifestError(
+            `${disp(filePath)}: '[lib.instantiate] ${key}' must be true (the include flag), found ${typeName(value)}`,
+          );
+        }
+        libInstantiate.push(key);
+      }
+    }
+  }
+
+  // The `[link]` table: the application build's link shape — today one key,
+  // `separate`, the list of dependencies (or own-project units) compiled as
+  // separate modules linked through the doors instead of merged into the
+  // program's module.
+  let linkSeparate: string[] = [];
+  if (root["link"] !== undefined) {
+    const link = root["link"];
+    if (typeof link !== "object" || link === null || Array.isArray(link)) {
+      throw new ManifestError(`${disp(filePath)}: '[link]' must be a table`);
+    }
+    const linkRec = link as Record<string, TomlValue | undefined>;
+    for (const key of Object.keys(linkRec)) {
+      if (key !== "separate") {
+        throw new ManifestError(
+          `${disp(filePath)}: unknown '[link]' key '${key}' — known keys: separate`,
+        );
+      }
+    }
+    const separate = linkRec["separate"];
+    if (separate !== undefined) {
+      if (!Array.isArray(separate) || separate.some((v) => typeof v !== "string")) {
+        throw new ManifestError(
+          `${disp(filePath)}: '[link] separate' must be an array of names, found ${typeName(separate)}`,
+        );
+      }
+      linkSeparate = separate as string[];
+    }
+  }
+
   // `[profiles.<name>]` tables: named build configurations. The section is a
   // table of tables — the toml parser folds the dotted headers into one
   // nested table — and each named table parses with the same key parser the
@@ -664,7 +746,7 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled };
+  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled, libInstantiate, linkSeparate };
 }
 
 /**
