@@ -215,8 +215,11 @@ function describeTrap(
       const raw = new Uint8Array(memory.buffer, msgPtr, msgLen);
       const message = new TextDecoder().decode(
         // A shared memory's span (the threads build's) copies before the
-        // decode — TextDecoder refuses a shared-buffer view.
-        raw.buffer instanceof SharedArrayBuffer ? raw.slice() : raw,
+        // decode — TextDecoder refuses a shared-buffer view. The typeof
+        // guard first: a realm without cross-origin isolation has no
+        // SharedArrayBuffer global at all, and the bare instanceof would
+        // throw before the trap's own message ever rendered.
+        typeof SharedArrayBuffer === "function" && raw.buffer instanceof SharedArrayBuffer ? raw.slice() : raw,
       );
       what = `assertion failed: ${message}`;
       break;

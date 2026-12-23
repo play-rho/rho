@@ -266,7 +266,14 @@ export function wasiImports(
    * before the decode. A plain memory's spans stay zero-copy subarrays.
    */
   const decodable = (bytes: Uint8Array<ArrayBufferLike>, start: number, end: number): Uint8Array<ArrayBuffer> =>
-    bytes.buffer instanceof SharedArrayBuffer ? bytes.slice(start, end) : bytes.subarray(start, end) as Uint8Array<ArrayBuffer>;
+    // The typeof guard first: browsers expose `SharedArrayBuffer` only to a
+    // cross-origin-isolated realm, so on a plain page or worker the very
+    // `instanceof` below would throw — every print would die on it. A realm
+    // without the global cannot hold a shared buffer, so the plain-subarray
+    // answer is the honest one there.
+    typeof SharedArrayBuffer === "function" && bytes.buffer instanceof SharedArrayBuffer
+      ? bytes.slice(start, end)
+      : bytes.subarray(start, end) as Uint8Array<ArrayBuffer>;
   // Views over the module's linear memory, cached across calls and refreshed
   // only when growing the memory replaces the buffer behind `memory.buffer`.
   let cachedBuffer: ArrayBuffer | undefined;

@@ -77,10 +77,15 @@ export function wasiStreams(options: WasiStreamsOptions): WasiStreams {
    * One span of the module's linear memory, in a shape TextDecoder
    * accepts: a view over a SHARED buffer (the threads build's memory)
    * is refused by decode's own law, so a span over one copies before
-   * the decode; a plain memory's spans stay zero-copy subarrays.
+   * the decode; a plain memory's spans stay zero-copy subarrays. The
+   * typeof guard first: browsers expose `SharedArrayBuffer` only to a
+   * cross-origin-isolated realm, and the bare instanceof would throw in
+   * a realm that cannot hold a shared buffer at all.
    */
   const decodable = (bytes: Uint8Array, start: number, end: number): Uint8Array =>
-    bytes.buffer instanceof SharedArrayBuffer ? bytes.slice(start, end) : bytes.subarray(start, end);
+    typeof SharedArrayBuffer === "function" && bytes.buffer instanceof SharedArrayBuffer
+      ? bytes.slice(start, end)
+      : bytes.subarray(start, end);
   return {
     fd_write: (fd, iovs, iovsLen, nwritten) => {
       if (fd !== 1 && fd !== 2) return EBADF;
