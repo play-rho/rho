@@ -1329,6 +1329,29 @@
     ]
    },
    "note": "the vectorizer's widened-ops A/B (todo 96's vectorizer remainder, the lane-simd96 landing): the same scalar element-wise kernel compiled twice by the current compiler — the len-bound spelling (the shifts and the rounding family the pass now maps onto the lane instructions) against the const-bound spelling (refused, stays scalar) — era-free, so the quiet re-take re-runs both arms; the landing run's after-calibration breached the trust band on the loaded lane machine and the record names walls re-take owed for absolute walls, the within-record interleaved ratios standing"
+  },
+  {
+   "record": "platform-scenarios.json",
+   "kind": "absolute",
+   "harness": "lab/platform-scenarios.mjs",
+   "engines": "rho on V8 in headless Chrome (the realhw embedders: the offline audio engine behind rho_webaudio on the page main thread, the shipped AudioWorkletProcessor on a real OfflineAudioContext's audio thread, the recorded WebGL draw on a real OffscreenCanvas WebGLRenderingContext under SwiftShader) plus the Node oracles over the same wasm",
+   "retake": {
+    "command": [
+     "node",
+     "lab/platform-scenarios.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/platform-scenarios.json",
+    "headlines": [
+     "scenarios.audioOfflineEngine.realtimeMultiple",
+     "scenarios.audioWorkletPath.realtimeMultiple",
+     "scenarios.draw1080.flushedP50Ms",
+     "scenarios.cullFrames.cullMeanMs"
+    ]
+   },
+   "note": "the platform libraries' three scenarios (item 107's one-time measurement): a minute of audio callbacks with zero overruns on both halves of the audio seam (the offline engine timed per host render call, the shipped worklet processor timed per process() on the audio thread), the target frame rate at 1080p over the recorded WebGL draw (the command stream and the flushed frame — the drawing buffer read back per frame, the only completion a headless OffscreenCanvas can be forced to), and the stable frame rate at 200000 half-float-packed particles on the CPU-side cull path; every budget line rides the browser leg (packages/realhw/test/scenarios.test.mjs), where a red names the regression, and the record's budgetBand names when the wall budgets assert (calibration healthy, load under the band)"
   }
  ]
 }
