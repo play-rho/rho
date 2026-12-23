@@ -1497,6 +1497,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **the runtime import codec's typed-array read threw the engine's bare
+  `RangeError` on a corrupt array header** — `readArray` (the rich extern's
+  `Array[i32]`-family parameter decode in `@play-rho/runtime`) trusted the
+  length and data pointer it read out of module memory without the span
+  check its sibling reads (`readString`, `readBytes`) keep, so a module
+  writing a corrupt length into its own array header handed the host the
+  constructor's bare "Invalid typed array length" (or a bare DataView
+  `RangeError` on the `Array[bool]` path) instead of the boundary's named
+  refusal. The read now checks the 24-byte header and the
+  `len * element-width` data region against linear memory's size before the
+  first byte moves, and a corrupt header refuses with the same
+  "rho boundary read refused" phrase the other parameter decodes answer,
+  naming the import, the span and the memory's size.
+
 - **binary/io's `overReader` leaked its whole source chain per
   construction** — `overReader(r)` over any std/io trait object left the
   dyn box, its concrete cursor and the source bytes alive past every
