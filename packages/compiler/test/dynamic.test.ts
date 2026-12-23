@@ -140,18 +140,99 @@ fn main() -> i32 {
     assert.match(bad.message, /the bridge serves the boundary set only/);
   });
 
-  it("for over a dynamic refuses with the streaming-walk voice", () => {
-    const bad = compileOr(`extern "host" fn load() -> dynamic;
+  it("for over a dynamic mints the streaming walk's doors; the loop variable is a dynamic", () => {
+    const c = compileOr(`extern "host" fn load() -> dynamic;
+extern "host" fn take(v: dynamic) -> i32;
+pub fn probe() -> i32 {
+  let mut seen = 0;
+  for v in load() {
+    seen += take(v);
+  }
+  return seen;
+}
+fn main() -> i32 { 0 }
+`);
+    assert.equal(c.ok, true, c.ok ? "" : c.message);
+    if (!c.ok) return;
+    const abi = readRhoAbi(c.wasm);
+    const doors = abi!.imports.filter((imp) => imp.module === "rho_extern_js").map((imp) => imp.name).sort();
+    assert.deepEqual(
+      doors,
+      ["dynamic.doneOf", "dynamic.get", "dynamic.iter", "dynamic.next"],
+      "the walk's doors mint beside the written one",
+    );
+  });
+
+  it("a dynamic stream binds the element alone: the index and the pattern refuse", () => {
+    const idx = compileOr(`extern "host" fn load() -> dynamic;
 fn main() -> i32 {
-  let d = load();
-  for x in d {
+  for i, v in load() {
     break;
   }
   return 0;
 }
 `);
-    assert.equal(bad.ok, false);
-    assert.match(bad.message, /cannot iterate a value of type 'dynamic' yet/, "the refusal names the not-yet-landed walk");
+    assert.equal(idx.ok, false);
+    assert.match(idx.message, /binds the element alone/, "the index refusal names the streaming law");
+
+    const destructure = compileOr(`extern "host" fn load() -> dynamic;
+fn main() -> i32 {
+  for (k, v) in load() {
+    break;
+  }
+  return 0;
+}
+`);
+    assert.equal(destructure.ok, false);
+    assert.match(destructure.message, /cannot destructure a dynamic 'for' binding/, "the pattern refusal names the entry shapes' home");
+
+    const zip = compileOr(`extern "host" fn load() -> dynamic;
+extern "host" fn load2() -> dynamic;
+fn main() -> i32 {
+  for a, b in load(), load2() {
+    break;
+  }
+  return 0;
+}
+`);
+    assert.equal(zip.ok, false);
+    assert.match(zip.message, /streams a host iterator with no index/, "the zip refusal names the index loop");
+  });
+
+  it("a cast off a dynamic refuses with the surface voice: no door builds a rho value", () => {
+    const fallible = compileOr(`extern "host" fn load() -> dynamic;
+fn main() -> i32 {
+  let r = load() as? i32;
+  return 0;
+}
+`);
+    assert.equal(fallible.ok, false);
+    assert.match(fallible.message, /answers through its doors only/, "the fallible cast names the door set");
+    assert.match(fallible.message, /typed boundary function/, "the refusal names the typed boundary's cure");
+
+    const infallible = compileOr(`extern "host" fn load() -> dynamic;
+fn main() -> i32 {
+  let r = load() as i32;
+  return 0;
+}
+`);
+    assert.equal(infallible.ok, false);
+    assert.match(infallible.message, /answers through its doors only/, "the infallible cast refuses the same way");
+  });
+
+  it("Show prints the JSON form: the printer resolves through the json door", () => {
+    const c = compileOr(`extern "host" fn load() -> dynamic;
+pub fn probe() -> string {
+  return load().show();
+}
+fn main() -> i32 { 0 }
+`);
+    assert.equal(c.ok, true, c.ok ? "" : c.message);
+    if (!c.ok) return;
+    const abi = readRhoAbi(c.wasm);
+    const door = abi!.imports.find((imp) => imp.name === "dynamic.json");
+    assert.ok(door, "the json door's import row rides the printer");
+    assert.ok(abi!.capabilities.includes("dynamic"), "the capability rides");
   });
 
   it("a dynamic stays out of composites; the signature positions take it whole", () => {
