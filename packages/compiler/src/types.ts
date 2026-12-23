@@ -1429,6 +1429,27 @@ export class TypeContext {
     ]);
   }
 
+  /**
+   * The `JsError` the `throws` extern groups answer: the caught host
+   * exception's constructor name (`"TypeError"`, `"RangeError"`, a DOM
+   * exception's name) and its message text — the two facts a rho `match`
+   * can tell apart without parsing anything else. A compiler-provided heap
+   * struct materialized on first need (the TrapInfo law): the ordinary
+   * layout, tag, disposal walk and Show machinery a user struct gets. Only
+   * a throws-marked extern's `Result` Err arm names it; nothing else can.
+   */
+  getOrCreateJsError(): StructType {
+    const existing = this.named.get("JsError");
+    if (existing !== undefined && existing.kind === "struct") {
+      return existing;
+    }
+    const zeroSpan: Span = { start: 0, end: 0 };
+    return this.defineStruct("JsError", zeroSpan, [
+      { name: "name", type: this.prim("string"), nameSpan: zeroSpan },
+      { name: "message", type: this.prim("string"), nameSpan: zeroSpan },
+    ]);
+  }
+
   getOrCreateResult(okType: RhoType, errType: RhoType): EnumType {
     const key = `Result[${typeName(okType)}, ${typeName(errType)}]`;
     const existing = this.named.get(key);
@@ -1941,6 +1962,15 @@ export interface FnSignature {
     wasmName?: string;
     ordinal: number;
     optional?: boolean;
+    /**
+     * Declared `throws` (`extern "ns" throws fn ...;`): the boundary catches
+     * the group's host exceptions into the extern's own Result — the
+     * return type IS already the wrapped `Result[T, JsError]` (the checker
+     * wrapped it at collection), and this mark is what the section's import
+     * row records so a generated glue knows to catch. Absent for the
+     * default law: the host exception propagates uncaptured.
+     */
+    throws?: boolean;
   };
   /**
    * The wasm tiers the declaration's own `#[requires(...)]` contract states

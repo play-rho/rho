@@ -175,6 +175,17 @@ import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
 import { runWatch } from "./watch.js";
 import {
+  renderFmtJson,
+  renderLintJson,
+  renderLintSarif,
+  renderTestJson,
+  renderTestJunit,
+  type LintFindingRow,
+  type TestCoverageFile,
+  type TestFailureLocation,
+  type TestOutcome,
+} from "./reporters.js";
+import {
   BENCH_ROUNDS,
   BENCH_WARMUP_RUNS,
   DEFAULT_NOISE_BAR,
@@ -394,7 +405,7 @@ function diagnosticsMode(cmd: string, values: Map<string, string>): "json" | und
   if (format === undefined) return undefined;
   if (format !== "json") {
     console.error(`error: unknown diagnostics format '${format}' for 'rho ${cmd}' (accepted: json)`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return "json";
 }
@@ -418,15 +429,21 @@ function readSource(input: string): string {
     const code = (err as NodeJS.ErrnoException | null)?.code;
     if (code === "ENOENT") {
       // The words the path-searching commands (`rho test`, `rho fmt`) use,
-      // so one failure class reads the same everywhere.
+      // so one failure class reads the same everywhere. The path does not
+      // resolve — a usage refusal.
       console.error(`error: '${input}' does not exist`);
+      process.exit(USAGE_EXIT);
     } else if (code === "EISDIR") {
+      // The path's kind is known from the name alone — a usage refusal too.
       console.error(`error: '${input}' is a directory, not a rho source file`);
+      process.exit(USAGE_EXIT);
     } else {
+      // The file exists and could not be read — an operational failure,
+      // the compile lane's 1, not the invocation's 2.
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`error: failed to read '${input}': ${msg}`);
+      process.exit(1);
     }
-    process.exit(1);
   }
   return source;
 }
@@ -453,13 +470,15 @@ function readModuleBytes(input: string): Uint8Array<ArrayBuffer> {
     const code = (err as NodeJS.ErrnoException | null)?.code;
     if (code === "ENOENT") {
       console.error(`error: '${input}' does not exist`);
+      process.exit(USAGE_EXIT);
     } else if (code === "EISDIR") {
       console.error(`error: '${input}' is a directory, not a WebAssembly module`);
+      process.exit(USAGE_EXIT);
     } else {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`error: failed to read '${input}': ${msg}`);
+      process.exit(1);
     }
-    process.exit(1);
   }
   // A plain copy onto its own ArrayBuffer: the run paths slice and hand the
   // bytes to the engine, and a Node Buffer rides a pooled backing buffer.
@@ -772,7 +791,7 @@ function enclosingManifest(cmd: string): Manifest {
     console.error(
       `error: no rho.toml found in this directory or above — 'rho ${cmd}' works inside a rho project; 'rho init' scaffolds one`,
     );
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return withManifestErrors(() => loadManifest(found));
 }
@@ -806,7 +825,7 @@ function manifestFromInput(cmd: string, input: string): Manifest {
     console.error(
       `error: no rho.toml found in '${input}' or above — 'rho ${cmd}' works on a rho project directory, and a project needs a rho.toml manifest; 'rho init' scaffolds one`,
     );
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return withManifestErrors(() => loadManifest(found));
 }
@@ -1065,7 +1084,7 @@ function refuseWasmInput(cmd: string, input: string): void {
   console.error(
     `error: '${displayPath(input)}' is a compiled module, not a rho source — 'rho ${cmd}' works on rho sources (*.rho); run the module with 'rho run ${displayPath(input)}'`,
   );
-  process.exit(1);
+  process.exit(USAGE_EXIT);
 }
 
 /** Run a manifest step, turning its `ManifestError` into one clean exit-1 line. */
@@ -1135,12 +1154,12 @@ function pagesFlagValue(flag: string, values: Map<string, string>): number | und
   if (raw === undefined) return undefined;
   if (!/^[0-9]+$/.test(raw)) {
     console.error(`error: ${flag} must be an integer, found '${raw}'`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const pages = parseInt(raw, 10);
   if (pages < 1 || pages > 65536) {
     console.error(`error: ${flag} must be between 1 and 65536, found ${raw}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return pages;
 }
@@ -1155,12 +1174,12 @@ function stackBudgetFlagValue(flag: string, values: Map<string, string>): number
   if (raw === undefined) return undefined;
   if (!/^[0-9]+$/.test(raw)) {
     console.error(`error: ${flag} must be an integer, found '${raw}'`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const budget = parseInt(raw, 10);
   if (budget > 0x7fffffff) {
     console.error(`error: ${flag} must be at most 2147483647, found ${raw}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return budget;
 }
@@ -1177,7 +1196,7 @@ function timeoutFlagValue(values: Map<string, string>): number | undefined {
   const seconds = Number(raw);
   if (raw === "" || !Number.isFinite(seconds) || seconds < 0) {
     console.error(`error: --timeout must be a non-negative number of seconds, found '${raw}'`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return seconds;
 }
@@ -1219,11 +1238,11 @@ function setFlagValues(multiValues: Map<string, string[]>): Record<string, strin
       console.error(
         `error: --set expects NAME=value — an override name, an '=', and the value ('${entry}' does not spell one)`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (define[name] !== undefined) {
       console.error(`error: --set names '${name}' twice — one value per constant`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     define[name] = value;
   }
@@ -1245,7 +1264,7 @@ function buildIdFlagValue(values: Map<string, string>): string | undefined {
   if (raw === "content" || raw === "module-hash") return raw;
   if (raw === "") {
     console.error(`error: --build-id expects none, content, hash, or a literal identity string`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return raw;
 }
@@ -1263,7 +1282,7 @@ function optLevelFlagValue(values: Map<string, string>): "none" | "size" | "spee
   if (raw === undefined) return undefined;
   if (raw === "none" || raw === "size" || raw === "speed") return raw;
   console.error(`error: --opt expects none, size, or speed, found '${raw === "" ? "no value" : raw}'`);
-  process.exit(1);
+  process.exit(USAGE_EXIT);
 }
 
 /** Read the command's build-option flags out of a parsed argument set. */
@@ -1294,7 +1313,7 @@ function buildFlagOverrides(
   if (sourcemap !== undefined) {
     if (sourcemap !== "external" && sourcemap !== "embedded") {
       console.error(`error: --sourcemap expects 'external' or 'embedded' (bare means external), found '${sourcemap}'`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     overrides.sourcemap = sourcemap;
   }
@@ -1318,7 +1337,10 @@ const COMMAND_MODES: Record<string, "dev" | "release"> = {
 /** Print the shared host lines the CLI's way: stderr, and an error level exits 1. */
 function printModeLines(lines: HostLogLine[]): void {
   for (const line of lines) {
-    console.error(formatHostLine(line));
+    // Quiet drops the progress chatter — the INFO selection line; a
+    // warning and an error are diagnostics, they always print.
+    if (line.level === "info") logInfo(formatHostLine(line));
+    else console.error(formatHostLine(line));
     if (line.level === "error") process.exit(1);
   }
 }
@@ -1340,8 +1362,8 @@ function printModeLines(lines: HostLogLine[]): void {
  * `cmd` names the command (`rho run`) and its default mode; `fileMode` adds
  * the note that the manifest above a named FILE shaped this compile — the
  * honoring the line names. Profile errors (an unknown name, a layer
- * conflict, `--profile` without a manifest) are clean exit-1 errors,
- * exactly the shape the flag validators keep.
+ * conflict, `--profile` without a manifest) are clean usage-refusal
+ * errors (exit 2), exactly the shape the flag validators keep.
  */
 function activeBuildBase(
   manifest: Manifest | undefined,
@@ -1360,7 +1382,7 @@ function activeBuildBase(
     } catch (err) {
       if (err instanceof ProfileError) {
         console.error(`error: ${err.message}`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       throw err;
     }
@@ -1419,7 +1441,7 @@ function resolveBuildOptions(
     maxPages = undefined;
   } else if (maxPages !== undefined && initialPages !== undefined && maxPages < initialPages) {
     console.error(`error: --max-pages (${maxPages}) must be at least --initial-pages (${initialPages})`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const rawStackBudget = overrides.stackBudget ?? base.stackBudget;
   const allocLog = base.debug === true || base.debug === "full" || base.allocLog === true;
@@ -1559,6 +1581,7 @@ function writeWebGlue(
       wasmName: basename(output),
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+      ...(web?.results !== undefined ? { results: web.results } : {}),
       ...(debug !== undefined ? { debug } : {}),
       ...(sourceMap !== undefined ? { sourceMap } : {}),
     });
@@ -1666,6 +1689,7 @@ function writeLibPackage(
       moduleName: moduleTsName,
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+      ...(web?.results !== undefined ? { results: web.results } : {}),
       wasmName: `${name}.wasm`,
       dynamic,
     });
@@ -1835,7 +1859,7 @@ function refuseWasmtimeOomHook(): never {
   console.error(
     'error: module built with oom = "hook" needs the in-process engine; wasmtime cannot provide the hook',
   );
-  process.exit(1);
+  process.exit(USAGE_EXIT);
 }
 
 /**
@@ -2327,6 +2351,48 @@ interface ParsedArgs {
  * value; and a value flag may be given once — a second spelling is an error
  * naming both values, never a silent last-one-wins.
  */
+/**
+ * The usage-refusal exit code: a command line that cannot be served — an
+ * unknown flag or command, a bad flag value, a flag pair that refuses each
+ * other, an input or project that does not resolve — exits 2, distinct from
+ * a compile failure's 1 (and from a run's own verdict), so a CI can tell
+ * "the invocation is wrong" from "the program failed". Bench's quiet gate
+ * keeps its own 2: a gate refusal is the measurement's verdict, not the
+ * invocation's.
+ */
+const USAGE_EXIT = 2;
+
+/**
+ * The output flags' shared state: parseArgs records what the invocation
+ * asked for (`--quiet`/`-q`, `--verbose` — global flags every command
+ * accepts) and the per-command logs read it through these two helpers.
+ * `logInfo` is the progress chatter quiet drops; `logStep` is the
+ * verbose-only per-step line, always on stderr so a command's stdout
+ * payload (a program's output, a reporter's document) stays exactly as it
+ * was. Neither helper touches the diagnostics and the refusals: they print
+ * whatever the flags say.
+ */
+const LOG = { quiet: false, verbose: false };
+
+function logInfo(line: string): void {
+  if (!LOG.quiet) console.error(line);
+}
+
+function logStep(line: string): void {
+  if (LOG.verbose) console.error(`verbose: ${line}`);
+}
+
+/**
+ * Write a machine document to stdout synchronously: a reporter's document
+ * is the command's payload, and `process.exit` does not wait for the pipe
+ * to drain — a document larger than the pipe buffer would land truncated
+ * under whatever CI read it. `writeSync` blocks until the bytes are the
+ * kernel's, so the exit that follows cannot cut one.
+ */
+function writeStdout(text: string): void {
+  writeSync(1, text);
+}
+
 function parseArgs(
   cmd: string,
   args: string[],
@@ -2338,6 +2404,14 @@ function parseArgs(
   multiValueFlags: string[] = [],
   programArgs = false,
 ): ParsedArgs {
+  // The global output flags ride every command's parser: `-q` normalizes to
+  // its long spelling, and the accepted-flags hint names all three at print
+  // time (the hint cannot lag the parser, and the parser cannot lag the
+  // pages — the help cross-check enforces both directions).
+  const allowedAll = allowed.includes("--quiet") ? allowed : [...allowed, "--quiet", "-q", "--verbose"];
+  const hintSpelled = hint.includes("--quiet")
+    ? hint
+    : `${hint}, -q/--quiet, --verbose (global output flags)`;
   const positional: string[] = [];
   const flags = new Set<string>();
   const values = new Map<string, string>();
@@ -2362,21 +2436,22 @@ function parseArgs(
         flag = arg.slice(0, eq);
         attached = arg.slice(eq + 1);
       }
-      if (!allowed.includes(flag)) {
+      if (flag === "-q") flag = "--quiet";
+      if (!allowedAll.includes(flag)) {
         // An obvious typo names the real spelling: the cure is the flag.
         const near = closestMatch(flag, allowed);
         console.error(`error: unknown flag '${arg}' for 'rho ${cmd}'${near !== undefined ? ` — did you mean '${near}'?` : ""}`);
-        console.error(hint);
+        console.error(hintSpelled);
         console.error(`run 'rho help ${cmd}' for this command's manual`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       if (valueFlags.includes(flag)) {
         let value: string | undefined = attached;
         if (value === undefined) {
           value = args[++i];
           if (value === undefined) {
-            console.error(`error: flag '${flag}' needs a value (${hint})`);
-            process.exit(1);
+            console.error(`error: flag '${flag}' needs a value (${hintSpelled})`);
+            process.exit(USAGE_EXIT);
           }
         }
         if (multiValueFlags.includes(flag)) {
@@ -2389,14 +2464,14 @@ function parseArgs(
           const previous = values.get(flag);
           if (previous !== undefined) {
             console.error(`error: flag '${flag}' is given twice ('${previous}', then '${value}') — one value only`);
-            process.exit(1);
+            process.exit(USAGE_EXIT);
           }
           values.set(flag, value);
         }
       } else {
         if (attached !== undefined) {
-          console.error(`error: flag '${flag}' takes no value (${hint})`);
-          process.exit(1);
+          console.error(`error: flag '${flag}' takes no value (${hintSpelled})`);
+          process.exit(USAGE_EXIT);
         }
         flags.add(flag);
       }
@@ -2408,19 +2483,21 @@ function parseArgs(
     // Dormant today (every command either names a project fallback or takes a
     // path list), but kept in the house voice should a command ever reach it.
     console.error("error: missing input file");
-    console.error(hint);
+    console.error(hintSpelled);
     console.error(`run 'rho help ${cmd}' for this command's manual`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   if (positional.length > 1 && !multipleInputs && !programArgs) {
     // The pointed fix: a path list where one input was wanted — say what the
     // command accepts.
     const note = "it takes one input file";
     console.error(`error: unexpected argument '${positional[1]}' for 'rho ${cmd}' — ${note}`);
-    console.error(hint);
+    console.error(hintSpelled);
     console.error(`run 'rho help ${cmd}' for this command's manual`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
+  LOG.quiet = flags.has("--quiet");
+  LOG.verbose = flags.has("--verbose");
   return {
     input: positional[0] ?? "",
     inputs: positional,
@@ -2672,6 +2749,33 @@ function trapMessage(
   const fileLabel = module.base === 0 ? label : displayPath(module.path);
   const loc = offsetToLineCol(module.source, local.start);
   return `${what} at ${fileLabel}:${loc.line}:${loc.col}`;
+}
+
+/**
+ * The rho source location a trap's offset resolves to — the same resolution
+ * `trapMessage` spells into its `at file:line:col` tail, structured for the
+ * reporters. Undefined when the offset answers nothing (a trapped run whose
+ * address the compile result cannot resolve keeps its message bare).
+ */
+function trapLocation(
+  trap: TrapRecord,
+  project: ProjectCompileResult | undefined,
+  label: string,
+): TestFailureLocation | undefined {
+  if (
+    project === undefined ||
+    trap.offset <= 0 ||
+    trap.offset >= project.composite.length ||
+    project.composite[trap.offset] === undefined
+  ) {
+    return undefined;
+  }
+  const { module, local } = locateDiagnostic(
+    { severity: "error", message: "", start: trap.offset, end: trap.offset },
+    project.modules,
+  );
+  const at = offsetToLineCol(module.source, local.start);
+  return { file: module.base === 0 ? label : displayPath(module.path), line: at.line, column: at.col };
 }
 
 /**
@@ -3701,18 +3805,18 @@ function parseExternSpecs(values: string[]): ExternSpec[] {
     const path = eq < 0 ? value : value.slice(eq + 1);
     if (namespace.length === 0 || path.length === 0) {
       console.error(`error: --extern: expected [<namespace>=]<module.mjs>, found '${value}'`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (HOST_PROVIDED_NAMESPACES.has(namespace)) {
       console.error(
         `error: --extern: '${namespace}' is provided by rho run itself (${namespace === "rho" ? "the oom-hook namespace" : "the WASI shims"}); externs cannot override it`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const previous = seen.get(namespace);
     if (previous !== undefined) {
       console.error(`error: --extern: namespace '${namespace}' is provided twice ('${previous}' and '${path}')`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     seen.set(namespace, path);
     specs.push({ namespace, path });
@@ -3752,7 +3856,7 @@ async function externShims(specs: ExternSpec[]): Promise<WebAssembly.Imports> {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`error: --extern: failed to load '${spec.path}': ${msg}`);
       }
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const table: Record<string, unknown> =
       mod.default !== null && typeof mod.default === "object"
@@ -3854,7 +3958,7 @@ function loadSerialTranscripts(dir: string): SerialTranscript[] {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
     console.error(`error: --serial-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const transcripts: SerialTranscript[] = [];
   for (const entry of entries) {
@@ -3863,7 +3967,7 @@ function loadSerialTranscripts(dir: string): SerialTranscript[] {
     const parsed = parseSerialTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     transcripts.push(parsed.transcript);
   }
@@ -3886,7 +3990,7 @@ function loadWebcodecsTranscripts(dir: string): EncoderTranscript[] {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
     console.error(`error: --webcodecs-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const transcripts: EncoderTranscript[] = [];
   for (const entry of entries) {
@@ -3895,7 +3999,7 @@ function loadWebcodecsTranscripts(dir: string): EncoderTranscript[] {
     const parsed = parseWebcodecsTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     transcripts.push(parsed.transcript);
   }
@@ -3917,7 +4021,7 @@ function loadWebglTranscripts(dir: string): WebglTranscript[] {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
     console.error(`error: --webgl-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const transcripts: WebglTranscript[] = [];
   for (const entry of entries) {
@@ -3926,7 +4030,7 @@ function loadWebglTranscripts(dir: string): WebglTranscript[] {
     const parsed = parseWebglTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     transcripts.push(parsed.transcript);
   }
@@ -3946,7 +4050,7 @@ function loadWebgpuTranscripts(dir: string): WebgpuTranscript[] {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
     console.error(`error: --webgpu-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const transcripts: WebgpuTranscript[] = [];
   for (const entry of entries) {
@@ -3955,7 +4059,7 @@ function loadWebgpuTranscripts(dir: string): WebgpuTranscript[] {
     const parsed = parseWebgpuTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     transcripts.push(parsed.transcript);
   }
@@ -4287,55 +4391,10 @@ function discoverBenchFiles(root: string): string[] {
   return discoverRhoFiles(root, ".bench.rho");
 }
 
-/**
- * One source file's statement coverage as one test run measured it
- * (`rho test --coverage`): the file's display path, its statement sites as
- * covered/total counts, and the per-line merged execution counts — ascending
- * by line, one entry per line that carries at least one statement site, the
- * exact records the LCOV tracefile's `DA:` lines spell. Plain objects all the
- * way down: the outcome crosses the worker boundary structured-cloned.
- */
-export interface TestCoverageFile {
-  /** The source file's display path (relative to cwd) the report names. */
-  file: string;
-  /** Statement sites the file carries in the compiled module. */
-  total: number;
-  /** Sites the run executed at least once. */
-  covered: number;
-  /** Per-line execution counts, ascending by line (LCOV's DA records). */
-  lines: { line: number; count: number }[];
-}
-
-/** What one test file did under `rho test`. */
-export interface TestOutcome {
-  /** The result line's name: the file's `// title:`, else its path from cwd. */
-  name: string;
-  passed: boolean;
-  /** Why the test failed, when it did. */
-  reason?: string;
-  /** A full diagnostic (a compile error) printed under the result line. */
-  diagnostic?: string;
-  /** The run's own stdout, shown under a failure: the suite's report lines. */
-  stdout?: string;
-  /**
-   * The leak report the exit check rendered for the run, shown under a
-   * failure: one line per leaked type with its allocation sites, the fix
-   * note last. Present when the run left heap objects alive and the build
-   * did not opt out — the failure the check itself produces carries it, and
-   * a run that failed for another reason but also leaked shows it under its
-   * own verdict.
-   */
-  leakReport?: string;
-  /**
-   * The run's per-source-file statement coverage (`--coverage`): one entry
-   * per source file that contributed statement sites to the compiled module
-   * (the test file itself, its imported project files, the std units it
-   * pulled in), sorted by display path. Present only when the flag asked for
-   * the instrumented build and the run left an instance to read — a
-   * `--wasmtime` run reports none, and a file that never compiled neither.
-   */
-  coverage?: TestCoverageFile[];
-}
+// The test runner's result shapes live beside the machine reporters that
+// serialize them (reporters.ts): the human reporter and `--reporter
+// junit|json` read one set of outcomes, collected once.
+export type { TestCoverageFile, TestOutcome, TestFailureLocation } from "./reporters.js";
 
 /** The optional observers a host hangs on one test file's run. */
 export interface TestRunHooks {
@@ -4512,17 +4571,20 @@ export async function runOneTest(
   const result = project.result;
   if (!result.ok || !result.wasm) {
     // A file that does not compile is a failed test carrying the first
-    // diagnostic, addressed the way `rho check` would address it.
+    // diagnostic, addressed the way `rho check` would address it — and the
+    // rho source location the reporters attach to the failure.
     const first = result.diagnostics[0];
     if (first === undefined) {
       return { name, passed: false, reason: "failed to compile" };
     }
     const { module, local } = locateDiagnostic(first, project.modules);
     const label = module.base === 0 ? path : displayPath(module.path);
+    const at = offsetToLineCol(module.source, local.start);
     return {
       name,
       passed: false,
       reason: "failed to compile",
+      location: { file: label, line: at.line, column: at.col },
       diagnostic: formatDiagnostic(module.source, local, label),
     };
   }
@@ -4642,15 +4704,25 @@ export async function runOneTest(
   // in-flight allocations are not leaks, so no report rides those verdicts.
   if (!run.ok) {
     // A checked runtime failure reports the record's message with the same
-    // file:line:col resolution the compile diagnostics use.
+    // file:line:col resolution the compile diagnostics use — and the
+    // reporters carry the same resolution as the failure's location.
     if (run.kind === "trap" && run.trap !== undefined) {
-      return withCov({ name, passed: false, reason: trapMessage(run.trap, project, path), stdout });
+      const at = trapLocation(run.trap, project, path);
+      return withCov({
+        name,
+        passed: false,
+        reason: trapMessage(run.trap, project, path),
+        ...(at !== undefined ? { location: at } : {}),
+        stdout,
+      });
     }
     if (run.kind === "result-err") {
+      const at = trapLocation(run.trap, project, path);
       return withCov({
         name,
         passed: false,
         reason: trapMessage(run.trap, project, path, run.reason),
+        ...(at !== undefined ? { location: at } : {}),
         stdout,
       });
     }
@@ -4913,7 +4985,14 @@ class TestLane {
   async run(task: TestTask): Promise<TestOutcome> {
     const worker = this.worker ?? new Worker(TEST_WORKER_URL);
     this.worker = worker;
+    const started = Date.now();
     const { outcome, dead } = await runTestInWorker(worker, task);
+    // The runner stamps what only it knows: the file the outcome answers
+    // (its path from the working directory — the reporters' classname and
+    // `file` field) and the run's wall-clock duration (queue wait included,
+    // the lane runs one file at a time).
+    outcome.durationMs = Date.now() - started;
+    outcome.file = relative(process.cwd(), task.file);
     if (dead) {
       this.worker = null;
     }
@@ -4979,7 +5058,7 @@ async function runCommand(): Promise<void> {
       console.error(
         `error: unexpected argument '${extra}' for 'rho help' — it takes one command name; 'rho help' with none prints the command list`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const manual = commandManual(topic);
     if (manual === undefined) {
@@ -4989,7 +5068,7 @@ async function runCommand(): Promise<void> {
           near !== undefined ? `did you mean '${near}'?` : `'rho help' knows: ${commandNames().join(", ")}`
         }`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     console.log(renderCommandManual(manual));
     process.exit(0);
@@ -5008,11 +5087,11 @@ async function runCommand(): Promise<void> {
         process.exit(0);
       }
       console.error("error: 'rho --explain' needs a diagnostic code — try 'rho --explain E0200'");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (args.length > 2) {
       console.error(`error: unexpected argument '${args[2]}' for 'rho --explain' — it takes one code`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const normalized = code.toUpperCase();
     const entry = registryEntry(normalized);
@@ -5031,7 +5110,7 @@ async function runCommand(): Promise<void> {
         }`,
       );
       console.error(`allocated codes: ${allocated}${reserved !== "" ? `; reserved blocks: ${reserved}` : ""}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     console.log(`${entry.code} — ${entry.name}`);
     console.log(`${entry.phase} · family: ${entry.family}`);
@@ -5134,6 +5213,7 @@ async function runCommand(): Promise<void> {
       }
     }
     const checkScopes = scopes ?? singleFileScopes(checkPath);
+    const checkStart = Date.now();
     const project = stdRefusalGuard(() =>
       checkProject(root.source, {
         path: root.path,
@@ -5147,6 +5227,7 @@ async function runCommand(): Promise<void> {
         dependencyUnits: dependencyUnitsFor(checkScopes),
       }),
     );
+    logStep(`checked ${checkPath} in ${Date.now() - checkStart} ms`);
     if (project.diagnostics.length > 0) {
       printProjectDiagnostics(project.diagnostics, project.modules, checkPath);
     }
@@ -5185,14 +5266,14 @@ async function runCommand(): Promise<void> {
     let markdown: string;
     if (flags.has("--builtins") && flags.has("--capabilities")) {
       console.error("error: 'rho doc --builtins' and 'rho doc --capabilities' name different documents — spell one");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (flags.has("--builtins")) {
       // The builtin surface comes from the compiler's tables; a file argument
       // has nothing to say to it.
       if (input !== "") {
         console.error("error: 'rho doc --builtins' documents the builtin surface and takes no file");
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       markdown = renderBuiltinsMarkdown(generateBuiltinsDoc());
     } else if (flags.has("--capabilities")) {
@@ -5244,7 +5325,7 @@ async function runCommand(): Promise<void> {
         const mods = modulesUnder(listDir);
         if (mods.length === 0) {
           console.error(`error: no .rho units directly under '${displayPath(listDir)}'`);
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
         for (const mod of mods) {
           units.push({
@@ -5461,7 +5542,7 @@ async function runCommand(): Promise<void> {
     // this build is reporting in the first place.
     if (comparePath !== undefined && reportValue === undefined) {
       console.error("error: --compare reads a previous --report — pass --report[=file] beside it");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     // --lib is the library-packaging shape: an artifact SET in a directory,
     // never a single output file, so the single-output flags contradict it
@@ -5478,7 +5559,7 @@ async function runCommand(): Promise<void> {
         console.error(
           `error: --lib writes an artifact set into --out <dir>; ${clashes.join(", ")} cannot combine with it`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
     // Project mode: no file named — compile the manifest's entry into the
@@ -5533,7 +5614,7 @@ async function runCommand(): Promise<void> {
         // composition walls.
         if (wasmOptExplicit || base.wasmOpt === true) {
           console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
         buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
       }
@@ -5678,7 +5759,7 @@ async function runCommand(): Promise<void> {
         // optimizer rewrites the offsets the map names.
         if (wasmOptExplicit) {
           console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
       }
       const source = readSource(input);
@@ -5835,6 +5916,7 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     console.log(`wrote ${displayPath(output)} (${wasm.length} bytes)`);
+    logStep(`built ${displayPath(output)} (${wasm.length} bytes)`);
     // The source map's external artifact: `<output>.map` beside the module,
     // the file the module's sourceMappingURL section names. The embedded
     // spelling rides the module alone and writes no file.
@@ -5913,7 +5995,7 @@ async function runCommand(): Promise<void> {
           prevText = readFileSync(comparePath, "utf8");
         } catch {
           console.error(`error: --compare cannot read '${displayPath(comparePath)}' — build with --report=<that file> first`);
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
         comparison = renderComparison(comparePath, prevText, report);
       }
@@ -5969,7 +6051,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --report reads the in-process engine's counter table after the run — --wasmtime runs the module externally and cannot provide it",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     // The threads tier's worker pool size: 1..64 workers, each one thread
     // running the module's workerMain entry against the shared memory.
@@ -5979,14 +6061,14 @@ async function runCommand(): Promise<void> {
       const parsed = Number(workersSpec);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 64) {
         console.error(`error: --workers expects an integer in 1..64, found '${workersSpec}'`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       workers = parsed;
       if (useWasmtime) {
         console.error(
           "error: --workers runs the pool on this process's worker threads — --wasmtime runs the module externally and cannot provide them (a plain wasmtime refuses a shared memory besides; see docs/engine-matrix.md's threads row)",
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
     const leakReport = flags.has("--leak-report");
@@ -5995,20 +6077,20 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --mem-report reads the in-process engine's statistics exports after the run — --wasmtime runs the module externally and cannot provide them",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
     if (useWasmtime && externSpecs.length > 0) {
       console.error(
         "error: --extern applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (useWasmtime && leakReport) {
       console.error(
         "error: --leak-report applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot read the allocation log afterwards",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     // The recorded serial ports the rho_serial group replays: a directory
     // of JSON transcripts (the format the group's header spells), loaded
@@ -6020,7 +6102,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --serial-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
     // The recorded webcodecs encoders the rho_webcodecs group replays —
@@ -6034,7 +6116,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webcodecs-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webcodecsTranscripts = webcodecsFlag !== undefined ? loadWebcodecsTranscripts(webcodecsFlag) : undefined;
     // The recorded WebGL contexts the rho_webgl group replays — the same
@@ -6047,7 +6129,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webgl-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webglTranscripts = webglFlag !== undefined ? loadWebglTranscripts(webglFlag) : undefined;
     // The recorded WebGPU devices the rho_webgpu group replays — the same
@@ -6060,7 +6142,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webgpu-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
@@ -6124,7 +6206,9 @@ async function runCommand(): Promise<void> {
       if (wantRunReport) runReportBuild = buildOpts;
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
+      const projectCompileStart = Date.now();
       project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt);
+      logStep(`compiled the project in ${Date.now() - projectCompileStart} ms`);
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
       const out = buildArtifactPath(manifest);
@@ -6148,7 +6232,7 @@ async function runCommand(): Promise<void> {
           console.error(
             `error: ${flag} shapes compilation — '${displayPath(input)}' is already compiled; build with the flag first ('rho build'), then pass the module`,
           );
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
       }
       const bytes = readModuleBytes(input);
@@ -6196,6 +6280,7 @@ async function runCommand(): Promise<void> {
       oomHook = runBuildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const source = readSource(input);
+      const runFileCompileStart = Date.now();
       project = stdRefusalGuard(() =>
         compileProject(source, {
           path: resolve(process.cwd(), input).split(sep).join("/"),
@@ -6217,6 +6302,7 @@ async function runCommand(): Promise<void> {
           dependencyUnits: dependencyUnitsFor(runScopes),
         }),
       );
+      logStep(`compiled ${input} in ${Date.now() - runFileCompileStart} ms`);
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -6534,7 +6620,7 @@ async function runCommand(): Promise<void> {
       console.error(
         `error: '${displayPath(input)}' is a compiled module — 'rho watch' recompiles rho sources, and a module's bytes never change with a save; run it with 'rho run'`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     // The startup resolution: the same source-or-project law `rho run`
     // keeps, and the one place watch refuses — a target with no manifest
@@ -6575,9 +6661,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "--reporter", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, --reporter <human|junit|json>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--reporter", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter", "--set"],
@@ -6585,10 +6671,20 @@ async function runCommand(): Promise<void> {
     const listOnly = flags.has("--list");
     const quiet = flags.has("-q") || flags.has("--quiet");
     const useWasmtime = flags.has("--wasmtime");
+    // The machine reporters: `--reporter junit|json` writes the run's
+    // results as ONE document on stdout — the same outcomes the human
+    // verdict lines print, serialized, nothing else on the channel — and
+    // the exit status still says whether the suite passed. An unknown
+    // reporter name is a usage refusal naming the valid values.
+    const reporter = values.get("--reporter") ?? "human";
+    if (reporter !== "human" && reporter !== "junit" && reporter !== "json") {
+      console.error(`error: unknown reporter '${reporter}' for 'rho test' (accepted: human, junit, json)`);
+      process.exit(USAGE_EXIT);
+    }
     const filters = multiValues.get("--filter") ?? [];
     if (filters.some((f) => f.length === 0)) {
       console.error("error: --filter needs a non-empty substring");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const timeoutSec = timeoutFlagValue(values) ?? DEFAULT_TEST_TIMEOUT_SEC;
     // Coverage (`--coverage`): every file compiles as the coverage build and
@@ -6600,7 +6696,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --coverage reads the in-process engine's counter table after each run — --wasmtime runs the files externally and cannot provide it",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const lcovPath = values.get("--lcov");
     if (lcovPath !== undefined) {
@@ -6608,11 +6704,19 @@ async function runCommand(): Promise<void> {
       // --lcov without --coverage would write a file nobody instrumented for.
       if (!wantCoverage) {
         console.error("error: --lcov writes the coverage counters' LCOV tracefile — pass --coverage beside it");
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       if (lcovPath.length === 0) {
         console.error("error: --lcov needs a file path");
-        process.exit(1);
+        process.exit(USAGE_EXIT);
+      }
+      // One document owns stdout: a `-` tracefile and a machine reporter
+      // cannot both write the channel.
+      if (lcovPath === "-" && reporter !== "human") {
+        console.error(
+          "error: --lcov - writes the LCOV tracefile on stdout — a --reporter document owns the same channel; name an --lcov <file> instead",
+        );
+        process.exit(USAGE_EXIT);
       }
     }
     // The recorded serial ports the rho_serial group replays — the same law
@@ -6624,7 +6728,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --serial-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const serialFlag = values.get("--serial-transcripts");
     const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
@@ -6637,7 +6741,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webcodecs-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webcodecsFlag = values.get("--webcodecs-transcripts");
     const webcodecsTranscripts = webcodecsFlag !== undefined ? loadWebcodecsTranscripts(webcodecsFlag) : undefined;
@@ -6650,7 +6754,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webgl-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webglFlag = values.get("--webgl-transcripts");
     const webglTranscripts = webglFlag !== undefined ? loadWebglTranscripts(webglFlag) : undefined;
@@ -6662,7 +6766,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webgpu-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webgpuFlag = values.get("--webgpu-transcripts");
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
@@ -6678,7 +6782,7 @@ async function runCommand(): Promise<void> {
         console.error(
           `error: '${displayPath(input)}' is a compiled module — compiled modules are not test sources: 'rho test' compiles *.test.rho files every run; run a module with 'rho run'`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
 
@@ -6708,7 +6812,7 @@ async function runCommand(): Promise<void> {
         stats = statSync(root);
       } catch {
         console.error(`error: '${root}' does not exist`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       // Roots are taken through realpath, so a path spelled through a symlink
       // (/tmp for /private/tmp on macOS, say) displays and dedupes as the
@@ -6776,7 +6880,7 @@ async function runCommand(): Promise<void> {
             ? `error: no '*.test.rho' test files found under the project at ${displayPath(defaultRoot)}`
             : "error: no '*.test.rho' test files found under the current directory",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
 
     // Name-based selection: `--filter S` keeps the tests whose path relative
@@ -6804,7 +6908,7 @@ async function runCommand(): Promise<void> {
         const listed = filters.map((f) => `--filter '${f}'`).join(", ");
         const searched = `${ordered.length} test file${ordered.length === 1 ? "" : "s"} searched`;
         console.error(`error: no test name or path matches ${listed} (${searched})`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
     const filteredOut = ordered.length - selected.length;
@@ -6849,37 +6953,46 @@ async function runCommand(): Promise<void> {
 
     let passed = 0;
     let failed = 0;
-    // Every outcome, in the order its verdict printed — the coverage merge
-    // and the LCOV trace read the same run order the output shows.
+    // Every outcome, in the order its verdict printed — the coverage merge,
+    // the LCOV trace and the machine reporters read the same run order the
+    // output shows.
     const outcomes: TestOutcome[] = [];
+    // The machine channel starts with the run: the reporters' `durationMs`
+    // is the whole queue's wall clock.
+    const testRunStart = Date.now();
     // The pool: files run on worker lanes — one thread per lane, as many
     // lanes as the machine has cores — while the verdicts still print in the
     // queue's order, the serial run's output, streamed. A file that runs
     // past its `--timeout` dies with its worker and fails naming it (the
-    // deadline is the lane's timer; the test's own thread is gone).
+    // deadline is the lane's timer; the test's own thread is gone). Under a
+    // machine reporter the verdict lines and the failure detail stay off the
+    // channels — the document carries them; the exit status carries the
+    // verdict.
     await runTestPool(tasks, (outcome) => {
       outcomes.push(outcome);
+      logStep(`${outcome.passed ? "passed" : "failed"} ${outcome.file ?? outcome.name} in ${outcome.durationMs ?? 0} ms`);
       if (outcome.passed) {
         passed += 1;
         // Quiet keeps the verdict to the summary: a passing test says nothing.
-        if (!quiet) console.log(`✔ ${outcome.name}`);
+        if (reporter === "human" && !quiet) console.log(`✔ ${outcome.name}`);
       } else {
         failed += 1;
-        console.log(`✘ ${outcome.name} — ${outcome.reason}`);
+        if (reporter === "human") console.log(`✘ ${outcome.name} — ${outcome.reason}`);
       }
       // The file's coverage summary prints after its result line — a passing
       // file's under the verdict, a failing file's under the failure (its
       // counters are the partial run's, the same honesty the leak report
       // keeps for a trapped run). Quiet drops a passing file's line with its
-      // verdict; failing files always speak.
-      if (outcome.coverage !== undefined && (outcome.passed ? !quiet : true)) {
+      // verdict; failing files always speak. A machine reporter leaves the
+      // channel to the document; the JSON one carries the coverage rows.
+      if (reporter === "human" && outcome.coverage !== undefined && (outcome.passed ? !quiet : true)) {
         for (const file of outcome.coverage) {
           console.log(
             `  coverage ${file.file}: ${file.covered}/${file.total} statements (${coveragePercent(file.covered, file.total)}) — lines ${coveredLineRanges(file.lines)}`,
           );
         }
       }
-      if (!outcome.passed) {
+      if (!outcome.passed && reporter === "human") {
         // A failed run's own stdout — the suite's failure report, the lines
         // that say which check broke and what arrived instead — prints
         // indented under the result line, and a compile failure carries its
@@ -6904,32 +7017,40 @@ async function runCommand(): Promise<void> {
         }
       }
     });
-    let summary = `${passed} passed, ${failed} failed`;
-    if (filters.length > 0) summary += `, ${filteredOut} filtered out`;
-    console.log(summary);
-    // The coverage total, after the suite's summary: the sources merged
-    // across every file's run (counts additive, exactly what geninfo-style
-    // merging does), then the LCOV tracefile when --lcov named one.
-    if (wantCoverage) {
+    const testRunMs = Date.now() - testRunStart;
+    if (reporter === "junit") {
+      writeStdout(renderTestJunit(outcomes, { passed, failed, filteredOut, durationMs: testRunMs }));
+    } else if (reporter === "json") {
+      writeStdout(renderTestJson(outcomes, { passed, failed, filteredOut, durationMs: testRunMs }));
+    } else {
+      let summary = `${passed} passed, ${failed} failed`;
+      if (filters.length > 0) summary += `, ${filteredOut} filtered out`;
+      console.log(summary);
+      // The coverage total, after the suite's summary: the sources merged
+      // across every file's run (counts additive, exactly what geninfo-style
+      // merging does), then the LCOV tracefile when --lcov named one.
+      if (wantCoverage) {
+        const merged = mergeCoverage(outcomes);
+        const total = [...merged.values()].reduce((sum, f) => sum + f.total, 0);
+        const covered = [...merged.values()].reduce((sum, f) => sum + f.covered, 0);
+        console.log(
+          `coverage total: ${covered}/${total} statements (${coveragePercent(covered, total)}) across ${merged.size} source file${merged.size === 1 ? "" : "s"}`,
+        );
+      }
+    }
+    if (wantCoverage && lcovPath !== undefined) {
       const merged = mergeCoverage(outcomes);
-      const total = [...merged.values()].reduce((sum, f) => sum + f.total, 0);
-      const covered = [...merged.values()].reduce((sum, f) => sum + f.covered, 0);
-      console.log(
-        `coverage total: ${covered}/${total} statements (${coveragePercent(covered, total)}) across ${merged.size} source file${merged.size === 1 ? "" : "s"}`,
-      );
-      if (lcovPath !== undefined) {
-        const text = renderLcov(merged);
-        try {
-          if (lcovPath === "-") {
-            process.stdout.write(text);
-          } else {
-            writeFileSync(lcovPath, text);
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          console.error(`error: failed to write '${displayPath(lcovPath)}': ${msg}`);
-          process.exit(1);
+      const text = renderLcov(merged);
+      try {
+        if (lcovPath === "-") {
+          process.stdout.write(text);
+        } else {
+          writeFileSync(lcovPath, text);
         }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to write '${displayPath(lcovPath)}': ${msg}`);
+        process.exit(1);
       }
     }
     process.exit(failed > 0 ? 1 : 0);
@@ -6962,7 +7083,7 @@ async function runCommand(): Promise<void> {
     const jsonPath = values.get("--json");
     if (allowLoaded && baselinePath === undefined) {
       console.error("error: --allow-loaded only means something beside --baseline <record.json>");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const overrides = buildFlagOverrides(flags, values);
 
@@ -6999,7 +7120,7 @@ async function runCommand(): Promise<void> {
         stats = statSync(root);
       } catch {
         console.error(`error: '${root}' does not exist`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       let base: string;
       try {
@@ -7059,7 +7180,7 @@ async function runCommand(): Promise<void> {
             ? `error: no '*.bench.rho' bench files found under the project at ${displayPath(defaultRoot)}`
             : "error: no '*.bench.rho' bench files found under the current directory",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
 
     if (listOnly) {
@@ -7450,16 +7571,43 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "fmt") {
-    const { inputs, flags } = parseArgs(
+    const { inputs, flags, values } = parseArgs(
       "fmt",
       args.slice(1),
-      ["--check", "--diff"],
-      "accepted flags: --check, --diff",
-      [],
+      ["--check", "--diff", "--format"],
+      "accepted flags: --check, --diff, --format <human|json>",
+      ["--format"],
       true,
     );
     const checkOnly = flags.has("--check");
     const diffOnly = flags.has("--diff");
+    // The machine reporter: `--format json` writes the pass's per-file rows
+    // as ONE JSON document on stdout — the changed files, the already-clean
+    // ones, the unplaced-comment law's untouched files and the failures —
+    // and the exit status keeps its law. The diff is stdout's payload too,
+    // so `--diff` refuses the reporter; an unknown format name is a usage
+    // refusal naming the valid values.
+    const fmtFormat = values.get("--format") ?? "human";
+    if (fmtFormat !== "human" && fmtFormat !== "json") {
+      console.error(`error: unknown format '${fmtFormat}' for 'rho fmt' (accepted: human, json)`);
+      process.exit(USAGE_EXIT);
+    }
+    if (fmtFormat === "json" && diffOnly) {
+      console.error(
+        "error: --format json and --diff both write stdout — one channel, one document; drop --diff or drop --format",
+      );
+      process.exit(USAGE_EXIT);
+    }
+    const fmtMachine = fmtFormat === "json";
+    const fmtMode: "write" | "check" = checkOnly || diffOnly ? "check" : "write";
+    const fmtWriteDoc = (doc: {
+      changed: string[];
+      unchanged: string[];
+      unplacedComments: string[];
+      failed: { file: string; message: string }[];
+    }): void => {
+      writeStdout(renderFmtJson({ mode: fmtMode, ...doc }));
+    };
     // `--diff` alone is the patchable preview: the diff is stdout's payload,
     // stderr stays silent. `--check --diff` is the CI shape: the check keeps
     // its own channels and the diff rides stderr as the diagnostic it is.
@@ -7477,7 +7625,7 @@ async function runCommand(): Promise<void> {
         stats = statSync(root);
       } catch {
         console.error(`error: '${root}' does not exist`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       // Roots are taken through realpath, the way `rho test` takes them, so a
       // path spelled through a symlink displays and dedupes as the path
@@ -7509,7 +7657,7 @@ async function runCommand(): Promise<void> {
           ? `error: no '*.rho' files found under ${inputs.join(", ")}`
           : "error: no '*.rho' files found under the current directory",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
 
     // One explicitly named file keeps the single-file behavior: quiet, its
@@ -7526,15 +7674,19 @@ async function runCommand(): Promise<void> {
       }
       if (result.unplacedComments > 0) {
         // A comment is never dropped: a file the formatter cannot handle completely is left alone.
-        console.error(
-          `${input}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
-        );
+        if (!fmtMachine) {
+          console.error(
+            `${input}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
+          );
+        } else {
+          fmtWriteDoc({ changed: [], unchanged: [], unplacedComments: [input], failed: [] });
+        }
         // Such a file is not a verified-formatted file, so --check and --diff
         // fail on it exactly alike — and in place the run fails too, or a
         // chained `rho fmt && rho test` would never learn the formatting did
         // not happen. The summary line names the count and the file.
         if (checkOnly || diffOnly) process.exit(1);
-        console.log(`could not format 1 file: ${input}`);
+        if (!fmtMachine) console.log(`could not format 1 file: ${input}`);
         process.exit(1);
       }
       if (checkOnly || diffOnly) {
@@ -7542,20 +7694,26 @@ async function runCommand(): Promise<void> {
           // The diff: stdout when --diff runs alone (a patchable preview),
           // stderr beside --check so the check verdict keeps its channels.
           diffStream.write(unifiedDiff(source, result.text, input));
-          if (checkOnly) console.error(`${input}: not formatted`);
+          if (checkOnly && !fmtMachine) console.error(`${input}: not formatted`);
+          if (fmtMachine) fmtWriteDoc({ changed: [input], unchanged: [], unplacedComments: [], failed: [] });
           process.exit(1);
         }
+        if (fmtMachine) fmtWriteDoc({ changed: [], unchanged: [input], unplacedComments: [], failed: [] });
         process.exit(0);
       }
       if (result.changed) {
         writeFileSync(input, result.text, "utf8");
-        console.log(`formatted ${input}`);
+        if (fmtMachine) fmtWriteDoc({ changed: [input], unchanged: [], unplacedComments: [], failed: [] });
+        else console.log(`formatted ${input}`);
+      } else if (fmtMachine) {
+        fmtWriteDoc({ changed: [], unchanged: [input], unplacedComments: [], failed: [] });
       }
       process.exit(0);
     }
 
     // The batch: one bad file is one failed file, never a dead run — every
     // other file is still formatted or checked, and the summary counts it.
+    // The machine reporter's rows ride the same walk, in the same order.
     let formatted = 0; // rewritten in place
     let already = 0; // already formatted, nothing written
     let unformatted = 0; // --check: formatting it would change it
@@ -7563,6 +7721,10 @@ async function runCommand(): Promise<void> {
     let warnings = 0; // left alone: a comment the formatter cannot place
     let firstUnplaced: string | undefined; // the first such file, named by the summary
     let failed = 0; // unreadable or unparseable
+    const fmtChanged: string[] = [];
+    const fmtUnchanged: string[] = [];
+    const fmtUnplaced: string[] = [];
+    const fmtFailed: { file: string; message: string }[] = [];
     for (const file of ordered) {
       const label = relative(process.cwd(), file);
       let source: string;
@@ -7571,25 +7733,33 @@ async function runCommand(): Promise<void> {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`error: failed to read '${label}': ${msg}`);
+        fmtFailed.push({ file: label, message: msg });
+        logStep(`fmt ${label}: unreadable`);
         failed += 1;
         continue;
       }
       const result = formatResult(source);
       if (result.diagnostics.length > 0) {
-        printDiagnostics(source, result.diagnostics, label);
+        if (!fmtMachine) printDiagnostics(source, result.diagnostics, label);
+        fmtFailed.push({ file: label, message: result.diagnostics[0]?.message ?? "failed to parse" });
+        logStep(`fmt ${label}: failed to parse`);
         failed += 1;
         continue;
       }
       if (result.unplacedComments > 0) {
         warnings += 1;
         if (firstUnplaced === undefined) firstUnplaced = label;
-        if (checkOnly || diffOnly) {
-          console.log(`unplaced comments: ${label}`);
-        } else {
-          // A comment is never dropped: the file stays exactly as it is.
-          console.error(
-            `${label}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
-          );
+        fmtUnplaced.push(label);
+        logStep(`fmt ${label}: left, ${result.unplacedComments} unplaced comment(s)`);
+        if (!fmtMachine && !LOG.quiet) {
+          if (checkOnly || diffOnly) {
+            console.log(`unplaced comments: ${label}`);
+          } else {
+            // A comment is never dropped: the file stays exactly as it is.
+            console.error(
+              `${label}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
+            );
+          }
         }
         continue;
       }
@@ -7600,10 +7770,14 @@ async function runCommand(): Promise<void> {
         // combined `--check --diff` mode, stdout when --diff runs alone).
         if (result.changed) {
           if (diffOnly) diffStream.write(unifiedDiff(source, result.text, label));
-          if (checkOnly) console.log(`unformatted: ${label}`);
+          if (checkOnly && !fmtMachine && !LOG.quiet) console.log(`unformatted: ${label}`);
+          fmtChanged.push(label);
           unformatted += 1;
+          logStep(`fmt ${label}: would change`);
         } else {
+          fmtUnchanged.push(label);
           checked += 1;
+          logStep(`fmt ${label}: canonical`);
         }
         continue;
       }
@@ -7613,36 +7787,46 @@ async function runCommand(): Promise<void> {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           console.error(`error: failed to write '${label}': ${msg}`);
+          fmtFailed.push({ file: label, message: msg });
           failed += 1;
           continue;
         }
-        console.log(`formatted ${label}`);
+        if (!fmtMachine && !LOG.quiet) console.log(`formatted ${label}`);
+        fmtChanged.push(label);
         formatted += 1;
+        logStep(`fmt ${label}: formatted`);
       } else {
+        fmtUnchanged.push(label);
         already += 1;
+        logStep(`fmt ${label}: canonical`);
       }
     }
 
-    const parts: string[] = [];
-    if (checkOnly || diffOnly) {
-      if (checked > 0) parts.push(`${checked} formatted`);
-      if (unformatted > 0) parts.push(`${unformatted} unformatted`);
+    if (fmtMachine) {
+      // The machine channel: one JSON document, nothing else on stdout.
+      fmtWriteDoc({ changed: fmtChanged, unchanged: fmtUnchanged, unplacedComments: fmtUnplaced, failed: fmtFailed });
     } else {
-      if (formatted > 0) parts.push(`${formatted} formatted`);
-      if (already > 0) parts.push(`${already} already formatted`);
+      const parts: string[] = [];
+      if (checkOnly || diffOnly) {
+        if (checked > 0) parts.push(`${checked} formatted`);
+        if (unformatted > 0) parts.push(`${unformatted} unformatted`);
+      } else {
+        if (formatted > 0) parts.push(`${formatted} formatted`);
+        if (already > 0) parts.push(`${already} already formatted`);
+      }
+      if (warnings > 0) {
+        // The check modes keep the warning count; in place the count comes with
+        // the first file's name — the run's failure must say where the
+        // formatting did not happen.
+        parts.push(
+          checkOnly || diffOnly
+            ? `${warnings} warning${warnings === 1 ? "" : "s"}`
+            : `could not format ${warnings} file${warnings === 1 ? "" : "s"}: ${firstUnplaced}`,
+        );
+      }
+      if (failed > 0) parts.push(`${failed} failed`);
+      console.log(parts.join(", "));
     }
-    if (warnings > 0) {
-      // The check modes keep the warning count; in place the count comes with
-      // the first file's name — the run's failure must say where the
-      // formatting did not happen.
-      parts.push(
-        checkOnly || diffOnly
-          ? `${warnings} warning${warnings === 1 ? "" : "s"}`
-          : `could not format ${warnings} file${warnings === 1 ? "" : "s"}: ${firstUnplaced}`,
-      );
-    }
-    if (failed > 0) parts.push(`${failed} failed`);
-    console.log(parts.join(", "));
     // An unplaced-comment file fails every mode: in place its bytes needed
     // reformatting and the run left them alone, so a chained command must
     // see 1 — the same signal --check and --diff have always given.
@@ -7650,15 +7834,28 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "lint") {
-    const { inputs, flags } = parseArgs(
+    const { inputs, flags, values } = parseArgs(
       "lint",
       args.slice(1),
-      ["--fix", "--list"],
-      "accepted flags: --fix, --list",
-      [],
+      ["--fix", "--list", "--format"],
+      "accepted flags: --fix, --list, --format <human|sarif|json>",
+      ["--format"],
       true,
       true,
     );
+
+    // The machine reporters: `--format sarif` writes the findings as one
+    // SARIF 2.1.0 document on stdout (the rules are the diagnostics
+    // registry's rows), `--format json` the same rows in rho's own shape;
+    // both leave the human rendering off the channels — the document
+    // carries the findings, the exit status carries the verdict. An
+    // unknown format name is a usage refusal naming the valid values.
+    const lintFormat = values.get("--format") ?? "human";
+    if (lintFormat !== "human" && lintFormat !== "sarif" && lintFormat !== "json") {
+      console.error(`error: unknown format '${lintFormat}' for 'rho lint' (accepted: human, sarif, json)`);
+      process.exit(USAGE_EXIT);
+    }
+    const lintMachine = lintFormat !== "human";
 
     // --list is the registry: the W02xx rows in the shape the errors page
     // and `rho --explain` print, read straight from the compiler's table so
@@ -7686,7 +7883,7 @@ async function runCommand(): Promise<void> {
         stats = statSync(root);
       } catch {
         console.error(`error: '${root}' does not exist`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       let base: string;
       try {
@@ -7713,7 +7910,7 @@ async function runCommand(): Promise<void> {
           ? `error: no '*.rho' files found under ${inputs.join(", ")}`
           : "error: no '*.rho' files found under the current directory",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const fixMode = flags.has("--fix");
 
@@ -7749,6 +7946,29 @@ async function runCommand(): Promise<void> {
     let firstLeft: string | undefined;
     let failedFiles = 0;
     let keptFindings = 0;
+    // The machine reporters' rows, in sweep order: one entry per unkept
+    // finding and per refusing error, each with its resolved position. The
+    // human reporter reads the same entries as it prints them.
+    const lintRows: LintFindingRow[] = [];
+    // One finding or error as the reporters serialize it: the file's label,
+    // the diagnostic's message and code, the 1-based position the human
+    // block prints, and whether a mechanical fix rode the finding.
+    const lintRow = (
+      label: string,
+      entry: { d: Diagnostic; module: ProjectModuleInfo; local: Diagnostic },
+      fixable: boolean,
+    ): LintFindingRow => {
+      const at = offsetToLineCol(entry.module.source, entry.local.start);
+      return {
+        severity: entry.d.severity === "error" ? "error" : "warning",
+        code: entry.d.code ?? null,
+        message: entry.d.message,
+        file: label,
+        line: at.line,
+        column: at.col,
+        fixable,
+      };
+    };
     const keepFilesSeen = new Map<string, LoadedLintKeeps>();
     const consumedKeeps = new Set<LintKeepEntry>();
     const notedCodes = new Set<string>();
@@ -7761,6 +7981,7 @@ async function runCommand(): Promise<void> {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`error: failed to read '${label}': ${msg}`);
         failedFiles += 1;
+        logStep(`lint ${label}: unreadable`);
         continue;
       }
       // The compile shape: every file lints as the MODULE it ships as — a
@@ -7864,8 +8085,14 @@ async function runCommand(): Promise<void> {
         }
       };
       if (errors.length > 0) {
-        for (const entry of own) printDiagnostic(entry);
+        // The machine reporters carry the refusing errors as rows; the
+        // human rendering (and its per-code notes) stays off stderr.
+        for (const entry of own) {
+          if (entry.d.severity === "error") lintRows.push(lintRow(label, entry, false));
+          if (!lintMachine) printDiagnostic(entry);
+        }
         failedFiles += 1;
+        logStep(`lint ${label}: ${errors.length} error(s)`);
         continue;
       }
       if (lintFindings.length === 0) continue;
@@ -7893,9 +8120,16 @@ async function runCommand(): Promise<void> {
           return entry === undefined;
         });
       keptFindings += lintFindings.length - unkeptFindings.length;
-      if (unkeptFindings.length === 0) continue;
+      if (unkeptFindings.length === 0) {
+        logStep(`lint ${label}: clean`);
+        continue;
+      }
       findings += unkeptFindings.length;
       findingFiles += 1;
+      for (const entry of unkeptFindings) {
+        lintRows.push(lintRow(label, entry, entry.d.fix !== undefined));
+      }
+      logStep(`lint ${label}: ${unkeptFindings.length} finding(s)`);
       const allFixable = unkeptFindings.every(({ d }) => d.fix !== undefined);
       if (fixMode && allFixable) {
         // Apply right-to-left over the target file's own source, then
@@ -7913,7 +8147,7 @@ async function runCommand(): Promise<void> {
         if (overlap) {
           // The lint pass refuses overlapping fixes; this guard is honesty,
           // not reachability.
-          for (const entry of unkeptFindings) printDiagnostic(entry);
+          if (!lintMachine) for (const entry of unkeptFindings) printDiagnostic(entry);
           console.error(`${label}: left unchanged, the fixes overlap`);
           leftFiles += 1;
           if (firstLeft === undefined) firstLeft = label;
@@ -7972,14 +8206,16 @@ async function runCommand(): Promise<void> {
           failedFiles += 1;
           continue;
         }
-        console.log(`fixed ${label} (${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"})`);
+        if (!lintMachine && !LOG.quiet) console.log(`fixed ${label} (${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"})`);
         fixedFiles += 1;
       } else {
-        for (const entry of unkeptFindings) printDiagnostic(entry);
+        if (!lintMachine) for (const entry of unkeptFindings) printDiagnostic(entry);
         if (fixMode) {
-          console.error(
-            `${label}: left unchanged, ${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"} with no mechanical fix`,
-          );
+          if (!lintMachine) {
+            console.error(
+              `${label}: left unchanged, ${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"} with no mechanical fix`,
+            );
+          }
           leftFiles += 1;
           if (firstLeft === undefined) firstLeft = label;
         }
@@ -8005,9 +8241,27 @@ async function runCommand(): Promise<void> {
 
     const failed = failedFiles > 0;
     const dirty = fixMode ? leftFiles > 0 : findings > 0;
+    // The machine reporters write their one document on stdout — the exit
+    // status still says whether any finding stands.
+    if (lintFormat === "sarif") {
+      writeStdout(renderLintSarif(lintRows, VERSION));
+    } else if (lintFormat === "json") {
+      writeStdout(
+        renderLintJson(lintRows, {
+          files: ordered.length,
+          findings,
+          errors: lintRows.filter((row) => row.severity === "error").length,
+          failedFiles,
+          keptFindings,
+        }),
+      );
+    }
     // One explicitly named file keeps the quiet single-file shape (fmt's
     // law): the findings are the output, the exit status the verdict.
     if (inputs.length === 1 && !hadDirectory) {
+      process.exit(dirty || failed ? 1 : 0);
+    }
+    if (lintMachine) {
       process.exit(dirty || failed ? 1 : 0);
     }
     const parts: string[] = [];
@@ -8048,7 +8302,7 @@ async function runCommand(): Promise<void> {
     }
     if (existsSync(target) && !targetIsDir) {
       console.error(`error: '${displayPath(target)}' exists and is not a directory`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (targetIsDir) {
       const contents = readdirSync(target);
@@ -8056,7 +8310,7 @@ async function runCommand(): Promise<void> {
         console.error(
           `error: refusing to scaffold into non-empty '${displayPath(target)}' — pass --force to add only the missing scaffold files`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
 
@@ -8104,7 +8358,7 @@ async function runCommand(): Promise<void> {
       console.error(
         `error: '${input}' is not a project directory or a rho.toml — 'rho package' zips a rho project (the enclosing one when no argument is given)`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const base = activeBuildBase(manifest, values, flags, { name: "package" });
@@ -8254,7 +8508,7 @@ async function runCommand(): Promise<void> {
     const input = args[1];
     if (input === undefined) {
       console.error("error: 'rho abi' needs a module file — rho abi <file.wasm>");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const wasmPath = resolve(process.cwd(), input);
     let wasm: Uint8Array;
@@ -8324,7 +8578,7 @@ async function runCommand(): Promise<void> {
         targetStat = statSync(target);
       } catch {
         console.error(`error: --project '${projectValue}' names nothing on disk`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       const manifestPath = targetStat.isDirectory()
         ? findManifest(target)
@@ -8335,7 +8589,7 @@ async function runCommand(): Promise<void> {
         console.error(
           `error: --project '${projectValue}' names no rho.toml — a directory with a rho.toml at or above it, or the rho.toml itself`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       manifest = withManifestErrors(() => loadManifest(manifestPath));
       root = manifest.dir;
@@ -8379,7 +8633,7 @@ async function runCommand(): Promise<void> {
   console.error("run 'rho help <command>' for a command's manual, or 'rho --help' for the command list");
   console.error("");
   console.error(renderCommandList());
-  process.exit(1);
+  process.exit(USAGE_EXIT);
 }
 
 // The command runs only when this file IS the entry script. The test

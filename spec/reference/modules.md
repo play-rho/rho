@@ -656,7 +656,7 @@ else is E0217):
   checked, and the result lands in the aggregate family's value slot — a
   heap aggregate in the static pool, a scalar the folded family carries —
   so the mention and lowering paths are the aggregate family's, byte for
-  byte. The law it evaluates under (every refusal is E0239, naming the
+  byte. The law it evaluates under (every refusal is E0240, naming the
   offending function or site):
 
   - **Purity.** The callee is a function whose body this compile holds — a

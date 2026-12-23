@@ -1,0 +1,29 @@
+// title: Escape whole-value move — the move chain in a churn loop
+//
+// A hot loop whose per-iteration struct is moved twice before its fields
+// are read: `let q = p` and `let r = q` are write-once read temps whose
+// only other mention binds another local, so the whole-value move widening
+// joins each target as a move-driven candidate and the copy sites rewrite
+// to per-field slot copies — rc-insert's local-copy discipline dups or
+// moves each heap field exactly as the object's field would have moved.
+// Under the base compiler each iteration allocates one object and dups it
+// twice; under the widened compiler the loop touches nothing but slots.
+//
+// Checksum: exact integer arithmetic over the moved fields.
+
+struct Node { id: i32, weight: i32 }
+
+fn main() -> i32 {
+  let n = 3000000;
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    let p = Node { id: i, weight: i * 2 };
+    let q = p;
+    let r = q;
+    acc += r.id as i64 + r.weight as i64;
+    i += 1;
+  }
+  println("checksum ${acc}");
+  0
+}

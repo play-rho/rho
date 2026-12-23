@@ -174,13 +174,13 @@ describe("rho run: the built-in host WebGL contexts", () => {
       assert.ok(!names.some((name) => name.startsWith("rho_webgl.")), `got ${names.join(", ")}`);
     }));
 
-  it("a broken fixture is a clean exit-1 error naming the file, before anything runs", () =>
+  it("a broken fixture is a clean usage refusal naming the file, before anything runs", () =>
     inScratch((dir) => {
       mkdirSync(join(dir, "fixtures"), { recursive: true });
       writeFileSync(join(dir, "fixtures", "bad.json"), '{"name": "x", "width": 8, "height": 8}');
       writeFileSync(join(dir, "prog.rho"), ROUNDTRIP);
       const result = rho("run", "--webgl-transcripts", join(dir, "fixtures"), join(dir, "prog.rho"));
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /error: .*bad\.json: 'calls' must be an array/);
       assert.equal(result.stdout, "");
     }));
@@ -189,7 +189,7 @@ describe("rho run: the built-in host WebGL contexts", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), ROUNDTRIP);
       const result = rho("run", "--webgl-transcripts", join(dir, "absent"), join(dir, "prog.rho"));
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /error: --webgl-transcripts cannot read/);
     }));
 
@@ -307,7 +307,7 @@ describe("rho run: the built-in host WebGL contexts", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), ROUNDTRIP);
       const result = rho("run", "--wasmtime", "--webgl-transcripts", FIXTURES, join(dir, "prog.rho"));
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(
         result.stderr,
         /error: --webgl-transcripts applies to the in-process engine only/,

@@ -293,13 +293,13 @@ describe("rho build --report: the report's bytes sum to the module the command w
     await inScratch(async (dir) => {
       writeFileSync(join(dir, "app.rho"), "fn main() -> i32 {\n  0\n}\n");
       const lib = rho("build", join(dir, "app.rho"), "--lib", "--report");
-      assert.equal(lib.status, 1);
+      assert.equal(lib.status, 2);
       assert.match(lib.stderr, /--lib writes an artifact set into --out <dir>; --report cannot combine with it/);
       const lonely = rho("build", join(dir, "app.rho"), "-o", join(dir, "c.wasm"), "--compare", "x.txt");
-      assert.equal(lonely.status, 1);
+      assert.equal(lonely.status, 2);
       assert.match(lonely.stderr, /--compare reads a previous --report/);
       const missing = rho("build", join(dir, "app.rho"), "-o", join(dir, "d.wasm"), "--report=nowhere.txt", "--compare", join(dir, "nope.txt"));
-      assert.equal(missing.status, 1);
+      assert.equal(missing.status, 2);
       assert.match(missing.stderr, /--compare cannot read/);
     });
   });
@@ -426,12 +426,12 @@ fn main() -> i32 {
       const build = rho("build", join(dir, "app.rho"), "-o", join(dir, "app.wasm"));
       assert.equal(build.status, 0, build.stderr);
       const prebuilt = rho("run", join(dir, "app.wasm"), "--report");
-      assert.equal(prebuilt.status, 1);
+      assert.equal(prebuilt.status, 2);
       assert.match(prebuilt.stderr, /--report shapes compilation/);
       const wasmtime = rho("run", join(dir, "app.rho"), "--wasmtime", "--report");
       // The wasmtime refusal fires before any compile (with or without a
       // wasmtime on PATH): the pair is refused by name.
-      assert.equal(wasmtime.status, 1);
+      assert.equal(wasmtime.status, 2);
       assert.match(wasmtime.stderr, /--report reads the in-process engine's counter table/);
     });
   });

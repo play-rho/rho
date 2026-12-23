@@ -254,6 +254,15 @@ interface DeclaredImport {
    * slots the section's rows record).
    */
   optional?: { slot: number };
+  /**
+   * A `throws`-marked group (`extern "ns" throws fn ...;`): the boundary
+   * catches the group's host exceptions into the row's own result composite
+   * (`Result[T, JsError]`). The glue flavor reads the mark to spell the
+   * import's Ok arm and to intern the JsError shape; the raw flavor keeps
+   * the pointer law's spelling either way — a raw host builds the Err arm
+   * itself.
+   */
+  throws?: boolean;
 }
 
 /**
@@ -369,6 +378,7 @@ function declarableMethods(
       paramNames: imp.paramNames,
       ...(imp.result !== undefined ? { result: imp.result } : {}),
       ...(imp.optional !== undefined ? { optional: imp.optional } : {}),
+      ...(imp.throws === true ? { throws: true } : {}),
     });
   }
   // The exported types (v7): the `#[export]`-annotated composites' shape

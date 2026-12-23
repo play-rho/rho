@@ -1,6 +1,6 @@
 // FuncEmitter's inlined element access as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_LOAD16X4_S, SUB_V128_LOAD16X4_U, SUB_V128_LOAD32X2_S, SUB_V128_LOAD32X2_U, SUB_V128_LOAD8X8_S, SUB_V128_LOAD8X8_U, SUB_V128_STORE } from "./ops.js";
+import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_LOAD16_U, SUB_ATOMIC_I32_LOAD8_U, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I32_STORE16, SUB_ATOMIC_I32_STORE8, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_LOAD16X4_S, SUB_V128_LOAD16X4_U, SUB_V128_LOAD32X2_S, SUB_V128_LOAD32X2_U, SUB_V128_LOAD8X8_S, SUB_V128_LOAD8X8_U, SUB_V128_STORE } from "./ops.js";
 import { FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { InlineAccess, SLOT_OF } from "./plan.js";
@@ -89,8 +89,11 @@ return class extends Base {
     const deferOrSet = (): void => {
       if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
     };
-    const memarg = (width: "i32" | "i64"): void => {
-      w.u32(width === "i64" ? 3 : 2).u32(0);
+    // The alignment immediate is the width's own natural alignment: 0 for
+    // the byte atomics, 1 for the 16-bit forms, 2 for i32, 3 for i64 — the
+    // log2 of the byte width, the proposal's memarg law.
+    const memarg = (width: "i8" | "i16" | "i32" | "i64"): void => {
+      w.u32(width === "i64" ? 3 : width === "i32" ? 2 : width === "i16" ? 1 : 0).u32(0);
     };
     switch (shape.kind) {
       case "atomicRegionBase": {
@@ -102,16 +105,29 @@ return class extends Base {
         return;
       }
       case "atomicLoad": {
+        // The narrow widths are i32 words: load8_u / load16_u zero-extend
+        // the byte or half into the i32 the site answers.
         pushArg(0);
-        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_LOAD : SUB_ATOMIC_I32_LOAD);
+        w.byte(OP_PREFIX_0FE).u32(
+          shape.width === "i64" ? SUB_ATOMIC_I64_LOAD
+          : shape.width === "i32" ? SUB_ATOMIC_I32_LOAD
+          : shape.width === "i16" ? SUB_ATOMIC_I32_LOAD16_U
+          : SUB_ATOMIC_I32_LOAD8_U,
+        );
         memarg(shape.width);
         deferOrSet();
         return;
       }
       case "atomicStore": {
+        // The narrow widths truncate the i32 operand to the byte or half.
         pushArg(0);
         pushArg(1);
-        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_STORE : SUB_ATOMIC_I32_STORE);
+        w.byte(OP_PREFIX_0FE).u32(
+          shape.width === "i64" ? SUB_ATOMIC_I64_STORE
+          : shape.width === "i32" ? SUB_ATOMIC_I32_STORE
+          : shape.width === "i16" ? SUB_ATOMIC_I32_STORE16
+          : SUB_ATOMIC_I32_STORE8,
+        );
         memarg(shape.width);
         return;
       }

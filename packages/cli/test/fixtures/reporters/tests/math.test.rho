@@ -1,0 +1,14 @@
+// title: Reporter Fixture Math
+
+import "std/test";
+
+// A passing suite: two recorded checks, main returns the suite's exit code.
+fn main() -> i32 {
+  let s = test.suiteNew();
+  let s = test.eqI32(s, "add carries", 4, 2 + 2);
+  let s = test.eqI32(s, "negation flips", -3, -3);
+  if test.failed(s) {
+    println(test.report(s));
+  }
+  test.exitCode(s)
+}

@@ -220,11 +220,13 @@ fn main() -> i32 {
   });
 
   it("the alloc-log build compiles byte-stable across runs", async () => {
-    // The node escapes into `sink`, so the allocation survives escape
-    // promotion and the log table has a site to file — an unused
-    // constructor would dissolve into frame slots and both builds would go
-    // alloc-free, identical.
-    const source = `struct Node { n: i32 }\nfn sink(n: Node) -> i32 { n.n }\nfn main() -> i32 { let a = Node { n: 1 }; sink(a) }`;
+    // The node escapes into an array store, so the allocation survives
+    // escape promotion and the log table has a site to file — an unused
+    // constructor would dissolve into frame slots, and since the whole-value
+    // move widening a by-value call argument dissolves too (`sink(a)` copies
+    // the slots into the callee's frame), both builds would go alloc-free,
+    // identical. Only a genuinely escaping use pins the log table here.
+    const source = `struct Node { n: i32 }\nfn main() -> i32 { let mut xs: Array[Node] = Array.new(); let a = Node { n: 1 }; xs.push(a); xs.get(0).n }`;
     const first = compile(source, { build: { allocLog: true } });
     const second = compile(source, { build: { allocLog: true } });
     assert.equal(first.ok, true);
@@ -233,6 +235,14 @@ fn main() -> i32 {
     // And the log build is NOT the release build: the table code is there.
     const plain = compile(source);
     assert.notDeepEqual([...first.wasm!], [...plain.wasm!]);
+    // The whole-value move's flip side: a struct consumed only by a by-value
+    // call argument dissolves into frame slots in BOTH builds — alloc-free,
+    // byte-identical, no table to file into.
+    const argOnly = `struct Node { n: i32 }\nfn sink(n: Node) -> i32 { n.n }\nfn main() -> i32 { let a = Node { n: 1 }; sink(a) }`;
+    const argLog = compile(argOnly, { build: { allocLog: true } });
+    const argPlain = compile(argOnly);
+    assert.equal(argLog.ok, true);
+    assert.deepEqual([...argLog.wasm!], [...argPlain.wasm!]);
   });
 
   it("the spec-string float formatters validate and answer under the alloc-log build", async () => {

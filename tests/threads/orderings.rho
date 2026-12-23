@@ -1,0 +1,78 @@
+// The orderings proof: two workers across a seq_cst message-passing
+// protocol, hundreds of rounds, deterministically.
+//
+// THE LITMUS. Worker 0 publishes: per round, store the round's payload
+// words (data0/data1, two cells a reorder or tear could split), THEN store
+// the round into the flag cell. Worker 1 reads: spin (park is not needed —
+// the flag may arrive while it computes) until the flag carries the round,
+// THEN load the payload cells and hold them against the round. The seq_cst
+// law is exactly that a reader observing the flag store also observes every
+// store the publisher made before it — so both payload words read the
+// round's pattern; any store reordered past the flag, or any read hoisted
+// ahead of the flag, shows up as `bad`. Rounds carry alternating payload
+// patterns (v, v+1 / two-word pair) so a stale read of the PREVIOUS round's
+// words also counts.
+//
+// Layout (the program's data area, parallel.dataBase() onward): data0 at
+// +0, data1 at +4, flag at +8, rounds done at +12, the reader's bad count
+// at +16, the reader's last-round ack at +20.
+import "std/atomic";
+import "std/parallel";
+
+const ROUNDS: i32 = 500;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = parallel.dataBase();
+  if workerId == 0 {
+    // The publisher: 500 rounds. Each round waits for the reader's ack of
+    // the previous round (a 0-read spin — the fresh region reads zero), so
+    // the reader is never mid-read when the payload flips, then stores the
+    // two payload words and the flag LAST (the seq_cst publish law).
+    let mut r = 1;
+    while r <= ROUNDS {
+      while atomic.loadI32(base + 20) != r - 1 {}
+      let a = if r % 2 == 0 { r } else { r * 2 };
+      let b = a + 1;
+      atomic.storeI32(base + 0, a);
+      atomic.storeI32(base + 4, b);
+      atomic.storeI32(base + 8, r);
+      r += 1;
+    }
+  } else if workerId == 1 {
+    // The reader: 500 rounds. Each round spins until the flag carries the
+    // round, THEN reads the payload and holds both words against the
+    // pattern; a misorder reads the old words or the new flag early — bad
+    // counts it. Ack the round (the publisher's gate), then next.
+    let mut r = 1;
+    let mut bad = 0;
+    while r <= ROUNDS {
+      while atomic.loadI32(base + 8) != r {}
+      let a = atomic.loadI32(base + 0);
+      let b = atomic.loadI32(base + 4);
+      let wa = if r % 2 == 0 { r } else { r * 2 };
+      if a != wa || b != wa + 1 {
+        bad += 1;
+      }
+      atomic.storeI32(base + 20, r);
+      r += 1;
+    }
+    atomic.storeI32(base + 16, bad);
+  }
+  0
+}
+
+fn main() -> i32 {
+  let base = parallel.dataBase();
+  // Both workers exit when the protocol finishes; wait for the reader's
+  // results, then for the publisher's last round (its writes are what the
+  // reader already verified — the flag at ROUNDS is the join point).
+  while atomic.loadI32(base + 16) == 0 && atomic.loadI32(base + 20) != ROUNDS {}
+  while atomic.loadI32(base + 8) != ROUNDS {}
+  let bad = atomic.loadI32(base + 16);
+  println("mp=ok rounds=${ROUNDS} bad=${bad}");
+  if bad != 0 {
+    return 1;
+  }
+  0
+}

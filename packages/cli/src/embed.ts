@@ -71,7 +71,7 @@ import {
 } from "@play-rho/compiler";
 import { installedStdRoot } from "@play-rho/compiler/node";
 import { generateGlue } from "./glue.js";
-import type { GlueCharSpec, GlueDebugCarry, GlueViewSpec, ModuleImport } from "./glue.js";
+import type { GlueCharSpec, GlueDebugCarry, GlueResultSpec, GlueViewSpec, ModuleImport } from "./glue.js";
 import { rhoCachedProjectCompile } from "./cache.js";
 import { findManifest, loadDependencyScopes, loadManifest, type BuildConfig, type WebConfig } from "./manifest.js";
 import type { HostLogLine, HostMode, ModeDecision } from "./hostmode.js";
@@ -707,6 +707,8 @@ export interface EmbedGlueOptions {
   views?: GlueViewSpec;
   /** The `[web.chars]` per-export char configuration, as the manifest parsed it. */
   chars?: GlueCharSpec;
+  /** The `[web.results]` per-export Result mode, as the manifest parsed it. */
+  results?: GlueResultSpec;
   /**
    * Module specifier of the externs host module, imported by the generated
    * module and handed to the glue as `imports`. Relative specifiers resolve
@@ -762,6 +764,7 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
     ...(options.hasMain ? { includeMain: true } : {}),
     ...(options.views !== undefined ? { views: options.views } : {}),
     ...(options.chars !== undefined ? { chars: options.chars } : {}),
+    ...(options.results !== undefined ? { results: options.results } : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
     ...(options.sourceMap !== undefined ? { sourceMap: options.sourceMap } : {}),
   });

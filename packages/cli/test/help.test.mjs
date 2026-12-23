@@ -66,13 +66,16 @@ const COMMANDS = ["build", "abi", "check", "dts", "run", "watch", "test", "bench
 
 /**
  * The one-screen budget for a page. Measured from this implementation: the
- * widest page is `rho help run` at the full 46 — the env-argv landing and
- * the build-identity landing (--build-info, --set, --build-id) filled it
- * together, the memory-statistics landing's --mem-report row took the
- * last line, and item 100's --opt row took the one after it — so the pin
- * trips only when a page stops being a page.
+ * widest page is `rho help build` at 48 — master's rows had it at the full
+ * 47 (the env-argv landing, the build-identity landing (--build-info,
+ * --set, --build-id), the memory-statistics landing's --mem-report row,
+ * item 100's --opt row, item 104's why-analyzer row
+ * (`rho build --report=why:std/json.parse`, the keep chain of one item)),
+ * and item 116's global output flags' row — appended to every page by the
+ * renderer — took the one after it — so the pin trips only when a page
+ * stops being a page.
  */
-const PAGE_LINE_CEILING = 46;
+const PAGE_LINE_CEILING = 48;
 
 /**
  * The universe of candidate flag spellings the probes draw from. Dispatcher
@@ -128,6 +131,9 @@ const FLAGS = [
   "--baseline",
   "--json",
   "--project",
+  "--reporter",
+  "--format",
+  "--verbose",
   "--version",
 ];
 const DISPATCH_FLAGS = ["--help", "-h", "--explain", "--version", "-v", "-V", "version"];
@@ -450,7 +456,9 @@ describe("help surface laws", () => {
 
   it("an unknown flag names the accepted flags and the command's own manual", async () => {
     const r = await rho(probeDir, ["run", "--frobnicate"]);
-    assert.equal(r.code, 1);
+    // The usage-refusal law: an unknown flag exits 2, distinct from a
+    // compile failure's 1.
+    assert.equal(r.code, 2);
     assert.match(r.stderr, /error: unknown flag '--frobnicate' for 'rho run'/);
     assert.match(r.stderr, /accepted flags: /);
     assert.match(r.stderr, /run 'rho help run' for this command's manual/);
@@ -497,20 +505,20 @@ describe("refusal cures: did-you-mean suggestions and the help command's own edg
 
   it("a typo'd flag names the closest real flag; a distant one guesses nothing", async () => {
     const near = await run(["build", "ok.rho", "--max-page", "4"]);
-    assert.equal(near.code, 1);
+    assert.equal(near.code, 2);
     assert.match(near.stderr, /error: unknown flag '--max-page' for 'rho build' — did you mean '--max-pages'\?/);
 
     // A short flag suggests only its own case-variant, and only when the
     // case-variant exists on this command.
     const q = await run(["test", "-Q"]);
-    assert.equal(q.code, 1);
+    assert.equal(q.code, 2);
     assert.match(q.stderr, /error: unknown flag '-Q' for 'rho test' — did you mean '-q'\?/);
     const qBuild = await run(["build", "ok.rho", "-Q"]);
-    assert.equal(qBuild.code, 1);
+    assert.equal(qBuild.code, 2);
     assert.doesNotMatch(qBuild.stderr, /did you mean/, "build has no -q: '-Q' must not guess '-o'");
 
     const far = await run(["build", "ok.rho", "--zzzqqq"]);
-    assert.equal(far.code, 1);
+    assert.equal(far.code, 2);
     assert.doesNotMatch(far.stderr, /did you mean/, "nothing sits close: no suggestion");
     // The suggestion is additive: the hint and the manual pointer stay.
     assert.match(near.stderr, /accepted flags: /);
@@ -519,21 +527,21 @@ describe("refusal cures: did-you-mean suggestions and the help command's own edg
 
   it("a typo'd command name names the closest command, at the dispatcher and in rho help", async () => {
     const dispatcher = await run(["buld"]);
-    assert.equal(dispatcher.code, 1);
+    assert.equal(dispatcher.code, 2);
     assert.match(dispatcher.stderr, /error: unknown command 'buld' — did you mean 'build'\?/);
     // The known-commands list stays the no-suggestion cure.
     const stranger = await run(["frobnicate"]);
-    assert.equal(stranger.code, 1);
+    assert.equal(stranger.code, 2);
     assert.doesNotMatch(stranger.stderr, /did you mean/);
 
     const viaHelp = await run(["help", "tst"]);
-    assert.equal(viaHelp.code, 1);
+    assert.equal(viaHelp.code, 2);
     assert.match(viaHelp.stderr, /error: unknown command 'tst' — did you mean 'test'\?/);
   });
 
   it("'rho help <command>' takes one topic: an extra argument is refused, a later --help is not", async () => {
     const extra = await run(["help", "build", "extra"]);
-    assert.equal(extra.code, 1);
+    assert.equal(extra.code, 2);
     assert.equal(
       extra.stderr,
       "error: unexpected argument 'extra' for 'rho help' — it takes one command name; 'rho help' with none prints the command list\n",

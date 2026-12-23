@@ -547,9 +547,9 @@ return class extends Base {
       // — its slots are the const-argument positions.
       if (constParams?.includes(te.name) === true && te.typeArgs.length === 0) {
         this.error(
-          `'${te.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${te.name}]', '[f64; ${te.name}]') (E0239)`,
+          `'${te.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${te.name}]', '[f64; ${te.name}]') (E0244)`,
           te.span,
-          "E0239",
+          "E0244",
         );
       }
       return;
@@ -622,17 +622,17 @@ return class extends Base {
                 // type — the declaration spells the const head.
                 const owner = where.includes("of function") ? "the function" : "the declaration";
                 this.error(
-                  `'${arg.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of ${owner} — a dimension is a value, not a type: declare it 'const ${arg.name}: i32' on ${owner} to take the constant (E0239)`,
+                  `'${arg.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of ${owner} — a dimension is a value, not a type: declare it 'const ${arg.name}: i32' on ${owner} to take the constant (E0244)`,
                   arg.span,
-                  "E0239",
+                  "E0244",
                 );
                 continue;
               }
             }
             this.error(
-              `the slot fills '${decl.typeParams![i]}', a const parameter of '${te.name}', and takes a constant expression — a literal, a const item, or arithmetic over those (E0239)`,
+              `the slot fills '${decl.typeParams![i]}', a const parameter of '${te.name}', and takes a constant expression — a literal, a const item, or arithmetic over those (E0244)`,
               arg.span,
-              "E0239",
+              "E0244",
             );
             continue;
           }
@@ -700,26 +700,26 @@ return class extends Base {
       case "IdentExpr":
         if (params.includes(expr.name) || this.consts.has(expr.name)) return;
         this.error(
-          `'${expr.name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0239)`,
+          `'${expr.name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0244)`,
           expr.span,
-          "E0239",
+          "E0244",
         );
         return;
       case "PathExpr": {
         const name = expr.segments.join(".");
         if (this.consts.has(name)) return;
         this.error(
-          `'${name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0239)`,
+          `'${name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0244)`,
           expr.span,
-          "E0239",
+          "E0244",
         );
         return;
       }
       default:
         this.error(
-          `this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0239)`,
+          `this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0244)`,
           expr.span,
-          "E0239",
+          "E0244",
         );
     }
   }
@@ -1149,9 +1149,9 @@ return class extends Base {
         const n = Number(folded.value);
         if (!(n >= 1)) {
           this.error(
-            `the fixed-array length folds to ${constArgText(folded)} — a fixed array holds at least one element (E0239)`,
+            `the fixed-array length folds to ${constArgText(folded)} — a fixed array holds at least one element (E0244)`,
             typeExpr.lengthExpr.span,
-            "E0239",
+            "E0244",
           );
           return { kind: "error" };
         }
@@ -1187,9 +1187,9 @@ return class extends Base {
       // the const slots are the ones that take constants (`Mat[3, 4]`, the
       // fixed-array length), and this is not one.
       this.error(
-        `a constant expression names a value, not a type — this slot takes a type; the constant belongs at a const-argument position ('Mat[3, 4]', '[f64; N]') (E0239)`,
+        `a constant expression names a value, not a type — this slot takes a type; the constant belongs at a const-argument position ('Mat[3, 4]', '[f64; N]') (E0244)`,
         typeExpr.span,
-        "E0239",
+        "E0244",
       );
       return { kind: "error" };
     }
@@ -1205,9 +1205,9 @@ return class extends Base {
       // refusal says so instead of the plain unknown-type voice.
       if (this.constBindings?.has(typeExpr.name) === true) {
         this.error(
-          `'${typeExpr.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${typeExpr.name}]', '[f64; ${typeExpr.name}]') (E0239)`,
+          `'${typeExpr.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${typeExpr.name}]', '[f64; ${typeExpr.name}]') (E0244)`,
           typeExpr.span,
-          "E0239",
+          "E0244",
         );
         return { kind: "error" };
       }

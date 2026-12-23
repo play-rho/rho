@@ -660,7 +660,175 @@ fn main() -> i32 {
     assert.equal(lens.length, 1, "the outer loop's length call survives");
     // Scoped to the consuming loop (the build loop hoists after the perf12
     // presize rewrite): the nested guarded push still refuses the OUTER
-    // loop's hoist wholesale.
+    // loop's hoist — the push's receiver is the loop's own array, so the
+    // stage-C alias chase poisons exactly that receiver.
     assert.equal(countHoistedInLoop(nest.body, 1), 0, "no hoist annotation under the nested mutation");
+  });
+
+  it("stage B: an escaping allocation in the loop no longer refuses the other receivers", async () => {
+    // The item-99 stage-B widening: allocStruct/allocEnum/allocClosure/
+    // concatN/storeField/dropField are provably header-neutral (a fresh
+    // object has no aliases; a field store touches a struct's own field
+    // words; a drop writes only a +0 strong count), so the allocation-shaped
+    // loop hoists the sites whose receivers it cannot touch. The push's own
+    // receiver stays per-iteration by the stage-C judge (the call names the
+    // array itself).
+    const source = `fn fill(n: i32) -> i32 {
+  let mut xs: Array[i32] = Array.new(n, 0);
+  let mut boxes: Array[Bx] = [];
+  let mut i = 0;
+  let mut state = 123456789;
+  while i < n {
+    state = state * 1103515245 + 12345;
+    let b = Bx { v: (state >> 16) & 1023 };
+    boxes.push(b);
+    xs.set(i, xs.get(i) + (b.v & 255));
+    i += 1;
+  }
+  let mut s: i64 = 0;
+  let mut k = 0;
+  while k < n {
+    s = s + xs.get(k) as i64;
+    k += 1;
+  }
+  s as i32 + boxes.get(0).v
+}
+struct Bx { v: i32 }
+fn main() -> i32 {
+  fill(64)
+}
+`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const fill = result.ir!.funcs.find((f) => f.name === "fill")!;
+    // The consuming loop is index 1 among fill's top-level whiles (0 is the
+    // boxes build loop presize materialized... it stays a push loop here, so
+    // the consuming loop is index 0's successor); count only the loop whose
+    // body allocates.
+    assert.ok(countHoistedInLoop(fill.body, 0) >= 2, "the xs sites hoist beside the escaping allocation");
+    const instance = await instantiateRho(result.wasm!.slice());
+    (instance.exports.main as () => number | bigint)();
+  });
+
+  it("stage B: a string append beside array sites keeps the arrays hoisted", () => {
+    // concatN/rho_str_concat allocate fresh strings — header-neutral for the
+    // other receivers; the string accumulator itself is poisoned by the same
+    // call (its receiver rides the call's arguments).
+    const source = `fn render(n: i32) -> i32 {
+  let mut xs: Array[i32] = Array.new(n, 7);
+  let mut out = "";
+  let mut i = 0;
+  while i < n {
+    out += "\${xs.get(i)}";
+    i += 1;
+  }
+  out.len() as i32 + xs.get(0)
+}
+fn main() -> i32 {
+  render(16)
+}
+`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const render = result.ir!.funcs.find((f) => f.name === "render")!;
+    assert.ok(countHoistedInLoop(render.body, 0) >= 1, "the array sites hoist beside the string append");
+  });
+
+  it("stage C: a scalar-only foreign call no longer refuses the receivers", async () => {
+    // The item-99 stage-C widening: a call whose every argument is a scalar
+    // cannot reach any heap object (rho locals escape only through call
+    // arguments and closure captures), so the loop's array sites hoist. The
+    // callee is past the inliner's budget (three loops of its own).
+    const source = `fn mix(a: i32, b: i32) -> i32 {
+  let mut t = a;
+  let mut i = 0;
+  while i < 8 {
+    t += i * b;
+    i += 1;
+  }
+  while i < 16 {
+    t += i + b;
+    i += 1;
+  }
+  while i < 24 {
+    t += i - b;
+    i += 1;
+  }
+  t
+}
+fn drive(n: i32) -> i32 {
+  let mut xs: Array[i32] = Array.new(n, 0);
+  let mut i = 0;
+  let mut state = 7;
+  while i < n {
+    state = mix(state, i & 255);
+    xs.set(i, state & 4095);
+    i += 1;
+  }
+  let mut s = 0;
+  let mut k = 0;
+  while k < n {
+    s += xs.get(k);
+    k += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  drive(32)
+}
+`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const drive = result.ir!.funcs.find((f) => f.name === "drive")!;
+    assert.ok(countHoistedInLoop(drive.body, 1) >= 2, "the array sites hoist beside the scalar call");
+    const instance = await instantiateRho(result.wasm!.slice());
+    (instance.exports.main as () => number | bigint)();
+  });
+
+  it("stage C: a call naming another heap local of unknown root still refuses", () => {
+    // The alias chase is conservative where identity is unknown: a heap
+    // parameter (or any multi-write heap local) may alias the receiver, so a
+    // call passing it poisons the receiver even though the names differ.
+    const source = `fn touch(xs: Array[i32], k: i32) -> i32 {
+  let mut t = 0;
+  let mut i = 0;
+  while i < 8 {
+    t += i * k;
+    i += 1;
+  }
+  while i < 16 {
+    t += i + k;
+    i += 1;
+  }
+  while i < 24 {
+    t += i - k;
+    i += 1;
+  }
+  t + xs.len() as i32
+}
+fn drive(n: i32, other: Array[i32]) -> i32 {
+  let mut xs: Array[i32] = Array.new(n, 0);
+  let mut i = 0;
+  while i < n {
+    xs.set(i, touch(other, i));
+    i += 1;
+  }
+  xs.get(0)
+}
+fn main() -> i32 {
+  let mut other: Array[i32] = Array.new(4, 1);
+  other.push(2);
+  drive(4, other)
+}
+`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const drive = result.ir!.funcs.find((f) => f.name === "drive")!;
+    // `other` is a heap parameter (unknown root, may alias xs's fresh
+    // object under no law this pass has), so the touch call poisons xs.
+    assert.equal(countHoistedInLoop(drive.body, 0), 0, "the unknown-root heap argument refuses the receiver");
   });
 });

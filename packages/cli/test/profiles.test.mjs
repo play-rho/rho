@@ -163,7 +163,7 @@ describe("build profiles", () => {
       assert.equal(result.status, 0, result.stderr);
       assert.ok(existsSyncFor(join(project, "target", "keeper", "keeper.d.ts")), "declarations written");
       const refused = rhoIn(project, "run", "--wasmtime", "--profile", "hooky");
-      assert.equal(refused.status, 1);
+      assert.equal(refused.status, 2);
       assert.match(refused.stderr, /oom = "hook" needs the in-process engine/);
     }));
 
@@ -284,7 +284,7 @@ describe("build profiles", () => {
       );
       for (const command of ["build", "run", "test", "package"]) {
         const result = rhoIn(project, command, "--profile", "prod");
-        assert.equal(result.status, 1, `${command} should fail`);
+        assert.equal(result.status, 2, `${command} should fail`);
         assert.match(result.stderr, /error: unknown profile 'prod' — rho\.toml defines: 'release'/);
       }
     }));
@@ -293,7 +293,7 @@ describe("build profiles", () => {
     inScratch(async (dir) => {
       const project = makeProject(dir, "plain");
       const result = rhoIn(project, "build", "--profile", "release");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /unknown profile 'release' — rho\.toml has no \[profiles\.<name>\] tables/);
     }));
 
@@ -302,7 +302,7 @@ describe("build profiles", () => {
       const file = join(dir, "solo.rho");
       writeFileSync(file, SMALL);
       const result = rhoIn(dir, "build", file, "--profile", "release");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /--profile 'release' needs a rho\.toml project/);
     }));
 
@@ -322,7 +322,7 @@ describe("build profiles", () => {
         ].join("\n"),
       );
       const result = rhoIn(project, "build", "--profile", "tiny");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(
         result.stderr,
         /error: profile 'tiny' sets fixed-memory, but \[build\] sets max-pages = 8 — fixed-memory pins the memory maximum at initial-pages/,
@@ -344,7 +344,7 @@ describe("build profiles", () => {
         ].join("\n"),
       );
       const result = rhoIn(project, "build", "--profile", "big");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(
         result.stderr,
         /error: profile 'big' sets max-pages = 16, but \[build\] sets fixed-memory/,
@@ -428,7 +428,7 @@ describe("build profiles", () => {
     inScratch(async (dir) => {
       const project = makeProject(dir, "hooked", ['[profiles.hook]', 'oom = "hook"', ""].join("\n"));
       const refused = rhoIn(project, "run", "--wasmtime", "--profile", "hook");
-      assert.equal(refused.status, 1);
+      assert.equal(refused.status, 2);
       assert.match(refused.stderr, /needs the in-process engine; wasmtime cannot provide the hook/);
       const fine = rhoIn(project, "run", "--profile", "hook");
       assert.equal(fine.status, 0, fine.stderr);

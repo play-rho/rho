@@ -26,6 +26,44 @@
 /// is one address word in a struct; make them before the workers start
 /// and use raw addresses inside worker code).
 ///
+/// THE ORDERINGS (what a read observes). Every operation in this unit is
+/// SEQUENTIALLY CONSISTENT — the one ordering the wasm threads proposal
+/// gives its atomic instructions, and the only ordering this surface
+/// spells: there is no acquire/release pair to reach for, no unordered
+/// relaxed load (a plain load over the shared region is not part of the
+/// surface at all — the region's words move only through these atomics).
+/// All of the atomics of every width take part in ONE total order over all
+/// sequentially consistent operations, so a protocol needs no fences: a
+/// reader that observes a flag store also observes every store the
+/// publisher made before it (the store-then-flag / flag-then-read shape —
+/// the two-worker orderings proof in tests/threads/orderings.rho pins it
+/// across hundreds of rounds), an rmw reads the last write in that order,
+/// and a cas claims exactly once. The wait/notify pair inherits the same
+/// order: the publish's store lands before its notify wakes anyone, and a
+/// parked reader that sees the flag's old value keeps waiting exactly
+/// while that value stands.
+///
+/// THE WIDTH MATRIX (what each width carries). The proposal gives the
+/// narrow widths loads and stores only — no read-modify-write, no cas, no
+/// wait below 32 bits — and this surface spells exactly that matrix:
+///
+///   width   load        store       rmw/cas/poll
+///   8       loadI8      storeI8     — (none below 32)
+///   16      loadI16     storeI16    — (none below 32)
+///   32      loadI32     storeI32    addI32 subI32 andI32 orI32 xorI32
+///                                   xchgI32 casI32 pollI32 notifyI32
+///   64      loadI64     storeI64    addI64 subI64 andI64 orI64 xorI64
+///                                   xchgI64 casI64 pollI64
+///
+/// A narrow load ZERO-EXTENDS the byte or half into the i32 it answers; a
+/// narrow store TRUNCATES its i32 operand to the byte or half it writes
+/// (the value's high words are the caller's discipline). Narrow accesses
+/// need their natural alignment (1 for bytes, 2 for halves); the 32-bit
+/// family needs 4, the 64-bit family 8 — the program's layout law, and a
+/// misaligned wide cell traps in the engine. Every width shares the one
+/// seq_cst total order; mixing widths over one protocol cell is legal and
+/// keeps the orderings above.
+///
 /// THE PROTOCOL (who waits for whom). Every operation here is sequentially
 /// consistent, so a flag protocol needs no fences: workers publish with
 /// `storeI32`/`addI32`, the main thread observes with a spin (`while
@@ -122,6 +160,41 @@
 #[cfg(threads)]
 pub fn regionBase() -> i32 {
   atomic_region_base()
+}
+
+// ---------------------------------------------- narrow loads / stores ---
+
+/// Atomically load the BYTE at `addr`, zero-extended into the i32 answered:
+/// the narrow width's read (the proposal gives the byte and half widths
+/// loads and stores only — the rmw family and the wait live at 32 and 64).
+/// One seq_cst total order with every other atomic here.
+#[cfg(threads)]
+pub fn loadI8(addr: i32) -> i32 {
+  atomic_load_i8(addr)
+}
+
+/// Atomically load the HALF (two bytes) at `addr`, zero-extended into the
+/// i32 answered (see loadI8 for the narrow law; `addr` 2-aligned keeps the
+/// access unexceptional).
+#[cfg(threads)]
+pub fn loadI16(addr: i32) -> i32 {
+  atomic_load_i16(addr)
+}
+
+/// Atomically store the low byte of `v` into the byte at `addr` (the
+/// narrow width's write; the high words of `v` are the caller's own
+/// value discipline). One seq_cst total order with every other atomic.
+#[cfg(threads)]
+pub fn storeI8(addr: i32, v: i32) {
+  atomic_store_i8(addr, v)
+}
+
+/// Atomically store the low half of `v` into the half at `addr` (see
+/// storeI8 for the narrow law; `addr` 2-aligned keeps the access
+/// unexceptional).
+#[cfg(threads)]
+pub fn storeI16(addr: i32, v: i32) {
+  atomic_store_i16(addr, v)
 }
 
 // ------------------------------------------------------- i32 surface ---
@@ -331,6 +404,34 @@ impl AtomicI32 {
   #[cfg(threads)]
   pub fn load(self) -> i32 {
     loadI32(self.addr)
+  }
+
+  /// Atomically load the BYTE at the handle's address, zero-extended (see
+  /// loadI8 — the narrow width carries loads and stores only).
+  #[cfg(threads)]
+  pub fn load8(self) -> i32 {
+    loadI8(self.addr)
+  }
+
+  /// Atomically load the HALF at the handle's address, zero-extended (see
+  /// loadI16).
+  #[cfg(threads)]
+  pub fn load16(self) -> i32 {
+    loadI16(self.addr)
+  }
+
+  /// Atomically store the low byte of `v` at the handle's address (see
+  /// storeI8).
+  #[cfg(threads)]
+  pub fn store8(self, v: i32) {
+    storeI8(self.addr, v)
+  }
+
+  /// Atomically store the low half of `v` at the handle's address (see
+  /// storeI16).
+  #[cfg(threads)]
+  pub fn store16(self, v: i32) {
+    storeI16(self.addr, v)
   }
 
   /// Atomically store `v` into the cell (see storeI32).
@@ -579,10 +680,22 @@ fn barrierParties(base: i32) -> i32 {
 /// next round's call in a `mut` local:
 ///
 /// ```rho
-/// let mut sense = 0;
-/// while running {
-///   // ... this round's work ...
-///   sense = atomic.barrierWait(base, sense);
+/// #[cfg(threads)]
+/// fn workRounds(base: i32, mut sense: i32, count: i32) -> i32 {
+///   let mut done = 0;
+///   while done < count {
+///     // ... this round's work ...
+///     sense = atomic.barrierWait(base, sense);
+///     done += 1;
+///   }
+///   sense
+/// }
+///
+/// #[cfg(not(threads))]
+/// fn workRounds(base: i32, mut sense: i32, count: i32) -> i32 {
+///   let _ = base;
+///   let _ = count;
+///   sense
 /// }
 /// ```
 ///

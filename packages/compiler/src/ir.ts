@@ -1089,6 +1089,16 @@ export interface IrFunc {
       /** The slot in the module's exported optional-extern table (table 1). */
       slot: number;
     };
+    /**
+     * Declared `throws` (`extern "ns" throws fn ...;`): the boundary catches
+     * the group's host exceptions into the extern's own Result — the
+     * function's retType IS the wrapped `Result[T, JsError]` the checker
+     * built, and this mark is what the section's import row records so a
+     * generated glue knows to catch and build the Err arm
+     * (`JsError { name, message }`). Absent for the default law: the host
+     * exception propagates uncaptured.
+     */
+    throws?: boolean;
   };
   /**
    * Source span of the declaration's name, when this function was lowered

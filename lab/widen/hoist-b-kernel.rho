@@ -1,0 +1,46 @@
+// title: Hoist stage B — the allocation-shaped loop
+//
+// A hot loop whose body allocates an escaping box (an allocStruct pushed
+// into a collection, so escape promotion refuses it and the allocation
+// survives to the loop) between array element accesses on two other
+// receivers. The strict hoist scan rejected the whole loop on the
+// allocation; the stage-B widening admits the header-neutral kinds and the
+// xs/ys sites hoist (4 header reads per iteration fall to 4 reads once per
+// loop entry). The push itself keeps its per-iteration header traffic by
+// design (the length genuinely changes).
+//
+// Checksum: exact integer arithmetic over the filled arrays — order-free.
+
+fn main() -> i32 {
+  let n = 4000000;
+  let mut xs: Array[i32] = Array.new(n, 0);
+  let mut ys: Array[i32] = Array.new(n, 0);
+  let mut boxes: Array[Bx] = [];
+  let mut i = 0;
+  let mut state = 123456789;
+  while i < n {
+    state = state * 1103515245 + 12345;
+    let b = Bx { v: (state >> 16) & 1023 };
+    boxes.push(b);
+    xs.set(i, xs.get(i) + ((b.v & 255)));
+    ys.set(i, ys.get(i) ^ ((state & 255)));
+    i += 1;
+  }
+  let mut s: i64 = 0;
+  let mut k = 0;
+  while k < n {
+    s = s + xs.get(k) as i64 + ys.get(k) as i64;
+    k += 256;
+  }
+  let mut t: i64 = 0;
+  let mut j = 0;
+  while j < 64 {
+    t = t + boxes.get(j).v as i64;
+    j += 1;
+  }
+  let total = s + t;
+  println("checksum ${total}");
+  0
+}
+
+struct Bx { v: i32 }

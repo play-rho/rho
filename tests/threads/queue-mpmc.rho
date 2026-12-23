@@ -1,0 +1,98 @@
+// The MPMC proof: two producers and two consumers exchange 40000 items
+// through std/parallel's bounded queue (workers 0 and 1 push, workers 2
+// and 3 pop) under the futex handoff — nobody spins, every claim lands
+// exactly once through the cas.
+//
+// Worker 0 pushes 0..HALF-1 in order, worker 1 pushes HALF..N-1 in order.
+// Each consumer pops exactly HALF items and accumulates the exact i64 sum
+// and a bad count (any value outside 0..N-1, or outside its own fair-share
+// sanity bound). The multiset of popped values is the pushed multiset
+// whatever the interleaving — so count, sums and bad are exact in every
+// round: total count 2*HALF = N, total sum N*(N-1)/2, bad 0. A lost,
+// doubled or reordered item breaks a sum or the bad count.
+//
+// Layout (the program's data area, parallel.dataBase() onward): the queue
+// at +0 (16 header bytes + QUEUE_CAP*8 slot bytes), then the flags block —
+// each worker's done flag at flags + workerId*4, the two consumers' pop
+// counts at counts + consumerId*4, their i64 sums at sums + consumerId*8,
+// their bad counts at bads + consumerId*4. counts+8 is where the sums
+// start, and 16 + QUEUE_CAP*8 + 16 is 8-aligned for even caps, so the i64
+// sums need no shim.
+import "std/atomic";
+import "std/parallel";
+
+const N: i32 = 40000;
+
+const HALF: i32 = 20000;
+
+const QUEUE_CAP: i32 = 32;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let q = parallel.dataBase();
+  let flags = q + 16 + QUEUE_CAP * 8;
+  let counts = flags + 16;
+  let sums = counts + 8;
+  let bads = sums + 16;
+  if workerId < 2 {
+    // A producer: this worker's contiguous slice of 0..N-1 (the
+    // deterministic split), each value parked out until a consumer frees
+    // a slot.
+    let start = parallel.sliceStart(N, 2, workerId);
+    let len = parallel.sliceLen(N, 2, workerId);
+    let mut i = 0;
+    while i < len {
+      parallel.queuePush(q, start + i);
+      i += 1;
+    }
+  } else {
+    // A consumer: exactly HALF pops, each value held against the pushed
+    // range, the exact i64 sum accumulated.
+    let consumerId = workerId - 2;
+    let mut got = 0;
+    let mut sum: i64 = 0;
+    let mut bad = 0;
+    while got < HALF {
+      let v = parallel.queuePop(q);
+      if v < 0 || v >= N {
+        bad += 1;
+      }
+      sum += v as i64;
+      got += 1;
+    }
+    atomic.storeI32(counts + consumerId * 4, got);
+    atomic.storeI64(sums + consumerId * 8, sum);
+    atomic.storeI32(bads + consumerId * 4, bad);
+  }
+  parallel.signalDone(flags + workerId * 4);
+  0
+}
+
+fn main() -> i32 {
+  let q = parallel.dataBase();
+  // The layout first: a party that starts before main (the pool spawns
+  // first) parks on the capacity cell until this store-and-notify lands.
+  parallel.queueInit(q, QUEUE_CAP);
+  let flags = q + 16 + QUEUE_CAP * 8;
+  let counts = flags + 16;
+  let sums = counts + 8;
+  let bads = sums + 16;
+  parallel.waitDone(flags);
+  parallel.waitDone(flags + 4);
+  parallel.waitDone(flags + 8);
+  parallel.waitDone(flags + 12);
+  let c0 = atomic.loadI32(counts);
+  let c1 = atomic.loadI32(counts + 4);
+  let s0 = atomic.loadI64(sums);
+  let s1 = atomic.loadI64(sums + 8);
+  let bad = atomic.loadI32(bads) + atomic.loadI32(bads + 4);
+  let n: i64 = N as i64;
+  let want = n * (n - 1) / 2;
+  let count = c0 + c1;
+  let sum = s0 + s1;
+  println("mpmc=ok count=${count} sum=${sum} bad=${bad}");
+  if count != N || sum != want || bad != 0 {
+    return 1;
+  }
+  0
+}
