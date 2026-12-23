@@ -89,8 +89,33 @@
  * operand must be byte-uniform so every lane's byte op equals the scalar's
  * masked byte op). Integer division and remainder refuse (no per-lane trap
  * exists); casts and bit reinterpretations refuse (no convert op in the
- * tier's vocabulary). Loop-invariant scalar operands splat per iteration —
- * the same shape the hand-spelled loop produces.
+ * tier's vocabulary). A binop carrying a narrow-law mask refuses everywhere
+ * but the Bytes windows: the word-slot narrow arrays (u16/i16/i8 — the
+ * elements ride full 4-byte words) mask every op at production, and a
+ * rewrite that kept the unmasked 32-bit lane op would store words the
+ * scalar twin never produces (the reads are raw). Loop-invariant scalar
+ * operands splat per iteration — the same shape the hand-spelled loop
+ * produces.
+ *
+ * THE WIDENED OPS (the families the loop's own ops name, each exact where it
+ * rides): the shifts — scalar `<<` over i32 windows maps onto the
+ * i32x4 shifts and over i64 windows onto the i64x2 shifts for ANY loop-
+ * invariant count, because both sides take the count modulo the lane width
+ * by the same wasm law (i32: mod 32, i64: mod 64), and the count rides the
+ * lane instruction as the scalar i32 operand it already is — no splat exists
+ * for a shift. Over Bytes the shift count must be a CONSTANT with
+ * `count & 31 < 8` (the scalar result masks to the byte after shifting by
+ * `count mod 32`, the lane shifts by `count mod 8`; the two agree for every
+ * byte exactly when the mod-32 count is already below the lane width), and
+ * the signed byte shift refuses outright — a byte lane at 0x80 reads as
+ * negative i8 and the lane's arithmetic shift answers a different byte than
+ * the scalar's unsigned shift. The rounding family: scalar
+ * ceil/floor/trunc/nearest over f32/f64 windows are the same IEEE rounding
+ * per lane, one lane instruction each, bit-identical to the scalar twin.
+ * Everything else with a lane twin but no scalar shape in the map (the
+ * saturating adds, the narrows, the compares' masks, the dot, popcount —
+ * whose method surface is i32/i64/u32/u64-only, never a byte element)
+ * keeps refusing — no scalar spelling produces them.
  *
  * The rewrite doubles the body (main + tail), so the size budget and the
  * per-function cap mirror the unroll passes'. Candidates are collected for
@@ -123,7 +148,7 @@ const NUM_LIMIT = 1 << 30;
  * the proof: the length stability ends where they begin.
  */
 const LENGTH_PRESERVING =
-  /^(rho_array_get|rho_array_get1|rho_array_get8|rho_array_set|rho_array_set1|rho_array_set8|rho_array_set8f|rho_bytes_get|rho_bytes_set|rho_array_len|rho_bytes_len|rho_simd_load_f32x4|rho_simd_store_f32x4|rho_simd_load_i32x4|rho_simd_store_i32x4|rho_simd_load_f64x2|rho_simd_store_f64x2|rho_simd_load_i64x2|rho_simd_store_i64x2|rho_simd_bytes_load_f32x4|rho_simd_bytes_store_f32x4|rho_simd_bytes_load_i32x4|rho_simd_bytes_store_i32x4|rho_simd_bytes_load_f64x2|rho_simd_bytes_store_f64x2|rho_simd_bytes_load_i64x2|rho_simd_bytes_store_i64x2|rho_simd_bytes_load_i16x8|rho_simd_bytes_store_i16x8|rho_simd_bytes_load_i8x16|rho_simd_bytes_store_i8x16|rho_simd_bytes_load_ext8x8_s|rho_simd_bytes_load_ext8x8_u|rho_simd_bytes_load_ext16x4_s|rho_simd_bytes_load_ext16x4_u|rho_simd_bytes_load_ext32x2_s|rho_simd_bytes_load_ext32x2_u)(_unchecked)?(_b)?$/;
+  /^(rho_array_get|rho_array_get1|rho_array_get8|rho_array_get8f|rho_array_set|rho_array_set1|rho_array_set8|rho_array_set8f|rho_bytes_get|rho_bytes_set|rho_array_len|rho_bytes_len|rho_simd_load_f32x4|rho_simd_store_f32x4|rho_simd_load_i32x4|rho_simd_store_i32x4|rho_simd_load_f64x2|rho_simd_store_f64x2|rho_simd_load_i64x2|rho_simd_store_i64x2|rho_simd_bytes_load_f32x4|rho_simd_bytes_store_f32x4|rho_simd_bytes_load_i32x4|rho_simd_bytes_store_i32x4|rho_simd_bytes_load_f64x2|rho_simd_bytes_store_f64x2|rho_simd_bytes_load_i64x2|rho_simd_bytes_store_i64x2|rho_simd_bytes_load_i16x8|rho_simd_bytes_store_i16x8|rho_simd_bytes_load_i8x16|rho_simd_bytes_store_i8x16|rho_simd_bytes_load_ext8x8_s|rho_simd_bytes_load_ext8x8_u|rho_simd_bytes_load_ext16x4_s|rho_simd_bytes_load_ext16x4_u|rho_simd_bytes_load_ext32x2_s|rho_simd_bytes_load_ext32x2_u)(_unchecked)?(_b)?$/;
 
 /**
  * The builds whose length law the chase takes: Array.new(count, value) —
@@ -227,7 +252,8 @@ function laneOpOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam
   }
   if (flavor === "i64") {
     // The wrapping integer ops of the 64-bit lanes: add/sub/mul wrap per
-    // lane exactly like scalar i64; the bitwise ops are lane-blind.
+    // lane exactly like scalar i64; the bitwise ops are lane-blind; the
+    // shifts take the count modulo 64 on both sides of the map.
     if (wasm !== "i64") return undefined;
     switch (op) {
       case "add":
@@ -242,6 +268,12 @@ function laneOpOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam
         return { lane: "i64x2_or", fam: "i64x2" };
       case "xor":
         return { lane: "i64x2_xor", fam: "i64x2" };
+      case "shl":
+        return { lane: "i64x2_shl", fam: "i64x2" };
+      case "shr_s":
+        return { lane: "i64x2_shr_s", fam: "i64x2" };
+      case "shr_u":
+        return { lane: "i64x2_shr_u", fam: "i64x2" };
       default:
         return undefined;
     }
@@ -261,9 +293,29 @@ function laneOpOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam
       return { lane: "i32x4_or", fam: "i32x4" };
     case "xor":
       return { lane: "i32x4_xor", fam: "i32x4" };
+    case "shl":
+      // i32 windows: the count rides the lane instruction as the scalar i32
+      // operand it already is, modulo 32 on both sides — any invariant count
+      // is exact. Bytes windows: the lane shifts by count mod 8 where the
+      // scalar shifts by count mod 32 before the byte mask — exact only for
+      // a constant count already below 8 (checked at the plan).
+      return flavor === "i32" ? { lane: "i32x4_shl", fam: "i32x4" } : { lane: "i8x16_shl", fam: "i8x16" };
+    case "shr_s":
+      // i32 windows only. Bytes refuse: a byte lane at 0x80 reads as a
+      // negative i8, and the lane's arithmetic shift answers a different
+      // byte than the scalar's shift over the unsigned element.
+      return flavor === "i32" ? { lane: "i32x4_shr_s", fam: "i32x4" } : undefined;
+    case "shr_u":
+      return flavor === "i32" ? { lane: "i32x4_shr_u", fam: "i32x4" } : { lane: "i8x16_shr_u", fam: "i8x16" };
     default:
       return undefined;
   }
+}
+
+/** Whether a mapped lane op takes its second operand as the scalar i32
+ * count (the shifts' shape — no v128 image, no splat). */
+function isLaneShift(lane: string): boolean {
+  return lane.endsWith("_shl") || lane.endsWith("_shr_s") || lane.endsWith("_shr_u");
 }
 
 /** The v128 unop name (with its family) a scalar body unop maps onto, or
@@ -277,6 +329,14 @@ function laneUnopOf(op: string, wasm: string, flavor: Flavor): { lane: string; f
         return { lane: "neg", fam: "f32x4" };
       case "sqrt":
         return { lane: "sqrt", fam: "f32x4" };
+      case "ceil":
+        return { lane: "f32x4_ceil", fam: "f32x4" };
+      case "floor":
+        return { lane: "f32x4_floor", fam: "f32x4" };
+      case "trunc":
+        return { lane: "f32x4_trunc", fam: "f32x4" };
+      case "nearest":
+        return { lane: "f32x4_nearest", fam: "f32x4" };
       default:
         return undefined;
     }
@@ -289,6 +349,14 @@ function laneUnopOf(op: string, wasm: string, flavor: Flavor): { lane: string; f
         return { lane: "f64x2_neg", fam: "f64x2" };
       case "sqrt":
         return { lane: "f64x2_sqrt", fam: "f64x2" };
+      case "ceil":
+        return { lane: "f64x2_ceil", fam: "f64x2" };
+      case "floor":
+        return { lane: "f64x2_floor", fam: "f64x2" };
+      case "trunc":
+        return { lane: "f64x2_trunc", fam: "f64x2" };
+      case "nearest":
+        return { lane: "f64x2_nearest", fam: "f64x2" };
       default:
         return undefined;
     }
@@ -330,13 +398,24 @@ export function vectorizeElementwiseLoops(module: IrModule, simdOn: boolean): vo
  * What the recognizer decided about one scalar slot the main loop consumes:
  * the window load of a get's result, a splat of a constant, a splat of a
  * loop-invariant scalar local, or the result of a lane op. Keyed by the slot
- * the scalar producer wrote.
+ * the scalar producer wrote. A lane op whose mapped instruction takes the
+ * second operand as the scalar i32 count (the shifts) carries `count`
+ * instead of planning the rhs as a v128 image — the lane shift instruction
+ * has no splat shape.
  */
+type CountPlan =
+  | { kind: "countConst"; wasm: "i32"; value: number | bigint }
+  // `wrap`: the scalar count rides an i64 slot (the lowerer widens a shift
+  // count to the left operand's width) and the lane instruction takes the
+  // count as an i32 — the rewrite emits the i32 wrap first. Exact: the
+  // lane shift takes the count modulo 64, and 64 divides 2^32, so the
+  // wrapped count's mod-64 answer is the scalar's.
+  | { kind: "countLocal"; local: number; wrap?: boolean };
 type VectorPlan =
   | { kind: "load"; call: Extract<IrInstr, { k: "call" }>; recv: number }
   | { kind: "splatConst"; wasm: "f32" | "f64" | "i32" | "i64"; value: number | bigint }
   | { kind: "splatLocal"; local: number }
-  | { kind: "op"; instr: Extract<IrInstr, { k: "binop" | "unop" }> };
+  | { kind: "op"; instr: Extract<IrInstr, { k: "binop" | "unop" }>; count?: CountPlan };
 
 /** One candidate loop's full rewrite plan. */
 interface Plan {
@@ -777,9 +856,16 @@ function recognize(
           // The debug build stamps source-level + - * with an overflow-check
           // site; the stamped op must keep its per-iteration check.
           if (isOverflowCheckedBinop(ins)) return undefined;
-          // Byte windows: the binop's byte mask must be the 8-bit one
-          // (identity for the values the law admits) — or absent.
-          if (flavor === "bytes" && ins.mask !== undefined && ins.mask.bits !== 8) return undefined;
+          // The narrow law: a masked op's per-element mask must be the lane
+          // op's own law. The Bytes windows' i8x16 wrap ops mask at 8 bits
+          // by construction (the scalar byte op's own law), so a byte mask
+          // is the admitted shape there; every other mask refuses — the
+          // word-slot narrow arrays (u16/i16/i8) mask each op at production
+          // (`x + y` on Array[u16] wraps at 16 before the store), the lane
+          // vocabulary has no 16-bit mask to apply, and a rewrite that
+          // stored the unmasked 32-bit words would read back values the
+          // scalar twin never produced.
+          if (ins.mask !== undefined && !(flavor === "bytes" && ins.mask.bits === 8)) return undefined;
           const mapped = laneOpOf(ins.op, ins.wasm, flavor);
           if (mapped === undefined) return undefined;
           // One lane family per candidate: the Bytes flavor's wrap ops ride
@@ -787,6 +873,21 @@ function recognize(
           // would need one constant splatted two ways — it refuses.
           if (famSeen === undefined) famSeen = mapped.fam;
           else if (famSeen !== mapped.fam) return undefined;
+          if (isLaneShift(mapped.lane)) {
+            // The shifts: lhs plans to the window image, rhs is the scalar
+            // i32 count. Over Bytes the count must be a constant with
+            // `count & 31 < 8` — the scalar shifts by count mod 32 before
+            // the byte mask, the lane by count mod 8; the two agree for
+            // every byte exactly when the mod-32 count is below the lane
+            // width. The array flavors take any invariant count (mod-32 /
+            // mod-64 law identical both sides).
+            const lhs = vectorOperandOf(ins.lhs, fn, vectors, flavor, famSeen!, loop, producerOfSlot);
+            if (lhs === undefined) return undefined;
+            const count = countOperandOf(ins.rhs, fn, flavor, loop, producerOfSlot);
+            if (count === undefined) return undefined;
+            vectors.set(ins.dst, { kind: "op", instr: ins, count });
+            continue;
+          }
           const lhs = vectorOperandOf(ins.lhs, fn, vectors, flavor, famSeen!, loop, producerOfSlot);
           const rhs = vectorOperandOf(ins.rhs, fn, vectors, flavor, famSeen!, loop, producerOfSlot);
           if (lhs === undefined || rhs === undefined) return undefined;
@@ -999,6 +1100,49 @@ function vectorOperandOf(
     if (l.wasm !== wantWasm) return undefined;
     vectors.set(slot, { kind: "splatLocal", local: src });
     return slot;
+  }
+  return undefined;
+}
+
+/** The scalar i32 count a lane shift takes, or undefined = refuse. A
+ * constant plans verbatim (over Bytes, only with `count & 31 < 8` — the
+ * mod-32-vs-mod-8 count law); otherwise a loop-invariant non-heap local
+ * plans by slot. The lowerer widens a shift count to the left operand's
+ * width, so an i64 shift's count arrives in an i64 slot: the plan carries
+ * `wrap` and the rewrite emits the i32 wrap first — exact because the lane
+ * shift takes the count modulo 64 and 64 divides 2^32. */
+function countOperandOf(
+  slot: number,
+  fn: IrFunc,
+  flavor: Flavor,
+  loop: Extract<IrInstr, { k: "while" }>,
+  producerOfSlot: (slot: number) => IrInstr | undefined,
+): CountPlan | undefined {
+  const p = producerOfSlot(slot);
+  if (p === undefined) return undefined;
+  if (p.k === "const" && (p.wasm === "i32" || p.wasm === "i64")) {
+    if (p.wasm === "i64") {
+      // The i64 count const: the lane instruction takes the count modulo 64
+      // as an i32, so the const plans as its own mod-64 residue.
+      const b = BigInt(p.value);
+      return { kind: "countConst", wasm: "i32", value: Number(((b % 64n) + 64n) % 64n) };
+    }
+    if (flavor === "bytes") {
+      const v = Number(p.value);
+      if (!Number.isInteger(v)) return undefined;
+      if ((v & 31) >= 8) return undefined;
+    }
+    return { kind: "countConst", wasm: "i32", value: p.value };
+  }
+  if (p.k === "loadLocal") {
+    if (flavor === "bytes") return undefined; // the count law needs the constant
+    const src = p.src;
+    const l = fn.locals[src];
+    if (l === undefined || l.heap || (l.wasm !== "i32" && l.wasm !== "i64")) return undefined;
+    const writes = new Set<number>();
+    collectWrites([loop], writes);
+    if (writes.has(src)) return undefined;
+    return l.wasm === "i64" ? { kind: "countLocal", local: src, wrap: true } : { kind: "countLocal", local: src };
   }
   return undefined;
 }
@@ -1278,12 +1422,30 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
       case "op": {
         const ins = p.instr;
         if (ins.k === "binop") {
+          const lane = laneOpOf(ins.op, ins.wasm, flavor)!;
           const l = imageOf(ins.lhs);
-          const r = imageOf(ins.rhs);
-          if (l === undefined || r === undefined) return undefined;
-          const lane = laneOpOf(ins.op, ins.wasm, flavor)!.lane;
+          if (l === undefined) return undefined;
           v = newLocal("$vec.op", "v128");
-          body.push({ k: "binop", dst: v, op: lane as never, wasm: "v128", lhs: l, rhs: r });
+          const count = p.count;
+          if (count !== undefined && count.kind === "countConst") {
+            // The shifts: the count rides the lane instruction as the scalar
+            // i32 operand (the hand-spelled shape — no splat exists).
+            const cT = newLocal("$vec.c", "i32");
+            body.push({ k: "const", dst: cT, wasm: "i32", value: count.value });
+            body.push({ k: "binop", dst: v, op: lane.lane as never, wasm: "v128", lhs: l, rhs: cT });
+          } else if (count !== undefined && count.kind === "countLocal") {
+            // An i64 slot's count wraps to the i32 the lane instruction
+            // takes (exact: the lane shift mods 64, and 64 divides 2^32).
+            const cT = count.wrap === true ? newLocal("$vec.c", "i32") : count.local;
+            if (count.wrap === true) {
+              body.push({ k: "convertInt", dst: cT, src: count.local, to: "i32" });
+            }
+            body.push({ k: "binop", dst: v, op: lane.lane as never, wasm: "v128", lhs: l, rhs: cT });
+          } else {
+            const r = imageOf(ins.rhs);
+            if (r === undefined) return undefined;
+            body.push({ k: "binop", dst: v, op: lane.lane as never, wasm: "v128", lhs: l, rhs: r });
+          }
         } else {
           const s = imageOf(ins.src);
           if (s === undefined) return undefined;
