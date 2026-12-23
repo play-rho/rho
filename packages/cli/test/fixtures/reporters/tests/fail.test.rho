@@ -1,0 +1,15 @@
+// title: Reporter Fixture Two Plus Two
+
+import "std/test";
+
+// A failing suite: one check misses, the report prints, main returns 1 —
+// the runner's "main() returned 1" verdict with the suite's report as the
+// failure's own stdout.
+fn main() -> i32 {
+  let s = test.suiteNew();
+  let s = test.eqI32(s, "two plus two", 5, 2 + 2);
+  if test.failed(s) {
+    println(test.report(s));
+  }
+  test.exitCode(s)
+}

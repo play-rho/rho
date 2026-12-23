@@ -175,6 +175,13 @@ import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
 import { runWatch } from "./watch.js";
 import {
+  renderTestJson,
+  renderTestJunit,
+  type TestCoverageFile,
+  type TestFailureLocation,
+  type TestOutcome,
+} from "./reporters.js";
+import {
   BENCH_ROUNDS,
   BENCH_WARMUP_RUNS,
   DEFAULT_NOISE_BAR,
@@ -2326,6 +2333,28 @@ interface ParsedArgs {
  * value; and a value flag may be given once — a second spelling is an error
  * naming both values, never a silent last-one-wins.
  */
+/**
+ * The usage-refusal exit code: a command line that cannot be served — an
+ * unknown flag or command, a bad flag value, a flag pair that refuses each
+ * other, an input or project that does not resolve — exits 2, distinct from
+ * a compile failure's 1 (and from a run's own verdict), so a CI can tell
+ * "the invocation is wrong" from "the program failed". Bench's quiet gate
+ * keeps its own 2: a gate refusal is the measurement's verdict, not the
+ * invocation's.
+ */
+const USAGE_EXIT = 2;
+
+/**
+ * Write a machine document to stdout synchronously: a reporter's document
+ * is the command's payload, and `process.exit` does not wait for the pipe
+ * to drain — a document larger than the pipe buffer would land truncated
+ * under whatever CI read it. `writeSync` blocks until the bytes are the
+ * kernel's, so the exit that follows cannot cut one.
+ */
+function writeStdout(text: string): void {
+  writeSync(1, text);
+}
+
 function parseArgs(
   cmd: string,
   args: string[],
@@ -2657,6 +2686,33 @@ function trapMessage(
   const fileLabel = module.base === 0 ? label : displayPath(module.path);
   const loc = offsetToLineCol(module.source, local.start);
   return `${what} at ${fileLabel}:${loc.line}:${loc.col}`;
+}
+
+/**
+ * The rho source location a trap's offset resolves to — the same resolution
+ * `trapMessage` spells into its `at file:line:col` tail, structured for the
+ * reporters. Undefined when the offset answers nothing (a trapped run whose
+ * address the compile result cannot resolve keeps its message bare).
+ */
+function trapLocation(
+  trap: TrapRecord,
+  project: ProjectCompileResult | undefined,
+  label: string,
+): TestFailureLocation | undefined {
+  if (
+    project === undefined ||
+    trap.offset <= 0 ||
+    trap.offset >= project.composite.length ||
+    project.composite[trap.offset] === undefined
+  ) {
+    return undefined;
+  }
+  const { module, local } = locateDiagnostic(
+    { severity: "error", message: "", start: trap.offset, end: trap.offset },
+    project.modules,
+  );
+  const at = offsetToLineCol(module.source, local.start);
+  return { file: module.base === 0 ? label : displayPath(module.path), line: at.line, column: at.col };
 }
 
 /**
@@ -4254,55 +4310,10 @@ function discoverBenchFiles(root: string): string[] {
   return discoverRhoFiles(root, ".bench.rho");
 }
 
-/**
- * One source file's statement coverage as one test run measured it
- * (`rho test --coverage`): the file's display path, its statement sites as
- * covered/total counts, and the per-line merged execution counts — ascending
- * by line, one entry per line that carries at least one statement site, the
- * exact records the LCOV tracefile's `DA:` lines spell. Plain objects all the
- * way down: the outcome crosses the worker boundary structured-cloned.
- */
-export interface TestCoverageFile {
-  /** The source file's display path (relative to cwd) the report names. */
-  file: string;
-  /** Statement sites the file carries in the compiled module. */
-  total: number;
-  /** Sites the run executed at least once. */
-  covered: number;
-  /** Per-line execution counts, ascending by line (LCOV's DA records). */
-  lines: { line: number; count: number }[];
-}
-
-/** What one test file did under `rho test`. */
-export interface TestOutcome {
-  /** The result line's name: the file's `// title:`, else its path from cwd. */
-  name: string;
-  passed: boolean;
-  /** Why the test failed, when it did. */
-  reason?: string;
-  /** A full diagnostic (a compile error) printed under the result line. */
-  diagnostic?: string;
-  /** The run's own stdout, shown under a failure: the suite's report lines. */
-  stdout?: string;
-  /**
-   * The leak report the exit check rendered for the run, shown under a
-   * failure: one line per leaked type with its allocation sites, the fix
-   * note last. Present when the run left heap objects alive and the build
-   * did not opt out — the failure the check itself produces carries it, and
-   * a run that failed for another reason but also leaked shows it under its
-   * own verdict.
-   */
-  leakReport?: string;
-  /**
-   * The run's per-source-file statement coverage (`--coverage`): one entry
-   * per source file that contributed statement sites to the compiled module
-   * (the test file itself, its imported project files, the std units it
-   * pulled in), sorted by display path. Present only when the flag asked for
-   * the instrumented build and the run left an instance to read — a
-   * `--wasmtime` run reports none, and a file that never compiled neither.
-   */
-  coverage?: TestCoverageFile[];
-}
+// The test runner's result shapes live beside the machine reporters that
+// serialize them (reporters.ts): the human reporter and `--reporter
+// junit|json` read one set of outcomes, collected once.
+export type { TestCoverageFile, TestOutcome, TestFailureLocation } from "./reporters.js";
 
 /** The optional observers a host hangs on one test file's run. */
 export interface TestRunHooks {
@@ -4479,17 +4490,20 @@ export async function runOneTest(
   const result = project.result;
   if (!result.ok || !result.wasm) {
     // A file that does not compile is a failed test carrying the first
-    // diagnostic, addressed the way `rho check` would address it.
+    // diagnostic, addressed the way `rho check` would address it — and the
+    // rho source location the reporters attach to the failure.
     const first = result.diagnostics[0];
     if (first === undefined) {
       return { name, passed: false, reason: "failed to compile" };
     }
     const { module, local } = locateDiagnostic(first, project.modules);
     const label = module.base === 0 ? path : displayPath(module.path);
+    const at = offsetToLineCol(module.source, local.start);
     return {
       name,
       passed: false,
       reason: "failed to compile",
+      location: { file: label, line: at.line, column: at.col },
       diagnostic: formatDiagnostic(module.source, local, label),
     };
   }
@@ -4609,15 +4623,25 @@ export async function runOneTest(
   // in-flight allocations are not leaks, so no report rides those verdicts.
   if (!run.ok) {
     // A checked runtime failure reports the record's message with the same
-    // file:line:col resolution the compile diagnostics use.
+    // file:line:col resolution the compile diagnostics use — and the
+    // reporters carry the same resolution as the failure's location.
     if (run.kind === "trap" && run.trap !== undefined) {
-      return withCov({ name, passed: false, reason: trapMessage(run.trap, project, path), stdout });
+      const at = trapLocation(run.trap, project, path);
+      return withCov({
+        name,
+        passed: false,
+        reason: trapMessage(run.trap, project, path),
+        ...(at !== undefined ? { location: at } : {}),
+        stdout,
+      });
     }
     if (run.kind === "result-err") {
+      const at = trapLocation(run.trap, project, path);
       return withCov({
         name,
         passed: false,
         reason: trapMessage(run.trap, project, path, run.reason),
+        ...(at !== undefined ? { location: at } : {}),
         stdout,
       });
     }
@@ -4880,7 +4904,14 @@ class TestLane {
   async run(task: TestTask): Promise<TestOutcome> {
     const worker = this.worker ?? new Worker(TEST_WORKER_URL);
     this.worker = worker;
+    const started = Date.now();
     const { outcome, dead } = await runTestInWorker(worker, task);
+    // The runner stamps what only it knows: the file the outcome answers
+    // (its path from the working directory — the reporters' classname and
+    // `file` field) and the run's wall-clock duration (queue wait included,
+    // the lane runs one file at a time).
+    outcome.durationMs = Date.now() - started;
+    outcome.file = relative(process.cwd(), task.file);
     if (dead) {
       this.worker = null;
     }
@@ -6521,9 +6552,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "--reporter", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, --reporter <human|junit|json>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--reporter", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter", "--set"],
@@ -6531,6 +6562,16 @@ async function runCommand(): Promise<void> {
     const listOnly = flags.has("--list");
     const quiet = flags.has("-q") || flags.has("--quiet");
     const useWasmtime = flags.has("--wasmtime");
+    // The machine reporters: `--reporter junit|json` writes the run's
+    // results as ONE document on stdout — the same outcomes the human
+    // verdict lines print, serialized, nothing else on the channel — and
+    // the exit status still says whether the suite passed. An unknown
+    // reporter name is a usage refusal naming the valid values.
+    const reporter = values.get("--reporter") ?? "human";
+    if (reporter !== "human" && reporter !== "junit" && reporter !== "json") {
+      console.error(`error: unknown reporter '${reporter}' for 'rho test' (accepted: human, junit, json)`);
+      process.exit(USAGE_EXIT);
+    }
     const filters = multiValues.get("--filter") ?? [];
     if (filters.some((f) => f.length === 0)) {
       console.error("error: --filter needs a non-empty substring");
@@ -6559,6 +6600,14 @@ async function runCommand(): Promise<void> {
       if (lcovPath.length === 0) {
         console.error("error: --lcov needs a file path");
         process.exit(1);
+      }
+      // One document owns stdout: a `-` tracefile and a machine reporter
+      // cannot both write the channel.
+      if (lcovPath === "-" && reporter !== "human") {
+        console.error(
+          "error: --lcov - writes the LCOV tracefile on stdout — a --reporter document owns the same channel; name an --lcov <file> instead",
+        );
+        process.exit(USAGE_EXIT);
       }
     }
     // The recorded serial ports the rho_serial group replays — the same law
@@ -6795,37 +6844,45 @@ async function runCommand(): Promise<void> {
 
     let passed = 0;
     let failed = 0;
-    // Every outcome, in the order its verdict printed — the coverage merge
-    // and the LCOV trace read the same run order the output shows.
+    // Every outcome, in the order its verdict printed — the coverage merge,
+    // the LCOV trace and the machine reporters read the same run order the
+    // output shows.
     const outcomes: TestOutcome[] = [];
+    // The machine channel starts with the run: the reporters' `durationMs`
+    // is the whole queue's wall clock.
+    const testRunStart = Date.now();
     // The pool: files run on worker lanes — one thread per lane, as many
     // lanes as the machine has cores — while the verdicts still print in the
     // queue's order, the serial run's output, streamed. A file that runs
     // past its `--timeout` dies with its worker and fails naming it (the
-    // deadline is the lane's timer; the test's own thread is gone).
+    // deadline is the lane's timer; the test's own thread is gone). Under a
+    // machine reporter the verdict lines and the failure detail stay off the
+    // channels — the document carries them; the exit status carries the
+    // verdict.
     await runTestPool(tasks, (outcome) => {
       outcomes.push(outcome);
       if (outcome.passed) {
         passed += 1;
         // Quiet keeps the verdict to the summary: a passing test says nothing.
-        if (!quiet) console.log(`✔ ${outcome.name}`);
+        if (reporter === "human" && !quiet) console.log(`✔ ${outcome.name}`);
       } else {
         failed += 1;
-        console.log(`✘ ${outcome.name} — ${outcome.reason}`);
+        if (reporter === "human") console.log(`✘ ${outcome.name} — ${outcome.reason}`);
       }
       // The file's coverage summary prints after its result line — a passing
       // file's under the verdict, a failing file's under the failure (its
       // counters are the partial run's, the same honesty the leak report
       // keeps for a trapped run). Quiet drops a passing file's line with its
-      // verdict; failing files always speak.
-      if (outcome.coverage !== undefined && (outcome.passed ? !quiet : true)) {
+      // verdict; failing files always speak. A machine reporter leaves the
+      // channel to the document; the JSON one carries the coverage rows.
+      if (reporter === "human" && outcome.coverage !== undefined && (outcome.passed ? !quiet : true)) {
         for (const file of outcome.coverage) {
           console.log(
             `  coverage ${file.file}: ${file.covered}/${file.total} statements (${coveragePercent(file.covered, file.total)}) — lines ${coveredLineRanges(file.lines)}`,
           );
         }
       }
-      if (!outcome.passed) {
+      if (!outcome.passed && reporter === "human") {
         // A failed run's own stdout — the suite's failure report, the lines
         // that say which check broke and what arrived instead — prints
         // indented under the result line, and a compile failure carries its
@@ -6850,32 +6907,40 @@ async function runCommand(): Promise<void> {
         }
       }
     });
-    let summary = `${passed} passed, ${failed} failed`;
-    if (filters.length > 0) summary += `, ${filteredOut} filtered out`;
-    console.log(summary);
-    // The coverage total, after the suite's summary: the sources merged
-    // across every file's run (counts additive, exactly what geninfo-style
-    // merging does), then the LCOV tracefile when --lcov named one.
-    if (wantCoverage) {
+    const testRunMs = Date.now() - testRunStart;
+    if (reporter === "junit") {
+      writeStdout(renderTestJunit(outcomes, { passed, failed, filteredOut, durationMs: testRunMs }));
+    } else if (reporter === "json") {
+      writeStdout(renderTestJson(outcomes, { passed, failed, filteredOut, durationMs: testRunMs }));
+    } else {
+      let summary = `${passed} passed, ${failed} failed`;
+      if (filters.length > 0) summary += `, ${filteredOut} filtered out`;
+      console.log(summary);
+      // The coverage total, after the suite's summary: the sources merged
+      // across every file's run (counts additive, exactly what geninfo-style
+      // merging does), then the LCOV tracefile when --lcov named one.
+      if (wantCoverage) {
+        const merged = mergeCoverage(outcomes);
+        const total = [...merged.values()].reduce((sum, f) => sum + f.total, 0);
+        const covered = [...merged.values()].reduce((sum, f) => sum + f.covered, 0);
+        console.log(
+          `coverage total: ${covered}/${total} statements (${coveragePercent(covered, total)}) across ${merged.size} source file${merged.size === 1 ? "" : "s"}`,
+        );
+      }
+    }
+    if (wantCoverage && lcovPath !== undefined) {
       const merged = mergeCoverage(outcomes);
-      const total = [...merged.values()].reduce((sum, f) => sum + f.total, 0);
-      const covered = [...merged.values()].reduce((sum, f) => sum + f.covered, 0);
-      console.log(
-        `coverage total: ${covered}/${total} statements (${coveragePercent(covered, total)}) across ${merged.size} source file${merged.size === 1 ? "" : "s"}`,
-      );
-      if (lcovPath !== undefined) {
-        const text = renderLcov(merged);
-        try {
-          if (lcovPath === "-") {
-            process.stdout.write(text);
-          } else {
-            writeFileSync(lcovPath, text);
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          console.error(`error: failed to write '${displayPath(lcovPath)}': ${msg}`);
-          process.exit(1);
+      const text = renderLcov(merged);
+      try {
+        if (lcovPath === "-") {
+          process.stdout.write(text);
+        } else {
+          writeFileSync(lcovPath, text);
         }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to write '${displayPath(lcovPath)}': ${msg}`);
+        process.exit(1);
       }
     }
     process.exit(failed > 0 ? 1 : 0);
@@ -7502,6 +7567,7 @@ async function runCommand(): Promise<void> {
 
     // The batch: one bad file is one failed file, never a dead run — every
     // other file is still formatted or checked, and the summary counts it.
+    // The machine reporter's rows ride the same walk, in the same order.
     let formatted = 0; // rewritten in place
     let already = 0; // already formatted, nothing written
     let unformatted = 0; // --check: formatting it would change it
