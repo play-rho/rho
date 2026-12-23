@@ -15,6 +15,8 @@ import { closurePoolEmit, constPoolEmit, covEmitBase, debugStepEmit, overflowChe
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitOptionalExternGuard } from "./optionalextern.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
+import { emitPackedLoadInto, emitPackedStoreFrom, packedOffsetAligned } from "./collections.js";
+import { groupMemberSlot } from "./groups.js";
 import { parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
 
 /**
@@ -1258,13 +1260,19 @@ return class extends Base {
         // reads memory at (offset + m.offset) into the destination group's
         // own slot k. No RC traffic — the members are scalars. An inline
         // ENUM field of a heap object rides the same branch (its group
-        // destination spans the tag word plus the payload words).
+        // destination spans the tag word plus the payload words). A PACKED
+        // def's member list carries byte offsets and byte widths — the
+        // member read picks the direct form when the static address stays
+        // natural-aligned, the byte-assembly when it does not (a `u16` at
+        // an odd byte loads two bytes and shifts).
         const dstMembers = this.groupMembers(instr.dst);
         if (dstMembers !== undefined) {
           for (let k = 0; k < dstMembers.length; k++) {
-            const ld = loadOp(dstMembers[k]!.wasm);
-            w.byte(OP_LOCAL_GET).u32(loc);
-            w.byte(ld.op).u32(ld.align).u32(instr.offset + dstMembers[k]!.offset);
+            const m = dstMembers[k]!;
+            const slot = groupMemberSlot(m);
+            emitPackedLoadInto(w, () => {
+              w.byte(OP_LOCAL_GET).u32(loc);
+            }, slot, packedOffsetAligned(instr.offset + m.offset, slot.size), instr.offset + m.offset);
             w.byte(OP_LOCAL_SET).u32(dst + k);
           }
           return;
@@ -1276,20 +1284,73 @@ return class extends Base {
         return;
       }
 
+      case "loadPacked": {
+        // A packed member load through a dynamic address (a view field's
+        // read): the address local re-materializes per assembled byte; the
+        // static offset's alignment picks the direct form or the
+        // byte-assembly, the same law the packed group families speak.
+        const addr = this.wIdx(instr.addr);
+        const dstIdx = this.wIdx(instr.dst);
+        if (addr === undefined || dstIdx === undefined) return;
+        emitPackedLoadInto(
+          w,
+          () => {
+            w.byte(OP_LOCAL_GET).u32(addr);
+          },
+          instr.bytes === 1
+            ? { size: 1, wasm: "i32", byte: true, ...(instr.signed === true ? { signed: true } : {}) }
+            : instr.bytes === 2
+              ? { size: 2, wasm: "i32", half: true, ...(instr.signed === true ? { signed: true } : {}) }
+              : { size: instr.bytes, wasm: instr.wasm },
+          packedOffsetAligned(instr.offset, instr.bytes),
+          instr.offset,
+        );
+        w.byte(OP_LOCAL_SET).u32(dstIdx);
+        return;
+      }
+      case "storePacked": {
+        // A packed member store through a dynamic address (a view field's
+        // write): the address and the value re-materialize per assembled
+        // byte — both are locals the site still holds.
+        const addr = this.wIdx(instr.addr);
+        const src = this.wIdx(instr.src);
+        if (addr === undefined || src === undefined) return;
+        emitPackedStoreFrom(
+          w,
+          () => {
+            w.byte(OP_LOCAL_GET).u32(addr);
+          },
+          () => {
+            w.byte(OP_LOCAL_GET).u32(src);
+          },
+          instr.bytes === 1
+            ? { size: 1, wasm: "i32", byte: true }
+            : instr.bytes === 2
+              ? { size: 2, wasm: "i32", half: true }
+              : { size: instr.bytes, wasm: instr.wasm },
+          packedOffsetAligned(instr.offset, instr.bytes),
+          instr.offset,
+        );
+        return;
+      }
       case "storeField": {
         const loc = this.wIdx(instr.local);
         const src = this.wIdx(instr.src);
         if (loc === undefined || src === undefined) return;
         // A value-struct FIELD stores member-wise: the source group's slot k
         // writes memory at (offset + m.offset) — the same offsets the
-        // layout laid the members inline at.
+        // layout laid the members inline at, the packed byte widths and the
+        // alignment form the load side speaks.
         const srcMembers = this.groupMembers(instr.src);
         if (srcMembers !== undefined) {
           for (let k = 0; k < srcMembers.length; k++) {
-            const st = storeOp(srcMembers[k]!.wasm);
-            w.byte(OP_LOCAL_GET).u32(loc);
-            w.byte(OP_LOCAL_GET).u32(src + k);
-            w.byte(st.op).u32(st.align).u32(instr.offset + srcMembers[k]!.offset);
+            const m = srcMembers[k]!;
+            const slot = groupMemberSlot(m);
+            emitPackedStoreFrom(w, () => {
+              w.byte(OP_LOCAL_GET).u32(loc);
+            }, () => {
+              w.byte(OP_LOCAL_GET).u32(src + k);
+            }, slot, packedOffsetAligned(instr.offset + m.offset, slot.size), instr.offset + m.offset);
           }
           return;
         }

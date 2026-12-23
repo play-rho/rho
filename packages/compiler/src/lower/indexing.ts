@@ -29,7 +29,7 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { fixArrayHelperName, groupArrayLayout } from "../grouparray.js";
+import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
 import {
   I32_TYPE,
   arrayElemSuffix,
@@ -338,9 +338,15 @@ return class extends Base {
     if (idx === undefined) return;
     const off = this.emitConstI32(place.byteOffset, "fixOff");
     const len = this.emitConstI32(fa.n, "fixLen");
-    const stride = this.emitConstI32(fixArrayElementStride(objType.def), "fixStride");
+    const strideN = fixArrayElementStride(objType.def);
+    const stride = this.emitConstI32(strideN, "fixStride");
     const elem = fa.elem;
-    const func = fixArrayHelperName("get", this.fixArrayElemWidths(elem));
+    // The addressed slot's members and the alignment proof: the direct form
+    // only when every address the helper can compute stays natural-aligned;
+    // a packed chain names the `_safe` twin (byte assembly, never assumes).
+    const slotMembers = fixSlotMembers(elem, strideN);
+    const safe = !fixAccessAligned(place.byteOffset, strideN, slotMembers);
+    const func = fixArrayHelperName("get", slotMembers, safe);
     if (dst !== undefined && dst.wasm !== "none") {
       this.emit({
         k: "call",

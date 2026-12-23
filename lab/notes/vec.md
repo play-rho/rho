@@ -170,3 +170,43 @@ the const-bound spelling) are most of the gap, the 4-wide arithmetic the rest.
 - Alias-aware receiver pairs (the same-window argument is already sound for
   them) would let the two-parameter library shape fire.
 - A horizontal add in the tier's vocabulary would open reductions.
+
+## 6. The widened ops (the item-96 remainder)
+
+Once the std/simd surface carried the full family set, the pass's own op
+vocabulary was the remainder: the shifts and the rounding family the
+families name and the scalar loops spell. The map (each entry exact where
+it rides, `packages/compiler/src/vec.ts`'s THE WIDENED OPS paragraph):
+
+- The shifts: scalar `<<`/`>>` over i32 windows ride the `i32x4` shifts,
+  over i64 windows the `i64x2` shifts, for a constant or a write-once-local
+  count — both sides of the map take the count modulo the lane width by the
+  same wasm law, and the count is the lane instruction's scalar i32 operand
+  (an i64 count slot — the lowerer widens shift counts to the left operand's
+  width — wraps to i32 first, exact because 64 divides 2^32). Over Bytes the
+  count must be a constant with `count & 31 < 8` and the signed byte shift
+  refuses (the lane reads 0x80 as negative i8); the Bytes shapes stay latent
+  behind the push-built length law either way.
+- The rounding family: scalar ceil/floor/trunc/nearest over f32/f64 windows
+  are the scalar IEEE method per lane — bit-identical to the twin.
+- The refusals the widening wrote down: a narrow-law op on a word-slot
+  narrow array (u16/i16/i8) refuses — the scalar op masks at production
+  (`Array[u16]`'s `x + 10000` wraps at 16 before the store), the lane
+  vocabulary has no 16-bit mask, and until this law the rewrite STORED THE
+  UNMASKED WORDS (the scalar twin answered 4464, the vectorized loop 70000 —
+  the divergence the pin holds); and a shift count that is the counter or
+  any per-iteration operand refuses (no varying-lane shape exists).
+- The scanned stretch admits `rho_array_get8f` now — its set twin was
+  listed and its get twin was not, and one earlier Array[f64] loop silently
+  kept every later candidate in the function scalar.
+
+The A/B (`lab/results/vec-widened.json`, harness `lab/vec-widened-ab.mjs`,
+the era-free vec-autovec shape at load 1m ~32/28 under the 120 bar,
+calibration healthy both ends): kernel-only simd/scalar ratios — i32 `<<`
+and `>>` at 4M elements 0.23 on V8 and 0.10 on wasmtime (4.3x/9.6x), i64
+`>>` at 2M 0.46/0.21 (2.2x/4.8x), the f64 rounding pair at 2M 0.41/0.19
+(2.4x/5.3x), the 256-element shapes 0.15/0.10 and 0.35/0.21 (the scalar
+twin's checked sites are most of even the small gap), and the sequential
+f64-then-i32 pair at 2M 0.44/0.28 — every config's stdout bit-identical
+across the spellings on both engines, every run leak-free, every leg
+churn-clean.

@@ -69,7 +69,14 @@ them is the package version.
   another rho module may call and the core surface it needs. Both carry
   the must-understand bit and are written only on a library build, so a
   program module's section is byte-identical to the shape that never knew
-  them, and a 1.2 host that never loads a library meets nothing new.
+  them, and a 1.2 host that never loads a library meets nothing new. The
+  sixth addition rides **1.6**: the VALUE-kind alphabet's third growth —
+  the `array-packed` kind (edge code 22, chapter 2's edge table), the
+  packed-element array an `Array[S]` over a `#[repr(packed)]` struct
+  crosses OUT through (item 130's GPU-upload path), written inline by
+  every build whose export signatures reach it. The same refusal law the
+  1.2 growth announced holds: a pre-1.6 reader meeting edge code 22
+  refuses naming the code, the gate the minor rise announces.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
@@ -113,7 +120,14 @@ bundler plugins' gate). The additions so far: 1.1 the panic-hook and
 variadic-exports records, 1.2 the VALUE-kind alphabet's growth, 1.3 the
 link and core records, 1.4 the `fn` VALUE kind (chapter 5's closures-out
 crossing, the `rho_invoke` / `rho_js_release` specification exports
-beside it — the spec's frozen export list grows by two names).
+beside it — the spec's frozen export list grows by two names), 1.5 the
+`handle` VALUE kind (chapter 5's handle face — the exported types' face
+bytes and the `rho_release` specification export beside the fn kind's
+two), 1.6 the alphabet's next growth, the `array-packed` kind (edge 22 —
+the packed-element array an `Array[S]` over a `#[repr(packed)]` struct
+crosses OUT through, chapter 5's collection law), 1.7 the docs and
+worker-exports records (the exports' attached `///` runs and the
+`#[export(worker)]` marks — declaration polish).
 
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law).
@@ -192,6 +206,8 @@ The assigned record kinds, in the fixed order:
 | 10 | core | library builds | `u32 nameCount` × `name` — the `rho.core` registry names the module imports, the negotiation list a host provisions a core instance against (chapter 9) |
 | 11 | panic-hook | no | one byte: 1 when the module's reachable code registers a panic hook (chapter 3's fire law), absent from every build that registers none |
 | 12 | variadic-exports | no | `u32:n name^n` — the exports whose last parameter is a variadic rest (`rest: T...`), in the export table's order; written with a clear must-understand bit and only when `n > 0`, so a module that exports no variadic function is byte-identical to a build that knows none |
+| 13 | docs | no | `u32:n (name run)^n` — the exports whose declarations carry an attached `///` doc run, keyed by export name in the export table's order, the run one `\n`-joined string; written with a clear must-understand bit and only when `n > 0`, so an undocumented module is byte-identical to a build that knows none; the consumer's declaration generator renders the run as the row's JSDoc |
+| 14 | worker-exports | no | `u32:n name^n` — the exports marked `#[export(worker)]` (the long-export law: the generated glue answers the call with a `Promise`, the call running on a worker instance of the same module, the result crossing by value), in the export table's order; written with a clear must-understand bit and only when `n > 0` |
 
 Kind 0 is not a record and refuses. The required kinds 1..7 must appear
 exactly once, in the fixed order — a duplicate, an out-of-order record or
@@ -200,9 +216,10 @@ library build's section, each exactly once, in the fixed order; a program
 module carries neither, and its section is byte-identical to the shape
 that never knew the grammar. Every record the emitter
 of this grammar writes carries the must-understand bit — the exceptions
-are the two optional annotations, the panic-hook record (kind 11) and
-the variadic-exports record (kind 12), each an annotation a 1.0 reader
-may step over, so both ride CLEAR bits and are written only when their
+are the four optional annotations, the panic-hook record (kind 11), the
+variadic-exports record (kind 12), the docs record (kind 13) and the
+worker-exports record (kind 14), each an annotation a 1.0 reader
+may step over, so all ride CLEAR bits and are written only when their
 content stands (a hook-less build's section ends at the imports record,
 the byte-identity default, and so does a module that exports no variadic
 function); a reader meeting
@@ -287,6 +304,7 @@ An **EDGE** is one inline leaf or one pool reference:
 | 19 | set | EDGE — the element type (the map key law) |
 | 20 | fn | `area:u32`, `count:u32`, then `count` × (`offset:u32` EDGE), then a result flag byte (`1` = result present: EDGE, `resultOffset:u32`; `0` = unit) — the closures-out crossing (chapter 5's fn kind): the invoke area's absolute address, the packed argument slots and the optional answer slot. The slots carry the invoke set's leaf kinds only (no composites, no collections, no nested edges to resolve), so the payload parses inline in signature position and the kind never joins the pool |
 | 21 | handle | `u32 node id` — the referenced struct's pool node (the handle face's positions, chapter 5's handle kind: a handle-exported struct's method receivers). The payload spells the type-ref's own shape, and the edge is alone in referencing ANY id — a handle position may close a shape cycle (the DAG law below), because the receiver never builds the shape from the edge; the range check is the pool's end alone |
+| 22 | array-packed | `u32 size` — the element's packed byte size, the stride: `Array[S]` over a `#[repr(packed)]` struct S (the 1.6 addition; the crossing direction is OUT only — chapter 5's collection law names it) |
 
 The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
 POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
@@ -303,7 +321,7 @@ a tuple interned once would deduplicate an anonymous shape the source
 spells fresh at every site, and the walking kinds' inner `type-ref`s
 still obey the pool's smaller-id law through the pool node whose body
 they ride in. The VALUE-kind alphabet is frozen at this ABI major:
-0..21 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21), 22..127 reserved, 128..255 refused;
+0..22 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21, 1.6 added 22), 23..127 reserved, 128..255 refused;
 a reader meeting a reserved or refused code in edge position refuses
 naming the number, because an unframed edge cannot be skipped.
 
@@ -631,10 +649,12 @@ wasm boundary in its natural width (`byte`, `bool` and `char` ride an i32;
 `char` is its Unicode scalar value, never a surrogate). `i64`/`u64` ride
 one wasm i64.
 
-**Runtime type tags.** Tags 0..10 are reserved for the built-in heap
+**Runtime type tags.** Tags 0..11 are reserved for the built-in heap
 objects: 0 string, 1 the scalar array, 2 the heap-element array, 3 Bytes,
 4..7 the four Map key/value heap shapes, 8..9 the two Set shapes, 10 the
-byte-packed array. Every named type a module declares — structs, enums,
+byte-packed array, 11 the half-packed array (`Array[f16]`/`Array[bf16]` —
+two bytes per element, so the disposal walk recycles the buffer at
+cap * 2). Every named type a module declares — structs, enums,
 tuples, closure capture layouts — mints the next id from 16 in its own
 compile; the supply is capped at 65536 (the tag word's low half), and
 exceeding it is a compile-time crash, never silent corruption. IDs are
@@ -679,7 +699,22 @@ of its witness, so a dyn box shares its witness's layout and id.
 chapter 2's composite VALUE kinds record: fields in declaration order from
 +12, each at its natural alignment (an 8-byte scalar or an 8-byte-wide
 payload keeps it); an enum's variant rides the +8 word's high half and its
-payload slots begin at +12. `Option[T]` and `Result[T, E]` are the built-in
+payload slots begin at +12. **The packed law** is the layout law's
+declaration-selected twin: a struct marked `#[repr(packed)]` (item 130)
+lays its fields out in declaration order from byte 0 with NO alignment and
+NO rounding — `sizeOf` is the packed byte total, `alignOf` is 1 — and its
+record spells those byte offsets whole. A packed struct VALUE crossing the
+flat wire re-lays the record to the object form (the packed offsets
+rebased past the 12-byte header, the size grown and 8-rounded) while the
+wire itself stays the flat member expansion; the `array-packed` kind's
+payload names the packed stride so a host reads the raw region as the
+field-by-field encoding without re-deriving anything. The 16-bit float
+storage types (`f16`, `bf16`) are two-byte scalars in every placement:
+a packed struct's field rides two bytes at its packed offset, an
+`Array[f16]` slot two bytes at `data + 2*i` (the half-packed array's own
+tag above); neither crosses the boundary as a scalar — a packed struct
+crosses field by field like any struct, and the arrays cross as the
+`array-packed` byte region. `Option[T]` and `Result[T, E]` are the built-in
 enums they lower to: Some is variant 0, None variant 1 (`tag | (1 << 16)`
 in the +8 word), Ok variant 0, Err variant 1; the section records each
 payload slot's absolute offset so a host never re-derives the
@@ -721,6 +756,7 @@ round-trip-tested by the glue's suite:
 | Array[f32] / Array[f64] | number[] \| Float32Array/Float64Array in; copied or viewed (the exact class) | Float32Array / Float64Array |
 | Array[bool] | boolean[] both ways (no view: JS has no boolean typed array) | boolean[] |
 | Array[char] | number[] \| Uint32Array (code points) in; copied or viewed | Uint32Array |
+| Array[S] over a `#[repr(packed)]` struct | Uint8Array — the raw element region, `len * size` bytes at the packed stride, equal to the field-by-field encoding; OUT only (an export result or an extern parameter), never a parameter | Uint8Array |
 | (T0, T1, ...) — a tuple | fixed-length array `[t0, t1, ...]`, position j is element j; a wrong arity refuses naming the tuple | `[T0, T1, ...]` |
 | Array[string] | string[] in; copied out element by element (no view: the elements are heap objects) | string[] |
 | Array[S] over an exported struct or tuple | the element's own array (S[] / tuple arrays), converted element by element, a wrong element named at its index | S[] |
@@ -1115,20 +1151,33 @@ loads with the **empty import object** — the conformance path of chapter 10
 exercises exactly this law with the three shims.
 
 **The dynamic module's memory law.** A dynamic module's own static data
-(the string-literal pool) relocates to one 64 KiB page above the low
-region (65536), so the core instance's own static data at the plain 4096
-never collides with it in the shared linear memory. The loader grows the
-core's memory over the module's relocated data, then aims the shared bump
-heap above both pools by writing the module's heap-start fact (its static
+(the string-literal pool) relocates to the dynamic region above the low
+region, so the core instance's own static data at the plain 4096 never
+collides with it in the shared linear memory. The loader grows the core's
+memory over the module's relocated data, then aims the shared bump heap
+above both pools by writing the module's heap-start fact (its static
 data's end, 16-aligned — recorded in its `abi.json`'s `memory` block) into
 the core instance's `g_heap_ptr` global before the first call. Both pools
 sit below the heap and both read immortal to the range check (a pointer
 below the heap base is never counted or freed, chapter 3), so the two
-immortal regions coexist under one bump pointer. Every linked module
-relocates its pool into the same dynamic window, and two pools that
-overlap corrupt each other's literals — so a build links **one** binary
-dependency today and refuses a second naming the window law; the
-all-source build (case (a)) compiles both into one module.
+immortal regions coexist under one bump pointer.
+
+**The per-module window.** Every linked module relocates its pool into
+its OWN window of the dynamic region — one 64 KiB page boundary apart
+from every other linked module's — because two pools that overlap corrupt
+each other's literals. A module the consuming build compiles (a
+`[link] separate` entry, the application itself) takes the next free page
+above the windows already claimed: the build walks the linked modules in
+order and never hands one window to two modules. A shipped artifact's
+window is fixed — its baked pool addresses ride its bytes — and travels
+as the `memory` block's `staticDataBase` and `heapStart` facts; a build
+whose shipped windows overlap refuses naming both modules. The heap aim
+RAISES only: a module loading against a core that an earlier module
+already serves keeps the bump pointer above everything allocated so far,
+so the pointer never travels back over live allocations. Several entry
+modules therefore instantiate against ONE core instance — the chain
+loader instantiates the core once and every entry against it, each entry
+keeping its own literals in its own window.
 
 **The consumer's link.** An application build that binds a binary
 dependency compiles against the dependency's synthesized surface, then
@@ -1269,6 +1318,30 @@ The export surface has three classes, and the law separates them:
   and a method's parameters keep the fn kind's laws: an `fn` parameter
   refuses at the position law (E0249; the callable is the extern side's
   kind, the invoke set E0250's alone).
+- **The worker mark** — `#[export(worker)]` on an exported `pub fn`
+  (or the second argument of a rename, `#[export("jsName", worker)]`) —
+  is the long-export law: the generated glue answers the export's call
+  with a `Promise`, the call running on a worker instance of the same
+  module (its own linear memory, its own heap, its own trap records),
+  the result crossing by value through the worker runner's postMessage
+  protocol (the runtime package's; the compiled module posts once and
+  every call reuses the one worker the glue spawns lazily at the first
+  worker-marked call). The mark rides the section as the worker-exports
+  record (chapter 2's kind 14) and the declarations spell the row
+  `Promise<T>`. The mark is a module-level law: a worker instance binds
+  no host function — its import table carries the WASI shims (whose
+  writes discard) and the built-in groups' defaults, and a JavaScript
+  function cannot cross postMessage — so an export marked worker beside
+  a REQUIRED extern refuses at the checker (E0251); an `optional` extern
+  stays legal, its worker-side slot null (the documented absent-binding
+  law: an optional call in the worker traps naming the extern). A direct
+  print in the worker-marked body warns (W0215) — the worker's stdout is
+  discarded, the main thread owns the program's output channel — and a
+  `[web.views]` entry naming a worker-marked export refuses the build
+  (a view wraps the main instance's memory; the worker instance's
+  regions cross no postMessage). A build with the threads feature
+  refuses the spawn at run time by name: a worker instance shares no
+  memory pool with the page.
 - **Source names** — the default mode's exports: a module that carries no
   `#[export]` keeps the entry-file rule — every root-module `pub fn` exports
   under its own name, verbatim. `main` is the program entry: a unit `main`
@@ -1546,7 +1619,14 @@ the import list, the per-export configuration and the module's name — same
 module, same name, same config, same glue. Its TypeScript names namespace
 by module (a module `app` declares `AppRhoModule`, `AppRhoError`,
 `AppRhoImports`, `AppLoadOptions`, `loadApp`) so two modules' glues collide
-on nothing.
+on nothing. A call without the bytes reads the sibling module the build
+wrote beside the glue (Node fs or fetch) — unless the module fit the
+`--inline-max-bytes` threshold (`[web] inline-max-bytes` spells the same;
+`0`, never, the default): the glue then carries the module as one base64
+constant and `load()` instantiates that, one self-contained file with no
+sibling fetch, the small-module case the loaders' own embedding has always
+served. The threshold names only what the glue reads — the `.wasm` artifact
+lands beside the glue either way, byte-identical under both shapes.
 
 **The vite plugin** compiles each `.rho` entry the build imports to its
 own wasm asset and resolves the import to the same generated glue,
@@ -1588,9 +1668,14 @@ mismatch by name before anything instantiates, validates the exact
 `rho.core` field set the module imports, grows the shared memory over the
 module's relocated static data, aims the bump heap above it
 (chapter 6's memory law), instantiates, and returns one method per export
-plus the exported types' class surface (chapter 5's class law). Two loads
-answer two core instances — one shared heap per library; a page hosting
-several libraries instantiates one core per library. The same law runs
+plus the exported types' class surface (chapter 5's class law). One load
+answers one instance; several loads compose against ONE core instance
+when their windows are disjoint (chapter 6's per-module window): each
+load grows the shared memory over its own window and raises the bump
+heap past it — never lowers it — so a page hosting several entry modules
+instantiates one core and loads every module against it, the shared heap
+serving all of them without a later load rewinding over an earlier one's
+live allocations. The same law runs
 without the loader: a plain host reads the numbers from `abi.json`, grows
 and patches by hand, and instantiates with `{ "rho.core": coreExports,
 wasi_snapshot_preview1 }` — chapter 10's leg (b) is exactly that host,

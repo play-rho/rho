@@ -41,6 +41,7 @@
               <li><a href="#types-fixed-arrays">Fixed-size arrays: <code>[T; N]</code></a></li>
               <li><a href="#types-slices">Slices</a></li>
               <li><a href="#types-inline-enums">Inline enums: the two-layout law</a></li>
+              <li><a href="#types-packed">Packed structs, their views, and the 16-bit float storage types</a></li>
             </ol>
           </li>
           <li class="spec-outline-top"><a href="#statements">3 · Statements, expressions and patterns</a>
@@ -995,6 +996,72 @@ fn main() -> i32 {
             payload words, the wasm multi-value ABI; the kind-13 door validates the tag):
             hold the value in a plain struct to cross on the pointer wire, or spell the enum
             with a heap payload so it stays boxed.
+          </p>
+
+          <h3 id="types-packed">Packed structs, their views, and the 16-bit float storage types</h3>
+          <p>
+            <code>#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }</code> is a
+            value type whose layout is the compiler's promise, not the platform's default:
+            <code>size = 12</code>, <code>align = 1</code> — the fields in declaration order,
+            no padding, little-endian (the wasm memory law; <code>std/bits</code> holds the
+            byte-order tools). The packed law implies the value law (the value rides the same
+            flat scalar locals a <code>value struct</code> uses; only the memory placement
+            packs). The eligibility law tightens the value struct's: a field is a scalar, a
+            fixed array over packed-legal elements, or another <code>#[repr(packed)]</code>
+            struct — never a heap type, never a plain value struct (the word-slot group has no
+            byte offsets to embed — mark it packed), never an inline enum, never the struct
+            itself. E0214 names each refusal.
+          </p>
+          <p>
+            Three compile-time constants read the layout — <code>sizeOf(T)</code>,
+            <code>alignOf(T)</code> and <code>offsetOf(T, "field")</code> — each folding to
+            one <code>i32</code> at the call: a packed struct answers its packed byte total and
+            1; <code>offsetOf(Vertex, "u")</code> is 8, the packed offsets running from 0 with
+            no header and no padding; a heap struct answers its object size (the 12-byte header
+            included); a primitive its byte width. A refused shape is E0251, the layout
+            family's own code.
+          </p>
+          <p>
+            <code>Array[Vertex]</code> stores its elements inline and tightly — the stride is
+            the packed size, no header, no RC word per element — and the backing buffer crosses
+            to the host as ONE <code>Uint8Array</code> of <code>len * size</code> bytes equal
+            to the field-by-field encoding (1,000 vertices hand the host one 12,000-byte view),
+            with no serialization. The <code>array-packed</code> boundary kind crosses OUT of a
+            module only (export results and extern parameters); the reverse direction refuses
+            naming the cure.
+          </p>
+          <p>
+            <code>Vertex.view(bytes, byteOffset)</code> is the zero-copy view: a two-word value
+            (owner, byte offset) whose field access reads and writes the packed fields at the
+            compile-time offsets, bounds-checked at creation. The field surface is the element
+            struct's own; <code>==</code> refuses (E0206), returning or capturing a view
+            refuses (E0216), and creation moves the <code>Bytes</code> binding under the same
+            move-and-silence law the slices section spells (the observing reads stay legal; the
+            freeze ends at the view's scope).
+          </p>
+          <p>
+            <code>f16</code> and <code>bf16</code> are storage-only scalar types (IEEE
+            binary16 and bfloat16): <code>sizeOf</code> 2, <code>alignOf</code> 2, riding the
+            i32 lane as the bit pattern. No arithmetic, no literals, no ordering, no
+            formatting, no casts, no hashing — storage and conversion only. The conversion
+            surface is one law for both widths and for the vector path:
+            <code>toF32()</code> is exact; the static <code>fromF32(x)</code> rounds to nearest
+            with ties to even, answers an infinity of the argument's sign on overflow, reaches
+            zero through the subnormals on underflow, and answers the canonical quiet NaN of
+            the target width for a NaN input (sign kept, no payload);
+            <code>toBits()</code> / <code>fromBits(b)</code> move the 16-bit pattern as an i32
+            word. Every one of the 65,536 f16 patterns round-trips through <code>toF32</code>
+            and <code>fromF32</code> to itself, the NaNs excepted, and the vector path agrees
+            bit for bit: the <code>i16x8</code> window load, store and shuffle act on
+            <code>Array[f16]</code> (and <code>Array[bf16]</code>) directly — the element slot
+            is 2 bytes, eight lanes contiguous — because the standard SIMD proposal has no
+            <code>f16x8</code>; the conversion is software, scalar or four lanes at a time
+            through <code>i16x8</code>/<code>i32x4</code>, one inline expansion shared by both
+            paths. An <code>Array[f16]</code> carries its own runtime tag (11 — the
+            half-packed array), so the disposal walk recycles the buffer at cap * 2; a packed
+            struct's <code>f16</code>/<code>bf16</code> field is a two-byte member at its
+            packed offset. Bit fields are not in this item. A packed struct crosses to
+            JavaScript field by field like any struct; the views are rho's own.
           </p>
 
           <h3 id="operators">Operators and precedence</h3>
@@ -2350,6 +2417,21 @@ fn main() -> i32 {
             </li>
           </ul>
 
+          <h3 id="unit-features">Project features: the optional surface</h3>
+          <p>
+            The manifest's <code>[features]</code> table declares the project's own selection
+            names beside the wasm tiers the <code>[build].features</code> list spells. Each row —
+            <code>png = false</code> — names one <code>#[cfg(png)]</code> key with its default
+            state, and a unit gates its optional surface with the same attribute grammar the tier
+            cfgs read (<code>#[cfg(png)]</code>, the <code>#[cfg(not(png))]</code> twin). The
+            enabled set is the table's default-on names plus the build's
+            <code>--features a,b</code> (additive), so an app that never asks for the optional
+            surface never compiles it: a compiled-out item's code and literals never reach the
+            module. The vocabularies stay distinct — a project name is never a tier's name, a
+            <code>#[requires]</code> contract still states a tier alone, and no project name rides
+            the module's recorded feature list (that wire is the engines').
+          </p>
+
           <h3 id="dependencies">Path dependencies</h3>
           <p>
             Inside a project — a directory with a <code>rho.toml</code> manifest, found by walking
@@ -2733,7 +2815,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0250</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0252</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2778,7 +2860,15 @@ fn main() -&gt; i32 {
               E0246-E0248 the throws extern's wrap families (the boundary
               catch law's double wrap, its optional-dispatch and its
               unit-return refusals), E0249 the fn-value position family,
-              E0250 the fn invoke set family), and
+              E0250 the fn invoke set family, E0251 the layout constants'
+              shape family (a <code>sizeOf</code>, <code>alignOf</code> or
+              <code>offsetOf</code> call whose shape the compile-time
+              question cannot take — a type argument that is not a type
+              name, an arity off the law, or an <code>offsetOf</code> whose
+              field name is not a string literal), E0252 the worker export's
+              module law family (a <code>#[export(worker)]</code> export
+              beside a required extern — a worker instance binds no host
+              function, and a JS function cannot cross postMessage)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -3181,6 +3271,18 @@ fn main() -&gt; i32 {
                   <td>a member of an <code>fn</code> parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — <code>rho_invoke</code> reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape</td>
                 </tr>
                 <tr>
+                  <th scope="row"><code>E0251</code></th>
+                  <td>type checker</td>
+                  <td>the layout constants (sizeOf / alignOf / offsetOf)</td>
+                  <td>a <code>sizeOf</code>, <code>alignOf</code> or <code>offsetOf</code> call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an <code>offsetOf</code> whose field name is not a string literal; write the type name in the argument and spell the field name as a literal (<code>offsetOf(Vertex, "u")</code>)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0252</code></th>
+                  <td>type checker</td>
+                  <td>the worker export's module law</td>
+                  <td>a <code>#[export(worker)]</code> export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage; drop the worker mark, or make the extern(s) optional (<code>extern "ns" optional fn …;</code>) so the worker instance leaves their slots null</td>
+                </tr>
+                <tr>
                   <th scope="row"><code>E0900</code></th>
                   <td>emit</td>
                   <td>RC balance tripwire</td>
@@ -3275,6 +3377,18 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>unknown build-time overrides</td>
                   <td>a build-time constant override (<code>--set NAME=value</code>, <code>[build.define]</code>, a bundler plugin's <code>define</code>) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0214</code></th>
+                  <td>language server</td>
+                  <td>oversized document</td>
+                  <td>an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result; the budget is <code>rho.analysis.maxDocumentBytes</code> (1 MiB by default, 0 disables the skip)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0215</code></th>
+                  <td>type checker</td>
+                  <td>the worker export's discarded output</td>
+                  <td>a <code>#[export(worker)]</code> export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (<code>-&gt; string</code>), or drop the worker mark</td>
                 </tr>
               </tbody>
             </table>

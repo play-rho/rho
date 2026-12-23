@@ -314,6 +314,23 @@ return class extends Base {
               return undefined;
           }
         }
+        case "CallExpr": {
+          // A layout constant (`sizeOf(T)` and friends): the same law the
+          // expression path answers — a type's compile-time layout number,
+          // folded into the integer arithmetic here. A length expression
+          // never reaches the expression checker, so the fold evaluates the
+          // call itself through the shared evaluator.
+          const callee = e.callee.kind === "IdentExpr" ? (e.callee as IdentExpr).name : undefined;
+          if (callee === "sizeOf" || callee === "alignOf" || callee === "offsetOf") {
+            if (!(this.functions.has(callee) || this.genericFns.has(callee))) {
+              const cv = this.layoutConstAnswer(e);
+              if (cv !== undefined) return { raw: BigInt(cv) };
+              return undefined; // the evaluator reported
+            }
+          }
+          this.error(`${what}: a call has a runtime answer — ${CONST_ARG_LAW}`, e.span, "E0244");
+          return undefined;
+        }
         case "IdentExpr":
         case "PathExpr": {
           const name = e.kind === "IdentExpr" ? (e as IdentExpr).name : (e as PathExpr).segments.join(".");

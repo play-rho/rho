@@ -61,7 +61,7 @@
     "@play-rho/compiler": "workspace:^"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node tools/record-compiler-identity.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test dist/test/*.test.js",
     "test:fast": "node --test dist/test/*.test.js",

@@ -52,6 +52,7 @@ import {
   VariantCtorValueInfo,
 } from "../checker.js";
 import type { Span } from "../span.js";
+import type { GroupArrayMember } from "../grouparray.js";
 import {
   DebugFrameInfo,
   DebugStepLocal,
@@ -702,16 +703,16 @@ export interface Lowerer {
   lowerDestructuringLet(pat: DestructurePattern, tupleType: RhoType, init: Expr): void;
   emitDestructureReads(elems: DestructureElem[], holder: IrLocal, def: StructDef): void;
   lowerBoxedLet(stmt: LetStmt, valueType: RhoType, cellDef: StructDef): void;
-  resolveTarget(target: AssignTarget): | { kind: "local"; local: IrLocal } | { kind: "cell"; slot: CellSlot } | { kind: "capturedCell"; slot: CaptureSlot } | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType } | undefined;
+  resolveTarget(target: AssignTarget): | { kind: "local"; local: IrLocal } | { kind: "cell"; slot: CellSlot } | { kind: "capturedCell"; slot: CaptureSlot } | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType } | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number } | undefined;
   resolveBorrowedIndexedFieldObject(object: Expr): IrLocal | undefined;
-  resolveFixArrayIndexTarget(target: IndexTarget): | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType } | undefined;
+  resolveFixArrayIndexTarget(target: IndexTarget): | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType } | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number } | undefined;
   resolveGroupBindingPlace(expr: Expr): { local: IrLocal; start: number } | undefined;
   resolveGroupMemoryPlace(expr: Expr): { base: IrLocal; byteOffset: number } | undefined;
-  resolveFixArrayRuntimeWrite(target: AssignTarget): | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType } | undefined;
-  fixArrayElemWidths(elem: RhoType): WasmVal[];
+  resolveFixArrayRuntimeWrite(target: AssignTarget): | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType } | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number } | undefined;
   emitFixTrapFallback(idx: IrLocal, n: number, spanStart: number): IrInstr[];
   lowerFixSwitchWrite(stmt: AssignStmt, r: { local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }): void;
-  lowerFixMemWrite(stmt: AssignStmt, r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType }): void;
+  lowerFixMemWrite(stmt: AssignStmt, r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }): void;
+  lowerViewFieldWrite(stmt: AssignStmt, r: { viewTemp: IrLocal; elem: RhoType; start: number; count: number }): void;
   groupMemberByteOffset(def: StructDef, fieldName: string): number;
   lowerAssign(stmt: AssignStmt): void;
   lowerCellAssign(stmt: AssignStmt, slot: CellSlot): void;

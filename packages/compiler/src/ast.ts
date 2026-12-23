@@ -51,10 +51,11 @@ export interface Attribute {
   kind: "Attribute";
   /**
    * The attribute's word: `cfg` selects a variant, `requires` states a
-   * contract, `export` marks the host boundary, `real_time` states the
+   * contract, `export` marks the host boundary, `repr` states a memory
+   * layout (`#[repr(packed)]`, structs only), `real_time` states the
    * allocation-free law a function's body must keep.
    */
-  attr: "cfg" | "requires" | "export" | "real_time";
+  attr: "cfg" | "requires" | "export" | "repr" | "real_time";
   /** True for the negative selection, `#[cfg(not(simd))]`. */
   negated: boolean;
   /**
@@ -88,6 +89,15 @@ export interface Attribute {
    * otherwise), and the string rename form is mutually exclusive with it.
    */
   mode?: "handle" | "value";
+  /**
+   * True for the worker mode, `#[export(worker)]` (or the comma form
+   * `#[export("jsName", worker)]`): the export answers a `Promise` — the
+   * glue runs the call on a worker instance of the same module, the result
+   * crossing by value. The worker form names a function export: a struct or
+   * enum carrying it refuses at the placement law.
+   */
+  worker?: boolean;
+
   span: Span;
 }
 
@@ -227,6 +237,16 @@ export interface FnDecl {
   isPub: boolean;
   /** The `#[...]` attributes spelled directly above the declaration (top-level fns and methods alike). */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (the contiguous
+   * run ending on the line directly above it — `doc-text.ts`'s convention),
+   * as one `\n`-joined string. Set by the loader's doc attach pass, never by
+   * the parser; absent when the declaration carries no run. The pipeline's
+   * consumers read it: the `rho_abi` section records it for the exports (the
+   * generated `.d.ts` renders it as JSDoc), `rho doc` renders it, the lints
+   * judge it.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /**
@@ -269,8 +289,25 @@ export interface StructDecl {
    * declaration and again at every generic instantiation.
    */
   isValue?: boolean;
+  /**
+   * True for `#[repr(packed)]`: the packed memory layout — fields in
+   * declaration order at their byte widths, no padding, little-endian,
+   * alignment 1. Implies the value-struct law (`isValue`): the value rides
+   * the same flat scalar locals; only the MEMORY placement (a heap field's
+   * span, a fixed array's stride, an array element) differs — byte-packed
+   * instead of word-slotted. The eligibility law is the value struct's
+   * tightened: every field is a scalar, a fixed array over packed-legal
+   * elements, or another `#[repr(packed)]` struct — never a heap type.
+   */
+  isPacked?: boolean;
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (`doc-text.ts`'s
+   * convention), as one `\n`-joined string. Set by the loader's doc attach
+   * pass, never by the parser; absent when the declaration carries no run.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /** Every parameter's name (type and `const` alike), in written order — see FnDecl.typeParams. */
@@ -295,6 +332,12 @@ export interface EnumDecl {
   isPub: boolean;
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (`doc-text.ts`'s
+   * convention), as one `\n`-joined string. Set by the loader's doc attach
+   * pass, never by the parser; absent when the declaration carries no run.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /** Every parameter's name (type and `const` alike), in written order — see FnDecl.typeParams. */

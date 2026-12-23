@@ -331,10 +331,22 @@ class Parser {
    */
   private afterLexerTruncation = false;
 
-  constructor(tokens: Token[], initialDiagnostics: Diagnostic[], startDepth = 0) {
+  /**
+   * The project feature names the manifest's `[features]` table declares,
+   * beside the wasm feature tiers in the `#[cfg(...)]` name vocabulary
+   * (`undefined`: no manifest context — a `#[cfg]` name outside the tier
+   * table is the pointed unknown-name error, exactly as before). A
+   * `#[requires(...)]` name reads the tier table alone: a contract states an
+   * engine capability the module's `rho_abi` section records, and a project
+   * feature is a source-selection switch no host probes.
+   */
+  private readonly knownFeatures: readonly string[] | undefined;
+
+  constructor(tokens: Token[], initialDiagnostics: Diagnostic[], startDepth = 0, knownFeatures?: readonly string[]) {
     this.tokens = tokens;
     this.diagnostics = [...initialDiagnostics];
     this.depth = startDepth;
+    this.knownFeatures = knownFeatures;
     this.afterLexerTruncation = initialDiagnostics.some(
       (d) => d.code === "E0001" || d.code === "E0006",
     );
@@ -618,9 +630,9 @@ class Parser {
       return undefined;
     }
     const word = attrTok.text;
-    if (word !== "cfg" && word !== "requires" && word !== "export" && word !== "real_time") {
+    if (word !== "cfg" && word !== "requires" && word !== "export" && word !== "repr" && word !== "real_time") {
       this.error(
-        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")], #[export(handle)] and #[real_time] on an item, #![requires(name)] at the top of a module`,
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")], #[export(handle)], #[repr(packed)] and #[real_time] on an item, #![requires(name)] at the top of a module`,
         attrTok.span,
       );
       this.syncPastAttribute();
@@ -657,10 +669,14 @@ class Parser {
         span: mergeSpans(startTok.span, rbracket?.span ?? attrTok.span),
       };
     }
-    // `#[export]`'s parentheses are OPTIONAL and carry a string (the
-    // JS-facing rename) or the face identifier `handle` / `value` (how an
-    // annotated type's instances cross), never a capability name: the bare
-    // form exports under the item's own rho name.
+    // `#[export]`'s parentheses are OPTIONAL and carry the export's MODE,
+    // never a capability name: the bare form exports under the item's own
+    // rho name; a string renames the JS-facing export; the face identifier
+    // `handle` / `value` spells how an annotated type's instances cross; the
+    // bare word `worker` marks the long-running export (the glue answers a
+    // Promise from a worker instance of the same module); the comma form
+    // spells rename and worker together — `#[export("jsName", worker)]` —
+    // the rename first.
     if (word === "export") {
       // The export mark rides ITEMS: a module has one host surface assembled
       // from its annotated items, not a mark of its own — the module-level
@@ -675,6 +691,7 @@ class Parser {
       }
       let rename: string | undefined;
       let renameSpan: Span | undefined;
+      let worker = false;
       let mode: "handle" | "value" | undefined;
       let endSpan = attrTok.span;
       if (this.at("LParen")) {
@@ -683,25 +700,26 @@ class Parser {
           const strTok = this.advance();
           rename = unescapeStringLiteral(strTok.text);
           renameSpan = strTok.span;
-        } else if (this.at("Ident")) {
+          if (this.at("Comma")) {
+            this.advance(); // ','
+          }
+        }
+        if (this.at("Ident")) {
           const modeTok = this.advance();
-          if (modeTok.text !== "handle" && modeTok.text !== "value") {
+          if (modeTok.text === "worker") {
+            worker = true;
+          } else if (modeTok.text === "handle" || modeTok.text === "value") {
+            mode = modeTok.text as "handle" | "value";
+          } else {
             this.error(
-              `unknown export mode '${modeTok.text}' — the parentheses carry a JavaScript name in quotes (#[export("jsName")]) or the face identifier handle or value (#[export(handle)] crosses the type's instances as live handles the host class holds and releases; #[export(value)] keeps the plain by-value object)`,
+              `unknown export mode '${modeTok.text}' — the parentheses carry a JavaScript name in quotes (#[export("jsName")]), the face identifier handle or value (#[export(handle)] crosses the type's instances as live handles the host class holds and releases; #[export(value)] keeps the plain by-value object), or the bare word worker (#[export(worker)] runs the long export on a worker instance); the comma form spells rename and worker together (#[export("jsName", worker)])`,
               modeTok.span,
             );
-          } else {
-            mode = modeTok.text as "handle" | "value";
+            this.syncPastAttribute();
+            return undefined;
           }
-        } else {
-          this.error(
-            'a JavaScript name in quotes or the face identifier handle or value — #[export("jsName")], #[export(handle)], #[export(value)]; the bare #[export] takes no parentheses',
-            this.peek().span,
-          );
-          this.syncPastAttribute();
-          return undefined;
         }
-        this.expect("RParen", "')' closing the export name");
+        this.expect("RParen", "')' closing the export form — a quoted name, the face identifier, the worker word, or nothing");
       }
       const rbracket = this.expect("RBracket", "']' closing the attribute");
       const span = mergeSpans(startTok.span, rbracket?.span ?? endSpan);
@@ -713,6 +731,54 @@ class Parser {
         nameSpan: attrTok.span,
         ...(rename !== undefined ? { rename, renameSpan: renameSpan! } : {}),
         ...(mode !== undefined ? { mode } : {}),
+        ...(worker ? { worker: true } : {}),
+        span,
+      };
+    }
+    // `#[repr(packed)]`: the packed memory-layout mark, structs only. The
+    // parentheses carry one LAYOUT name — `packed` today, the whole set the
+    // message spells — and nothing else. The item-kind check lives in
+    // parseItem (the attribute list precedes the item it rides, so the
+    // parser cannot know the kind yet); a repr on any non-struct item
+    // refuses there, keeping the parsed item so the report stays one line.
+    if (word === "repr") {
+      if (endTok !== startTok) {
+        this.error(
+          "the repr mark rides items, not the module — #[repr(packed)] marks one struct; the module-level form is #![requires(name)]",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+      if (!this.at("LParen")) {
+        this.error(
+          "'(' and a layout name — #[repr(packed)] is the supported form",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+      this.advance(); // '('
+      const layoutTok = this.expect("Ident", "a layout name — 'packed' is the supported layout");
+      if (layoutTok === undefined) {
+        this.syncPastAttribute();
+        return undefined;
+      }
+      if (layoutTok.text !== "packed") {
+        this.error(
+          `unknown repr layout '${layoutTok.text}' — the supported layouts are: packed (fields in declaration order at their byte widths, no padding, little-endian, alignment 1)`,
+          layoutTok.span,
+        );
+      }
+      this.expect("RParen", "')' closing the repr name");
+      const rbracket = this.expect("RBracket", "']' closing the attribute");
+      const span = mergeSpans(startTok.span, rbracket?.span ?? layoutTok.span);
+      return {
+        kind: "Attribute",
+        attr: "repr",
+        negated: false,
+        name: layoutTok.text,
+        nameSpan: layoutTok.span,
         span,
       };
     }
@@ -768,7 +834,10 @@ class Parser {
     // capability name here (an identifier cannot carry '-' elsewhere). A
     // target name never carries one, so a hyphen there fails the same
     // validation every other unknown name does.
-    while (this.at("Minus") && this.peek(1).kind === "Ident") {
+    // The continuation is any word-shaped token: identifier or keyword
+    // (the lexer answers `ext` of `no-simd-ext` with its Ext keyword, the
+    // same shape a tier spelling never met).
+    while (this.at("Minus") && /^[A-Za-z0-9_]+$/.test(this.peek(1).text)) {
       this.advance(); // '-'
       const part = this.advance();
       name = `${name}-${part.text}`;
@@ -781,9 +850,24 @@ class Parser {
           mergeSpans(nameTok.span, nameEnd),
         );
       }
-    } else if (!(WASM_FEATURES as readonly string[]).includes(name)) {
+    } else if (word === "cfg" && !(WASM_FEATURES as readonly string[]).includes(name) && !(this.knownFeatures ?? []).includes(name)) {
+      // The cfg vocabulary is the tiers plus the project features the
+      // manifest's [features] table declares; without a manifest context
+      // (`knownFeatures` undefined) the message stays the tier table alone —
+      // the single-file build's law, unchanged.
+      const declared =
+        this.knownFeatures !== undefined
+          ? this.knownFeatures.length > 0
+            ? ` — or a project feature the manifest's [features] table declares: ${this.knownFeatures.join(", ")}`
+            : " — or a project feature declared in rho.toml's [features] table (the table names none yet)"
+          : "";
       this.error(
-        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}`,
+        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}${declared}`,
+        mergeSpans(nameTok.span, nameEnd),
+      );
+    } else if (word === "requires" && !(WASM_FEATURES as readonly string[]).includes(name)) {
+      this.error(
+        `unknown capability name '${name}' — requires states a wasm tier contract: ${WASM_FEATURES.join(", ")}`,
         mergeSpans(nameTok.span, nameEnd),
       );
     }
@@ -832,6 +916,21 @@ class Parser {
   }
 
   private parseItem(): Item | undefined {
+    const item = this.parseItemBody();
+    // The repr mark rides structs only: the attribute list precedes the item
+    // it annotates, so the item kind is known only now. The refusal keeps
+    // the parsed item (its other attributes still apply), so the report
+    // stays one line and recovery continues at the next item.
+    if (item !== undefined && item.kind !== "StructDecl" && item.attributes?.some((a) => a.attr === "repr")) {
+      this.error(
+        "the #[repr(packed)] mark rides structs only — the packed memory layout names a struct's field placement; remove the attribute here",
+        item.attributes.find((a) => a.attr === "repr")!.span,
+      );
+    }
+    return item;
+  }
+
+  private parseItemBody(): Item | undefined {
     const startTok = this.peek();
     const attributes = this.parseAttributeList(false);
     let isPub = false;
@@ -1897,6 +1996,9 @@ class Parser {
       kind: "StructDecl",
       isPub,
       ...(isValue ? { isValue: true } : {}),
+      // `#[repr(packed)]`: the packed memory layout. The mark implies the
+      // value-struct law — the checker records both flags on the def.
+      ...(attributes.some((a) => a.attr === "repr" && a.name === "packed") ? { isPacked: true } : {}),
       name,
       nameSpan,
       fields,
@@ -5317,9 +5419,15 @@ class Parser {
 
 /**
  * Lex and parse rho source code into an AST Module plus all collected diagnostics.
+ * `knownFeatures` names the project features the manifest's `[features]`
+ * table declares: `#[cfg(name)]` accepts them beside the wasm feature tiers
+ * (undefined — the single-file, no-manifest spelling — keeps the tier table
+ * alone as the vocabulary). A `#[requires(...)]` name reads the tier table
+ * under every caller: a contract states an engine capability, not a
+ * selection switch.
  */
-export function parse(source: string): ParseResult {
+export function parse(source: string, knownFeatures?: readonly string[]): ParseResult {
   const lex = tokenize(source);
-  const parser = new Parser(lex.tokens, lex.diagnostics);
+  const parser = new Parser(lex.tokens, lex.diagnostics, 0, knownFeatures);
   return parser.parseModule();
 }

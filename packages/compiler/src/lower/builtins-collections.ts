@@ -6,6 +6,7 @@ import type { Span } from "../span.js";
 import { IrArgConv, IrInstr, IrLocal } from "../ir.js";
 import {
   ARRAY_BYTE_TYPE_TAG,
+  ARRAY_HALF_TYPE_TAG,
   ARRAY_HEAP_TYPE_TAG,
   ARRAY_TYPE_TAG,
   MAP_KHEAP_TYPE_TAG,
@@ -17,6 +18,7 @@ import {
   SET_TYPE_TAG,
   WasmVal,
   isFixArray,
+  isHalfFloat,
   isHeap,
   valueStructFieldSpan,
   valueStructMembers,
@@ -49,7 +51,7 @@ return class extends Base {
         // Array[byte] is byte-packed: its own tag tells the disposal walk the
         // element buffer is cap bytes, not cap words.
         const tag = this.emitConstI32(
-          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
           "arrTag",
         );
         emitCall(`rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
@@ -63,7 +65,7 @@ return class extends Base {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
         const tag = this.emitConstI32(
-          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
           "arrTag",
         );
         emitCall(`rho_array_new_cap${arrayElemSuffix(elem)}`, [tag.index, args[0]!.index]);
@@ -85,7 +87,7 @@ return class extends Base {
         this.emitNegativeCountGuard(count, expr.span);
         const value = this.evalToTemp(expr.args[1]!, "fill.value");
         const tag = this.emitConstI32(
-          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
           "arrTag",
         );
         const heapFill = elem !== undefined && isHeap(elem);
@@ -130,7 +132,7 @@ return class extends Base {
           return;
         }
         const tag = this.emitConstI32(
-          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
           "arrTag",
         );
         emitCall(`rho_array_new_cap${arrayElemSuffix(elem)}`, [tag.index, count.index]);
@@ -277,7 +279,7 @@ return class extends Base {
         // The destination array: fresh and empty, elements appended below.
         // The element is non-heap (the eligibility law), so the tag is the
         // plain scalar array tag (the byte-packed one for `byte`).
-        const tag = this.emitConstI32(isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG, "toArrayTag");
+        const tag = this.emitConstI32(isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG, "toArrayTag");
         this.emitLiteralCall(dst, `rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
         // The per-push receiver rides the RESULT ARRAY's type — never the
         // receiver's own. A fixed array is an inline GROUP, and a group-typed

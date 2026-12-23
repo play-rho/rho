@@ -245,8 +245,10 @@ describe("inline enums: the two-layout law", () => {
     // closures-out landing (5996 → 6000): the entry-context law saves and
     // restores per entry depth, and the entry wrapper now clears the
     // boundary region's save-state store — four bytes in the `_start`
-    // body every module carries.
-    assert.equal(result.wasm!.length, 6000);
+    // body every module carries. Item 130's half-array disposal branch
+    // then added its +85 (the tag compare-and-push every walk-carrying
+    // module carries, Array[f16]/Array[bf16] recycling at cap * 2).
+    assert.equal(result.wasm!.length, 6085);
 
     await runMain(src, 4);
   });

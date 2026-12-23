@@ -30,6 +30,7 @@ import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
+const rootDir = new URL("../../../", import.meta.url).pathname;
 
 /** Run the CLI and return its exit status and output. */
 function rho(...args) {
@@ -335,16 +336,82 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
   it("the generated .d.ts spells the unions on parameters and the exact classes on results", async () => {
     await inScratch(async (dir) => {
       const { dts } = await buildAndLoad(dir, ARRAYS_SOURCE);
-      assert.match(dts, /sum\(xs: number\[\] \| Int32Array\): number;/);
+      // The plain-array arm of every parameter row spells readonly (the
+      // declaration polish law: the wrapper only reads a parameter), the
+      // typed class and the results keeping their exact mutable rows.
+      assert.match(dts, /sum\(xs: readonly number\[\] \| Int32Array\): number;/);
       assert.match(dts, /ramp\(n: number\): Int32Array;/);
-      assert.match(dts, /total\(xs: \(bigint \| number\)\[\] \| BigInt64Array\): bigint;/);
+      assert.match(dts, /total\(xs: readonly \(bigint \| number\)\[\] \| BigInt64Array\): bigint;/);
       assert.match(dts, /twain\(first: bigint \| number, second: bigint \| number\): BigInt64Array;/);
-      assert.match(dts, /halve\(xs: number\[\] \| Float32Array\): Float32Array;/);
-      assert.match(dts, /square\(xs: number\[\] \| Float64Array\): Float64Array;/);
-      assert.match(dts, /flags\(xs: boolean\[\]\): number;/);
-      assert.match(dts, /echo\(xs: boolean\[\]\): boolean\[\];/);
-      assert.match(dts, /codePoints\(cs: number\[\] \| Uint32Array\): number;/);
+      assert.match(dts, /halve\(xs: readonly number\[\] \| Float32Array\): Float32Array;/);
+      assert.match(dts, /square\(xs: readonly number\[\] \| Float64Array\): Float64Array;/);
+      assert.match(dts, /flags\(xs: readonly boolean\[\]\): number;/);
+      assert.match(dts, /echo\(xs: readonly boolean\[\]\): boolean\[\];/);
+      assert.match(dts, /codePoints\(cs: readonly number\[\] \| Uint32Array\): number;/);
       assert.match(dts, /smiley\(\): Uint32Array;/);
+    });
+  });
+
+  it("the readonly parameter rows are strict-tsc clean: a mutable call site passes, a write is refused", async () => {
+    const tsc = join(rootDir, "node_modules", ".bin", "tsc");
+    await inScratch(async (dir) => {
+      await buildAndLoad(dir, ARRAYS_SOURCE);
+      writeFileSync(
+        join(dir, "consumer.ts"),
+        [
+          'import { loadMod } from "./mod.js";',
+          "import { readFileSync } from 'node:fs';",
+          "export async function main(): Promise<number> {",
+          "  const app = await loadMod(readFileSync(new URL('./mod.wasm', import.meta.url)));",
+          "  // A mutable array assigns to the readonly plain arm; the typed",
+          "  // class arm keeps its own row.",
+          "  const words: number[] = [1, 2, 3];",
+          "  const exact = new Int32Array([4, 5]);",
+          "  const n: number = app.sum(words) + app.sum(exact);",
+          "  return n;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "tsconfig.json"),
+        JSON.stringify(
+          {
+            compilerOptions: {
+              target: "ES2022",
+              module: "NodeNext",
+              moduleResolution: "NodeNext",
+              noEmit: true,
+              strict: true,
+              types: ["node"],
+              typeRoots: [join(rootDir, "node_modules", "@types")],
+            },
+            include: ["consumer.ts"],
+          },
+          null,
+          2,
+        ),
+      );
+      const proc = spawnSync(tsc, ["-p", join(dir, "tsconfig.json")], { encoding: "utf8" });
+      assert.equal(
+        proc.status,
+        0,
+        `strict tsc refused the readonly rows:\n${proc.stdout}${proc.stderr}`,
+      );
+      // A WRITE through the readonly arm is the refused shape: strict tsc
+      // refuses a store into a `readonly number[]` binding, the row's whole
+      // point — the wrapper only reads a parameter.
+      writeFileSync(
+        join(dir, "mutator.ts"),
+        [
+          "export function mutate(xs: readonly number[]): void {",
+          "  xs[0] = 9;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const refused = spawnSync(tsc, ["--noEmit", "--strict", "--target", "ES2022", join(dir, "mutator.ts")], { encoding: "utf8" });
+      assert.notEqual(refused.status, 0, "a write through a readonly array binding is the refused shape");
     });
   });
 
@@ -579,8 +646,8 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       assert.equal(build.status, 1, "the extern result is refused");
       assert.match(
         `${build.stdout}${build.stderr}`,
-        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only\)/,
-        "the refusal names the result and the parameter-side-only law",
+        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#\[repr\(packed\)\]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape\)/,
+        "the refusal names the result and the parameter-side-only law (the packed lane's clause names the packed array's OUT-only crossing)",
       );
     });
   });
@@ -1030,11 +1097,11 @@ describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () =>
       // payload region); the doc carries the lifetime law.
       assert.ok(dts.includes("ramp(n: number): Int32Array;"), "an Array[i32] view spells its exact class");
       assert.ok(dts.includes("twain(first: bigint | number, second: bigint | number): BigInt64Array;"));
-      assert.ok(dts.includes("halve(xs: number[] | Float32Array): Float32Array;"), "the parameter keeps the copy union");
-      assert.ok(dts.includes("square(xs: number[] | Float64Array): Float64Array;"));
+      assert.ok(dts.includes("halve(xs: readonly number[] | Float32Array): Float32Array;"), "the parameter keeps the copy union, the plain arm readonly");
+      assert.ok(dts.includes("square(xs: readonly number[] | Float64Array): Float64Array;"));
       assert.ok(dts.includes("smiley(): Uint32Array;"));
-      assert.ok(dts.includes("echo(xs: boolean[]): boolean[];"), "the unconfigured kind keeps the copy row");
-      assert.ok(dts.includes("sum(xs: number[] | Int32Array): number;"), "a view-mode parameter spells the copy union — one copy in, nothing observable changes");
+      assert.ok(dts.includes("echo(xs: readonly boolean[]): boolean[];"), "the unconfigured kind keeps the copy row, the plain arm readonly");
+      assert.ok(dts.includes("sum(xs: readonly number[] | Int32Array): number;"), "a view-mode parameter spells the copy union, the plain arm readonly (the wrapper only reads it) — one copy in, nothing observable changes");
       assert.ok(dts.includes("valid until a call that may grow memory"), "the lifetime law in the docs");
       assert.ok(
         dts.includes("release(view: Int32Array | BigInt64Array | Float32Array | Float64Array | Uint32Array): void;"),
@@ -1093,9 +1160,9 @@ describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () =>
       const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
       // A view-mode parameter spells the copy union like its copy sibling:
       // one copy in, nothing observable changes — so both same-kind
-      // parameters keep `number[] | Int32Array`.
+      // parameters keep the copy union with the plain arm readonly.
       assert.ok(
-        dts.includes("pair(xs: number[] | Int32Array, ys: number[] | Int32Array): number;"),
+        dts.includes("pair(xs: readonly number[] | Int32Array, ys: readonly number[] | Int32Array): number;"),
         "both same-kind parameters keep the copy union",
       );
       // No view RESULT: no release machinery, even with an arg view configured.

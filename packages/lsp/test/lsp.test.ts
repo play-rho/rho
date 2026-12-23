@@ -332,8 +332,10 @@ describe("LSP lifecycle and stdio wiring", () => {
     assert.equal(exitCode, 0);
     // The stdio host wires the server-to-client request channel, so the
     // configuration pull goes out once `initialized` confirms the handshake
-    // — a request, not a notification, ahead of the diagnostics publish.
-    assert.equal(received.length, 4);
+    // — a request, not a notification, followed by the degrade laws' two
+    // initialized announcements (the startup self-check's identity log and
+    // the degraded latch's healthy state) ahead of the diagnostics publish.
+    assert.equal(received.length, 6);
     const initResp = received[0] as JsonRpcResponse;
     assert.equal(initResp.id, 1);
     assert.equal((initResp.result as InitializeResult).capabilities.hoverProvider, true);
@@ -345,11 +347,19 @@ describe("LSP lifecycle and stdio wiring", () => {
       [{ section: "rho" }],
     );
 
-    const diagNotif = received[2] as JsonRpcNotification;
+    const identityLog = received[2] as JsonRpcNotification;
+    assert.equal(identityLog.method, "window/logMessage");
+    assert.match((identityLog.params as LogMessageParams).message, /compiler identity/);
+
+    const degradedAnnouncement = received[3] as JsonRpcNotification;
+    assert.equal(degradedAnnouncement.method, "rho/degradedState");
+    assert.deepEqual(degradedAnnouncement.params, { degraded: false, failures: 0 });
+
+    const diagNotif = received[4] as JsonRpcNotification;
     assert.equal(diagNotif.method, "textDocument/publishDiagnostics");
     assert.deepEqual((diagNotif.params as PublishDiagnosticsParams).diagnostics, []);
 
-    const shutdownResp = received[3] as JsonRpcResponse;
+    const shutdownResp = received[5] as JsonRpcResponse;
     assert.equal(shutdownResp.id, 2);
     assert.equal(shutdownResp.result, null);
   });

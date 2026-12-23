@@ -29,6 +29,7 @@ import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
 import { WithEqCmp } from "./checker/eqcmp.js";
+import { WithPacked } from "./checker/packed.js";
 import { WithClone } from "./checker/clone.js";
 import { WithKeys } from "./checker/keys.js";
 import { WithJson } from "./checker/json.js";
@@ -104,6 +105,7 @@ const CheckerFull =
   WithExpressions(
   WithShow(
   WithEqCmp(
+  WithPacked(
   WithClone(
   WithKeys(
   WithJson(
@@ -123,6 +125,7 @@ const CheckerFull =
   WithStatements(
   WithRealtime(
     Checker,
+  )
   )
   )
   )
@@ -294,6 +297,11 @@ export function checkModule(
   // compile that already failed is skipped inside; a body that errored has
   // no trustworthy records to prove over).
   checker.checkRealTimeFunctions(module);
+  // The worker export's discarded-output warning (W0215): the print-family
+  // calls the builtin-call records resolved, judged against the
+  // worker-marked bodies — the same post-body hook the real-time proof
+  // rides, and skipped by the same a-compile-already-failed law inside.
+  checker.warnWorkerExports(module);
 
   if (
     checker.truncated &&
@@ -324,6 +332,7 @@ export function checkModule(
     assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
+    viewCreations: checker.viewCreations,
     indexSites: checker.indexSites,
     userIndexCalls: checker.userIndexCalls,
     userIndexAssignCalls: checker.userIndexAssignCalls,

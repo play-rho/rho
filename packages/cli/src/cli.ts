@@ -106,6 +106,7 @@ import {
   DIAGNOSTIC_CODES,
   Diagnostic,
   EmitOptions,
+  IrModule,
   ProjectCompileResult,
   ProjectModuleInfo,
   ProjectOptions,
@@ -123,7 +124,7 @@ import {
 import { ComponentError, buildComponentFromDir, componentIdentity, embedComponent, resolveWasmToolsBinary } from "./component.js";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
-import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
+import { rhoCachedProjectCompile, rhoSourcesUnderRoot, type TypeTagRecord } from "./cache.js";
 import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
 import { manifestTextOf, writeStandaloneDeclarations, type StandaloneDeclarationsOptions } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
@@ -1353,6 +1354,78 @@ function buildFlagOverrides(
 }
 
 /**
+ * The `[features]` selection one build compiles with: the manifest's
+ * default-on names plus the `--features` spellings (features are additive —
+ * a name joins the set, the table's default state is what a build without
+ * the flag compiles with; turning a default-on feature off is the
+ * manifest's edit). `undefined` when the project declares no features and
+ * none were spelled: the compile option stays unset and the cfg vocabulary
+ * is the wasm tiers alone. A spelled name the table does not declare is a
+ * usage refusal naming the table — a typo never silently compiles a
+ * different program.
+ */
+function enabledUnitFeatures(manifest: Manifest, featureOverride?: string[]): {
+  declared: string[];
+  enabled: string[];
+} | undefined {
+  const declared = manifest.features.map((feature) => feature.name);
+  const spelled = featureOverride ?? [];
+  for (const name of spelled) {
+    if (!declared.includes(name)) {
+      const table = declared.length > 0
+        ? `the manifest's [features] table declares: ${declared.join(", ")}`
+        : "the manifest's [features] table names no feature — declare it first (name = true|false)";
+      console.error(`error: --features names '${name}', but ${table}`);
+      process.exit(USAGE_EXIT);
+    }
+  }
+  if (manifest.features.length === 0 && spelled.length === 0) return undefined;
+  const defaults = manifest.features.filter((feature) => feature.on).map((feature) => feature.name);
+  const enabled = [...new Set([...defaults, ...spelled])];
+  return { declared, enabled };
+}
+
+/**
+ * The `--features a,b` spellings as the name list: commas split, the
+ * pieces trimmed, an empty piece is a usage error, a repeated name is a
+ * usage error (one spelling per feature — the additive law reads cleaner
+ * than a silent dedupe). Undefined when the flag is absent.
+ */
+function featuresFlagValue(values: Map<string, string>): string[] | undefined {
+  const raw = values.get("--features");
+  if (raw === undefined) return undefined;
+  const names = raw.split(",").map((piece) => piece.trim());
+  for (const name of names) {
+    if (name === "") {
+      console.error(`error: --features expects a comma-separated name list, found an empty name in '${raw}'`);
+      process.exit(USAGE_EXIT);
+    }
+  }
+  const dup = names.find((name, i) => names.indexOf(name) !== i);
+  if (dup !== undefined) {
+    console.error(`error: --features names '${dup}' twice — one spelling per feature`);
+    process.exit(USAGE_EXIT);
+  }
+  return names;
+}
+
+/**
+ * The `--inline-max-bytes <N>` spelling as the byte threshold: a
+ * non-negative integer (0 — the default — never inlines). Anything else is
+ * a usage refusal naming the shape.
+ */
+function inlineMaxBytesFlagValue(values: Map<string, string>): number | undefined {
+  const raw = values.get("--inline-max-bytes");
+  if (raw === undefined) return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    console.error(`error: --inline-max-bytes expects a non-negative integer (bytes), found '${raw}'`);
+    process.exit(USAGE_EXIT);
+  }
+  return parsed;
+}
+
+/**
  * The host's mode decides debug (item 53): one precedence in every host.
  * The CLI's commands carry their own default mode — run and test default
  * to the dev profile when the manifest defines one, build, bench and
@@ -1593,6 +1666,7 @@ function writeWebGlue(
   web?: WebConfig,
   debug?: GlueDebugCarry,
   sourceMap?: { sources: string[]; frames: Array<[number, number, number, number]> },
+  inlineBytes?: Uint8Array,
 ): void {
   let declaredImports: ModuleImport[];
   try {
@@ -1610,8 +1684,10 @@ function writeWebGlue(
     generated = generateGlue(wasm, declaredImports, {
       moduleName: tsModuleName(moduleName, output),
       // The glue reads its sibling module when load() is called without the
-      // bytes — the wasm the build writes beside the glue (see gluePath).
-      wasmName: basename(output),
+      // bytes — the wasm the build writes beside the glue (see gluePath) —
+      // unless the module fit the --inline-max-bytes threshold and the
+      // bytes are embedded instead: one self-contained file, no fetch.
+      ...(inlineBytes !== undefined ? { inlineBytes } : { wasmName: basename(output) }),
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
       ...(web?.results !== undefined ? { results: web.results } : {}),
@@ -1644,6 +1720,11 @@ function writeWebGlue(
   const plural = generated.exports === 1 ? "" : "s";
   console.log(`wrote ${displayPath(jsPath)} (glue, ${generated.exports} export${plural})`);
   console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+  if (inlineBytes !== undefined) {
+    console.log(
+      `note: the glue embeds the module (${inlineBytes.length} bytes, at or below the --inline-max-bytes threshold) — load() needs no sibling fetch`,
+    );
+  }
   if (generated.skipped.length > 0) {
     console.log(`note: skipped ${generated.skipped.join(", ")}`);
   }
@@ -2004,6 +2085,48 @@ function unitsToModules(units: Array<{ path: string; base: number; source: strin
 }
 
 /**
+ * The leak report's naming rows off a compile's IR: every struct, enum and
+ * closure tag with the name the report prints, and the structs' drop-hook
+ * flag (the `[Drop]` mark). This is the whole surface the run's leak report
+ * reads off `result.ir` — a cached run's hit has no compile to read, so the
+ * cache record carries exactly these rows beside the bytes.
+ */
+function leakTypeTags(ir: IrModule | undefined): TypeTagRecord[] {
+  if (ir === undefined) return [];
+  return [
+    ...ir.structs.map((s) => ({
+      kind: "struct" as const,
+      tag: s.typeId,
+      name: s.name,
+      ...(s.dropFunc !== undefined ? { drop: true } : {}),
+    })),
+    ...ir.enums.map((e) => ({ kind: "enum" as const, tag: e.typeId, name: e.name })),
+    ...(ir.closures ?? []).map((c) => ({ kind: "closure" as const, tag: c.typeId, name: "closure" })),
+  ];
+}
+
+/**
+ * The IR stub a cache hit answers the leak report's reads with, rebuilt from
+ * the record's naming rows. Only the two readers' tables are carried (see
+ * `leakTypeTags`); the rest of the IR is compile-time-only and no reader
+ * past the run's compile touches it.
+ */
+function tagsToIr(tags: TypeTagRecord[]): IrModule {
+  return {
+    structs: tags
+      .filter((row) => row.kind === "struct")
+      .map((row) => ({ kind: "struct", name: row.name, typeId: row.tag, ...(row.drop === true ? { dropFunc: "" } : {}) })),
+    enums: tags
+      .filter((row) => row.kind === "enum")
+      .map((row) => ({ kind: "enum", name: row.name, typeId: row.tag })),
+    closures: tags
+      .filter((row) => row.kind === "closure")
+      .map((row) => ({ kind: "closure", typeId: row.tag, captures: [], size: 0 })),
+    funcs: [],
+  } as unknown as IrModule;
+}
+
+/**
  * One binary dependency the build links through the doors: a `[dependencies]`
  * entry whose package ships `*.wasm` and its `abi.json` (the lib build's
  * artifact set) with no rho sources beside them — source stays the default,
@@ -2072,18 +2195,24 @@ function resolveBinaryDeps(manifest: Manifest): BinaryDep[] {
     }
     deps.push({ name: dep.name, wasmPath, wasm, staticDataBase, heapStart });
   }
-  // The one-shared-memory window law: every linked module relocates its
-  // static pool into the dynamic window, and two pools that overlap corrupt
-  // each other's literals. Today every `rho build --lib` relocates to the
-  // same DYNAMIC_POOL_BASE, so a second binary dependency always collides —
-  // refused with the standing fix (link from sources; the all-source build
-  // compiles both into one module).
-  if (deps.length > 1) {
-    const windows = deps.map((d) => `${d.name} [${d.staticDataBase}, ${d.heapStart})`).join(", ");
-    console.error(
-      `error: the build links more than one binary dependency (${windows}) — every linked module relocates its static pool into the same dynamic window, and the pools collide; depend on the packages' sources (the all-source build compiles them into one module), or link one package at a time`,
-    );
-    process.exit(1);
+  // The per-module window law: every linked module relocates its static
+  // pool into the dynamic region, each to its OWN 64 KiB-aligned window,
+  // and two pools that overlap corrupt each other's literals. A shipped
+  // artifact's window is fixed — its baked pool addresses ride its bytes —
+  // so two binary dependencies whose shipped windows collide refuse here,
+  // naming both; a module the consuming build compiles (`[link] separate`,
+  // the application itself) takes the next free page above the windows
+  // already claimed (the build driver's window walk).
+  const sorted = [...deps].sort((a, b) => a.staticDataBase - b.staticDataBase);
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1]!;
+    const at = sorted[i]!;
+    if (at.staticDataBase < prev.heapStart) {
+      console.error(
+        `error: the binary dependencies '${prev.name}' and '${at.name}' ship overlapping static-data windows (${prev.name} [${prev.staticDataBase}, ${prev.heapStart}), ${at.name} [${at.staticDataBase}, ${at.heapStart})) — two linked modules whose pools overlap corrupt each other's literals in the shared memory; link the packages from sources ([link] separate builds each at its own window) or link one package at a time`,
+      );
+      process.exit(1);
+    }
   }
   return deps;
 }
@@ -2116,10 +2245,12 @@ function hasRhoSourceUnder(root: string): boolean {
  * applying) and links through the doors — the application build's separate
  * shape. The dependency's module and abi.json land in a staging directory
  * beside the app's output, and the returned BinaryDep joins the link the
- * binary path already drives (the one-shared-memory window law applies the
- * same way).
+ * binary path already drives. `poolBase` is the window the build driver's
+ * walk assigned this module — its static pool relocates there, disjoint
+ * from every other linked module's (the several-entry build's per-module
+ * window law), and the staged abi.json records the same fact.
  */
-function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: string): BinaryDep {
+function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: string, poolBase: number): BinaryDep {
   const entry = manifest.dependencies.find((d) => d.name === name);
   if (entry === undefined || entry.kind !== "path" || entry.root === "") {
     console.error(
@@ -2139,7 +2270,7 @@ function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: s
   const libOpts: EmitOptions = {
     library: true,
     dynamicCore: true,
-    poolBase: DYNAMIC_POOL_BASE,
+    poolBase,
     ...(depManifest.libInstantiate.length > 0 ? { libInstantiate: depManifest.libInstantiate } : {}),
     names: false,
     onReport: (r) => {
@@ -2155,7 +2286,7 @@ function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: s
   }
   const abiJson = generateAbiJson(wasm, {
     moduleName: depManifest.name,
-    dynamic: { staticDataBase: DYNAMIC_POOL_BASE, heapStart: report.heapStart },
+    dynamic: { staticDataBase: poolBase, heapStart: report.heapStart },
   });
   try {
     mkdirSync(stagingDir, { recursive: true });
@@ -2166,8 +2297,10 @@ function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: s
     console.error(`error: failed to write the separate build of '${name}' into '${displayPath(stagingDir)}': ${msg}`);
     process.exit(1);
   }
-  console.log(`separate: built '${name}' as its own module (${wasm.length} bytes) — it links through its doors`);
-  return { name, wasmPath: join(stagingDir, `${name}.wasm`), wasm, staticDataBase: DYNAMIC_POOL_BASE, heapStart: report.heapStart };
+  console.log(
+    `separate: built '${name}' as its own module (${wasm.length} bytes, static data at ${poolBase}) — it links through its doors`,
+  );
+  return { name, wasmPath: join(stagingDir, `${name}.wasm`), wasm, staticDataBase: poolBase, heapStart: report.heapStart };
 }
 
 /**
@@ -2273,10 +2406,16 @@ function compileManifestEntry(
   build: EmitOptions,
   json?: "json",
   opt?: "none" | "size" | "speed",
+  featureOverride?: string[],
 ): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
   const manifestScopes = compilerScopes(manifest);
+  // The `[features]` selection: the manifest's default-on names plus the
+  // command's `--features` additions. `undefined` when the project declares
+  // no features and none were spelled — the compile option stays unset, the
+  // cfg vocabulary stays the tiers alone, exactly the no-manifest law.
+  const unitFeatures = enabledUnitFeatures(manifest, featureOverride);
   // A std import under the manifest's `std = false` refuses naming the
   // setting — std is a dependency, and the manifest said this project
   // carries none (the same voice the hosts' own std:false option wraps its
@@ -2321,6 +2460,7 @@ function compileManifestEntry(
       // The binary dependencies' surface modules (an empty list shapes
       // nothing): the calls through them lower to the `$name` door imports.
       ...(linkDeps.length > 0 ? { linkDeps } : {}),
+      ...(unitFeatures !== undefined ? { unitFeatures } : {}),
     });
   } catch (err) {
     if (err instanceof RhoEmbedError) {
@@ -4529,6 +4669,8 @@ export async function runOneTest(
   build: EmitOptions,
   options?: {
     scopes?: ProjectScope[];
+    /** The group's `[features]` selection, when its project declares one. */
+    unitFeatures?: ProjectOptions["unitFeatures"];
     /**
      * The resolver the compile uses, when the caller pre-wraps it — the
      * group manifest's `std = false` refusal (the std import names the key
@@ -4547,7 +4689,7 @@ export async function runOneTest(
     webgpuTranscripts?: WebgpuTranscript[];
   },
 ): Promise<TestOutcome> {
-  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, resolve } = options ?? {};
+  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, resolve, unitFeatures } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -4599,6 +4741,7 @@ export async function runOneTest(
       scopes: testScopes,
       // The std/dependency unit names, for the forgotten-import diagnostic.
       dependencyUnits: dependencyUnitsFor(testScopes),
+      ...(unitFeatures !== undefined ? { unitFeatures } : {}),
     }),
   );
   const result = project.result;
@@ -4894,6 +5037,8 @@ interface TestTask {
   build: EmitOptions;
   /** The project's dependency graph, when the file's group has a manifest. */
   scopes?: ProjectScope[];
+  /** The group's `[features]` selection, when its project declares one. */
+  unitFeatures?: ProjectOptions["unitFeatures"];
   /** The file's `--timeout` budget in seconds; 0 disables the limit. */
   timeoutSec: number;
   /** The recorded serial transcripts `--serial-transcripts` loaded, shared by every task. */
@@ -4996,6 +5141,7 @@ async function runTestInWorker(worker: Worker, task: TestTask): Promise<{ outcom
         wasmtime: task.wasmtime,
         build: task.build,
         scopes: task.scopes,
+        unitFeatures: task.unitFeatures,
         timeoutSec: task.timeoutSec,
         serialTranscripts: task.serialTranscripts,
         webcodecsTranscripts: task.webcodecsTranscripts,
@@ -5534,6 +5680,8 @@ async function runCommand(): Promise<void> {
       "--sourcemap",
       "--set",
       "--build-id",
+      "--features",
+      "--inline-max-bytes",
       ...(libMode ? ["--lib", "--out", "--names"] : []),
       ...BUILD_FLAG_FLAGS,
       ...COMPILE_VALUE_FLAGS,
@@ -5542,7 +5690,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -5554,6 +5702,8 @@ async function runCommand(): Promise<void> {
         "--sourcemap",
         "--set",
         "--build-id",
+        "--features",
+        "--inline-max-bytes",
         ...COMPILE_VALUE_FLAGS,
       ],
       false,
@@ -5593,6 +5743,11 @@ async function runCommand(): Promise<void> {
       }
     };
     if (componentMode) componentWalls([]);
+    // The `--features` spellings, validated against the manifest's
+    // `[features]` table when the manifest is in hand (project and
+    // file-under-a-manifest mode alike); the file mode with no manifest
+    // above refuses a spelled name at its compile arm.
+    const featureOverride = featuresFlagValue(values);
     // The offline optimizer: the flag's level is validated up front, exactly
     // like the other flag validators — a bad spelling fails before the
     // compile. The manifest spelling (`[build] wasm-opt = true`) runs the
@@ -5721,11 +5876,19 @@ async function runCommand(): Promise<void> {
       // The `[link] separate` list: the named source dependencies build as
       // their own modules (the lib shape) and join the link — the
       // application build's separate shape, one module per shared memory
-      // like every other linked dependency.
+      // like every other linked dependency. The window walk: the shipped
+      // binary windows are fixed, and each separately built dependency
+      // takes the next free 64 KiB page above them — every linked module's
+      // static pool in its own window, so several entry modules instantiate
+      // against ONE core instance without their literals colliding.
       if (manifest.linkSeparate.length > 0) {
         const stagingDir = join(manifest.dir, "target", manifest.name, "separate");
+        let nextWindow = DYNAMIC_POOL_BASE;
+        for (const dep of binaryDeps) nextWindow = Math.max(nextWindow, nextDynamicPage(dep.heapStart));
         for (const name of manifest.linkSeparate) {
-          binaryDeps.push(buildSeparateDependency(manifest, stagingDir, name));
+          const dep = buildSeparateDependency(manifest, stagingDir, name, nextWindow);
+          binaryDeps.push(dep);
+          nextWindow = nextDynamicPage(dep.heapStart);
         }
       }
       const linkReport: { heapStart?: number } = {};
@@ -5759,7 +5922,7 @@ async function runCommand(): Promise<void> {
           names: flags.has("--names"),
           onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
         };
-        const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
+        const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
         wasm = project.result.wasm!;
         wasm = wasmOptPass(wasm, {
           level: wasmOptLevelValue,
@@ -5780,7 +5943,7 @@ async function runCommand(): Promise<void> {
         // carry — it always compiles. A link build reads the dependency's
         // current bytes (the link verification wants today's artifact, not
         // a cached compile's), so it always compiles too.
-        compiled = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
+        compiled = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
       } else {
         // The shared compile cache: identity inputs (source, manifest,
         // resolved build) hash into the key, the recorded import closure
@@ -5796,9 +5959,18 @@ async function runCommand(): Promise<void> {
           manifestPath: manifest.filePath,
           manifestText: manifestTextOf(manifest.filePath),
           mode: "build",
+          // The module identity the compile records (the trap source name)
+          // and the optimization level: both change the emitted bytes and
+          // both must move the key (the entry spelling rides the manifest's
+          // hash too, but the key spells what the compile reads).
+          modulePath: manifest.entry,
+          opt: overrides.opt,
           build: buildOpts,
+          ...(enabledUnitFeatures(manifest, featureOverride) !== undefined
+            ? { features: enabledUnitFeatures(manifest, featureOverride)!.enabled }
+            : {}),
           compile: () => {
-            const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
+            const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
             return {
               ok: true,
               wasm: project.result.wasm,
@@ -5867,13 +6039,23 @@ async function runCommand(): Promise<void> {
       // component key rides the same shape.
       let fileManifestWasmOpt: boolean | undefined;
       let fileComponentWanted = componentMode;
+      // The file's manifest's `[features]` selection, the same law the
+      // project build applies (`--features` spells the additions; a spelled
+      // name with no manifest above is a usage refusal — there is no table
+      // to declare it).
+      let fileUnitFeatures: { declared: string[]; enabled: string[] } | undefined;
       if (fileManifest !== undefined) {
         const base = activeBuildBase(fileManifest, values, flags, { name: "build", fileMode: resolve(process.cwd(), input) });
         buildOpts = resolveBuildOptions(base, overrides, fileManifest?.host.target);
         fileManifestWasmOpt = base.wasmOpt;
         if (base.component === true) fileComponentWanted = true;
         buildScopes = compilerScopes(fileManifest);
+        fileUnitFeatures = enabledUnitFeatures(fileManifest, featureOverride);
       } else {
+        if (featureOverride !== undefined) {
+          console.error("error: --features needs a rho.toml above the file — a [features] table declares the names, and no manifest sits above this one");
+          process.exit(USAGE_EXIT);
+        }
         // A single-file build with no manifest: --profile is a manifest
         // concept and says so, exactly like the other manifest-only settings.
         buildOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "build" }), overrides);
@@ -5944,6 +6126,7 @@ async function runCommand(): Promise<void> {
             scopes: buildScopes,
             // The std/dependency unit names, for the forgotten-import diagnostic.
             dependencyUnits: dependencyUnitsFor(buildScopes),
+            ...(fileUnitFeatures !== undefined ? { unitFeatures: fileUnitFeatures } : {}),
           }),
         );
       if (reportValue !== undefined || comparePath !== undefined || libMode) {
@@ -5959,7 +6142,14 @@ async function runCommand(): Promise<void> {
           source,
           manifestPath: fileManifestPath,
           manifestText: manifestTextOf(fileManifestPath),
-          mode: "build",          build: buildOpts,
+          mode: "build",
+          // The path as typed is the module identity here (no manifest entry
+          // normalizes it), and `--opt` rides beside the resolved options:
+          // both change the emitted bytes, so both move the key.
+          modulePath: input,
+          opt: overrides.opt,
+          build: buildOpts,
+          ...(fileUnitFeatures !== undefined ? { features: fileUnitFeatures.enabled } : {}),
           compile: () => {
             const project = runStandalone();
             // A failed compile exits HERE, with the compiler's own words —
@@ -6166,10 +6356,17 @@ async function runCommand(): Promise<void> {
         sourceMapText !== undefined && buildOpts.sourcemap !== undefined && webDebug === undefined
           ? mapToGlueTable(sourceMapText)
           : undefined;
+      // The inline threshold: the flag over the manifest's
+      // [web] inline-max-bytes key, 0 — never inline — under both. A
+      // module at or below the threshold embeds: the glue carries the
+      // bytes as one base64 constant and load() needs no sibling fetch.
+      // The .wasm artifact lands beside the glue either way.
+      const inlineThreshold = inlineMaxBytesFlagValue(values) ?? webConfig?.inlineMaxBytes ?? 0;
+      const inlineBytes = wasm.length <= inlineThreshold ? wasm : undefined;
       // The web glue's declarations describe the glue's own load() surface;
       // the raw module declarations would not match the .js file beside it,
       // so --web supersedes --dts for the .d.ts path.
-      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig, webDebug, webSourceMap);
+      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig, webDebug, webSourceMap, inlineBytes);
     } else if (wantDts) {
       writeBuildDeclarations(wasm, output, buildOpts.moduleName);
     }
@@ -6245,9 +6442,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
-      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", ...COMPILE_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", "--no-cache", "--features", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --no-cache, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", "--features", ...COMPILE_VALUE_FLAGS],
       false,
       true,
       ["--extern", "--set"],
@@ -6354,6 +6551,17 @@ async function runCommand(): Promise<void> {
     }
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
+    const featureOverride = featuresFlagValue(values);
+    // The shared compile cache serves a plain run's compile (the same law
+    // the build paths keep): identity inputs — source, manifest, mode,
+    // module identity, `--opt`, the resolved build options — hash into the
+    // key, the recorded import closure re-hashes on every lookup, and a hit
+    // answers the bytes the compile would have. Three shapes stay outside
+    // it: `--report` (the instrumented build is the report's own product),
+    // `--no-cache` (the debugging escape hatch: compile fresh, touch no
+    // entry), and a link build (a binary dependency's current bytes are the
+    // compile's input, and the key does not hash dependency wasm).
+    const runUseCache = !flags.has("--no-cache");
     // `--build-info` prints the module's build identity — the `rho_abi`
     // section's v9 field — and exits without running: a source or project
     // input compiles with the resolved options (the manifest's
@@ -6415,8 +6623,77 @@ async function runCommand(): Promise<void> {
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const projectCompileStart = Date.now();
-      project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt);
-      logStep(`compiled the project in ${Date.now() - projectCompileStart} ms`);
+      // The cache bypasses: a reporting run always compiles (the report is
+      // the instrumented build's own product), --no-cache always does, and
+      // so does a link build — the dependency's current wasm bytes are the
+      // compile's input, and the key does not hash dependency wasm.
+      const runBinaryDeps =
+        resolveBinaryDeps(manifest).length > 0 || manifest.linkSeparate.length > 0;
+      if (wantRunReport || !runUseCache || runBinaryDeps) {
+        project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
+        logStep(`compiled the project in ${Date.now() - projectCompileStart} ms`);
+      } else {
+        // The plain run rides the shared cache beside the manifest, the same
+        // law the build arm keeps: a hit answers the bytes the compile would
+        // have. The entry records only a diagnostics-free compile — a
+        // successful compile with warnings prints them on every invocation,
+        // and a hit carries none, so a warning-bearing compile is never
+        // recorded (the compile answers the run, the memoization is skipped).
+        let freshProject: ProjectCompileResult | undefined;
+        const entryAbs = resolve(manifest.dir, manifest.entry);
+        const outcome = rhoCachedProjectCompile({
+          file: entryAbs,
+          source: readSource(displayPath(withManifestErrors(() => entryPath(manifest)))),
+          manifestPath: manifest.filePath,
+          manifestText: manifestTextOf(manifest.filePath),
+          mode: "run",
+          modulePath: manifest.entry,
+          opt: overrides.opt,
+          build: buildOpts,
+          compile: () => {
+            const fresh = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
+            freshProject = fresh;
+            return {
+              ok: true,
+              wasm: fresh.result.wasm,
+              modules: fresh.modules,
+              typeTags: leakTypeTags(fresh.result.ir),
+              ...(fresh.result.diagnostics.length > 0 ? { noStore: true } : {}),
+            };
+          },
+        });
+        if (!outcome.ok) {
+          // compileManifestEntry exits on every failure itself; the cache's
+          // ok:false spelling is unreachable here, spelled for the type.
+          console.error("error: the project run answered no module");
+          process.exit(1);
+        }
+        if (outcome.hit === false && freshProject !== undefined && freshProject.result.ok) {
+          // A miss keeps the compile's own result — the composite, the IR
+          // and the diagnostics are the genuine article, nothing fabricated.
+          project = freshProject;
+        } else {
+          // A hit rebuilds what the run reads off the compile: the composite
+          // source (the units in load order, root first, one newline between
+          // neighbors — the text the hit just re-read and re-hashed) for the
+          // trap reports, and the naming tables' stub for the leak report.
+          project = {
+            result: {
+              ok: true,
+              wasm: outcome.wasm,
+              diagnostics: [],
+              ...(outcome.typeTags !== undefined ? { ir: tagsToIr(outcome.typeTags) } : {}),
+            },
+            composite: outcome.units.map((unit) => unit.source).join("\n"),
+            modules: unitsToModules(outcome.units),
+          };
+        }
+        logStep(
+          outcome.hit
+            ? `served the project's compile from the cache in ${Date.now() - projectCompileStart} ms`
+            : `compiled the project in ${Date.now() - projectCompileStart} ms`,
+        );
+      }
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
       const out = buildArtifactPath(manifest);
@@ -6442,6 +6719,12 @@ async function runCommand(): Promise<void> {
           );
           process.exit(USAGE_EXIT);
         }
+      }
+      if (flags.has("--no-cache")) {
+        console.error(
+          `error: --no-cache applies to a compile — '${displayPath(input)}' is already compiled, and nothing runs through the cache`,
+        );
+        process.exit(USAGE_EXIT);
       }
       const bytes = readModuleBytes(input);
       gatePrebuiltModule(input, bytes);
@@ -6470,11 +6753,19 @@ async function runCommand(): Promise<void> {
       const fileManifest = fileManifestPath !== null ? withManifestErrors(() => loadManifest(fileManifestPath)) : undefined;
       let baseOpts: EmitOptions;
       let runScopes: ProjectScope[];
+      // The file's manifest's `[features]` selection, the project build's
+      // law (a spelled name with no manifest above is a usage refusal).
+      let runFileUnitFeatures: { declared: string[]; enabled: string[] } | undefined;
       if (fileManifest !== undefined) {
         const base = activeBuildBase(fileManifest, values, flags, { name: "run", fileMode: resolve(process.cwd(), input) });
         baseOpts = resolveBuildOptions(base, overrides, fileManifest?.host.target);
         runScopes = compilerScopes(fileManifest);
+        runFileUnitFeatures = enabledUnitFeatures(fileManifest, featureOverride);
       } else {
+        if (featureOverride !== undefined) {
+          console.error("error: --features needs a rho.toml above the file — a [features] table declares the names, and no manifest sits above this one");
+          process.exit(USAGE_EXIT);
+        }
         baseOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "run" }), overrides);
         runScopes = singleFileScopes(resolve(process.cwd(), input).split(sep).join("/"));
       }
@@ -6489,36 +6780,113 @@ async function runCommand(): Promise<void> {
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const source = readSource(input);
       const runFileCompileStart = Date.now();
-      project = stdRefusalGuard(() =>
-        compileProject(source, {
-          path: resolve(process.cwd(), input).split(sep).join("/"),
-          // File mode honors the manifest's `std = false` the same way the
-          // project commands do: the builtin steps aside and a std import
-          // names the key that removed it.
-          resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
-          // File mode honors the manifest's `[host]` table the same way:
-          // the wasi setting gates the module's WASI needs at their sites.
-          build:
-            fileManifest?.host.wasi !== undefined
-              ? { ...runBuildOpts, host: fileManifest.host }
-              : runBuildOpts,
-          ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
-          // The scopes: the file's project when a manifest sits above it, the
-          // builtin-std single-file shape otherwise.
-          scopes: runScopes,
-          // The std/dependency unit names, for the forgotten-import diagnostic.
-          dependencyUnits: dependencyUnitsFor(runScopes),
-        }),
-      );
-      logStep(`compiled ${input} in ${Date.now() - runFileCompileStart} ms`);
-      const result = project.result;
-      if (result.diagnostics.length > 0) {
-        printProjectDiagnostics(result.diagnostics, project.modules, input);
+      const runFileCompile = (): ProjectCompileResult =>
+        stdRefusalGuard(() =>
+          compileProject(source, {
+            path: resolve(process.cwd(), input).split(sep).join("/"),
+            // File mode honors the manifest's `std = false` the same way the
+            // project commands do: the builtin steps aside and a std import
+            // names the key that removed it.
+            resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+            // File mode honors the manifest's `[host]` table the same way:
+            // the wasi setting gates the module's WASI needs at their sites.
+            build:
+              fileManifest?.host.wasi !== undefined
+                ? { ...runBuildOpts, host: fileManifest.host }
+                : runBuildOpts,
+            ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
+            // The scopes: the file's project when a manifest sits above it, the
+            // builtin-std single-file shape otherwise.
+            scopes: runScopes,
+            // The std/dependency unit names, for the forgotten-import diagnostic.
+            dependencyUnits: dependencyUnitsFor(runScopes),
+            ...(runFileUnitFeatures !== undefined ? { unitFeatures: runFileUnitFeatures } : {}),
+          }),
+        );
+      if (wantRunReport || !runUseCache) {
+        // A reporting run always compiles (the report is the instrumented
+        // build's own product); --no-cache always does, touching no entry.
+        project = runFileCompile();
+        logStep(`compiled ${input} in ${Date.now() - runFileCompileStart} ms`);
+        const result = project.result;
+        if (result.diagnostics.length > 0) {
+          printProjectDiagnostics(result.diagnostics, project.modules, input);
+        }
+        if (!result.ok || !result.wasm) {
+          process.exit(1);
+        }
+      } else {
+        // The plain run rides the shared cache beside the file (or the
+        // manifest above it), the same law the build arm keeps: a hit
+        // answers the bytes the compile would have. The entry records only
+        // a diagnostics-free compile — the run prints a warning-bearing
+        // success's diagnostics on every invocation, and a hit carries
+        // none, so a warning-bearing compile is never recorded.
+        let freshProject: ProjectCompileResult | undefined;
+        const outcome = rhoCachedProjectCompile({
+          file: resolve(process.cwd(), input),
+          source,
+          manifestPath: fileManifestPath,
+          manifestText: manifestTextOf(fileManifestPath),
+          mode: "run",
+          modulePath: resolve(process.cwd(), input).split(sep).join("/"),
+          opt: overrides.opt,
+          build: runBuildOpts,
+          compile: () => {
+            const fresh = runFileCompile();
+            const result = fresh.result;
+            if (result.diagnostics.length > 0) {
+              printProjectDiagnostics(result.diagnostics, fresh.modules, input);
+            }
+            // A failed compile exits HERE, with the compiler's own words —
+            // the standalone runner's failure contract, which the cache's
+            // ok:false spelling below only ever spells for the type.
+            if (!result.ok || result.wasm === undefined) {
+              process.exit(1);
+            }
+            freshProject = fresh;
+            return {
+              ok: true,
+              wasm: result.wasm,
+              modules: fresh.modules,
+              typeTags: leakTypeTags(result.ir),
+              ...(result.diagnostics.length > 0 ? { noStore: true } : {}),
+            };
+          },
+        });
+        if (!outcome.ok) {
+          // The standalone runner exits on every failure itself; the cache's
+          // ok:false spelling is unreachable here, spelled for the type.
+          console.error("error: the file run answered no module");
+          process.exit(1);
+        }
+        if (outcome.hit === false && freshProject !== undefined && freshProject.result.ok) {
+          // A miss keeps the compile's own result — the composite, the IR
+          // and the diagnostics are the genuine article, nothing fabricated.
+          project = freshProject;
+        } else {
+          // A hit rebuilds what the run reads off the compile: the composite
+          // source (the units in load order, root first, one newline between
+          // neighbors — the text the hit just re-read and re-hashed) for the
+          // trap reports, and the naming tables' stub for the leak report.
+          project = {
+            result: {
+              ok: true,
+              wasm: outcome.wasm,
+              diagnostics: [],
+              ...(outcome.typeTags !== undefined ? { ir: tagsToIr(outcome.typeTags) } : {}),
+            },
+            composite: outcome.units.map((unit) => unit.source).join("\n"),
+            modules: unitsToModules(outcome.units),
+          };
+        }
+        logStep(
+          outcome.hit
+            ? `served ${input}'s compile from the cache in ${Date.now() - runFileCompileStart} ms`
+            : `compiled ${input} in ${Date.now() - runFileCompileStart} ms`,
+        );
       }
-      if (!result.ok || !result.wasm) {
-        process.exit(1);
-      }
-      wasm = result.wasm;
+      wasm = project.result.wasm!;
       label = input;
     }
 
@@ -6869,9 +7237,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "--reporter", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, --reporter <human|junit|json>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--reporter", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "--reporter", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", "--features", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, --reporter <human|junit|json>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --features <a,b>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--reporter", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", "--features", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter", "--set"],
@@ -6979,6 +7347,7 @@ async function runCommand(): Promise<void> {
     const webgpuFlag = values.get("--webgpu-transcripts");
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
+    const featureOverride = featuresFlagValue(values);
 
     // 'rho test' stays a source command: a compiled module named as a path is
     // refused here, by its extension alone and before any file is read — the
@@ -7013,7 +7382,7 @@ async function runCommand(): Promise<void> {
         defaultRoot = withManifestErrors(() => loadManifest(found)).dir;
       }
     }
-    const groups: { buildOpts: EmitOptions; manifest: Manifest | undefined; files: Set<string> }[] = [];
+    const groups: { buildOpts: EmitOptions; manifest: Manifest | undefined; files: Set<string>; unitFeatures?: { declared: string[]; enabled: string[] } }[] = [];
     for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
       let stats;
       try {
@@ -7051,11 +7420,19 @@ async function runCommand(): Promise<void> {
           fileModeNote = base;
         }
       }
+      if (manifest === undefined && featureOverride !== undefined) {
+        console.error("error: --features needs a rho.toml above the test path — a [features] table declares the names, and no manifest sits above this one");
+        process.exit(USAGE_EXIT);
+      }
       const resolvedTestBuild = resolveBuildOptions(
         activeBuildBase(manifest, values, flags, fileModeNote !== undefined ? { name: "test", fileMode: fileModeNote } : { name: "test" }),
         overrides,
         manifest?.host.target,
       );
+      // The `[features]` selection rides the group the way the `[host]`
+      // table does: the files under one root compile under one project's
+      // feature set.
+      const groupUnitFeatures = manifest !== undefined ? enabledUnitFeatures(manifest, featureOverride) : undefined;
       // The `[host]` table rides the group's compile options: the wasi
       // setting gates each test file's WASI needs at their sites, the same
       // shape a build or run of the project gets.
@@ -7068,7 +7445,7 @@ async function runCommand(): Promise<void> {
       } else {
         files.add(resolve(base));
       }
-      groups.push({ buildOpts, manifest, files });
+      groups.push({ buildOpts, manifest, files, ...(groupUnitFeatures !== undefined ? { unitFeatures: groupUnitFeatures } : {}) });
     }
     const ordered: string[] = [];
     const claimed = new Set<string>();
@@ -7150,6 +7527,7 @@ async function runCommand(): Promise<void> {
           build: wantCoverage ? { ...group.buildOpts, coverage: true } : group.buildOpts,
           ...(scopes !== undefined ? { scopes } : {}),
           ...(group.manifest?.stdDisabled === true ? { resolve: manifestResolver(group.manifest) } : {}),
+          ...(group.unitFeatures !== undefined ? { unitFeatures: group.unitFeatures } : {}),
           timeoutSec,
           ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
           ...(webcodecsTranscripts !== undefined ? { webcodecsTranscripts } : {}),
@@ -7276,11 +7654,12 @@ async function runCommand(): Promise<void> {
         "--allow-loaded",
         "--profile",
         "--debug",
+        "--features",
         ...BUILD_FLAG_FLAGS,
         ...BUILD_VALUE_FLAGS,
       ],
-      "accepted flags: --list, --baseline <record.json>, --json <file>, --force, --allow-loaded, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--baseline", "--json", "--profile", ...BUILD_VALUE_FLAGS],
+      "accepted flags: --list, --baseline <record.json>, --json <file>, --force, --allow-loaded, --profile <name>, --debug, --features <a,b>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--baseline", "--json", "--profile", "--features", ...BUILD_VALUE_FLAGS],
       true,
       false,
     );
@@ -7294,6 +7673,7 @@ async function runCommand(): Promise<void> {
       process.exit(USAGE_EXIT);
     }
     const overrides = buildFlagOverrides(flags, values);
+    const featureOverride = featuresFlagValue(values);
 
     // 'rho bench' stays a source command, the gate `rho test` keeps: a
     // compiled module named as a path is refused by its extension alone.
@@ -7321,7 +7701,7 @@ async function runCommand(): Promise<void> {
         defaultRoot = withManifestErrors(() => loadManifest(found)).dir;
       }
     }
-    const groups: { buildOpts: EmitOptions; manifest: Manifest | undefined; files: Set<string> }[] = [];
+    const groups: { buildOpts: EmitOptions; manifest: Manifest | undefined; files: Set<string>; unitFeatures?: { declared: string[]; enabled: string[] } }[] = [];
     for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
       let stats;
       try {
@@ -7348,6 +7728,11 @@ async function runCommand(): Promise<void> {
           fileModeNote = base;
         }
       }
+      if (manifest === undefined && featureOverride !== undefined) {
+        console.error("error: --features needs a rho.toml above the bench path — a [features] table declares the names, and no manifest sits above this one");
+        process.exit(USAGE_EXIT);
+      }
+      const benchUnitFeatures = manifest !== undefined ? enabledUnitFeatures(manifest, featureOverride) : undefined;
       const resolvedBenchBuild = resolveBuildOptions(
         activeBuildBase(
           manifest,
@@ -7368,7 +7753,7 @@ async function runCommand(): Promise<void> {
       } else {
         files.add(resolve(base));
       }
-      groups.push({ buildOpts, manifest, files });
+      groups.push({ buildOpts, manifest, files, ...(benchUnitFeatures !== undefined ? { unitFeatures: benchUnitFeatures } : {}) });
     }
     const ordered: string[] = [];
     const claimed = new Set<string>();
@@ -7427,7 +7812,7 @@ async function runCommand(): Promise<void> {
 
     // The run queue, in discovery order, one file at a time — measurement
     // is serial by construction: parallel files would contend and lie.
-    const tasks: { file: string; buildOpts: EmitOptions; scopes: ProjectScope[]; resolver?: NonNullable<ProjectOptions["resolve"]> }[] = [];
+    const tasks: { file: string; buildOpts: EmitOptions; scopes: ProjectScope[]; resolver?: NonNullable<ProjectOptions["resolve"]>; unitFeatures?: ProjectOptions["unitFeatures"] }[] = [];
     for (const group of groups) {
       const files = ordered.filter((file) => group.files.has(file));
       for (const file of files) {
@@ -7436,6 +7821,7 @@ async function runCommand(): Promise<void> {
           buildOpts: group.buildOpts,
           scopes: group.manifest !== undefined ? compilerScopes(group.manifest, true) : singleFileScopes(file),
           ...(group.manifest?.stdDisabled === true ? { resolver: manifestResolver(group.manifest) } : {}),
+          ...(group.unitFeatures !== undefined ? { unitFeatures: group.unitFeatures } : {}),
         });
       }
     }
@@ -7491,6 +7877,7 @@ async function runCommand(): Promise<void> {
           build: task.buildOpts,
           scopes: task.scopes,
           dependencyUnits: dependencyUnitsFor(task.scopes),
+          ...(task.unitFeatures !== undefined ? { unitFeatures: task.unitFeatures } : {}),
         }),
       );
       const result = project.result;
@@ -8553,9 +8940,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values } = parseArgs(
       "package",
       args.slice(1),
-      ["--profile", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
-      "accepted flags: --profile <name>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--profile", ...COMPILE_VALUE_FLAGS],
+      ["--profile", "--features", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
+      "accepted flags: --profile <name>, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--profile", "--features", ...COMPILE_VALUE_FLAGS],
       false,
       true,
     );
@@ -8571,7 +8958,7 @@ async function runCommand(): Promise<void> {
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const base = activeBuildBase(manifest, values, flags, { name: "package" });
     const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values), manifest?.host.target);
-    const project = compileManifestEntry(manifest, buildOpts, undefined, buildFlagOverrides(flags, values).opt);
+    const project = compileManifestEntry(manifest, buildOpts, undefined, buildFlagOverrides(flags, values).opt, featuresFlagValue(values));
     // `[build] wasm-opt = true` ships the archive's module optimized, the
     // same pass `rho build` runs — the artifact-producing commands honor the
     // key; run and test are dev loops and build plain.

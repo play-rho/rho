@@ -436,10 +436,12 @@ function parseRhoAbiPayload(wasm, start, end) {
       lastKind = kind;
       seenKinds.add(kind);
       records.set(kind, { start: p, end: recordEnd });
-    } else if (kind === 11) {
-      // The panic-hook record (1.1's addition, written with a CLEAR
-      // must-understand bit — chapter 2's one exception): a 1.0 reader of
-      // this parser's shape skips it whole, this one reads it. Optional,
+    } else if (kind === 11 || kind === 12 || kind === 13 || kind === 14) {
+      // The optional records (written with a CLEAR must-understand bit —
+      // chapter 2's exception): 11 the panic-hook flag (1.1), 12 the
+      // variadic exports' names (1.1), 13 the docs rows (1.4 — declaration
+      // polish), 14 the worker exports' names (1.4). A 1.0 reader of this
+      // parser's shape skips each whole, this one reads them. Optional,
       // order-checked, payload consumed exactly.
       if (kind <= lastKind) {
         fail(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
@@ -638,12 +640,25 @@ function parseRhoAbiPayload(wasm, start, end) {
   const types = inRecord(5, () => {
     const count = u32();
     const ids = [];
+    const handleRows = [];
     for (let i = 0; i < count; i++) {
       const id = u32();
       if (id >= pool.length) fail(`exported-type row ${i} names pool node ${id}, past the pool's end`);
       ids.push(id);
+      // The face byte (abi 1.5): 0 the value face, 1 the handle face with
+      // its method table — one name per method, each naming the wasm export
+      // whose signature row spells the method whole.
+      const face = byte();
+      if (face === 1) {
+        const methodCount = u32();
+        const methodNames = [];
+        for (let m = 0; m < methodCount; m++) methodNames.push(name());
+        handleRows.push({ id, methods: methodNames });
+      } else if (face !== 0) {
+        fail(`exported-type row ${i} carries face byte ${face} (0 the value face, 1 the handle face)`);
+      }
     }
-    return ids.map((id) => materialize(pool[id].tree));
+    return { types: ids.map((id) => materialize(pool[id].tree)), handleRows };
   });
   const exports = inRecord(6, () => {
     const count = u32();
@@ -716,7 +731,56 @@ function parseRhoAbiPayload(wasm, start, end) {
         return names;
       })
     : [];
+  // The docs record (13, abi 1.4), when the build wrote it: a u32 count,
+  // then that many (export name, doc run) rows — the exports whose
+  // declarations carry an attached `///` run. The rows join the export
+  // table by name; a row naming no export row fails (the section's tables
+  // must agree).
+  if (records.has(13)) {
+    inRecord(13, (recordEnd) => {
+      const n = u32();
+      const exportRows = new Map(exports.map((e) => [e.name, e]));
+      for (let i = 0; i < n; i++) {
+        const exportName = name();
+        const doc = name();
+        const row = exportRows.get(exportName);
+        if (row === undefined) fail(`the docs record names '${exportName}', which the export table carries no row for`);
+        row.doc = doc;
+      }
+      if (p !== recordEnd) fail("the docs record's payload was not consumed exactly");
+    });
+  }
+  // The worker-exports record (14, abi 1.4), when the build wrote it: a
+  // u32 count, then that many export names — the `#[export(worker)]`
+  // marks, joined to the export table by name like the docs rows.
+  if (records.has(14)) {
+    inRecord(14, (recordEnd) => {
+      const n = u32();
+      const exportRows = new Map(exports.map((e) => [e.name, e]));
+      for (let i = 0; i < n; i++) {
+        const exportName = name();
+        const row = exportRows.get(exportName);
+        if (row === undefined) fail(`the worker-exports record names '${exportName}', which the export table carries no row for`);
+        row.worker = true;
+      }
+      if (p !== recordEnd) fail("the worker-exports record's payload was not consumed exactly");
+    });
+  }
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
+  // The handle faces: pair each face row's method names with their
+  // export-table signature rows (the methods ARE exports; the pairing is
+  // the record's law — a name with no row refuses, a row is shared by one
+  // name only by construction).
+  const handles = types.handleRows.map(({ id, methods }) => {
+    const node = pool[id].tree;
+    const typeName = node.kind === "struct" ? node.name : `pool node ${id}`;
+    const sigs = methods.map((m) => {
+      const row = exports.find((e) => e.name === `${typeName}.${m}`);
+      if (row === undefined) fail(`handle face of '${typeName}' names method '${m}', whose export row the section does not carry`);
+      return row;
+    });
+    return { typeName, methods: sigs };
+  });
   return {
     abiVersion,
     buildId: compilerVersion.buildId,
@@ -725,7 +789,8 @@ function parseRhoAbiPayload(wasm, start, end) {
     capabilities,
     exports,
     imports,
-    types,
+    types: types.types,
+    handles,
     coreVersion,
     hookPath,
     variadicExports,
@@ -950,7 +1015,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // and no capability, and the core pair is the core counter's own
     // (core 1.1 is the type registry's addition — the intern and the
     // provider reserve's registry region).
-    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 3 }, "the numbering restarted at 1.0 with the record grammar; 1.3 is the link and core records (1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 7 }, "the numbering restarted at 1.0 with the record grammar; 1.7 is the docs and worker-exports records (1.6 the array-packed kind — edge 22, item 130; 1.5 the handle kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 1 }, "the core counter restarts at 1.0 beside it; 1.1 is the type registry");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
@@ -1040,10 +1105,10 @@ describe("abi conformance (spec/abi.md leg a)", () => {
       },
     );
     const newerMinor = new Uint8Array(FIXTURE_WASM);
-    newerMinor[start + 2] = 7; // the abiMinor low byte: seven ahead
+    newerMinor[start + 2] = 8; // the abiMinor low byte: past this reader's own minor (7)
     const newerAbi = readRhoAbi(newerMinor);
     assert.ok(newerAbi, "a higher abiMinor loads");
-    assert.deepEqual(newerAbi.abiVersion, { major: 1, minor: 7 });
+    assert.deepEqual(newerAbi.abiVersion, { major: 1, minor: 8 });
   });
 
   it("forward compatibility: an unknown clear-bit record skips, a must-understand one refuses by number, a reserved VALUE code refuses", async () => {
@@ -1266,15 +1331,57 @@ describe("abi conformance: the application build (rho build)", () => {
     const built = rhoIn(project, "build");
     assert.equal(built.status, 0, `rho build failed:\n${built.stderr}`);
     const wasm = readFileSync(join(project, "target", "hookbuild", "hookbuild.wasm"));
-    // The spec-only parser walks the section: the pair reads 1.2 (the
-    // tuple and collection kinds are the grammar's latest addition; the
-    // panic-hook record at 1.1 was the first), and the record itself — one
-    // byte after the imports record — reads 1. The same parser read the
-    // plain fixture's section above and found no row.
+    // The spec-only parser walks the section: the pair reads the compiler's
+    // own current minor (1.7 — the docs and worker-exports records are the
+    // grammar's latest additions; the array-packed kind at 1.6 and the
+    // panic-hook record at 1.1 were earlier), and the record itself —
+    // one byte after the imports record — reads 1. The same parser read
+    // the plain fixture's section above and found no row.
     const parsed = parseRhoAbiPayload(wasm, ...findRhoAbiSection(wasm));
-    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 3 });
+    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 7 });
     assert.equal(parsed.hookPath, true, "a registering build records the panic-hook row");
     assert.equal(readRhoAbi(wasm)?.hookPath, true, "the compiler's reader answers the same");
+  });
+
+  it("the docs record (abi 1.4) rides the section and both parsers agree on it", () => {
+    // A documented export: the `///` run rides the section as the docs
+    // record's one row, keyed by the export's surface name; an undocumented
+    // sibling records nothing. The spec-only parser and the compiler's
+    // reader answer the same attached row — the whole-section agreement
+    // leg's law, on the new record.
+    const source = [
+      "/// Doubles the input, exactly.",
+      "///",
+      "/// # Params",
+      "/// - n: the value to double",
+      "pub fn double(n: i32) -> i32 {",
+      "  n * 2",
+      "}",
+      "",
+      "pub fn bare(x: i32) -> i32 {",
+      "  x",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, `compile failed:\n${result.diagnostics.map((d) => d.message).join("\n")}`);
+    const wasm = result.wasm;
+    const parsed = parseRhoAbiPayload(wasm, ...findRhoAbiSection(wasm));
+    const read = readRhoAbi(wasm);
+    const run = "Doubles the input, exactly.\n\n# Params\n- n: the value to double";
+    assert.equal(parsed.exports.find((e) => e.name === "double").doc, run, "the spec parser attaches the run");
+    assert.equal(read.exports.find((e) => e.name === "double").doc, run, "the compiler's reader attaches the same run");
+    assert.equal(parsed.exports.find((e) => e.name === "bare").doc, undefined);
+    assert.equal(read.exports.find((e) => e.name === "bare").doc, undefined);
+    assert.deepStrictEqual(parsed, read, "the whole section agrees, docs record included");
+    // An undocumented module writes no docs record at all: the parsed
+    // surface carries no doc row anywhere.
+    const plainResult = compile("pub fn one(x: i32) -> i32 {\n  x\n}\nfn main() -> i32 { 0 }\n");
+    assert.equal(plainResult.ok, true);
+    const plainParsed = parseRhoAbiPayload(plainResult.wasm, ...findRhoAbiSection(plainResult.wasm));
+    for (const exp of plainParsed.exports) assert.equal(exp.doc, undefined);
   });
 
   it("the built artifact loads from the hand-written WASI shims alone", async () => {

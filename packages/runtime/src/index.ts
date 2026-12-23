@@ -14,12 +14,12 @@ export {
   RhoAbiMismatch,
   RhoFeatureUnsupported,
   RhoFsUnavailable,
-  RhoRuntimeError,
   RhoError,
 } from "./errors.js";
 export {
   parseWasmSourceMap,
   translateWasmStack,
+  topWasmFrameLocation,
   type WasmStackFrameTable,
 } from "./sourcemap.js";
 export { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbiVersion, moduleAbiVersion, checkAbiVersion, type AbiIdentity } from "./gate.js";
@@ -28,6 +28,13 @@ export { makeImportCodec, type ImportCodec, type ImportCodecEnv } from "./codec.
 export {
   makeCompositeWalk,
   LEAF_EXPECTED,
+  BYTE_VIEW_EXPECTED,
+  BYTE_VIEW_LIVE,
+  isByteView,
+  byteViewBufferIsDetached,
+  bytesOfView,
+  byteViewBytes,
+  byteViewLength,
   ARRAY_INFO,
   ELEM_CHECK,
   descPhrase,
@@ -43,6 +50,13 @@ export { opfsFileRootImports, type OpfsSyncAccessHandle, type OpfsFileHandle, ty
 export { compileRhoModule, instantiateModule, type InstantiateOptions } from "./instantiate.js";
 export { defaultBinding, isBuiltinImport } from "./bindings.js";
 export { wasmBridgeFunction, bridgeValType, type BridgeValType } from "./bridges.js";
+export {
+  spawnRhoGlueWorker,
+  rhoGlueWorkerBody,
+  type RhoGlueWorkerHandle,
+  type RhoGlueWorkerOptions,
+  type RhoGlueWorkerError,
+} from "./worker.js";
 export {
   readSharedMemoryImport,
   spawnRhoWorkerPool,
