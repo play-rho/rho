@@ -229,6 +229,8 @@ export const BUILD_POLICY_NAMES = [
   "overflow-trap",
   "optional-externs",
   "canonical-flat",
+  "fn-values",
+  "handles",
   "target-wasm",
   "target-browser",
   "target-node",
@@ -267,6 +269,35 @@ export const OPTIONAL_EXTERNS_POLICY: BuildPolicyName = "optional-externs";
  * wire with the heap convention corrupts the crossing.
  */
 export const CANONICAL_FLAT_POLICY: BuildPolicyName = "canonical-flat";
+
+/**
+ * The build-policy name a build whose boundary carries an `fn` value
+ * records: a signature hands the host a callable — the module carries the
+ * `rho_invoke` / `rho_js_release` specification exports, the boundary
+ * region (the invoke area, the entry-context save stack, the registration
+ * table) and the registration law (spec/abi.md chapter 5's fn kind). A
+ * host reading the list knows the module expects its fn-kind import rows
+ * to be answered with retained callables and released through
+ * `rho_js_release` — the count `rho_js_release` answers is the table's
+ * live entries.
+ */
+export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
+
+/**
+ * The build-policy name a build whose boundary carries a HANDLE records
+ * (item 81's handle wave): an exported struct's handle face is present —
+ * the type's instances cross as live pointers the host class holds across
+ * calls, the type's `pub` inherent methods are the boundary's method
+ * exports (`Type.method`, the section's method table beside the
+ * exported-type rows), and the module carries the `rho_release(ptr)`
+ * specification export, the one-release door the class's `dispose()` /
+ * `[Symbol.dispose]()` / finalizer calls (the same drop `rho_abi_free`
+ * serves the value face, under the handle surface's name). A host reading
+ * the list knows the module expects its handle-kind parameters answered
+ * with the class's own live instances and its results wrapped, never
+ * copied.
+ */
+export const HANDLES_POLICY: BuildPolicyName = "handles";
 
 /**
  * The build-policy name a build whose manifest names a target records (`[host]
@@ -552,6 +583,48 @@ export function inferSourceCapabilities(
       if (item.module === "wasi_snapshot_preview1" && typeof item.name === "string") {
         const tier = wasiTierForFunction(item.name);
         if (tier !== undefined) hostGroups.add(tier);
+      }
+      // An `fn`-typed parameter hands the host a callable: the unit rides
+      // the fn-kind boundary (the invoke pair, the registration law), the
+      // same policy the build-shaped section records from its kept externs.
+      // The parser spells the type node `FnTypeExpr`.
+      for (const param of item.params ?? []) {
+        const t = param.type as { kind?: unknown } | null | undefined;
+        if (t !== null && typeof t === "object" && t.kind === "FnTypeExpr") {
+          features.add("fn-values");
+          break;
+        }
+      }
+      continue;
+    }
+    if (item.kind === "StructDecl") {
+      // The handle face (item 81): the export mark on a struct whose
+      // inherent impls carry a `pub` method — or the face spelled directly —
+      // rides the handles policy (the method exports, the release door),
+      // the same policy the build-shaped section records from its
+      // exported-type rows. The textual attribute walk answers here: the
+      // inference reads the declarations, not resolutions.
+      const decl = item as unknown as {
+        isPub?: boolean;
+        isValue?: boolean;
+        name?: string;
+        attributes?: { attr?: string; mode?: string }[];
+      };
+      const mark = decl.attributes?.find((a) => a.attr === "export");
+      if (mark !== undefined && decl.isPub === true && decl.isValue !== true) {
+        const spelled = mark.mode !== undefined;
+        const hasMethod = ast.items.some(
+          (other) =>
+            other.kind === "ImplDecl" &&
+            (other as unknown as { traitName?: string }).traitName === undefined &&
+            (other as unknown as { targetType?: { name?: string } }).targetType?.name === decl.name &&
+            ((other as unknown as { methods?: { isPub?: boolean; params?: { isSelf?: boolean }[] }[] }).methods ?? []).some(
+              (m) => m.isPub === true && m.params?.[0]?.isSelf === true,
+            ),
+        );
+        if (mark.mode === "handle" || (!spelled && hasMethod)) {
+          features.add("handles");
+        }
       }
       continue;
     }

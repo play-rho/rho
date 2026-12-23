@@ -199,6 +199,22 @@ export function generateAbiJson(wasm: Uint8Array, opts?: AbiJsonOptions): string
       ...(exp.result !== undefined ? { result: exp.result } : {}),
     })),
     types: abi.types,
+    // The handle faces (ABI 1.5): one row per handle-exported struct, the
+    // method table beside it — the class's members with their signature
+    // rows. Absent when the module carries no handle face.
+    ...(abi.handles.length > 0
+      ? {
+          handles: abi.handles.map(({ typeName, methods }) => ({
+            typeName,
+            methods: methods.map((m) => ({
+              name: m.name,
+              params: m.params,
+              paramNames: m.paramNames,
+              ...(m.result !== undefined ? { result: m.result } : {}),
+            })),
+          })),
+        }
+      : {}),
   };
   return JSON.stringify(json, null, 2) + "\n";
 }

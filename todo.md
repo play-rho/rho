@@ -206,6 +206,29 @@ management) releases it; the boundary fuzz and the security review
 (item 88) cover the handle kind; the
 `.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
 
+### 82. JS exceptions as `Result`, `Result` as a value
+
+**Why.** A host function that throws ends the rho call with a bare JS
+exception the rho side cannot see; on the other side a `Result`'s `Err`
+always throws a `RhoError`, so an expected failure in a hot loop (a parse
+miss) pays an exception and a `try/catch` that cannot tell a `TypeError`
+(argument wrong) from a business error. (The `dynamic` value type this
+item once carried is item 132.)
+
+**Change.** (1) A declared extern's group may be `throws`-marked
+(`extern "dom" throws fn …`): a host exception is caught at the boundary
+and surfaces as the extern's `Result[T, JsError]`, with `JsError {
+name, message }` and a trap mode for groups that should not catch.
+(2) `[web.results] name = "value"` per export: `Err` answers
+`{ ok: true, value } | { ok: false, error }` instead of throwing; the
+default stays `"throw"`. The `dynamic` value type this item once carried
+is item 132, split out so this item lands whole.
+
+**Acceptance.** A throwing extern is caught into `Result` with the name
+and message; a `"value"`-mode export answers both arms and its `.d.ts`
+carries the union; a host `TypeError` and a business `Err` are
+distinguishable on the JS side without parsing a message.
+
 ### 83. Asynchronous calls
 
 **Why.** No host call can be asynchronous: a Promise-returning extern has
@@ -788,6 +811,25 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 81: rho objects live in JavaScript — the handle face
+  (`#[export(handle)]`; the bare mark's default for a struct with `pub`
+  inherent `self` methods; `#[export(value)]` keeps the by-value
+  crossing; an enum or a value struct refuses the face) whose instances
+  cross as live pointers a generated class holds: `Type.new`/`fromValue`
+  construct, the type's `pub` methods are the class's members under the
+  dotted `Type.method` exports with the receiver riding the handle VALUE
+  kind (code 21, abi 1.5 — a type's own `self` is the one position a
+  shape cycle may close), `dispose()`/`[Symbol.dispose]` release exactly
+  once through the `rho_release` door (the FinalizationRegistry the
+  fallback), a use after dispose refuses by name, a handle parameter
+  checks the instance and the type, and the `.d.ts` spells the class
+  whole (a TS `using` block type-checks); the face rows ride the
+  exported-type table (the face byte and the method table), the
+  capability list records `handles`, the law sits in spec/abi.md
+  chapters 2, 5 and 7, and the fn-kind refusals moved to E0249/E0250
+  (master allocated E0246–E0248 while the lane worked — a code is never
+  reused).
+
 Landed — 52: the ABI's phase 5 closes — the cross-module link whole. The
   slice item 125's link landing carried: the `$name` doors keyed by
   signature content hash, the two doors per export (`name` for the host,
@@ -982,6 +1024,7 @@ Landed — 103: the real-time, atomics, queue, cancellation and
   std/simd's THE LIBRARY section and spec/reference/types.md's V128
   chapter. The audio-callback overrun budget — the one acceptance line
   that is a measurement, not a lever — rides item 107's scenarios.
+
 
 Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
   pool and the one reader are in; the ban on new section readers and

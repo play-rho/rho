@@ -366,6 +366,184 @@ export function typedExternImports(
       return obj;
     }
     return buildErrArm("Error", String(ret));
+
+  };
+
+  /**
+   * The invoke-area machinery the fn-kind parameters live by (the closures
+   * -out crossing): one callable per crossing, built over the module's own
+   * `rho_invoke` / `rho_js_release` / `rho_abi_alloc` exports and the fn
+   * record's packed layout. The callable writes every argument at its
+   * recorded offset (rich arguments stored through the module's allocator
+   * — a fresh owned object per call, the module releases it), enters
+   * `rho_invoke` with the registration pair the import handed over, and
+   * decodes the answer at the recorded result offset (freeing the
+   * module-owned object it read — the copy half of the convenience law).
+   * It carries `release()` (drops the registration; answers the table's
+   * remaining entries) and rides a FinalizationRegistry as the fallback.
+   */
+  const fnRegistry = new FinalizationRegistry((env: number) => {
+    try {
+      const rel = instance?.exports["rho_js_release"];
+      if (typeof rel === "function") (rel as (env: number) => number)(env);
+    } catch {}
+  });
+  const scalarInvokeWrite = (
+    dv: DataView,
+    at: number,
+    scalar: string | undefined,
+    v: unknown,
+    key: string,
+  ): void => {
+    const int = (lo: number, hi: number, expected: string): number => {
+      if (typeof v !== "number" || !Number.isInteger(v) || (v as number) < lo || (v as number) > hi) {
+        throw new TypeError(`${key}: the argument must be ${expected}`);
+      }
+      return v as number;
+    };
+    switch (scalar) {
+      case "i32":
+        dv.setInt32(at, int(-2147483648, 2147483647, "an i32"), true);
+        return;
+      case "i64":
+      case "u64": {
+        if (typeof v !== "bigint" && typeof v !== "number") throw new TypeError(`${key}: the argument must be an i64/u64 (bigint, or a safe integer number)`);
+        const big = BigInt(v as bigint | number);
+        if (scalar === "u64") dv.setBigUint64(at, BigInt.asUintN(64, big), true);
+        else dv.setBigInt64(at, big, true);
+        return;
+      }
+      case "f32":
+        if (typeof v !== "number") throw new TypeError(`${key}: the argument must be a number`);
+        dv.setFloat32(at, v, true);
+        return;
+      case "f64":
+        if (typeof v !== "number") throw new TypeError(`${key}: the argument must be a number`);
+        dv.setFloat64(at, v, true);
+        return;
+      case "bool":
+        if (typeof v !== "boolean") throw new TypeError(`${key}: the argument must be a boolean`);
+        dv.setInt32(at, v ? 1 : 0, true);
+        return;
+      case "byte":
+        dv.setInt32(at, int(0, 255, "a byte (integer in [0, 255])"), true);
+        return;
+      case "u32":
+        dv.setUint32(at, int(0, 4294967295, "a u32 (integer in [0, 4294967295])"), true);
+        return;
+      case "u16":
+        dv.setUint32(at, int(0, 65535, "a u16 (integer in [0, 65535])"), true);
+        return;
+      case "i8":
+        dv.setInt32(at, int(-128, 127, "an i8 (integer in [-128, 127])"), true);
+        return;
+      case "i16":
+        dv.setInt32(at, int(-32768, 32767, "an i16 (integer in [-32768, 32767])"), true);
+        return;
+      case "char":
+        dv.setUint32(at, int(0, 1114111, "a char (a Unicode scalar value)"), true);
+        return;
+      default:
+        throw new TypeError(`${key}: the argument's scalar '${scalar}' is outside the invoke set`);
+    }
+  };
+  const makeInvokeCallable = (
+    slot: number,
+    env: number,
+    value: Extract<RhoAbiValueType, { kind: "fn" }>,
+    key: string,
+  ): ((...args: unknown[]) => unknown) & { release(): number } => {
+    const invoke = instance?.exports["rho_invoke"];
+    if (typeof invoke !== "function") {
+      throw new TypeError(`${key}: the module exports no rho_invoke — an fn parameter cannot cross`);
+    }
+    const free = instance?.exports["rho_abi_free"];
+    const alloc = (len: number, kind: number): number => {
+      const fn = instance?.exports["rho_abi_alloc"];
+      if (typeof fn !== "function") throw new TypeError(`${key}: the module exports no rho_abi_alloc — a rich argument cannot be stored`);
+      return (fn as (len: number, kind: number) => number)(len, kind);
+    };
+    const call = (...args: unknown[]): unknown => {
+      const { view } = views();
+      value.slots.forEach((slotRow, i) => {
+        const at = value.area + slotRow.offset;
+        const v = args[i];
+        if (slotRow.value.kind === "string") {
+          if (typeof v !== "string") throw new TypeError(`${key}: argument ${i} must be a string`);
+          const encoded = encoder.encode(v);
+          const ptr = alloc(encoded.length, KIND_STRING);
+          const { bytes } = views();
+          bytes.set(encoded, ptr + 24);
+          view.setUint32(at, ptr, true);
+          return;
+        }
+        if (slotRow.value.kind === "bytes" || slotRow.value.kind === "array-byte") {
+          if (!(v instanceof Uint8Array)) throw new TypeError(`${key}: argument ${i} must be a Uint8Array`);
+          const ptr = alloc(v.length, slotRow.value.kind === "bytes" ? KIND_BYTES : KIND_ARRAY_BYTE);
+          const { view: fresh } = views();
+          fresh.setUint32(ptr + 12, v.length, true);
+          const data = fresh.getUint32(ptr + 20, true);
+          new Uint8Array(fresh.buffer).set(v, data);
+          view.setUint32(at, ptr, true);
+          return;
+        }
+        if (slotRow.value.kind !== "scalar") {
+          throw new TypeError(`${key}: argument ${i} carries kind ${slotRow.value.kind}, outside the invoke set`);
+        }
+        scalarInvokeWrite(view, at, slotRow.value.name, v, `${key}: argument ${i}`);
+      });
+      (invoke as (slot: number, env: number) => number)(slot, env);
+      if (value.result === undefined) return undefined;
+      const at = value.area + (value.resultOffset ?? 0);
+      const result = value.result;
+      if (result.kind === "string") {
+        const ptr = view.getUint32(at, true);
+        const len = view.getUint32(ptr + 12, true);
+        const text = decoder.decode(new Uint8Array(view.buffer, ptr + 24, len));
+        if (typeof free === "function") (free as (ptr: number) => void)(ptr);
+        return text;
+      }
+      if (result.kind === "bytes" || result.kind === "array-byte") {
+        const ptr = view.getUint32(at, true);
+        const len = view.getUint32(ptr + 12, true);
+        const data = view.getUint32(ptr + 20, true);
+        const copy = new Uint8Array(view.buffer, data, len).slice();
+        if (typeof free === "function") (free as (ptr: number) => void)(ptr);
+        return copy;
+      }
+      if (result.kind === "scalar") {
+        switch (result.name) {
+          case "i64":
+            return view.getBigInt64(at, true);
+          case "u64":
+            return view.getBigUint64(at, true);
+          case "f32":
+            return view.getFloat32(at, true);
+          case "f64":
+            return view.getFloat64(at, true);
+          case "bool":
+            return view.getInt32(at, true) !== 0;
+          case "u32":
+          case "u16":
+          case "byte":
+          case "char":
+            return view.getUint32(at, true);
+          default:
+            return view.getInt32(at, true);
+        }
+      }
+      throw new TypeError(`${key}: the result carries kind ${result.kind}, outside the invoke set`);
+    };
+    const cb = call as ((...args: unknown[]) => unknown) & { release(): number };
+    cb.release = (): number => {
+      fnRegistry.unregister(cb);
+      const rel = instance?.exports["rho_js_release"];
+      if (typeof rel !== "function") throw new TypeError(`${key}: the module exports no rho_js_release — the callable cannot be released`);
+      return (rel as (env: number) => number)(env);
+    };
+    fnRegistry.register(cb, env, cb);
+    return cb;
+
   };
 
   const imports: WebAssembly.Imports = {};
@@ -386,14 +564,25 @@ export function typedExternImports(
     if (typeof provided !== "function") continue;
     const key = `${imp.module}.${imp.name}`;
     const fn = provided as (...args: unknown[]) => unknown;
+    // The RAW argument indexes: an fn-typed parameter rides TWO i32 words
+    // (the boundary thunk's table slot, then the closure object pointer),
+    // every other parameter one.
+    const rawIndexOf: number[] = [];
+    let rawCount = 0;
+    for (const p of imp.params) {
+      rawIndexOf.push(rawCount);
+      rawCount += p.kind === "fn" ? 2 : 1;
+    }
     const wrapper = (...raw: unknown[]): unknown => {
       if (instance === undefined) {
         throw new Error(`extern ${key} ran before its instance was attached`);
       }
       const args = imp.params.map((p, i) => {
-        if (p.kind !== "scalar") return decodeParam(p, raw[i] as number);
-        if (p.name === "bool") return (raw[i] as number) !== 0;
-        return raw[i];
+        const at = rawIndexOf[i] ?? i;
+        if (p.kind === "fn") return makeInvokeCallable(raw[at] as number, raw[at + 1] as number, p, key);
+        if (p.kind !== "scalar") return decodeParam(p, raw[at] as number);
+        if (p.name === "bool") return (raw[at] as number) !== 0;
+        return raw[at];
       });
       const res = imp.result;
       if (res === undefined) {

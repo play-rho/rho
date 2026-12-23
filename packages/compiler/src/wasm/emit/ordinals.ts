@@ -246,3 +246,27 @@ export const FN_RHO_ABI_TABLE_INSERT = 99;
  * declaration. `emitWasm` sets this before emitting anything; it runs to
  * completion before another emit starts.
  */
+
+/**
+ * The closures-out slice's helpers (ordinals 100..102, appended so the
+ * existing ordinals never move), included and exported exactly when a
+ * boundary signature carries an `fn` value (the hasFnBoundary scan in
+ * emitWasm):
+ *
+ * - `__rho_closure_register(env)` — the keep-alive the crossing performs:
+ *   one strong reference into the module-side registration table per
+ *   crossing (the table's cells live in the boundary region, layout.ts).
+ * - `rho_js_release(env) -> i32` — the frozen specification export the
+ *   host releases a retained callable through: it drops one registration
+ *   of `env` (swap-remove; an unknown or already-released `env` is a
+ *   no-op) and answers the table's remaining live entries — the count a
+ *   test pins.
+ * - `rho_invoke(slot, env) -> i32` — the frozen specification export the
+ *   host's callables enter: `call_indirect` through `slot` (the boundary
+ *   thunk's table slot the fn-kind record rode) with the environment and
+ *   the invoke area's base, under the one uniform `(i32, i32) -> i32`
+ *   signature every boundary thunk carries.
+ */
+export const FN_CLOSURE_REGISTER = 100;
+export const FN_JS_RELEASE = 101;
+export const FN_RHO_INVOKE = 102;

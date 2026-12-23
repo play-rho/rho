@@ -575,9 +575,14 @@ describe("drop hooks: the byte-identity law", () => {
   // widened hoist's header/receiver claims, a few hoisted-load setup
   // pairs around an otherwise unchanged walk; trivial, structs and weak
   // hold (no qualifying loop shape). Hash recomputed on the composite
-  // with that mover named.
+  // with that mover named. The handles landing's entry-context save-state
+  // init (the closures-out fn value's rho_invoke re-entry needs the saved
+  // stack pointer) then added +4 to every pin (1374 → 1378, 6699 → 6703,
+  // 5291 → 5295, 8858 → 8862): the entry wrapper's prologue carries the
+  // save-state store on every module, the same +4 on all four, hashes
+  // recomputed on the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "74381af2863607b838cb9016a9d97bdac1e56105cb02c01493dee2d8647ed162" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "274df6c158ea320f76c3c890917d76e083f6adad6ea1edd6a3ef2e050f692cdf" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -594,7 +599,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6699, sha256: "3275a070ffb704a588ea6684dc4ea82cde5331c12ad718f7219a4c9734de7cdf" },
+`, bytes: 6703, sha256: "5d2ae249cfe1c83fe73fdfd963c1a86d0202e7d87c61717cb3a88f8c12ef9513" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -604,7 +609,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5291, sha256: "28f2fec002f2a76534cca2bbfa6190dfb4d7d541671c08e3f4dd0f5c60e62933" },
+`, bytes: 5295, sha256: "dbbae066f51aadbe7e9efc347975adc70514873fc681783dd1708c6bd439af8e" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -622,7 +627,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8858, sha256: "0c51a37d865d720ff2158cb1f917ad7d1ffaa4155e8bf83b4ba5fd8caebacd4f" },
+`, bytes: 8862, sha256: "142bd6be91447eee3fc1458c227aa9e38f648900d8bd4278a88cbfdf947526ff" },
   ];
 
   for (const pin of PINS) {

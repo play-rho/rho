@@ -371,6 +371,172 @@ refuse at the return-type law.
 
 
 
+## The closures-out surface (2026-12-23)
+
+The fn-value kind (rho_abi 1.4) is a new boundary surface, so this review
+extends over it before the piece lands: the callable a host receives for
+an `fn`-typed extern parameter, the module-side registration table that
+keeps its environment alive, the `rho_invoke` dispatch export, the
+`rho_js_release` door, and the callable's own invocation path (the glue's
+`__mkFn` machinery: validate, pack into the module's invoke area, enter,
+decode, release). One real hole was found and fixed; the rest of the
+surface held, with pins named below.
+
+**F8 — the callable validated-as-it-stored, and never released what it
+stored.** The first `__mkFn` draft interleaved argument validation with
+argument storing and freed nothing: a callable declared `(string, i32)`
+invoked with a valid string and a malformed integer allocated the string,
+then raised — stranding the allocation the refusal should never have
+made (the boundary's rejected-call law is "leaves nothing live") — and a
+VALID invocation's rich arguments were never released at all, so every
+callback firing with a string or buffer argument leaked one object per
+call (visible in `__rho_live_objects`, permanent for the instance's
+life). **Fixed** (in `packages/cli/src/glue.ts`, `__mkFn`): the callable
+now runs a two-pass invocation — pass one validates every argument
+(scalars and rich shapes alike) allocating nothing, pass two stores and
+enters `rho_invoke`, and the invoke's rich inputs release immediately
+after the call (they are transient inputs the closure borrows for the
+turn, the same law the export path's check-then-store ordering holds).
+The scalar range checks were audited against the export vocabulary while
+re-writing the pass — the first draft missed the i32 range bounds
+(`Number.isSafeInteger` alone accepts 2^31, which the wasm write would
+silently wrap); the boundary fuzzer's new fn leg caught it on seed 6
+before this review ran. Pinned by `tools/boundary-fuzz.test.mjs`'s
+fn-value leg (250 seeds: a malformed invocation raises TypeError naming
+`the callback` and the argument position with the export vocabulary's
+exact phrases, never a wasm trap, the live count unchanged; a valid
+invocation balances; canonical calls still answer exactly after the
+garbage) and by `packages/cli/test/web-closures.test.mjs` (release
+counting, idempotence, and the leak-free recorded-host shape).
+
+**The registration table is module-private state, and its growth is
+bounded by the module's own memory.** The table lives in the boundary
+region below the heap start — unreachable from the host except through
+the two specification exports — and grows through `rho_raw_alloc`
+doubling, never shrunk: a host that registers millions of callables
+grows the module's heap toward its own memory cap, and the growth is
+visible (`__rho_live_objects` counts every retained registration). Not a
+hole: the host asked for the callables. The release door answers the
+table's remaining count and is idempotent — a double release or a
+release of a never-registered environment is a no-op answering the same
+count, so a hostile or buggy host cannot drop a row it does not hold
+(pinned: web-closures "release answers the table's remaining entries
+and is idempotent").
+
+**`rho_invoke` with forged words is the raw-export trust class.** The
+dispatch export takes `(slot, env)` and `call_indirect`s through the
+module's own table; a host that calls it directly with arbitrary words
+meets the engine's table-index/signature containment for a bad slot and
+the wasm bounds checks for a bad pointer — the same containment every
+internal export already answers for, and the same accepted trust model
+(a host that bypasses the generated wrappers and calls raw exports with
+forged arguments has stepped outside the contract the glue is; risks 4
+and 6). The glue never exposes slot/env as properties — the callable
+object carries `release()` and nothing else, so the only route to a raw
+call is reading the module's exports directly.
+
+**The re-entrancy bound is named and enforced.** Host callbacks that
+re-enter (`cb` firing `run`, which fires `cb` again) save the entry
+context per depth on the boundary region's save stack and trap past the
+64-slot bound with the kind-4 record naming depth against the bound —
+the engine's bare stack is never the wall (the same record a budget
+overflow answers). The nested-entry law's pin drives five million
+non-tail recursion levels after nested entries and requires rho's kind-4
+record, not an engine stack exhaustion (`web-closures`, "the budget
+still bites after them"); the module answers normally after the trap.
+
+**The leak law holds across the fn kind.** Zero live objects after: the
+recorded-host acceptance shape (a callable fired across host turns, its
+boxed capture alive between firings, released at the end); release
+idempotence; two registrations of independent closures released
+independently; the typed convenience layer's callable with a rich
+extern call beside it; every fuzz seed's refusal and every canonical
+invocation. A host that never releases leaks its registrations by
+design — the leak is the retained closure, counted by
+`__rho_live_objects`, named in spec/abi.md chapter 5's crossing law, and
+this review records it as the intended shape rather than a hole: the
+module cannot know when the host is done with a callable, so the
+release is the host's explicit word.
+
+
+
+## The handle surface (2026-12-23)
+
+The handle kind (rho_abi 1.5) is a new boundary surface, so this review
+extends over it before the piece lands: the generated live class (its
+construction, accessors, method delegates and the release roads), the
+live-handle registry the walk's accept half reads, the
+`FinalizationRegistry` fallback, the `rho_release` door, and the handle
+parameter's accept path. One real hole was found and fixed; the rest of
+the surface held, with pins named below.
+
+**F9 — a methodless handle face shipped no release door.** The
+`rho_release` presence check keyed on the method exports' `handleSelf`
+flags alone, so a `#[export(handle)]` struct carrying no `pub` methods
+still built the class — `new`/`fromValue` handed out live instances —
+but exported no door: the glue bound `RELEASE` to `undefined`, every
+`dispose()` crashed on it, and the finalizer's deliberate
+never-throw-into-the-event-loop catch swallowed the failure, so each
+construction leaked its object permanently and silently
+(`packages/compiler/src/wasm/emit/module.ts`: the boundary scan now also
+reads the structs' `exportHandle`, so the door rides the face itself,
+not its methods). Fixed and pinned (`packages/compiler/test/handles.test.ts`,
+"rho_release exports beside the face; a value-face module carries
+neither").
+
+**The use-after-dispose guard is the class's own flag, checked first on
+every member** — each method, each accessor, each setter, a second
+dispose — and the flag flips BEFORE the release call, with the
+finalizer's token unregistered before `rho_release` runs and the raw
+pointer zeroed after it: the two release roads (explicit dispose, GC
+finalizer) cannot interleave into a double release on the module's heap
+(dispose is synchronous; the registry cannot fire between unregister and
+release). A use after dispose therefore never reaches the module — the
+refusal is a `TypeError` naming the member and the law. Pinned:
+web-handles ("a use after dispose refuses by name; a double dispose
+refuses too", "[Symbol.dispose] releases", the accessor refusal after
+the well-known release), and the boundary fuzzer's handle leg (a
+disposed receiver's every method refuses by name, 30% of the seed's
+method shapes, the live count staying at the released baseline).
+
+**The pointer never crosses the class boundary as data.** `#ptr` is a
+JavaScript private field — no property read extracts it — and every
+route back into the module goes through a member that checked the flag.
+`__rhoWrap(ptr)` exists for the walk's result decode (a handle RESULT
+hands the host one strong reference, wrapped once, never freed by the
+receiver — the crossing law's host-side spelling); it is glue-internal,
+never declared in the `.d.ts` (the doors-not-API law the closures surface
+already records), and a user calling it — or `rho_release` — with forged
+words is the raw-export trust class: the engine's bounds checks first,
+the module's heap laws behind them, exactly the accepted model of risks
+4 and 6, with `rho_release` now beside `rho_abi_free` as the release
+spelling a forged pointer meets.
+
+**The parameter accept is the type check, and it refuses before anything
+moves.** A handle crossing back as a parameter requires an instance of
+the exact class (`instanceof` against the generated class — a plain
+object with the right fields is not a handle) and a live one; the
+refusal names the method, the parameter and the law, nothing is
+allocated, and the module never sees the call. In 0.1 the face's
+positions are the receiver and the exported signatures' own mentions,
+so the fuzz's hostile-argument batteries cover the surface through the
+receiver; the leg's corruption probe holds the canonical answers exact
+after every seed's garbage, and dispose reclaims the handle whole
+(live count 0 after every seed).
+
+**The leak law holds across the handle kind.** Zero live objects after:
+the construct-call-dispose round trip; the `[Symbol.dispose]` release;
+`fromValue`'s instance releasing like any handle; the disposed
+refusals; every fuzz seed. An instance the host keeps forever holds
+exactly the strong reference it asked for, counted by
+`__rho_live_objects` — the fn kind's recorded shape, intended, not a
+hole. An undisposed instance the host drops is the registry's fallback
+release, pinned under `--expose-gc` (web-handles, "an undisposed
+instance the host drops is the finalizer's release"); the fallback's
+failures are swallowed by design — a GC callback must never throw into
+the host's event loop — and the count is what catches a swallowed
+release, the same way it catches a host that never releases.
+
 ## Re-probe under Chrome (2026-12-23)
 
 Risk 6's gap — the browser paths were reviewed by reading, never probed
@@ -634,6 +800,16 @@ over the throws-and-results surface — the first landings under item 88's
 standing law: the fuzz's throws and value-mode batteries, the corpus's
 rows riding the Chrome leg, and the export Result's two hostile-module
 doors pinned — with no hole found and no new accepted risk. What would
+
+same refusals Node answers, re-run on every browser leg. The same day's
+re-verification extended it again over the closures-out surface (the fn
+value kind, rho_abi 1.4): F8 is fixed and pinned, the raw-export trust
+class is accepted for `rho_invoke` with the same reasons as risks 4 and
+6, and the registration/leak claims carry fresh probe evidence. The same
+day's review extended it once more over the handle surface (the handle
+kind, rho_abi 1.5): F9 is fixed and pinned, the raw-export trust class
+is accepted for `__rhoWrap` and `rho_release` with the same reasons as
+risks 4 and 6, and the guard/leak claims carry fresh probe evidence. What would
 reopen it: a new boundary
 surface (a new shim, a new glue flavor, a new value kind), an ABI version
 bump, an engine-level change to how imports, traps or memory growth

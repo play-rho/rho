@@ -8,6 +8,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **handles: rho objects living in JavaScript** (item 81) — a
+  `#[export]`-annotated struct with `pub` inherent `self` methods takes
+  the handle face (spelled `#[export(handle)]`; `#[export(value)]` keeps
+  the plain by-value crossing, and an enum or a value struct refuses the
+  face — no pointer exists to hold, E0225): its instances cross the web
+  boundary as live pointers a generated JavaScript class holds.
+  `Decoder.new({ ... })` constructs, the type's `pub` methods are the
+  class's members — exported under the dotted names (`Decoder.scale`)
+  with the receiver riding the new handle VALUE kind, code 21 at ABI
+  minor 1.5 (a type's own `self` is the one position a shape cycle may
+  close, the DAG law's carve-out) — and the fields read and write
+  through accessors. `dispose()` / `[Symbol.dispose]` release exactly
+  once through the module's `rho_release` door (the handle surface's
+  name for the same one-strong drop `rho_abi_free` serves), a
+  `FinalizationRegistry` is the fallback for an instance the host drops
+  undisposed, and the `__rho_live_objects` count returns to zero either
+  way; a use after dispose refuses with a `TypeError` naming the member
+  and the law — the module never sees the call; a handle crossing back
+  as a parameter is checked against the held instance AND the expected
+  shape; and the value view survives the face (`Decoder.fromValue(obj)`
+  builds a live instance from the plain shape — one class, both
+  spellings). The `.d.ts` spells the class whole (the statics, the
+  members, `dispose(): void; [Symbol.dispose](): void`), and a TS
+  `using` block type-checks against it. The face's members share the
+  class's namespace, so `dispose` is reserved and a method spelling a
+  field's name refuses (E0226 — the same one-JavaScript-name law a
+  rename collision runs), and an `fn`-typed parameter on a face method
+  refuses at the position law (E0249 — the callable is the extern
+  side's kind alone; its invoke set is E0250's; both codes allocated
+  fresh after master's E0246–E0248 throws-extern families took the
+  numbers the lane first held — a code is never reused). The capability
+  list records `handles`, the section's exported-type rows carry the
+  face byte and the method table, the boundary fuzzer takes the handle
+  kind into its batteries, the browser contract drives the face's glue
+  in Chrome, and spec/abi.md's chapters 2, 5 and 7 spell the law.
+
 - **the type registry: cross-module type identity resolves at
   instantiation** (item 52 phase 5's slice, over the link item 125's
   slices landed) — a core provider build exports
