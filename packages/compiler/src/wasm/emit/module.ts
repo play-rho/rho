@@ -21,6 +21,7 @@ import { buildLinkPlan } from "./linkplan.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
 import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, writeWasmImport } from "./threads.js";
+import { pushAsyncDoneImports } from "./asyncrt.js";
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
@@ -690,25 +691,23 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       throw new Error(`internal: reachable function calls dropped function '${name}'`);
     }
   }
-  // A kept `call_indirect` implies closure envs can exist at runtime, which
-  // implies a kept `allocClosure` — so the compacted table can never be empty
-  // while an indirect call survives.
-  if (keptTable !== undefined) {
-    let keptIndirect = 0;
-    for (const fn of keptFuncs) {
-      const stack: IrInstr[][] = [fn.body];
-      while (stack.length > 0) {
-        for (const instr of stack.pop()!) {
-          if (instr.k === "callIndirect") keptIndirect += 1;
-          else if (instr.k === "if") stack.push(instr.else, instr.then);
-          else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
-          else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
-          else if (instr.k === "blockScope") stack.push(instr.body);
-        }
+  // A kept `call_indirect` whose funcref slots all dropped still validates:
+  // the dispatch is dynamically unreachable (the async resolve kept for a
+  // never-live call site — the registry answers 0 before any dispatch), and
+  // the table assembly below fills slot 0 with a kept function so the
+  // instruction has its table. The old law threw here; the async boundary
+  // retired it.
+  let keptIndirect = 0;
+  for (const fn of keptFuncs) {
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        if (instr.k === "callIndirect") keptIndirect += 1;
+        else if (instr.k === "if") stack.push(instr.else, instr.then);
+        else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
+        else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+        else if (instr.k === "blockScope") stack.push(instr.body);
       }
-    }
-    if (keptIndirect > 0 && keptTable.length === 0) {
-      throw new Error("internal: indirect calls survived but every funcref table slot was dropped");
     }
   }
 
@@ -939,9 +938,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         return false;
     }
   };
+  // An async entry's boundary answer is its DECLARED type (fn.asyncEntry —
+  // the wasm answer is the frame pointer, and the future struct's own shape
+  // never crosses the boundary); every other function reads its own retType.
+  const boundaryResultOf = (fn: IrFunc): RhoAbiValueType | undefined => {
+    const type = fn.asyncEntry ?? fn.retType;
+    return type.kind === "prim" && type.name === "unit" ? undefined : boundaryAbiValue(type);
+  };
   const richResultOf = (fn: IrFunc): boolean => {
-    const value =
-      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    const value = boundaryResultOf(fn);
     return value !== undefined && value.kind !== "scalar";
   };
   for (const fn of keptFuncs) {
@@ -970,8 +975,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   let hasHandleBoundary = false;
   for (const fn of keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
-    const value =
-      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    const value = boundaryResultOf(fn);
     const values = [...fn.params.map((p) => boundaryAbiValue(p.type)), ...(value !== undefined ? [value] : [])];
     if (values.some((pv) => pv !== undefined && isComposite(pv))) {
       hasObjBoundary = true;
@@ -992,6 +996,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // finalizer drive the same release door.
   if (module.structs.some((t) => t.exportHandle === true)) {
     hasHandleBoundary = true;
+  }
+  // The async face's release door: the host's dropped-Promise path releases
+  // the frame it no longer watches through the same one-reference drop the
+  // handle surface spells (`rho_release` — `rho_drop` under the boundary
+  // name), so a frame the machine never completes still frees whole (the
+  // buffered answer's field drop rides the frame's own).
+  if (module.asyncExports !== undefined && module.asyncExports.length > 0) {
+    hasHandleBoundary = true;
+    called.add("rho_drop");
   }
   for (const fn of keptExterns) {
     for (const p of fn.params) {
@@ -1306,6 +1319,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     (params, results) => types.intern(params, results),
     () => imports.length,
   );
+
+  // The async done imports, one per exported async fn (the asyncExports
+  // rows the lowering recorded) — the assembly lives beside the registry's
+  // own emitters (asyncrt.ts).
+  pushAsyncDoneImports(imports, funcIndices, (params, results) => types.intern(params, results), module.asyncExports ?? []);
 
   // The unwind build's tags and boundary facts (item 129): the kept
   // `std/process` exit extern's import index is the exit landing's host
@@ -1838,6 +1856,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // TABLE SLOTS (the record-driven `call_indirect` needs the function in the
   // table), patched into the shape words before the data segment assembles.
   const table: string[] = keptTable ?? rawTable;
+  if (table.length === 0 && keptIndirect > 0 && keptFuncs.length > 0) {
+    // A kept `call_indirect` with no surviving funcref slot: the dispatch is
+    // dynamically unreachable (see the walk above the compaction — an async
+    // resolve whose registry can only answer 0), and table 0 exists for the
+    // instruction's validation alone. Any kept function fills slot 0; the
+    // dispatch never names it.
+    table.push(keptFuncs[0]!.name);
+  }
   if (gcEmit && gcShapeInfo !== undefined) {
     // Slot 0 is reserved: a record's hook word of 0 spells "no hook", so no
     // hook may live there. The filler (any kept function — the dispatch
@@ -2450,6 +2476,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     coreVersion,
     hookPath: panicHookSite,
     ...(linkPlan !== undefined ? { link: linkPlan } : {}),
+    ...(module.asyncExports !== undefined && module.asyncExports.length > 0
+      ? {
+          asyncExports: module.asyncExports.map((row) => ({ export: row.export, ordinal: row.ordinal })),
+        }
+      : {}),
+    ...(() => {
+      const rows = keptExterns
+        .filter((fn) => fn.extern?.asyncResolve !== undefined)
+        .map((fn) => ({ module: fn.extern!.module, name: fn.extern!.name, ordinal: fn.extern!.asyncResolve!.ordinal }));
+      return rows.length > 0 ? { asyncImports: rows } : {};
+    })(),
   });
 
   // Custom section `sourceMappingURL` — the source map's pointer (the map

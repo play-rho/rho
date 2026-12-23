@@ -409,6 +409,14 @@ return class extends Base {
       for (const arg of expr.args) this.evalExpr(arg, undefined);
       return;
     }
+    // The async extern's call shape (the explicit completion) has its own
+    // lowering — the ticket claim over the completion closure and the
+    // import's trailing parameter — and it must run BEFORE the shared
+    // argument walk, whose arity law reads only the declared parameters.
+    if (sig.extern?.async === true) {
+      this.lowerCallMaybeAsync(expr, dst);
+      return;
+    }
 
     const args: number[] = [];
     // Trailing defaults: the checker recorded this call's omitted slots (see

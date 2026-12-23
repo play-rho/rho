@@ -1287,6 +1287,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0255",
+    name: "async-mark-law",
+    phase: "type checker",
+    family: "the async marks' laws",
+    summary:
+      "an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async` fn that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn`",
+    cause:
+      "`async fn` compiles a state machine: the call allocates the fn's frame (a heap object carrying the state word, the parent delivery closure, the buffered answer and one field per local that crosses an await), and every `await` suspends the step by returning from it — the frame's parent cell and the async extern's ticket table carry the resumption. Each refusal names the law that shape breaks: an await outside an async fn has no frame to suspend; an await inside a larger expression has no statement boundary to split the machine at; a future read out of a field or index cannot prove single delivery (a second delivery would silently drop the first awaiter); a generic async fn has no single frame layout; an unexported async fn keeps the host boundary on the callback form until the exported-Promise machinery answers; an optional extern's dispatch bridge answers synchronously, so no boundary can drive a Promise to resolve the completion; the async delivery already answers Result[T, JsError], so a throws wrap would wrap twice; a unit Ok arm has no boundary spelling; and a defer registers per wasm frame — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its operands",
+    fix:
+      "follow the message's named fix: mark the enclosing function 'async fn' and keep awaits in statement position, await bindings or calls (not field or index reads), keep async fns concrete and unexported, drop the conflicting mark, return a value the boundary can spell, or move the effect out of the defer",
+    example:
+      "'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells",
+    repro: {
+      source:
+        'extern "host" async fn fetch(url: string) -> string;\nfn helper() -> i32 {\n  let n = await fetch("x").len;\n  0\n}\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1573,6 +1591,25 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
         '#[export(worker)]\npub fn crunch(n: i32) -> i32 {\n  print("crunching", n);\n  n * 2\n}\nfn main() -> i32 { 0 }',
     },
   },
+  {
+    code: "W0216",
+    name: "future-never-awaited",
+    phase: "type checker",
+    family: "unawaited futures",
+    summary:
+      "a future value — an `async fn` call's answer — bound to a name the body never `await`s: the state machine frame stays alive to the run's end and the leak check reports it",
+    cause:
+      "calling an `async fn` starts its state machine: the frame allocates at the call and stays referenced by the binding until the await consumes it (the await is the move that hands the frame its resumption). A future bound and never awaited keeps the frame — its suspended state, its spilled locals, whatever the pending extern holds — alive for the whole run, which the leak check counts as a live object at exit and a run that leaks fails by default",
+    fix:
+      "await the binding (`await fut`), or drop the binding and drive the chain through the callback form instead (the completion closure an async extern's call spells); a deliberately-buffered future that a later branch awaits conditionally is fine — the await's move marks it consumed on every path that names it",
+    example:
+      "future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead",
+    repro: {
+      source:
+        'async fn source() -> string {\n  "x"\n}\nasync fn load() -> string {\n  let fut = source();\n  "done"\n}\nfn main() -> i32 { 0 }',
+      lint: true,
+    },
+  },
 ];
 
 /**
@@ -1621,8 +1658,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0254 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law) and the next checker family takes the table's next code",
-    next: "E0255",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0254 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law, E0255 the async marks' laws) and the next checker family takes the table's next code",
+    next: "E0256",
   },
   {
     prefix: "E03",
@@ -1649,8 +1686,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning; append-only, so the next lint family takes the table's next code",
-    next: "W0216",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning, W0216 the checker's unawaited-future warning; append-only, so the next lint family takes the table's next code",
+    next: "W0217",
   },
 ];
 

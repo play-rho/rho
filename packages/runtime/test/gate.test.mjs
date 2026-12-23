@@ -201,7 +201,10 @@ describe("the gate's law: only the major refuses", () => {
       assert.ok(err instanceof RhoAbiMismatch);
       assert.deepEqual(err.moduleVersion, { major: 2, minor: RHO_ABI_MINOR }, "the module's own pair, both numbers");
       assert.deepEqual(err.hostVersion, pair);
-      assert.match(err.message, /module needs rho ABI 2\.7, this host implements 1\.7/);
+      const both = new RegExp(
+        `module needs rho ABI ${RHO_ABI_MAJOR + 1}\\.${RHO_ABI_MINOR}, this host implements ${RHO_ABI_MAJOR}\\.${RHO_ABI_MINOR}`,
+      );
+      assert.match(err.message, both);
       assert.match(err.message, /recompile the module/);
       return true;
     });
@@ -212,7 +215,7 @@ describe("the gate's law: only the major refuses", () => {
   it("an OLDER minor loads too — the gate compares the major only", () => {
     const wasm = moduleBytes(customSection("rho_abi", prologue(1, 0)));
     checkAbiVersion(wasm, { major: 1, minor: RHO_ABI_MINOR }, true);
-    // A real 1.7 artifact passes a host expecting its own pre-1.0 pair.
+    // A real artifact at the current pair passes a host expecting its own pre-1.0 pair.
     const real = compiledWasm("pub fn one() -> i32 { 1 }");
     checkAbiVersion(real, { major: 1, minor: 0 }, true);
   });
@@ -233,7 +236,10 @@ describe("the gate's law: only the major refuses", () => {
       assert.ok(err instanceof RhoAbiMismatch);
       assert.equal(err.moduleVersion, "none");
       assert.deepEqual(err.hostVersion, pair);
-      assert.match(err.message, /module needs rho ABI none, this host implements 1\.7/);
+      assert.match(
+        err.message,
+        new RegExp(`module needs rho ABI none, this host implements ${RHO_ABI_MAJOR}\\.${RHO_ABI_MINOR}`),
+      );
       return true;
     });
     // The engine itself compiles the bare module, so the gate is the only

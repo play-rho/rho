@@ -1,6 +1,7 @@
 // The checker's result records: diagnostics container state, per-site info payloads and value-flow types read by the lowerer and the project driver — moved verbatim from checker.ts.
 
 import {
+  AwaitExpr,
   ImplDecl,
   AssignStmt,
   BinaryExpr,
@@ -300,6 +301,7 @@ export interface BuiltinCallInfo {
   | "rho_dup"
   | "rho_drop"
     | "print"
+  | "cancelled"
   | "read_line"
   | "assert"
   | "debug_assert"
@@ -867,6 +869,14 @@ export interface CheckResult {
    * law in `noteLocalUse`).
    */
   boxedLocals: Map<LetStmt, StructDef>;
+  /** The async fn frame plans (the lowerer's state machines), keyed by fn name. */
+  asyncFrames: Map<string, import("./async.js").AsyncFramePlan>;
+  /** The `Future$<name>` struct per async fn (the call sites' value type). */
+  futureStructs: Map<string, import("../types.js").StructType>;
+  /** The await sites the statement walk pre-approved (the position law). */
+  legalAwaits: Set<AwaitExpr>;
+  /** Per-await resolution for the lowerer. */
+  awaitInfos: Map<AwaitExpr, import("./async.js").AwaitInfo>;
   /** Upcast sites (`expr as dyn Trait` and implicit flows into dyn positions). */
   dynUpcasts: Map<Expr, DynUpcastInfo>;
   /** Dyn-to-dyn upcast sites (`d as dyn Super` over a supertrait chain). */

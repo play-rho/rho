@@ -708,6 +708,66 @@ E0246 refusal) and `packages/cli/test/web-results.test.mjs`'s original
 battery (the strict manifest configuration, the throw law on unnamed
 exports).
 
+## The async surface (2026-12-24)
+
+The async surface landed the asynchronous kinds on the boundary: the async
+extern (the declared import grows a trailing `i32` ticket and answers
+nothing; the module exports one `rho_async_resolve$<ordinal>` per extern,
+the section's async-imports record naming the `(module, field, ordinal)`
+rows), the future kind (an async fn's heap frame, its state word, parent
+cell and buffered answer), and the exported async fn's Promise face (the
+`rho_async_watch$<ordinal>` plumbing export, the per-ordinal
+`rho_async_done$<ordinal>` imports, the async-exports record). Item 88's
+standing law closes for them here: the boundary fuzz extended to the
+kinds, the delivery laws pinned, the soak and leak oracles green, and —
+this surface being plain imports and exports, no glue flavor and no
+engine feature — the browser re-probe law has nothing new to answer: the
+face runs identically wherever the baseline runs, and the corpus legs
+already cover the module bytes.
+
+**The fuzz extension.** `tools/fuzz.mjs` gained the `async` lane: the
+generator's alphabet is the completion form, the two-await chain, the `?`
+ride whose Err arm completes the fn (the `From[JsError]` bridge spelled),
+the await-carrying `for` loop, and the never-awaited future; the runner
+is the recorded pump — the host stubs capture (ordinal, args, ticket) on
+the RAW protocol (no wrap, the ticket is the last wasm argument), main
+runs, every ticket resolves FIFO with `args[0] * 2 + 1`, and the drain
+turns land the delivered machines before the leak check reads. The
+mirror SIMULATES the registry's FIFO (a resumed machine pushes its next
+await's ticket behind the queued ones), so the expected stdout is exact;
+two full rounds pin the determinism and the balance. 500 dedicated seeds
+plus the mixed-mode share green — no miscompile, no leak, no formatter
+regression, no hang.
+
+**The delivery laws pinned, the trust walls named.** A resolve's claim
+is the registry's slot word: out of range, stale or doubled reads 0 and
+the export no-ops (the pin rides the suite's registry-laws block) — the
+module trusts no ticket the host names beyond the one word the registry
+handed out. The resolve's delivered words build the Err arm from two raw
+pointers; the module's own reads are the program's, and a null pair is
+the null-safe shape the recorded hosts pass (the same raw-word trust
+class risks 4 and 6 accepted, now for the resolve exports' words and the
+watch export's frame-and-ticket pair — the wasm-side machine writes
+through a frame pointer the HOST hands it, the same law `rho_release`
+lives under: the boundary's raw plumbing trusts the host's pointer, and
+the generated glue is the only supported caller). The done import's
+facts face the other way — the module hands the host `(ordinal, ticket,
+ok, answer)` and the glue's pending map keys the settle; a lying
+module's ordinal names nothing and the glue no-ops (the map's miss law),
+and a hostile ticket cannot settle another Promise's slot (the ticket
+the glue generated is its own key). The Promise-face set (scalars,
+string, unit — E0253 names it) keeps every answer one boundary word: no
+composite crosses the done call, no shape the host's Promise cannot
+carry natively.
+
+**The registry's own laws pinned under concurrency.** Two live tickets
+at once — the shape the timeout race created — exposed and fixed the
+registry's lazy-init inversion (every push re-reserved the block,
+stranding earlier tickets' closures; the fix is the missing eqz, the
+commit names the shape). The lane's two-ticket programs now run under
+the balance checker, the leak check and the pump's FIFO mirror on every
+seed.
+
 ## The component face's adapters (2026-12-24)
 
 The component model face (item 126) is a new boundary surface, so this
@@ -967,6 +1027,7 @@ and the page stays clean of problems).
 
 ## Accepted risks
 
+
 Each with the reason accepting it is the right call.
 
 1. **In-bounds iovec amplification.** After F3/F4 every decoded or copied
@@ -1067,6 +1128,16 @@ day's review extended it once more over the handle surface (the handle
 kind, rho_abi 1.5): F9 is fixed and pinned, the raw-export trust class
 is accepted for `__rhoWrap` and `rho_release` with the same reasons as
 risks 4 and 6, and the guard/leak claims carry fresh probe evidence. The
+2026-12-24 review extended it over the async surface (the async extern's
+ticket and resolve exports, the future kind, the exported async fn's
+watch/done Promise face, the section's async-imports and async-exports
+records): the fuzz gained the async lane under its pump oracle, the
+delivery laws carry their pins, the raw-export trust class covers the
+resolve exports' words and the watch export's frame-and-ticket pair with
+the same reasons as risks 4 and 6, and the registry's lazy-init
+inversion is fixed and pinned. What would
+reopen it: a new boundary
+
 2026-12-24 section above extended it over the component face's adapters
 (item 126): no hole found, the raw-export trust class accepted for the
 post-return and the allocator with the same reasons as risks 4 and 6,

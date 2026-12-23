@@ -72,16 +72,19 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * handle face's receiver edge), 1.6 the alphabet's next growth, the
  * `array-packed` kind (edge 22), the packed-element array an
  * `Array[S]` over a `#[repr(packed)]` struct crosses OUT through
- * (item 130) — and 1.7 the docs record (the exports' attached `///`
+ * (item 130), 1.7 the docs record (the exports' attached `///`
  * runs — the carriage to the `.d.ts` as JSDoc), the worker-exports
  * record (the `#[export(worker)]` marks) — declaration polish's
  * additions — and the `extern-handle` VALUE kind (code 23 — the
  * `extern "ns" type/class` declarations' opaque host-object
- * references, the `rho.js_release` import the drop walk fires). The
- * numbering law is frozen at spec/abi.md's chapter 1.
- */
+ * references, the `rho.js_release` import the drop walk fires) — and
+ * 1.8 the async face's records: the async-exports
+ * ordinals (the exported async fn's `rho_async_watch` / `rho_async_done`
+ * pair) and the async-imports ordinals (the async extern's
+ * `rho_async_resolve` export), kinds 15 and 16. The numbering law is
+ * frozen at spec/abi.md's chapter 1. */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 7;
+export const RHO_ABI_MINOR = 8;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -145,6 +148,28 @@ export const ABI_RECORD = {
    * and only when the list is non-empty.
    */
   workerExports: 14,
+  /**
+   * The async exports' ordinals: one row per EXPORTED async fn — the export's
+   * JS-facing name (the exports record's own row, whose result edge the
+   * Promise's type reads) and the ordinal keying the module's
+   * `rho_async_done` import and the `rho_async_watch$<ordinal>` plumbing
+   * export. Written with a CLEAR must-understand bit (the variadic record's
+   * forward-compatibility law): a reader that does not know it skips by the
+   * record's own length, and a module with no exported async fn stays
+   * byte-identical to a build that knows none.
+   */
+  asyncExports: 15,
+  /**
+   * The async externs' resolve ordinals: one row per DECLARED async extern
+   * — the (module, field) pair the import section spells and the ordinal
+   * naming the module's `rho_async_resolve$<ordinal>` export (whose
+   * boundary signature spells the delivered Result). Written with a CLEAR
+   * must-understand bit (the async-exports record's forward-compatibility
+   * law): a reader that does not know it skips by the record's own length,
+   * and a module with no async extern stays byte-identical to a build that
+   * knows none.
+   */
+  asyncImports: 16,
   /**
    * The link record (the link slices' `$name` doors): a library build's
    * cross-module surface — the doors keyed by signature content hash, the
@@ -808,6 +833,21 @@ export interface RhoAbi {
    * and the glue pack its rest arguments into that array.
    */
   variadicExports: string[];
+  /**
+   * The async exports' ordinals (the async-exports record; empty when the
+   * module exports no async fn): the export's JS-facing name and the ordinal
+   * the module's `rho_async_done` import and its `rho_async_watch$<ordinal>`
+   * plumbing export key.
+   */
+  asyncExports: { export: string; ordinal: number }[];
+  /**
+   * The async externs' resolve ordinals (the async-imports record; empty
+   * when the module declares no async extern): the (module, field) pair
+   * the import table spells and the ordinal keying the module's
+   * `rho_async_resolve$<ordinal>` export — the resolve a host driver calls
+   * to deliver the Result on its own turn.
+   */
+  asyncImports: { module: string; name: string; ordinal: number }[];
   /** The compiler version string the module was built with (may be empty). */
   compilerVersion: string;
   /**
@@ -1765,6 +1805,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   let compilerVersion = "";
   let buildId = "";
   const variadicExports: string[] = [];
+  const asyncExports: { export: string; ordinal: number }[] = [];
+  const asyncImports: { module: string; name: string; ordinal: number }[] = [];
   let hookPath = false;
   let link: RhoAbiLink | undefined;
   let core: RhoAbiCoreRequires | undefined;
@@ -1893,6 +1935,42 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       if (p !== recordEnd) {
         refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
       }
+    } else if (kind === ABI_RECORD.asyncExports) {
+      // The async exports' ordinals (kind 13, written only when the module
+      // exports an async fn, with a clear must-understand bit — an older
+      // reader skips it by the record's own length). The order law covers
+      // it like every must-understand kind: strictly increasing kinds, once.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      for (let a = 0; a < count; a++) {
+        const name = readName();
+        const ordinal = readU32();
+        asyncExports.push({ export: name, ordinal });
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.asyncImports) {
+      // The async imports' ordinals (kind 14, written only when the module
+      // declares an async extern, with a clear must-understand bit). The
+      // order law covers it like every must-understand kind.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      for (let a = 0; a < count; a++) {
+        const rowModule = readName();
+        const rowName = readName();
+        const ordinal = readU32();
+        asyncImports.push({ module: rowModule, name: rowName, ordinal });
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
     } else if (kind === ABI_RECORD.variadicExports) {
       // The grammar's other optional record (the producer writes it only
       // when the list is non-empty, with a clear must-understand bit — an
@@ -2005,6 +2083,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     coreVersion,
     hookPath,
     variadicExports,
+    asyncExports,
+    asyncImports,
     ...(link !== undefined ? { link } : {}),
     ...(core !== undefined ? { core } : {}),
   };

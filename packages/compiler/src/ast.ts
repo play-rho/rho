@@ -236,6 +236,13 @@ export interface TypeParamBound {
 export interface FnDecl {
   kind: "FnDecl";
   isPub: boolean;
+  /**
+   * Declared `async` (`async fn fetch(url: string) -> string { ... }`): the
+   * function is a state machine whose call answers a future; its body may
+   * `await` other futures and async externs. Top-level functions only — an
+   * impl or trait method carries no async form.
+   */
+  async?: boolean;
   /** The `#[...]` attributes spelled directly above the declaration (top-level fns and methods alike). */
   attributes?: Attribute[];
   /**
@@ -619,6 +626,18 @@ export interface ExternDecl {
    * meaning).
    */
   throws?: boolean;
+  /**
+   * Declared `async` (`extern "host" async fn fetch(url: string) -> string;`):
+   * the group is the asynchronous kind. The call returns at once — the wasm
+   * import takes the declared parameters plus one trailing i32 ticket and
+   * answers nothing — and the completion's `Result[T, JsError]` reaches the
+   * rho closure the call site passes as its last argument when the host
+   * resolves. The section's import row carries the mark with the resolve
+   * export's ordinal (chapter 8); the boundary's glue drives the Promise the
+   * host function answers. Refused beside `optional` and beside `throws`
+   * (E0249).
+   */
+  async?: boolean;
   name: string;
   /**
    * The wasm import's FIELD name when it differs from the merged function
@@ -1174,6 +1193,7 @@ export type Expr =
   | IndexExpr
   | SliceExpr
   | TryExpr
+  | AwaitExpr
   | CastExpr
   | StructLitExpr
   | TupleExpr
@@ -1441,6 +1461,24 @@ export interface SliceExpr {
 
 export interface TryExpr {
   kind: "TryExpr";
+  expr: Expr;
+  span: Span;
+}
+
+/**
+ * The `await` prefix (`let page = await fetch(url)?;`): suspend the
+ * enclosing `async fn` until the operand resolves, answering the delivered
+ * value. Two operand kinds type: a future value (an `async fn` call's
+ * answer — the call consumed by this await) and an async extern call with
+ * no explicit completion (its `Result[T, JsError]` delivery resumes the
+ * frame). The grammar accepts the word anywhere an expression starts; the
+ * checker holds the position law — an await fills a statement (a `let`'s
+ * whole initializer, an expression statement, an assignment's whole right
+ * side, each optionally under `?`) inside an `async fn`, and refuses
+ * everywhere else, naming the enclosing function.
+ */
+export interface AwaitExpr {
+  kind: "AwaitExpr";
   expr: Expr;
   span: Span;
 }

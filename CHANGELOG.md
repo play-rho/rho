@@ -101,6 +101,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   healed on the way: the syntax inventory's duplicate packed-structs entry
   the reconciliations both grew.
 
+- **asynchronous calls** — a host call can answer later. An `async`
+  extern returns at once and delivers its `Result[T, JsError]` to the
+  completion closure the call spells, on the host's turn (never
+  re-entrantly inside a rho frame; the raw protocol is a trailing i32
+  ticket plus one `rho_async_resolve$<ordinal>` export per extern, the
+  section's async-imports record naming the rows). `async fn` + `await`
+  spells a chain of dependent host calls as straight-line code: each
+  `async fn` compiles to a state machine — one heap frame per source fn
+  (the state word, the parent delivery closure, the buffered answer and
+  one field per local that crosses an await), under the RC balance
+  checker and the leak check like any other heap object — and each
+  `await` suspends the step and resumes at its delivery, in statement
+  position inside an `async fn` (`await` elsewhere is one error naming
+  the enclosing function, E0253, the async marks' laws family that also
+  refuses the shapes the frame cannot carry: a generic, exported,
+  `main` or value-struct-returning async fn, an `async` extern paired
+  with `optional` or `throws` or returning unit, and a `defer` inside
+  the body). A future is an ordinary value: storable and passable, one
+  delivery per binding (a second `await` refuses by name — the first
+  consumed it), a never-awaited future warns (W0216, the leak check
+  counts its frame), and a future held across an unrelated await saves
+  with every other local and restores whole on the resumed pass, so the
+  await of a machine that completed unsupervised answers from the
+  frame's buffer. `cancelled(f)` reads the frame — true while
+  suspended, false once completed — so a loop polling it stops at its
+  next await. An exported `pub async fn` answers the host with a
+  `Promise`: the entry returns the frame, the
+  `rho_async_watch$<ordinal>` plumbing export registers the ticket, and
+  the per-ordinal `rho_async_done$<ordinal>` import settles on the
+  machine's completion turn — the generated glue binds the settle
+  handler and awaits the Promise (a string answer decoded from the
+  host-owned pointer and released; the Promise face carries the
+  scalars, string and unit, the shapes one done word crosses
+  natively). `std/future` carries the library face — the awaited clock
+  sleep and `withTimeout`, the race spelled as a library function over
+  the completion form, the losing delivery's turn a no-op — the
+  playground's recorded net answers `fetch` against a recorded table,
+  and the laws live in spec/reference/async.md. ABI 1.8: the
+  async-exports and async-imports records (kinds 15 and 16), the async
+  face's addition over declaration polish's 1.7.
+
 - **`#[export(worker)]`, the long-export mark** (declaration polish,
   item 84's slice 2) — an exported `pub fn` marked worker (or
   `#[export("jsName", worker)]`) answers the call with a `Promise`: the
@@ -1545,6 +1586,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **a deep self-referential arithmetic chain crashed the compiler with a
+  raw `RangeError: Invalid string length`** — constprop's GVN key was a
+  STRING that spelled its operands' key texts, and a computation's value
+  number was that full text, so a binding feeding two operand slots per
+  rung (`acc += (acc * a) / b;` rung over rung — the perf-walkthrough
+  lane's crash) embedded the previous rung's text twice and the key
+  doubled per rung: measured 49,103 characters at rung 10, 50.3 M at 20,
+  ~51.5 G would-be at 30, past Node's max string length at rung 24 — a
+  raw RangeError out of the key's template literal, no diagnostic. The
+  key is now an interned identity: the operator head plus the operand
+  value numbers, compared structurally through nested maps and minted a
+  small number on first sight, O(1) per link whatever the chain's length.
+  The equivalence classes are the string key's — constant and token
+  identities are the same values the string spelled, and where the old
+  concatenation was ambiguous about the operand split it over-merged (an
+  unsound CSE no real program can hit) — so the pass's folding and
+  rewrites are unchanged: the whole examples corpus compiles
+  byte-for-byte identical, the constprop pins hold with no re-record.
+  The compiler suite grows two pins: the 40-rung ladder (well past the
+  old crash point) compiling and running the exact i32 recurrence value,
+  and the all-constant 30-rung ladder still folding to no surviving binop
+  with the exact answer.
+
 - **the runtime import codec's typed-array read threw the engine's bare
   `RangeError` on a corrupt array header** — `readArray` (the rich extern's
   `Array[i32]`-family parameter decode in `@play-rho/runtime`) trusted the
@@ -1558,6 +1622,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   first byte moves, and a corrupt header refuses with the same
   "rho boundary read refused" phrase the other parameter decodes answer,
   naming the import, the span and the memory's size.
+
+- **the ABI section's record order was crossed and `rho build --web`
+  silently wrote no glue for doc'd worker exports** — the emitter wrote
+  the worker-exports record (kind 14) before the docs record (kind 13),
+  and the reader's strictly-increasing order law refused every module
+  carrying a doc comment above `#[export(worker)]` — the corpus-real
+  shape — at read ("record 13 appears out of the fixed order"), so
+  `generateAbiJson` answered undefined and the web build emitted nothing
+  where its glue belonged. The blocks sit in increasing order again, the
+  section reads whole, and the shared compile cache's key bumps a
+  version for the changed section bytes (a pre-fix entry demonstrably
+  served the broken output).
+
+- **the formatter dropped the export mark's arguments** — `#[export(worker)]`,
+  `#[export(handle)]`, the rename form and the comma form all printed back
+  as bare `#[export]`, silently changing the mark's meaning on the
+  formatted file (the face mode fell to the bare-mark default). The
+  printer now carries rename, face mode, worker and the comma form whole,
+  and the fuzz's generators decorate their programs with the full
+  attribute family so the oracles see the marks.
+
+- **an unbound optional extern's trap named nothing** — the trap record
+  always carried the words ("unbound optional extern 'ns.name'") but the
+  CLI's trap renderer and both generated glue flavors dropped them,
+  answering a bare "runtime failure (kind 12)" where the spec names the
+  extern. The renderer and the glue switches quote the record's message,
+  so the trap reads `unbound optional extern 'env.fetch' at file:line:col`.
+
+- **std/toml's month bound refused with another site's message** — month
+  13 answered code 21's "duplicate key in inline table", a message no
+  month site could truthfully raise (inline-table duplicates answer a
+  different code; the month bound was code 21's only raiser). The
+  message reads "month out of range", parallel to the day bound's.
+
+- **the module law's cross-feature refusals** — two files of one
+  directory module declaring one name under opposite cfg variants
+  refused as duplicates at load although every build keeps exactly one
+  (the duplicate law now reads only what this build keeps; co-selected
+  duplicates still refuse, and cross-file target arms join one arm
+  group); the project driver's target-arm coverage refusal carried the
+  wasi gate's code where every other surface says the arm-coverage code;
+  and a link dependency handed to the embedding API with no bytes
+  crashed the ABI reader with a raw `TypeError` instead of the
+  instantiation refusal naming the two fixes.
 
 - **the negative/combination audit over the newest language surfaces
   found and fixed four compiler bugs** (the slices, const generics, packed

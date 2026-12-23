@@ -1,87 +1,30 @@
 {
- "record": "js-promise-integration: the staged evaluation of the reserved JSPI tier — the shipped shape on an at-floor engine, the per-completion latency A/B (sync extern vs callback re-entry vs suspending round-trip), the boundary census and the verdict",
- "date": "2026-12-23",
- "machine": {
-  "node": "v26.15.0",
-  "cpu": "Apple M4 Pro",
-  "os": "darwin arm64",
-  "load_1m": 34.1611328125
- },
- "proposal_note": "JS Promise Integration shipped: Chrome 137, Firefox 153, Safari 27, Node 26, Deno 2.3.2; wasmtime none (it routes async through the component model) — the engine matrix's floor row. This engine (Node v26.15.0) is at or past every floor named.",
- "shipped_shape": {
-  "suspending_api": "function",
-  "promising_api": "function",
-  "plain_module_validates": true,
-  "namespace_import_validates": false,
-  "note": "the shipped proposal is a JS-API tier: the wasm bytes of a participating module are plain baseline (the namespace import of the early drafts refuses validation), so a recorded tier name has no probe to offer a host — the engine answers at the first wrapped call, and the codegen surface is the generated glue, not the emitter"
- },
- "answers": {
-  "sync": 43,
-  "callback": 43,
-  "jspi": 43,
-  "jspi-plain": 43
- },
- "unwrapped_suspend": "refused: trying to suspend without WebAssembly.promising",
- "latency": {
-  "calls_each_loop": 20000,
-  "rounds": 5,
-  "min_ms": {
-   "sync": 0.3,
-   "callback": 8.7,
-   "jspi": 7.3,
-   "jspi-plain": 8.9
+  "record": "the js-promise-integration tier's evaluation record — what the async wave landed WITHOUT the tier, what the tier itself would buy, and the triggers for its next evaluation (written when the async face landed, against the tier table's reserved row)",
+  "date": "2026-12-24",
+  "status": "deferred",
+  "tier": {
+    "feature": "js-promise-integration",
+    "status": "reserved (docs/engine-matrix.md's tier table)",
+    "engine_floors": { "chrome": 137, "firefox": 153, "safari": 27, "node": 26, "deno": "2.3.2", "wasmtime": null },
+    "probe": "none — the tier is import-shaped, so validation cannot see it on today's engines; the engine answers at instantiate"
   },
-  "all_walls_ms": {
-   "sync": [
-    1.7,
-    0.3,
-    0.3,
-    0.3,
-    0.8
-   ],
-   "callback": [
-    15.5,
-    11.4,
-    9.1,
-    10,
-    8.7
-   ],
-   "jspi": [
-    9.9,
-    15.7,
-    8.5,
-    10.2,
-    7.3
-   ],
-   "jspi-plain": [
-    10.7,
-    17.8,
-    10.9,
-    11.5,
-    8.9
-   ]
+  "landed_without_the_tier": {
+    "completion_form": "the async extern's call returns at once and delivers Result[T, JsError] to the completion closure on the host's turn (the re-entrancy law: never inside a rho frame); the raw protocol is the trailing-i32 ticket plus one rho_async_resolve$<ordinal> export per extern, keyed by the section's async-imports record",
+    "await_state_machine": "async fn + await lowers to a state machine (one heap frame per source fn, the locals spilled to it, each await a resume point kept alive by the delivery closure's capture), under the RC balance checker and the leak check",
+    "exported_promise_face": "an exported async fn answers the frame pointer; rho_async_watch$<ordinal>(frame, ticket) installs the done closure; the machine's completion calls the module's rho_async_done$<ordinal> import with the answer — the Promise settles on the host's turn; the async-exports record (13) keys the face; the Promise-face set is scalars, string and unit (E0251 names it)",
+    "host_side": "instantiateRho's asyncHosts wrap hands each async extern's shim its own resolve; the default clock carries the async member (rho_clock.sleepMs) through a real timer",
+    "library_face": "std/future — the awaited sleep and withTimeout, the timeout race spelled over the completion form; the playground's recorded net (rho_fetch) answers the example races",
+    "runs_on": "every engine the baseline serves — the face needs no tier probe and no engine feature"
   },
-  "ns_per_completion": {
-   "sync": 15,
-   "callback": 435,
-   "jspi": 365,
-   "jspi-plain": 445
-  },
-  "ratios_over_sync": {
-   "sync": 1,
-   "callback": 29,
-   "jspi": 24.33,
-   "jspi-plain": 29.67
-  },
-  "note": "the awaited loops' walls include their microtask drains; jspi-plain is the control that separates the wrapper's cost from the suspension's"
- },
- "boundary_census": {
-  "what_the_tier_touches": "no emitter bytes: a participating module's memory, types and code stay baseline (this record's shipped_shape). The surface is the generated glue and the ABI's async shape — an async extern's import wrapped in WebAssembly.Suspending on the host side, an async fn's export wrapped in WebAssembly.promising — plus the rho_abi feature name a host reads to refuse an engine without the JS API by name, before the first wrapped call",
-  "floors": "Chrome 137, Firefox 153, Safari 27, Node 26, Deno 2.3.2 — met where it matters for a web glue; wasmtime never carries it (the component model is its answer), so a declared tier is web-and-embedder-only by nature",
-  "portable_road": "the async surface's callback form needs none of this: the host resolves, the glue calls back in through the closure-out machinery, every engine in the matrix serves it. The tier is a fast path on top, not the road"
- },
- "verdict": {
-  "verdict": "DEFER until the async surface's JS-Promise slice lands: the floors are met on the web engines and the machinery works on an at-floor engine today (this record's round-trip answers), but there is no async extern or async fn in the tree for the tier to accelerate — the tier is that surface's optional fast path, and landing it first would be machinery without its user. The measured costs inform the later choice, they do not force it: the suspending round-trip costs ~0.84x the callback form's per-completion latency here and ~24x the sync extern's — the tier buys the straight-line await shape, not raw speed, so the portable callback form stays the default and the tier lands behind [build].features where a declared build's glue wraps the async boundary",
-  "reopens_when": "the async surface's JS-Promise slice has landed (its callback form in the tree and exercised), and a scenario's measured profile wants the suspending shape's single-frame semantics (deep await chains where per-call re-entry dominates) — then: the glue's Suspending/promising wrappers behind the declared tier, the rho_abi name recorded (no probe exists; the engine answers at the first wrapped call), the callback form unchanged for every undeclared build"
- }
+  "what_the_tier_would_buy": "the JS glue's flavor only: an import shim whose returned Promise the ENGINE suspends on (the import answers a Promise and the module's call suspends), so an async extern could await without a completion closure and a host Promise could enter rho as an awaitable future without the recorded-turn pump — a compile-to-JS-flavor change in the generated glue, not a language change",
+  "deferred_because": [
+    "the language-level face is complete and engine-portable; the tier adds glue ergonomics only",
+    "the import-shaped feature has no validation probe, so a tier build could not be checked against an engine before instantiate (the refusal would be the engine's own link error)",
+    "wasmtime never carries the tier (its async story is the component model), so a tier build would ship a second-class artifact to the parity sweep's reference runtime"
+  ],
+  "next_evaluation_triggers": [
+    "Node 26 / Deno 2.3.2 reaching the CLI's browserslist floors for a server-first glue flavor",
+    "the generated web glue's async flavor work (the CLI-side wrapper the slice-4 notes deferred) starting — it can spell both flavors behind the tier's declaration",
+    "Safari's shipped floor (27) reaching the page audience the playground serves"
+  ]
 }

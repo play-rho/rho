@@ -270,6 +270,46 @@ return class extends Base {
         emitCall("rho_print", [fd.index, emptyString(), newline.index]);
         return;
       }
+      case "cancelled": {
+        // `cancelled(f)` — the future's pending probe: the machine is
+        // suspended (a delivery still outstanding) exactly when the state
+        // word sits below the done mark (the await count plus one). The
+        // argument's future type names the plan; the read borrows (the
+        // argument temp dups the binding's reference off the ordinary read,
+        // so a later `await f` stays legal).
+        const argType = info.argType!;
+        let stateOffset = -1;
+        let done = 1;
+        for (const plan of this.check.asyncFrames.values()) {
+          if (plan.valueStruct.def.typeId === (argType as { def: { typeId: number } }).def.typeId) {
+            const field = plan.valueStruct.def.fields.find((f) => f.name === "__state");
+            stateOffset = field !== undefined ? field.offset : -1;
+            done = plan.awaits.length + 1;
+            break;
+          }
+        }
+        if (stateOffset >= 0) {
+          const futTemp = this.evalToTemp(expr.args[0]!, "probed");
+          if (futTemp !== undefined) {
+            const state = this.emitConstI32(0, "cancelState");
+            this.emit({
+              k: "loadField",
+              dst: state.index,
+              local: futTemp.index,
+              offset: stateOffset,
+              wasm: "i32",
+              heap: false,
+            });
+            const doneT = this.emitConstI32(done, "doneMark");
+            const pending = this.newTemp({ kind: "prim", name: "bool", wasm: "i32", heap: false }, "pending");
+            this.emit({ k: "binop", dst: pending.index, op: "lt", wasm: "i32", lhs: state.index, rhs: doneT.index });
+            if (dst !== undefined) {
+              this.emit({ k: "storeLocal", dst: dst.index, src: pending.index, wasm: "i32" });
+            }
+          }
+        }
+        return;
+      }
       case "read_line": {
         // The runtime helper builds the line's Option[string] — Some of a
         // fresh string, None exactly at end-of-file — over the option type

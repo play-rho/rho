@@ -218,8 +218,6 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
 const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: string; example: string }> = new Map([
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
   ["Ext", { word: "ext", pin: "a future 'ext' extension impl", what: "'ext' impl form", example: "extras" }],
-  ["Async", { word: "async", pin: "a future 'async fn' declaration", what: "'async fn' form", example: "asyncTask" }],
-  ["Await", { word: "await", pin: "a future 'await' expression", what: "'await' expression", example: "awaited" }],
 ]);
 
 /** The reserved-word refusal the identifier expectations share, at `span`. */
@@ -941,7 +939,7 @@ class Parser {
     }
 
     const kind = this.peek().kind;
-    if (kind === "Fn") {
+    if (kind === "Fn" || (kind === "Async" && this.peek(1).kind === "Fn")) {
       return this.parseFnDecl(isPub, startTok.span, attributes);
     }
     // `value struct Name { ... }`: the data-layout trio's leading modifier,
@@ -1217,6 +1215,7 @@ class Parser {
     // reports once.
     let optional: boolean | undefined;
     let throws: boolean | undefined;
+    let isAsync: boolean | undefined;
     for (;;) {
       const markTok = this.peek();
       if (markTok.kind === "Ident" && markTok.text === "optional" && optional === undefined) {
@@ -1227,6 +1226,13 @@ class Parser {
       if (markTok.kind === "Ident" && markTok.text === "throws" && throws === undefined) {
         this.advance();
         throws = true;
+        continue;
+      }
+      // The async mark: `extern "host" async fn fetch(url: string) -> string;`
+      // — the word is the lexer's keyword token, exactly like `fn` itself.
+      if (markTok.kind === "Async" && isAsync === undefined) {
+        this.advance();
+        isAsync = true;
         continue;
       }
       break;
@@ -1267,6 +1273,7 @@ class Parser {
     if (attributes.length > 0) decl.attributes = attributes;
     if (optional) decl.optional = true;
     if (throws) decl.throws = true;
+    if (isAsync) decl.async = true;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
@@ -2100,6 +2107,15 @@ class Parser {
   }
 
   private parseFnDecl(isPub: boolean, startSpan: Span, attributes: Attribute[]): FnDecl {
+    // The async mark: `async fn fetch(url: string) -> string { ... }` (also
+    // after `pub`). The word is the lexer's keyword token; an `async` anywhere
+    // else keeps the reserved-word refusals. The checker holds the placement
+    // law (top-level functions only; impl and trait methods refuse by name).
+    let isAsync = false;
+    if (this.at("Async") && this.peek(1).kind === "Fn") {
+      this.advance();
+      isAsync = true;
+    }
     this.expect("Fn", "'fn'");
     const nameTok = this.expect("Ident", "function name");
     const name = nameTok?.text ?? RECOVERY_NAME;
@@ -2125,6 +2141,7 @@ class Parser {
     }
     const span = mergeSpans(startSpan, body.span);
     const fn: FnDecl = { kind: "FnDecl", isPub, name, nameSpan, params, body, span };
+    if (isAsync) fn.async = true;
     if (attributes.length > 0) fn.attributes = attributes;
     if (typeParams !== undefined) {
       fn.typeParams = typeParams.names;
@@ -3670,6 +3687,23 @@ class Parser {
         const kw = this.advance();
         const expr = this.parsePrefixExpr(allowStructLit, allowBraceLit, stmtHead);
         return { kind: "ComptimeExpr", expr, span: mergeSpans(kw.span, expr.span) };
+      } finally {
+        this.leaveNesting();
+      }
+    }
+    if (this.at("Await")) {
+      // The await prefix: `await expr` (the operand is the prefix expression
+      // that follows — `await fetch(u)?` wraps the await inside the `?`). The
+      // checker holds the position law: an await fills a statement inside an
+      // `async fn` and refuses everywhere else, naming the enclosing
+      // function. One nesting charge, like every prefix form.
+      if (!this.enterNesting(this.peek().span)) {
+        return { kind: "ErrorExpr", span: this.peek().span };
+      }
+      try {
+        const kw = this.advance();
+        const expr = this.parsePrefixExpr(allowStructLit, allowBraceLit, stmtHead);
+        return { kind: "AwaitExpr", expr, span: mergeSpans(kw.span, expr.span) };
       } finally {
         this.leaveNesting();
       }

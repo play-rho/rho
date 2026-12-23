@@ -3703,6 +3703,88 @@ function externEnvImpl(spec) {
   };
 }
 
+// ---------- async surface lane (the async wave's boundary kinds) ----------
+/**
+ * The async boundary's program alphabet, as a focused generator: the
+ * completion form, the await state machine (two-await chains, the `?` ride
+ * whose Err arm completes the fn, an await-carrying for loop), and the
+ * never-awaited future whose machine still completes under the pump and
+ * frees whole. Every program is deterministic under the recorded pump —
+ * the host answers `a * 2 + 1` per call — and the mirror SIMULATES the
+ * registry's FIFO (a machine's resume pushes its next await's ticket
+ * behind the queued ones), so the expected stdout is exact and a
+ * miscompile, a leak or a formatter regression is a named failure with
+ * the seed.
+ */
+function genAsyncProgram(r) {
+  const externCount = r.int(1, 3);
+  let decls = "";
+  for (let i = 0; i < externCount; i++) decls += `extern "host" async fn work${i}(a: i32) -> i32;\n`;
+  const pickWork = () => r.int(0, externCount - 1);
+  let asyncFns = "";
+  let fnCounter = 0;
+  let main = "fn main() -> i32 {\n";
+  /** The mirror: prints in the pump's FIFO order. */
+  const prints = [];
+  const queue = [];
+  const stmts = r.int(1, 3);
+  for (let s = 0; s < stmts; s++) {
+    const kind = r.int(0, 3);
+    if (kind === 0) {
+      // The completion form: the print rides the delivery turn.
+      const a = r.int(0, 20);
+      const wi = pickWork();
+      main += `  work${wi}(${a}, fn(r: Result[i32, JsError]) -> unit {\n    match r {\n      Result.Ok(v) => println("w${s}=\${v}"),\n      Result.Err(_) => println("w${s}!"),\n    }\n  });\n`;
+      queue.push({ cb: `w${s}=${a * 2 + 1}` });
+    } else if (kind === 1) {
+      // The two-await chain; main drops the future (the machine still
+      // completes under the pump and the frame frees whole).
+      const name = `run${fnCounter++}`;
+      const a = r.int(0, 20);
+      const segs = [`${name}a=${a * 2 + 1}`, `${name}b=${(a + 1) * 2 + 1}`];
+      asyncFns += `async fn ${name}(a: i32) -> i32 {\n  let x = await work${pickWork()}(a);\n  match x {\n    Result.Ok(v) => println("${segs[0].split("=")[0]}=\${v}"),\n    Result.Err(_) => println("${name}a!"),\n  }\n  let y = await work${pickWork()}(a + 1);\n  match y {\n    Result.Ok(v) => println("${segs[1].split("=")[0]}=\${v}"),\n    Result.Err(_) => println("${name}b!"),\n  }\n  a\n}\n`;
+      main += `  ${name}(${a});\n`;
+      queue.push({ machine: { prints: segs }, seg: 0 });
+    } else if (kind === 2) {
+      // The `?` ride: the delivered Result unwraps on Ok; the Err arm
+      // completes the fn (the pump answers Ok, so the ride always lands).
+      const name = `tr${fnCounter++}`;
+      const a = r.int(0, 20);
+      const wi = pickWork();
+      asyncFns += `async fn ${name}(a: i32) -> Result[i32, Fail] {\n  let v = await work${wi}(a)?;\n  println("${name}=\${v}");\n  Ok(v + 1)\n}\n`;
+      main += `  ${name}(${a});\n`;
+      queue.push({ machine: { prints: [`${name}=${a * 2 + 1}`] }, seg: 0 });
+    } else {
+      // An await-carrying for loop: the loop machinery's resume path.
+      const name = `lp${fnCounter++}`;
+      const a = r.int(0, 9);
+      const wi = pickWork();
+      asyncFns += `async fn ${name}(a: i32) -> i32 {\n  for i in 0..2 {\n    let r = await work${wi}(a + i);\n    match r {\n      Result.Ok(v) => println("${name}=\${v} + i"),\n      Result.Err(_) => println("${name}!"),\n    }\n  }\n  a\n}\n`;
+      main += `  ${name}(${a});\n`;
+      // The loop's two awaits share one println shape; the mirror spells
+      // each delivery's exact line (v = (a + i) * 2 + 1; the printed text
+      // interpolates v and the literal " + i").
+      queue.push({ machine: { prints: [`${name}=${a * 2 + 1} + i`, `${name}=${(a + 1) * 2 + 1} + i`] }, seg: 0 });
+    }
+  }
+  main += "  0\n}\n";
+  const src =
+    decls +
+    "enum Fail { Bad }\n" +
+    "impl From[JsError] for Fail {\n  fn from(_e: JsError) -> Fail {\n    Fail.Bad\n  }\n}\n" +
+    asyncFns +
+    main;
+  while (queue.length > 0) {
+    const job = queue.shift();
+    if (job.cb !== undefined) prints.push(job.cb);
+    else {
+      prints.push(job.machine.prints[job.seg]);
+      if (job.seg + 1 < job.machine.prints.length) queue.push({ machine: job.machine, seg: job.seg + 1 });
+    }
+  }
+  return { src, expectOut: prints.map((line) => line + "\n").join("") };
+}
+
 function genExternProgram(r) {
   const n = r.int(1, 3);
   const names = r.shuffle([...EXTERN_NAMES]).slice(0, n);
@@ -4673,6 +4755,64 @@ async function runCompiled(wasm, label, seed, mode, src, hostImports) {
   return runs[0];
 }
 
+/**
+ * The async lane's runner: the recorded pump — the host stubs capture
+ * (extern ordinal, args, ticket), main runs, then every recorded ticket
+ * resolves with `args[0] * 2 + 1` in FIFO order (the registry's own
+ * order), and the drain turns let the delivered machines finish before
+ * the leak check reads. Two full rounds pin the determinism (the stdout
+ * and the main value must repeat byte for byte across runs) and the
+ * balance (zero live objects after the drain). The host stubs stay on the
+ * RAW protocol: no asyncHosts wrap, the ticket is the last wasm argument,
+ * and the resolve export's ordinal is the extern's declaration order (the
+ * only declared externs are the lane's own async ones).
+ */
+async function runAsyncCompiled(wasm, label, seed, src) {
+  const runs = [];
+  for (let i = 0; i < 2; i++) {
+    const mod = new WebAssembly.Module(wasm.slice());
+    const queue = [];
+    const group = {};
+    let externIndex = 0;
+    for (const imp of WebAssembly.Module.imports(mod)) {
+      if (imp.kind === "function" && imp.module === "host") {
+        const idx = externIndex++;
+        group[imp.name] = (...a) => {
+          queue.push({ impIndex: idx, args: a, ticket: a[a.length - 1] });
+          return 0;
+        };
+      }
+    }
+    let instance;
+    let out = "";
+    try {
+      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined, { imports: { host: group } });
+    } catch (e) {
+      fail(label, seed, "async", src, `instantiation threw: ${e.stack || e}`);
+      return null;
+    }
+    const ret = instance.exports.main();
+    while (queue.length > 0) {
+      const job = queue.shift();
+      (instance.exports[`rho_async_resolve$${job.impIndex}`])(job.ticket, 1, job.args[0] * 2 + 1, 0, 0);
+    }
+    for (let turn = 0; turn < 50; turn++) {
+      await new Promise((r) => setImmediate(r));
+      if (instance.exports.__rho_live_objects() === 0) break;
+    }
+    const live = instance.exports.__rho_live_objects();
+    runs.push({ out, ret });
+    if (live > 0) fail(label, seed, "async", src, `leaked ${live} objects after the pump drained`);
+  }
+  if (runs[0].out !== runs[1].out) {
+    fail(label, seed, "async", src, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
+  }
+  if (!typeEq(runs[0].ret, runs[1].ret)) {
+    fail(label, seed, "async", src, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
+  }
+  return runs[0];
+}
+
 // ---------- bounds-elision oracle ----------
 /**
  * Element-access call names (checked or *_unchecked) across the whole
@@ -5006,6 +5146,8 @@ const t0 = Date.now();
 // from the generated text itself so the yardstick is the same for any
 // generator version.
 const SURFACE_CHECKS = [
+  ['async extern', (s) => /extern "[^"]*" async fn/.test(s)],
+  ['await', (s) => /\bawait\b/.test(s.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/[^\n]*/g, ''))],
   ["if let", (s) => /\bif let\b/.test(s)],
   ["else if let", (s) => /\belse if let\b/.test(s)],
   ["while let", (s) => /\bwhile let\b/.test(s)],
@@ -5130,11 +5272,12 @@ for (let k = 0; k < totalSeeds; k++) {
     const w = r.f();
     if (w < 0.2) return "gen";
     if (w < 0.45) return "expr";
-    if (w < 0.7) return "mut";
-    if (w < 0.8) return "stress";
-    if (w < 0.9) return "multi";
-    if (w < 0.95) return "extern";
-    return "inflate";
+    if (w < 0.65) return "mut";
+    if (w < 0.75) return "stress";
+    if (w < 0.85) return "multi";
+    if (w < 0.93) return "extern";
+    if (w < 0.97) return "inflate";
+    return "async";
   })();
   const label = `seed=${seed}`;
   if (!quiet && k % 500 === 0) console.log(`  ... ${k}/${totalSeeds} (${((Date.now() - t0) / 1000) | 0}s)`);
@@ -5287,6 +5430,30 @@ async function fuzzSeed(r, seed, mode, label) {
       }
     } catch (e) {
       fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `compileProject threw: ${e.stack || e}`);
+    }
+  } else if (mode === "async") {
+    const gen = genAsyncProgram(r);
+    let c;
+    try {
+      c = compile(gen.src);
+    } catch (e) {
+      return fail(label, seed, mode, gen.src, `compiler threw: ${e.stack || e}`);
+    }
+    spanLaw(c.diagnostics, gen.src, label, seed, mode);
+    if (!c.ok) {
+      rejected++;
+      return fail(label, seed, mode, gen.src, `generated program rejected: ${c.diagnostics[0]?.message}`);
+    }
+    let fres = null;
+    try {
+      fres = checkFormatter(gen.src, label, seed, mode);
+    } catch (e) {
+      fail(label, seed, mode, gen.src, `formatter threw: ${e.stack || e}`);
+    }
+    void fres;
+    const run = await runAsyncCompiled(c.wasm, label, seed, gen.src);
+    if (run !== null && run.out !== gen.expectOut) {
+      fail(label, seed, mode, gen.src, `misordered stdout: ${JSON.stringify(run.out)}, mirror=${JSON.stringify(gen.expectOut)}`);
     }
   } else if (mode === "extern") {
     const gen = genExternProgram(r);

@@ -448,9 +448,30 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   }
   for (const fn of input.keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
+    // The async plumbing exports sig-less: the watch
+    // (`rho_async_watch$<ordinal>` — frame and ticket as raw i32s) stays a
+    // real wasm export the glue calls, but its row carries no boundary
+    // signature — the compiler's plumbing convention — and the section's
+    // async-exports record keys its name from the ordinal. The same law the
+    // `$` resolve exports' raw shapes keep on the way out.
     const idx = funcIndices.get(fn.name);
     if (idx === undefined) {
       throw new Error(`internal: exported function '${fn.name}' was dropped by the reachability walk`);
+    }
+    if (fn.asyncWatch !== undefined) {
+      exports.push({
+        name: fn.exportName ?? fn.name,
+        kind: ExportKind.Func,
+        index: idx,
+        sig: {
+          params: [
+            { kind: "scalar", name: "i32" },
+            { kind: "scalar", name: "i32" },
+          ],
+          paramNames: ["", ""],
+        },
+      });
+      continue;
     }
     // The canonical-flat thunk (canonical.ts) carries the export flag and
     // the flat wire form; the boundary SHAPES the section records stay the
@@ -490,10 +511,18 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       // — the host packs a real array the callee owns.
       ...(boundary.variadicRest === true ? { variadicRest: true } : {}),
     };
-    if (boundary.wasmRet !== "none") {
+    // The async entry's result spells the DECLARED answer (the value the
+    // Promise carries, and the async-exports record's reading): the wasm
+    // answer is the frame pointer — a raw i32 the record's ordinal keys the
+    // watch through — so the future struct's own shape stays out of the row.
+    const declaredResult = fn.asyncEntry;
+    if (declaredResult !== undefined) {
+      // A unit answer spells no result edge (the Promise settles empty).
+      const declared = boundaryAbiValue(declaredResult);
+      if (declared !== undefined) sig.result = declared;
+    } else if (boundary.wasmRet !== "none") {
       sig.result = boundaryAbiValue(boundary.retType, false, input.componentArms === true ? { componentArms: true } : undefined)!;
-    }
-    // The entry-export naming law: an `#[export("jsName")]` rename names the
+    }    // The entry-export naming law: an `#[export("jsName")]` rename names the
     // wasm export (the name the ABI section, the declarations and the glue
     // carry); the bare `#[export]` and the default mode's `pub fn` exports
     // keep the rho name verbatim.

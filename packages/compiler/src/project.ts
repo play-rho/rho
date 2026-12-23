@@ -2101,6 +2101,13 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
     case "TryExpr":
       rewriteExpr(expr.expr, ctx, shadowed);
       return;
+    case "AwaitExpr":
+      // The await's operand is an ordinary call position (`await sleepMs(ms)`
+      // — the async extern's completion-form read): the callee rewrites like
+      // any other call's, or a prefixed module's own async extern is
+      // invisible to its own await (the E0205 names the unrewritten name).
+      rewriteExpr(expr.expr, ctx, shadowed);
+      return;
     case "StructLitExpr":
       rewriteStructLit(expr, ctx, shadowed);
       return;

@@ -2882,7 +2882,16 @@ fn main() -&gt; i32 {
               function, and a JS function cannot cross postMessage), E0253
               the handle capability law (an extern handle is a capability:
               no clone, no export-side mark), E0254 the extern class member
-              law (one host door per declared shape)), and
+              law (one host door per declared shape)), E0255
+              the async marks' laws
+              family (an <code>await</code> outside an <code>async fn</code>
+              or outside a statement's own shape, an await operand that
+              cannot prove single delivery, an <code>async fn</code> that is
+              generic, exported, <code>main</code> or
+              value-struct-returning, an <code>async</code> extern paired
+              with <code>optional</code> or <code>throws</code> or returning
+              unit, an <code>async</code> method, a <code>defer</code> inside
+              an <code>async fn</code>)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -3307,6 +3316,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the extern class member law</td>
                   <td>a member of an <code>extern "ns" class</code> breaking the member law (item 80): a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without <code>self</code> first (or twice), a static carrying a receiver, a constructor carrying <code>self</code>, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one <code>rho_extern_&lt;ns&gt;</code> import the host binding implements, so the declared shape IS the door's signature</td>
+                  </tr>
+                <tr>
+                  <th scope="row"><code>E0255</code></th>
+                  <td>type checker</td>
+                  <td>the async marks' laws</td>
+                  <td>an <code>async</code> spelling breaking the async laws: an <code>await</code> outside an <code>async fn</code> (a closure inside one included), an <code>await</code> inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an <code>async fn</code> that is generic, carries the export mark, is <code>main</code>, returns a value struct, or an <code>async</code> extern marked <code>optional</code> or <code>throws</code> too, an <code>async</code> extern returning unit, an <code>async</code> impl or trait method, or a <code>defer</code> inside an <code>async fn</code> — each refusal names the law that shape breaks; follow the message's named fix</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>
@@ -3415,6 +3430,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the worker export's discarded output</td>
                   <td>a <code>#[export(worker)]</code> export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (<code>-&gt; string</code>), or drop the worker mark</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0216</code></th>
+                  <td>type checker</td>
+                  <td>unawaited futures</td>
+                  <td>a future value — an <code>async fn</code> call's answer — bound to a name the body never <code>await</code>s: the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or drive the chain through the callback form</td>
                 </tr>
               </tbody>
             </table>

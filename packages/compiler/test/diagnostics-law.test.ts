@@ -105,9 +105,10 @@ describe("diagnostics numbering law", () => {
     // redundant-widening-cast lint took W0211, and the manual-unwrap-or
     // style lint took W0212, and the checker's unknown-build-time-override
     // warning took W0213, the language server's too-large-document skip
-    // took W0214 (the degrade law's one diagnostic), and the worker mark's
-    // discarded-output warning took W0215, so the warning block's next
-    // family takes W0216; the checker block ran through
+    // took W0214 (the degrade law's one diagnostic), the worker mark's
+    // discarded-output warning took W0215, and the checker's
+    // unawaited-future warning took W0216, so the warning block's next
+    // family takes W0217; the checker block ran through
     // E0221 (the drop hook's impl law), E0222 (the trait impl membership
     // law), E0223 (the inline-enum placements family) and E0224 (the import
     // file spellings family — an import names a module, never a file), and
@@ -140,8 +141,9 @@ describe("diagnostics numbering law", () => {
     // E0252 the worker export's module law (a worker-marked export beside
     // a required extern), E0253 the handle capability law (an extern
     // handle is a capability: no clone, no export-side mark) and E0254
-    // the extern class member law (one host door per declared shape) —
-    // so the next family takes E0255 —
+    // the extern class member law (one host door per declared shape),
+    // and E0255 the async marks' laws (the await and registration laws
+    // the async surface spells) — so the next family takes E0256 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -167,8 +169,8 @@ describe("diagnostics numbering law", () => {
         `${block}: the documented next code must be the block's first free slot`,
       );
     }
-    assert.equal(documented.get("W02"), "W0216");
-    assert.equal(documented.get("E02"), "E0255");
+    assert.equal(documented.get("W02"), "W0217");
+    assert.equal(documented.get("E02"), "E0256");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

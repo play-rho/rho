@@ -959,8 +959,14 @@ return class extends Base {
           retEnumTemp,
           [],
         );
-        // The `?` is an exit of the function: the defers run, last
-        // registered first, before the frame actually returns.
+        // The `?` is an exit of the function: inside an async fn the state
+        // machine COMPLETES with the None (the parent's delivery closure
+        // carries it onward); otherwise the defers run, last registered
+        // first, before the frame actually returns.
+        if (this.asyncPlan !== undefined) {
+          this.awComplete(retEnumTemp);
+          return;
+        }
         this.emitDefersAll();
         this.emit({ k: "return", src: retEnumTemp.index });
         return;
@@ -1011,9 +1017,15 @@ return class extends Base {
         retEnumTemp,
         [errPayload],
       );
-      // The `?` is an exit of the function: the defers run, last registered
+      // The `?` is an exit of the function: inside an async fn the state
+      // machine COMPLETES with the Err (the parent's delivery closure
+      // carries it onward); otherwise the defers run, last registered
       // first, after the Err return value exists and before the frame
       // actually returns.
+      if (this.asyncPlan !== undefined) {
+        this.awComplete(retEnumTemp);
+        return;
+      }
       this.emitDefersAll();
       this.emit({ k: "return", src: retEnumTemp.index });
     });

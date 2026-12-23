@@ -920,6 +920,11 @@ function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number, at?: nu
 
 function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 0): string {
   switch (expr.kind) {
+    case "AwaitExpr":
+      // The await prefix prints tight against its operand — the postfix `?`
+      // completes inside the prefix's own text, so the whole form round-trips
+      // through the parser (the operator-operand law the unary forms follow).
+      return `await ${formatExpr(ctx, expr.expr, level)}`;
     case "IntLitExpr":
       return expr.raw;
     case "FloatLitExpr":
@@ -1376,9 +1381,10 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
 /** A function declaration without its indentation. */
 function fnText(ctx: FormatContext, fn: FnDecl, level: number): string {
   const pub = fn.isPub ? "pub " : "";
+  const asy = fn.async === true ? "async " : "";
   const tp = formatTypeParams(fn.typeParams, fn.typeParamBounds, fn.constParams);
   const ret = fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";
-  const head = `${pub}fn ${fn.name}${tp}`;
+  const head = `${pub}${asy}fn ${fn.name}${tp}`;
   const params = formatParams(fn.params);
   // The header line decides between the one-line and the wrapped parameter
   // list; the block below it is printed either way and only once. The two
@@ -1682,10 +1688,12 @@ function formatExternDecl(ex: ExternDecl): string {
   const tp = formatTypeParams(ex.typeParams, ex.typeParamBounds);
   const ret = ex.returnType !== undefined ? ` -> ${formatTypeExpr(ex.returnType)}` : "";
   // The contextual marks print in the grammar's canonical order (the parser
-  // takes them in either order): throws first, optional second.
+  // takes them in either order): throws first, optional second, async
+  // third.
   const opt = ex.optional === true ? " optional" : "";
   const thr = ex.throws === true ? " throws" : "";
-  return `extern "${ex.module}"${thr}${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
+  const asy = ex.async === true ? " async" : "";
+  return `extern "${ex.module}"${thr}${opt}${asy} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
 /** The module bindings print through the run printer; every other item prints here. */

@@ -1376,17 +1376,17 @@ describe("corpus: the structured diagnostic fields", () => {
   });
 
   it("a parser refusal carries its help footer and the CLI shape prints it", () => {
-    // The reserved-word pin (the trait default body, this footer's previous
-    // sample, joined the language with the trait system): the refusal names
-    // the word's future construct, and the rendered CLI shape carries the
-    // help line.
-    const source = "fn main() -> i32 { let await = 1; return 0; }";
+    // The reserved-word pin (`await`, whose own construct joined the
+    // language with the async wave; `derive` carries the pin now): the
+    // refusal names the word's future construct, and the rendered CLI shape
+    // carries the help line.
+    const source = "fn main() -> i32 { let derive = 1; return 0; }";
     const result = check(source);
     assert.equal(result.ok, false);
     const hit = result.diagnostics[0]!;
     assert.equal(hit.code, "E0100");
-    assert.ok(hit.message.startsWith("'await' is a reserved word"), hit.message);
-    assert.ok(hit.help !== undefined && hit.help.includes("'await' expression"), hit.help);
+    assert.ok(hit.message.startsWith("'derive' is a reserved word"), hit.message);
+    assert.ok(hit.help !== undefined && hit.help.includes("'#[derive]'"), hit.help);
     const rendered = formatDiagnostic(source, hit, "main.rho");
     assert.match(rendered, /help: /);
   });

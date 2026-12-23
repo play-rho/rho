@@ -48,7 +48,7 @@ export interface AbiIdentity {
  * parses either.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 7;
+export const RHO_ABI_MINOR = 8;
 
 /**
  * The ABI identity a compiled module carries, or undefined when the bytes
