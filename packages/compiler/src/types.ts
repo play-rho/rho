@@ -142,6 +142,19 @@ export interface StructDef {
    */
   slice?: { elem: RhoType };
   /**
+   * The packed-struct VIEW marker (`View[Vertex]` — `Vertex.view(bytes,
+   * byteOffset)`'s answer): a borrowing two-word group over a `Bytes`
+   * region. `elem` is the `#[repr(packed)]` struct the view reads and
+   * writes; the view VALUE is two i32 words — the region's data pointer
+   * and the view's byte offset — so every group mechanism answers for it
+   * (one local per word, the parameter ABI flattening, plain member copies
+   * on assignment), and a field access on the view compiles to a memory
+   * read/write at `data + offset + fieldOffset` through the elem's PACKED
+   * offsets. Like a slice, the view is never a heap object, never
+   * allocates, and carries no RC.
+   */
+  view?: { elem: RhoType };
+  /**
    * True for `#[repr(packed)]` — the packed memory layout: fields in
    * declaration order at their byte widths, no padding, little-endian (the
    * wasm law), alignment 1. Implies `value`: the value rides the same flat
@@ -692,6 +705,19 @@ export interface SliceType extends StructType {
  */
 export function isSlice(type: RhoType): type is SliceType {
   return type.kind === "struct" && type.def.slice !== undefined;
+}
+
+/**
+ * Whether this is a packed-struct view `View[S]` — the anonymous two-i32
+ * value group `TypeContext.packedViewType` interns (see `StructDef.view`).
+ * The group paths answer through the `value` flag; this predicate is for
+ * the view's own laws: field reads and writes at the elem's packed offsets,
+ * the creation bounds check, the source binding's move-and-silence rules,
+ * and the surface refusals (no literals, no `==`, no formatting — the view
+ * is a borrowing window, its fields are the surface).
+ */
+export function isPackedView(type: RhoType): boolean {
+  return type.kind === "struct" && type.def.view !== undefined;
 }
 
 /**
@@ -1849,6 +1875,41 @@ export class TypeContext {
     def.value = true;
     def.slice = { elem };
     const t: SliceType = { kind: "struct", def: def as StructDef & { slice: { elem: RhoType } } };
+    this.named.set(key, t);
+    return t;
+  }
+
+  /**
+   * The packed-struct VIEW type `View[S]` over a `#[repr(packed)]` struct S
+   * — `S.view(bytes, byteOffset)`'s answer, interned by its printed
+   * spelling exactly like `Slice[T]`. The def is a two-i32 value group
+   * (`owner` — the region's data pointer — and `off`, the view's byte
+   * offset), so binding, assignment, argument passing and returns ride the
+   * ordinary group machinery; the elem rides the marker for the field laws
+   * (reads and writes at the elem's PACKED offsets, the surface refusal for
+   * everything else). The elem's own def is untouched — the view borrows
+   * its layout, never its value form.
+   */
+  packedViewType(structType: StructType): StructType {
+    const key = `View[${typeName(structType)}]`;
+    const existing = this.named.get(key);
+    if (existing !== undefined && existing.kind === "struct" && existing.def.view !== undefined) {
+      return existing;
+    }
+    const typeId = this.mintTypeId();
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const def = layoutStructFields(
+      [
+        { name: "owner", type: this.i32, nameSpan: zeroSpan },
+        { name: "off", type: this.i32, nameSpan: zeroSpan },
+      ],
+      typeId,
+    );
+    def.name = key;
+    def.nameSpan = zeroSpan;
+    def.value = true;
+    def.view = { elem: structType };
+    const t: StructType = { kind: "struct", def };
     this.named.set(key, t);
     return t;
   }

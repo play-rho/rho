@@ -177,6 +177,14 @@ return class extends Base {
       if (path.segments.length === 2) {
         const enumName = path.segments[0]!;
         const variantName = path.segments[1]!;
+        // The packed-struct view creation (`Vertex.view(bytes, off)`) answers
+        // before the constructor voices: the head names a #[repr(packed)]
+        // struct, and 'view' is its zero-copy static — a shape neither the
+        // enum-ctor nor the builtin-sugar dispatcher speaks.
+        const viewCreated = this.tryCheckPackedViewCreation(expr, enumName, variantName);
+        if (viewCreated !== undefined) {
+          return viewCreated;
+        }
         // The builtin constructor sugar (`Array.new(...)`, `Map.new[K, V](...)`)
         // rides the same FieldExpr shape the postfix parser built for it — the
         // sugar reads explicit type arguments off the call node itself.

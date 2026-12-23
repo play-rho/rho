@@ -451,7 +451,7 @@ return class extends Base {
    *   "u") == 8` in the item's example); a heap struct's from the object
    *   base (the absolute offset its layout record spells, header included);
    *   a value struct's from the group start. An unknown field refuses
-   *   naming the struct and its fields (E0214, the layout family's code).
+   *   naming the struct and its fields (E0249, the layout family's code).
    *
    * A user declaration named `sizeOf` shadows the constants whole (the
    * builtin front door's law — the caller checked before this answers).
@@ -473,7 +473,7 @@ return class extends Base {
   /**
    * The one evaluator the layout constants share: the call's shape and type
    * arguments resolve here, the answer is the compile-time number, and a
-   * refused shape reports its own E0214 and answers undefined. Called from
+   * refused shape reports its own E0249 and answers undefined. Called from
    * the expression path (through `tryCheckLayoutConstCall`) and from the
    * constant-argument fold directly — a fixed-array length
    * (`[f32; sizeOf(Vertex) / 4]`) never reaches the expression checker, so
@@ -486,7 +486,7 @@ return class extends Base {
     void answer;
     // The type argument: a bare or module-qualified type name, or a
     // primitive name. Nothing else is a type here — the refusal names the
-    // shape the slot takes (E0214).
+    // shape the slot takes (E0249).
     const typeArgExpr = expr.args[0];
     const resolveTypeArg = (): RhoType | undefined => {
       if (typeArgExpr === undefined) return undefined;
@@ -508,7 +508,7 @@ return class extends Base {
         this.error(
           `'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here`,
           expr.callee.span,
-          "E0214",
+          "E0249",
         );
         return undefined;
       }
@@ -516,7 +516,7 @@ return class extends Base {
       this.error(
         `'${name}' takes exactly one argument — the type it answers (${name}(Vertex), the type written in type position)`,
         expr.callee.span,
-        "E0214",
+        "E0249",
       );
       return undefined;
     }
@@ -525,7 +525,7 @@ return class extends Base {
       this.error(
         `'${name}' answers a type's layout — write a type name in the argument (${name}(Vertex), a struct, enum or primitive name)`,
         (typeArgExpr ?? expr.callee).span,
-        "E0214",
+        "E0249",
       );
       return undefined;
     }
@@ -557,7 +557,7 @@ return class extends Base {
       this.error(
         `'offsetOf' answers a struct's field offset — '${typeName(t)}' has no fields to name${t.kind === "enum" ? " (an enum's payload offsets ride its variant slots, not a field name)" : ""}`,
         expr.callee.span,
-        "E0214",
+        "E0249",
       );
       return undefined;
     }
@@ -568,7 +568,7 @@ return class extends Base {
       this.error(
         `struct '${typeName(t)}' has no field '${fieldName}' — its fields are ${known === "" ? "(none)" : known}`,
         expr.args[1]!.span,
-        "E0214",
+        "E0249",
       );
       return undefined;
     }

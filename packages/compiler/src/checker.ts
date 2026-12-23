@@ -316,6 +316,7 @@ export function checkModule(
     assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
+    viewCreations: checker.viewCreations,
     indexSites: checker.indexSites,
     userIndexCalls: checker.userIndexCalls,
     userIndexAssignCalls: checker.userIndexAssignCalls,

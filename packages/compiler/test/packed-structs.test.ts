@@ -312,21 +312,21 @@ describe("packed structs: the refusals", () => {
       '#[repr(packed)] struct Vertex { x: f32, u: u16 }\nfn main() -> i32 { println(offsetOf(Vertex, "z")); 0 }',
     );
     assert.ok(
-      errs.some((e) => e.code === "E0214" && e.message.includes("has no field 'z'")),
+      errs.some((e) => e.code === "E0249" && e.message.includes("has no field 'z'")),
       JSON.stringify(errs),
     );
     const errs2 = errorsOf(
       'fn main() -> i32 { println(offsetOf(i32, "z")); 0 }',
     );
     assert.ok(
-      errs2.some((e) => e.code === "E0214" && e.message.includes("has no fields to name")),
+      errs2.some((e) => e.code === "E0249" && e.message.includes("has no fields to name")),
       JSON.stringify(errs2),
     );
     const errs3 = errorsOf(
       'fn main() -> i32 { println(offsetOf(Vertex, "u")); 0 }',
     );
     assert.ok(
-      errs3.some((e) => e.code === "E0214" && e.message.includes("answers a type's layout")),
+      errs3.some((e) => e.code === "E0249" && e.message.includes("answers a type's layout")),
       JSON.stringify(errs3),
     );
   });
@@ -533,5 +533,157 @@ describe("packed structs: the host boundary (the packed bytes cross whole)", () 
     const got = (instance.exports["giveV"] as (k: number) => unknown)(7);
     assert.deepEqual(got, [7.0, 14.0, 7, 21]);
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("packed structs: the zero-copy views", () => {
+  it("a view over a recorded header round-trips byte-exact (reads and writes at the packed offsets)", async () => {
+    const src = `
+      #[repr(packed)] struct Hdr { a: byte, b: u16, c: u32 }
+      fn main() -> i32 {
+        let mut hdr = b"\\x02\\x01\\x02\\x64\\x00\\x00\\x00\\xFF\\xAB\\xCD";
+        let v = Hdr.view(hdr, 0);
+        println(v.a);
+        println(v.b);
+        println(v.c);
+        let mut v = v;
+        v.b = 513;
+        v.c = 100000;
+        println(v.b);
+        println(v.c);
+        println(hdr.get(1));
+        println(hdr.get(2));
+        println(hdr.get(3));
+        println(hdr.get(4));
+        0
+      }
+    `;
+    const { stdout, liveObjects } = await run(src);
+    // a = 0x02; b = 0x0201 LE = 513; c = 0x00000064 = 100; the writes land
+    // in the bytes (513 = 0x0201, 100000 = 0x000186A0), the trailing
+    // 0xFF/0xAB/0xCD bytes untouched at their offsets (7..9) and get(4)
+    // reads the written low byte 0xA0.
+    assert.equal(stdout, "2\n513\n100\n513\n100000\n1\n2\n160\n134\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a view at an offset reads a second record and an unaligned u16 loads byte-exact", async () => {
+    const src = `
+      #[repr(packed)] struct Rec { tag: byte, val: u16 }
+      fn main() -> i32 {
+        let hdr = b"\\x07\\x11\\x22\\x08\\x33\\x44";
+        let tail = b"\\x08\\x33\\x44";
+        let v0 = Rec.view(hdr, 0);
+        let v1 = Rec.view(tail, 0);
+        println(v0.tag);
+        println(v0.val);
+        println(v1.tag);
+        println(v1.val);
+        0
+      }
+    `;
+    const { stdout } = await run(src);
+    // rec1: tag 7, val 0x2211 = 8721; rec2 at the ODD byte 3: tag 8,
+    // val 0x4433 = 17459 — the byte-assembly form.
+    assert.equal(stdout, "7\n8721\n8\n17459\n");
+  });
+
+  it("a signed i16 view field reads its two's-complement value back", async () => {
+    const src = `
+      #[repr(packed)] struct S { lo: byte, x: i16 }
+      fn main() -> i32 {
+        let mut hdr = b"\\x00\\xFF\\xFF";
+        let mut v = S.view(hdr, 0);
+        println(v.x);
+        v.x = -2;
+        println(v.x);
+        println(hdr.get(1));
+        println(hdr.get(2));
+        0
+      }
+    `;
+    const { stdout } = await run(src);
+    // 0xFFFF as i16 is -1 (the sign-extending load); -2 stores 0xFFFE and
+    // reads back -2; the raw bytes answer FE FF.
+    assert.equal(stdout, "-1\n-2\n254\n255\n");
+  });
+
+  it("the creation bounds-checks the window: an offset past the region traps", async () => {
+    const src = `
+      #[repr(packed)] struct Hdr { a: byte, b: u16, c: u32 }
+      fn main() -> i32 {
+        let hdr = b"\\x01\\x02\\x03";
+        let v = Hdr.view(hdr, 0);
+        println(v.a);
+        0
+      }
+    `;
+    let code = 0;
+    try {
+      await run(src);
+    } catch (err) {
+      code = (err as { code?: number }).code ?? -1;
+    }
+    // The window needs 7 bytes; the region holds 3 — the creation traps.
+    assert.notEqual(code, 0);
+  });
+
+  it("the view's refusals: a non-binding source, a moved source, a capture, a return, an outer binding, and == ", () => {
+    // A call result has no owner this scope protects.
+    expectError(
+      '#[repr(packed)] struct V { a: byte }\nfn make() -> Bytes { Bytes.new() }\nfn main() -> i32 { let v = V.view(make(), 0); 0 }',
+      "E0216",
+      "borrows a named Bytes binding",
+    );
+    // A second root view over a moved binding refuses.
+    expectError(
+      '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let hdr = Bytes.new(); let v = V.view(hdr, 0); let w = V.view(hdr, 0); 0 }',
+      "E0200",
+      "moved into a slice view",
+    );
+    // A view capture refuses.
+    expectError(
+      '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let hdr = Bytes.new(); let v = V.view(hdr, 0); let f = fn() -> i32 { v.a as i32 }; 0 }',
+      "E0216",
+      "cannot capture a view",
+    );
+    // The view type has no written spelling: an annotation naming it refuses
+    // (a view's life is its creating scope, so no signature carries one).
+    const errsRet = errorsOf(
+      '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let v: View[V]; 0 }',
+    );
+    assert.ok(errsRet.length > 0, JSON.stringify(errsRet));
+    // A view into an outer binding refuses.
+    expectError(
+      '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let mut outer: V; { let hdr = Bytes.new(); outer = V.view(hdr, 0); } 0 }',
+      "E0216",
+      "view's life is the block that created it",
+    );
+    // == on views refuses: the words are an address, not a value.
+    expectError(
+      '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let hdr = Bytes.new(); let v = V.view(hdr, 0); let mut w = v; if v == w { return 1; } 0 }',
+      "E0206",
+      "is not defined for a view",
+    );
+  });
+
+  it("a view copies freely (two words) and its writes land in the same region", async () => {
+    const src = `
+      #[repr(packed)] struct P { x: i32, y: i32 }
+      fn main() -> i32 {
+        let mut hdr = b"\\x01\\x00\\x00\\x00\\x02\\x00\\x00\\x00";
+        let v = P.view(hdr, 0);
+        let mut w = v;
+        w.y = 9;
+        println(v.x);
+        println(v.y);
+        println(w.y);
+        0
+      }
+    `;
+    const { stdout, liveObjects } = await run(src);
+    // The copy shares the window: w.y = 9 writes byte 4..8, v.y reads 9.
+    assert.equal(stdout, "1\n9\n9\n");
+    assert.equal(liveObjects, 0);
   });
 });

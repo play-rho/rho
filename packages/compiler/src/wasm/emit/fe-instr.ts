@@ -1284,6 +1284,55 @@ return class extends Base {
         return;
       }
 
+      case "loadPacked": {
+        // A packed member load through a dynamic address (a view field's
+        // read): the address local re-materializes per assembled byte; the
+        // static offset's alignment picks the direct form or the
+        // byte-assembly, the same law the packed group families speak.
+        const addr = this.wIdx(instr.addr);
+        const dstIdx = this.wIdx(instr.dst);
+        if (addr === undefined || dstIdx === undefined) return;
+        emitPackedLoadInto(
+          w,
+          () => {
+            w.byte(OP_LOCAL_GET).u32(addr);
+          },
+          instr.bytes === 1
+            ? { size: 1, wasm: "i32", byte: true, ...(instr.signed === true ? { signed: true } : {}) }
+            : instr.bytes === 2
+              ? { size: 2, wasm: "i32", half: true, ...(instr.signed === true ? { signed: true } : {}) }
+              : { size: instr.bytes, wasm: instr.wasm },
+          packedOffsetAligned(instr.offset, instr.bytes),
+          instr.offset,
+        );
+        w.byte(OP_LOCAL_SET).u32(dstIdx);
+        return;
+      }
+      case "storePacked": {
+        // A packed member store through a dynamic address (a view field's
+        // write): the address and the value re-materialize per assembled
+        // byte — both are locals the site still holds.
+        const addr = this.wIdx(instr.addr);
+        const src = this.wIdx(instr.src);
+        if (addr === undefined || src === undefined) return;
+        emitPackedStoreFrom(
+          w,
+          () => {
+            w.byte(OP_LOCAL_GET).u32(addr);
+          },
+          () => {
+            w.byte(OP_LOCAL_GET).u32(src);
+          },
+          instr.bytes === 1
+            ? { size: 1, wasm: "i32", byte: true }
+            : instr.bytes === 2
+              ? { size: 2, wasm: "i32", half: true }
+              : { size: instr.bytes, wasm: instr.wasm },
+          packedOffsetAligned(instr.offset, instr.bytes),
+          instr.offset,
+        );
+        return;
+      }
       case "storeField": {
         const loc = this.wIdx(instr.local);
         const src = this.wIdx(instr.src);

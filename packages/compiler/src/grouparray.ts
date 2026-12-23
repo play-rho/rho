@@ -49,6 +49,14 @@ export interface GroupArrayMember {
    * suffix letter and the load/store form both read it.
    */
   bytes: number;
+  /**
+   * True for a SIGNED narrow member (i8/i16): the memory loads sign-extend
+   * (the B/H letters, the LOAD8_S/LOAD16_S forms and the assembly's
+   * shift-back) so the i32 lane carries the member's two's-complement
+   * value — the same narrow law the member's own locals speak. Absent for
+   * byte/u16/bool and the full-width scalars.
+   */
+  signed?: boolean;
 }
 
 /** The inline layout of one group element type. */
@@ -122,7 +130,7 @@ export function groupArrayLayout(elem: RhoType): GroupArrayLayout | undefined {
   // `p` suffix whose letters spell each member's packed BYTE width — the
   // layout the emitter re-derives from the name alone.
   if (elem.kind === "struct" && elem.def.packed === true) {
-    return packedLayoutFromMembers(group);
+    return packedLayoutFromMembers(group.map((m) => memberWithSign(m)));
   }
   return layoutFromWidths(group.map((m) => m.wasm));
 }
@@ -137,6 +145,21 @@ export function groupArrayLayout(elem: RhoType): GroupArrayLayout | undefined {
 function memberBytes(wasm: WasmVal, packedSize: number | undefined): number {
   if (packedSize !== undefined) return packedSize;
   return wasm === "i64" || wasm === "f64" ? 8 : 4;
+}
+
+/**
+ * One group member plus its narrow sign, derived from the member's rho
+ * type: an i8/i16 member's memory reads sign-extend (the B/H letters), a
+ * byte/u16 member's zero-extend — the narrow law the member's own locals
+ * already speak, carried beside the byte width.
+ */
+export function memberWithSign(m: { wasm: WasmVal; offset?: number; size?: number; bytes?: number; type?: { kind: string; name?: string } }): { wasm: WasmVal; size: number; signed?: boolean } {
+  const name = m.type?.name;
+  return {
+    wasm: m.wasm,
+    size: m.bytes ?? m.size ?? 4,
+    ...(name === "i8" || name === "i16" ? { signed: true } : {}),
+  };
 }
 
 /**
@@ -172,20 +195,20 @@ export function layoutFromWidths(widths: WasmVal[]): GroupArrayLayout {
  * sizes) speaks — the lowering's side, derived from the element type. The
  * offsets are the packed walk's own (cumulative byte widths, no alignment),
  * the stride is the raw packed size, and the suffix is `p` + one letter per
- * member spelling the BYTE width: `b` 1, `h` 2, `i`/`f` 4 (the wasm scalar
- * the letter carries), `j`/`d` 8. The emitter's side,
- * `packedLayoutFromLetters`, re-derives the same offsets from the name
- * alone — one law, two readers, no drift.
+ * member spelling the BYTE width and signedness: `b`/`B` 1 (byte/i8), `h`/
+ * `H` 2 (u16/i16), `i`/`f` 4 (the wasm scalar the letter carries), `j`/`d`
+ * 8. The emitter's side, `packedLayoutFromLetters`, re-derives the same
+ * offsets from the name alone — one law, two readers, no drift.
  */
-export function packedLayoutFromMembers(members: { wasm: WasmVal; size: number }[]): GroupArrayLayout {
+export function packedLayoutFromMembers(members: { wasm: WasmVal; size: number; signed?: boolean }[]): GroupArrayLayout {
   const laid: GroupArrayMember[] = [];
   let cursor = 0;
   for (const m of members) {
-    laid.push({ wasm: m.wasm, offset: cursor, bytes: m.size });
+    laid.push({ wasm: m.wasm, offset: cursor, bytes: m.size, ...(m.signed ? { signed: true } : {}) });
     cursor += m.size;
   }
   return {
-    suffix: "p" + laid.map((m) => packedLetter(m.bytes, m.wasm)).join(""),
+    suffix: "p" + laid.map((m) => packedLetter(m.bytes, m.wasm, m.signed === true)).join(""),
     members: laid,
     stride: cursor,
     packed: true,
@@ -193,25 +216,25 @@ export function packedLayoutFromMembers(members: { wasm: WasmVal; size: number }
 }
 
 /**
- * The letter one packed member's BYTE width (and wasm scalar) contributes
- * to a `p` suffix: `b` 1, `h` 2, `i` 4 (integer), `f` 4 (f32), `j` 8
- * (i64), `d` 8 (f64). The narrow widths ride the i32 wasm lane exactly like
- * the word slots do — the letter carries the MEMORY width, the signature
- * the wasm lane.
+ * The letter one packed member's BYTE width, wasm scalar and signedness
+ * contributes to a `p` suffix: `b`/`B` 1, `h`/`H` 2, `i` 4 (integer), `f` 4
+ * (f32), `j` 8 (i64), `d` 8 (f64). The narrow widths ride the i32 wasm lane
+ * exactly like the word slots do — the letter carries the MEMORY width (and
+ * the narrow sign), the signature the wasm lane.
  */
-function packedLetter(bytes: number, wasm: WasmVal): string {
-  if (bytes === 1) return "b";
-  if (bytes === 2) return "h";
+function packedLetter(bytes: number, wasm: WasmVal, signed = false): string {
+  if (bytes === 1) return signed ? "B" : "b";
+  if (bytes === 2) return signed ? "H" : "h";
   if (bytes === 8) return wasm === "i64" ? "j" : "d";
   return wasm === "f32" ? "f" : "i";
 }
 
 /**
  * The packed layout one parsed `p` suffix speaks — the emitter's side.
- * Letters `b`/`h`/`i`/`f`/`j`/`d` answer the member's wasm lane and MEMORY
- * byte width; the offsets lay out cumulatively with no alignment and the
- * stride is the raw total — byte for byte what `packedLayoutFromMembers`
- * derived from the type.
+ * Letters `b`/`B`/`h`/`H`/`i`/`f`/`j`/`d` answer the member's wasm lane,
+ * MEMORY byte width and narrow signedness; the offsets lay out cumulatively
+ * with no alignment and the stride is the raw total — byte for byte what
+ * `packedLayoutFromMembers` derived from the type.
  */
 export function packedLayoutFromLetters(letters: string): GroupArrayLayout | undefined {
   const members: GroupArrayMember[] = [];
@@ -219,19 +242,25 @@ export function packedLayoutFromLetters(letters: string): GroupArrayLayout | und
   for (const letter of letters) {
     const m = packedLetterMember(letter);
     if (m === undefined) return undefined;
-    members.push({ wasm: m.wasm, offset: cursor, bytes: m.bytes });
+    members.push(m.wasm === "i32" && m.signed
+      ? { wasm: m.wasm, offset: cursor, bytes: m.bytes, signed: true }
+      : { wasm: m.wasm, offset: cursor, bytes: m.bytes });
     cursor += m.bytes;
   }
   return { suffix: "p" + letters, members, stride: cursor, packed: true };
 }
 
-/** One letter's member: the wasm lane and the packed byte width. */
-function packedLetterMember(letter: string): { wasm: WasmVal; bytes: number } | undefined {
+/** One letter's member: the wasm lane, the packed byte width, the narrow sign. */
+function packedLetterMember(letter: string): { wasm: WasmVal; bytes: number; signed?: boolean } | undefined {
   switch (letter) {
     case "b":
       return { wasm: "i32", bytes: 1 };
+    case "B":
+      return { wasm: "i32", bytes: 1, signed: true };
     case "h":
       return { wasm: "i32", bytes: 2 };
+    case "H":
+      return { wasm: "i32", bytes: 2, signed: true };
     case "i":
       return { wasm: "i32", bytes: 4 };
     case "f":
@@ -264,12 +293,13 @@ export function parseGroupArraySuffix(suffix: string): WasmVal[] | undefined {
  * arrays that is the 4/8-byte slot, for a packed-element array the packed
  * stride). This is the list `fixArrayHelperName` spells letters over.
  */
-export function fixSlotMembers(elem: RhoType, stride: number): { wasm: WasmVal; offset: number; bytes: number }[] {
+export function fixSlotMembers(elem: RhoType, stride: number): GroupArrayMember[] {
   const layout = groupArrayLayout(elem);
   if (layout !== undefined) return layout.members;
   const wasm = wasmOf(elem);
   if (wasm === "none") return [];
-  return [{ wasm: wasm as WasmVal, offset: 0, bytes: stride }];
+  const signed = elem.kind === "prim" && (elem.name === "i8" || elem.name === "i16");
+  return [{ wasm: wasm as WasmVal, offset: 0, bytes: stride as 1 | 2 | 4 | 8, ...(signed ? { signed: true } : {}) }];
 }
 
 /**

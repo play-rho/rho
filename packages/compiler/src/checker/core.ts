@@ -336,6 +336,14 @@ export class Checker {
    */
   readonly constCalls = new Map<Expr, number>();
   /**
+   * The packed-struct view creations (`Vertex.view(bytes, off)`) resolved to
+   * their `View[S]` type, keyed by the call node. The lowering reads the
+   * elem's packed layout (the field offsets, the packed byte size) through
+   * it — the bounds check, the data-pointer word and the offset word all
+   * derive from the one recorded answer.
+   */
+  readonly viewCreations = new Map<CallExpr, RhoType>();
+  /**
    * Indexed reads `a[i]` resolved to their builtin element-read shape (the
    * same info a `a.get(i)` call would carry). Keyed by the IndexExpr node.
    */
@@ -1495,6 +1503,18 @@ export interface Checker {
   nameOfLocal(local: LocalVar): string;
   checkValueStructFieldType(field: { name: string; type: TypeExpr }, ft: RhoType, ownerName: string): boolean;
   checkPackedStructFieldType(field: { name: string; type: TypeExpr }, ft: RhoType, ownerName: string): boolean;
+  /**
+   * The packed-struct view creation (`Vertex.view(bytes, byteOffset)`): the
+   * compile-time answer when the callee names a packed struct's `view`
+   * static, undefined otherwise (the ordinary voices report). The source
+   * Bytes binding takes the slice's move-and-silence law; the offset
+   * unifies to i32; the answer is the two-word `View[S]` group. The
+   * creation's bounds check is the lowering's (a runtime compare against
+   * the bytes length — the offset may be computed).
+   */
+  tryCheckPackedViewCreation(expr: CallExpr, head: string, member: string): RhoType | undefined;
+  /** The view creations resolved to their `View[S]` type, keyed by the call node (the lowering reads the elem's packed layout through it). */
+  readonly viewCreations: Map<CallExpr, RhoType>;
   valueStructReaches(type: RhoType, name: string, seen: Set<string>): boolean;
   collectTypeBodies(module: Module): void;
   indexEnumVariants(def: EnumDef): void;

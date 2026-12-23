@@ -588,6 +588,8 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
       reinterpret: { instr: { k: "reinterpret", dst: 9, src: 1, wasm: "i32" }, reads: [1] },
       enumTag: { instr: { k: "enumTag", dst: 9, local: 3 }, reads: [3] },
       loadField: { instr: { k: "loadField", dst: 9, local: 3, offset: 8, wasm: "i32", heap: true }, reads: [3] },
+      loadPacked: { instr: { k: "loadPacked", dst: 9, addr: 3, offset: 8, bytes: 2, wasm: "i32" }, reads: [3] },
+      storePacked: { instr: { k: "storePacked", addr: 3, offset: 8, bytes: 2, wasm: "i32", src: 1 }, reads: [3, 1] },
       loadPayload: { instr: { k: "loadPayload", dst: 9, local: 3, slot: 0, offset: 8, wasm: "i32", heap: true }, reads: [3] },
       storeField: { instr: { k: "storeField", local: 3, offset: 8, wasm: "i32", src: 1 }, reads: [1] },
       dropField: { instr: { k: "dropField", local: 3, offset: 8 }, reads: [] },

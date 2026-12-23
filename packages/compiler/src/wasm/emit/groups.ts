@@ -37,10 +37,19 @@ import { rt } from "./state.js";
  * narrower than its wasm lane; the word-slot widths keep their real scalar
  * ops (f32 keeps its real width in the group family).
  */
-export function groupMemberSlot(member: { wasm: WasmVal; bytes?: number; size?: number }): SlotWidth {
+export function groupMemberSlot(member: {
+  wasm: WasmVal;
+  bytes?: number;
+  size?: number;
+  signed?: boolean;
+  type?: { kind: string; name?: string };
+}): SlotWidth {
   const bytes = member.bytes ?? member.size ?? 4;
-  if (bytes === 1) return BYTE_SLOT;
-  if (bytes === 2) return HALF_SLOT;
+  const signed =
+    (member as { signed?: boolean }).signed === true ||
+    (member.type !== undefined && (member.type.name === "i8" || member.type.name === "i16"));
+  if (bytes === 1) return signed ? { size: 1, wasm: "i32", byte: true, signed: true } : BYTE_SLOT;
+  if (bytes === 2) return signed ? { size: 2, wasm: "i32", half: true, signed: true } : HALF_SLOT;
   switch (member.wasm) {
     case "i64":
       return WIDE_SLOT;

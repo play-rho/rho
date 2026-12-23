@@ -1,6 +1,6 @@
 // The collection primitives: slot widths, the array/bytes bodies and array pop, moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_REINTERPRET_I32, OP_F64_REINTERPRET_I64, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LOAD16_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_OR, OP_I64_REINTERPRET_F64, OP_I64_SHL, OP_I64_SHR_U, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY, SUB_MEMORY_FILL, loadOp, storeOp } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_REINTERPRET_I32, OP_F64_REINTERPRET_I64, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_S, OP_I32_LOAD8_U, OP_I32_LOAD16_S, OP_I32_LOAD16_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_OR, OP_I64_REINTERPRET_F64, OP_I64_SHL, OP_I64_SHR_U, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY, SUB_MEMORY_FILL, loadOp, storeOp } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
@@ -37,6 +37,13 @@ export interface SlotWidth {
   byte?: boolean;
   /** True for the half-packed slot (a packed struct's 2-byte member): 16-bit forms. */
   half?: boolean;
+  /**
+   * True for a SIGNED narrow member (i8/i16): the loads sign-extend
+   * (LOAD8_S/LOAD16_S, and the assembly's shift form) so the i32 lane
+   * carries the member's two's-complement value — the narrow law a value
+   * struct's locals already speak. Absent (byte/u16/bool): zero-extend.
+   */
+  signed?: boolean;
 }
 
 export const WORD_SLOT: SlotWidth = { size: 4, wasm: "i32" };
@@ -52,11 +59,11 @@ export const HALF_SLOT: SlotWidth = { size: 2, wasm: "i32", half: true };
 /** Load one slot value; the slot address is already on the stack. */
 export function emitSlotLoad(w: ByteWriter, slot: SlotWidth, offset = 0): void {
   if (slot.byte === true) {
-    w.byte(OP_I32_LOAD8_U).u32(0).u32(offset >>> 0);
+    w.byte(slot.signed === true ? OP_I32_LOAD8_S : OP_I32_LOAD8_U).u32(0).u32(offset >>> 0);
     return;
   }
   if (slot.half === true) {
-    w.byte(OP_I32_LOAD16_U).u32(1).u32(offset >>> 0);
+    w.byte(slot.signed === true ? OP_I32_LOAD16_S : OP_I32_LOAD16_U).u32(1).u32(offset >>> 0);
     return;
   }
   const ld = loadOp(slot.wasm);
@@ -162,6 +169,13 @@ export function emitPackedLoadInto(w: ByteWriter, pushAddr: () => void, slot: Sl
     pushAddr();
     w.byte(OP_I32_LOAD8_U).u32(0).u32((base + k) >>> 0);
     if (k > 0) w.byte(OP_I32_CONST).s32(k * 8).byte(OP_I32_SHL).byte(OP_I32_OR);
+  }
+  if (slot.signed === true) {
+    // The member's two's-complement value: the assembled bits shift to the
+    // top and arithmetic-shift back — the sign-extension a direct
+    // LOAD8_S/LOAD16_S would answer.
+    w.byte(OP_I32_CONST).s32(32 - slot.size * 8).byte(OP_I32_SHL);
+    w.byte(OP_I32_CONST).s32(32 - slot.size * 8).byte(OP_I32_SHR_S);
   }
   if (slot.wasm === "f32") w.byte(OP_F32_REINTERPRET_I32);
 }

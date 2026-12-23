@@ -47,17 +47,20 @@ import {
   FIX_INDEX_SWITCH_MAX,
   RhoType,
   StructDef,
+  StructType,
   TYPE_TAG_OFFSET,
   WasmVal,
   groupTypeMembers,
   isFixArray,
   isHeap,
+  isPackedView,
   isValueStruct,
   valueStructFieldSpan,
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
+import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout, type GroupArrayMember } from "../grouparray.js";
+
 import {
   BOOL_TYPE,
   CaptureSlot,
@@ -414,7 +417,8 @@ return class extends Base {
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
     | { kind: "groupMember"; local: IrLocal; start: number; count: number }
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
-    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: { wasm: WasmVal; offset: number; bytes: number }[]; safe: boolean; type: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
+    | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
     | undefined {
     if (target.kind === "VarTarget") {
       const entry = this.lookupEntry(target.name);
@@ -437,6 +441,20 @@ return class extends Base {
     }
     const objType = this.typeOf(target.object);
     if (objType.kind !== "struct") return undefined;
+    // Writing through a packed-struct VIEW (`v.f = e`): the view's two words
+    // ARE an address (the region pointer + the view offset — copied into a
+    // temp, the copy addresses the same region), so the write lands at the
+    // field's packed offset over the borrowed bytes via storePacked. The
+    // write method handles plain, compound and whole-group forms.
+    if (isPackedView(objType) && objType.def.view !== undefined) {
+      const elem = objType.def.view.elem;
+      if (elem.kind !== "struct") return undefined;
+      const span = valueStructFieldSpan(elem.def, target.field);
+      if (span === undefined || span.count === 0) return undefined;
+      const viewTemp = this.evalToTemp(target.object, "viewPlace");
+      if (viewTemp === undefined) return undefined;
+      return { kind: "viewField", viewTemp, elem, start: span.start, count: span.count };
+    }
     const field = objType.def.fields.find((f) => f.name === target.field);
     if (field === undefined) return undefined;
     // Writing through a VALUE STRUCT object: its members are wasm locals
@@ -520,7 +538,8 @@ return class extends Base {
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
     | { kind: "groupMember"; local: IrLocal; start: number; count: number }
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
-    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: { wasm: WasmVal; offset: number; bytes: number }[]; safe: boolean; type: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
+    | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
     | undefined {
     const objType = this.typeOf(target.object);
     if (!isFixArray(objType)) return undefined;
@@ -605,7 +624,8 @@ return class extends Base {
     target: AssignTarget,
   ):
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
-    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: { wasm: WasmVal; offset: number; bytes: number }[]; safe: boolean; type: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
+    | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
     | undefined {
     // The static steps above the runtime one, peeled OUTSIDE-IN (the fold
     // below walks them reversed, receiver-first). The AssignTarget head
@@ -879,9 +899,91 @@ return class extends Base {
    * evaluates once; a compound form reads through the get helper, applies
    * the operator, and writes the result back through the set helper.
    */
+  /**
+   * The write through a packed-struct view (`v.f = e` / `v.f += e`): the
+   * view temp's two words give the region address (owner + off, computed
+   * once per write), and each of the field's PACKED members stores through
+   * `storePacked` — the aligned direct form or the byte-assembly, the
+   * static offset's alignment deciding. A plain scalar write evaluates the
+   * value once; a whole-group field extracts the value's members member-wise
+   * (the group read law) and stores each; a compound form reads the current
+   * member through `loadPacked`, applies the operator (the plain binop on a
+   * scalar slot, or the overloaded impl call), and stores back. No RC
+   * traffic anywhere — the members are scalars, the view words are an
+   * address.
+   */
+  lowerViewFieldWrite(
+    stmt: AssignStmt,
+    r: { viewTemp: IrLocal; elem: RhoType; start: number; count: number },
+  ): void {
+    const ownerT = this.newTemp(I32_TYPE, "viewOwner");
+    this.emit({ k: "groupGet", dst: ownerT.index, src: r.viewTemp.index, member: 0, wasm: "i32" });
+    const offT = this.newTemp(I32_TYPE, "viewOff");
+    this.emit({ k: "groupGet", dst: offT.index, src: r.viewTemp.index, member: 1, wasm: "i32" });
+    const addrT = this.newTemp(I32_TYPE, "viewAddr");
+    this.emit({ k: "binop", dst: addrT.index, op: "add", wasm: "i32", lhs: ownerT.index, rhs: offT.index });
+    const elemDef = (r.elem as StructType).def;
+    const members = valueStructMembers(elemDef);
+    const storeMember = (slot: number, m: (typeof members)[number]): void => {
+      this.emit({
+        k: "storePacked",
+        addr: addrT.index,
+        offset: m.offset,
+        bytes: m.size as 1 | 2 | 4 | 8,
+        wasm: m.wasm as WasmVal,
+        src: slot,
+      });
+    };
+    if (stmt.op === "=" || r.count > 1) {
+      // The whole write: a scalar field stores the value once; a group
+      // field extracts the value's members member-wise first.
+      const value = this.evalToTemp(stmt.value, "viewVal");
+      if (value === undefined) return;
+      for (let i = 0; i < r.count; i++) {
+        const m = members[r.start + i]!;
+        if (r.count === 1) {
+          storeMember(value.index, m);
+        } else {
+          const piece = this.newTemp(m.type, "viewValPiece");
+          this.emit({ k: "groupGet", dst: piece.index, src: value.index, member: i, wasm: m.wasm as WasmVal });
+          storeMember(piece.index, m);
+        }
+      }
+      return;
+    }
+    // The compound form over one scalar member: read, apply, store back.
+    const m = members[r.start]!;
+    const cur = this.newTemp(m.type, "viewCur");
+    this.emit({
+      k: "loadPacked",
+      dst: cur.index,
+      addr: addrT.index,
+      offset: m.offset,
+      bytes: m.size as 1 | 2 | 4 | 8,
+      wasm: m.wasm as WasmVal,
+      ...(m.type.kind === "prim" && (m.type.name === "i8" || m.type.name === "i16") ? { signed: true } : {}),
+    });
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    const overloaded = this.check.compoundAssignCalls.get(stmt);
+    if (overloaded !== undefined) {
+      const result = this.newTemp(m.type, "assignOp");
+      this.emit({ k: "call", dst: result.index, func: overloaded, args: [cur.index, rhs.index] });
+      storeMember(result.index, m);
+      return;
+    }
+    const op = irOpForCompoundAssign(stmt.op, m.type);
+    if (op === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") rhsOperand = this.convertShiftCount(rhs, m.type);
+    const result = this.newTemp(m.type, "viewAssignOp");
+    this.emit({ k: "binop", dst: result.index, op, wasm: m.wasm as WasmVal, lhs: cur.index, rhs: rhsOperand.index });
+    storeMember(result.index, m);
+  }
+
   lowerFixMemWrite(
     stmt: AssignStmt,
-    r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: { wasm: WasmVal; offset: number; bytes: number }[]; safe: boolean; type: RhoType },
+    r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType },
   ): void {
     const off = this.emitConstI32(r.off, "fixOff");
     const len = this.emitConstI32(r.len, "fixLen");
@@ -1201,6 +1303,10 @@ return class extends Base {
     }
     if (resolved.kind === "fixMemWrite") {
       this.lowerFixMemWrite(stmt, resolved);
+      return;
+    }
+    if (resolved.kind === "viewField") {
+      this.lowerViewFieldWrite(stmt, resolved);
       return;
     }
 

@@ -41,10 +41,12 @@ import {
   FIX_INDEX_SWITCH_MAX,
   FnSignature,
   RhoType,
+  FieldLayout,
   StructDef,
   isFixArray,
   isInlineEnum,
   isIntLike,
+  isPackedView,
   isSlice,
   isValueStruct,
   typeName,
@@ -364,6 +366,11 @@ return class extends Base {
     if (expr.kind === "FieldExpr") {
       const objType = this.chainTypeOf(expr.object);
       if (objType?.kind === "struct") {
+        // A packed-struct view: the elem's fields are the place chain's
+        // types (a write `v.f = e` lands in the borrowed region).
+        if (objType.def.view !== undefined && objType.def.view.elem.kind === "struct") {
+          return objType.def.view.elem.def.fields.find((f) => f.name === expr.field)?.type;
+        }
         return objType.def.fields.find((f) => f.name === expr.field)?.type;
       }
       return undefined;
@@ -811,6 +818,18 @@ return class extends Base {
         }
         const valueType = this.checkExpr(stmt.value, local.type);
         this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`, stmt.value);
+        // A view value never flows UP into an outer-scope binding (E0216):
+        // the view's life is its creating scope — the scope that ends the
+        // bytes binding's silence — and a binding declared outside this
+        // block would carry the borrowed address past that end.
+        if (valueType.kind !== "error" && isPackedView(valueType) && local.scopeIndex < this.scope.length - 1) {
+          this.error(
+            `cannot assign a '${typeName(valueType)}' view to '${stmt.target.name}': the view's life is the block that created it — the Bytes binding's silence ends at that block's exit, and an outer binding would carry the borrowed address past it — bind the view with a 'let' in the same block, or copy the fields out ('let x = view.field;')`,
+            stmt.value.span,
+            "E0216",
+          );
+          return this.ctx.unit;
+        }
         // The outlives law, at the one binding shape that can break it: a
         // slice value bound into a binding whose scope is SHALLOWER than the
         // value's owner scope. The view would outlive the owner's scope and
@@ -1094,8 +1113,13 @@ return class extends Base {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
-    const field = objectType.def.fields.find((f) => f.name === fieldTarget.field);
-    if (field === undefined) {
+    // A packed-struct view target: the elem's fields are the write surface
+    // (the write lands in the borrowed region at the packed offset).
+    const fieldType =
+      objectType.def.view !== undefined && objectType.def.view.elem.kind === "struct"
+        ? objectType.def.view.elem.def.fields.find((f) => f.name === fieldTarget.field)?.type
+        : objectType.def.fields.find((f) => f.name === fieldTarget.field)?.type;
+    if (fieldType === undefined) {
       this.error(
         `struct '${objectType.def.name}' has no field '${fieldTarget.field}'${this.didYouMean(fieldTarget.field, objectType.def.fields.map((f) => f.name))}`,
         fieldTarget.fieldSpan,
@@ -1103,6 +1127,7 @@ return class extends Base {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
+    const field: FieldLayout = { ...objectType.def.fields[0]!, type: fieldType, name: fieldTarget.field };
     if (stmt.op === "=") {
       const valueType = this.checkExpr(stmt.value, field.type);
       this.unify(valueType, field.type, stmt.value.span, `assigning to field '${fieldTarget.field}'`, stmt.value);
@@ -1534,6 +1559,18 @@ return class extends Base {
     // this function's parameters (a local-rooted view dangles at return).
     if (valueType.kind !== "error" && isSlice(retType)) {
       this.enforceSliceReturnLaw(stmt.value, stmt.value.span);
+    }
+    // A packed-struct view never returns (E0216): the view's life is its
+    // creating scope — the frame's exit ends the bytes binding's silence
+    // and drops its reference, and a returned view's words would address a
+    // dropped region. Hand the fields out (a packed struct copy, or the
+    // field values) instead.
+    if (valueType.kind !== "error" && isPackedView(valueType)) {
+      this.error(
+        `a '${typeName(valueType)}' view cannot be returned: the view's words are a borrowed address over the Bytes it was created from, and the binding's scope ends with this function's frame — return the fields instead (copy them into a value, or hand the whole region back as 'Bytes')`,
+        stmt.value.span,
+        "E0216",
+      );
     }
     return this.ctx.unit;
   }

@@ -484,6 +484,10 @@ function treeMentions(list: IrInstr[], a: number, b: number): boolean {
  */
 function instrLocalMentions(instr: IrInstr): number[] {
   switch (instr.k) {
+    case "loadPacked":
+      return [instr.dst, instr.addr];
+    case "storePacked":
+      return [instr.addr, instr.src];
     case "const":
       return [instr.dst];
     case "loadStaticString":
@@ -1250,6 +1254,23 @@ class RcInserter {
           // Bit reinterpretation (f64<->i64, f32<->i32): non-heap operands
           // only, so the ownership bookkeeping is a no-op.
           this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "loadPacked": {
+          // A packed member load through a dynamic address (a view field's
+          // read): every packed member is a scalar, so the bookkeeping is
+          // the scalar law — nothing to dup, nothing to drop.
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "storePacked": {
+          // A packed member store through a dynamic address (a view field's
+          // write): the value is a scalar the store consumes.
+          this.consumeSlot(instr.src, state);
           out.push(instr);
           break;
         }
