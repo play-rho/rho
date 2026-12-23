@@ -1452,6 +1452,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the constant-folding pass shares its per-arm tables copy-on-write** —
+  compile speed on match-heavy and machine-generated code (the
+  optimization survey's finding 2, `lab/notes/optsurvey-2026-12-24.md`):
+  a lowered match nested one `if` per arm and every arm CLONED the
+  entry tables, so a 20,000-arm match copied up to 512 entries 20,000
+  times and the pass was the top compile phase (1753 ms of ~4843 ms
+  phase totals, 51% of that fixture's wall). The arms now read the
+  parent's tables through O(1) copy-on-write views (`constprop.ts`'s
+  Layer: a split allocates one small object, an arm's own writes land
+  in its own delta maps, a lazy per-layer resolve cache keeps deep
+  reads O(1) amortized) and the joins decide per key over the arms'
+  own writes only — the merge law unchanged (a local stays constant
+  only when every arm still holds the same value, a binding an arm
+  KILLED joins as killed, and the table cap clears on the same shapes,
+  now reading the exact effective size). The A/B record
+  (`lab/results/constprop-cow.json`) proves the sharing observationally
+  identical: the emitted wasm is byte-identical to the flat walk's
+  (sha256 recorded beside the numbers), the pass folded the
+  20,000-arm match with ZERO table entries copied where the old walk
+  copied 24,738,176, and the pass itself runs ~2.5x faster on that
+  shape (612.7 ms vs 1555.1 ms, min-of-5 interleaved, taken at a
+  1-minute load average of 51.8 on 12 cores — the ratio is the verdict,
+  never an absolute wall; the clone counts are the load-independent
+  measure). `CompileResult.constProp.clonedEntries` carries the counter
+  the compiler suite's sharing pin reads: an arm split copies none,
+  whatever the arm count, and the one deliberate copy the law keeps
+  (the blockScope multi-exit snapshot's own-delta copy) lands in the
+  same counter, never hidden.
 - **std/math's exact-op family reads subnormal operands whole** — the
   coverage audit's new battery (std/tests/math_round.rho, the RoundMode
   law table in printed form, riding
