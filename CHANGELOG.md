@@ -226,6 +226,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the manifest's `[build.comptime]` (profiles included), and the checker
   options — a program that writes no `comptime` never runs any of it (the
   drain is one queue-length check, the compile-speed pins unchanged).
+- **const generics** — a type parameter may be a `const` of scalar type:
+  `struct Mat[const R: i32, const C: i32]`, `fn eye[const R: i32,
+  const C: i32]() -> Mat[R, C]`, `impl Mat[R, C] { fn transpose(self) ->
+  Mat[C, R]; }`, and `[T; N]` (the type and the `[v; N]` repeat count) with
+  `N` a parameter or a constant expression over one. The const families are
+  the integer widths, `bool` and `char`; an argument is a constant
+  expression — a literal of the family, a `const` item, a `const` parameter
+  of the enclosing declaration, arithmetic over those — folded in exact
+  integers and range-checked into the declared width (E0244 refuses the
+  rest: a non-scalar parameter family, a non-constant or wrong-family or
+  out-of-range argument, a constant division by zero, a method declaring
+  its own const parameters). The written argument list maps onto the
+  parameters in written order (a prefix, each slot judged by its
+  parameter's kind), and a const argument is never inferred — an unpinned
+  const parameter refuses at the call naming the spelling (E0207). Each
+  distinct argument tuple instantiates its own copy under the
+  monomorphizer's budget (the mangled key spells the values,
+  `sumTo__4096`; two call sites with the same tuple share the one body — a
+  `[f64; 4096]` sum stays a loop), and the instance body reads its const
+  parameters as ordinary immutable locals. The dimensions law: nothing
+  solves — `Mat[R, C]` with `Mat[C, K]` type-checks generically, and
+  `Mat[3, 3]` with `Mat[2, 3]` refuses naming the conflict (`const
+  parameter 'C' cannot be both 3 and 2`, E0207). Impl patterns fix const
+  positions with folded constants and match by value under the
+  most-specific law (`impl Tile[8]` beside `impl Tile[N]`); ext blocks take
+  the parameter form whole. Across a binary package an instantiation
+  reaches the consumer only through the list the package records — no
+  const argument is inferable at the link. `spec/reference/generics.md`
+  gains "Const generics"; the fixed-array grammar (types.md, its site twin)
+  takes the constant-expression length.
 - **source maps — the DevTools layer** — `rho build --sourcemap[=embedded|external]`
   (and the manifest's `[build] sourcemap` key, the flag overriding it)
   emits a Source Map v3 in the wasm debugging dialect the browsers'
