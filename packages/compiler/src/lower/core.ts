@@ -774,6 +774,7 @@ export interface Lowerer {
   lowerAsyncExternCallSite(expr: CallExpr, dst: IrLocal | undefined): void;
   lowerAsyncFunction(decl: FnDecl, sig: FnSignature): IrFunc;
   buildResolveExport(sig: FnSignature): IrFunc;
+  buildAsyncWatchExport(sig: FnSignature, ordinal: number): IrFunc;
   asyncPlan: import("../checker/async.js").AsyncFramePlan | undefined;
   awComplete(value: IrLocal | undefined): void;
   lowerCast(expr: CastExpr, dst: IrLocal | undefined): void;

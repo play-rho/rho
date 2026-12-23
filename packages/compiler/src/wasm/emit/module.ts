@@ -19,6 +19,7 @@ import { buildLinkPlan } from "./linkplan.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
 import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, writeWasmImport } from "./threads.js";
+import { pushAsyncDoneImports } from "./asyncrt.js";
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
@@ -929,9 +930,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         return false;
     }
   };
+  // An async entry's boundary answer is its DECLARED type (fn.asyncEntry —
+  // the wasm answer is the frame pointer, and the future struct's own shape
+  // never crosses the boundary); every other function reads its own retType.
+  const boundaryResultOf = (fn: IrFunc): RhoAbiValueType | undefined => {
+    const type = fn.asyncEntry ?? fn.retType;
+    return type.kind === "prim" && type.name === "unit" ? undefined : boundaryAbiValue(type);
+  };
   const richResultOf = (fn: IrFunc): boolean => {
-    const value =
-      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    const value = boundaryResultOf(fn);
     return value !== undefined && value.kind !== "scalar";
   };
   for (const fn of keptFuncs) {
@@ -960,8 +967,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   let hasHandleBoundary = false;
   for (const fn of keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
-    const value =
-      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    const value = boundaryResultOf(fn);
     const values = [...fn.params.map((p) => boundaryAbiValue(p.type)), ...(value !== undefined ? [value] : [])];
     if (values.some((pv) => pv !== undefined && isComposite(pv))) {
       hasObjBoundary = true;
@@ -982,6 +988,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // finalizer drive the same release door.
   if (module.structs.some((t) => t.exportHandle === true)) {
     hasHandleBoundary = true;
+  }
+  // The async face's release door: the host's dropped-Promise path releases
+  // the frame it no longer watches through the same one-reference drop the
+  // handle surface spells (`rho_release` — `rho_drop` under the boundary
+  // name), so a frame the machine never completes still frees whole (the
+  // buffered answer's field drop rides the frame's own).
+  if (module.asyncExports !== undefined && module.asyncExports.length > 0) {
+    hasHandleBoundary = true;
+    called.add("rho_drop");
   }
   for (const fn of keptExterns) {
     for (const p of fn.params) {
@@ -1286,6 +1301,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     (params, results) => types.intern(params, results),
     () => imports.length,
   );
+
+  // The async done imports, one per exported async fn (the asyncExports
+  // rows the lowering recorded) — the assembly lives beside the registry's
+  // own emitters (asyncrt.ts).
+  pushAsyncDoneImports(imports, funcIndices, (params, results) => types.intern(params, results), module.asyncExports ?? []);
 
   // The unwind build's tags and boundary facts (item 129): the kept
   // `std/process` exit extern's import index is the exit landing's host
@@ -2418,6 +2438,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     coreVersion,
     hookPath: panicHookSite,
     ...(linkPlan !== undefined ? { link: linkPlan } : {}),
+    ...(module.asyncExports !== undefined && module.asyncExports.length > 0
+      ? {
+          asyncExports: module.asyncExports.map((row) => ({ export: row.export, ordinal: row.ordinal })),
+        }
+      : {}),
   });
 
   // Custom section `sourceMappingURL` — the source map's pointer (the map

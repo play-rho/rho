@@ -14,7 +14,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho } from "../src/index.js";
+import { check, compile, instantiateRho, readRhoAbi } from "../src/index.js";
 
 /** The host group a recorded async host binds: each call captures its ticket. */
 function recordedHost(instance: { exports: Record<string, unknown> }) {
@@ -764,5 +764,277 @@ describe("async: the registry's defensive laws", () => {
     // A never-issued ticket no-ops too.
     (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(9999, 1, 9, 0, 0, 0, 0, 0);
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("async: the exported Promise face (slice 4)", () => {
+  /** Instantiate a compiled exported-async program: the done imports recorded, the pump armed. */
+  async function runExportedAsync(source: string) {
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true, "RC balance verification failed");
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    const stdout: string[] = [];
+    const queue: { ticket: number; args: unknown[] }[] = [];
+    const done: { name: string; ordinal: number; ticket: number; ok: number; value: number }[] = [];
+    const hostGroup: Record<string, unknown> = {};
+    const envGroup: Record<string, unknown> = {};
+    for (const imp of WebAssembly.Module.imports(mod)) {
+      if (imp.module === "host") {
+        hostGroup[imp.name] = (...args: unknown[]) => {
+          queue.push({ ticket: args[args.length - 1] as number, args });
+          return 0;
+        };
+      } else if (imp.name.startsWith("rho_async_done$")) {
+        const ordinal = Number(imp.name.slice("rho_async_done$".length));
+        envGroup[imp.name] = (ord: number, ticket: number, ok: number, value: number) => {
+          done.push({ name: imp.name, ordinal: ord, ticket, ok, value });
+        };
+        void ordinal;
+      }
+    }
+    const inst = await instantiateRho(result.wasm!.slice(), (c) => stdout.push(c), () => null, {
+      imports: { host: hostGroup, env: envGroup } as never,
+    });
+    const instance = inst;
+    const memory = () => (instance.exports["memory"] as WebAssembly.Memory).buffer;
+    const view = () => new DataView(memory());
+    return {
+      result,
+      instance,
+      queue,
+      done,
+      stdout,
+      exit: () => (instance.exports["main"] as () => number)(),
+      live: () => (instance.exports["__rho_live_objects"] as () => number)(),
+      frees: () => (instance.exports["__rho_stats_frees"] as () => bigint)(),
+      allocs: () => (instance.exports["__rho_stats_allocs"] as () => bigint)(),
+      call: (name: string, ...args: number[]) =>
+        (instance.exports[name] as (...a: number[]) => unknown)(...args),
+      writeString: (text: string): number => {
+        const bytes = new TextEncoder().encode(text);
+        const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+        const ptr = alloc(bytes.length, 1);
+        view().setUint32(ptr + 12, bytes.length, true);
+        new Uint8Array(memory(), ptr + 24, bytes.length).set(bytes);
+        return ptr;
+      },
+      readString: (ptr: number): string => {
+        const len = view().getUint32(ptr + 12, true);
+        return new TextDecoder().decode(new Uint8Array(memory(), ptr + 24, len));
+      },
+    };
+  }
+
+  const PENDING_SOURCE = [
+    'extern "host" async fn work(n: i32) -> i32;',
+    "",
+    "pub async fn load(n: i32) -> i32 {",
+    "  let r = await work(n);",
+    "  match r {",
+    "    Result.Ok(v) => v + 10,",
+    "    Result.Err(_) => 0 - 1,",
+    "  }",
+    "}",
+    "",
+    "pub async fn five() -> i32 {",
+    "  5",
+    "}",
+    "",
+    "fn main() -> i32 { 0 }",
+  ].join("\n");
+
+  it("the entry answers the frame and the done import settles after the resolve", async () => {
+    const run = await runExportedAsync(PENDING_SOURCE);
+    run.exit();
+    const frame = run.call("load", 5) as number;
+    assert.ok(frame !== 0, "the entry answers a live frame pointer");
+    // Watching changes nothing yet: the machine is pending, no Promise settles.
+    run.call("rho_async_watch$0", frame, 77);
+    assert.equal(run.done.length, 0, "a pending machine settles nothing");
+    // The host's turn: the resolve delivers 15, the machine resumes through
+    // the match and completes — the done import carries (ordinal, ticket,
+    // ok, the answer).
+    const job = run.queue.shift()!;
+    run.call("rho_async_resolve$0", job.ticket, 1, 15, 0, 0, 0, 0, 0);
+    assert.deepEqual(run.done, [{ name: "rho_async_done$0", ordinal: 0, ticket: 77, ok: 1, value: 25 }]);
+    assert.equal(run.live(), 0, "the face is leak-free");
+  });
+
+  it("a machine that completed inside the entry fires the done import on the watch's own turn", async () => {
+    const run = await runExportedAsync(PENDING_SOURCE);
+    run.exit();
+    const frame = run.call("five") as number;
+    run.call("rho_async_watch$1", frame, 99);
+    assert.deepEqual(run.done, [{ name: "rho_async_done$1", ordinal: 1, ticket: 99, ok: 1, value: 5 }]);
+    assert.equal(run.live(), 0);
+  });
+
+  const STRING_SOURCE = [
+    'extern "host" async fn fetch(url: string) -> string;',
+    "",
+    "pub async fn get(url: string) -> string {",
+    "  let r = await fetch(url);",
+    "  match r {",
+    "    Result.Ok(v) => v,",
+    '    Result.Err(_) => "",',
+    "  }",
+    "}",
+    "",
+    "pub async fn hi() -> string {",
+    '  "hi"',
+    "}",
+    "",
+    "fn main() -> i32 { 0 }",
+  ].join("\n");
+
+  it("a string answer crosses as the heap pointer the host owns and releases", async () => {
+    const run = await runExportedAsync(STRING_SOURCE);
+    run.exit();
+    const frame = run.call("get", run.writeString("u")) as number;
+    run.call("rho_async_watch$0", frame, 5);
+    const job = run.queue.shift()!;
+    const answer = run.writeString("recorded-response");
+    run.call("rho_async_resolve$0", job.ticket, 1, answer, 0, 0, 0, 0, 0);
+    assert.equal(run.done.length, 1);
+    assert.equal(run.done[0]!.value, answer, "the answer word is the host's own pointer");
+    assert.equal(run.readString(run.done[0]!.value), "recorded-response");
+    // The host owns the answer (release with rho_abi_free); the module
+    // dropped everything of its own.
+    run.call("rho_abi_free", run.done[0]!.value);
+    assert.equal(run.live(), 0);
+  });
+
+  it("a synchronously completed string answer fires on the watch call, host-owned", async () => {
+    const run = await runExportedAsync(STRING_SOURCE);
+    run.exit();
+    const frame = run.call("hi") as number;
+    run.call("rho_async_watch$1", frame, 6);
+    assert.equal(run.done.length, 1);
+    assert.equal(run.readString(run.done[0]!.value), "hi");
+    run.call("rho_abi_free", run.done[0]!.value);
+    assert.equal(run.live(), 0);
+  });
+
+  it("a never-watched frame releases whole through rho_release; a late resolve still completes the machine", async () => {
+    const run = await runExportedAsync(STRING_SOURCE);
+    run.exit();
+    const frame = run.call("get", run.writeString("v")) as number;
+    // The host abandoned the call: the frame's own release drops the params;
+    // the machine's delivery closure still holds it alive.
+    run.call("rho_release", frame);
+    const liveAfterRelease = run.live();
+    assert.ok(liveAfterRelease > 0, "the delivery closure keeps the frame alive");
+    const job = run.queue.shift()!;
+    const answer = run.writeString("late");
+    run.call("rho_async_resolve$0", job.ticket, 1, answer, 0, 0, 0, 0, 0);
+    // No watch: nothing settles, the buffered answer drops with the frame.
+    assert.equal(run.done.length, 0);
+    assert.equal(run.live(), 0, "the late resolve frees the whole machine");
+    run.call("rho_abi_free", answer);
+    assert.equal(run.live(), 0);
+  });
+
+  it("a watched frame the host releases early still completes and frees whole", async () => {
+    const run = await runExportedAsync(STRING_SOURCE);
+    run.exit();
+    const frame = run.call("get", run.writeString("w")) as number;
+    run.call("rho_async_watch$0", frame, 7);
+    // The Promise is abandoned: the host drops its frame reference; the
+    // done closure's capture is what keeps the machine runnable.
+    run.call("rho_release", frame);
+    const job = run.queue.shift()!;
+    const answer = run.writeString("late2");
+    run.call("rho_async_resolve$0", job.ticket, 1, answer, 0, 0, 0, 0, 0);
+    assert.equal(run.done.length, 1, "the machine still settles its Promise");
+    assert.equal(run.readString(run.done[0]!.value), "late2");
+    run.call("rho_abi_free", answer);
+    assert.equal(run.live(), 0);
+    assert.equal(run.frees(), run.allocs(), "every allocation freed");
+  });
+
+  it("the section's async-exports record keys the face, and the entry row keeps the declared result", async () => {
+    const run = await runExportedAsync(PENDING_SOURCE);
+    const abi = readRhoAbi(run.result.wasm!);
+    assert.ok(abi !== undefined);
+    assert.deepEqual(abi.asyncExports, [
+      { export: "load", ordinal: 0 },
+      { export: "five", ordinal: 1 },
+    ]);
+    const load = abi.exports.find((e) => e.name === "load");
+    assert.ok(load !== undefined);
+    assert.deepEqual(load.params, [{ kind: "scalar", name: "i32" }]);
+    assert.deepEqual(load.result, { kind: "scalar", name: "i32" });
+    // The watch exports ride the table with their raw scalar signature.
+    const watch = abi.exports.find((e) => e.name === "rho_async_watch$0");
+    assert.ok(watch !== undefined);
+    assert.deepEqual(watch.params, [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }]);
+    assert.equal(watch.result, undefined);
+    // A module with no exported async fn records none (the byte-identity
+    // default), and the plumbing watch rows never join it.
+    const plain = compile("pub fn ping() -> i32 { 7 }\nfn main() -> i32 { 0 }");
+    assert.equal(plain.ok, true);
+    const plainAbi = readRhoAbi(plain.wasm!);
+    assert.ok(plainAbi !== undefined);
+    assert.deepEqual(plainAbi.asyncExports, []);
+  });
+
+  it("cancelled() reads the frame's state: pending answers true, completed answers false", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "",
+      "async fn load(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r {",
+      "    Result.Ok(v) => v,",
+      "    Result.Err(_) => 0,",
+      "  }",
+      "}",
+      "",
+      "async fn finished() -> i32 {",
+      "  7",
+      "}",
+      "",
+      "async fn driver() -> i32 {",
+      "  let f = load(5);",
+      "  if cancelled(f) { println(\"pending\") } else { println(\"done\") };",
+      "  let v = await f;",
+      '  println("got ${v}");',
+      "  let g = finished();",
+      '  if cancelled(g) { println("late") } else { println("finished") };',
+      "  0",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runExportedAsync(source);
+    run.exit();
+    assert.ok(run.stdout.join("").includes("pending"), run.stdout.join(""));
+    run.call("rho_async_resolve$0", run.queue.shift()!.ticket, 1, 15, 0, 0, 0, 0, 0);
+    assert.ok(run.stdout.join("").includes("got 15"), run.stdout.join(""));
+    assert.ok(run.stdout.join("").includes("finished"), run.stdout.join(""));
+    assert.equal(run.live(), 0, "the cancelled reads never disturb the balance");
+  });
+
+  it("an exported async fn whose answer has no Promise face refuses, naming the set", () => {
+    const result = check(
+      "struct Pt { x: i32 }\npub async fn bad() -> Pt {\n  Pt { x: 1 }\n}\nfn main() -> i32 { 0 }",
+    );
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find((d) => d.code === "E0251");
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.ok(
+      hit.message.includes("the Promise face carries the scalars, string and unit"),
+      JSON.stringify(result.diagnostics),
+    );
+    assert.ok(hit.message.includes("'bad'"), "the refusal names the function");
+    // The scalars, string and unit spell the face and compile.
+    const ok = check(
+      "pub async fn a(n: i32) -> i32 { n }\npub async fn b() -> string { \"s\" }\npub async fn c() {}\nfn main() -> i32 { 0 }",
+    );
+    assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
   });
 });

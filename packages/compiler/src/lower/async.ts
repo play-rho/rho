@@ -339,11 +339,23 @@ return class extends Base {
     this.emit({ k: "call", func: stepName, args: [dup.index], span: decl.span });
     this.emit({ k: "return", src: frame.index });
 
+    // A root-module export (the default mode's `pub async fn`s, or the
+    // `#[export]`-annotated ones in explicit mode): the ENTRY is the wasm
+    // export — the host calls it, answers the frame, and registers the
+    // completion watcher over it (the watch export this module synthesizes
+    // beside it; the glue's Promise face wraps the pair).
+    const exported = sig.isExport === true;
     const entry = this.restoreAsyncState(saved, {
       name: sig.name,
       params,
       retType: frameType,
       wasmRet: wasmOf(frameType) as WasmVal,
+      ...(exported ? { exported: true } : {}),
+      ...(exported && sig.exportName !== undefined ? { exportName: sig.exportName } : {}),
+      // The Promise face's mark: the declared answer type the section's
+      // async-exports record keys and the host's Promise type reads (the
+      // wasm answer stays the frame pointer).
+      ...(exported ? { asyncEntry: sig.returnType } : {}),
     });
 
     // The step and the per-site delivery closures hoist beside the user
@@ -353,6 +365,183 @@ return class extends Base {
       this.buildDeliveryClosure(sig.name, i + 1, site, plan);
     });
     return entry;
+  }
+
+  /**
+   * The exported async fn's completion watcher: `rho_async_watch$<ordinal>`
+   * takes the frame the entry answered and the ticket the glue generated,
+   * and installs the done closure — a machine still running takes it into
+   * the frame's `__parent` cell (the same cell the completion dispatches,
+   * exactly the awaited face's shape); an already-done machine (every await
+   * resolved inside the entry's own pass) answered into `__result` before
+   * the glue ever watched, and the dispatch fires here, on the watch's
+   * turn — the glue's call IS the host's turn, so the re-entrancy law
+   * holds either way. The done body calls the module's `rho_async_done`
+   * import with the ordinal (one import serves every exported async fn),
+   * the ticket, the ok flag and the answer's boundary word — the Promise
+   * settles.
+   */
+  buildAsyncWatchExport(sig: import("../types.js").FnSignature, ordinal: number): IrFunc {
+    const plan = this.check.asyncFrames.get(sig.name)!;
+    const frameType: RhoType = { kind: "struct", def: plan.valueStruct.def };
+    const watchName = `rho_async_watch$${ordinal}`;
+    const doneName = `asyncExportDone$${ordinal}`;
+
+    // The done closure's funcref-table slot and body hoist first: the
+    // watcher's allocClosure names the slot.
+    const ticketType = this.check.ctx.i32;
+    const captureTypes = [frameType, ticketType];
+    const closureLayout = this.check.ctx.closureLayout(captureTypes);
+    const slot = this.table.length;
+    this.table.push(doneName);
+    this.hoistedFuncs.push(this.buildDoneClosureBody(doneName, ordinal, plan, closureLayout, slot));
+
+    // The watcher: (frame, ticket) -> unit.
+    const saved = this.saveAsyncState(watchName);
+    this.beginSynthesizedBody(watchName, this.check.ctx.unit);
+    const frame = this.makeLocal(frameType, "$frame", true, false);
+    const ticket = this.makeLocal(ticketType, "$ticket", true, false);
+    const frameCap = this.newTemp(frameType, "watchFrame");
+    this.emit({ k: "dup", dst: frameCap.index, src: frame.index });
+    const ticketCap = this.newTemp(ticketType, "watchTicket");
+    // A scalar capture is a raw word copy (dup is the owning reference's
+    // increment — a scalar has no reference to count).
+    this.emit({ k: "loadLocal", dst: ticketCap.index, src: ticket.index, wasm: "i32", borrow: true });
+    const closure = this.newTemp(this.check.ctx.internFn([plan.resultType], this.check.ctx.unit), "watchClosure");
+    this.emit({
+      k: "allocClosure",
+      dst: closure.index,
+      typeId: closureLayout.typeId,
+      size: closureLayout.size,
+      fnSlot: slot,
+      captures: [
+        { offset: closureLayout.captures[0]!.offset, src: frameCap.index, wasm: "i32" },
+        { offset: closureLayout.captures[1]!.offset, src: ticketCap.index, wasm: "i32" },
+      ],
+    });
+    // The state read splits the arms: DONE_OF(plan) means the machine
+    // finished inside the entry's own pass.
+    const state = this.newTemp(I32_TYPE, "watchState");
+    this.emit({ k: "loadField", dst: state.index, local: frame.index, offset: this.asyncFieldOffset(plan, "__state"), wasm: "i32", heap: false });
+    const doneC = this.awConst(DONE_OF(plan));
+    const isDone = this.newTemp(BOOL_TYPE, "watchDone");
+    this.emit({ k: "binop", dst: isDone.index, op: "eq", wasm: "i32", lhs: state.index, rhs: doneC.index });
+
+    // The done arm: the buffered answer rides the dispatch now. The same
+    // borrowed-env convention the machine's completion keeps — the body's
+    // `$env` never releases — and the dispatcher owns the closure's release
+    // (the arm's explicit drop walks the captures, releasing the frame's
+    // last surviving reference on this path).
+    const doneArm: IrInstr[] = [];
+    this.intoList(doneArm, () => {
+      const value = this.newTemp(plan.resultType, "watchResult");
+      this.emit({
+        k: "loadField",
+        dst: value.index,
+        local: frame.index,
+        offset: this.asyncFieldOffset(plan, "__result"),
+        wasm: wasmOf(plan.resultType) as WasmVal,
+        heap: isHeap(plan.resultType),
+      });
+      const slotW = this.newTemp(I32_TYPE, "watchSlot");
+      this.emit({ k: "loadField", dst: slotW.index, local: closure.index, offset: CLOSURE_SLOT_OFFSET, wasm: "i32", heap: false });
+      const closureB = this.newTemp(closure.type, "watchB");
+      this.emit({ k: "loadLocal", dst: closureB.index, src: closure.index, wasm: "i32", borrow: true });
+      this.emitCallIndirect(
+        closureB,
+        value.wasm !== "none" ? [value.index] : [],
+        value.wasm !== "none" ? [plan.resultType] : [],
+        this.check.ctx.unit,
+        undefined,
+        0,
+        undefined,
+        true,
+      );
+      if (isHeap(plan.resultType)) this.emit({ k: "drop", local: value.index });
+      this.emit({ k: "drop", local: closure.index });
+    });
+    // The pending arm: the parent cell takes the closure's ownership (the
+    // store moves it) — the machine's completion dispatches and drops it,
+    // and the capture's frame dup is the reference that keeps the frame
+    // alive past the glue's own.
+    const pendingArm: IrInstr[] = [];
+    this.intoList(pendingArm, () => {
+      this.emit({ k: "storeField", local: frame.index, offset: this.asyncFieldOffset(plan, "__parent"), wasm: "i32", src: closure.index });
+    });
+    this.emit({ k: "if", cond: isDone.index, then: doneArm, else: pendingArm });
+    this.emit({ k: "return" });
+    return this.restoreAsyncState(saved, {
+      name: watchName,
+      params: [frame, ticket],
+      retType: this.check.ctx.unit,
+      wasmRet: "none",
+      exported: true,
+      exportName: watchName,
+      // The boundary walk's plumbing mark (the raw i32s never join the
+      // declared exports' rows; the async-exports record keys the name).
+      asyncWatch: ordinal,
+    });
+  }
+
+  /**
+   * The done closure's body: the machine's completion for an exported async
+   * fn. The env capture carries the frame (whose lifetime the `__parent`
+   * cell holds to the dispatch — the body drops its dup after the read)
+   * and the ticket (the glue's Promise key); the answer rides the value
+   * parameter, straight to the `rho_async_done` import.
+   */
+  buildDoneClosureBody(
+    doneName: string,
+    ordinal: number,
+    plan: AsyncFramePlan,
+    closureLayout: { typeId: number; size: number; captures: { offset: number }[] },
+    slot: number,
+  ): IrFunc {
+    void slot;
+    const saved = this.saveAsyncState(doneName);
+    this.beginSynthesizedBody(doneName, this.check.ctx.unit);
+    const frameType: RhoType = { kind: "struct", def: plan.valueStruct.def };
+    const ticketType = this.check.ctx.i32;
+    const env = this.makeLocal(this.check.ctx.internFn([plan.resultType], this.check.ctx.unit), "$env", true, false);
+    env.borrowedRecv = true;
+    const value = this.makeLocal(plan.resultType, "__delivered", true, false);
+    const params: IrLocal[] = [env, value];
+
+    const frame = this.newTemp(frameType, "doneFrame");
+    this.emit({
+      k: "loadField",
+      dst: frame.index,
+      local: env.index,
+      offset: closureLayout.captures[0]!.offset,
+      wasm: "i32",
+      heap: true,
+    });
+    const ticket = this.newTemp(ticketType, "doneTicket");
+    this.emit({
+      k: "loadField",
+      dst: ticket.index,
+      local: env.index,
+      offset: closureLayout.captures[1]!.offset,
+      wasm: "i32",
+      heap: false,
+    });
+    // The frame read is a borrow: the registry's closure holds the frame's
+    // reference, so the body's dup drops after the (empty) use.
+    this.emit({ k: "drop", local: frame.index });
+    const ordinalC = this.emitConstI32(ordinal, "ordinal");
+    const okC = this.emitConstI32(1, "ok");
+    const words: number[] = [];
+    if (wasmOf(plan.resultType) !== "none") {
+      words.push(value.index);
+    }
+    this.emit({ k: "call", func: `rho_async_done$${ordinal}`, args: [ordinalC.index, ticket.index, okC.index, ...words] });
+    this.emit({ k: "return" });
+    return this.restoreAsyncState(saved, {
+      name: doneName,
+      params,
+      retType: this.check.ctx.unit,
+      wasmRet: "none",
+    });
   }
 
   /**
@@ -386,6 +575,15 @@ return class extends Base {
     for (const spill of plan.spills) {
       const local = this.makeLocal(spill.type, spill.name, false, false);
       this.asyncSpills.set(spill.name, { local, field: spill.field, type: spill.type });
+    }
+    // The parameters join the step's scope from the start (the prologue
+    // restored them; a read of one is a read of its slot). Without the bind,
+    // an await's argument evaluation read a name no scope held — the
+    // lowered call took an uninitialized temp, silently for a scalar and as
+    // an RC-balance error for a heap spill.
+    for (let i = 0; i < sig.params.length; i++) {
+      const entry = this.asyncSpills.get(plan.spills[i]!.name)!;
+      this.declareInScope(plan.spills[i]!.name, entry.local as never);
     }
     // Every spill slots its home at the STEP's root frame before anything
     // restores: a value homed inside an if-arm's frame dies at the arm's pop
@@ -595,7 +793,17 @@ return class extends Base {
       closureProvenance: Map<number, string>;
       curStepFrame: unknown;
     },
-    partial: { name: string; params: IrLocal[]; retType: RhoType; wasmRet: WasmVal | "none"; exported?: boolean; exportName?: string },
+    partial: {
+      name: string;
+      params: IrLocal[];
+      retType: RhoType;
+      wasmRet: WasmVal | "none";
+      exported?: boolean;
+      exportName?: string;
+      extern?: IrFunc["extern"];
+      asyncEntry?: RhoType;
+      asyncWatch?: number;
+    },
   ): IrFunc {
     const out: IrFunc = {
       name: partial.name,
@@ -606,6 +814,9 @@ return class extends Base {
       body: this.emitList,
       ...(partial.exported ? { exported: true } : {}),
       ...(partial.exportName ? { exportName: partial.exportName } : {}),
+      ...(partial.extern !== undefined ? { extern: partial.extern } : {}),
+      ...(partial.asyncEntry !== undefined ? { asyncEntry: partial.asyncEntry } : {}),
+      ...(partial.asyncWatch !== undefined ? { asyncWatch: partial.asyncWatch } : {}),
     };
     this.locals = saved.locals;
     this.emitList = saved.emitList;

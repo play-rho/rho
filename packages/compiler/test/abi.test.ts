@@ -593,7 +593,24 @@ describe("abi: absent and synthetic sections", () => {
       coreVersion: { major: 1, minor: 0 },
       hookPath: false,
       variadicExports: [],
+      asyncExports: [],
     });
+  });
+
+  it("reads the async-exports record: the rows carry the export and its ordinal, absent reads none", () => {
+    // The record itself (kind 13): one row per exported async fn.
+    const withAsync = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      // The record 13 payload: u32 count 1, then the name "load", then the
+      // ordinal 0 — spelled byte-wise like every extra record here.
+      extraRecords: [[ABI_RECORD.asyncExports, ...rawU32Bytes(7), 1, 4, 108, 111, 97, 100, 0]],
+    })));
+    assert.deepEqual(readRhoAbi(withAsync)!.asyncExports, [{ export: "load", ordinal: 0 }]);
+    // No record: the default every pre-async section spells.
+    const without = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+    })));
+    assert.deepEqual(readRhoAbi(without)!.asyncExports, []);
   });
 
   it("reads the panic-hook record: present reads true, absent reads false, and the misshapes refuse by number", () => {

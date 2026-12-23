@@ -121,6 +121,17 @@ export interface AbiSectionInput {
    * its section ends at the optional records.
    */
   link?: LinkPlan;
+  /**
+   * The exported async fns' Promise-face rows, in declaration order: the
+   * JS-facing export name and the ordinal keying its
+   * `rho_async_done$<ordinal>` import and its `rho_async_watch$<ordinal>`
+   * plumbing export. The async-exports record (13) rides the rows —
+   * written only when the list is non-empty, with a CLEAR must-understand
+   * bit (the variadic record's forward-compatibility law: a reader that
+   * does not know it skips by the record's own length), so a module that
+   * exports no async fn is byte-identical to a build that knows none.
+   */
+  asyncExports?: { export: string; ordinal: number }[];
 }
 
 /**
@@ -731,6 +742,29 @@ export function emitAbiSection(input: AbiSectionInput): void {
     abiPayload.byte(ABI_RECORD.variadicExports)
       .rawU32(variadicRecord.bytes.length)
       .raw(variadicRecord.bytes);
+  }
+
+  // 13 async exports, optional: a u32 count, then per row the JS-facing
+  // export name and the u32 ordinal — the ordinal keys the module's
+  // `rho_async_done$<ordinal>` import (the done closure's completion
+  // handoff) and its `rho_async_watch$<ordinal>` plumbing export (the
+  // frame-and-ticket call that names the host's Promise). The answer's
+  // boundary word is not recorded: the entry export's own boundary
+  // signature spells the result type, and the done import's signature
+  // follows it. Written with a CLEAR must-understand bit — a reader that
+  // does not know it skips the payload by the record's own length, the
+  // forward-compatibility law the grammar's walk runs on — and an empty
+  // list writes NO record at all: a module that exports no async fn is
+  // byte-identical to a build that knows none. Emitted inline, not through
+  // emitRecord: that one sets the bit, and this record must not.
+  const asyncExports = input.asyncExports ?? [];
+  if (asyncExports.length > 0) {
+    const asyncRecord = new ByteWriter();
+    asyncRecord.u32(asyncExports.length);
+    for (const row of asyncExports) asyncRecord.name(row.export).u32(row.ordinal);
+    abiPayload.byte(ABI_RECORD.asyncExports)
+      .rawU32(asyncRecord.bytes.length)
+      .raw(asyncRecord.bytes);
   }
 
   const abiSection = new ByteWriter();

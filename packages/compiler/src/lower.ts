@@ -299,6 +299,29 @@ export function lowerModule(
     if (sig.extern?.async === true) funcs.push(lowerer.buildResolveExport(sig));
   }
 
+  // The exported async fns' completion watchers, one per exported async fn
+  // in declaration order (the ordinal keys the per-fn `rho_async_done$N`
+  // import and the section's async-exports record; the done word is the
+  // answer's boundary word). The entry and the watch are the module's
+  // Promise face — the glue calls the entry, holds the frame, and names
+  // its Promise with the watch.
+  const asyncExports: NonNullable<IrModule["asyncExports"]> = [];
+  {
+    let watchOrdinal = 0;
+    for (const name of check.fnOrder) {
+      const sig = check.functions.get(name)!;
+      if (sig.async !== true || sig.isExport !== true) continue;
+      funcs.push(lowerer.buildAsyncWatchExport(sig, watchOrdinal));
+      const word = wasmOf(sig.returnType);
+      asyncExports.push({
+        export: sig.exportName ?? name,
+        ordinal: watchOrdinal,
+        ...(word !== "none" ? { word } : {}),
+      });
+      watchOrdinal++;
+    }
+  }
+
   // Hoist closure bodies after user functions. Lowering a body can itself
   // claim new closure sites (closures inside closures), so iterate until
   // every pending site is hoisted. A replayed owner re-pushed its recorded
@@ -446,6 +469,7 @@ export function lowerModule(
               constPool.objects.reduce((max, obj) => Math.max(max, obj.offset + obj.bytes.length), 0),
           )
         : align16(lowerer.poolBase + lowerer.poolBytes.length),
+    ...(asyncExports.length > 0 ? { asyncExports } : {}),
     ...(traceNames !== undefined ? { traceNames } : {}),
     ...(debugInfo !== undefined ? { debugInfo } : {}),
     ...(coverage !== undefined ? { coverage } : {}),

@@ -16,6 +16,7 @@
 // once.
 
 import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
+import type { WasmImport } from "./threads.js";
 import {
   BLOCK_VOID,
   OP_CALL,
@@ -117,4 +118,30 @@ export function emitAsyncTakeBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(3);
   w.byte(OP_END);
   return w.bytes;
+}
+
+/** The asyncExports row's boundary word to its wasm type (a `none` never reaches — the row carries no word). */
+const wordValType = (word: string): ValType =>
+  word === "i64" ? ValType.I64 : word === "f32" ? ValType.F32 : word === "f64" ? ValType.F64 : ValType.I32;
+
+/**
+ * The asyncExports rows' done imports: `rho_async_done$<ordinal>(ordinal,
+ * ticket, ok, ...answerWord) -> unit` — the done closure's completion
+ * handoff, the host's Promise settle. The word is the answer's boundary
+ * word (a unit answer passes none); the scalars stay raw i32s — the
+ * boundary never shapes this import, the same law the `$` resolve exports
+ * keep on the way out. A module with no exported async fn pushes none and
+ * stays byte-identical to a build that knows none.
+ */
+export function pushAsyncDoneImports(
+  imports: WasmImport[],
+  funcIndices: Map<string, number>,
+  intern: (params: ValType[], results: ValType[]) => number,
+  rows: readonly { ordinal: number; word?: string }[],
+): void {
+  for (const row of rows) {
+    const params = [I, I, I, ...(row.word !== undefined ? [wordValType(row.word)] : [])];
+    imports.push({ module: "env", name: `rho_async_done$${row.ordinal}`, typeIndex: intern(params, []) });
+    funcIndices.set(`rho_async_done$${row.ordinal}`, imports.length - 1);
+  }
 }

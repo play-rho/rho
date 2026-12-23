@@ -2180,12 +2180,28 @@ return class extends Base {
           continue;
         }
         if (this.fnWantsExport(decl)) {
-          this.error(
-            `async fn '${decl.name}' cannot carry the export mark yet — an exported async fn answers the host a Promise, and the host side of that machinery is not wired; keep the fn unexported and drive it through an exported synchronous starter (the callback form)`,
-            decl.nameSpan,
-            "E0251",
-          );
-          continue;
+          // The Promise-face set (the exported async fn's answer): the
+          // scalars, string and unit — the shapes whose boundary value is
+          // one word the done import hands the host natively (a unit answer
+          // settles the Promise empty). Anything else — a group's member
+          // words, an aggregate's reference — has no single Promise face;
+          // the callback form stays the boundary's answer for those.
+          const face = returnType.kind === "prim" ? returnType.wasm : undefined;
+          const faceOk =
+            returnType.kind === "prim" &&
+            (returnType.name === "unit" ||
+              face === "i32" ||
+              face === "i64" ||
+              face === "f32" ||
+              face === "f64");
+          if (!faceOk) {
+            this.error(
+              `async fn '${decl.name}' cannot carry the export mark with this answer type — the Promise face carries the scalars, string and unit, and '${typeName(returnType)}' has no single face word; spell the answer as a scalar, or keep the fn unexported and drive it through an exported synchronous starter (the callback form)`,
+              decl.nameSpan,
+              "E0251",
+            );
+            continue;
+          }
         }
         // The future's VALUE type: minted at registration (before any body
         // checks — an async body may call another async fn whose body has

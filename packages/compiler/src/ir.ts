@@ -1141,7 +1141,34 @@ export interface IrFunc {
      * stub.
      */
     asyncResolve?: { ordinal: number; declaredResult: RhoType };
+    /**
+     * An EXPORTED async fn's completion watcher (`rho_async_watch$<ordinal>`
+     * — this function IS that export): the ordinal keys the module's
+     * `rho_async_done` import row and the section's async-exports record.
+     * Plumbing at the boundary — the frame and ticket cross as raw i32s, so
+     * the row spells raw scalars and never joins the declared exports'
+     * boundary walk (the same law the `$` resolve exports keep).
+     */
   };
+  /**
+   * The exported async fn's ENTRY (this function IS the wasm export the
+   * host's Promise call answers): the wasm result is the frame pointer —
+   * a raw i32, never the boundary shape the declared answer would spell —
+   * and this field carries the DECLARED answer type, the value the
+   * section's async-exports record marks and the Promise's type reads. An
+   * unexported async fn's entry carries no mark: its call sites compile to
+   * an ordinary call answering the future.
+   */
+  asyncEntry?: RhoType;
+  /**
+   * The exported async fn's completion watcher (`rho_async_watch$<ordinal>`
+   * — this function IS that export): the ordinal keys the module's
+   * `rho_async_done$<ordinal>` import row and the section's async-exports
+   * record. Plumbing at the boundary — the frame and ticket cross as raw
+   * i32s, so the row spells raw scalars and never joins the declared
+   * exports' boundary walk (the same law the `$` resolve exports keep).
+   */
+  asyncWatch?: number;
   /**
    * Source span of the declaration's name, when this function was lowered
    * from a checked module (closure thunks have none). Lets RC-balance
@@ -1290,6 +1317,17 @@ export interface CoverageInfo {
 export interface IrModule {
   structs: StructDef[];
   enums: EnumDef[];
+  /**
+   * The exported async fns' Promise-face rows, in declaration order: the
+   * JS-facing export name, the ordinal keying its `rho_async_done$<ordinal>`
+   * import and its `rho_async_watch$<ordinal>` plumbing export, and the
+   * done import's trailing result word (the boundary word the completion
+   * hands the host — absent for a unit answer). Empty when the module
+   * exports no async fn; the section's async-exports record and the done
+   * imports ride the rows, so a module with none stays byte-identical to a
+   * build that knows none.
+   */
+  asyncExports?: { export: string; ordinal: number; word?: WasmVal }[];
   /** Closure capture layouts referenced by this module (drop dispatch). */
   closures?: ClosureDef[];
   /**

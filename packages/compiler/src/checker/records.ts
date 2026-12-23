@@ -261,6 +261,7 @@ export interface BuiltinCallInfo {
   | "rho_dup"
   | "rho_drop"
     | "print"
+  | "cancelled"
   | "read_line"
   | "assert"
   | "debug_assert"
