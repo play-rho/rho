@@ -233,7 +233,7 @@ return class extends Base {
       if (item.kind === "StructDecl") {
         this.lintName(item.name, item.nameSpan, "type");
         this.typeDecls.set(item.name, { isPub: item.isPub, kind: "struct" });
-        const exportMarked = this.exportMarkedType(item);
+        const exportFace = this.exportFaceOf(item, module, false);
         if (this.isGenericDecl(item.typeParams)) {
           if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
           this.genericStructs.set(item.name, item);
@@ -245,11 +245,14 @@ return class extends Base {
         }
         const registered = this.ctx.defineStruct(item.name, item.nameSpan, []);
         if (item.isValue === true) registered.def.value = true;
-        if (exportMarked) registered.def.exported = true;
+        if (exportFace !== undefined) {
+          registered.def.exported = true;
+          registered.def.exportHandle = exportFace === "handle";
+        }
       } else if (item.kind === "EnumDecl") {
         this.lintName(item.name, item.nameSpan, "type");
         this.typeDecls.set(item.name, { isPub: item.isPub, kind: "enum" });
-        const exportMarked = this.exportMarkedType(item);
+        const exportFace = this.exportFaceOf(item, module, false);
         if (this.isGenericDecl(item.typeParams)) {
           if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
           this.genericEnums.set(item.name, item);
@@ -260,7 +263,7 @@ return class extends Base {
           continue;
         }
         const registered = this.ctx.defineEnum(item.name, item.nameSpan, []);
-        if (exportMarked) registered.def.exported = true;
+        if (exportFace !== undefined) registered.def.exported = true;
       }
     }
 
@@ -2260,11 +2263,66 @@ return class extends Base {
    * `collectExportLaw` — this predicate only decides the marking, so an
    * invalid annotation never puts a def on the host surface.
    */
-  exportMarkedType(item: StructDecl | EnumDecl): boolean {
-    if (!item.isPub) return false;
-    if (moduleOfName(item.name) !== "") return false;
-    if (this.isGenericDecl(item.typeParams)) return false;
-    return item.attributes?.some((a) => a.attr === "export") === true;
+  exportMarkedType(item: StructDecl | EnumDecl, module: Module): boolean {
+    return this.exportFaceOf(item, module, false) !== undefined;
+  }
+
+  /**
+   * The export FACE an annotated type's instances cross with (item 81's
+   * handle wave): `"handle"` — a live pointer the host class holds across
+   * calls and releases once through the handle surface's release door, the
+   * type's `pub` inherent methods the class's methods — or `"value"` — the
+   * plain by-value object. `#[export(handle)]` and `#[export(value)]` spell
+   * the face; the bare `#[export]` lets the explicit mode's default answer
+   * (handle for a struct with `pub` inherent methods, value otherwise). An
+   * enum has no handle face (its instances are tagged values, not identities)
+   * and a value struct has no pointer to hold — both refuse at the mode law
+   * when the handle spelling names them, resolving to the value face so the
+   * rest of the walk keeps one answer. Undefined when the mark cannot exist
+   * here at all (not pub, imported, generic) — `collectExportLaw` owns those
+   * refusals.
+   */
+  exportFaceOf(
+    item: StructDecl | EnumDecl,
+    module: Module,
+    reportFaceRefusal: boolean,
+  ): "value" | "handle" | undefined {
+    if (!item.isPub) return undefined;
+    if (moduleOfName(item.name) !== "") return undefined;
+    if (this.isGenericDecl(item.typeParams)) return undefined;
+    const attr = item.attributes?.find((a) => a.attr === "export");
+    if (attr === undefined) return undefined;
+    if (attr.mode === "handle") {
+      if (item.kind === "EnumDecl") {
+        if (reportFaceRefusal) {
+          this.error(
+            `#[export(handle)] on '${item.name}' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face`,
+            item.nameSpan,
+            "E0225",
+          );
+        }
+        return "value";
+      }
+      if (item.isValue === true) {
+        if (reportFaceRefusal) {
+          this.error(
+            `#[export(handle)] on '${item.name}' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face`,
+            item.nameSpan,
+            "E0225",
+          );
+        }
+        return "value";
+      }
+      return "handle";
+    }
+    if (attr.mode === "value") return "value";
+    // The bare mark: the explicit mode's default answers handle for a struct
+    // whose inherent impls carry a `pub` method (behavior lives on the type),
+    // value otherwise.
+    if (item.kind === "StructDecl" && item.isValue !== true && hasPubInherentMethod(module, item.name)) {
+      return "handle";
+    }
+    return "value";
   }
 
   /**
@@ -2279,7 +2337,7 @@ return class extends Base {
   checkExportedTypeClosures(module: Module): void {
     for (const item of module.items) {
       if (item.kind !== "StructDecl" && item.kind !== "EnumDecl") continue;
-      if (!this.exportMarkedType(item)) continue;
+      if (!this.exportMarkedType(item, module)) continue;
       const registered = this.ctx.lookup(item.name);
       if (registered === undefined) continue;
       if (item.kind === "StructDecl" && registered.kind === "struct") {
@@ -2491,3 +2549,22 @@ return class extends Base {
 
 };
 }
+
+/**
+ * Whether `module`'s inherent impl blocks for `typeName` declare at least
+ * one `pub` method (a `self` method — the surface the handle face exports).
+ * Trait impls implement their contract's requirements and never count: the
+ * face exports the type's own inherent surface. The textual target head is
+ * enough here — the default reads the declaration shapes, not resolutions.
+ */
+function hasPubInherentMethod(module: Module, typeName: string): boolean {
+  const head = (t: TypeExpr): string => (t.kind === "NamedType" ? t.name.split(".").pop()! : "");
+  return module.items.some(
+    (item) =>
+      item.kind === "ImplDecl" &&
+      (item as ImplDecl).traitName === undefined &&
+      head((item as ImplDecl).targetType) === typeName &&
+      (item as ImplDecl).methods.some((m) => m.isPub && m.params[0]?.isSelf === true),
+  );
+}
+

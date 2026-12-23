@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0248` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0250` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the conversion impls (From, TryFrom) family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -107,6 +107,11 @@ The allocation policy:
   catch a host exception at), E0248 the throws extern's unit-return family
   (a unit-returning `throws` extern — the wrap's Ok arm has no boundary
   spelling on the section's edge alphabet), and the
+  refusal sits at the first allocating call and names the callee), E0249
+  the fn-value boundary family (an `fn` value at an export's parameter or
+  result — the closures-out door serves the extern side only), E0250 the fn
+  invoke set family (a callback's signature member outside the invoke set,
+  or a packed signature past the invoke area's 512 bytes), and the
   next checker family takes the next number after the highest allocated one
   (the designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -191,6 +196,8 @@ The allocation policy:
 | `E0246` | type checker | the throws extern's Result wrap | a `throws`-marked extern group (`extern "ns" throws fn …;`, the boundary catch law — the declared return wraps into `Result[T, JsError]`, the Err arm built from the caught host exception's constructor name and message) whose declared return is already a `Result`: the mark wraps it itself, so a `Result` return would be wrapped twice — declare the plain Ok type and let the mark add the Result |
 | `E0247` | type checker | the throws extern (the optional dispatch) | an extern marked both `optional` and `throws` — the optional dispatch runs inside the module through the `rho_optional` table (`call_indirect`), where no JavaScript boundary exists to catch a host exception at; drop one of the two marks |
 | `E0248` | type checker | the throws extern (the unit return) | a unit-returning `throws` extern — the wrap's Ok arm has no boundary spelling on the section's edge alphabet (nothing crosses for `()`), so the wrapped shape could not be recorded; declare a value return (`-> bool`, answering true), or drop the mark |
+| `E0249` | type checker | the fn-value boundary | an `fn` value at an export's parameter or result — the closures-out door (the registration table and `rho_invoke`) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind |
+| `E0250` | type checker | the fn invoke set | a member of an `fn` parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — `rho_invoke` reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `E0901` | emit | unwind landing pad verification | internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |

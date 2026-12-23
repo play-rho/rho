@@ -4,7 +4,9 @@
  * instantiation doors, the consumer's link-time pruning over the record's
  * per-function callee and segment lists, and the link-time door
  * verification. The section is the truth — every pin here reads a real
- * compiled module through the one reader, never a hand-built one.
+ * compiled module through the one reader, never a hand-built one. The type
+ * registry's legs (item 52 phase 5) instantiate a real core provider and
+ * resolve two separately compiled modules' shared shapes to one id.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -13,9 +15,12 @@ import {
   readRhoAbi,
   pruneLinkedModule,
   verifyLinkDoors,
+  registerLinkTypes,
   signatureContentHash,
   structuralSpelling,
   fnv1a64Hex,
+  CORE_REGISTRY_EXPORT,
+  CORE_TYPE_ID_BASE,
 } from "../src/index.js";
 import type { RhoAbiExport } from "../src/index.js";
 
@@ -25,7 +30,10 @@ function toModule(wasm: Uint8Array): WebAssembly.Module {
 }
 
 /** Compile `source` with `build` gates, failing loudly on anything but clean wasm bytes. */
-function compileOk(source: string, build?: { library?: boolean; libInstantiate?: string[] }): Uint8Array {
+function compileOk(
+  source: string,
+  build?: { library?: boolean; dynamicCore?: boolean; libInstantiate?: string[] },
+): Uint8Array {
   const result = compile(source, { ...(build !== undefined ? { build } : {}) });
   assert.equal(
     result.ok,
@@ -303,5 +311,105 @@ describe("the link: doors, hashes, instantiation lists, pruning, verification", 
     assert.throws(() => verifyLinkDoors(app, new Map([["$twice", twice.signatureHash]])), /no link record/);
     // No doors expected, no record needed.
     verifyLinkDoors(app, new Map());
+  });
+});
+
+/** The three WASI shims, hand-written — the smallest host a static module
+ * needs (spec/abi.md chapter 8); the provider build imports exactly them. */
+const WASI_SHIMS = {
+  wasi_snapshot_preview1: {
+    fd_write(_fd: number, _iovs: number, _len: number, _nwritten: number): number {
+      return 8;
+    },
+    fd_read(_fd: number, _iovs: number, _len: number, _nread: number): number {
+      return 8;
+    },
+    proc_exit(_code: number): void {
+      throw new Error("exit");
+    },
+  },
+};
+
+/** Instantiate a core provider build and return its exports object. */
+async function providerExports(): Promise<Record<string, unknown>> {
+  const result = compile("pub fn anchor() -> i32 {\n  7\n}\n", {
+    build: { coreProvider: true, library: true },
+  });
+  assert.equal(result.ok, true, `the provider build failed: ${result.diagnostics.map((d) => d.message).join("; ")}`);
+  assert.ok(result.wasm, "expected provider wasm bytes");
+  const instance = await WebAssembly.instantiate(result.wasm.slice(), WASI_SHIMS);
+  return instance.instance.exports as Record<string, unknown>;
+}
+
+describe("the type registry: cross-module identity resolves at instantiation", () => {
+  it("the core provider carries the registry intern: one hash answers one id, ids mint from the type-id base", async () => {
+    const core = await providerExports();
+    assert.equal(typeof core[CORE_REGISTRY_EXPORT], "function", "the provider exports the registry intern");
+    const register = core[CORE_REGISTRY_EXPORT] as (hash: bigint) => number;
+    // The identity export still answers beside it (the pair the loader checks).
+    assert.equal(typeof core.__rho_core_version, "function");
+    const hashA = 0x0102030405060708n;
+    const first = register(hashA);
+    const again = register(hashA);
+    assert.equal(first, again, "one hash answers one id whoever asks");
+    assert.equal(first, CORE_TYPE_ID_BASE, "the first minted id is the type-id base");
+    const second = register(0x0fn);
+    assert.equal(second, CORE_TYPE_ID_BASE + 1, "a second shape mints the next id");
+    // The intern stays stable across later registrations: the first hash
+    // still answers its id.
+    assert.equal(register(hashA), first, "the intern is append-only and stable");
+  });
+
+  it("a type two separately compiled modules describe resolves to one id — even from different local tags", async () => {
+    // Library A describes P first (its pool mints 16 for it); library B
+    // describes Q first, so ITS P lands at the next tag — the same shape,
+    // different module-local ids, which is exactly why the registry keys by
+    // the structural content hash and not by a tag or a mangled name.
+    const libA = compileOk(
+      "pub struct P { x: i32, y: i32 }\npub fn area(p: P) -> i32 { p.x * p.y }",
+      { library: true, dynamicCore: true },
+    );
+    const libB = compileOk(
+      "pub struct Q { a: i32 }\npub fn vol(q: Q) -> i32 { q.a }\npub struct P { x: i32, y: i32 }\npub fn area(p: P) -> i32 { p.x + p.y }",
+      { library: true, dynamicCore: true },
+    );
+    const rowsA = readRhoAbi(libA)!.link!.registry;
+    const rowsB = readRhoAbi(libB)!.link!.registry;
+    const pHash = fnv1a64Hex(structuralSpelling(readRhoAbi(libA)!.exports.find((e) => e.name === "area")!.params[0]!));
+    const aRow = rowsA.find((r) => r.hash === pHash)!;
+    const bRow = rowsB.find((r) => r.hash === pHash)!;
+    assert.ok(aRow && bRow, "both modules carry P's registry row, keyed by the same structural hash");
+    assert.notEqual(aRow.tag, bRow.tag, "the two compiles minted P different module-local tags");
+
+    const core = await providerExports();
+    const registration = registerLinkTypes(core, [libA, libB]);
+    const idA = registration.modules[0]!.rows.find((r) => r.hash === pHash)!.id;
+    const idB = registration.modules[1]!.rows.find((r) => r.hash === pHash)!.id;
+    assert.equal(idA, idB, "the shared type resolves to ONE canonical id");
+    assert.ok(idA >= CORE_TYPE_ID_BASE, "the canonical id sits in the registry's id space");
+    // A different shape resolves to a different id: Q's row is not P's.
+    const qHash = fnv1a64Hex(structuralSpelling(readRhoAbi(libB)!.exports.find((e) => e.name === "vol")!.params[0]!));
+    const idQ = registration.modules[1]!.rows.find((r) => r.hash === qHash)!.id;
+    assert.notEqual(idQ, idA, "a different shape mints a different id");
+    // The registry's own answer table lists each distinct shape once.
+    assert.equal(registration.types.length, new Set(registration.types.map((t) => t.hash)).size, "the registered shapes dedup by hash");
+  });
+
+  it("the registration refuses to guess: a core without the intern, a module without the record", async () => {
+    // An exports object without the registry export (a stale provider, or
+    // any non-core object) refuses naming the export and the rebuild.
+    assert.throws(
+      () => registerLinkTypes({}, [compileOk(LIB_SOURCE, LIB_BUILD)]),
+      new RegExp(CORE_REGISTRY_EXPORT),
+    );
+    // A linked module whose bytes carry no link record — the manifest does
+    // not describe what is on disk — refuses naming the rebuild. A program
+    // build never writes the record (its section ends at the optional
+    // records), so a program's bytes stand in for the corrupt artifact.
+    const core = await providerExports();
+    const plain = compileOk("fn main() -> i32 { 0 }");
+    const plainAbi = readRhoAbi(plain)!;
+    assert.ok(plainAbi.link === undefined, "the program build carries no link record");
+    assert.throws(() => registerLinkTypes(core, [plain]), /no readable rho_abi link record/);
   });
 });

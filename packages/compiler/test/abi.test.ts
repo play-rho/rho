@@ -13,6 +13,8 @@ import {
   compileProject,
   RHO_ABI_MAJOR,
   RHO_ABI_MINOR,
+  RHO_CORE_MAJOR,
+  RHO_CORE_MINOR,
   ABI_RECORD,
   ABI_VALUE_KIND_CODES,
   RHO_SCALAR_TS_TYPES,
@@ -272,7 +274,12 @@ function abiPayload(parts: {
     poolPayload.push(kindByte, ...node.body);
   }
   records.push(record(ABI_RECORD.types, poolPayload));
-  records.push(record(ABI_RECORD.exportedTypes, [...u32(exportedTypeIds.length), ...exportedTypeIds.flatMap(u32)]));
+  // The face byte rides every row (ABI 1.5): the hand-built sections are all
+  // value-face rows.
+  records.push(record(ABI_RECORD.exportedTypes, [
+    ...u32(exportedTypeIds.length),
+    ...exportedTypeIds.flatMap((id) => [...u32(id), 0]),
+  ]));
   const exportsPayload: number[] = u32(parts.exports.length);
   for (const exp of parts.exports) {
     exportsPayload.push(...nameBytes(exp.name), exp.kind, ...sig(exp.params, exp.paramNames, exp.result, true));
@@ -374,7 +381,7 @@ describe("abi: readRhoAbi over a real module", () => {
 
   it("carries the ABI version and the compiler version string", () => {
     assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
-    assert.deepEqual(abi.coreVersion, { major: 1, minor: 0 });
+    assert.deepEqual(abi.coreVersion, { major: RHO_CORE_MAJOR, minor: RHO_CORE_MINOR });
     assert.equal(abi.buildId, "");
     assert.equal(abi.compilerVersion, "9.9.9-test");
   });
@@ -582,6 +589,7 @@ describe("abi: absent and synthetic sections", () => {
       ],
       imports: [],
       types: [],
+      handles: [],
       coreVersion: { major: 1, minor: 0 },
       hookPath: false,
       variadicExports: [],

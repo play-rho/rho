@@ -1138,9 +1138,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     cause:
       "the `throws` mark on an extern group (`extern \"ns\" throws fn ...;`) is the boundary's catch law: the declared return type becomes the extern's own `Result[T, JsError]` automatically, the Err arm built from the caught host exception (`JsError { name, message }`). A source-declared Result return leaves the mark nothing to do that it does not already do — the spelling the source wrote would be wrapped AGAIN, a Result whose Ok arm is itself a Result no boundary mapping answers",
     fix:
-      "declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, MyErr]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers",
+      "declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, string]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers",
     example:
-      "extern 'parse' already returns 'Result[i32, MyErr]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
+      "extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
     repro: {
       source:
         'extern "dom" throws fn parse(s: string) -> Result[i32, string];\nfn main() -> i32 { 0 }',
@@ -1158,7 +1158,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "drop one of the two marks: keep `optional` and let a host exception propagate (probe with `externBound` first instead), or drop `optional` so the import exists and the boundary can catch",
     example:
-      "extern 'bonus' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
+      "extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
     repro: {
       source: 'extern "dom" optional throws fn parse(s: string) -> i32;\nfn main() -> i32 { 0 }',
     },
@@ -1178,6 +1178,41 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
     repro: {
       source: 'extern "dom" throws fn ping();\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
+    code: "E0249",
+    name: "fn-value-position",
+    phase: "type checker",
+    family: "the fn-value boundary",
+    summary:
+      "an `fn` value at a host-boundary position that cannot carry one: an export's parameter or result. An fn value crosses OUT to the host only as an extern declaration's parameter",
+    cause:
+      "a closure that crosses to the host is retained by the module's registration table and invoked through the `rho_invoke` specification export — a door only the extern (import) side spells today; an export's surface has no fn-value door yet, so a signature position there cannot carry one",
+    fix:
+      "hand the closure to the host through a declared extern (`extern \"env\" fn onEvent(cb: (i32) -> unit);`) instead of an export, or change the export's signature to a boundary kind",
+    example:
+      "exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind",
+    repro: {
+      source:
+        'extern "env" fn fire(cb: (i32) -> unit);\npub fn make() -> (i32) -> unit {\n  fn(cb: i32) -> unit {}\n}\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
+    code: "E0250",
+    name: "fn-invoke-set",
+    phase: "type checker",
+    family: "the fn invoke set",
+    summary:
+      "a member of an `fn` parameter's signature is outside the invoke set, or the packed signature passes the invoke area: an fn value's parameters and result carry the boundary scalars, string, Bytes and Array[byte] only, packed within 512 bytes",
+    cause:
+      "a closure the host calls runs through `rho_invoke`, which reads its arguments from the module's fixed invoke area — the kinds a host builds and reads through `rho_abi_alloc` alone (the scalars, string, Bytes, Array[byte]); a composite, a collection, a typed scalar array, a nested fn value, or a signature too wide to pack has no invoke-area spelling",
+    fix: "keep the callback's parameters and result to the invoke set (the scalars, string, Bytes, Array[byte]), or carry the richer shape in the closure's captures instead of its signature",
+    example:
+      "extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure",
+    repro: {
+      source:
+        'struct Point { x: i32, y: i32 }\nextern "env" fn fire(cb: (Point) -> i32);\nfn main() -> i32 { 0 }',
     },
   },
   {
@@ -1484,8 +1519,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return) and the next checker family takes the table's next code",
-    next: "E0249",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0250 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families (allocated on master — the double wrap, the optional dispatch and the unit return; the rows land here with the merge), E0249 the fn-value position family, E0250 the fn invoke set family) and the next checker family takes the table's next code",
+    next: "E0251",
   },
   {
     prefix: "E03",

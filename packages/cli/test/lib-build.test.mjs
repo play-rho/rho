@@ -150,7 +150,7 @@ describe("rho build --lib", () => {
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
       assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-      assert.equal(RHO_ABI_MINOR, 3, "abiMinor 3: the link and core records — the writers the link landing put behind every `rho build --lib` module (1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+      assert.equal(RHO_ABI_MINOR, 5, "abiMinor 5: the link and core records (1.3) ride beside 1.2's tuple and element-walking collection kinds and 1.1's panic-hook and variadic-exports records; 1.4 added the fn value kind (code 20, the closures-out slice) and 1.5 the handle kind (code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door)");
       assert.equal(RHO_CORE_MAJOR, 1, "core 1.0: the core counter restarts beside it");
     });
   });
