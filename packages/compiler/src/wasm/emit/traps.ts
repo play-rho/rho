@@ -1,10 +1,10 @@
 // The trap record writer and the checked-operation emitters (bounds, division, overflow), moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
+import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { FN_RHO_TRAP } from "./ordinals.js";
-import { GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES, GLOBAL_TRAP_OFFSET } from "./layout.js";
-import { IrInstr, PANIC_HOOK_FN, PANIC_HOOK_IN, TRACE_STACK_COUNT, TRAP_ENTRY_LIVE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
+import { GLOBAL_LIVE_OBJECTS, GLOBAL_TRAP_OFFSET } from "./layout.js";
+import { IrInstr, PANIC_HOOK_FN, PANIC_HOOK_IN, TRAP_ENTRY_LIVE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
 import { encodeLocals } from "./typetable.js";
 import { rt, smSiteMark } from "./state.js";
 
@@ -681,37 +681,30 @@ export function emitHookFireFromScratch(
 }
 
 /**
- * The instance-entry boundary's state restore, after its own pad ran: the
- * stack budget and the shadow-stack count return to the entry-time values
- * (both are reset by this entry's prologue, so 0 is the entry-time value —
- * the unwind skipped every return path that would have discharged them).
- * A non-instance boundary (the plumbing exports) restores nothing: their
- * callers' entry prologues own the reset.
+ * The instance-entry boundary's state restore lives in fe-unwind.ts
+ * (`restoreEntryState`): it reads ENTRY_SAVED_STACK, the pre-entry counter
+ * the entry's own prologue saved, so the surviving caller frames' exit
+ * discharges stay balanced.
  */
-export function emitEntryRestore(w: ByteWriter, stackOn: boolean, traceOn: boolean): void {
-  if (stackOn) {
-    w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
-  }
-  if (traceOn) {
-    w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
-  }
-}
 
 /**
  * Wrap a FIXED RUNTIME body (the plumbing exports a host may call —
  * `rho_drop`, the boundary allocators, the table doors, the collector and
  * the reset) in the boundary pad: the body's own locals declaration is
  * re-encoded with the six scratch i32 slots appended, the try_table's
- * catch_all_ref covers the original instructions, and the landing writes
- * the record from the caught payload and terminates. No hook fire and no
- * state restore here: these boundaries are not instance entries (their
- * callers' prologues own the resets), and the panic hook's law names the
- * instance entries as the fire sites.
+ * clauses route the trap tag to the record-writing landing and everything
+ * else (a foreign tag — none of rho's own throws, but a host door sees
+ * what a host hands it) to the bare terminator, and the trap landing
+ * writes the record from the caught payload. No hook fire and no state
+ * restore here: these boundaries are not instance entries (their callers'
+ * prologues own the resets), and the panic hook's law names the instance
+ * entries as the fire sites.
  *
  * The shapes are the same blocks the FuncEmitter writes (see the header):
  * `block A (void) > block C (trap landing, the multi-value blocktype) >
- * block D (result exnref) > try_table { catch_all_ref 0 }`, body, `br 2`,
- * D's landing (drop, unreachable), C's landing (record, unreachable).
+ * block D (result exnref) > try_table { catch trapTag 1, catch_all_ref 0 }`,
+ * body, `br 2`, D's landing (drop, unreachable), C's landing (record,
+ * unreachable).
  */
 export function wrapRuntimeBodyWithBoundary(
   body: Uint8Array,
@@ -756,8 +749,9 @@ export function wrapRuntimeBodyWithBoundary(
   w.byte(OP_BLOCK).s32(parts.trapBlockType); // C — the trap landing (6 x i32)
   w.byte(OP_BLOCK).byte(REFTYPE_EXNREF); // D — the foreign-tag landing (exnref)
   w.byte(OP_TRY_TABLE).byte(BLOCK_VOID);
-  w.u32(1); // one clause
-  w.byte(CATCH_CATCH_ALL_REF).u32(0); // catch_all_ref -> D (clause-relative: 0 = D)
+  w.u32(2); // the typed trap-tag clause + the catch_all_ref
+  w.byte(CATCH_CATCH).u32(parts.trapTag).u32(1); // trap -> C (clause-relative: 1 = C)
+  w.byte(CATCH_CATCH_ALL_REF).u32(0); // everything else -> D (clause-relative: 0 = D)
   w.raw(instrs); // the original body's instructions (its `end` stripped)
   w.byte(OP_END); // end try_table
   w.byte(OP_BR).u32(2); // normal completion: inside D, 0=D 1=C 2=A

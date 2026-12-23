@@ -6,7 +6,7 @@ import { DebugStepLocal, IrFunc, IrInstr, PANIC_HOOK_IN, TRACE_STACK_COUNT, TRAP
 import { EmitStep } from "./reach.js";
 import { FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
 import { FnPlan, InlineAccess } from "./plan.js";
-import { GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
+import { ENTRY_SAVED_STACK, GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
 import { TRAP_ENTRY_LIVE } from "../../ir.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WasmVal, groupTypeMembers } from "../../types.js";
@@ -481,7 +481,15 @@ export class FuncEmitter {
       if (this.resetStackBytes) {
         // The instance-entry reset (see resetStackBytes): a trap unwinds the
         // whole wasm stack without running any return path, so the counter
-        // would stay wherever the trap found it.
+        // would stay wherever the trap found it. The unwind build saves the
+        // counter FIRST (item 129): the entry's boundary restores THIS value
+        // when its unwinding terminates — the pre-entry counter, whose
+        // surviving callers' exit discharges still count on their own
+        // charges — not 0 (see ENTRY_SAVED_STACK). One straight-line store,
+        // unwind builds only; abort builds keep today's bytes.
+        if (unwindEmit) {
+          this.w.byte(OP_I32_CONST).s32(ENTRY_SAVED_STACK).byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES).byte(OP_I32_STORE).u32(2).u32(0);
+        }
         this.w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
       }
       // Prologue: charge this frame, then trap (kind 4) when the charge would

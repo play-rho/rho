@@ -6,12 +6,13 @@
 // depths, the IR bodies and pads (emitList), and the instance-entry
 // boundary's record write, state restore and hook fire.
 
-import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_CALL, OP_DROP, OP_END, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_THROW_REF, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
+import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_CALL, OP_DROP, OP_END, OP_GLOBAL_SET, OP_I32_CONST, OP_I32_LOAD, OP_I32_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_THROW_REF, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
 import { ByteWriter, valTypeByte, ValType } from "../encoder.js";
-import { IrFunc, IrInstr } from "../../ir.js";
+import { IrFunc, IrInstr, TRACE_STACK_COUNT } from "../../ir.js";
 import { flattenWasmResults, groupTypeMembers } from "../../types.js";
 import { exitTagEmit, fnProcExitHost, hookFireName, stackEmit, traceEmit, trapBlockTypeEmit, trapTagEmit, unwindBlockTypesEmit, unwindEmit } from "./state.js";
-import { emitEntryRestore, emitHookFireFromScratch, emitRecordStoresFromScratch } from "./traps.js";
+import { ENTRY_SAVED_STACK, GLOBAL_STACK_BYTES } from "./layout.js";
+import { emitHookFireFromScratch, emitRecordStoresFromScratch } from "./traps.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 
 // The fragment contract is a type-only interface merged into the class (see
@@ -93,6 +94,30 @@ function blockAResultsBytes(this: FuncEmitterUnwind, results: number[]): number[
   return [...w.bytes];
 }
 
+/**
+ * The instance-entry boundary's state restore, after its own pad ran. The
+ * stack counter returns to the SAVED pre-entry value (the entry's prologue
+ * stored `g_stack` into ENTRY_SAVED_STACK before its reset, funcemitter.ts)
+ * — not to 0: the frames that survive this boundary (a host shim recovered
+ * a re-entrant export's trap, the caller continues) still discharge their
+ * own charges on their exits, and 0 would underflow the first survivor's
+ * discharge into a wrapped counter the next checked push then refuses. The
+ * trace count restarts from 0 — the entry's prologue reset it, the unwind
+ * skipped every return path's guarded pop, and every survivor's own pop is
+ * guarded against an empty count. A non-instance boundary (the plumbing
+ * exports) restores nothing: their callers' entry prologues own the state.
+ */
+function restoreEntryState(this: FuncEmitterUnwind): void {
+  const w = this.w;
+  if (stackEmit.on && this.resetStackBytes) {
+    w.byte(OP_I32_CONST).s32(ENTRY_SAVED_STACK).byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+  }
+  if (traceEmit && this.resetTraceCount) {
+    w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  }
+}
+
 export function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | undefined, boundary: boolean): void {
   const w = this.w;
   const scratch = this.padScratchBase!;
@@ -150,10 +175,7 @@ export function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | 
     w.byte(OP_END); // end C — the landing carries the six record words
     for (let i = 5; i >= 0; i--) w.byte(OP_LOCAL_SET).u32(scratch + i);
     if (pad !== undefined) this.emitList(pad);
-    // The entry-time state restore: this entry's prologue reset both
-    // counters, and the unwind skipped every return path that would have
-    // discharged them — 0 is the entry-time value.
-    emitEntryRestore(w, stackEmit.on && this.resetStackBytes, traceEmit && this.resetTraceCount);
+    restoreEntryState.call(this);
     emitRecordStoresFromScratch(w, scratch);
     emitHookFireFromScratch(w, (name) => this.funcIndices.get(name)!, hookFireName, scratch);
     w.byte(OP_UNREACHABLE);
@@ -162,7 +184,7 @@ export function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | 
       w.byte(OP_END); // end B — the landing carries the status word
       w.byte(OP_LOCAL_SET).u32(scratch);
       if (pad !== undefined) this.emitList(pad);
-      emitEntryRestore(w, stackEmit.on && this.resetStackBytes, traceEmit && this.resetTraceCount);
+      restoreEntryState.call(this);
       w.byte(OP_LOCAL_GET).u32(scratch);
       w.byte(OP_CALL).u32(fnProcExitHost);
       // proc_exit never returns on a process host; on an embedder the host
