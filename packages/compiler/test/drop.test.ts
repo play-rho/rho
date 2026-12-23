@@ -625,8 +625,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-<<<<<<< HEAD
-`, bytes: 8862, sha256: "PLACEHOLDER" },
+`, bytes: 8862, sha256: "912bcf9da8cca6838e400b8b57b972ef481612a700643eafbee953be38697068" },
   ];
 
   for (const pin of PINS) {

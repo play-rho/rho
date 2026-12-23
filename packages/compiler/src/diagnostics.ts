@@ -1140,7 +1140,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, MyErr]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers",
     example:
-      "extern 'parse' already returns 'Result[i32, MyErr]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
+      "extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
     repro: {
       source:
         'extern "dom" throws fn parse(s: string) -> Result[i32, string];\nfn main() -> i32 { 0 }',
@@ -1158,7 +1158,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "drop one of the two marks: keep `optional` and let a host exception propagate (probe with `externBound` first instead), or drop `optional` so the import exists and the boundary can catch",
     example:
-      "extern 'bonus' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
+      "extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
     repro: {
       source: 'extern "dom" optional throws fn parse(s: string) -> i32;\nfn main() -> i32 { 0 }',
     },
@@ -1227,7 +1227,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "pass the handle (an assignment copies the reference, one more module-side reference on the same host object), or clone the DATA you need out of the host object through its declared members instead of the handle itself; drop the `pub`/`#[export]` mark, spell a namespace of the host's own, and keep handles out of types a `toJson`/`show` synthesis must walk",
     example:
-      "cannot clone a value of type 'Element' — an extern handle is a capability (E0248): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
+      "cannot clone a value of type 'Element' — an extern handle is a capability (E0251): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
     repro: {
       source:
         'extern "dom" class Element {\n  new();\n  get tag() -> string;\n}\nfn main() -> i32 {\n  let a = Element.new();\n  let b = a.clone();\n  return 0;\n}',

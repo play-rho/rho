@@ -990,10 +990,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // An IMPORT row carrying an object shape (a composite, or a handle —
     // item 80's [RC][ns][id] record) has the host BUILD the value on the
     // way in: the shell allocator exports beside the boundary, the same
-    // law an export-side composite keeps. A `throws` extern's auto Result
-    // result is itself a composite (the boundary's wrapper builds the Ok
-    // arm and the caught Err arm through `rho_abi_alloc_obj` shells), so
-    // the result-composite arm of this law pulls the allocator for it too.
+    // law an export-side composite keeps (a throws extern's auto Result
+    // result is itself a composite, and rides the same arm).
     const resultValue = fn.wasmRet === "none" ? undefined : boundaryAbiValue(fn.retType);
     if (
       fn.params.some((p) => {
