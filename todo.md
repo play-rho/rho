@@ -977,34 +977,6 @@ list is on the site's library pages with its reason.
 
 ## Toolchain, site and documentation
 
-### 112. The LSP's expected surface
-
-**Why.** The server has hover, completion, signature help, definition,
-references, rename, symbols, semantic tokens, inlay hints of one kind,
-quick fixes, folding, selection, highlight, call hierarchy and links —
-and no parameter-name inlay hints, no configuration of any kind, auto
-import as a quick fix rather than part of completion, no type hierarchy,
-declaration or type definition, semantic tokens without range/delta, no
-Testing panel (the `rho test` runner is invisible to the editor), a debugger
-without `setVariable` or conditional breakpoints, and a hand-written JSON-RPC
-client in the extension instead of `vscode-languageclient`.
-
-**Change.** Parameter-name inlay hints at call sites (quiet on
-single-argument calls and where overload resolution is uncertain, the
-roadmap's rule); `workspace/configuration` and `initializationOptions`
-(`rho.inlay.*`, `rho.lint.*`, `rho.format.*`); auto-import through
-completion's `additionalTextEdits`; `typeHierarchy`, `declaration`,
-`typeDefinition`; semantic tokens `range` and `delta`; the Testing panel
-(`TestController` over `rho test --list`, run and debug through `rho-dap`);
-`setVariable` and conditional breakpoints in the debugger;
-`vscode-languageclient` for cancel, progress and dynamic registration.
-
-**Acceptance.** The LSP suite pins each (inlay kinds, configuration
-change re-publishing, completion with an import edit, a `relatedInformation`
-note, the Testing panel's run and debug in the VS Code integration test,
-a conditional breakpoint in the DAP test); the feature-parity test lists
-the new capabilities.
-
 ### 116. The CLI's machine-readable surface
 
 **Why.** `test` has no JUnit or JSON reporter, `lint` no SARIF or JSON,
@@ -1614,7 +1586,7 @@ Wave 4 — performance
 Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·
   55 the site follows the placement ·
-  112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
+  116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·
   123's document pass · 51 the libraries' module pages
 ```
