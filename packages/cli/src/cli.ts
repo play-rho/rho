@@ -1582,6 +1582,7 @@ function writeWebGlue(
       wasmName: basename(output),
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+      ...(web?.results !== undefined ? { results: web.results } : {}),
       ...(debug !== undefined ? { debug } : {}),
       ...(sourceMap !== undefined ? { sourceMap } : {}),
     });
@@ -1689,6 +1690,7 @@ function writeLibPackage(
       moduleName: moduleTsName,
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+      ...(web?.results !== undefined ? { results: web.results } : {}),
       wasmName: `${name}.wasm`,
       dynamic,
     });

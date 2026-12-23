@@ -166,3 +166,112 @@ describe("web glue: composite and typed-array extern parameters", () => {
     });
   });
 });
+
+// The `throws` extern groups (`extern "ns" throws fn ...;`): the boundary's
+// catch law. A host exception does not end the rho call — the generated
+// wrapper catches it and answers the extern's own `Result[T, JsError]`
+// (the checker wrapped the declared return; `JsError { name, message }`
+// carries the exception's constructor name and message text). A group
+// without the mark keeps the default law: the exception propagates.
+
+const THROWS_SOURCE = [
+  'extern "dom" throws fn parse(s: string) -> i32;',
+  'extern "dom" fn raw(s: string) -> i32;',
+  "pub fn run(x: i32) -> string {",
+  "  let r = parse(\"boom\");",
+  "  match r {",
+  "    Ok(v) => \"ok\",",
+  "    Err(e) => e.name + \"|\" + e.message,",
+  "  }",
+  "}",
+  "pub fn rawCall(x: i32) -> i32 { raw(\"x\") }",
+  "",
+].join("\n");
+
+describe("web glue: throws externs (the boundary catch law)", () => {
+  it("a throwing host is caught into the Result with its name and message", async () => {
+    await inScratch(async (dir) => {
+      const { app } = await buildAndLoad(dir, THROWS_SOURCE, {
+        imports: {
+          dom: {
+            parse: (s) => {
+              throw new TypeError("bad input: " + s);
+            },
+            raw: () => 1,
+          },
+        },
+      });
+      // The Err arm carries BOTH facts readable in rho: the constructor
+      // name ("TypeError") and the message text — a host TypeError and any
+      // other failure are distinguishable without parsing anything else.
+      assert.equal(app.run(1), "TypeError|bad input: boom");
+      assert.equal(app.liveObjects(), 0, "the caught Err's tree released cleanly");
+    });
+  });
+
+  it("the Ok arm crosses wrapped: the host's plain answer reaches rho", async () => {
+    await inScratch(async (dir) => {
+      const source = [
+        'extern "dom" throws fn parse(s: string) -> i32;',
+        "pub fn run(x: i32) -> i32 {",
+        "  match parse(\"hi\") {",
+        "    Ok(v) => v,",
+        "    Err(_) => -1,",
+        "  }",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(join(dir, "mod.rho"), source);
+      const build = rho("build", join(dir, "mod.rho"), "-o", join(dir, "mod.wasm"), "--web", "--dts");
+      assert.equal(build.status, 0, build.stderr);
+      const glue = await import(pathToFileURL(join(dir, "mod.js")));
+      const app = await glue.loadMod(readFileSync(join(dir, "mod.wasm")), {
+        imports: { dom: { parse: (s) => s.length } },
+      });
+      assert.equal(app.run(1), 2, "the Ok arm carried the host's answer");
+      assert.equal(app.liveObjects(), 0);
+    });
+  });
+
+  it("a group without the mark keeps the default law: the exception propagates", async () => {
+    await inScratch(async (dir) => {
+      const { app } = await buildAndLoad(dir, THROWS_SOURCE, {
+        imports: {
+          dom: {
+            parse: () => 0,
+            raw: () => {
+              throw new RangeError("raw exploded");
+            },
+          },
+        },
+      });
+      assert.throws(() => app.rawCall(1), /raw exploded/, "the unmarked extern's throw is not caught");
+    });
+  });
+
+  it("the declarations spell the Ok arm, the JsError shape and the catch law", async () => {
+    await inScratch(async (dir) => {
+      const { dts } = await buildAndLoad(dir, THROWS_SOURCE, {
+        imports: { dom: { parse: () => 0, raw: () => 0 } },
+      });
+      // The imports interface spells the plain Ok arm (the host answers the
+      // value; the boundary catches) and the JsError interface declares.
+      assert.match(dts, /"parse"\(s: string\): number;/, JSON.stringify(dts));
+      assert.match(dts, /export interface ModJsError \{/, "the caught exception's shape declares");
+      assert.match(dts, /name: string;/);
+      assert.match(dts, /message: string;/);
+      assert.match(dts, /THROWS extern/i, "the header names the catch law");
+    });
+  });
+
+  it("the double wrap refuses by name through the CLI (E0246)", async () => {
+    await inScratch(async (dir) => {
+      const source = 'extern "dom" throws fn parse(s: string) -> Result[i32, string];\nfn main() -> i32 { 0 }\n';
+      writeFileSync(join(dir, "mod.rho"), source);
+      const build = rho("build", join(dir, "mod.rho"), "-o", join(dir, "mod.wasm"));
+      assert.equal(build.status, 1);
+      assert.match(build.stderr, /E0246/, JSON.stringify(build.stderr));
+      assert.match(build.stderr, /wrapped twice/);
+    });
+  });
+});

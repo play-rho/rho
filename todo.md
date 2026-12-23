@@ -351,29 +351,6 @@ disposes it and the live-object count returns to zero; a use after
 management) releases it; the boundary fuzz covers the handle kind; the
 `.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
 
-### 82. JS exceptions as `Result`, `Result` as a value
-
-**Why.** A host function that throws ends the rho call with a bare JS
-exception the rho side cannot see; on the other side a `Result`'s `Err`
-always throws a `RhoError`, so an expected failure in a hot loop (a parse
-miss) pays an exception and a `try/catch` that cannot tell a `TypeError`
-(argument wrong) from a business error. (The `dynamic` value type this
-item once carried is item 132.)
-
-**Change.** (1) A declared extern's group may be `throws`-marked
-(`extern "dom" throws fn …`): a host exception is caught at the boundary
-and surfaces as the extern's `Result[T, JsError]`, with `JsError {
-name, message }` and a trap mode for groups that should not catch.
-(2) `[web.results] name = "value"` per export: `Err` answers
-`{ ok: true, value } | { ok: false, error }` instead of throwing; the
-default stays `"throw"`. The `dynamic` value type this item once carried
-is item 132, split out so this item lands whole.
-
-**Acceptance.** A throwing extern is caught into `Result` with the name
-and message; a `"value"`-mode export answers both arms and its `.d.ts`
-carries the union; a host `TypeError` and a business `Err` are
-distinguishable on the JS side without parsing a message.
-
 ### 83. Asynchronous calls
 
 **Why.** No host call can be asynchronous: a Promise-returning extern has
@@ -1119,7 +1096,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 Wave 2 — the boundary
   52 (5) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
-  82 exceptions and results as values · 84 declaration polish ·
+  84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·
   126 the component face (the landed tuple and
   collection kinds serve it; after 81 settles the handles)

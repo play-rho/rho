@@ -933,6 +933,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       hasRichBoundary = true;
       hasRichExternResult = true;
     }
+    // A `throws` extern's auto Result result is a COMPOSITE the boundary's
+    // wrapper builds host-side (the Ok arm and the caught Err arm both go
+    // through `rho_abi_alloc_obj` shells), so its import pulls the shell
+    // allocator beside the plain one — the same law an export's composite
+    // crossing lives by.
+    const extResult =
+      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    if (fn.extern?.throws === true && extResult !== undefined && isComposite(extResult)) {
+      hasObjBoundary = true;
+    }
   }
   if (hasRichBoundary) {
     called.add("rho_abi_alloc");

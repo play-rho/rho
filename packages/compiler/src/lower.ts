@@ -150,6 +150,7 @@ function externStub(sig: FnSignature, lowerer: Lowerer): IrFunc {
       name: externField.name,
       ...(externField.wasmName !== undefined ? { wasmName: externField.wasmName } : {}),
       ...(optional !== undefined ? { optional } : {}),
+      ...(externField.throws === true ? { throws: true } : {}),
     },
   };
 }
