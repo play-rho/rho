@@ -592,31 +592,6 @@ note, the Testing panel's run and debug in the VS Code integration test,
 a conditional breakpoint in the DAP test); the feature-parity test lists
 the new capabilities.
 
-### 117. Packaging: incremental builds, API stability, publishing
-
-**Why.** Builds are whole-project (a watch mode landed, no invalidation by
-file or function, no cache, no scaling test on a large code base); no
-tool diffs a package's public API between releases against semver; and
-the publish shape is built and tested but the flow — npm, the VS Code
-Marketplace — is unwritten (the word to publish is the owner's, section
-"Owner decisions"). Installing dependencies is npm's job and stays
-there: `rho.toml` carries no registry resolution, no git resolution and
-no lockfile (`manifest.ts` says so), and a binary package is a `*.wasm`
-and its section (the decisions table) — no intermediate form is shipped.
-
-**Change.** Incremental and parallel builds over the compile cache (item
-114) with invalidation by file and function and a scaling test on a
-synthetic 2,000-file project; `rho api diff <from> <to>` classifying each
-public-API change against `spec/versions.md`; the publishing runbooks
-(`rho package`'s tarball, the npm dist-tag law of `spec/versions.md`, the
-Marketplace package) in `docs/release-gates.md`.
-
-**Acceptance.** The scaling test's compile time is recorded and the
-regression gate watches it; an incremental rebuild after a one-function
-edit re-emits that function and its callers only; `rho api diff`
-classifies a sample of breaking, additive and patch changes correctly;
-the runbooks' steps are the ones the release workflow runs.
-
 ### 118. CI: the engine matrix as GitHub Actions legs
 
 **Why.** The engine matrix is measured by hand (`tools/enginematrix.mjs`
@@ -937,6 +912,30 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 117: packaging — incremental builds, API stability, publishing.
+  The function-level reuse layer over the compile cache (item 114's
+  cache, compiler incremental.ts, ProjectOptions.reuse): a function's
+  lowering inputs fingerprint (its checked declaration, the checker's
+  resolved view, every resolved callee — recursively), an edit
+  re-lowers the edited function and its callers only and replays every
+  other function's recorded delta, and the rebuilt module is pinned
+  byte-identical to a from-scratch compile; the watch loop and the
+  vite, esbuild and webpack plugins hold one cache per project across
+  rebuilds, rho dts runs the declaration pass over a worker pool once a
+  tree is big enough printing the serial pass's exact lines, and
+  lab/incremental-scaling.mjs records the 2,000-file numbers (a leaf
+  edit re-lowers 3 of 22,002 functions, bytes identical) under the fast
+  suite's incremental-scaling gate. `rho api diff <from.wasm>
+  <to.wasm>` classifies two builds' rho_abi tables by the versioning
+  policy's classes — breaking, additive, patch — exit 0 only
+  additive/patch, the classification pinned on modules the real
+  compiler built, the policy's enforcement section stating the tool is
+  in (spec/versions.md). The publishing runbooks in
+  docs/release-gates.md — rho package's zip, the npm dist-tag law, the
+  Marketplace package — each written as the steps the release workflow
+  actually runs; the word to publish stays the owner's, nothing
+  uploaded by the flow.
+
 Landed — 129: unwinding traps — `[build] panic = "abort" | "unwind"`
   joins the manifest and the profiles, `abort` the default (the floor
   measurement, lab/results/exception-handling.json, found wasmtime 40
@@ -963,6 +962,7 @@ Landed — 129: unwinding traps — `[build] panic = "abort" | "unwind"`
   gap-free), and the size cost is recorded once in
   lab/results/unwind-pads.json (116 bytes one-time, 546 over nine
   cleanup-carrying functions, 8.3%).
+
 
 Landed — 99: the pass widenings. Hoist stages B+C (the header-neutral
   kinds, the per-receiver alias judge), the counting-loop unroll's init
@@ -1089,7 +1089,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
-  112 LSP surface · 117 packaging · 118 CI matrix ·
+  112 LSP surface · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·
   123's document pass
 ```

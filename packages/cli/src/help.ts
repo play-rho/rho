@@ -126,6 +126,23 @@ const COMMAND_MANUALS: CommandManual[] = [
     exit: "Exit status: 0 the module emitted; 1 a compile failure, an unreadable file, or a module-content refusal; 2 a usage refusal — an unknown flag, a bad flag value, an input or project that does not resolve.",
   },
   {
+    name: "api",
+    usage: "api diff <from.wasm> <to.wasm>",
+    summary: "Diff two builds' public API surfaces and classify every change against spec/versions.md",
+    options: [
+      { flag: "<from.wasm> <to.wasm>", text: "the two builds to compare — any rho modules with a readable rho_abi section" },
+    ],
+    notes: [
+      "The diff reads the section's export, type and import tables and classifies every change by the versioning policy's classes: breaking (an export removed, renamed or whose signature, parameter names, callability or variadic shape changed; an exported type removed or reshaped; an import added or signature-moved), additive (an export or exported type added; an import removed — the host's obligations shrink), patch (a trailing parameter's default value changed — invisible to a caller that spells its arguments).",
+      "One line per change, then a summary tally. Exit 0 when only additive/patch changes were found; exit 1 when a breaking change is present — the gate the release checklist runs before a version is called.",
+    ],
+    examples: [
+      { line: "rho api dist/app-0.1.0.wasm dist/app-0.2.0.wasm", comment: "classify the release-to-release surface changes" },
+      { line: "rho api old.wasm new.wasm", comment: "exit 0 only when nothing broke" },
+    ],
+    exit: "Exit status: 0 only additive/patch changes; 1 a breaking change or a module without a readable rho_abi section (named on stderr); 2 a usage refusal — an unknown flag, a missing or extra module, an unreadable file.",
+  },
+  {
     name: "abi",
     usage: "abi <file.wasm> [--out <dir>]",
     summary: "Spell a module's rho_abi section out: declarations, abi.json, capabilities, doors",

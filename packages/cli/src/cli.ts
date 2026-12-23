@@ -121,7 +121,8 @@ import {
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
 import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
-import { manifestTextOf, writeStandaloneDeclarations } from "./embed.js";
+import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
+import { manifestTextOf, writeStandaloneDeclarations, type StandaloneDeclarationsOptions } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
 import { envBridgeWat, processBridgeWat } from "./envbridge.js";
 import { unifiedDiff } from "./diff.js";
@@ -8490,6 +8491,64 @@ async function runCommand(): Promise<void> {
     process.exit(0);
   }
 
+  if (cmd === "api") {
+    // `rho api diff <from.wasm> <to.wasm>` — the API stability tool
+    // spec/versions.md's "tooling tomorrow" names: two builds' public
+    // surfaces, every change classified against the versioning policy's
+    // classes. Exit 0 only additive/patch; exit 1 breaking (or a module
+    // without a readable section); 2 a usage refusal, the global shape —
+    // the command takes exactly the subcommand and two positional modules,
+    // so a flag-shaped argument is refused in the standard spelling.
+    for (const arg of args.slice(1)) {
+      if (arg.startsWith("-") && arg !== "-" && arg !== "--") {
+        console.error(`error: unknown flag '${arg}' for 'rho api'`);
+        console.error("accepted flags: none — 'rho api diff' takes two positional modules");
+        console.error("run 'rho help api' for this command's manual");
+        process.exit(USAGE_EXIT);
+      }
+    }
+    if (args[1] !== "diff") {
+      console.error("error: 'rho api' spells one subcommand — rho api diff <from.wasm> <to.wasm>");
+      process.exit(USAGE_EXIT);
+    }
+    const from = args[2];
+    const to = args[3];
+    if (from === undefined || to === undefined) {
+      console.error("error: 'rho api diff' needs two modules — rho api diff <from.wasm> <to.wasm>");
+      process.exit(USAGE_EXIT);
+    }
+    if (args[4] !== undefined) {
+      console.error(`error: unexpected argument '${args[4]}' — rho api diff <from.wasm> <to.wasm> takes two modules`);
+      process.exit(USAGE_EXIT);
+    }
+    const readSide = (input: string) => {
+      const wasmPath = resolve(process.cwd(), input);
+      let bytes: Uint8Array;
+      try {
+        bytes = readFileSync(wasmPath);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to read '${displayPath(wasmPath)}': ${msg}`);
+        process.exit(USAGE_EXIT);
+      }
+      let refusal: string | undefined;
+      const abi = readRhoAbi(bytes, { refuse: (reason) => (refusal = reason) });
+      if (abi === undefined) {
+        console.error(
+          `error: '${displayPath(wasmPath)}' carries no readable rho_abi section${refusal !== undefined ? ` (${refusal})` : ""} — both sides must be modules the rho compiler built`,
+        );
+        process.exit(1);
+      }
+      return abi;
+    };
+    const fromAbi = readSide(from);
+    const toAbi = readSide(to);
+    const changes = diffAbi(fromAbi, toAbi);
+    for (const change of changes) console.log(renderChange(change));
+    console.log(renderTally(changes));
+    process.exit(hasBreaking(changes) ? 1 : 0);
+  }
+
   if (cmd === "abi") {
     // `rho abi <file.wasm>` — the module's self-description, spelled out for
     // a consumer that holds only the bytes: the declarations (.d.ts), the
@@ -8602,20 +8661,68 @@ async function runCommand(): Promise<void> {
     const files = rhoSourcesUnderRoot(root);
     let written = 0;
     let skipped = 0;
-    for (const file of files) {
-      const before = existsSync(`${file}.d.ts`);
-      writeStandaloneDeclarations(file, {
-        host: "cli",
-        mode: "release",
-        config: manifest !== undefined ? manifest.filePath : null,
-        stdSetting: "[dependencies] std = false in rho.toml",
-        generator: "@play-rho/cli",
-      });
-      if (existsSync(`${file}.d.ts`) || before) {
-        written++;
-        if (!before) console.log(`wrote ${displayPath(`${file}.d.ts`)}`);
-      } else {
-        skipped++;
+    const opts: StandaloneDeclarationsOptions = {
+      host: "cli",
+      mode: "release",
+      config: manifest !== undefined ? manifest.filePath : null,
+      stdSetting: "[dependencies] std = false in rho.toml",
+      generator: "@play-rho/cli",
+    };
+    // The pass runs parallel over the worker pool when the tree is big
+    // enough to amortize the worker startup (the bundler plugins run this at
+    // build start, so a fresh checkout's first build pays it). Every worker
+    // compiles through the SAME `.rho-cache/` — entries land by rename, so
+    // concurrent compiles share it safely — and the parent prints the
+    // per-file lines in file order, whatever the workers' scheduling, so the
+    // parallel pass's output is byte-identical to the serial pass's.
+    // `RHO_DTS_SERIAL=1` pins the serial pass (CI, debugging).
+    const parallel =
+      process.env.RHO_DTS_SERIAL !== "1" && files.length >= 8;
+    if (parallel) {
+      const workers = Math.max(2, Math.min(availableParallelism(), Math.ceil(files.length / 8)));
+      const workerUrl = new URL("./dts-worker.js", import.meta.url);
+      const shares: string[][] = Array.from({ length: workers }, () => []);
+      files.forEach((file, i) => shares[i % workers]!.push(file));
+      const outcomes = await Promise.all(
+        shares.map(
+          (share) =>
+            new Promise<{ file: string; written: boolean; fresh: boolean }[]>((resolveWorker, rejectWorker) => {
+              const worker = new Worker(workerUrl, {
+                workerData: { files: share, opts },
+                stdout: true,
+                stderr: true,
+              });
+              worker.once("message", (message: { ok: boolean; outcomes: { file: string; written: boolean; fresh: boolean }[] }) => {
+                if (message.ok) resolveWorker(message.outcomes);
+                else rejectWorker(new Error("the declaration worker failed"));
+              });
+              worker.once("error", rejectWorker);
+            }),
+        ),
+      );
+      const byFile = new Map<string, { written: boolean; fresh: boolean }>();
+      for (const share of outcomes) {
+        for (const outcome of share) byFile.set(outcome.file, outcome);
+      }
+      for (const file of files) {
+        const outcome = byFile.get(file);
+        if (outcome !== undefined && outcome.written) {
+          written++;
+          if (outcome.fresh) console.log(`wrote ${displayPath(`${file}.d.ts`)}`);
+        } else {
+          skipped++;
+        }
+      }
+    } else {
+      for (const file of files) {
+        const before = existsSync(`${file}.d.ts`);
+        writeStandaloneDeclarations(file, opts);
+        if (existsSync(`${file}.d.ts`) || before) {
+          written++;
+          if (!before) console.log(`wrote ${displayPath(`${file}.d.ts`)}`);
+        } else {
+          skipped++;
+        }
       }
     }
     const pluralW = written === 1 ? "" : "s";

@@ -46,6 +46,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, relative, resolve, sep } from "node:path";
 import {
   compileProject,
+  FunctionReuseCache,
   locateDiagnostic,
   offsetToLineCol,
   type EmitOptions,
@@ -220,6 +221,13 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
   let errors = 0;
   /** The manifest the last build resolved, when project mode has one in hand. */
   let manifest: Manifest | null = null;
+  /**
+   * The session's function-reuse cache (the compiler's incremental
+   * lowering): rebuilds re-lower only the functions whose lowering inputs
+   * moved — an edited function and its callers — and replay the rest,
+   * verified. One cache per watch session; a fresh `rho watch` starts cold.
+   */
+  const reuse = new FunctionReuseCache();
 
   let stopping = false;
   let building = false;
@@ -487,6 +495,7 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
       build: emitOptions(manifest !== null ? manifest.build : DEFAULT_BUILD, manifest?.host.target),
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),
+      reuse,
     });
     const ms = performance.now() - started;
     const result = project.result;

@@ -308,8 +308,13 @@ prerelease version publishes under `alpha`, never `latest`), the ABI
 reader's version refusal, the std version-line pin, the diagnostics
 census, and the freeze gate (`tools/freeze-check.mjs`, the
 changelog-calm and syntax-index legs of the criterion above;
-docs/release-gates.md's `freeze` row). Still open (the
-"API stability tooling"): a check that diffs each package's public API
-between releases and classifies every change against this policy — until
-it lands, the changelog plus this document are the classification of
-record, and a reviewer cites them by name.
+docs/release-gates.md's `freeze` row). The "API stability tooling" is
+in: `rho api diff <from.wasm> <to.wasm>` diffs two builds' public
+surfaces (the `rho_abi` section's export, type and import tables) and
+classifies every change by this policy's classes — breaking, additive,
+patch — exiting 0 only additive/patch and 1 breaking; a release runs it
+against the previous module before a version is called
+(docs/release-gates.md's runbooks), and where a change never reaches a
+binary surface — source-only rows of a package's API — the changelog
+plus this document remain the classification of record, and a reviewer
+cites them by name.
