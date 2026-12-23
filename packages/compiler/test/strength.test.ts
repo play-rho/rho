@@ -131,6 +131,47 @@ ${buildList(4)}
 }`);
     assert.equal(value, (0 + 2 + 4 + 6) * 2);
   });
+
+  it("the start form reads its write-once snapshots, not a re-derivation over a multi-write local", async () => {
+    // THE FROZEN-VALUE LAW (the item-99 stage-C shape): the second loop's
+    // induction starts at `intStart + intLen + 1`, where `intLen = i -
+    // intStart` was computed from a MULTI-WRITE `i` that a later loop
+    // advances again. The register base must read the frozen snapshots —
+    // with the old descent the resolver canceled `i - intStart` into the
+    // constant 0, dropped the intLen term from the base, and every read
+    // landed intLen elements early. The push in the loop is what lets the
+    // stage-C hoist qualify it (the push's args share no root with cs),
+    // which is what makes the register reachable here at all.
+    const src = `fn fracSum(text: string) -> i32 {
+  let cs = text.chars();
+  let n = cs.len();
+  let mut i = 0;
+  let intStart = 0;
+  while i < n && cs[i] != '.' { i += 1; }
+  let intLen = i - intStart;
+  if i < n {
+    let mut j = i + 1;
+    while j < n && cs[j] != '#' { j += 1; }
+    i = j;
+  }
+  let mut b: Array[i32] = Array.new();
+  let mut k2 = intStart + intLen + 1;
+  while k2 < n { b.push(cs[k2] as i32 - 48); k2 += 1; }
+  let mut v = 0;
+  for x in b { v = v * 10 + x; }
+  v
+}
+fn main() -> i32 { fracSum("12.34") }`;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // The k2 loop's site carries the register. The scan loops' `&&`
+    // conditions refuse the reducer's condition law; the closing for-in's
+    // two unrolled copies add their own two register sites on b.
+    const addrSites = siteInstrs(result.ir!).filter((s) => s.addr);
+    assert.equal(addrSites.length, 3, `addr sites: ${JSON.stringify(siteInstrs(result.ir!))}`);
+    const value = await runMain(src);
+    assert.equal(value, 34, "the fraction digits must be read from intStart+intLen+1");
+  });
 });
 
 describe("strength: the refusals", () => {
