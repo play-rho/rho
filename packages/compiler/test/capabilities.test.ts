@@ -414,7 +414,7 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
       );
     }
     assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-    assert.equal(RHO_ABI_MINOR, 7, "abiMinor 7: the async wave's records (1.7 — the async-exports record 13 and the async-imports record 14, the Promise face's rows, item 83) ride the additions-bump-minor law beside the array-packed kind (1.6 — edge 22, the packed-element array crossing OUT through, item 130), the fn value kind (1.4 — code 20, the rho_invoke/rho_js_release specification exports and the registration law, the closures-out slice), the handle kind (1.5 — code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door, the handle wave) and 1.3's link and core records");
+    assert.equal(RHO_ABI_MINOR, 8, "abiMinor 8: the async face's records (1.8 — the async-exports record 15 and the async-imports record 16, the Promise face's rows) ride the additions-bump-minor law beside the docs and worker-exports records (1.7 — declaration polish's additions), the array-packed kind (1.6 — edge 22, the packed-element array crossing OUT through), the handle kind (1.5 — code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door), the fn value kind (1.4 — code 20, the rho_invoke/rho_js_release specification exports and the registration law) and 1.3's link and core records");
   });
 
   it("the source-level inference matches the abi recording on the same source", () => {

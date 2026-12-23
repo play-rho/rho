@@ -74,7 +74,7 @@ column is the memory of the alternative, for the implementer only.
 | The ABI | a versioned specification, `spec/abi.md`; artifacts are plain wasm loadable without rho (item 52) | the emitted runtime as an undocumented detail; a rho-specific loading protocol |
 | ABI versioning | three numbers, never one: every npm package wears the toolchain's version (`@play-rho/runtime` included); `abiMajor.abiMinor` versions the `rho_abi` section and `coreMajor.coreMinor` the runtime core; the numbering restarts at 1.0 / 1.0 when the section gains its record grammar, an addition bumps a minor and never refuses at run time, a break bumps a major and refuses naming both numbers; the build-time check is the one place a minor refuses (items 125, 78; the plugins' gate stands) | one integer for the compiler, the section and the core — every addition refused every reader; a package major per ABI major — a toolchain patch would force a major release of every package |
 | One reader | `readRhoAbi` is written once, in `@play-rho/runtime`; the compiler, the glue, the declarations, the LSP, the capability page and a consuming compiler import it; the conformance test's spec-only parser is the one duplicate (items 125, 78) | a walker per consumer — six already disagreed in their words |
-| Binary dependencies | a package ships `*.wasm` and its section, never an intermediate form; its surface holds **concrete types only — generics do not cross a binary interface**; a package lists the instantiations it offers (`[lib.instantiate]`), each a `$name` door keyed by structural hash, and an unlisted one is refused naming the two fixes; the consumer's link prunes what it does not reach (the body of every function the program does not reach is replaced with `unreachable`, unreferenced data segments are dropped) from callee lists the section carries; source stays the default — a package whose value is generic ships source (items 125, 52) | shipping compiler IR — a second format to version, verify and keep safe, for a code-size win the pruning gives without it; instantiating generics from a binary — no format does it without shipping the IR; no pruning — a dependency's whole body ships inside every consumer, and item 104's law would stop at the package edge |
+| Binary dependencies | a package ships `*.wasm` and its section, never an intermediate form; its surface holds **concrete types only — generics do not cross a binary interface**; a package lists the instantiations it offers (`[lib.instantiate]`), each a `$name` door keyed by structural hash, and an unlisted one is refused naming the two fixes; the consumer's link prunes what it does not reach (the body of every function the program does not reach is replaced with `unreachable`, unreferenced data segments are dropped) from callee lists the section carries; source stays the default — a package whose value is generic ships source (items 125, 52) | shipping compiler IR — a second format to version, verify and keep safe, for a code-size win the pruning gives without it; instantiating generics from a binary — no format does it without shipping the IR; no pruning — a dependency's whole body ships inside every consumer, and the pruning law would stop at the package edge |
 | Trap and exit | a trap stops the call, never the instance: memory stays valid, the leak is counted and readable, and the host decides whether to continue; unwinding (defers and drops on the trap and exit paths) is a build mode; `exit` ends the process on a process host and throws `RhoExit` on an embedder or in a browser (items 127, 128, 129) | unwinding only — it needs the exception-handling proposal, so an engine without it would lose cleanup with no fallback; abort only — a trap leaks every resource a local holds, in every host; a process exit inside a library — a library must never end its host's process |
 | Packages | `@play-rho/core`, `@play-rho/std` and `@play-rho/runtime` are the toolchain's; everything else is `@rho-libs/<name>` with no prefix — a single-module package takes its module's name, a multi-module package its need's name; versions live only in `rho.toml`, sources carry no version lines (item 55) | `std-data`-style prefixes under the toolchain scope — the package name should say what it is for, and aliases already settle any clash |
 | core vs std | what the compiler emits calls to is core; what needs no import is core.builtins (rho source); what needs an import is std; environment services are declared externs or WASI (item 52) | Map/Set methods in std — `std = false` would disable the language's builtins |
@@ -348,42 +348,6 @@ emit tests pin the single instructions; `std/simd`'s reference lists
 the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
 
-### 104. Tree-shaking's Stage 3 remainder
-
-**Why.** A dropped function's string literals are still emitted and an
-unused import drags its unit's; there is no per-unit feature switch that
-trades size for capability; generic instantiations with identical layouts
-duplicate code; the size report has a code/data split and a per-unit view
-but no chain of reasons; the generated glue is not
-shaken end to end (every `.rho` entry instantiates its whole module on
-import; type-only exports ship runtime code); several entry points share
-no runtime module; and a small module is never inlined into the glue
-below a configurable size.
-
-**Change.** Eight sub-items, each landing whole and independently where
-it can: string-pool reachability (a data-segment walk from the live
-functions); `[unit.features]`-style switches (a unit's optional surface
-compiled in or out by feature); shared code for same-layout
-instantiations (the registry's content-keyed layout interning, landed);
-string-pool dedup; the
-size analyzer — per
-function, per unit, per data block, with the chain of reasons an item
-was kept (`rho build --report=why:<symbol>`); the bundler-shakeable
-glue (one wrapper per export, the wasm fetched by the first wrapper
-used, type-only and constant-only exports shipping no runtime code) and
-several entry points over one runtime module (both ride item 52's dynamic
-shape); and the base64-inline threshold (`--inline-max-bytes`) for the
-small-module case. The reachability walk here is the one that prunes a
-binary dependency at link time — item 52(5) lands that side, this item
-keeps the source side it shares.
-
-**Acceptance.** The size budgets in CI drop by the measured amounts
-(recorded once per sub-item); an unused import's literals are gone
-(pinned on a fixture); `--report=why:std/json.parse` prints the chain;
-an app importing only a type from a `.rho` module ships no wasm fetch
-(the Chrome leg); two entries share one core instance; the analyzer's
-output feeds the "why is my module large" walkthrough (item 123).
-
 ## The standard library and the platform libraries
 
 ### 107. The platform libraries' remainder — the measured scenarios
@@ -554,7 +518,8 @@ regenerate or update; an ecosystem document
 (`docs/ecosystem.md`) states each package's Goal, Depends on, Shape and
 Acceptance law; `AGENTS.md` keeps the map and moves the measurement and
 wall-pin detail to `docs/development.md`; the migration guide and the
-"why is my module slow or large" walkthrough follow item 104's analyzer.
+"why is my module slow or large" walkthrough follow the build report's
+why-analyzer (`rho build --report=why:<symbol>`, landed).
 Of the four spec preambles, three are pinned by
 `tools/preambles.test.mjs` — defined behavior, the determinism law and
 the string-building rule — and the fourth, the float literal fit law's
@@ -764,6 +729,35 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 104: tree-shaking's stage 3 closes whole — eight sub-items, each
+  landed on its own lane: the string pool prunes with the dead code (the
+  data-segment walk from the kept functions' mentions — a dropped
+  function's literals stop being emitted, an unused import stops dragging
+  its unit's), the string pool's dedup verified and pinned (same-string
+  literals intern once, the pool entries keyed by content since the first
+  lowering), `[unit.features]`-style switches (the manifest's `[features]`
+  table compiles a unit's optional surface in or out beside the wasm
+  feature tiers), the size analyzer (`rho build --report=why:<symbol>`
+  answers one item — a kept function's chain, a tree-shaken name, or a
+  data block through its roots, with the per-data-block keep chains riding
+  the report), shared code for same-layout instantiations (the type-id
+  registry's content-keyed layout interning), the bundler-shakeable glue
+  (the vite epilogues instantiate on the first wrapper used — a module
+  whose every imported binding shakes away ships no fetch, a type-only
+  import ships no runtime code), the base64-inline threshold
+  (`rho build --web --inline-max-bytes <N>`), and the last slice — several
+  entry points over one runtime module: the consuming build stages each
+  `[link] separate` entry at its own 64 KiB window of the dynamic region,
+  the application relocates above every window, the loader's heap aim
+  raises only, a build whose shipped windows overlap refuses naming both,
+  and `rho run` chains the load over ONE core provider instance — two
+  entries share one core instance, their literals intact in their own
+  windows, the runs byte-identical to the all-source build. The laws in
+  spec/abi.md's chapters 6 and 9; the records in lab/results/
+  (tree-shaking-strpool-reach, tree-shaking-strpool-dedup,
+  analyzer-why-report, vite-shape, unit-features, inline-max-bytes,
+  several-entries).
+
 Landed — 81: rho objects live in JavaScript — the handle face
   (`#[export(handle)]`; the bare mark's default for a struct with `pub`
   inherent `self` methods; `#[export(value)]` keeps the by-value
@@ -1061,9 +1055,6 @@ Wave 2 — the boundary
 Wave 3 — the language
   131 const generics ·
   132 dynamic (after 80 and 85)
-
-Wave 4 — performance
-  104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·

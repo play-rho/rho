@@ -104,10 +104,11 @@ describe("diagnostics numbering law", () => {
     // driver's module-shadowing warning took W0210, and the checker's
     // redundant-widening-cast lint took W0211, and the manual-unwrap-or
     // style lint took W0212, and the checker's unknown-build-time-override
-    // warning took W0213, and the language server's too-large-document
-    // skip took W0214 (the degrade law's one diagnostic), so the warning
-    // block's next
-    // family takes W0216; the checker block ran through
+    // warning took W0213, the language server's too-large-document skip
+    // took W0214 (the degrade law's one diagnostic), the worker mark's
+    // discarded-output warning took W0215, and the checker's
+    // unawaited-future warning took W0216, so the warning block's next
+    // family takes W0217; the checker block ran through
     // E0221 (the drop hook's impl law), E0222 (the trait impl membership
     // law), E0223 (the inline-enum placements family) and E0224 (the import
     // file spellings family — an import names a module, never a file), and
@@ -136,11 +137,11 @@ describe("diagnostics numbering law", () => {
     // signature carries the invoke set within the area bound), E0251 the
     // layout constants' shape family (sizeOf / alignOf / offsetOf asked
     // off the law — a type argument that is not a type name, an arity off
-    // the law, an offsetOf whose field name is not a string literal —
-    // allocated on master, the packed-structs family; the row lands here
-    // with the merge) and E0252 the async marks' laws (the await and
-    // registration laws the async wave spells) — so the next family takes
-    // E0253 —
+    // the law, an offsetOf whose field name is not a string literal) and
+    // E0252 the worker export's module law (a worker-marked export beside
+    // a required extern), and E0253 the async marks' laws (the await and
+    // registration laws the async surface spells) — so the next family takes
+    // E0254 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -166,8 +167,8 @@ describe("diagnostics numbering law", () => {
         `${block}: the documented next code must be the block's first free slot`,
       );
     }
-    assert.equal(documented.get("W02"), "W0216");
-    assert.equal(documented.get("E02"), "E0253");
+    assert.equal(documented.get("W02"), "W0217");
+    assert.equal(documented.get("E02"), "E0254");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

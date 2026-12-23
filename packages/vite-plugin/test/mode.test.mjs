@@ -166,9 +166,13 @@ async function serveBoom(root, pluginOptions) {
     const mod = await server.ssrLoadModule("/index.mjs");
     try {
       await mod.boom();
-      return { trapped: false, message: "" };
+      return { trapped: false, message: "", stack: "" };
     } catch (err) {
-      return { trapped: true, message: err instanceof Error ? err.message : String(err) };
+      return {
+        trapped: true,
+        message: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? (err.stack ?? "") : String(err),
+      };
     }
   } finally {
     await server.close();
@@ -183,7 +187,11 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
       const served = await serveBoom(dir, {});
       assert.ok(served.trapped, "the debug build's overflow check traps under the dev server");
       assert.match(served.message, /integer overflow at src\/app\.rho:44:3/, `the trap renders located:\n${served.message}`);
-      assert.match(served.message, /at overflow \(src\/app\.rho:48:3\)/, "the shadow stack renders under the trap line");
+      // The one-typed-error law's debug carrier (declaration polish slice 4):
+      // the message carries the record's located words, the SHADOW STACK
+      // rides the error's stack (the frames' home beside the structured
+      // `at`), no longer folded into the message text.
+      assert.match(served.stack, /at overflow \(src\/app\.rho:48:3\)/, `the shadow stack renders on the error's stack:\n${served.stack}`);
       // The plain surface still answers: the dev compile is otherwise the
       // same module.
       const server = await createServer({

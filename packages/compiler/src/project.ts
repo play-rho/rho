@@ -123,6 +123,8 @@ import { checkModule, CheckResult } from "./checker.js";
 import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
 import type { FunctionReuseCache } from "./incremental.js";
 import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
+import { attachedDocRun } from "./doc-text.js";
+import { scanComments } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -253,6 +255,20 @@ export interface ProjectOptions {
    * OOM through the trap record, 1 initial page, no maximum, SIMD available.
    */
   build?: EmitOptions;
+  /**
+   * The project's own feature switches (the manifest's `[features]` table,
+   * the `[unit.features]`-style selection the conditional-compilation law
+   * selects against): `declared` names the vocabulary `#[cfg(name)]` accepts
+   * beside the wasm feature tiers, `enabled` the subset this build compiles
+   * in — an item under `#[cfg(name)]` compiles only when `enabled` carries
+   * `name`, an item under `#[cfg(not(name))]` only when it does not. The
+   * emitted module's bytes depend on the set (a compiled-out item's code and
+   * literals never reach them); the set never records into the module's
+   * `rho_abi` section — a project feature is a source-selection switch, not
+   * an engine tier, and no host probes for it. Absent: the cfg vocabulary is
+   * the tiers alone, exactly as a no-manifest build spells it.
+   */
+  unitFeatures?: { declared: readonly string[]; enabled: readonly string[] };
   /**
    * The optimization level (`rho run --opt`, `rho build --opt`). `"speed"`
    * (the default) is today's release pipeline, byte for byte; `"size"` runs
@@ -535,6 +551,27 @@ function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
   return { ...diag, start: diag.start + base, end: diag.end + base };
 }
 
+/**
+ * Attach each top-level declaration's `///` doc run to its AST node: the
+ * contiguous run ending on the line directly above the declaration
+ * (`doc-text.ts`'s convention), joined with `\n`. FnDecl, StructDecl and
+ * EnumDecl carry it; the other item kinds have no doc slot (a trait's or
+ * impl's items are not the compiled module's surface — `rho doc` and the
+ * lints keep their own scans for those). One scanComments pass per file, a
+ * reverse walk per item — the pass is O(comments + items). Shared with the
+ * single-file fast path in index.ts (the barrel), which parses without the
+ * loader.
+ */
+export function attachDocRuns(source: string, items: Module["items"]): void {
+  const comments = scanComments(source);
+  if (comments.length === 0) return;
+  for (const item of items) {
+    if (item.kind !== "FnDecl" && item.kind !== "StructDecl" && item.kind !== "EnumDecl") continue;
+    const run = attachedDocRun(source, comments, item.span.start);
+    if (run !== undefined) item.doc = run.join("\n");
+  }
+}
+
 function errorAt(
   diags: Diagnostic[],
   message: string,
@@ -608,6 +645,15 @@ interface LoaderState {
    * against it, `#![requires]` module contracts check against it.
    */
   features: readonly string[];
+  /**
+   * The project features (the manifest's `[features]` table), when the build
+   * carries one: `declared` is the name vocabulary the parser accepts in
+   * `#[cfg(...)]` beside the wasm tiers; `enabled` is the subset this build
+   * compiles in (the table's default-on names plus the host's additions).
+   * Absent — the single-file, no-manifest spelling — the cfg vocabulary is
+   * the tiers alone, exactly as before.
+   */
+  unitFeatures?: { declared: readonly string[]; enabled: readonly string[] };
   /**
    * The build's target (the `[host].target` name; `wasm` when the build
    * spells none). The selection law reads it: `#[cfg(target(name))]`
@@ -715,8 +761,14 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     })),
     linkDepSurfaces: new Map(),
     linkDepGenericItems: new Map(),
-    features: enabledFeatures(options.build),
+    // The selection set is the wasm tiers plus the enabled project features:
+    // one list the `#[cfg]` law reads, the two vocabularies joined (a
+    // `requires` contract still spells a tier alone — the parser refuses a
+    // project name there — so a project name in this list never reaches a
+    // recorded ABI feature).
+    features: [...enabledFeatures(options.build), ...(options.unitFeatures?.enabled ?? [])],
     target: buildTarget(options.build),
+    ...(options.unitFeatures !== undefined ? { unitFeatures: options.unitFeatures } : {}),
     cfgDropped: new Map<string, string>(),
   };
 
@@ -860,8 +912,18 @@ function loadModuleFile(
   const source = file.source;
   const base = nextBase(state);
 
-  const parsed = parse(source);
-  // A synthesized module's extern fields (the link dependencies' `$name`
+  // The project features' declared names join the cfg vocabulary for every
+  // file of this build (the parser refuses an unknown name pointing at the
+  // manifest's [features] table as the fix).
+  const parsed = parse(source, state.unitFeatures?.declared);
+  // The doc attach pass: each top-level declaration's `///` run (the
+  // contiguous run ending on the line directly above it — doc-text's
+  // convention) rides the AST as one string, so the pipeline's consumers —
+  // the `rho_abi` section's docs record, `rho doc`, the lints — read the
+  // same words without re-scanning comments. Before the span shift: the
+  // run's anchors are file-local offsets, and the shift's structural copy
+  // carries the attached string through.
+  attachDocRuns(source, parsed.module.items);  // A synthesized module's extern fields (the link dependencies' `$name`
   // doors): the source spells legal rho identifiers, the wasm field rides
   // this map — the same loader-set channel the WASI shims' plain names use.
   if (file.externWasmFields !== undefined) {

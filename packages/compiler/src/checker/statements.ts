@@ -118,7 +118,7 @@ return class extends Base {
       this.error(
         "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
         stmt.span,
-        "E0252",
+        "E0253",
       );
       return this.ctx.unit;
     }

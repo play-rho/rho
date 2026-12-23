@@ -326,8 +326,8 @@ const PHRASE = {
   char: PHRASE_CHAR,
   bool: "a boolean",
   string: "a string",
-  Bytes: "a Uint8Array",
-  "Array[byte]": "a Uint8Array",
+  Bytes: "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)",
+  "Array[byte]": "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)",
   "Array[i32]": `an Int32Array or a number[] whose elements are each ${PHRASE_I32}`,
   "Array[i64]": `a BigInt64Array or a bigint[] whose elements are each ${PHRASE_I64}`,
   "Array[f32]": `a Float32Array or a number[] whose elements are each ${PHRASE_F}`,
@@ -389,8 +389,11 @@ function malformedOf(kind, value) {
       return typeof value === "string" ? undefined : "type";
     default:
       if (ARRAY_KINDS[kind] !== undefined) return malformedArrayOf(kind, value);
-      // Bytes, Array[byte]
-      if (!(value instanceof Uint8Array)) return "type";
+      // Bytes, Array[byte]: the byte-view law (declaration polish) — the
+      // unsigned 8-bit views and a DataView cross; the wrong element type
+      // (Int8Array, BigUint64Array) and the bare ArrayBuffer stay refused.
+      const isByteKindView = value instanceof Uint8Array || value instanceof Uint8ClampedArray || value instanceof DataView;
+      if (!isByteKindView) return "type";
       if (value.length > MAX_BYTES) return "length";
       // A view over a detached ArrayBuffer: byteLength 0 and the buffer's
       // slice throws — the glue refuses it by name before allocating.
@@ -468,11 +471,11 @@ const GARBAGE = {
     NaN, Infinity, -Infinity, 0n, 65n, 2n ** 21n, 2 ** 31, 2 ** 53 + 1],
   bool: [undefined, null, 0, 1, -1, "true", "false", "", NaN, Infinity, {}, [], 1n, Symbol("fuzz")],
   string: [...JUNK, 42, -0, NaN, Infinity, 1n, 2n ** 64n],
-  Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
-    new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
+  Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n,
+    new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
-  "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
-    new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
+  "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n,
+    new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
   // The typed scalar-array kinds: wrong-shaped shells, the wrong class at
   // every other slot width, array-likes that only spell `.length`, and plain
@@ -781,6 +784,16 @@ try {
 // valid shape — every entry must raise the wrapper's TypeError.
 const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("fuzz"), 7n, true, false,
   new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
+// The byte-kind positions' audited pool (declaration polish's view law): a
+// DataView IS a valid Bytes/Array[byte] result now — the audit removes
+// exactly the accepted view from what the poison loop may feed those
+// positions, and the assert holds the removal honest.
+const BYTE_KIND_RESULT_GARBAGE = RESULT_GARBAGE.filter((v) => !(v instanceof DataView));
+assert.deepEqual(
+  RESULT_GARBAGE.filter((v) => !BYTE_KIND_RESULT_GARBAGE.includes(v)).map((v) => v.constructor.name),
+  ["DataView"],
+  "the byte-kind result audit removes exactly the accepted view",
+);
 // null/undefined absent: the allocation-failure report, never garbage
 const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
 
@@ -841,9 +854,9 @@ describe("boundary fuzz: the extern wrappers' host-return validation under seede
       // the instance is discarded after the law is pinned.
       const poisoned = r.int(0, 2);
       if (poisoned === 0) {
-        importOverride.fetch = r.pick(RESULT_GARBAGE);
+        importOverride.fetch = r.pick(BYTE_KIND_RESULT_GARBAGE);
       } else if (poisoned === 1) {
-        importOverride.rows = r.pick(RESULT_GARBAGE);
+        importOverride.rows = r.pick(BYTE_KIND_RESULT_GARBAGE);
       } else {
         importOverride.flip = r.pick(BOOL_GARBAGE);
       }
@@ -1217,7 +1230,7 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
       } else if (fail === "detached") {
         phrase = ARRAY_KINDS[kind] !== undefined
           ? "a live typed array (one over a detached ArrayBuffer is refused)"
-          : "a live Uint8Array (one over a detached ArrayBuffer is refused)";
+          : "a live byte view (one over a detached ArrayBuffer is refused)";
       } else if (fail === "length") {
         phrase = kind === "Array[byte]"
           ? `${PHRASE[kind]} of at most ${MAX_BYTES} elements`

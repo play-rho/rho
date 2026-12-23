@@ -1646,7 +1646,7 @@ return class extends Base {
             "cannot be both 'optional' and 'async' — an optional extern dispatches through the module's exported rho_optional table inside the module, and the dispatch's bridge answers synchronously: no boundary drives a Promise to resolve the completion; drop one of the two marks",
           ),
           decl.nameSpan,
-          "E0252",
+          "E0253",
         );
         return;
       }
@@ -1657,7 +1657,7 @@ return class extends Base {
             "cannot be both 'throws' and 'async' — the async delivery already answers Result[T, JsError] to the completion (the host's resolve builds the Ok arm, its rejection the Err arm), so a throws wrap would wrap twice; the async mark alone spells the boundary's catch law",
           ),
           decl.nameSpan,
-          "E0252",
+          "E0253",
         );
         return;
       }
@@ -1668,7 +1668,7 @@ return class extends Base {
             "returns unit — an async extern's delivery carries the declared Ok type to the completion closure, and a unit Ok arm has no boundary spelling for the section's import row; declare a value return (-> bool, answering true) or drop the mark",
           ),
           decl.returnType?.span ?? decl.nameSpan,
-          "E0252",
+          "E0253",
         );
         return;
       }
@@ -1859,6 +1859,15 @@ return class extends Base {
           );
         }
       }
+      // The worker form names a function export: a type crosses by value (or
+      // as the handle face's held pointers) and carries no worker mode.
+      if (attr.worker === true) {
+        this.error(
+          `#[export(worker)] on '${item.name}' — the worker form names a function export (the long-running call a worker instance answers); a type crosses by value and carries no worker mode — drop the mark`,
+          item.nameSpan,
+          "E0225",
+        );
+      }
       if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
         if (!item.isPub) {
           this.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0225", {
@@ -1916,7 +1925,7 @@ return class extends Base {
           this.error(
             `async fn '${decl.name}' must not be generic — the state machine's frame is one per-source-function shape, and a generic async fn has no single frame layout to lower; spell the generic work in a plain generic fn and keep the async fn concrete`,
             decl.nameSpan,
-            "E0252",
+            "E0253",
           );
           continue;
         }
@@ -2193,7 +2202,7 @@ return class extends Base {
           this.error(
             "'main' cannot be 'async' — the entry point has no driver for a future answer: keep 'main' synchronous and start the chain through the callback form (the completion closure the async extern's call spells)",
             decl.nameSpan,
-            "E0252",
+            "E0253",
           );
           continue;
         }
@@ -2216,7 +2225,7 @@ return class extends Base {
             this.error(
               `async fn '${decl.name}' cannot carry the export mark with this answer type — the Promise face carries the scalars, string and unit, and '${typeName(returnType)}' has no single face word; spell the answer as a scalar, or keep the fn unexported and drive it through an exported synchronous starter (the callback form)`,
               decl.nameSpan,
-              "E0252",
+              "E0253",
             );
             continue;
           }
@@ -2241,6 +2250,7 @@ return class extends Base {
         params,
         returnType,
         declSpan: decl.span,
+        ...(decl.doc !== undefined ? { doc: decl.doc } : {}),
         ...(variadicMarker !== undefined ? { variadic: variadicMarker } : {}),
         ...(decl.async === true ? { async: true } : {}),
       };
@@ -2296,6 +2306,12 @@ return class extends Base {
         } else {
           exportJsNames.set(decl.name, { name: decl.name, nameSpan: decl.nameSpan });
           sig.isExport = true;
+        }
+        // The worker mark rides the same attribute the rename does; a
+        // default-mode `pub fn` export carries no attribute at all.
+        const exportAttr = exportAttrOf(decl);
+        if (exportAttr?.worker === true) {
+          sig.workerExport = true;
         }
       }
       this.functions.set(decl.name, sig);
@@ -2361,6 +2377,30 @@ return class extends Base {
         for (const method of entry.decl.methods) {
           report(seen, method.name, "inherent", method.nameSpan);
         }
+      }
+    }
+
+    // The worker export's module law (E0252): a `#[export(worker)]` export
+    // needs a module a worker instance can instantiate — the worker binds
+    // the WASI shims and the built-in groups' defaults, but a REQUIRED
+    // extern is a host FUNCTION, and a JS function cannot cross postMessage.
+    // The refusal names the externs, once per worker-marked export; an
+    // `optional` extern stays legal (the worker leaves its slot null — the
+    // documented absent-binding law).
+    const requiredExterns: string[] = [];
+    for (const [name, sig] of this.functions) {
+      if (sig.extern !== undefined && sig.extern.optional !== true) {
+        requiredExterns.push(`${sig.extern.module}.${sig.extern.wasmName ?? sig.extern.name}`);
+      }
+    }
+    if (requiredExterns.length > 0) {
+      for (const [name, sig] of this.functions) {
+        if (sig.workerExport !== true) continue;
+        this.error(
+          `#[export(worker)] on '${sig.exportName ?? name}' — the module imports the host function${requiredExterns.length === 1 ? "" : "s"} ${requiredExterns.map((e) => `'${e}'`).join(", ")}, and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make ${requiredExterns.length === 1 ? "that extern" : "those externs"} optional`,
+          sig.nameSpan,
+          "E0252",
+        );
       }
     }
   }

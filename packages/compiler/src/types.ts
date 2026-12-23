@@ -2180,6 +2180,14 @@ export interface FnSignature {
   returnType: RhoType;
   declSpan: Span;
   /**
+   * The declaration's attached `///` doc run (`doc-text.ts`'s convention),
+   * as one `\n`-joined string; absent when the declaration carries none. An
+   * export's doc rides the IR and the `rho_abi` section's docs record — the
+   * generated `.d.ts` renders it as JSDoc — so the host's hover reads the
+   * same words `rho doc` printed.
+   */
+  doc?: string;
+  /**
    * Present when the signature is a variadic function's: the trailing rest
    * parameter and its element type (see `VariadicSig`). The parameter row at
    * `paramIndex` holds the callee's own view of the parameter — `Array[elem]`
@@ -2217,6 +2225,15 @@ export interface FnSignature {
    */
   doorKey?: string;
   exportName?: string;
+  /**
+   * True for a `#[export(worker)]` export (or `#[export("jsName", worker)]`):
+   * the generated glue answers the export's call with a `Promise` — the call
+   * runs on a worker instance of the same module (its own memory, its own
+   * heap), the result crossing by value. Refused at the module level when
+   * any REQUIRED extern is declared (E0252): a worker instance binds no host
+   * function, and a JS function cannot cross postMessage.
+   */
+  workerExport?: boolean;
   /**
    * When the function is a method that comes from a `trait` impl block, the
    * declaring trait's name; undefined for inherent methods and plain

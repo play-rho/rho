@@ -462,6 +462,14 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       }),
       paramNames: boundary.params.map((p) => p.name ?? ""),
       ...(boundary.paramDefaults !== undefined ? { paramDefaults: boundary.paramDefaults } : {}),
+      // The declaration's attached `///` doc run rides the boundary
+      // signature: the section's docs record keys it by the export's surface
+      // name, and the generated `.d.ts` renders it as JSDoc.
+      ...(boundary.doc !== undefined ? { doc: boundary.doc } : {}),
+      // The worker mark rides the boundary signature too: the section's
+      // worker-exports record names the export, and the glue spells the
+      // Promise row.
+      ...(boundary.workerExport === true ? { worker: true } : {}),
       // The variadic marker rides the boundary signature too: the body is
       // what carries the rest parameter (a canonical-flat thunk's own
       // params are the flat wire), and the section spells the owning form

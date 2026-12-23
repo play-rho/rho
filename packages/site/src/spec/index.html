@@ -2417,6 +2417,21 @@ fn main() -> i32 {
             </li>
           </ul>
 
+          <h3 id="unit-features">Project features: the optional surface</h3>
+          <p>
+            The manifest's <code>[features]</code> table declares the project's own selection
+            names beside the wasm tiers the <code>[build].features</code> list spells. Each row —
+            <code>png = false</code> — names one <code>#[cfg(png)]</code> key with its default
+            state, and a unit gates its optional surface with the same attribute grammar the tier
+            cfgs read (<code>#[cfg(png)]</code>, the <code>#[cfg(not(png))]</code> twin). The
+            enabled set is the table's default-on names plus the build's
+            <code>--features a,b</code> (additive), so an app that never asks for the optional
+            surface never compiles it: a compiled-out item's code and literals never reach the
+            module. The vocabularies stay distinct — a project name is never a tier's name, a
+            <code>#[requires]</code> contract still states a tier alone, and no project name rides
+            the module's recorded feature list (that wire is the engines').
+          </p>
+
           <h3 id="dependencies">Path dependencies</h3>
           <p>
             Inside a project — a directory with a <code>rho.toml</code> manifest, found by walking
@@ -2800,7 +2815,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0251</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0252</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2850,9 +2865,11 @@ fn main() -&gt; i32 {
               <code>offsetOf</code> call whose shape the compile-time
               question cannot take — a type argument that is not a type
               name, an arity off the law, or an <code>offsetOf</code> whose
-              field name is not a string literal; allocated on master —
-              the packed-structs family; the row lands here with the merge)),
-              E0252 the async marks' laws
+              field name is not a string literal), E0252 the worker export's
+              module law family (a <code>#[export(worker)]</code> export
+              beside a required extern — a worker instance binds no host
+              function, and a JS function cannot cross postMessage), E0253
+              the async marks' laws
               family (an <code>await</code> outside an <code>async fn</code>
               or outside a statement's own shape, an await operand that
               cannot prove single delivery, an <code>async fn</code> that is
@@ -3271,6 +3288,12 @@ fn main() -&gt; i32 {
                 <tr>
                   <th scope="row"><code>E0252</code></th>
                   <td>type checker</td>
+                  <td>the worker export's module law</td>
+                  <td>a <code>#[export(worker)]</code> export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage; drop the worker mark, or make the extern(s) optional (<code>extern "ns" optional fn …;</code>) so the worker instance leaves their slots null</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0253</code></th>
+                  <td>type checker</td>
                   <td>the async marks' laws</td>
                   <td>an <code>async</code> spelling breaking the async laws: an <code>await</code> outside an <code>async fn</code> (a closure inside one included), an <code>await</code> inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an <code>async fn</code> that is generic, carries the export mark, is <code>main</code>, returns a value struct, or an <code>async</code> extern marked <code>optional</code> or <code>throws</code> too, an <code>async</code> extern returning unit, an <code>async</code> impl or trait method, or a <code>defer</code> inside an <code>async fn</code> — each refusal names the law that shape breaks; follow the message's named fix</td>
                 </tr>
@@ -3378,6 +3401,12 @@ fn main() -&gt; i32 {
                 </tr>
                 <tr>
                   <th scope="row"><code>W0215</code></th>
+                  <td>type checker</td>
+                  <td>the worker export's discarded output</td>
+                  <td>a <code>#[export(worker)]</code> export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (<code>-&gt; string</code>), or drop the worker mark</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0216</code></th>
                   <td>type checker</td>
                   <td>unawaited futures</td>
                   <td>a future value — an <code>async fn</code> call's answer — bound to a name the body never <code>await</code>s: the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or drive the chain through the callback form</td>

@@ -592,13 +592,14 @@ describe("drop hooks: the byte-identity law", () => {
   // pair's sixth addition (1.6, beside master's 1.4 `fn` and 1.5
   // `handle` kinds): the prologue's trailing u16 carries the new minor
   // value in the same two bytes, the byte lengths unchanged, the four
-  // hashes re-captured beside the abi-1.3 freeze's. The async wave's
-  // records then ride the seventh addition (1.7 — the async-exports
-  // record 13 and the async-imports record 14, the Promise face's rows,
-  // item 83; both written only when the module carries the async face,
-  // and absent here): the prologue's minor half-word moves again, the
-  // byte lengths unchanged, the four hashes re-captured on the composite
-  // with that mover named.
+  // hashes re-captured beside the abi-1.3 freeze's. The declaration
+  // polish merge then rode the seventh addition alone (1.7, the docs and
+  // worker-exports records — both written only when the module carries
+  // them, and absent here), and the async face's records ride the eighth
+  // (1.8, the async-exports and async-imports ordinals — absent here for
+  // the same only-when-carried law): every length holds — the mover is
+  // the prologue's minor half-word's low byte — and the four hashes
+  // re-recorded on the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d003fa88937a12b4778de8abe18b84f8873d3c6ef18edfbdfc28249b3d3e3147" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }

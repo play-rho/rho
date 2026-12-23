@@ -613,7 +613,7 @@ describe("abi: absent and synthetic sections", () => {
   });
 
   it("reads the async-exports record: the rows carry the export and its ordinal, absent reads none", () => {
-    // The record itself (kind 13): one row per exported async fn.
+    // The record itself (kind 15): one row per exported async fn.
     const withAsync = module(customSection("rho_abi", abiPayload({
       exports: [{ name: "f", kind: KIND_FN, params: [] }],
       // The record 13 payload: u32 count 1, then the name "load", then the

@@ -29,11 +29,11 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0251 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families (allocated on master — the double wrap, the optional dispatch and the unit return; the rows land here with the merge), E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law (allocated on master — the packed-structs family; the row lands here with the merge), E0252 the async marks' laws) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0253` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0253 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the async marks' laws) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0254` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the checker's unawaited-future warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0216` |
+| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning, W0216 the checker's unawaited-future warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0217` |
 
 ## The codes
 
@@ -2093,9 +2093,42 @@ main.rho:2:28: error[E0251]: 'offsetOf' takes a type and a field name in quotes 
 
 <a id="E0252"></a>
 
-### E0252 — async-mark-law
+### E0252 — worker-export-required-extern
 
-`E0252` · type checker · the async marks' laws
+`E0252` · type checker · the worker export's module law
+
+a `#[export(worker)]` export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage
+
+**Cause.** the worker mark (`#[export(worker)]`) is the long-export law: the generated glue runs the call on a worker instance of the same module, whose import table binds the WASI shims and the built-in groups' defaults only. A REQUIRED extern (`extern "ns" fn ...;` without `optional`) is a host function the instance must be handed at instantiation, and a JavaScript function cannot cross postMessage to the worker — the instantiation would fail with a missing import the caller cannot supply
+
+**Fix.** drop the worker mark, or make the extern(s) optional (`extern "ns" optional fn ...;`) so the worker instance leaves their slots null — an optional call in the worker traps naming the extern, the documented absent-binding law
+
+**Example message.**
+
+```text
+#[export(worker)] on 'crunch' — the module imports the host function 'env.fetch', and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make that extern optional
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "env" fn fetch(s: string) -> i32;
+#[export(worker)]
+pub fn crunch(n: i32) -> i32 {
+  n * 2
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:3:8: error[E0252]: #[export(worker)] on 'crunch' — the module imports the host function 'env.fetch', and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make that extern optional
+```
+
+<a id="E0253"></a>
+
+### E0253 — async-mark-law
+
+`E0253` · type checker · the async marks' laws
 
 an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async` fn that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn`
 
@@ -2121,7 +2154,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:11: error[E0252]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
+main.rho:3:11: error[E0253]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
 ```
 
 <a id="E0900"></a>
@@ -2584,9 +2617,42 @@ this document is too large to analyze (1572864 bytes; the limit is 1048576) — 
 
 <a id="W0215"></a>
 
-### W0215 — future-never-awaited
+### W0215 — worker-export-prints
 
-`W0215` · type checker · unawaited futures
+`W0215` · type checker · the worker export's discarded output
+
+a `#[export(worker)]` export whose body prints directly — a worker instance's stdout is discarded, so the text never reaches the caller
+
+**Cause.** the worker mark runs the call on a worker instance whose `fd_write` discards its bytes (the pool's stdout discipline: the main thread owns the program's output channel), and the worker's output channel crosses no postMessage. A direct print/println/eprint/eprintln call in the worker-marked body writes text the caller never sees — the call runs, the words vanish
+
+**Fix.** return the text instead (`-> string`), or drop the worker mark if the output is the point; a logging call whose text is deliberately disposable can silence the warning by dropping the mark from that one export
+
+**Example message.**
+
+```text
+#[export(worker)] on 'crunch': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+#[export(worker)]
+pub fn crunch(n: i32) -> i32 {
+  print("crunching", n);
+  n * 2
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:3:3: warning[W0215]: #[export(worker)] on 'crunch': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark
+```
+
+<a id="W0216"></a>
+
+### W0216 — future-never-awaited
+
+`W0216` · type checker · unawaited futures
 
 a future value — an `async fn` call's answer — bound to a name the body never `await`s: the state machine frame stays alive to the run's end and the leak check reports it
 
@@ -2614,5 +2680,5 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:5:7: warning[W0215]: future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead
+main.rho:5:7: warning[W0216]: future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead
 ```

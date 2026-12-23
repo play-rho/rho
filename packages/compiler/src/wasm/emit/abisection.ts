@@ -43,6 +43,15 @@ export type ExportSig = {
    * the variadic exports' names as the payload's last field.
    */
   variadicRest?: boolean;
+  /**
+   * The export's attached `///` doc run (the declaration's, one
+   * `\n`-joined string; absent when it carries none). The section's docs
+   * record keys it by the export's surface name — the generated `.d.ts`
+   * renders it as JSDoc.
+   */
+  doc?: string;
+  /** True for a `#[export(worker)]` export (the worker-exports record names it). */
+  worker?: boolean;
   result?: RhoAbiValueType;
 };
 
@@ -759,7 +768,43 @@ export function emitAbiSection(input: AbiSectionInput): void {
       .raw(variadicRecord.bytes);
   }
 
-  // 13 async exports, optional: a u32 count, then per row the JS-facing
+  // 13 docs, optional: a u32 count, then that many (export name, doc run)
+  // rows — the exports whose declarations carry an attached `///` run (the
+  // doc-text convention), the run as one `\n`-joined string. The consumer's
+  // declarations render it as JSDoc, so a documented export's `.d.ts`
+  // carries the author's words, not just its signature. Like the variadic
+  // record, this one carries a CLEAR must-understand bit (an annotation a
+  // 1.0 host skips whole by the record's own length) and an empty list
+  // writes NO record at all: a module with no documented export is
+  // byte-identical to a build that knows none. Emitted inline, not through
+  // emitRecord: that one sets the bit, and this record must not.
+  const workerExports = exports
+    .filter((exp) => exp.sig?.worker === true)
+    .map((exp) => exp.name);
+  if (workerExports.length > 0) {
+    const workerRecord = new ByteWriter();
+    workerRecord.u32(workerExports.length);
+    for (const name of workerExports) workerRecord.name(name);
+    abiPayload.byte(ABI_RECORD.workerExports)
+      .rawU32(workerRecord.bytes.length)
+      .raw(workerRecord.bytes);
+  }
+
+  const docRows = exports
+    .filter((exp) => exp.sig?.doc !== undefined)
+    .map((exp) => [exp.name, exp.sig!.doc!] as const);
+  if (docRows.length > 0) {
+    const docsRecord = new ByteWriter();
+    docsRecord.u32(docRows.length);
+    for (const [name, doc] of docRows) {
+      docsRecord.name(name).name(doc);
+    }
+    abiPayload.byte(ABI_RECORD.docs)
+      .rawU32(docsRecord.bytes.length)
+      .raw(docsRecord.bytes);
+  }
+
+  // 15 async exports, optional: a u32 count, then per row the JS-facing
   // export name and the u32 ordinal — the ordinal keys the module's
   // `rho_async_done$<ordinal>` import (the done closure's completion
   // handoff) and its `rho_async_watch$<ordinal>` plumbing export (the
@@ -782,11 +827,11 @@ export function emitAbiSection(input: AbiSectionInput): void {
       .raw(asyncRecord.bytes);
   }
 
-  // 14 async imports, optional: a u32 count, then per row the (module,
+  // 16 async imports, optional: a u32 count, then per row the (module,
   // field) pair the import table spells and the u32 ordinal — the ordinal
   // names the module's `rho_async_resolve$<ordinal>` export, the resolve a
   // host driver calls to deliver the extern's Result on its own turn. The
-  // same clear-bit law record 13 keeps.
+  // same clear-bit law record 15 keeps.
   const asyncImports = input.asyncImports ?? [];
   if (asyncImports.length > 0) {
     const asyncImportRecord = new ByteWriter();

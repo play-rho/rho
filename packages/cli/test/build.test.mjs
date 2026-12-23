@@ -408,7 +408,7 @@ describe("rho build options", () => {
         ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],
         [
           "[builds]\n",
-          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[lib]', '[link]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[lib]', '[link]', '[web]', '[dependencies]', '[features]' and '[profiles.<name>]' tables`,
         ],
       ];
       // Manifest-level refusals render after "error: rho.toml: "; the
@@ -902,5 +902,91 @@ describe("rho build on a failing program", () => {
       assert.equal(list[0].code, "E0200");
       assert.equal(list[0].line, 2);
       assert.equal(list[0].col, 16);
+    }));
+});
+
+describe("--inline-max-bytes: the small module's self-contained glue", () => {
+  const WEB_SMALL =
+    'fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n\n#[export]\npub fn plus(a: i32, b: i32) -> i32 {\n  add(a, b)\n}\n\nfn main() -> i32 {\n  0\n}\n';
+
+  it("a module at or below the threshold embeds: the glue instantiates the embedded bytes, no sibling read", () =>
+    inScratch((dir) => {
+      const file = join(dir, "app.rho");
+      writeFileSync(file, WEB_SMALL);
+      const build = rho("build", file, "--web", "--inline-max-bytes", "100000", "-o", join(dir, "app.wasm"));
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(build.stdout, /the glue embeds the module/);
+      const glue = readFileSync(join(dir, "app.js"), "utf8");
+      assert.ok(glue.includes("__rhoInlineBytes"), "the embedded constant is in the glue");
+      assert.ok(!glue.includes("__rhoReadSibling"), "the sibling reader is gone — no fetch, no fs");
+      assert.ok(glue.includes("atob("), "the decode rides the one spelling every host answers");
+      // The module artifact still lands beside the glue.
+      assert.ok(existsSync(join(dir, "app.wasm")));
+      // The glue instantiates END TO END from the embedded bytes — run it
+      // with the sibling wasm REMOVED, inside the package tree the glue's
+      // @play-rho/runtime import resolves from.
+      rmSync(join(dir, "app.wasm"));
+      const packageDir = fileURLToPath(new URL("../", import.meta.url));
+      const runDir = join(packageDir, ".inline-smoke");
+      mkdirSync(runDir, { recursive: true });
+      writeFileSync(join(runDir, "app.js"), glue);
+      try {
+        const run = spawnSync(
+          process.execPath,
+          ["--input-type=module", "--eval", 'import { loadApp } from "./app.js"; const m = await loadApp(); console.log("plus:", await m.plus(20, 22));'],
+          { encoding: "utf8", cwd: runDir },
+        );
+        assert.equal(run.status, 0, `${run.stderr}\n${run.stdout}`);
+        assert.match(run.stdout, /plus: 42/);
+      } finally {
+        rmSync(runDir, { recursive: true, force: true });
+      }
+    }));
+
+  it("a module above the threshold keeps the sibling read; the .wasm bytes are identical either way", () =>
+    inScratch((dir) => {
+      const file = join(dir, "app.rho");
+      writeFileSync(file, WEB_SMALL);
+      const plain = rho("build", file, "--web", "-o", join(dir, "plain.wasm"));
+      assert.equal(plain.status, 0, plain.stderr);
+      const plainGlue = readFileSync(join(dir, "plain.js"), "utf8");
+      assert.ok(plainGlue.includes("__rhoReadSibling"), "the default shape reads the sibling");
+      assert.ok(!plainGlue.includes("__rhoInlineBytes"), "nothing embeds without the threshold");
+
+      const over = rho("build", file, "--web", "--inline-max-bytes", "10", "-o", join(dir, "over.wasm"));
+      assert.equal(over.status, 0, over.stderr);
+      assert.ok(!readFileSync(join(dir, "over.js"), "utf8").includes("__rhoInlineBytes"), "a module over the threshold does not embed");
+      assert.deepEqual(
+        readFileSync(join(dir, "plain.wasm")),
+        readFileSync(join(dir, "over.wasm")),
+        "the threshold names only what the GLUE reads — the module bytes are identical",
+      );
+    }));
+
+  it("the manifest's [web] inline-max-bytes spells the default; the flag overrides it", () =>
+    inScratch((dir) => {
+      const project = join(dir, "proj");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "proj"\nversion = "0.1.0"\n\n[web]\ninline-max-bytes = 1000000\n');
+      writeFileSync(join(project, "src", "main.rho"), WEB_SMALL);
+      const byKey = rhoIn(project, "build", "--web");
+      assert.equal(byKey.status, 0, byKey.stderr);
+      const gluePath = join(project, "target", "proj", "proj.js");
+      assert.ok(readFileSync(gluePath, "utf8").includes("__rhoInlineBytes"), "the key's threshold applies");
+
+      const byFlag = rhoIn(project, "build", "--web", "--inline-max-bytes", "1");
+      assert.equal(byFlag.status, 0, byFlag.stderr);
+      assert.ok(!readFileSync(gluePath, "utf8").includes("__rhoInlineBytes"), "the flag overrides the key");
+    }));
+
+  it("a bad threshold is a usage refusal", () =>
+    inScratch((dir) => {
+      const file = join(dir, "app.rho");
+      writeFileSync(file, WEB_SMALL);
+      for (const bad of ["-1", "1.5", "abc"]) {
+        const result = rho("build", file, "--web", "--inline-max-bytes", bad, "-o", join(dir, "x.wasm"));
+        assert.equal(result.status, 2, `${bad}: ${result.stderr}`);
+        assert.match(result.stderr, /--inline-max-bytes expects a non-negative integer/);
+      }
     }));
 });
