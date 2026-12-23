@@ -83,7 +83,30 @@ The auto-vectorizer widened where the loop's lane types say so:
 carry their exact `i8x16` lane map (the scalar byte op wraps at 8
 bits, and so does `i8x16.add/sub` per lane) for the day item 99's
 push-built length tracking lands — the Bytes candidates still refuse
-on that law, which is the widened pin's stated reason. The compares
+on that law, which is the widened pin's stated reason. The widened
+ops' remainder (the lane-simd96 landing): the shifts — scalar `<<`/
+`>>` over i32 windows ride the `i32x4` shifts and over i64 windows
+the `i64x2` shifts, for a constant or a write-once-local count (the
+count is the lane instruction's scalar i32 operand; an i64 count slot
+wraps to it first — exact, the lane shift takes the count modulo 64
+and 64 divides 2^32; over Bytes the count must be constant with
+`count & 31 < 8` and the signed byte shift refuses — the lane reads
+0x80 as negative i8); the rounding family — scalar
+ceil/floor/trunc/nearest over f32/f64 windows are the scalar IEEE op
+per lane, bit-identical to the twin. Two refusals the widening wrote
+down: a narrow-law op on a word-slot narrow array (u16/i16/i8 — the
+scalar op masks at production, the lane vocabulary has no 16-bit mask,
+and the rewrite stored unmasked words until this law) refuses, pinned
+with the run the masked twin answers (60000 + 10000 stays 4464); and
+a shift count that is the counter or any per-iteration operand
+refuses (no varying-lane shape). The scanned stretch also admits
+`rho_array_get8f` now — its set twin was listed and its get twin was
+not, and the missing call silently kept every later candidate in the
+function scalar. The widened ops' A/B is
+`lab/results/vec-widened.json` (harness `lab/vec-widened-ab.mjs`, the
+era-free vec-autovec shape: the len-bound spelling fires, the
+const-bound twin refuses, stdout bit-equality on V8 and wasmtime,
+kernel-only ratios by the zero-rep base). The compares
 answer the wasm lane masks (all-ones/all-zeros per lane); the
 saturating ops clamp at the family's lane width; `narrow` truncates
 with saturation (the receiver's lanes give the low half, the
