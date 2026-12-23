@@ -233,24 +233,8 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "the heap statistics' totals on stderr after the run — allocations, deallocations, live objects and bytes, the high-water mark; a trapped run prints too",
       },
       {
-        flag: "--serial-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_serial group replays; without it the recorded farm is empty (every open refuses with no-such-device)",
-      },
-      {
-        flag: "--webcodecs-transcripts",
-        text: "the directory of recorded JSON encoder transcripts the rho_webcodecs group replays; without it the recorded farm is empty (every create refuses with no-such-encoder; frames and pools are unaffected)",
-      },
-      {
-        flag: "--webgl-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_webgl group replays; without it the recorded farm is empty (every create refuses with no-such-context)",
-      },
-      {
-        flag: "--webgpu-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_webgpu group replays; without it the recorded farm is empty (every create refuses with no-such-adapter)",
-      },
-      {
-        flag: "--midi-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_midi group replays; without it the recorded farm is empty (every open refuses with no-such-device)",
+        flag: "--serial-transcripts <dir>",
+        text: "the directory of recorded JSON transcripts a recorded host group replays: serial's ports, webcodecs' encoders (--webcodecs-transcripts), webgl's contexts (--webgl-transcripts), webgpu's devices (--webgpu-transcripts), midi's devices (--midi-transcripts); without the flag the recorded farm is empty (every open/create refuses with its no-such condition; frames and pools are unaffected)",
       },
       {
         flag: "--workers <N>",

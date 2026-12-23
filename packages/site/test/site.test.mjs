@@ -2890,9 +2890,9 @@ describe("built website", () => {
     // 19.03 on this lane's pre-merge tree). The formatter's postfix paren
     // law joins on top — postfixOperandNeedsParens guarding the six
     // postfix operand sites (the folded negative literal's parentheses,
-    // the seeded fuzz's gen-1613 family) — and the union measures
-    // CORE_MEASURE; CORE_BOUND records it.
-    assert.ok(gzipKb("core") < CORE_BOUND, "core grew past its budget");
+    // the seeded fuzz's gen-1613 family) — and the union measures 19.44;
+    // 20 records it.
+    assert.ok(gzipKb("core") < 20, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
     assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
@@ -3266,9 +3266,9 @@ describe("built website", () => {
     // merge — the first browser-leg measurement since the landing) —
     // measures 19.40 on master's tree — and item 108's rho_midi replay
     // group joined the merged set beside the other recorded groups (it
-    // measured RUNWORKER_MEASURE on this lane's pre-merge tree);
-    // RUNWORKER_BOUND records the union.
-    assert.ok(gzipKb("run-worker") < RUNWORKER_BOUND, "run-worker grew past its budget");
+    // measured 19.31 on this lane's pre-merge tree; the union measures 19.72);
+    // 21 records the union.
+    assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
@@ -3340,9 +3340,9 @@ describe("built website", () => {
     // 410.72 on master's tree. Item 108's rho_midi replay group joins the
     // compiler's host-binding surface beside the other recorded groups
     // (it measured 401.06 over the 400 base on this lane's pre-merge
-    // tree); COMPILER_MEASURE measured on the union — COMPILER_BOUND
-    // records it; the wave gate re-measures.
-    assert.ok(gzipKb("compiler") < COMPILER_BOUND, "compiler.js grew past its budget");
+    // tree) — the union measures 412.04; 414 records it; the wave gate
+    // re-measures.
+    assert.ok(gzipKb("compiler") < 414, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

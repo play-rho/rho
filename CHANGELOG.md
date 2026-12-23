@@ -800,6 +800,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hoisted read counts `bad`, and the run is deterministic across rounds;
   the std/atomic API driver exercises the narrow widths at their
   documented truncation/zero-extension boundary.
+- **the protocol toolkit's first cut and Web MIDI** (item 108) — the
+  device-protocol session layer over the codec's framing, and the MIDI
+  host seam. `@rho-libs/binary/protocol` is new: the pending-request
+  table (`send` arms a request with its sequence number and ttl,
+  `settle` matches a reply to its request OUT of order by sequence,
+  the deadline tick expires the aged requests by name, the duplicate
+  sequence, unknown-sequence re-settle and negative-ttl refusals, the
+  pending/settled/expired counters) and the stream reassembler (arbitrary
+  chunk cuts rebuild the framed stream, a stream joined mid-frame finds
+  its next boundary, and resynchronization walks past damage to the
+  next frame start — the driver injects a break at EVERY byte position
+  of a recorded stream, byte corrupted and byte removed, and the
+  recovery is always an in-order subsequence of the recorded payloads
+  missing one contiguous window). `@rho-libs/web/midi` is new on the
+  recorded-transcript pattern: the device session over the `rho_midi`
+  extern group (the shared input and output pair, the spontaneous
+  delivery, the prefix-matched send, the completed exchange, the empty
+  recorded farm answering every open with no-such-device), the message
+  law (the channel voice messages and the SysEx envelope, their byte
+  spellings and range laws, decode and encode) and the Standard MIDI
+  File reader and writer (format 0/1, the header and track chunks,
+  running status, SysEx events, the tempo and time-signature metas,
+  the end-of-track; a recorded file round-trips byte-exact). The
+  compiler carries `rho_midi` beside the other recorded groups (the
+  replay devices over a JSON transcript directory, the same shape
+  rho_serial keeps), `rho run` and `rho test` accept
+  `--midi-transcripts <dir>`, and the capability page, the CLI manuals
+  and the site's library pages (binary/protocol, web/midi) follow. The
+  deferred list — schema-first codecs, Web Bluetooth, WebHID, binary
+  WebSocket/WebTransport frames, the File System Access API, the
+  compression streams, the Web Crypto host seam, structured clone,
+  each with its reason — is on the site's library pages. Drivers:
+  `std/tests/protocol_api.rho` and `midi_api.rho` (the exit-code
+  suites whose JS oracles in `tools/std-tests-protocol.test.mjs`,
+  `tools/std-tests-midi.test.mjs` and `packages/cli/test/midi.test.mjs`
+  pin the exact lines and host laws), and the new modules' reference
+  pages generate from their sources.
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
