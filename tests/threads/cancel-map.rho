@@ -1,0 +1,157 @@
+// The cancellation proof: a cancelled chunked map stops at a chunk
+// boundary with clean state.
+//
+// THE SHAPE. Ten chunks of ten elements (100 total, CHUNK=10) map through
+// the pool: main copies each chunk in, publishes, waits, copies out — the
+// chunked lane's own recipe. The kernel is out[i] = in[i] * 2 + 1. After
+// the fourth chunk's copy-out, main calls parallel.cancelRun() (the host's
+// cancellation request, arriving mid-run), then KEEPS PUBLISHING the
+// remaining chunks — the drain: every worker that observes the flag at its
+// chunk boundary arrives EMPTY (no kernel — the cooperative point: the
+// pool stops working the moment the flag is set, the machinery keeps
+// draining so the barrier stays balanced), and main skips the copy-out
+// for every chunk published after the flag. The map "stops at the chunk
+// boundary": the output holds the mapped prefix (chunks 0..3, cells
+// 0..39) exactly, and every cell past the boundary keeps its sentinel.
+//
+// THE PROOF. Three facts hold in every round, whatever the scheduler did:
+// (1) the prefix is exact — cells 0..39 carry the kernel's answers for
+// their inputs, cells 40..99 still carry the sentinel -1; (2) the workers
+// ran the kernel exactly four times each (the worked counters — each
+// worker increments its own cell per kernel run — read 4 and 4; the
+// drained chunks ran no kernel anywhere); (3) the protocol ends clean —
+// every chunk's barrier answers, the shutdown drains, both done flags
+// answer, and the run exits 0.
+//
+// Layout (the program's data area, parallel.dataBase() onward): the
+// input staging at +0 (10 words, bytes 0..39), the output at +48 (100
+// words, bytes 48..447 — one gap word keeps the two apart), the two
+// workers' done flags at +448 (+0, +4), the workers' worked counters at
+// +456 (+0, +4).
+import "std/atomic";
+import "std/parallel";
+
+const CHUNK: i32 = 10;
+
+const TOTAL: i32 = 100;
+
+const CHUNKS: i32 = 10;
+
+const BOUNDARY: i32 = 4;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let data = parallel.dataBase();
+  let flags = data + 448;
+  let worked = data + 456;
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      running = false;
+    } else if parallel.cancelRequested() != 0 {
+      // The cooperative boundary: a cancelled chunk runs no kernel — the
+      // arrival keeps the barrier balanced so main's waitChunk answers
+      // while the run drains.
+      parallel.arrive(2);
+      seen = seq;
+    } else {
+      let count = parallel.currentCount();
+      let start = parallel.sliceStart(count, 2, workerId);
+      let len = parallel.sliceLen(count, 2, workerId);
+      let out = data + 48;
+      let mut i = 0;
+      while i < len {
+        // The staging words ride 4-byte strides: the chunk's element
+        // `start + i` lives at staging + (start + i) * 4, and this
+        // worker's answer lands at the run's global element
+        // ((seq - 1) * CHUNK + start + i — the chunk base plus the
+        // worker's own slice start) times 4.
+        atomic.storeI32(
+          out + ((seq - 1) * CHUNK + start + i) * 4,
+          atomic.loadI32(data + (start + i) * 4) * 2 + 1,
+        );
+        i += 1;
+      }
+      atomic.addI32(worked + workerId * 4, 1);
+      parallel.arrive(2);
+      seen = seq;
+    }
+  }
+  parallel.signalDone(flags + workerId * 4);
+  0
+}
+
+fn main() -> i32 {
+  let data = parallel.dataBase();
+  let staging = data;
+  let out = data + 48;
+  let flags = data + 448;
+  let worked = data + 456;
+  // The sentinels first: every output cell reads -1 until a kernel maps it.
+  let mut i = 0;
+  while i < TOTAL {
+    atomic.storeI32(out + i * 4, -1);
+    i += 1;
+  }
+  let mut cancelled = false;
+  let mut chunk = 0;
+  while chunk < CHUNKS {
+    // Copy the chunk's inputs in (the inputs are the element indices —
+    // the kernel's answer for element e is e * 2 + 1, known without a
+    // source array).
+    let count = parallel.chunkLen(TOTAL, CHUNK, chunk);
+    let mut i = 0;
+    while i < count {
+      let e = chunk * CHUNK + i;
+      atomic.storeI32(staging + i * 4, e);
+      i += 1;
+    }
+    parallel.publishChunk(chunk + 1, count);
+    parallel.waitChunk();
+    // The boundary: the first chunk published after the cancel is the
+    // drain — its output cells are not main's business (no kernel ran
+    // into them; the workers arrived empty).
+    if !cancelled && parallel.cancelRequested() != 0 && chunk + 1 > BOUNDARY {
+      cancelled = true;
+    }
+    chunk += 1;
+    // The cancellation request arrives mid-run: after the fourth chunk's
+    // copy-out (BOUNDARY), before the fifth publish. Every chunk from
+    // here on drains with empty arrivals.
+    if chunk == BOUNDARY {
+      parallel.cancelRun();
+    }
+  }
+  parallel.shutdown();
+  parallel.waitDone(flags);
+  parallel.waitDone(flags + 4);
+  // The whole verification after the shutdown: the prefix (cells 0..39)
+  // holds the kernel's exact answers, the suffix (cells 40..99) keeps its
+  // sentinel — the drained chunks ran no kernel anywhere and main copied
+  // nothing out past the boundary — and each worker's kernel ran exactly
+  // BOUNDARY times (the worked counters).
+  let mut e = 0;
+  while e < TOTAL {
+    let got = atomic.loadI32(out + e * 4);
+    if e < BOUNDARY * CHUNK {
+      let want = e * 2 + 1;
+      if got != want {
+        println("bad=${got} want=${want} at ${e}");
+        return 1;
+      }
+    } else if got != -1 {
+      println("suffix dirty at ${e}: ${got}");
+      return 1;
+    }
+    e += 1;
+  }
+  let w0 = atomic.loadI32(worked);
+  let w1 = atomic.loadI32(worked + 4);
+  println("cancel=ok prefix=${BOUNDARY * CHUNK} w0=${w0} w1=${w1}");
+  if w0 != BOUNDARY || w1 != BOUNDARY {
+    return 1;
+  }
+  0
+}

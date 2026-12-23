@@ -8,6 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **cooperative cancellation and time-slicing in the chunk loop** (item
+  103's cancellation row) — `std/parallel`'s `cancelRun` and
+  `cancelRequested`: one flag cell in the coordination block (which grows
+  from sixteen to twenty-four bytes — `dataBase()` moves from
+  `regionBase() + 16` to `+ 24`; the extra word keeps the block's
+  8-alignment, so the i64/f64 cells a program lays at fixed offsets from
+  `dataBase()` — the folds' partial cells, the proofs' sums — stay
+  unexceptional without arithmetic of their own; programs lay out from
+  `dataBase()` relative and keep working), stored by any thread, read by
+  every party at its own chunk boundaries. The chunk IS the time slice: a worker checks
+  the flag when each chunk's sequence wakes it and arrives EMPTY on a
+  cancelled chunk (no kernel — the pool stops working the moment the flag
+  is set, the arrival keeps the barrier balanced so the run drains), and
+  main checks between chunks — the recipe in the module doc carries both
+  halves. The proof (`tests/threads/cancel-map.rho`, three rounds in
+  `tools/parallel.test.mjs`'s new pin): a cancelled chunked map stops at
+  the chunk boundary with clean state — after the fourth chunk's copy-out
+  main calls `cancelRun()` and keeps publishing; the prefix (cells 0..39)
+  holds the kernel's exact answers, the suffix (cells 40..99) keeps its
+  sentinel, each worker's kernel ran exactly four times, and the protocol
+  ends clean (every barrier answers, the shutdown drains, the exit is 0) —
+  deterministic across rounds.
 - **the bounded MPMC queue over the shared region** (item 103's queue row)
   — `std/parallel`'s `queueInit`/`queuePush`/`queuePop` (plus `queueLen`,
   `queueCap` and the `Queue` handle), the generalization of the SPSC ring

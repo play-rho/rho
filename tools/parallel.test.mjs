@@ -215,4 +215,26 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
       );
     }
   });
+
+  it("a cancelled chunked map stops at the chunk boundary with clean state (rho run --workers 2)", () => {
+    // tests/threads/cancel-map.rho: ten chunks of ten elements, the
+    // kernel out[e] = e * 2 + 1; after the fourth chunk's copy-out main
+    // calls cancelRun() and keeps publishing — the workers observe the
+    // flag at their chunk boundaries and arrive empty (the chunk IS the
+    // time slice), main skips the copy-out past the boundary. Three facts
+    // hold in every round, whatever the scheduler did: the prefix (cells
+    // 0..39) is exact and the suffix (cells 40..99) keeps its sentinel -
+    // 1; each worker's kernel ran exactly four times (the worked counters
+    // — the drained chunks ran no kernel anywhere); the protocol ends
+    // clean (every barrier answers, the shutdown drains, the exit is 0).
+    // Three rounds.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "cancel-map.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("cancel=ok prefix=40 w0=4 w1=4"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
 });

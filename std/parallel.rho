@@ -47,6 +47,13 @@
 ///     let seq = parallel.waitGo(seen);
 ///     if seq < 0 {
 ///       running = false;
+///     } else if parallel.cancelRequested() != 0 {
+///       // The cooperative boundary: a cancelled chunk runs no kernel —
+///       // the chunk IS the time slice, the flag is checked at every
+///       // slice's edge, and the arrival keeps the barrier balanced so
+///       // main's waitChunk answers while the run drains.
+///       parallel.arrive(2);
+///       seen = seq;
 ///     } else {
 ///       let count = parallel.currentCount();
 ///       let start = parallel.sliceStart(count, 2, workerId);
@@ -104,7 +111,7 @@
 /// E0213 at the attribute.
 ///
 /// CAPACITY AND THE MEASURED CROSSOVER. The region is 4 KiB; the
-/// coordination block below `dataBase()` leaves 4080 bytes — 1020 i32/f32
+/// coordination block below `dataBase()` leaves 4068 bytes — 1017 i32/f32
 /// slots or 508 i64/f64 slots per chunk. The lab record
 /// (lab/results/threads2-parallel.json, the probe behind this unit)
 /// measures the chunked lane against the serial loop: at a trivial
@@ -232,14 +239,18 @@ pub fn chunkLen(len: i32, cap: i32, chunk: i32) -> i32 {
 // ------------------------------------------------------ region layout ---
 
 /// The first address of the program's data area in the shared region: the
-/// sixteen bytes below it are this unit's coordination block (the chunk
-/// sequence, the arrival count, the done flag, the published count), so a
-/// program's own cells and chunk payload start here. The region holds 4096
-/// bytes in all, leaving 4080 per program; an address taken once is valid
+/// twenty-four bytes below it are this unit's coordination block (the chunk
+/// sequence, the arrival count, the done flag, the published count, and the
+/// cancellation flag `cancelRun` stores and `cancelRequested` reads), so a
+/// program's own cells and chunk payload start here. The block's size keeps
+/// `dataBase()` 8-aligned — the i64/f64 cells a program lays at fixed
+/// offsets from it (the folds' partial cells, the ring tests' sums) stay
+/// unexceptional without arithmetic of their own. The region holds 4096
+/// bytes in all, leaving 4068 per program; an address taken once is valid
 /// for the module's whole life (the region is immortal, std/atomic's law).
 #[cfg(threads)]
 pub fn dataBase() -> i32 {
-  atomic.regionBase() + 16
+  atomic.regionBase() + 24
 }
 
 // -------------------------------------------------------- copy kernels ---
@@ -369,6 +380,29 @@ pub fn arrive(workers: i32) {
 #[cfg(threads)]
 pub fn waitChunk() {
   atomic.pollI32(atomic.regionBase() + 8, 0);
+}
+
+/// Request cancellation: store 1 into the run's cancellation flag — the
+/// cooperative stop the chunk loop checks between chunks. Any thread may
+/// call it (main between chunks, a host callback thread, a worker); the
+/// store needs no notify, because the parties that honor it read the flag
+/// at their own chunk boundaries (a worker parked in `waitGo` wakes at the
+/// next publish and checks then — a run that cancels between publishes
+/// simply stops publishing). No notify, no allocation, one store.
+#[cfg(threads)]
+pub fn cancelRun() {
+  atomic.storeI32(atomic.regionBase() + 16, 1);
+}
+
+/// Read the run's cancellation flag (see `cancelRun`): 1 once a
+/// cancellation was requested, 0 before. Worker-safe — this is the
+/// between-chunks check the worker recipe keeps — and main-safe — the
+/// between-copies check the chunk loop keeps. The flag answers for the
+/// whole run: a cancelled run stays cancelled (there is no un-cancel; the
+/// recipe ends the run through `shutdown` once the drain completes).
+#[cfg(threads)]
+pub fn cancelRequested() -> i32 {
+  atomic.loadI32(atomic.regionBase() + 16)
 }
 
 /// End the run: publish the shutdown sequence and wake the pool. Every
