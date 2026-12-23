@@ -129,6 +129,90 @@ modules section).
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
 
+### Const generics
+
+- A type parameter may be a `const` of scalar type: the head writes `const N: i32`,
+  and the two families share one list in written order — `struct Mat[const R: i32,
+  const C: i32]`, `fn sumTo[const N: i32](xs: [f64; N]) -> f64`,
+  `fn take[const N: i32, T](r: Row[N, T]) -> T`. The declared family is checked at
+  the declaration: the integer widths, `bool` and `char` — the families whose values
+  have compile-time identities. A float refuses (its bit pattern is not its value), a
+  string refuses (a heap reference), a composite refuses (no single value to pin) —
+  E0239. A method never declares const parameters of its own (E0239): a method of an
+  impl or ext block reads the parameters its owner's pattern already names, the same
+  freshness law the own-type-parameter section carries.
+- The argument is a **constant expression**: a literal of the parameter's family, a
+  `const` item (bare or module-qualified), a `const` parameter of the enclosing
+  declaration (`fn outer[const M: i32](xs: [f64; M]) -> i32` may write `inner[M](xs)`
+  and `inner[M * 2](...)`), or arithmetic over those. The fold computes in exact
+  integers and range-checks into the declared width at the end — a constant has one
+  value and never wraps, so `Row[300]` fills a `const N: i32` but refuses a
+  `const N: byte` naming the family's domain. A division or remainder by a folded
+  zero refuses at compile time (there is no runtime to trap in), a float or string
+  literal refuses (no compile-time identity), and a call or a mutable binding refuses
+  by name — anything with only a runtime answer names no constant. Every refusal of
+  the family is E0239.
+- The written list maps onto the parameters **in written order**, a prefix of them,
+  exactly the type list's positional law — each slot judged by its parameter's kind.
+  A `const` slot takes a constant expression or a bare name reading a constant (the
+  enclosing instantiation's parameter or a `const` item); a type slot takes a type.
+  The two families stay nameable apart: a constant expression at a type slot refuses
+  (a value is not a type), a type at a const slot refuses (E0239), and a plain type
+  parameter named at a const slot refuses with the spelling that works (declare it
+  `const R: i32`).
+- A const argument is never inferred: it is a value the call must spell, and
+  nothing runtime can infer it. An unpinned const parameter at a generic call refuses
+  at the call site (E0207) naming the spelling that works; type inference never fixes
+  a const, and a const argument never infers a type parameter. The exception the
+  sections above already carry holds unchanged: where the expectation names the
+  whole instantiation (`let r: Row[4, i32] = ...`, a struct literal, an expected fn
+  type), its const arguments pin the call the way its type arguments do.
+- **One compiled body per argument tuple.** Each distinct tuple instantiates its own
+  monomorphic copy under the monomorphizer's budget — the same law type
+  instantiation rides, the same depth and mangled-name limits, the mangled key
+  spelling each const parameter's value in parameter order (`sumTo__4096`). Two call
+  sites with the same tuple share the ONE instance body: a `[f64; 4096]` summing
+  function compiles the loop once — no unrolling — and a second `N` adds exactly one
+  body.
+- The instance body reads its const parameters **as values**: each const parameter
+  becomes one immutable `let N = <value>;` at the instance's head, an ordinary local
+  the lowering initializes once — the declaration itself stays clean. So `for k in
+  0..R`, `Array.new(R * C, 0.0)` and `self.d[r * C + c]` are ordinary reads, and the
+  fixed-array lengths and repeat counts in the body fold to the pinned numbers
+  (`[i8; N * 2]` under `N = 2` is `[i8; 4]`). The `[T; N]` type and the `[v; N]`
+  repeat count take the same grammar everywhere a type is written: `N` may be a const
+  parameter or a constant expression over them (`[f64; SIZE * 2]`), the length
+  compare — the literal count's agreement, the runtime bounds check — sees the folded
+  number, and zero refuses (E0239), the fixed-array chapter's law.
+- **The dimensions law: nothing solves.** `fn mul[const R: i32, const C: i32,
+  const K: i32](a: Mat[R, C], b: Mat[C, K]) -> Mat[R, K]` type-checks generically —
+  the parameter chains from one argument's position to the next argument's slot, each
+  position equal by name, no arithmetic over parameters anywhere in a signature. At
+  the call every parameter pins to a value: `mul(a, b)` with `a: Mat[3, 3]` and
+  `b: Mat[3, 1]` instantiates `Mat[3, 1]` cleanly, and `mul(a, bad)` with
+  `bad: Mat[2, 3]` refuses (E0207) naming the conflict — `const parameter 'C' cannot
+  be both 3 and 2`, the instantiation that disagrees, and what pinned it first. The
+  checker never solves for a value: the only relation between parameters is the
+  equality the positions spell.
+- An impl pattern over a const-generic type keeps the impl-ownership section's law
+  with const positions judged by value: the pattern's positions name the type's
+  parameters (`impl Mat[R, C]`, reusing the type's own — an impl head declares no
+  parameters) or fix them with folded constants (`impl Tile[8]` beside
+  `impl Tile[N]`). A call resolves to the most specific matching impl — a fixed
+  const position beats a free one, fixed positions compare by value (`Tile[8]`'s
+  method wins at `Tile[8] { ... }` and the free pattern carries every other
+  instantiation) — and two equally specific impls declaring the same method, or two
+  impls spelling the identical pattern, refuse exactly as the type positions do
+  (E0200). An ext block takes the parameter form whole (`ext[const N: i32]
+  Tile[N] { ... }`), its const parameters binding the target's const positions
+  positionally and readable in the bodies; a fixed instance in an ext header is the
+  specialization the ext law already refuses (E0236).
+- Across a binary package the boundary is the packaging law's, unchanged: a
+  const-generic item is a generic item, and generics do not cross a binary interface.
+  An instantiation reaches the consumer only through the list the package records —
+  the recorded spellings carry the values (`Mat[3, 4]`), and no const argument is
+  inferable at the link.
+
 ### Methods with their own type parameters
 
 - A method of an inherent impl may declare type parameters of its own — `impl

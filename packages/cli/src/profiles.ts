@@ -63,6 +63,9 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
     ...(pick("max-pages", config.maxPages, base.maxPages) !== undefined
       ? { maxPages: pick("max-pages", config.maxPages, base.maxPages)! }
       : {}),
+    ...(pick("shared-region-bytes", config.sharedRegionBytes, base.sharedRegionBytes) !== undefined
+      ? { sharedRegionBytes: pick("shared-region-bytes", config.sharedRegionBytes, base.sharedRegionBytes)! }
+      : {}),
     ...(pick("stack-budget", config.stackBudget, base.stackBudget) !== undefined
       ? { stackBudget: pick("stack-budget", config.stackBudget, base.stackBudget)! }
       : {}),

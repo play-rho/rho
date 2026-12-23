@@ -106,6 +106,15 @@ function renameReads(instr: IrInstr, from: number, to: number): number {
       instr.src = r(instr.src);
       instr.value = r(instr.value);
       break;
+    case "simdBitSelect":
+      instr.a = r(instr.a);
+      instr.b = r(instr.b);
+      instr.mask = r(instr.mask);
+      break;
+    case "simdShuffle":
+      instr.a = r(instr.a);
+      instr.b = r(instr.b);
+      break;
     case "call":
       for (let i = 0; i < instr.args.length; i++) instr.args[i] = r(instr.args[i]!);
       break;
@@ -200,6 +209,15 @@ function coalesceFunc(fn: IrFunc): void {
       case "simdReplaceLane":
         bump(instr.src);
         bump(instr.value);
+        break;
+      case "simdBitSelect":
+        bump(instr.a);
+        bump(instr.b);
+        bump(instr.mask);
+        break;
+      case "simdShuffle":
+        bump(instr.a);
+        bump(instr.b);
         break;
       case "enumTag":
       case "loadField":

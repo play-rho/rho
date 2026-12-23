@@ -191,11 +191,16 @@ export type { BrowserslistSource, SimdDecision, FeatureDecision } from "@play-rh
  */
 export function generateModuleDeclarations(
   wasm: Uint8Array,
-  opts?: { moduleName?: string; generator?: string },
+  opts?: { moduleName?: string; generator?: string; asyncMain?: boolean },
 ): string | undefined {
   return generateModuleDeclarationsShared(wasm, {
     ...(opts?.moduleName !== undefined ? { moduleName: opts.moduleName } : {}),
+    ...(opts?.asyncMain === true ? { asyncMain: true } : {}),
     generator: opts?.generator ?? "@play-rho/vite-plugin",
+    // The lazy runtime's shape (item 104): the wasm loads on the first
+    // wrapper used, so every export answers a promise — the declarations
+    // the plugin writes must type the calls the wrappers actually honor.
+    lazy: true,
   });
 }
 
@@ -331,6 +336,26 @@ export interface RhoPluginOptions {
    * `RHO_STRICT=1` spells the same demand in the environment.
    */
   strict?: boolean;
+  /**
+   * The threads tier's worker pool for every `.rho` module in this build:
+   * `rhoPlugin({ workers: 2 })` mirrors `rho run --workers N`'s law — an
+   * integer in 1..64, and every module it serves must be built with the
+   * `threads` feature (the refusal names the missing tier, exactly the
+   * CLI's) and must export the designated `workerMain(workerId: i32)`
+   * entry (the refusal names the entry, the CLI's text). The glue binds
+   * the module's shared memory (the pool's and the main instance's one
+   * linear memory), the spawned module starts the pool BEFORE any export
+   * runs (a protocol that starts polling immediately meets a pool already
+   * instantiating), `main()` JOINS the pool after a successful run and
+   * TERMINATES it on a failed or thrown one (parked workers nobody
+   * notifies must not hang the page past its own failure), and
+   * `module.memory` hands the shared memory to a host that wants it. A
+   * worker body's law is std/atomic's: allocation-free, no printing, no
+   * reading — pure arithmetic over the shared region's raw words. SSR
+   * environments load the module without the pool (workers are a browser
+   * law; a Node host runs the CLI's `--workers` pool instead).
+   */
+  workers?: number;
 }
 
 /** The option keys `rhoPlugin` accepts, spelled once for the refusal below. */
@@ -346,6 +371,7 @@ const KNOWN_KEYS = [
   "link",
   "define",
   "strict",
+  "workers",
 ];
 
 /**
@@ -461,6 +487,53 @@ const LOAD_BYTES_JS = [
 const GLUE_RETURN_ANCHOR = "    liveObjects: () => M.__rho_live_objects(),";
 
 /**
+ * The workers epilogue's runtime import: the pool is the runtime package's
+ * (the same law the CLI's `--workers` pool keeps), imported by the served
+ * module like the glue imports its own names.
+ */
+const POOL_IMPORT_JS = `import { spawnRhoWorkerPool } from "@play-rho/runtime";`;
+
+/**
+ * The workers epilogue's pool block: the pool spawns over the SAME module
+ * bytes and the SAME shared memory the main instance binds (the glue's
+ * `memory` export — a threads build's one linear memory), BEFORE any
+ * export runs; the module's `main` is wrapped to the `--workers` law's
+ * lifecycle — it awaits `__pool.ready` first (THE BLOB-FETCH LAW: a
+ * worker's bootstrap is the main thread's own task, and a main that spins
+ * on worker-produced flags never yields — running it before the workers
+ * are up livelocks the run), then a successful run (status 0, or a void
+ * main) JOINS the pool (every worker's verdict lands before the call
+ * returns), and a failed or thrown one TERMINATES it (parked workers
+ * nobody notifies must not hang the page past its own failure).
+ * `holder`, when spelled, is the hot cell's pool slot: a re-run
+ * terminates the previous instance's pool before the fresh one spawns.
+ */
+function poolJs(workers: number, holder?: string): string[] {
+  const lines: string[] = [];
+  if (holder !== undefined) {
+    lines.push(`if (${holder}) ${holder}.terminate();`);
+    lines.push(`const __pool = spawnRhoWorkerPool({ source: __rhoWasmBytes, workers: ${workers}, entry: "workerMain", memory: __module.memory });`);
+    lines.push(`${holder} = __pool;`);
+  } else {
+    lines.push(`const __pool = spawnRhoWorkerPool({ source: __rhoWasmBytes, workers: ${workers}, entry: "workerMain", memory: __module.memory });`);
+  }
+  lines.push(`const __rhoMain = __module.main;`);
+  lines.push(`__module.main = async (...args) => {`);
+  lines.push(`  try {`);
+  lines.push(`    await __pool.ready;`);
+  lines.push(`    const result = await __rhoMain(...args);`);
+  lines.push(`    if (result === undefined || Number(result) === 0) await __pool.joined;`);
+  lines.push(`    else __pool.terminate();`);
+  lines.push(`    return result;`);
+  lines.push(`  } catch (err) {`);
+  lines.push(`    __pool.terminate();`);
+  lines.push(`    throw err;`);
+  lines.push(`  }`);
+  lines.push(`};`);
+  return lines;
+}
+
+/**
  * The shared hot cell a dev module's instances read and write: the first
  * load creates the state, every HMR re-run swaps the fresh instance into
  * it, and the page's held export bindings — the wrapper exports that
@@ -555,45 +628,70 @@ function embedGlue(
 }
 
 /**
- * The epilogue a BUILD module ends with: instantiate once, then bind the
- * module's exports — direct bindings, no hot plumbing (a build serves one
- * frozen instance and `import.meta.hot` does not exist there).
- * `sourceExpr` produces the wasm bytes (the emitted asset's URL);
- * `optionsExpr` is the glue's load options; `loadName` is the embedded
- * glue's load function.
+ * The epilogue a BUILD module ends with: one memoized instance promise and
+ * one wrapper per export — the bundler-shakeable shape (item 104). The
+ * wasm fetches and instantiates on the FIRST WRAPPER USED, not on import:
+ * a module whose every imported binding shakes away (a type-only import,
+ * a re-export nothing calls) ships no fetch, and the wrappers' shared
+ * promise keeps every export on the one instance. `sourceExpr` produces
+ * the wasm bytes (the emitted asset's URL); `optionsExpr` is the glue's
+ * load options; `loadName` is the embedded glue's load function.
  */
-function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], loadName: string): string {
+function epilogueJs(
+  sourceExpr: string,
+  optionsExpr: string,
+  methods: string[],
+  loadName: string,
+  workers?: number,
+): string {
   const lines = [
     ``,
     DEFAULT_WRITE_JS,
     ``,
     LOAD_BYTES_JS,
     ``,
-    `const __module = await ${loadName}(await __loadBytes(${sourceExpr}), ${optionsExpr});`,
+    ...(workers !== undefined
+      ? [`const __rhoWasmBytes = await __loadBytes(${sourceExpr});`]
+      : [
+          `// The instance promise: the wasm loads when the first wrapper runs.`,
+          `let __modulePromise;`,
+          `function __rhoModule() {`,
+          `  __modulePromise ??= __loadBytes(${sourceExpr}).then((bytes) => ${loadName}(bytes, ${optionsExpr}));`,
+          `  return __modulePromise;`,
+          `}`,
+        ]),
   ];
+  if (workers !== undefined) {
+    lines.push(POOL_IMPORT_JS);
+    lines.push(`const __module = await ${loadName}(__rhoWasmBytes, ${optionsExpr});`);
+    lines.push(...poolJs(workers));
+  }
   for (const method of methods) {
-    lines.push(`export const ${method} = __module.${method};`);
+    lines.push(`export const ${method} = (...args) => __rhoModule().then((m) => m.${method}(...args));`);
   }
   // The trap law's answer: the glue's module object carries `trapState`
-  // and the shared declaration writer declares it, so the epilogue binds
+  // and the shared declaration writer declares it, so the epilogue wraps
   // it — a declared export the module does not serve is the drift the
-  // re-export surface pin exists to catch.
-  lines.push(`export const trapState = __module.trapState;`);
-  lines.push(`export const liveObjects = __module.liveObjects;`);
+  // re-export surface pin exists to catch. The wrapper awaits the shared
+  // instance promise like every export.
+  lines.push(`export const trapState = (...args) => __rhoModule().then((m) => m.trapState(...args));`);
+  lines.push(`export const liveObjects = (...args) => __rhoModule().then((m) => m.liveObjects(...args));`);
   return `${lines.join("\n")}\n`;
 }
 
 /**
  * The epilogue a DEV module ends with: the shared hot cell, the
- * writer-carrying write shim, the instantiation, and wrapper exports that
- * dispatch through the cell — so a `.rho` edit re-instantiates in place
- * (the page's held bindings follow the fresh instance, the last writer
- * carries over) instead of reloading it away. Ends with the self-accept:
- * vite re-runs this module on an accepted update, the fresh instance
- * swaps itself into the cell, and the `rho:hot` window event announces
- * the swap (the first instantiation is silent). The tail runs only on the
- * client — the SSR flavor skips it, and with it every `import.meta.hot`
- * trace in the served text.
+ * writer-carrying write shim, the memoized instance promise, and wrapper
+ * exports that dispatch through the cell — so a `.rho` edit re-instantiates
+ * in place (the page's held bindings follow the fresh instance, the last
+ * writer carries over) instead of reloading it away. The wasm loads on the
+ * first wrapper used, exactly as the build flavor's; the swap replaces the
+ * cell's promise and the next call awaits the fresh instance. Ends with
+ * the self-accept: vite re-runs this module on an accepted update, the
+ * fresh promise swaps itself into the cell, and the `rho:hot` window
+ * event announces the swap (the first instantiation is silent). The tail
+ * runs only on the client — the SSR flavor skips it, and with it every
+ * `import.meta.hot` trace in the served text.
  */
 function devEpilogueJs(
   sourceExpr: string,
@@ -601,6 +699,7 @@ function devEpilogueJs(
   methods: string[],
   loadName: string,
   file: string,
+  workers?: number,
 ): string {
   const lines = [
     ``,
@@ -610,23 +709,55 @@ function devEpilogueJs(
     ``,
     LOAD_BYTES_JS,
     ``,
-    `const __module = await ${loadName}(await __loadBytes(${sourceExpr}), ${optionsExpr});`,
-    `if (__rhoHot.write) __write = __rhoHot.write;`,
-    `__rhoHot.module = __module;`,
-    `if (__rhoHot.announced && typeof window !== "undefined") {`,
-    `  window.dispatchEvent(new CustomEvent("rho:hot", { detail: { file: ${JSON.stringify(file)} } }));`,
+    ...(workers !== undefined
+      ? [
+          `const __rhoWasmBytes = await __loadBytes(${sourceExpr});`,
+          `const __module = await ${loadName}(__rhoWasmBytes, ${optionsExpr});`,
+          `if (__rhoHot.write) __write = __rhoHot.write;`,
+          `__rhoHot.module = __module;`,
+          `if (__rhoHot.announced && typeof window !== "undefined") {`,
+          `  window.dispatchEvent(new CustomEvent("rho:hot", { detail: { file: ${JSON.stringify(file)} } }));`,
+          `}`,
+          `__rhoHot.announced = true;`,
+          `function __rhoModule() { return Promise.resolve(__rhoHot.module); }`,
+        ]
+      : [
+          `// The instance promise: the wasm loads when the first wrapper runs. The`,
+          `// generation object re-runs replace the cell's promise — a .rho edit`,
+          `// swaps the instance on the next call, the writer carries over.`,
+          `const __gen = {};`,
+          `function __rhoModule() {`,
+          `  if (__rhoHot.gen !== __gen) {`,
+          `    __rhoHot.gen = __gen;`,
+          `    __rhoHot.promise = __loadBytes(${sourceExpr}).then((bytes) => ${loadName}(bytes, ${optionsExpr}));`,
+          `    __rhoHot.promise.then((m) => {`,
+          `      __rhoHot.module = m;`,
+          `      if (__rhoHot.announced && typeof window !== "undefined") {`,
+          `        window.dispatchEvent(new CustomEvent("rho:hot", { detail: { file: ${JSON.stringify(file)} } }));`,
+          `      }`,
+          `      __rhoHot.announced = true;`,
+          `    });`,
+          `  }`,
+          `  return __rhoHot.promise;`,
+        ]),
     `}`,
-    `__rhoHot.announced = true;`,
+    `if (__rhoHot.write) __write = __rhoHot.write;`,
     `if (import.meta.hot) import.meta.hot.accept(() => {});`,
     ``,
   ];
+  if (workers !== undefined) {
+    // The pool rides the hot cell: a re-run (an accepted .rho update)
+    // terminates the previous instance's pool before the fresh one
+    // spawns, so a hot swap never leaves a parked pool running.
+    lines.push(...poolJs(workers, "__rhoHot.pool"));
+  }
   // Wrapper exports, not direct bindings: ESM export bindings cannot be
   // reassigned, so the swap lands in the cell the wrappers read.
   for (const method of methods) {
-    lines.push(`export const ${method} = (...args) => __rhoHot.module.${method}(...args);`);
+    lines.push(`export const ${method} = (...args) => __rhoModule().then((m) => m.${method}(...args));`);
   }
-  lines.push(`export const trapState = (...args) => __rhoHot.module.trapState(...args);`);
-  lines.push(`export const liveObjects = (...args) => __rhoHot.module.liveObjects(...args);`);
+  lines.push(`export const trapState = (...args) => __rhoModule().then((m) => m.trapState(...args));`);
+  lines.push(`export const liveObjects = (...args) => __rhoModule().then((m) => m.liveObjects(...args));`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -687,6 +818,14 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   }
   if (options.std !== undefined && typeof options.std !== "boolean") {
     throw new Error(`rhoPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
+  }
+  if (
+    options.workers !== undefined &&
+    (!Number.isInteger(options.workers) || options.workers < 1 || options.workers > 64)
+  ) {
+    throw new Error(
+      `rhoPlugin option 'workers' expects an integer in 1..64, found ${JSON.stringify(options.workers)}`,
+    );
   }
   if (options.define !== undefined) {
     if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
@@ -772,9 +911,24 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     return findManifest(root);
   }
 
-  /** Write (or refresh) the `.d.ts` beside one .rho source. */
-  function writeDts(file: string, wasm: Uint8Array): void {
-    writeModuleDeclarations(file, wasm, "@play-rho/vite-plugin");
+  /**
+   * Write (or refresh) the `.d.ts` beside one .rho source. `asyncMain`
+   * spells the workers option's shape: the pool joins after a successful
+   * `main`, so main's runtime shape is async and the declaration says so.
+   * The vite flavor's wrappers are lazy — the wasm loads when the first
+   * wrapper runs — so the declarations say Promise throughout.
+   */
+  function writeDts(file: string, wasm: Uint8Array, asyncMain = false): void {
+    writeModuleDeclarations(file, wasm, "@play-rho/vite-plugin", asyncMain, { lazy: true });
+  }
+
+  /** Whether the workers option shapes this module's `main`: a threads
+   * build exporting the designated entry (the same law the transform's
+   * pool refusal keeps). */
+  function workersShapesMain(wasm: Uint8Array): boolean {
+    if (options.workers === undefined) return false;
+    const abi = readRhoAbi(wasm);
+    return abi !== undefined && abi.features.includes("threads") && abi.exports.some((e) => e.name === "workerMain");
   }
 
   /** The standalone declaration pass's options, spelled from the plugin's own. */
@@ -788,6 +942,9 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
       generator: "@play-rho/vite-plugin",
+      // The lazy runtime's shape (item 104): the written declarations type
+      // the promise-returning wrappers the served modules actually are.
+      lazy: true,
     };
   }
 
@@ -920,11 +1077,16 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     // answers in a browser) and the built-in process surface (the exit and
     // cancelled laws), so a module whose externs are std/env's or
     // std/process's alone needs no externs module.
+    // The threads build's shared-memory import joins the exemption: the
+    // generated glue binds it itself (the one shared memory, created from
+    // the import's own limits), so a threads module needs no externs
+    // configuration for it.
     const externPairs = declaredImports.filter(
       (imp) =>
         imp.module !== "wasi_snapshot_preview1" &&
         imp.module !== "rho_env" &&
-        imp.module !== "rho_process",
+        imp.module !== "rho_process" &&
+        !(imp.module === "rho" && imp.name === "memory" && imp.kind === "memory"),
     );
     if (externPairs.length > 0 && options.externs === undefined) {
       const first = externPairs[0]!;
@@ -1009,6 +1171,12 @@ interface LoadContext {
     return ctx.environment?.name === "ssr" ? "ssr" : "client";
   }
 
+  /** The build hook's environment name (client by default — vite's SSR
+   * build names its own). The workers pool is a client shape. */
+  function environmentName(ctx: unknown): string {
+    return (ctx as { environment?: { name?: string } } | undefined)?.environment?.name ?? "client";
+  }
+
   /**
    * The dev bytes source: a URL, never inline bytes. The client
    * environment fetches from the plugin's own middleware
@@ -1050,6 +1218,30 @@ interface LoadContext {
     const optionsExpr = externsSpecifier === undefined
       ? `{ write: (text, fd) => __write(text, fd) }`
       : `{ write: (text, fd) => __write(text, fd), imports: __rho_externs }`;
+    // The workers law, checked at the transform so the refusal is the
+    // build's error (the CLI's texts): a module built without the threads
+    // feature has no shared memory for a pool, and a module without the
+    // designated entry has nothing for the pool to run. The pool itself is
+    // a CLIENT environment's shape — SSR loads the module without one
+    // (workers are a browser law; a Node host runs the CLI's pool).
+    const workers = options.workers;
+    if (workers !== undefined) {
+      const abi = readRhoAbi(wasm);
+      if (abi === undefined || !abi.features.includes("threads")) {
+        throw new RhoCompileError(
+          `the module '${moduleName}' was built without the threads feature — 'workers' needs a module whose [build].features list includes "threads" (a shared memory to run the pool against)`,
+        );
+      }
+      if (!abi.exports.some((e) => e.name === "workerMain")) {
+        throw new RhoCompileError(
+          `the module '${moduleName}' exports no 'workerMain(workerId: i32)' entry for the pool to run — add a #[cfg(threads)] pub fn workerMain(workerId: i32) -> i32 to the program's root file`,
+        );
+      }
+    }
+    const clientWorkers =
+      workers !== undefined && (isBuild ? environmentName(ctx) !== "ssr" : devEnvironment(ctx) === "client")
+        ? workers
+        : undefined;
     // The map rides the wasm's own section (its stable `<module>.wasm.map`
     // URL is what the section spells): dev registers it for the middleware,
     // a build emits it under the exact file name. The release glue's
@@ -1090,7 +1282,7 @@ interface LoadContext {
         externsImport +
         embedded.js +
         "\n" +
-        epilogueJs(`import.meta.ROLLUP_FILE_URL_${referenceId}`, optionsExpr, methods, embedded.loadName)
+        epilogueJs(`import.meta.ROLLUP_FILE_URL_${referenceId}`, optionsExpr, methods, embedded.loadName, clientWorkers)
       );
     }
     // Dev: the bytes are a URL asset and the same glue instantiates them.
@@ -1101,7 +1293,7 @@ interface LoadContext {
         externsImport +
         embedded.js +
         "\n" +
-        epilogueJs(bytesExpr, optionsExpr, methods, embedded.loadName)
+        epilogueJs(bytesExpr, optionsExpr, methods, embedded.loadName, clientWorkers)
       );
     }
     return (
@@ -1109,7 +1301,7 @@ interface LoadContext {
       externsImport +
       embedded.js +
       "\n" +
-      devEpilogueJs(bytesExpr, optionsExpr, methods, embedded.loadName, file)
+      devEpilogueJs(bytesExpr, optionsExpr, methods, embedded.loadName, file, clientWorkers)
     );
   }
 
@@ -1512,6 +1704,7 @@ interface LoadContext {
             imp.module !== "rho_env" &&
             imp.module !== "rho_process" &&
             imp.module !== "rho.core" &&
+            !(imp.module === "rho" && imp.name === "memory" && imp.kind === "memory") &&
             !isBuiltinImport(imp.module, imp.name),
         );
         if (externPairs.length > 0 && options.externs === undefined) {
@@ -1534,11 +1727,17 @@ interface LoadContext {
         return packageModuleSource(this, wasm, declaredImports, moduleName, header, externsSpecifier, wasmPath, dynamicSpec);
       }
 
-      // Queries (`?raw`, `?url`, ...) belong to vite core; only a plain .rho
-      // file is a module to compile.
-      if (id.includes("?") || !id.endsWith(".rho")) return undefined;
+      // Queries belong to vite core unless they are the module queries the
+      // import analysis writes over a .rho import (`?import`, `?t=…`,
+      // `?v=…`, `?direct`) — those name the same module the plain path
+      // serves, so the glue answers them exactly as it answers the bare
+      // file (a queried refusal would hand the browser the raw .rho source,
+      // which is not JavaScript). `?raw` / `?url` and every other query
+      // stay vite core's.
+      const bare = stripViteModuleQuery(id) ?? (id.endsWith(".rho") && !id.includes("?") ? id : undefined);
+      if (bare === undefined) return undefined;
 
-      const file = path.resolve(id);
+      const file = path.resolve(bare);
       const source = readFileSync(file, "utf8");
       const moduleName = path.basename(file, ".rho");
       servedRoots.add(file);
@@ -1571,7 +1770,7 @@ interface LoadContext {
       // wasm exports only the root's surface, which is why the standalone
       // compile exists at all).
       if (options.dts !== false) {
-        writeDts(file, wasm);
+        writeDts(file, wasm, workersShapesMain(wasm));
         for (const unit of units) {
           if (unit.isRoot) continue; // the root, already written
           writeStandaloneDeclarations(path.resolve(unit.path), standaloneOptions());

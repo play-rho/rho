@@ -36,6 +36,8 @@ const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
 const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
+const THREADS_FIXTURE = fileURLToPath(new URL("./fixture-threads", import.meta.url));
+const SHAPE_FIXTURE = fileURLToPath(new URL("./fixture-shape", import.meta.url));
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 /**
@@ -168,6 +170,62 @@ async function closeBuild({ server, page }) {
   await server.close();
 }
 
+/**
+ * The workers leg's static server: the same file server with the
+ * cross-origin-isolation headers on every response — `SharedArrayBuffer`
+ * exists only in an isolated page, and the pool's memory is one. Same-origin
+ * subresources only, so `require-corp` costs the page nothing.
+ */
+async function startIsolatedServer(root) {
+  const server = createServer((request, response) => {
+    const file = resolveFile(root, request.url ?? "/");
+    if (file === null) {
+      response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      response.end("Not found");
+      return;
+    }
+    response.writeHead(200, {
+      "Content-Type": MIME[extname(file)] ?? "application/octet-stream",
+      "Cache-Control": "no-store",
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+    });
+    createReadStream(file).pipe(response);
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      }),
+  };
+}
+
+/** loadBuild over the isolated server: the workers leg's page holds a
+ * SharedArrayBuffer-backed memory, the pool's whole mechanism. */
+async function loadBuildIsolated(browser, outDir) {
+  writeLoaderPage(outDir);
+  const server = await startIsolatedServer(outDir);
+  let page;
+  try {
+    page = await browser.open({ url: `${server.origin}/` });
+    await page.waitFor("document.documentElement.dataset.ready === 'true'", 30000);
+    await page.waitFor("window.crossOriginIsolated === true", 30000);
+    const failure = await page.evaluate("window.__error ?? null");
+    assert.equal(failure, null, `the built module failed to instantiate in the page:\n${failure}`);
+    return { server, page };
+  } catch (error) {
+    await page?.close().catch(() => undefined);
+    await server.close();
+    throw error;
+  }
+}
+
 /** The emitted `app` wasm asset's file name in a build output. */
 function wasmAssetName(outDir) {
   const assets = readdirSync(join(outDir, "assets"));
@@ -200,11 +258,11 @@ describe("@play-rho/vite-plugin in a browser", () => {
         // directions, the string comes back through the rich-extern glue,
         // a fresh writer captures a second main() run, and the resource
         // timing records the wasm asset's HTTP fetch.
-        const report = await page.evaluate(`(() => {
+        const report = await page.evaluate(`(async () => {
           const mod = window.__mod;
           const captured = [];
           mod.setWrite((text) => { captured.push(text); });
-          const status = mod.main();
+          const status = await mod.main();
           const wasmUrls = performance.getEntriesByType("resource")
             .map((entry) => entry.name)
             .filter((name) => name.endsWith(".wasm"));
@@ -212,14 +270,14 @@ describe("@play-rho/vite-plugin in a browser", () => {
             surface: ["twice", "greet", "total", "half", "main", "liveObjects", "setWrite"].every(
               (name) => typeof mod[name] === "function",
             ),
-            i32: [mod.twice(21), mod.twice(-5)],
-            i64: mod.total(20n).toString(),
-            i64Type: typeof mod.total(1n),
-            f64: mod.half(2.5),
-            string: mod.greet("browser"),
+            i32: [await mod.twice(21), await mod.twice(-5)],
+            i64: (await mod.total(20n)).toString(),
+            i64Type: typeof await mod.total(1n),
+            f64: await mod.half(2.5),
+            string: await mod.greet("browser"),
             status,
             printed: captured.join(""),
-            leaks: mod.liveObjects(),
+            leaks: await mod.liveObjects(),
             wasmUrl: wasmUrls.length === 1 ? wasmUrls[0] : null,
           };
         })()`);
@@ -277,6 +335,37 @@ describe("@play-rho/vite-plugin in a browser", () => {
     }
   });
 
+  it("an app importing only a type from a .rho module ships no wasm fetch (item 104)", { skip }, async () => {
+    // The pin the lane's acceptance names: the type-only import erases at
+    // the bundler, the glue chunk shakes out with it, and the lazy glue —
+    // no top-level side effects — leaves nothing to keep it alive. The
+    // build carries no wasm asset and the page fetches none.
+    const outDir = await buildApp(SHAPE_FIXTURE, join(SHAPE_FIXTURE, "index.ts"), {});
+    try {
+      const assetsDir = join(outDir, "assets");
+      const assets = existsSync(assetsDir) ? readdirSync(assetsDir).filter((f) => f.endsWith(".wasm")) : [];
+      assert.deepEqual(assets, [], `no wasm asset ships for a type-only import, got: ${assets}`);
+      const loaded = await loadBuild(browser, outDir);
+      try {
+        const { page } = loaded;
+        const report = await page.evaluate(`(() => {
+          const wasmUrls = performance
+            .getEntriesByType("resource")
+            .map((entry) => entry.name)
+            .filter((name) => name.endsWith(".wasm"));
+          return { wasmUrls, answer: window.__mod.answer };
+        })()`);
+        assert.deepEqual(report.wasmUrls, [], "the page fetched no wasm");
+        assert.equal(report.answer, 42, "the app's own code ran");
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await closeBuild(loaded);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
   it("the std-importing fixture runs in the browser through the builtin std, its wasm fetched by the build URL", { skip }, async () => {
     // Default options: the std root is the builtin @play-rho/cli/std
     // resolution, registered exactly as for a Node build — proof the
@@ -286,18 +375,18 @@ describe("@play-rho/vite-plugin in a browser", () => {
       const loaded = await loadBuild(browser, outDir);
       try {
         const { page } = loaded;
-        const report = await page.evaluate(`(() => {
+        const report = await page.evaluate(`(async () => {
           const mod = window.__mod;
           const captured = [];
           mod.setWrite((text) => { captured.push(text); });
-          const status = mod.main();
+          const status = await mod.main();
           const wasmUrls = performance.getEntriesByType("resource")
             .map((entry) => entry.name)
             .filter((name) => name.endsWith(".wasm"));
           return {
             printed: captured.join(""),
             status,
-            leaks: mod.liveObjects(),
+            leaks: await mod.liveObjects(),
             wasmUrl: wasmUrls.length === 1 ? wasmUrls[0] : null,
           };
         })()`);
@@ -306,6 +395,36 @@ describe("@play-rho/vite-plugin in a browser", () => {
         assert.equal(report.leaks, 0, "liveObjects() === 0 after main");
         assert.ok(report.wasmUrl !== null, "the wasm asset was fetched by its build URL");
         assert.equal(report.wasmUrl.endsWith(wasmAssetName(outDir)), true, report.wasmUrl);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await closeBuild(loaded);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the workers option spawns the pool in the page and main joins after exactly 2N", { skip }, async () => {
+    // The `--workers` law's browser leg, end to end: the threads fixture
+    // builds with rhoPlugin({ workers: 2 }), the page's module spawns the
+    // runtime package's pool over its own shared memory at import (before
+    // any export runs), and the fixture's top-level main() joins it — the
+    // printed total reads EXACTLY 2000, the two workers' thousand atomic
+    // adds each, whatever the interleaving. The page is cross-origin
+    // isolated (the server sends COOP/COEP): the SharedArrayBuffer the
+    // pool shares is a response-header law, the same one GitHub Pages
+    // cannot satisfy.
+    const outDir = await buildApp(THREADS_FIXTURE, join(THREADS_FIXTURE, "index.ts"), { workers: 2 });
+    try {
+      const loaded = await loadBuildIsolated(browser, outDir);
+      try {
+        const { page } = loaded;
+        // The fixture's index.ts awaited main() at import: the pool's
+        // verdicts are in, the totals exact, before this read.
+        const report = await page.evaluate("window.__mod.results");
+        assert.equal(report.printed, "counter=2000\n", `printed: ${JSON.stringify(report.printed)}`);
+        assert.equal(report.status, 0, "main() answered 0");
+        assert.equal(report.leaks, 0, "liveObjects() === 0 after the joined run");
         assert.deepEqual(page.problems, []);
       } finally {
         await closeBuild(loaded);
@@ -348,11 +467,11 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
       const loaded = await loadBuild(browser, outDir);
       try {
         const { page } = loaded;
-        const report = await page.evaluate(`(() => {
+        const report = await page.evaluate(`(async () => {
           const mod = window.__mod;
           let trap = "";
-          try { mod.boom(); } catch (err) { trap = String(err.message); }
-          const stranded = mod.strand();
+          try { await mod.boom(); } catch (err) { trap = String(err.message); }
+          const stranded = await mod.strand();
           // The dev build's page-unload leak report listens on pagehide;
           // dispatching it here runs the same handler the browser fires.
           window.dispatchEvent(new Event("pagehide"));
@@ -401,7 +520,8 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
           "  let big = 2147483647;",
           "  let mut s: i32 = 0;",
           "  s += big;",
-          "  s += 1",
+          "  s += 1;",
+          "  s",
           "}",
           "",
         ].join("\n"),
@@ -430,9 +550,9 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
       const loaded = await loadBuild(browser, outDir);
       try {
         const { page } = loaded;
-        const report = await page.evaluate(`(() => {
+        const report = await page.evaluate(`(async () => {
           let trap = "";
-          try { window.__mod.runMain(); } catch (err) { trap = String(err.message); }
+          try { await window.__mod.runMain(); } catch (err) { trap = String(err.message); }
           return { trap };
         })()`);
         assert.match(

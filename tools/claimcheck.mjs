@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readSharedMemoryImport, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
@@ -757,6 +757,62 @@ for (const [name, src, wantOut, wantRet] of P) {
       fsProbeHost?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
+      } else if (pout !== wantOut) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(wantOut));
+      } else if (plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // THREADS probes: the threads tier's claims through the real pipeline.
+  // "THREADS <source>" compiles with the tier declared — build.features =
+  // ["threads"], the imported shared memory and the reserved region — then
+  // the same result/stdout/leak checks the other probes keep, plus the
+  // tier's own shape: the module must import the shared memory (this
+  // probe's instantiateRho creates it; a single-threaded run's cells live
+  // in the region exactly as a pool run's would, which is what lets the
+  // pattern library's fast paths drive here).
+  if (src.startsWith("THREADS ")) {
+    const pc = compileProject(src.slice("THREADS ".length), {
+      path: join(claimDir, "threads-probe.rho"),
+      resolve: diskResolver(),
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+      build: { features: ["threads"] },
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    if (readSharedMemoryImport(pc.result.wasm.slice()) === undefined) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — the tier's build imports no shared memory");
+      continue;
+    }
+    try {
+      let pout = "";
+      const inst = await instantiateRho(pc.result.wasm.slice(), (chunk, fd) => {
+        if (fd === 1) pout += chunk;
+      });
+      const pret = inst.exports.main();
+      const plive = inst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {
         red++; reds.push(name);
         console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
@@ -4328,7 +4384,10 @@ for (const [name, src, wantOut, wantRet] of P) {
     const indirect = [];
     let directFnref = 0;
     // main is the reachable root here (apply's pre-inline copy stays in the
-    // IR but the emitter's reachability walk drops it from the module).
+    // IR but the emitter's reachability walk drops it from the module). The
+    // rewritten dispatch is ordinary inlining fuel for the second inline
+    // round: the hoisted body splices into main's loop, so not even a direct
+    // fnref call remains — the per-element work rides main inline, call-free.
     const stack = [main.body];
     while (stack.length > 0) {
       for (const ins of stack.pop()) {
@@ -4340,7 +4399,9 @@ for (const [name, src, wantOut, wantRet] of P) {
       }
     }
     if (indirect.length > 0) why.push("callIndirect survived in " + indirect.join(", "));
-    if (directFnref !== 1) why.push("direct fnref$twice$ sites " + directFnref + ", want exactly 1");
+    if (directFnref !== 0) {
+      why.push("fnref$twice$ calls survived the splice: " + directFnref + ", want 0");
+    }
   }
   // The refusal twin: the same shape with the callee reassigned inside the
   // loop keeps its dispatch indirect (the back-edge can put a different
@@ -4362,7 +4423,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct inside the loop (20, one fnref$twice$ site, zero callIndirect in the module), leak counter 0; the mixed-reassignment twin stays correct (23)");
+    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct and the hoisted body splices into the loop (20, zero callIndirect and zero fnref calls left in main), leak counter 0; the mixed-reassignment twin stays correct (23)");
   }
 }
 
@@ -4855,6 +4916,17 @@ for (const [name, src, wantOut, wantRet] of P) {
       if (!msg.includes("wasi-poll") || !msg.includes("poll_oneoff") || !msg.includes("`await`")) {
         why.push("the refusal's message drifted: " + msg.slice(0, 90));
       }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> sleep holds its floor and answers non-positive spans Ok (wasi-poll recorded), a host binding no poll_oneoff refuses by name naming the await door");
+  }
+}
+
 // COMPTIME SINE TABLE: the acceptance case — a table built through
 // std/math's pure sin at COMPILE time equals the runtime-built one bit for
 // bit, the result rides the aggregate-constant pool, and the comptime
@@ -4914,7 +4986,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> sleep holds its floor and answers non-positive spans Ok (wasi-poll recorded), a host binding no poll_oneoff refuses by name naming the await door");
+    console.log("OK  " + name + " -> the comptime sine table equals the runtime build bit for bit (mismatches=0), rides the const pool (" + report.constPoolBytes + " bytes), and the callee tree-shakes away");
   }
 }
 
@@ -4994,10 +5066,14 @@ for (const [name, src, wantOut, wantRet] of P) {
       if (!String(e?.message ?? e).includes("rho_net")) {
         why.push("the refusal names no group: " + String(e?.message ?? e).slice(0, 90));
       }
-    console.log("RED " + name + " \u2014 " + why.join("; "));
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the comptime sine table equals the runtime build bit for bit (mismatches=0), rides the const pool (" + report.constPoolBytes + " bytes), and the callee tree-shakes away");
+    console.log("OK  " + name + " -> the socket's reader feeds io.readLine over a scripted peer (rho_net recorded, the address bytes cross the named span, leak-free), a host binding no rho_net refuses at instantiate naming the group");
   }
 }
 
@@ -5026,6 +5102,16 @@ for (const [name, src, wantOut, wantRet] of P) {
     if (hit === undefined) {
       why.push(label + ": no E0240 naming '" + fragment + "' in " + JSON.stringify(pc.diagnostics.map((d) => d.code)));
     }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the impure builtin, the extern callee, the step budget and the compile-time trap each refuse with E0240 naming the reason");
+  }
+}
+
 // INLINE COLLECTIONS, the element law (item 63): an inline enum rides an
 // `Array[T]` slot under the same packed-group layout a value struct does —
 // the 100k-entry table costs ONE rho_alloc (the array's own shell, the
@@ -5111,17 +5197,6 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the socket's reader feeds io.readLine over a scripted peer (rho_net recorded, the address bytes cross the named span, leak-free), a host binding no rho_net refuses at instantiate naming the group");
-  }
-}
-
-    console.log("RED " + name + " \u2014 " + why.join("; "));
-  } else {
-    green++;
-    console.log("OK  " + name + " -> the impure builtin, the extern callee, the step budget and the compile-time trap each refuse with E0240 naming the reason");
-  }
-}
-
     console.log("OK  " + name + " -> Array[Option[i32]] of 100k entries answers for/push/set at ONE rho_alloc (the shell, alloc-log tombstoned, live 0), the value-struct-inside-inline-enum round-trips bit-exact through the mixed-width slot (450/7/34), leak-free");
   }
 }

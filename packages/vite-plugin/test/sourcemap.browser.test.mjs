@@ -218,11 +218,12 @@ describe("@play-rho/vite-plugin: source maps in a browser (the DevTools layer)",
           lineNumber: 0,
           columnNumber: breakpointOffset,
         });
-        // The import's promise settles when the glue's top-level await
-        // does: the module is instantiated and the runner parked on window
-        // by the time this evaluate answers.
+        // The import's promise settles without instantiating anything (the
+        // lazy glue loads the wasm on the first wrapper used — item 104):
+        // the runner is parked on window by the time this evaluate answers,
+        // and the wasm compiles inside the trapping run's awaited wrapper.
         await page.evaluate("import('/index.js')");
-        assert.equal(await page.evaluate("typeof window.__rhoRunTrap"), "function", "the build instantiated and parked the runner");
+        assert.equal(await page.evaluate("typeof window.__rhoRunTrap"), "function", "the runner parked at import");
 
         // The trapping run: the evaluate sits while the pause holds the
         // main thread, the pause reports the engine-resolved offset (the

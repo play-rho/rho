@@ -272,17 +272,15 @@ fn main() -> i32 {
       test.isTrue(s, "fftconvolve refused", false);
     },
     Result.Ok(fast) => {
-      test.eqI64(s, "convolve length law", (128 + 7 - 1) as i64, fast.len() as i64);
-      test.eqI64(s, "direct length agrees", fast.len() as i64, direct.len() as i64);
+      test.eqI64(s, "convolve length law", 128 + 7 - 1, fast.len());
+      test.eqI64(s, "direct length agrees", fast.len(), direct.len());
       let mut worst = 0.0;
-      let mut j = 0;
-      while j < fast.len() {
+      for j in 0..fast.len() {
         let d = fast[j] - direct[j];
         let ad = if d < 0.0 { 0.0 - d } else { d };
         if ad > worst {
           worst = ad;
         }
-        j += 1;
       }
       test.approx(s, "fft route answers the direct walk", 0.0, worst, 0, 1e-09);
     },
@@ -292,7 +290,7 @@ fn main() -> i32 {
       test.isTrue(s, "fftconvolve empty refused", false);
     },
     Result.Ok(out) => {
-      test.eqI64(s, "fftconvolve empty answers empty", 0i64, out.len() as i64);
+      test.eqI64(s, "fftconvolve empty answers empty", 0i64, out.len());
     },
   }
   match dsp.fftConvolve(a, Array.new()) {
@@ -300,7 +298,7 @@ fn main() -> i32 {
       test.isTrue(s, "fftconvolve empty b refused", false);
     },
     Result.Ok(out) => {
-      test.eqI64(s, "fftconvolve empty b answers empty", 0i64, out.len() as i64);
+      test.eqI64(s, "fftconvolve empty b answers empty", 0i64, out.len());
     },
   }
 
@@ -326,7 +324,7 @@ fn main() -> i32 {
         test.isTrue(s, "stft inverse refused", false);
       },
       Result.Ok(back) => {
-        test.eqI64(s, "stft round trip length", x.len() as i64, back.len() as i64);
+        test.eqI64(s, "stft round trip length", x.len(), back.len());
         // The covered interior (frames 1..27's overlap, window energy
         // materially nonzero) reconstructs within the transforms' f64
         // rounding — the probe saw 1.1e-16 worst.
@@ -368,14 +366,12 @@ fn main() -> i32 {
       },
       Result.Ok(back) => {
         let mut allZero = true;
-        let mut j = 0;
-        while j < back.len() {
+        for j in 0..back.len() {
           if back[j] != 0.0 {
             allZero = false;
           }
-          j += 1;
         }
-        test.eqI64(s, "stft stub length", 31i64, back.len() as i64);
+        test.eqI64(s, "stft stub length", 31i64, back.len());
         test.isTrue(s, "stft empty analysis answers zeros", allZero);
       },
     },

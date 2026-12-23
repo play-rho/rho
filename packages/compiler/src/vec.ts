@@ -106,7 +106,7 @@ const NUM_LIMIT = 1 << 30;
  * the proof: the length stability ends where they begin.
  */
 const LENGTH_PRESERVING =
-  /^(rho_array_get|rho_array_get1|rho_array_get8|rho_array_set|rho_array_set1|rho_array_set8|rho_array_set8f|rho_bytes_get|rho_bytes_set|rho_array_len|rho_bytes_len|rho_simd_load_f32x4|rho_simd_store_f32x4|rho_simd_load_i32x4|rho_simd_store_i32x4|rho_simd_bytes_load_f32x4|rho_simd_bytes_store_f32x4|rho_simd_bytes_load_i32x4|rho_simd_bytes_store_i32x4)(_unchecked)?(_b)?$/;
+  /^(rho_array_get|rho_array_get1|rho_array_get8|rho_array_set|rho_array_set1|rho_array_set8|rho_array_set8f|rho_bytes_get|rho_bytes_set|rho_array_len|rho_bytes_len|rho_simd_load_f32x4|rho_simd_store_f32x4|rho_simd_load_i32x4|rho_simd_store_i32x4|rho_simd_load_f64x2|rho_simd_store_f64x2|rho_simd_load_i64x2|rho_simd_store_i64x2|rho_simd_bytes_load_f32x4|rho_simd_bytes_store_f32x4|rho_simd_bytes_load_i32x4|rho_simd_bytes_store_i32x4|rho_simd_bytes_load_f64x2|rho_simd_bytes_store_f64x2|rho_simd_bytes_load_i64x2|rho_simd_bytes_store_i64x2|rho_simd_bytes_load_i16x8|rho_simd_bytes_store_i16x8|rho_simd_bytes_load_i8x16|rho_simd_bytes_store_i8x16|rho_simd_bytes_load_ext8x8_s|rho_simd_bytes_load_ext8x8_u|rho_simd_bytes_load_ext16x4_s|rho_simd_bytes_load_ext16x4_u|rho_simd_bytes_load_ext32x2_s|rho_simd_bytes_load_ext32x2_u)(_unchecked)?(_b)?$/;
 
 /**
  * The builds whose length law the chase takes: Array.new(count, value) —
@@ -115,12 +115,14 @@ const LENGTH_PRESERVING =
  * prove no length (Bytes grows by push), so they refuse the chase; a Bytes
  * receiver is therefore provable only as X itself (the bound's receiver).
  */
-const BUILD_FILL = /^rho_array_fill_val(_h)?$/;
+// The fill constructor's slot twins: the 4-byte-slot word fill, the i64
+// wide-slot fill (`8`) and the f64 slot fill (`8f`) — one build law.
+const BUILD_FILL = /^rho_array_fill_val(8|8f)?(_h)?$/;
 /** Index of the count argument in the fill call's args. */
 const FILL_COUNT_ARG = 2;
 
 /** The element flavor a recognized site carries. */
-type Flavor = "f32" | "i32" | "bytes";
+type Flavor = "f32" | "f64" | "i32" | "i64" | "bytes";
 
 function isArrayGet(func: string): boolean {
   return /^rho_array_get(_unchecked)?(_b)?$/.test(func);
@@ -138,6 +140,10 @@ function isBytesSet(func: string): boolean {
 /** The flavor of a recognized get call (undefined = not a recognized get). */
 function flavorOfGet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined {
   if (isArrayGet(instr.func)) return instr.resultConv === "bitsf32" ? "f32" : "i32";
+  // The 8-byte-slot accessors: Array[f64] reads f64, Array[i64] reads i64
+  // (no conversion wrinkle — the value IS the slot's 8 bytes).
+  if (/^rho_array_get8f(_unchecked)?(_b)?$/.test(instr.func)) return "f64";
+  if (/^rho_array_get8(_unchecked)?(_b)?$/.test(instr.func)) return "i64";
   if (isBytesGet(instr.func)) return "bytes";
   return undefined;
 }
@@ -145,64 +151,147 @@ function flavorOfGet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined
 /** The flavor of a recognized set call (undefined = not a recognized set). */
 function flavorOfSet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined {
   if (isArraySet(instr.func)) return instr.argConv?.[2] === "f32bits" ? "f32" : "i32";
+  if (/^rho_array_set8f(_unchecked)?(_b)?$/.test(instr.func)) return "f64";
+  if (/^rho_array_set8(_unchecked)?(_b)?$/.test(instr.func)) return "i64";
   if (isBytesSet(instr.func)) return "bytes";
   return undefined;
 }
 
-/** The v128 lane op a scalar body op maps onto, or undefined = refuse. */
-function laneOpOf(op: string, wasm: string, flavor: Flavor): string | undefined {
+/**
+ * The lane family a body op's lane op belongs to — the one-family-per-candidate
+ * law's unit. The four-lane float/integer families are the flavor's own; the
+ * Bytes flavor splits: the bitwise ops ride the lane-blind i32x4 words (the
+ * byte-uniform constant law), the wrap ops ride the true 8-bit lanes of
+ * i8x16 — the scalar byte op wraps at 8 bits and so does i8x16_add/sub per
+ * lane, so the map is exact where the i32x4 reading was not.
+ */
+type LaneFam = "f32x4" | "f64x2" | "i32x4" | "i64x2" | "i8x16";
+
+/** The v128 lane op (with its family) a scalar body op maps onto, or
+ * undefined = refuse. */
+function laneOpOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam: LaneFam } | undefined {
   if (flavor === "f32") {
     if (wasm !== "f32") return undefined;
     switch (op) {
       case "add":
-        return "f32x4_add";
+        return { lane: "f32x4_add", fam: "f32x4" };
       case "sub":
-        return "f32x4_sub";
+        return { lane: "f32x4_sub", fam: "f32x4" };
       case "mul":
-        return "f32x4_mul";
+        return { lane: "f32x4_mul", fam: "f32x4" };
       case "div":
-        return "f32x4_div";
+        return { lane: "f32x4_div", fam: "f32x4" };
       case "fmin":
-        return "f32x4_min";
+        return { lane: "f32x4_min", fam: "f32x4" };
       case "fmax":
-        return "f32x4_max";
+        return { lane: "f32x4_max", fam: "f32x4" };
       default:
         return undefined;
     }
   }
-  // i32 and Bytes windows: the wrapping integer ops. Bytes refuses
-  // add/sub/mul — the scalar byte op wraps at 8 bits, the lane op at 32.
+  if (flavor === "f64") {
+    if (wasm !== "f64") return undefined;
+    switch (op) {
+      case "add":
+        return { lane: "f64x2_add", fam: "f64x2" };
+      case "sub":
+        return { lane: "f64x2_sub", fam: "f64x2" };
+      case "mul":
+        return { lane: "f64x2_mul", fam: "f64x2" };
+      case "div":
+        return { lane: "f64x2_div", fam: "f64x2" };
+      case "fmin":
+        return { lane: "f64x2_min", fam: "f64x2" };
+      case "fmax":
+        return { lane: "f64x2_max", fam: "f64x2" };
+      default:
+        return undefined;
+    }
+  }
+  if (flavor === "i64") {
+    // The wrapping integer ops of the 64-bit lanes: add/sub/mul wrap per
+    // lane exactly like scalar i64; the bitwise ops are lane-blind.
+    if (wasm !== "i64") return undefined;
+    switch (op) {
+      case "add":
+        return { lane: "i64x2_add", fam: "i64x2" };
+      case "sub":
+        return { lane: "i64x2_sub", fam: "i64x2" };
+      case "mul":
+        return { lane: "i64x2_mul", fam: "i64x2" };
+      case "and":
+        return { lane: "i64x2_and", fam: "i64x2" };
+      case "or":
+        return { lane: "i64x2_or", fam: "i64x2" };
+      case "xor":
+        return { lane: "i64x2_xor", fam: "i64x2" };
+      default:
+        return undefined;
+    }
+  }
+  // i32 and Bytes windows: the wrapping integer ops.
   if (wasm !== "i32") return undefined;
   switch (op) {
     case "add":
-      return flavor === "i32" ? "i32x4_add" : undefined;
+      return flavor === "i32" ? { lane: "i32x4_add", fam: "i32x4" } : { lane: "i8x16_add", fam: "i8x16" };
     case "sub":
-      return flavor === "i32" ? "i32x4_sub" : undefined;
+      return flavor === "i32" ? { lane: "i32x4_sub", fam: "i32x4" } : { lane: "i8x16_sub", fam: "i8x16" };
     case "mul":
-      return flavor === "i32" ? "i32x4_mul" : undefined;
+      return flavor === "i32" ? { lane: "i32x4_mul", fam: "i32x4" } : undefined;
     case "and":
-      return "i32x4_and";
+      return { lane: "i32x4_and", fam: "i32x4" };
     case "or":
-      return "i32x4_or";
+      return { lane: "i32x4_or", fam: "i32x4" };
     case "xor":
-      return "i32x4_xor";
+      return { lane: "i32x4_xor", fam: "i32x4" };
     default:
       return undefined;
   }
 }
 
-/** The v128 unop name a scalar body unop maps onto, or undefined = refuse. */
-function laneUnopOf(op: string, wasm: string, flavor: Flavor): string | undefined {
-  if (flavor !== "f32" || wasm !== "f32") return undefined;
-  switch (op) {
-    case "abs":
-      return "abs";
-    case "neg":
-      return "neg";
-    case "sqrt":
-      return "sqrt";
+/** The v128 unop name (with its family) a scalar body unop maps onto, or
+ * undefined = refuse. */
+function laneUnopOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam: LaneFam } | undefined {
+  if (flavor === "f32" && wasm === "f32") {
+    switch (op) {
+      case "abs":
+        return { lane: "abs", fam: "f32x4" };
+      case "neg":
+        return { lane: "neg", fam: "f32x4" };
+      case "sqrt":
+        return { lane: "sqrt", fam: "f32x4" };
+      default:
+        return undefined;
+    }
+  }
+  if (flavor === "f64" && wasm === "f64") {
+    switch (op) {
+      case "abs":
+        return { lane: "f64x2_abs", fam: "f64x2" };
+      case "neg":
+        return { lane: "f64x2_neg", fam: "f64x2" };
+      case "sqrt":
+        return { lane: "f64x2_sqrt", fam: "f64x2" };
+      default:
+        return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** The lane family a flavor's window copies ride when the body has no ops
+ * (the load/store names' family — every family's 16-byte reinterpret moves
+ * the same bytes, so the pick is free). */
+function defaultFamOf(flavor: Flavor): LaneFam {
+  switch (flavor) {
+    case "f64":
+      return "f64x2";
+    case "i64":
+      return "i64x2";
+    case "f32":
+      return "f32x4";
     default:
-      return undefined;
+      return "i32x4"; // i32 arrays and Bytes copies
   }
 }
 
@@ -228,7 +317,7 @@ export function vectorizeElementwiseLoops(module: IrModule, simdOn: boolean): vo
  */
 type VectorPlan =
   | { kind: "load"; call: Extract<IrInstr, { k: "call" }>; recv: number }
-  | { kind: "splatConst"; wasm: "f32" | "i32"; value: number | bigint }
+  | { kind: "splatConst"; wasm: "f32" | "f64" | "i32" | "i64"; value: number | bigint }
   | { kind: "splatLocal"; local: number }
   | { kind: "op"; instr: Extract<IrInstr, { k: "binop" | "unop" }> };
 
@@ -240,9 +329,13 @@ interface Plan {
   k: number;
   /** The bound slot (the len call's hoisted local). */
   end: number;
-  /** Bytes sites step 16 bytes; array sites step 4 elements. */
+  /** Bytes sites step 16 bytes; the 8-byte-slot arrays step 2 elements; the
+   * 4-byte-slot arrays step 4. */
   step: number;
   flavor: Flavor;
+  /** The candidate's one lane family (the ops' table entries and the window
+   * call names all carry it). */
+  fam: LaneFam;
   /** Vector image per scalar slot, in body order of the producers. */
   vectors: Map<number, VectorPlan>;
   /** The window stores, in body order: receiver slot + value slot + span. */
@@ -541,6 +634,9 @@ function recognize(
   const vectors = new Map<number, VectorPlan>();
   const stores: Plan["stores"] = [];
   let sawSet = false;
+  /** The candidate's lane family, set by the first recognized op (or the
+   * flavor's default at the plan build when the body has none). */
+  let famSeen: LaneFam | undefined = undefined;
   for (let p = 0; p < body.length; p++) {
     const ins = body[p]!;
     if (p === stepPos) continue;
@@ -562,7 +658,7 @@ function recognize(
           const recv = resolveSlot(ins.args[0]!);
           if (!isHeapRecv(fn, recv)) return undefined;
           if (resolveSlot(ins.args[1]!) !== k) return undefined;
-          const value = vectorOperandOf(ins.args[2]!, fn, vectors, setFlavor, loop, producerOfSlot);
+          const value = vectorOperandOf(ins.args[2]!, fn, vectors, setFlavor, famSeen ?? defaultFamOf(setFlavor), loop, producerOfSlot);
           if (value === undefined) return undefined;
           stores.push({ recv, value: ins.args[2]!, span: ins.span });
           continue;
@@ -585,13 +681,22 @@ function recognize(
           // Byte windows: the binop's byte mask must be the 8-bit one
           // (identity for the values the law admits) — or absent.
           if (flavor === "bytes" && ins.mask !== undefined && ins.mask.bits !== 8) return undefined;
-          if (laneOpOf(ins.op, ins.wasm, flavor) === undefined) return undefined;
-          const lhs = vectorOperandOf(ins.lhs, fn, vectors, flavor, loop, producerOfSlot);
-          const rhs = vectorOperandOf(ins.rhs, fn, vectors, flavor, loop, producerOfSlot);
+          const mapped = laneOpOf(ins.op, ins.wasm, flavor);
+          if (mapped === undefined) return undefined;
+          // One lane family per candidate: the Bytes flavor's wrap ops ride
+          // i8x16 and its bitwise ops i32x4, and a candidate mixing the two
+          // would need one constant splatted two ways — it refuses.
+          if (famSeen === undefined) famSeen = mapped.fam;
+          else if (famSeen !== mapped.fam) return undefined;
+          const lhs = vectorOperandOf(ins.lhs, fn, vectors, flavor, famSeen!, loop, producerOfSlot);
+          const rhs = vectorOperandOf(ins.rhs, fn, vectors, flavor, famSeen!, loop, producerOfSlot);
           if (lhs === undefined || rhs === undefined) return undefined;
         } else {
-          if (laneUnopOf(ins.op, ins.wasm, flavor) === undefined) return undefined;
-          const src = vectorOperandOf(ins.src, fn, vectors, flavor, loop, producerOfSlot);
+          const mapped = laneUnopOf(ins.op, ins.wasm, flavor);
+          if (mapped === undefined) return undefined;
+          if (famSeen === undefined) famSeen = mapped.fam;
+          else if (famSeen !== mapped.fam) return undefined;
+          const src = vectorOperandOf(ins.src, fn, vectors, flavor, famSeen!, loop, producerOfSlot);
           if (src === undefined) return undefined;
         }
         vectors.set(ins.dst, { kind: "op", instr: ins });
@@ -645,6 +750,10 @@ function recognize(
   if (flavor === undefined) return undefined;
   if (overBytes !== (flavor === "bytes")) return undefined;
 
+  // -- the plan's lane family: the ops' own family, or the flavor's default
+  //    for an op-less (pure window copy) candidate.
+  const fam: LaneFam = famSeen ?? defaultFamOf(flavor);
+
   // -- the receivers: X plus the build-chase-proven others. The strict scan
   //    runs for EVERY candidate: the counting law needs len(X) stable from
   //    the len call to the loop (else `end` over-shoots and an unchecked
@@ -662,7 +771,7 @@ function recognize(
     proven.add(recv);
   }
 
-  return { loop, list, k, end, step: overBytes ? 16 : 4, flavor, vectors, stores };
+  return { loop, list, k, end, step: overBytes ? 16 : flavor === "f64" || flavor === "i64" ? 2 : 4, flavor, fam, vectors, stores };
 }
 
 function isHeapRecv(fn: IrFunc, local: number): boolean {
@@ -721,6 +830,7 @@ function vectorOperandOf(
   fn: IrFunc,
   vectors: Map<number, VectorPlan>,
   flavor: Flavor,
+  fam: LaneFam,
   loop: Extract<IrInstr, { k: "while" }>,
   producerOfSlot: (slot: number) => IrInstr | undefined,
 ): number | undefined {
@@ -729,13 +839,24 @@ function vectorOperandOf(
   if (p === undefined) return undefined;
   if (p.k === "const") {
     if (flavor === "bytes") {
-      if (p.wasm !== "i32" || !byteUniformConst(Number(p.value))) return undefined;
-    } else if (flavor === "f32" && p.wasm !== "f32") {
-      return undefined;
-    } else if (flavor === "i32" && p.wasm !== "i32") {
+      if (p.wasm !== "i32") return undefined;
+      // The i32x4 word family keeps the byte-uniform mask law; the i8x16
+      // wrap family takes any i32 constant — the splat's low byte IS the
+      // addend, and `(a + k) mod 256` is exactly the scalar byte op's wrap.
+      if (fam === "i32x4" && !byteUniformConst(Number(p.value))) return undefined;
+    } else if (
+      (flavor === "f32" && p.wasm !== "f32") ||
+      (flavor === "f64" && p.wasm !== "f64") ||
+      (flavor === "i64" && p.wasm !== "i64") ||
+      (flavor === "i32" && p.wasm !== "i32")
+    ) {
       return undefined;
     }
-    vectors.set(slot, { kind: "splatConst", wasm: p.wasm === "f32" ? "f32" : "i32", value: p.value });
+    vectors.set(slot, {
+      kind: "splatConst",
+      wasm: p.wasm === "f32" || p.wasm === "f64" || p.wasm === "i64" ? p.wasm : "i32",
+      value: p.value,
+    });
     return slot;
   }
   if (p.k === "loadLocal") {
@@ -748,7 +869,8 @@ function vectorOperandOf(
     const writes = new Set<number>();
     collectWrites([loop], writes);
     if (writes.has(src)) return undefined;
-    if (flavor === "f32" ? l.wasm !== "f32" : l.wasm !== "i32") return undefined;
+    const wantWasm = flavor === "f32" ? "f32" : flavor === "f64" ? "f64" : flavor === "i64" ? "i64" : "i32";
+    if (l.wasm !== wantWasm) return undefined;
     vectors.set(slot, { kind: "splatLocal", local: src });
     return slot;
   }
@@ -928,12 +1050,12 @@ function gapClean(
  * and debug stamps are the original loop's own.
  */
 function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
-  const { k, end, step, flavor, vectors, stores } = plan;
-  const lanes: SimdLanes = flavor === "f32" ? "f32x4" : "i32x4";
+  const { k, end, step, flavor, fam, vectors, stores } = plan;
+  const lanes: SimdLanes = fam;
   const loadName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}load_${lanes}_unchecked`;
   const storeName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}store_${lanes}_unchecked`;
 
-  const newLocal = (name: string, wasm: "i32" | "f32" | "v128"): number => {
+  const newLocal = (name: string, wasm: "i32" | "f32" | "f64" | "i64" | "v128"): number => {
     const idx = fn.locals.length;
     fn.locals.push({
       index: idx,
@@ -999,13 +1121,13 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
           const l = imageOf(ins.lhs);
           const r = imageOf(ins.rhs);
           if (l === undefined || r === undefined) return undefined;
-          const lane = laneOpOf(ins.op, ins.wasm, flavor)!;
+          const lane = laneOpOf(ins.op, ins.wasm, flavor)!.lane;
           v = newLocal("$vec.op", "v128");
           body.push({ k: "binop", dst: v, op: lane as never, wasm: "v128", lhs: l, rhs: r });
         } else {
           const s = imageOf(ins.src);
           if (s === undefined) return undefined;
-          const lane = laneUnopOf(ins.op, ins.wasm, flavor)!;
+          const lane = laneUnopOf(ins.op, ins.wasm, flavor)!.lane;
           v = newLocal("$vec.op", "v128");
           body.push({ k: "unop", dst: v, op: lane as never, wasm: "v128", src: s });
         }

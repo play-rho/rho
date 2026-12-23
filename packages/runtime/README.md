@@ -37,6 +37,34 @@ re-implementing it inline, so a consumer gets:
   consumer of a `std/clock`, `std/securerandom` or `std/log` library needs
   no shim; an entry under `options.imports` overrides the default.
 
+- **The threads tier's worker pool** (`spawnRhoWorkerPool`) — the
+  `rho run --workers N` law in browser vocabulary: N workers in 1..64
+  over one compiled module and one shared `WebAssembly.Memory`, spawned
+  before the caller runs `main`, each worker instantiating the same
+  module against the same memory and calling the designated
+  `workerMain(workerId: i32)` entry, every verdict landing in
+  `pool.joined`, `pool.ready` settling once every worker holds its
+  instance, and `pool.terminate()` for the failed-main path (parked
+  workers nobody notifies must not hang the page past its own failure).
+  THE BLOB-FETCH LAW behind `pool.ready`: a worker's bootstrap — the
+  Blob URL's script fetch — is the page's main thread's own task, so a
+  `main` that runs immediately after the spawn and spins on
+  worker-produced flags (a busy `while atomic.loadI32(flag) == 0 {}`)
+  never yields, the fetch never services, the workers never boot — the
+  run livelocks. Await `ready` before the first main call (the generated
+  glue's `workers` option does exactly that); a main that runs on a
+  worker thread (the playground's execution worker) has no such
+  starvation, and awaiting there is harmless.
+  The memory is created from the module import's own limits
+  (`readSharedMemoryImport` reads them back out of the bytes), or handed
+  in by a caller that already owns one (the generated glue's). The
+  worker script is an inline Blob — no extra asset, no bundler
+  assumptions — and a module importing host functions beyond
+  `rho.memory` and the WASI trio refuses by name, because a JS function
+  cannot cross postMessage. A page needs cross-origin isolation
+  (COOP/COEP response headers) to hold the `SharedArrayBuffer` the
+  pool shares; a Node host runs the CLI's own pool instead.
+
 The package is browser-compatible by construction: no Node-only APIs. Its
 major version tracks the `rho_abi` format version the loaders gate on.
 

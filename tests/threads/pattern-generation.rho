@@ -1,0 +1,86 @@
+// The generation counter's two-worker proof: parking past the value the
+// blocking decision read never loses a wake, and a waiter that carries
+// its last-seen value forward answers every generation exactly once.
+// Main publishes the rounds through the handoff (store, then notify);
+// each worker parks in waitPastI32 on the epoch cell, folds the epoch it
+// woke at into its own sum, records the epoch, publishes its ready flag,
+// and re-parks with the value it just answered as the expectation. Main
+// advances to the next generation only after BOTH flags are up and
+// reset, so every worker answers every round — the sums are exactly
+// 10+20+30 per worker whatever the interleaving, and both workers' last
+// recorded epoch is 30. The wide round rides waitPastI64 the same way:
+// one handoff, both workers answer exactly 7 and their adjusted cells
+// stay zero. A waiter parked on a fresh load instead of its seen value
+// could sleep through a bump its decision already answered; the sums
+// and the handshake would say so. THE LAYOUT is the proof's own trap to
+// avoid: no i32 flag may sit inside an i64 cell's bytes — the first
+// draft put a ready flag at +12, inside the wide cell at +8..16, and
+// the wide waits answered 2^32 deterministically.
+//
+// Region layout (offsets from regionBase): +0 narrow epoch (i32); +8
+// wide epoch (i64); +16, +20 per-worker ready flags (i32); +24, +32
+// per-worker epoch sums (i64); +40, +44 per-worker last epochs (i32);
+// +48, +56 per-worker wide answers (i64); +64, +68 per-worker wide
+// done flags (i32).
+import "std/atomic";
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let flag = base + 16 + workerId * 4;
+  let sum = base + 24 + workerId * 8;
+  let mut seen = 0;
+  let mut round = 0;
+  while round < 3 {
+    let epoch = atomic.waitPastI32(base + 0, seen);
+    seen = epoch;
+    atomic.addI64(sum, epoch as i64);
+    atomic.storeI32(base + 40 + workerId * 4, epoch);
+    atomic.storeI32(flag, 1);
+    round += 1;
+  }
+  // The wide round: one handoff, both workers answer exactly 7.
+  let wide = atomic.waitPastI64(base + 8, 0i64);
+  atomic.storeI64(base + 48 + workerId * 8, wide - 7i64);
+  atomic.storeI32(base + 64 + workerId * 4, 1);
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  let mut epoch = 0;
+  let mut round = 0;
+  while round < 3 {
+    epoch += 10;
+    // The generation moves through the handoff: store first, notify
+    // second — the order every parked waitPast's reload expects.
+    atomic.handoffI32(base + 0, epoch, 2);
+    while atomic.loadI32(base + 16) == 0 {}
+    while atomic.loadI32(base + 20) == 0 {}
+    atomic.storeI32(base + 16, 0);
+    atomic.storeI32(base + 20, 0);
+    round += 1;
+  }
+  // The wide round: the workers are parked on the fresh wide cell (or
+  // reach it momentarily); the handoff answers either timing exactly 7.
+  atomic.handoffI64(base + 8, 7i64, 2);
+  while atomic.loadI32(base + 64) == 0 {}
+  while atomic.loadI32(base + 68) == 0 {}
+  let sum0 = atomic.loadI64(base + 24);
+  let sum1 = atomic.loadI64(base + 32);
+  let last0 = atomic.loadI32(base + 40);
+  let last1 = atomic.loadI32(base + 44);
+  let wide0 = atomic.loadI64(base + 48);
+  let wide1 = atomic.loadI64(base + 56);
+  print("sum0=${sum0} sum1=${sum1} last0=${last0} last1=${last1} wide=${wide0},${wide1}");
+  if sum0 != 60i64 || sum1 != 60i64 {
+    return 1;
+  }
+  if last0 != 30 || last1 != 30 {
+    return 1;
+  }
+  if wide0 != 0i64 || wide1 != 0i64 {
+    return 1;
+  }
+  0
+}

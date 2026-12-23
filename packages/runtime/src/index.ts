@@ -43,3 +43,12 @@ export { opfsFileRootImports, type OpfsSyncAccessHandle, type OpfsFileHandle, ty
 export { compileRhoModule, instantiateModule, type InstantiateOptions } from "./instantiate.js";
 export { defaultBinding, isBuiltinImport } from "./bindings.js";
 export { wasmBridgeFunction, bridgeValType, type BridgeValType } from "./bridges.js";
+export {
+  readSharedMemoryImport,
+  spawnRhoWorkerPool,
+  rhoPoolWorkerBody,
+  type RhoPoolTask,
+  type RhoWorkerVerdict,
+  type RhoWorkerPoolOptions,
+  type RhoWorkerPool,
+} from "./pool.js";

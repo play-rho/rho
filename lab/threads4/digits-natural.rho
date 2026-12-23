@@ -1,0 +1,94 @@
+// Lab probe (threads phase 4): the allocation-shaped workload's NATURAL
+// spelling — the shape a worker body CANNOT run, because rho heap objects
+// are single-threaded (RC never crosses a thread) and the worker pool's
+// law is an allocation-free body. Per element: the phase-2 map kernel's
+// f32 chain (niter steps), truncate to i32, render the decimal digits —
+// one fresh heap string per element through std/fmt — and keep every
+// result in an Array[string]. The checksum folds every string's bytes in
+// element order, acc = acc*31 + byte (i64 wrap). The other two phase-4
+// programs (digits-serial.rho, digits-par.rho) spell the SAME workload
+// allocation-free and print this exact line; the harness holds all four
+// to one JS replica of the fold, run to run.
+//
+// This variant is serial-only by construction: pooling it would hand two
+// threads one bump heap.
+
+import "std/fmt";
+
+fn samples() -> i32 {
+  2000000
+}
+
+fn niter() -> i32 {
+  128
+}
+
+fn reps() -> i32 {
+  8
+}
+
+fn fill(mut xs: Array[f32], n: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn chain(x: f32) -> f32 {
+  let one: f32 = 1.0;
+  let ka: f32 = one + 0.0000001;
+  let kb: f32 = one / 4.0;
+  let mut y = x;
+  let mut k = 0;
+  let steps = niter();
+  while k < steps {
+    y = y * ka + kb;
+    k += 1;
+  }
+  y
+}
+
+fn main() -> i32 {
+  let n = samples();
+  let rounds = reps();
+  let mut xs: Array[f32] = Array.new();
+  let mut i0 = 0;
+  while i0 < n {
+    xs.push(0.0);
+    i0 += 1;
+  }
+  let mut out: Array[string] = Array.new();
+  let mut i1 = 0;
+  while i1 < n {
+    out.push("");
+    i1 += 1;
+  }
+  let mut acc: i64 = 0;
+  let mut r = 0;
+  while r < rounds {
+    fill(xs, n);
+    let mut i = 0;
+    while i < n {
+      let t = chain(xs[i]) as i32;
+      let s = fmt.i32(t, fmt.spec());
+      out[i] = s;
+      let bl = s.byteLen();
+      let mut b = 0;
+      while b < bl {
+        acc = acc * 31 + s.byteAt(b) as i64;
+        b += 1;
+      }
+      i += 1;
+    }
+    r += 1;
+  }
+  print("checksum ${acc}");
+  0
+}

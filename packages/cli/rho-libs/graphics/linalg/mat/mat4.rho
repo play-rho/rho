@@ -135,6 +135,10 @@ impl Index for Mat4[T] {
   }
 }
 
+/// The matrix's algebra: the vector, point and direction transforms, the
+/// determinant, the transpose, the inverse (or a stated fallback) and the
+/// Mat3 projection — the CPU side of the transforms the GPU upload paths
+/// consume.
 impl Mat4[T] {
   /// The full product: `v'` is row i of the matrix against `(v.x, v.y,
   /// v.z, v.w)` — the homogeneous transform, translation and perspective

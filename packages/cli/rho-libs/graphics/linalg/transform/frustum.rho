@@ -124,8 +124,7 @@ fn planeSide[T](p: FrustumPlane[T], x: Vec3[T]) -> bool {
 /// Prints `true false` — the sphere ahead survives the cull, the one
 /// behind the near plane does not.
 pub fn sphereInFrustum[T](f: Frustum[T], s: Sphere[T]) -> bool {
-  planeSlack(f.near, s.center, s.radius) &&
-    planeSlack(f.far, s.center, s.radius) &&
+  planeSlack(f.near, s.center, s.radius) && planeSlack(f.far, s.center, s.radius) &&
     planeSlack(f.left, s.center, s.radius) &&
     planeSlack(f.right, s.center, s.radius) &&
     planeSlack(f.bottom, s.center, s.radius) &&
@@ -144,9 +143,7 @@ fn planeSlack[T](p: FrustumPlane[T], c: Vec3[T], r: T) -> bool {
 /// outside one plane culls. Six plane tests, no allocation, the shape
 /// the per-frame cull loops run.
 pub fn aabbInFrustum[T](f: Frustum[T], b: Aabb[T]) -> bool {
-  planePositive(f.near, b) &&
-    planePositive(f.far, b) &&
-    planePositive(f.left, b) &&
+  planePositive(f.near, b) && planePositive(f.far, b) && planePositive(f.left, b) &&
     planePositive(f.right, b) &&
     planePositive(f.bottom, b) &&
     planePositive(f.top, b)

@@ -61,6 +61,17 @@ export interface StructDef {
   /** Concrete type arguments of the instantiation, parallel to the params. */
   typeArgs?: RhoType[];
   /**
+   * The constant arguments of the instantiation at the declaration's `const`
+   * parameter positions, parallel to the params (`undefined` at every plain
+   * type position, the folded constant at each const position). Present only
+   * when the declaration takes const parameters; the const positions of
+   * `typeArgs` carry the declared scalar type beside them. Two instantiations
+   * that differ only in a constant argument are two DEFS — the mangled key
+   * spells the value (`Mat[3, 4]` vs `Mat[4, 3]`) — so type identity, and
+   * therefore every law downstream, distinguishes them.
+   */
+  constArgs?: (ConstArgValue | undefined)[];
+  /**
    * True for tuple types: anonymous fixed-size product types written
    * `(T1, T2, ...)`. A tuple IS a struct in every pass that follows — same
    * heap layout, same RC treatment, same drop dispatch — with positional
@@ -221,6 +232,52 @@ export interface EnumDef {
   genericBase?: string;
   /** Concrete type arguments of the instantiation, parallel to the params. */
   typeArgs?: RhoType[];
+  /** The constant arguments of the instantiation — see StructDef.constArgs. */
+  constArgs?: (ConstArgValue | undefined)[];
+}
+
+/**
+ * One folded constant argument at a `const` parameter position: the
+ * declared scalar type (an integer width, `bool` or `char` — the families
+ * whose values have bit-exact identities a type system can pin) and the
+ * compile-time value (`number` for the widths that fit one exactly, `bigint`
+ * for the 64-bit families, `boolean` for `bool`). The mangled key spells it
+ * through `constArgText`.
+ */
+export interface ConstArgValue {
+  type: PrimType;
+  value: number | bigint | boolean;
+}
+
+/** The spelling a constant argument prints with in keys and diagnostics. */
+export function constArgText(v: ConstArgValue): string {
+  if (typeof v.value === "boolean") return v.value ? "true" : "false";
+  return String(v.value);
+}
+
+/**
+ * Whether a primitive names a family a `const` parameter may declare: the
+ * integer widths (every value identity is the bit pattern) plus `bool` and
+ * `char`. Floats refuse (a float's bit pattern is not its value — the same
+ * reading the Map key-type law holds), and so do strings (heap references
+ * have no compile-time identity).
+ */
+export function isConstScalarName(name: PrimName): boolean {
+  switch (name) {
+    case "i32":
+    case "i64":
+    case "byte":
+    case "u32":
+    case "u16":
+    case "u64":
+    case "i8":
+    case "i16":
+    case "bool":
+    case "char":
+      return true;
+    default:
+      return false;
+  }
 }
 
 export type RhoType =
@@ -621,12 +678,28 @@ export function isSlice(type: RhoType): type is SliceType {
 }
 
 /**
- * The lane family of a SIMD operation: four f32 lanes or four i32 lanes. A
- * `V128` carries no lane-type information of its own (exactly like wasm), so
- * every operation names its family explicitly — `a.f32x4Add(b)` versus
+ * The lane family of a SIMD operation: four f32 lanes, four i32 lanes, two
+ * f64 lanes, two i64 lanes, eight i16 lanes or sixteen i8 lanes. A `V128`
+ * carries no lane-type information of its own (exactly like wasm), so every
+ * operation names its family explicitly — `a.f32x4Add(b)` versus
  * `a.i32x4Add(b)` — instead of leaving `add` ambiguous.
  */
-export type SimdLanes = "f32x4" | "i32x4";
+export type SimdLanes = "f32x4" | "i32x4" | "f64x2" | "i64x2" | "i16x8" | "i8x16";
+
+/** The lane count of a SIMD family: the extract/replace immediate's bound. */
+export function simdLaneCount(lanes: SimdLanes): number {
+  switch (lanes) {
+    case "f64x2":
+    case "i64x2":
+      return 2;
+    case "i16x8":
+      return 8;
+    case "i8x16":
+      return 16;
+    default:
+      return 4;
+  }
+}
 
 /** Whether values of this type live on the heap and participate in reference counting. */
 export function isHeap(type: RhoType): boolean {

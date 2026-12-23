@@ -212,7 +212,8 @@ function decodeBody(body: Uint8Array): { op: number; imm: number | null }[] {
     } else if (op === 0xfd) {
       const [sub, next] = readU32(b, pc);
       pc = next;
-      if (sub === 0 || sub === 11 || (sub >= 84 && sub <= 93)) {
+      if (sub <= 11 || (sub >= 84 && sub <= 93)) {
+        // The window loads/stores and the extended loads (0..6): a memarg.
         const [, afterAlign] = readU32(b, pc);
         const [, afterOffset] = readU32(b, afterAlign);
         pc = afterOffset;
@@ -222,6 +223,8 @@ function decodeBody(body: Uint8Array): { op: number; imm: number | null }[] {
         }
       } else if (sub === 12) {
         pc += 16; // the literal's raw little-endian lanes
+      } else if (sub === 13) {
+        pc += 16; // i8x16.shuffle's sixteen lane immediates
       } else if (sub >= 21 && sub <= 34) {
         const [, afterLane] = readU32(b, pc);
         pc = afterLane;
@@ -477,5 +480,190 @@ describe("instruction coverage: the emit shapes (todo 96)", () => {
     // i*2 > 30 first at i=16: 16 then arms add 1 (16), 24 else arms add 2
     // (48) — the run answers 56.
     assert.equal(await runMain(source), 56);
+  });
+});
+
+// ---------------------------------------------------------------- families --
+
+describe("instruction coverage: the SIMD families (todo 96's remainder)", () => {
+  /** Every body's count of one 0xFD sub-opcode, decoded op-by-op. */
+  const countSub = (wasm: Uint8Array, sub: number): number =>
+    codeBodies(wasm).reduce((n, b) => n + decodeBody(b).filter(op(0xfd, sub)).length, 0);
+
+  it("f64x2: the two-lane float family is one instruction per op over Array[f64] windows", async () => {
+    const source = `
+      fn main() -> i32 {
+        let mut a: Array[f64] = Array.new(8, 0.0);
+        a.set(0, 1.5); a.set(1, 2.5); a.set(2, 2.0); a.set(3, 4.5);
+        a.set(4, 10.0); a.set(5, 20.0); a.set(6, 30.0); a.set(7, 40.0);
+        let x = a.loadF64x2(0);
+        let y = a.loadF64x2(4);
+        let s = x.f64x2Add(y);
+        let m = s.f64x2Mul(a.get(2).f64x2Splat());
+        a.storeF64x2(0, m);
+        ((a.get(0) + m.f64x2ExtractLane(1)) * 10.0) as i32
+      }
+    `;
+    const wasm = compileOk(source);
+    assert.ok(countSub(wasm, 240) >= 1, "f64x2.add (0xFD 240) missing");
+    assert.ok(countSub(wasm, 242) >= 1, "f64x2.mul (0xFD 242) missing");
+    assert.ok(countSub(wasm, 20) >= 1, "f64x2.splat (0xFD 20) missing");
+    assert.ok(countSub(wasm, 33) >= 1, "f64x2.extract_lane (0xFD 33) missing");
+    assert.ok(countSub(wasm, 0) >= 2, "the two Array[f64] window loads missing");
+    assert.ok(countSub(wasm, 11) >= 1, "the window store missing");
+    // [1.5, 2.5] + [10, 20] = [11.5, 22.5]; *2 = [23, 45]; (23 + 45) * 10.
+    assert.equal(await runMain(source), 680);
+  });
+
+  it("i16x8: the saturating audio family rides the Bytes windows", async () => {
+    const source = `
+      fn main() -> i32 {
+        let mut bs = Bytes.new();
+        let mut k = 0;
+        while k < 8 { bs.push(200); bs.push(0); k += 1; }
+        let mut gs: Array[i32] = Array.new(1, 0);
+        gs.set(0, 16384);
+        let x = bs.loadI16x8(0);
+        let half = x.i16x8Q15MulrSatS(gs.get(0).i16x8Splat());
+        let loud = half.i16x8AddSatS(half);
+        bs.storeI16x8(0, loud);
+        bs.get(0) + loud.i16x8ExtractLaneS(3)
+      }
+    `;
+    const wasm = compileOk(source);
+    assert.ok(countSub(wasm, 130) >= 1, "i16x8.q15mulr_sat_s (0xFD 130) missing");
+    assert.ok(countSub(wasm, 143) >= 1, "i16x8.add_sat_s (0xFD 143) missing");
+    assert.ok(countSub(wasm, 16) >= 1, "i16x8.splat (0xFD 16) missing");
+    assert.ok(countSub(wasm, 24) >= 1, "i16x8.extract_lane_s (0xFD 24) missing");
+    // (200 * 16384 + 16384) >> 15 = 100 per lane; 100 + 100 fits; the byte
+    // read answers the stored low byte 200 and the extract the lane 200.
+    assert.equal(await runMain(source), 400);
+  });
+
+  it("i8x16: popcnt, the narrow pair, the swizzle and the shuffle are single instructions", async () => {
+    const source = `
+      fn main() -> i32 {
+        let mut k: Array[i32] = Array.new(2, 0);
+        k.set(0, 255); k.set(1, 120);
+        let p = k.get(0).i8x16Splat().i8x16Popcnt();
+        let n = k.get(1).i16x8Splat().i8x16NarrowI16x8S(k.get(0).i16x8Splat());
+        let w = p.i8x16Swizzle(k.get(0).i8x16Splat());
+        let s = 1.i8x16Splat().i8x16Shuffle(2.i8x16Splat(), 0, 17, 1, 18, 2, 19, 3, 20, 4, 21, 5, 22, 6, 23, 7, 8);
+        p.i8x16ExtractLaneU(0) * 1000 + n.i8x16ExtractLaneU(8) * 100
+          + w.i8x16ExtractLaneU(0) * 10 + s.i8x16ExtractLaneU(1) + s.i8x16ExtractLaneU(3)
+      }
+    `;
+    const wasm = compileOk(source);
+    assert.ok(countSub(wasm, 98) >= 1, "i8x16.popcnt (0xFD 98) missing");
+    assert.ok(countSub(wasm, 101) >= 1, "i8x16.narrow_i16x8_s (0xFD 101) missing");
+    assert.ok(countSub(wasm, 14) >= 1, "i8x16.swizzle (0xFD 14) missing");
+    assert.ok(countSub(wasm, 13) >= 1, "i8x16.shuffle (0xFD 13) missing");
+    assert.ok(countSub(wasm, 22) >= 2, "i8x16.extract_lane_u (0xFD 22) missing");
+    assert.ok(countSub(wasm, 15) >= 1, "i8x16.splat (0xFD 15) missing");
+    // popcnt(255) = 8; narrow: low half 120, high half saturates 255 -> 127;
+    // swizzle with every index >= 16 answers 0; shuffle lanes 17/18 read the
+    // second operand's byte 1/2 = 2.
+    assert.equal(await runMain(source), 8 * 1000 + 127 * 100 + 0 * 10 + 2 + 2);
+  });
+
+  it("i64x2: the wide integer family is one instruction per op over Array[i64] windows", async () => {
+    const source = `
+      fn main() -> i32 {
+        let mut a: Array[i64] = Array.new(4, 0i64);
+        a.set(0, 268435455i64);
+        a.set(1, 2i64);
+        let one = (a.get(1) - 1i64).i64x2Splat();
+        let w = a.loadI64x2(0).i64x2Add(one);
+        let sh = w.i64x2Shl(2);
+        a.storeI64x2(0, sh);
+        ((a.get(0) + sh.i64x2ExtractLane(1)) / 4) as i32
+      }
+    `;
+    const wasm = compileOk(source);
+    assert.ok(countSub(wasm, 206) >= 1, "i64x2.add (0xFD 206) missing");
+    assert.ok(countSub(wasm, 203) >= 1, "i64x2.shl (0xFD 203) missing");
+    assert.ok(countSub(wasm, 18) >= 1, "i64x2.splat (0xFD 18) missing");
+    assert.ok(countSub(wasm, 29) >= 1, "i64x2.extract_lane (0xFD 29) missing");
+    // (2^28-1)+1 = 2^28; <<2 = 2^30; lane1: 2+1=3 <<2 = 12; sum/4 = 2^28 + 3.
+    assert.equal(await runMain(source), 268435456 + 3);
+  });
+
+  it("the compares feed bitselect; the converts and rounding are single instructions", async () => {
+    const source = `
+      fn main() -> i32 {
+        let t = 3.5.f64x2Splat();
+        let m = 1.25.f64x2Splat().f64x2Lt(t);
+        let s = t.v128BitSelect(1.25.f64x2Splat(), m);
+        let r = 2.5.f64x2Splat().f64x2Nearest();
+        let ts = (-1.9).f64x2Splat().i32x4TruncSatF64x2SZero();
+        let conv = 7.i32x4Splat().f64x2ConvertLowI32x4S();
+        (((s.f64x2ExtractLane(0) + r.f64x2ExtractLane(0)) * 10.0) as i32)
+          + ts.i32x4ExtractLane(0) + (conv.f64x2ExtractLane(0)) as i32
+      }
+    `;
+    const wasm = compileOk(source);
+    assert.ok(countSub(wasm, 73) >= 1, "f64x2.lt (0xFD 73) missing");
+    assert.ok(countSub(wasm, 82) >= 1, "v128.bitselect (0xFD 82) missing");
+    assert.ok(countSub(wasm, 148) >= 1, "f64x2.nearest (0xFD 148) missing");
+    assert.ok(countSub(wasm, 252) >= 1, "i32x4.trunc_sat_f64x2_s_zero (0xFD 252) missing");
+    assert.ok(countSub(wasm, 254) >= 1, "f64x2.convert_low_i32x4_s (0xFD 254) missing");
+    // mask all-ones picks t = 3.5; nearest(2.5) = 2 (ties to even);
+    // trunc_sat(-1.9) = -1; convert(7) = 7. (3.5 + 2) * 10 - 1 + 7.
+    assert.equal(await runMain(source), 55 - 1 + 7);
+  });
+
+  it("the extended loads: six single-instruction windows over the byte pattern", async () => {
+    const source = `
+      fn main() -> i32 {
+        let mut bs = Bytes.new();
+        let mut i = 0;
+        while i < 16 { bs.push(0); i += 1; }
+        bs.set(0, 1); bs.set(1, 2); bs.set(4, 5); bs.set(5, 6);
+        bs.set(6, 9); bs.set(7, 10); bs.set(8, 3); bs.set(9, 4);
+        bs.set(10, 11); bs.set(11, 12); bs.set(12, 7); bs.set(13, 8);
+        let a = bs.load8x8S(0);
+        let b = bs.load8x8U(8);
+        let c = bs.load16x4S(0);
+        let d = bs.load32x2U(8);
+        let e = bs.load16x4U(4);
+        let f = bs.load32x2S(0);
+        a.i16x8ExtractLaneS(0) + a.i16x8ExtractLaneS(2)
+          + b.i16x8ExtractLaneU(0) + b.i16x8ExtractLaneU(2)
+          + c.i32x4ExtractLane(0) + c.i32x4ExtractLane(1)
+          + e.i32x4ExtractLane(0)
+          + ((d.i64x2ExtractLane(0) + d.i64x2ExtractLane(1) + f.i64x2ExtractLane(1)) as i32)
+      }
+    `;
+    const wasm = compileOk(source);
+    assert.ok(countSub(wasm, 1) >= 1, "v128.load8x8_s (0xFD 1) missing");
+    assert.ok(countSub(wasm, 2) >= 1, "v128.load8x8_u (0xFD 2) missing");
+    assert.ok(countSub(wasm, 3) >= 1, "v128.load16x4_s (0xFD 3) missing");
+    assert.ok(countSub(wasm, 4) >= 1, "v128.load16x4_u (0xFD 4) missing");
+    assert.ok(countSub(wasm, 5) >= 1, "v128.load32x2_s (0xFD 5) missing");
+    assert.ok(countSub(wasm, 6) >= 1, "v128.load32x2_u (0xFD 6) missing");
+    // The widening law: load8x8 lanes are single BYTES (a lane0 = byte 0 = 1,
+    // a lane2 = byte 2 = 0, b lane0 = byte 8 = 3, b lane2 = byte 10 = 11);
+    // load16x4 lanes are byte PAIRS (c lane0 = (1,2) = 513, e lane0 = (5,6) =
+    // 1541); load32x2 lanes are four-byte words (d lane0 = 202048515, d lane1
+    // = (7,8) = 2055, f lane1 = (5,6,9,10) = 168363525).
+    const e0 = 5 + 6 * 256; // (5,6) as a 16-bit word
+    const f1 = 5 + 6 * 256 + 9 * 65536 + 10 * 16777216; // (5,6,9,10) as a word
+    assert.equal(
+      await runMain(source),
+      1 + 0 + 3 + 11 + 513 + 0 + e0 + 3 + 4 * 256 + 11 * 65536 + 12 * 16777216 + 7 + 8 * 256 + f1,
+    );
+  });
+
+  it("i32x4.dot_i16x8_s: the one dot instruction answers the paired products", async () => {
+    const source = `
+      fn main() -> i32 {
+        let d = 1000.i16x8Splat().i32x4DotI16x8S(3.i16x8Splat());
+        d.i32x4ExtractLane(2) + d.i32x4ExtractLane(3)
+      }
+    `;
+    const wasm = compileOk(source);
+    assert.ok(countSub(wasm, 186) >= 1, "i32x4.dot_i16x8_s (0xFD 186) missing");
+    // 2 * (1000 * 3) per dot lane; two extracts.
+    assert.equal(await runMain(source), 12000);
   });
 });
