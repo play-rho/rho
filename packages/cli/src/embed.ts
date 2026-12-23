@@ -979,12 +979,14 @@ export function generateModuleDeclarations(
     params: string[];
     paramNames: string[];
     paramDefaults?: (ParamDefault | undefined)[];
+    doc?: string;
     result: string;
   }[] = walked.methods.map((method) => ({
     name: method.name,
     params: method.params,
     paramNames: method.paramNames,
     ...(method.paramDefaults !== undefined ? { paramDefaults: method.paramDefaults } : {}),
+    ...(method.doc !== undefined ? { doc: method.doc } : {}),
     result: method.result,
   }));
   // `main` rides the walk itself (`includeMain`): the section declares it
@@ -1016,6 +1018,15 @@ export function generateModuleDeclarations(
       })
       .join(", ");
     const result = (opts?.asyncMain === true && method.name === "main") || lazy ? `Promise<${method.result}>` : method.result;
+    // The export's attached `///` run (the docs record) renders as JSDoc
+    // directly above the row — one law with the raw and glue flavors.
+    if (method.doc !== undefined) {
+      lines.push("/**");
+      for (const line of method.doc.split("\n")) {
+        lines.push(line.trim() === "" ? " *" : ` * ${line}`);
+      }
+      lines.push(" */");
+    }
     lines.push(`export declare const ${method.name}: (${params}) => ${result};`);
   }
   lines.push(

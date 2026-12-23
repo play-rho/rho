@@ -1028,6 +1028,15 @@ export interface IrFunc {
    */
   variadicRest?: boolean;
   /**
+   * The function's attached `///` doc run (the declaration's, one
+   * `\n`-joined string; absent when it carries none). The `rho_abi` section
+   * records it for the exports (the docs record, keyed by the export's
+   * surface name), so the generated `.d.ts` renders the author's words as
+   * JSDoc — the doc-comment pipeline's one carriage, and the only one that
+   * reaches a compiled module's consumers.
+   */
+  doc?: string;
+  /**
    * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
    * (each row `undefined` for an ordinary required parameter): the folded
    * constant VALUE the `rho_abi` section spells per defaulted parameter, so

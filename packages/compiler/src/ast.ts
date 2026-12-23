@@ -218,6 +218,16 @@ export interface FnDecl {
   isPub: boolean;
   /** The `#[...]` attributes spelled directly above the declaration (top-level fns and methods alike). */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (the contiguous
+   * run ending on the line directly above it — `doc-text.ts`'s convention),
+   * as one `\n`-joined string. Set by the loader's doc attach pass, never by
+   * the parser; absent when the declaration carries no run. The pipeline's
+   * consumers read it: the `rho_abi` section records it for the exports (the
+   * generated `.d.ts` renders it as JSDoc), `rho doc` renders it, the lints
+   * judge it.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /**
@@ -262,6 +272,12 @@ export interface StructDecl {
   isValue?: boolean;
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (`doc-text.ts`'s
+   * convention), as one `\n`-joined string. Set by the loader's doc attach
+   * pass, never by the parser; absent when the declaration carries no run.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /** Every parameter's name (type and `const` alike), in written order — see FnDecl.typeParams. */
@@ -286,6 +302,12 @@ export interface EnumDecl {
   isPub: boolean;
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (`doc-text.ts`'s
+   * convention), as one `\n`-joined string. Set by the loader's doc attach
+   * pass, never by the parser; absent when the declaration carries no run.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /** Every parameter's name (type and `const` alike), in written order — see FnDecl.typeParams. */

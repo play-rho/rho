@@ -203,8 +203,9 @@ export interface DeclarationWalkOptions {
 /**
  * One declared export: the JS name, the parameter/result type texts (all
  * already mapped through the boundary table), the parameters' SOURCE names
- * as the section records them (empty when the producer had none), and the
- * RAW boundary values —
+ * as the section records them (empty when the producer had none), the
+ * attached `///` doc run the docs record carried (absent when none), and
+ * the RAW boundary values —
  * the composite kinds carry their shape records, which a flavor that names
  * its own types (the CLI's glue generator) reads instead of the flat texts.
  */
@@ -212,6 +213,18 @@ interface DeclaredMethod {
   name: string;
   params: string[];
   paramNames: string[];
+  /**
+   * The export's attached doc run (`\n`-joined, the docs record's payload);
+   * undefined when the export carries none. Every declaration flavor
+   * renders it as a JSDoc comment above the row.
+   */
+  doc?: string;
+  /**
+   * True for a `#[export(worker)]` export (the worker-exports record): the
+   * glue flavor's declaration spells the `Promise` answer; the raw flavor
+   * ignores it (its pointer law has no worker machinery).
+   */
+  worker?: boolean;
   /**
    * The parameters' trailing defaults (ABI v4), parallel to `params`: a
    * defined row means the parameter is optional in the rho source — the
@@ -349,6 +362,8 @@ function declarableMethods(
       name: exp.name,
       params: paramTypes as string[],
       paramNames: exp.paramNames,
+      ...(exp.doc !== undefined ? { doc: exp.doc } : {}),
+      ...(exp.worker === true ? { worker: true } : {}),
       ...(exp.paramDefaults !== undefined ? { paramDefaults: exp.paramDefaults } : {}),
       ...(abi.variadicExports.includes(exp.name) ? { variadicRest: true } : {}),
       result: resultType,
@@ -406,6 +421,22 @@ function declarableMethods(
 function rawTsType(value: RhoAbiValueType): string | undefined {
   if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""];
   return "number";
+}
+
+/**
+ * The JSDoc comment one declared row carries above it: the export's
+ * attached `///` run, rendered as a block comment with every line prefixed
+ * ` * `. Empty lines stay empty inside the comment (no trailing spaces); a
+ * line already ending in a closing-comment sequence cannot occur in a
+ * `///` run (each line's text is the slice after the slashes), so no
+ * escaping is needed. `undefined` when the doc run is absent — the flavor
+ * emits no comment at all.
+ */
+export function jsDocComment(doc: string | undefined): string | undefined {
+  if (doc === undefined) return undefined;
+  const lines = doc.split("\n");
+  const body = lines.map((line) => (line.trim() === "" ? " *" : ` * ${line}`));
+  return ["/**", ...body, " */"].join("\n");
 }
 
 /**
@@ -505,7 +536,12 @@ export function generateDeclarations(
       })
       .join(", ");
     const result = method.rawResult === undefined ? "void" : rawTsType(method.rawResult);
-    return `export declare function ${method.name}(${params}): ${result};`;
+    const row = `export declare function ${method.name}(${params}): ${result};`;
+    // The attached doc run renders as JSDoc directly above the row: a
+    // documented export's declaration carries the author's words, the same
+    // run `rho doc` printed.
+    const doc = jsDocComment(method.doc);
+    return doc === undefined ? row : `${doc}\n${row}`;
   });
 
   if (declared.length > 0) {

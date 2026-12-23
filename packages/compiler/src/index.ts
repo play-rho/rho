@@ -4,6 +4,8 @@
  */
 
 import { parse, ParseResult } from "./parser.js";
+import { scanComments } from "./lexer.js";
+import { attachedDocRun } from "./doc-text.js";
 import type { FnDecl, Item } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
@@ -63,6 +65,7 @@ import { contentIdentityInput } from "./checker/builddefine.js";
 import { lintModule, redundantCastLints, lintVoiceFor, unwrapOrLints } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
+  attachDocRuns,
   buildProject,
   isUnderAny,
   locateDiagnostic,
@@ -211,6 +214,11 @@ function stemOf(path: string): string {
 export function check(source: string, opts?: ProjectOptions): CheckResult {
   if (opts?.resolve === undefined) {
     const parsed = parse(source);
+    // The doc attach pass, the single-file twin of the project driver's
+    // (the loader's): each top-level declaration's `///` run rides the AST,
+    // so a documented export's doc reaches the section's docs record on
+    // this path too.
+    attachDocRuns(source, parsed.module.items);
     // The build's selection law rides the single-file path exactly as the
     // project driver applies it: a `#![requires(name)]` contract the build
     // does not provide refuses the file (E0213 at the attribute), and a
@@ -1600,7 +1608,7 @@ export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKi
 export { generateAbiJson } from "./abijson.js";
 export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
 export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
-export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
+export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix, jsDocComment } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {
   emitMinimalModule,

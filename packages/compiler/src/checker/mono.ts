@@ -2063,6 +2063,7 @@ return class extends Base {
         params,
         returnType,
         declSpan: decl.span,
+        ...(decl.doc !== undefined ? { doc: decl.doc } : {}),
         ...(variadicMarker !== undefined ? { variadic: variadicMarker } : {}),
       };
       // A variadic function never returns a view: the rest array is built at

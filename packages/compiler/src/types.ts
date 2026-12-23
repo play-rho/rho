@@ -1872,6 +1872,14 @@ export interface FnSignature {
   returnType: RhoType;
   declSpan: Span;
   /**
+   * The declaration's attached `///` doc run (`doc-text.ts`'s convention),
+   * as one `\n`-joined string; absent when the declaration carries none. An
+   * export's doc rides the IR and the `rho_abi` section's docs record — the
+   * generated `.d.ts` renders it as JSDoc — so the host's hover reads the
+   * same words `rho doc` printed.
+   */
+  doc?: string;
+  /**
    * Present when the signature is a variadic function's: the trailing rest
    * parameter and its element type (see `VariadicSig`). The parameter row at
    * `paramIndex` holds the callee's own view of the parameter — `Array[elem]`

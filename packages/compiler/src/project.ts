@@ -123,6 +123,8 @@ import { checkModule, CheckResult } from "./checker.js";
 import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
 import type { FunctionReuseCache } from "./incremental.js";
 import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
+import { attachedDocRun } from "./doc-text.js";
+import { scanComments } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -535,6 +537,27 @@ function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
   return { ...diag, start: diag.start + base, end: diag.end + base };
 }
 
+/**
+ * Attach each top-level declaration's `///` doc run to its AST node: the
+ * contiguous run ending on the line directly above the declaration
+ * (`doc-text.ts`'s convention), joined with `\n`. FnDecl, StructDecl and
+ * EnumDecl carry it; the other item kinds have no doc slot (a trait's or
+ * impl's items are not the compiled module's surface — `rho doc` and the
+ * lints keep their own scans for those). One scanComments pass per file, a
+ * reverse walk per item — the pass is O(comments + items). Shared with the
+ * single-file fast path in index.ts (the barrel), which parses without the
+ * loader.
+ */
+export function attachDocRuns(source: string, items: Module["items"]): void {
+  const comments = scanComments(source);
+  if (comments.length === 0) return;
+  for (const item of items) {
+    if (item.kind !== "FnDecl" && item.kind !== "StructDecl" && item.kind !== "EnumDecl") continue;
+    const run = attachedDocRun(source, comments, item.span.start);
+    if (run !== undefined) item.doc = run.join("\n");
+  }
+}
+
 function errorAt(
   diags: Diagnostic[],
   message: string,
@@ -861,6 +884,14 @@ function loadModuleFile(
   const base = nextBase(state);
 
   const parsed = parse(source);
+  // The doc attach pass: each top-level declaration's `///` run (the
+  // contiguous run ending on the line directly above it — doc-text's
+  // convention) rides the AST as one string, so the pipeline's consumers —
+  // the `rho_abi` section's docs record, `rho doc`, the lints — read the
+  // same words without re-scanning comments. Before the span shift: the
+  // run's anchors are file-local offsets, and the shift's structural copy
+  // carries the attached string through.
+  attachDocRuns(source, parsed.module.items);
   // A synthesized module's extern fields (the link dependencies' `$name`
   // doors): the source spells legal rho identifiers, the wasm field rides
   // this map — the same loader-set channel the WASI shims' plain names use.

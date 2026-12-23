@@ -1371,6 +1371,16 @@ export function generateGlueDeclarations(
             : method.result;
     }
     const docs: string[] = [];
+    // The export's attached `///` run (the docs record): rendered as JSDoc
+    // first, so the author's words open the row's comment and the flavor's
+    // own annotations follow.
+    if (method.doc !== undefined) {
+      docs.push("  /**");
+      for (const line of method.doc.split("\n")) {
+        docs.push(line.trim() === "" ? "   *" : `   * ${line}`);
+      }
+      docs.push("   */");
+    }
     if (throwsDoc !== undefined) {
       docs.push(
         "  /** @throws " +

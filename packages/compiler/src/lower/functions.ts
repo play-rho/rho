@@ -148,6 +148,7 @@ return class extends Base {
       wasmRet,
       body: this.emitList,
       declSpan: decl.nameSpan,
+      ...(sig.doc !== undefined ? { doc: sig.doc } : {}),
       ...(padDefers !== undefined ? { padDefers } : {}),
     };
     // A value-struct `mut self` method's writeback channel: the self
