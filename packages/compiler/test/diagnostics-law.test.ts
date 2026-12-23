@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0249 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0215 for warnings, E0249 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -104,8 +104,10 @@ describe("diagnostics numbering law", () => {
     // driver's module-shadowing warning took W0210, and the checker's
     // redundant-widening-cast lint took W0211, and the manual-unwrap-or
     // style lint took W0212, and the checker's unknown-build-time-override
-    // warning took W0213, so the warning block's next
-    // family takes W0214; the checker block ran through
+    // warning took W0213, and the language server's too-large-document
+    // skip took W0214 (the degrade law's one diagnostic), so the warning
+    // block's next
+    // family takes W0215; the checker block ran through
     // E0221 (the drop hook's impl law), E0222 (the trait impl membership
     // law), E0223 (the inline-enum placements family) and E0224 (the import
     // file spellings family — an import names a module, never a file), and
@@ -155,7 +157,7 @@ describe("diagnostics numbering law", () => {
         `${block}: the documented next code must be the block's first free slot`,
       );
     }
-    assert.equal(documented.get("W02"), "W0214");
+    assert.equal(documented.get("W02"), "W0215");
     assert.equal(documented.get("E02"), "E0249");
   });
 
