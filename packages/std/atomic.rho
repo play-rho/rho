@@ -579,10 +579,22 @@ fn barrierParties(base: i32) -> i32 {
 /// next round's call in a `mut` local:
 ///
 /// ```rho
-/// let mut sense = 0;
-/// while running {
-///   // ... this round's work ...
-///   sense = atomic.barrierWait(base, sense);
+/// #[cfg(threads)]
+/// fn workRounds(base: i32, mut sense: i32, count: i32) -> i32 {
+///   let mut done = 0;
+///   while done < count {
+///     // ... this round's work ...
+///     sense = atomic.barrierWait(base, sense);
+///     done += 1;
+///   }
+///   sense
+/// }
+///
+/// #[cfg(not(threads))]
+/// fn workRounds(base: i32, mut sense: i32, count: i32) -> i32 {
+///   let _ = base;
+///   let _ = count;
+///   sense
 /// }
 /// ```
 ///
