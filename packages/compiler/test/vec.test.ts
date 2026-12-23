@@ -32,6 +32,17 @@ import type { IrModule, IrInstr } from "../src/ir.js";
  *   shape presize refuses — a conditional fill keeps its pushes), a user
  *   call in the scanned stretch, the debug build's overflow-stamped ops,
  *   and the off-tier build (which the tier law compiles untouched);
+ * - the widened ops (the families the loop's own ops name): the shifts —
+ *   scalar `<<`/`>>` over i32 windows ride the i32x4 shifts and over i64
+ *   windows the i64x2 shifts, for a constant or a loop-invariant local
+ *   count (the count is the lane instruction's scalar i32 operand; an i64
+ *   count slot wraps first — 64 divides 2^32, so the mod-64 answer is the
+ *   scalar's); the rounding family — ceil/floor/trunc/nearest over f32/f64
+ *   windows are the scalar IEEE op per lane; a counter-derived or
+ *   loop-written shift count refuses (per-iteration operands have no lane
+ *   shape); a narrow-law op on a word-slot narrow array (u16/i16/i8 — the
+ *   scalar op masks at production, the lane op cannot) refuses, pinned
+ *   with the run the masked twin answers;
  * - exactness: for every size 1..257 — every odd size exercises the masked
  *   epilogue's scalar tail — plus a big size, the vectorized spelling's
  *   every element (and the reduction's every accumulated bit) equals the
@@ -267,6 +278,73 @@ fn main() -> i32 { 0 }`);
     assert.ok(simdNames(r.ir!).length > 0);
   });
 
+  it("the shifts fire: i32 and i64 windows, const and invariant-local counts", async () => {
+    const i32src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(64, -1000);
+  let s = 2;
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, (a.get(j) >> s) << 3);
+    j += 1;
+  }
+  println("\${a.get(0)}");
+  0
+}`;
+    const r = compileOk(i32src);
+    assert.equal(whileCount(r.ir!), 2);
+    const names = simdNames(r.ir!);
+    assert.ok(names.includes("rho_simd_load_i32x4_unchecked_b"));
+    assert.ok(names.includes("rho_simd_store_i32x4_unchecked_b"));
+    // -1000 >> 2 = -250; -250 << 3 = -2000. The count is the lane
+    // instruction's scalar i32 operand — the count local rides unwrapped.
+    assert.equal((await runMain(i32src)).at(-2), "-2000");
+    const i64src = `fn main() -> i32 {
+  let mut a: Array[i64] = Array.new(64, 48i64);
+  let s = 2i64;
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, a.get(j) >> s);
+    j += 1;
+  }
+  println("\${a.get(0)}");
+  0
+}`;
+    const r64 = compileOk(i64src);
+    assert.equal(whileCount(r64.ir!), 2);
+    const names64 = simdNames(r64.ir!);
+    assert.ok(names64.includes("rho_simd_load_i64x2_unchecked_b"));
+    assert.ok(names64.includes("rho_simd_store_i64x2_unchecked_b"));
+    // The i64 count slot wraps to the i32 the lane instruction takes —
+    // exact because the lane shift takes the count modulo 64 and 64
+    // divides 2^32.
+    assert.equal((await runMain(i64src)).at(-2), "12");
+  });
+
+  it("the rounding family fires: ceil/floor/trunc/nearest over f32 and f64 windows", () => {
+    const r = compileOk(`fn main() -> i32 {
+  let mut a: Array[f64] = Array.new(1024, 0.0);
+  let mut b: Array[f32] = Array.new(1024, 0.0);
+  let na = a.len();
+  let mut j = 0;
+  while j < na {
+    a.set(j, a.get(j).nearest().floor() + a.get(j).ceil() * a.get(j).trunc());
+    j += 1;
+  }
+  let nb = b.len();
+  let mut k = 0;
+  while k < nb {
+    b.set(k, b.get(k).nearest() + b.get(k).ceil() * b.get(k).floor().trunc());
+    k += 1;
+  }
+  0
+}`);
+    // Two candidate loops, each rewritten into its main + tail.
+    assert.equal(whileCount(r.ir!), 4);
+    assert.ok(simdNames(r.ir!).length > 0);
+  });
+
   it("a counter-derived operand refuses (no varying-lane splat exists)", () => {
     const r = compileOk(`fn main() -> i32 {
   let mut a: Array[f32] = Array.new(64, 0.0);
@@ -286,6 +364,80 @@ fn main() -> i32 { 0 }`);
   let mut j = 0;
   while j < n {
     b.set(j, a.get(j).toBits() & 1);
+    j += 1;
+  }
+  0
+}`);
+    assert.equal(simdNames(r.ir!).length, 0);
+  });
+
+  it("a per-iteration shift count refuses (the count is not an invariant operand)", () => {
+    // The counter itself: written by the step, so the count chase refuses.
+    const counter = compileOk(`fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(64, 3);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, a.get(j) << j);
+    j += 1;
+  }
+  0
+}`);
+    assert.equal(simdNames(counter.ir!).length, 0);
+    // A local the loop body writes: the invariance scan refuses.
+    const written = compileOk(`fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(64, 3);
+  let n = a.len();
+  let mut s = 1;
+  let mut j = 0;
+  while j < n {
+    s = 2;
+    a.set(j, a.get(j) << s);
+    j += 1;
+  }
+  0
+}`);
+    assert.equal(simdNames(written.ir!).length, 0);
+  });
+
+  it("a narrow-typed word-slot array's op refuses (the production mask has no lane twin)", async () => {
+    // Array[u16] elements ride full 4-byte words; the scalar op masks at
+    // production (`x + 10000` wraps at 16 before the store), the lane
+    // vocabulary has no 16-bit mask, and a rewrite that stored the
+    // unmasked 32-bit lane words would read back values the scalar twin
+    // never produced. The loop keeps the scalar body, and the run answers
+    // the masked value (60000 + 10000 mod 65536 = 4464) — the pin that
+    // caught the unmasked-store divergence.
+    const src = `fn main() -> i32 {
+  let mut a: Array[u16] = Array.new(64, 60000);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a.set(j, a.get(j) + 10000);
+    j += 1;
+  }
+  println("\${a.get(0)} \${a.get(63)}");
+  0
+}`;
+    const r = compileOk(src);
+    assert.equal(simdNames(r.ir!).length, 0);
+    assert.equal((await runMain(src)).at(-2), "4464 4464");
+  });
+
+  it("a Bytes shift keeps the Bytes build's push refusal (the i8x16 shift map itself is exact under the constant-count law)", () => {
+    // The lane shift map for Bytes is exact for a CONSTANT count with
+    // `count & 31 < 8` (shl and shr_u; the signed shift refuses outright —
+    // a byte lane at 0x80 reads as negative i8) — but the candidate still
+    // refuses today on the scanned-stretch push law, exactly like the byte
+    // add above. The pin holds the latency, not a refusal of the map.
+    const r = compileOk(`fn main() -> i32 {
+  let mut bs = Bytes.new();
+  let mut i = 0;
+  while i < 64 { bs.push(200); i += 1; }
+  let n = bs.len();
+  let mut j = 0;
+  while j < n {
+    bs.set(j, bs.get(j) << 1);
     j += 1;
   }
   0
@@ -543,6 +695,32 @@ fn main() -> i32 {
   (a.get(3) + b.get(3)) as i32
 }`, { build: { features: [] } });
     assert.deepEqual(r.wasm, proof.wasm, "the refused build's bytes equal the off-tier control's");
+  });
+
+  it("an earlier Array[f64] loop in the scanned stretch keeps later candidates firing (the get8f window twin)", () => {
+    // The scanned stretch admits the length-preserving accesses — every
+    // slot width's get/set pair among them. The f64 read's `get8f` spelling
+    // was missing from the class once (its set twin was listed), and the
+    // refusing call silently kept every later candidate in the function
+    // scalar; the pin holds the pair symmetry.
+    const r = compileOk(`fn main() -> i32 {
+  let mut a: Array[f64] = Array.new(64, 0.0);
+  let mut b: Array[i32] = Array.new(64, 0);
+  let na = a.len();
+  let mut j = 0;
+  while j < na {
+    a.set(j, a.get(j) + 1.0);
+    j += 1;
+  }
+  let nb = b.len();
+  let mut k = 0;
+  while k < nb {
+    b.set(k, b.get(k) + 1);
+    k += 1;
+  }
+  0
+}`);
+    assert.equal(whileCount(r.ir!), 4);
   });
 
   it("mixed element families in ONE body refuse wholesale (the map shape is one family)", () => {
@@ -875,6 +1053,115 @@ describe("vec: exactness", () => {
       ),
     );
     assert.equal(divmin.at(-2), "bad=0");
+  });
+
+  it("the 1..257 sweep is exact for the i32 and i64 shift bodies", async () => {
+    // Both sides of the map take the count modulo the lane width by the
+    // same wasm law, so any count — here a constant — shifts every lane
+    // exactly as the scalar twin does; the fills carry negatives and
+    // two's-complement corner words for the arithmetic shift.
+    const i32shl = await runMain(
+      sweep("i32", "0", "i * 1664525", "i >> 3", "(a.get(j) << 2) | b.get(j)", "(a.get(k) << 2) | b.get(k)"),
+    );
+    assert.equal(i32shl.at(-2), "bad=0");
+    const i32shr = await runMain(
+      sweep("i32", "0", "i * 1664525", "i >> 3", "(a.get(j) >> 2) ^ b.get(j)", "(a.get(k) >> 2) ^ b.get(k)"),
+    );
+    assert.equal(i32shr.at(-2), "bad=0");
+    const i64shr = await runMain(
+      sweep(
+        "i64",
+        "0i64",
+        "(i * 1664525) as i64",
+        "(i >> 3) as i64",
+        "(a.get(j) >> 2) + b.get(j)",
+        "(a.get(k) >> 2) + b.get(k)",
+      ),
+    );
+    assert.equal(i64shr.at(-2), "bad=0");
+  });
+
+  it("the 1..257 sweep is exact for the f32 and f64 rounding bodies", async () => {
+    // The rounding ops are the scalar IEEE method per lane — the same
+    // answer bit for bit, ties-to-even halves included (the f64 fill hits
+    // 0.5 and -0.5; nearest answers 0 and -0, and -0 == 0 compares equal).
+    const f64near = await runMain(
+      sweep(
+        "f64",
+        "0.0",
+        "((i % 17) as f64) / 8.0 - 1.0",
+        "((i % 13) as f64) / 4.0",
+        "a.get(j).nearest() + b.get(j).floor()",
+        "a.get(k).nearest() + b.get(k).floor()",
+      ),
+    );
+    assert.equal(f64near.at(-2), "bad=0");
+    const f64ceil = await runMain(
+      sweep(
+        "f64",
+        "0.0",
+        "((i % 23) as f64) / 4.0 - 3.0",
+        "((i % 11) as f64) / 8.0",
+        "a.get(j).ceil() * a.get(j).trunc() + b.get(j)",
+        "a.get(k).ceil() * a.get(k).trunc() + b.get(k)",
+      ),
+    );
+    assert.equal(f64ceil.at(-2), "bad=0");
+    const f32round = await runMain(
+      sweep(
+        "f32",
+        "0.0",
+        "((i % 23) as f32) / 4.0 - 3.0",
+        "((i % 11) as f32) / 8.0",
+        "b.get(j).nearest() + b.get(j).ceil() - b.get(j).floor() * b.get(j).trunc()",
+        "b.get(k).nearest() + b.get(k).ceil() - b.get(k).floor() * b.get(k).trunc()",
+      ),
+    );
+    assert.equal(f32round.at(-2), "bad=0");
+  });
+
+  it("the shift counts ride invariant locals exactly (i32 and the i64 wrap included)", async () => {
+    // The same 1..257 sweep with the count in a write-once local instead of
+    // a constant: the i32 count rides the lane instruction's i32 operand,
+    // the i64 count wraps to it first (exact — the lane shift takes the
+    // count modulo 64 and 64 divides 2^32).
+    const src = `fn main() -> i32 {
+  let mut bad = 0;
+  let mut n = 1;
+  while n <= 257 {
+    let mut a: Array[i32] = Array.new(n, 0);
+    let mut w: Array[i64] = Array.new(n, 0i64);
+    let mut c: Array[i32] = Array.new(n, 0);
+    let mut d: Array[i64] = Array.new(n, 0i64);
+    let mut i = 0;
+    while i < n {
+      a.set(i, i * 1664525);
+      w.set(i, (i * 1664525) as i64);
+      c.set(i, 0);
+      d.set(i, 0i64);
+      i += 1;
+    }
+    let m = a.len();
+    let s = 2;
+    let t = 3i64;
+    let mut j = 0;
+    while j < m {
+      c.set(j, (a.get(j) << s) >> s);
+      d.set(j, (w.get(j) >> t) << t);
+      j += 1;
+    }
+    let mut e = 0;
+    while e < n {
+      if (c.get(e) != ((a.get(e) << 2) >> 2)) || (d.get(e) != ((w.get(e) >> 3) << 3)) { bad += 1; }
+      e += 1;
+    }
+    n += 1;
+  }
+  println("bad=\${bad}");
+  0
+}`;
+    const lines = await runMain(src);
+    assert.equal(lines.at(-2), "bad=0");
   });
 
   it("the 1..257 sweep is exact when the sibling rides the min-bound law", async () => {
