@@ -109,6 +109,32 @@ export interface LintRunSummary {
   keptFindings: number;
 }
 
+/** One format pass row, for the `rho fmt --format json` reporter. */
+export interface FmtFileRow {
+  file: string;
+  message: string;
+}
+
+/** The `rho fmt --format json` document's payload. */
+export interface FmtRunDocument {
+  /** "write" (in place), "check" (--check) — --diff refuses the JSON reporter. */
+  mode: "write" | "check";
+  /**
+   * Files rewritten in place (write mode), or files whose bytes the
+   * formatter would change (check mode).
+   */
+  changed: string[];
+  /** Files already in the canonical form, nothing written. */
+  unchanged: string[];
+  /**
+   * The unplaced-comment law's files: comments the formatter cannot place,
+   * so the file is left byte-for-byte alone — a comment is never dropped.
+   */
+  unplacedComments: string[];
+  /** Files the pass could not read or parse, each with the reason. */
+  failed: FmtFileRow[];
+}
+
 /** JUnit's seconds spelling: milliseconds over a 3-decimal string. */
 function junitSeconds(ms: number | undefined): string {
   return ((ms ?? 0) / 1000).toFixed(3);
@@ -298,4 +324,29 @@ export function renderLintJson(findings: LintFindingRow[], summary: LintRunSumma
     errors: findings.filter((row) => row.severity === "error"),
   };
   return JSON.stringify(doc, null, 2) + "\n";
+}
+
+/**
+ * The format pass as one plain JSON document: the mode, the per-file rows
+ * (changed, unchanged, the unplaced-comment law's untouched files, the
+ * failures) and the counts. `--diff` refuses this reporter — the diff is
+ * stdout's payload and one channel cannot carry both.
+ */
+export function renderFmtJson(doc: FmtRunDocument): string {
+  const out = {
+    tool: "rho",
+    command: "fmt",
+    mode: doc.mode,
+    changed: doc.changed,
+    unchanged: doc.unchanged,
+    unplacedComments: doc.unplacedComments,
+    failed: doc.failed,
+    summary: {
+      changed: doc.changed.length,
+      unchanged: doc.unchanged.length,
+      unplacedComments: doc.unplacedComments.length,
+      failed: doc.failed.length,
+    },
+  };
+  return JSON.stringify(out, null, 2) + "\n";
 }

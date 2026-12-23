@@ -306,3 +306,95 @@ describe("rho lint --format json — the plain JSON document's schema", { skip: 
     }
   });
 });
+
+describe("rho fmt --format json — the JSON document's schema", { skip: loadSkip }, () => {
+  it("--check lists the would-change files; a clean tree answers unchanged", () => {
+    const dir = fixtureCopy("rho-fmtjson-");
+    try {
+      // A file the formatter would change, beside the fixture's clean five.
+      writeFileSync(join(dir, "sloppy.rho"), "fn main() -> i32 {\n    0\n}\n");
+      const result = rhoIn(dir, "fmt", "--format", "json", "--check", ".");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const doc = JSON.parse(result.stdout);
+      assert.deepEqual(
+        {
+          tool: doc.tool,
+          command: doc.command,
+          mode: doc.mode,
+          changed: doc.changed,
+          unplacedComments: doc.unplacedComments,
+          failed: doc.failed,
+          summary: doc.summary,
+        },
+        {
+          tool: "rho",
+          command: "fmt",
+          mode: "check",
+          changed: ["sloppy.rho"],
+          unplacedComments: [],
+          failed: [],
+          summary: { changed: 1, unchanged: 5, unplacedComments: 0, failed: 0 },
+        },
+      );
+      // The unchanged list: the fixture's five files, sorted, paths from cwd.
+      assert.deepEqual(doc.unchanged, [
+        "src/loop.rho",
+        "src/main.rho",
+        "tests/fail.test.rho",
+        "tests/math.test.rho",
+        "tests/typo.test.rho",
+      ]);
+      // A clean tree exits 0 and answers the same shape.
+      rmSync(join(dir, "sloppy.rho"));
+      const clean = rhoIn(dir, "fmt", "--format", "json", "--check", ".");
+      assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+      const cleanDoc = JSON.parse(clean.stdout);
+      assert.equal(cleanDoc.mode, "check");
+      assert.deepEqual(cleanDoc.changed, []);
+      assert.equal(cleanDoc.summary.changed, 0);
+      assert.equal(cleanDoc.summary.unchanged, 5);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("write mode names the files it rewrote and actually rewrites them", () => {
+    const dir = fixtureCopy("rho-fmtjson-");
+    try {
+      const sloppy = join(dir, "sloppy.rho");
+      writeFileSync(sloppy, "fn main() -> i32 {\n    0\n}\n");
+      const result = rhoIn(dir, "fmt", "--format", "json", ".");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const doc = JSON.parse(result.stdout);
+      assert.equal(doc.mode, "write");
+      assert.deepEqual(doc.changed, ["sloppy.rho"]);
+      assert.deepEqual(doc.summary, { changed: 1, unchanged: 5, unplacedComments: 0, failed: 0 });
+      // The rewrite happened: the file is the canonical form now.
+      assert.equal(readFileSync(sloppy, "utf8"), "fn main() -> i32 {\n  0\n}\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("--diff refuses the JSON reporter (one document per channel), naming the cure", () => {
+    const dir = fixtureCopy("rho-fmtjson-");
+    try {
+      const result = rhoIn(dir, "fmt", "--format", "json", "--diff", ".");
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, /--format json and --diff both write stdout/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an unknown format name is a usage refusal naming the valid values", () => {
+    const dir = fixtureCopy("rho-fmtjson-");
+    try {
+      const result = rhoIn(dir, "fmt", "--format", "sarif", ".");
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, /error: unknown format 'sarif' for 'rho fmt' \(accepted: human, json\)/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

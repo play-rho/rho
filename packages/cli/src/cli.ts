@@ -175,6 +175,7 @@ import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
 import { runWatch } from "./watch.js";
 import {
+  renderFmtJson,
   renderLintJson,
   renderLintSarif,
   renderTestJson,
@@ -7464,16 +7465,43 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "fmt") {
-    const { inputs, flags } = parseArgs(
+    const { inputs, flags, values } = parseArgs(
       "fmt",
       args.slice(1),
-      ["--check", "--diff"],
-      "accepted flags: --check, --diff",
-      [],
+      ["--check", "--diff", "--format"],
+      "accepted flags: --check, --diff, --format <human|json>",
+      ["--format"],
       true,
     );
     const checkOnly = flags.has("--check");
     const diffOnly = flags.has("--diff");
+    // The machine reporter: `--format json` writes the pass's per-file rows
+    // as ONE JSON document on stdout — the changed files, the already-clean
+    // ones, the unplaced-comment law's untouched files and the failures —
+    // and the exit status keeps its law. The diff is stdout's payload too,
+    // so `--diff` refuses the reporter; an unknown format name is a usage
+    // refusal naming the valid values.
+    const fmtFormat = values.get("--format") ?? "human";
+    if (fmtFormat !== "human" && fmtFormat !== "json") {
+      console.error(`error: unknown format '${fmtFormat}' for 'rho fmt' (accepted: human, json)`);
+      process.exit(USAGE_EXIT);
+    }
+    if (fmtFormat === "json" && diffOnly) {
+      console.error(
+        "error: --format json and --diff both write stdout — one channel, one document; drop --diff or drop --format",
+      );
+      process.exit(USAGE_EXIT);
+    }
+    const fmtMachine = fmtFormat === "json";
+    const fmtMode: "write" | "check" = checkOnly || diffOnly ? "check" : "write";
+    const fmtWriteDoc = (doc: {
+      changed: string[];
+      unchanged: string[];
+      unplacedComments: string[];
+      failed: { file: string; message: string }[];
+    }): void => {
+      writeStdout(renderFmtJson({ mode: fmtMode, ...doc }));
+    };
     // `--diff` alone is the patchable preview: the diff is stdout's payload,
     // stderr stays silent. `--check --diff` is the CI shape: the check keeps
     // its own channels and the diff rides stderr as the diagnostic it is.
@@ -7540,15 +7568,19 @@ async function runCommand(): Promise<void> {
       }
       if (result.unplacedComments > 0) {
         // A comment is never dropped: a file the formatter cannot handle completely is left alone.
-        console.error(
-          `${input}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
-        );
+        if (!fmtMachine) {
+          console.error(
+            `${input}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
+          );
+        } else {
+          fmtWriteDoc({ changed: [], unchanged: [], unplacedComments: [input], failed: [] });
+        }
         // Such a file is not a verified-formatted file, so --check and --diff
         // fail on it exactly alike — and in place the run fails too, or a
         // chained `rho fmt && rho test` would never learn the formatting did
         // not happen. The summary line names the count and the file.
         if (checkOnly || diffOnly) process.exit(1);
-        console.log(`could not format 1 file: ${input}`);
+        if (!fmtMachine) console.log(`could not format 1 file: ${input}`);
         process.exit(1);
       }
       if (checkOnly || diffOnly) {
@@ -7556,14 +7588,19 @@ async function runCommand(): Promise<void> {
           // The diff: stdout when --diff runs alone (a patchable preview),
           // stderr beside --check so the check verdict keeps its channels.
           diffStream.write(unifiedDiff(source, result.text, input));
-          if (checkOnly) console.error(`${input}: not formatted`);
+          if (checkOnly && !fmtMachine) console.error(`${input}: not formatted`);
+          if (fmtMachine) fmtWriteDoc({ changed: [input], unchanged: [], unplacedComments: [], failed: [] });
           process.exit(1);
         }
+        if (fmtMachine) fmtWriteDoc({ changed: [], unchanged: [input], unplacedComments: [], failed: [] });
         process.exit(0);
       }
       if (result.changed) {
         writeFileSync(input, result.text, "utf8");
-        console.log(`formatted ${input}`);
+        if (fmtMachine) fmtWriteDoc({ changed: [input], unchanged: [], unplacedComments: [], failed: [] });
+        else console.log(`formatted ${input}`);
+      } else if (fmtMachine) {
+        fmtWriteDoc({ changed: [], unchanged: [input], unplacedComments: [], failed: [] });
       }
       process.exit(0);
     }
@@ -7578,6 +7615,10 @@ async function runCommand(): Promise<void> {
     let warnings = 0; // left alone: a comment the formatter cannot place
     let firstUnplaced: string | undefined; // the first such file, named by the summary
     let failed = 0; // unreadable or unparseable
+    const fmtChanged: string[] = [];
+    const fmtUnchanged: string[] = [];
+    const fmtUnplaced: string[] = [];
+    const fmtFailed: { file: string; message: string }[] = [];
     for (const file of ordered) {
       const label = relative(process.cwd(), file);
       let source: string;
@@ -7586,25 +7627,30 @@ async function runCommand(): Promise<void> {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`error: failed to read '${label}': ${msg}`);
+        fmtFailed.push({ file: label, message: msg });
         failed += 1;
         continue;
       }
       const result = formatResult(source);
       if (result.diagnostics.length > 0) {
-        printDiagnostics(source, result.diagnostics, label);
+        if (!fmtMachine) printDiagnostics(source, result.diagnostics, label);
+        fmtFailed.push({ file: label, message: result.diagnostics[0]?.message ?? "failed to parse" });
         failed += 1;
         continue;
       }
       if (result.unplacedComments > 0) {
         warnings += 1;
         if (firstUnplaced === undefined) firstUnplaced = label;
-        if (checkOnly || diffOnly) {
-          console.log(`unplaced comments: ${label}`);
-        } else {
-          // A comment is never dropped: the file stays exactly as it is.
-          console.error(
-            `${label}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
-          );
+        fmtUnplaced.push(label);
+        if (!fmtMachine) {
+          if (checkOnly || diffOnly) {
+            console.log(`unplaced comments: ${label}`);
+          } else {
+            // A comment is never dropped: the file stays exactly as it is.
+            console.error(
+              `${label}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
+            );
+          }
         }
         continue;
       }
@@ -7615,9 +7661,11 @@ async function runCommand(): Promise<void> {
         // combined `--check --diff` mode, stdout when --diff runs alone).
         if (result.changed) {
           if (diffOnly) diffStream.write(unifiedDiff(source, result.text, label));
-          if (checkOnly) console.log(`unformatted: ${label}`);
+          if (checkOnly && !fmtMachine) console.log(`unformatted: ${label}`);
+          fmtChanged.push(label);
           unformatted += 1;
         } else {
+          fmtUnchanged.push(label);
           checked += 1;
         }
         continue;
@@ -7628,36 +7676,44 @@ async function runCommand(): Promise<void> {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           console.error(`error: failed to write '${label}': ${msg}`);
+          fmtFailed.push({ file: label, message: msg });
           failed += 1;
           continue;
         }
-        console.log(`formatted ${label}`);
+        if (!fmtMachine) console.log(`formatted ${label}`);
+        fmtChanged.push(label);
         formatted += 1;
       } else {
+        fmtUnchanged.push(label);
         already += 1;
       }
     }
 
-    const parts: string[] = [];
-    if (checkOnly || diffOnly) {
-      if (checked > 0) parts.push(`${checked} formatted`);
-      if (unformatted > 0) parts.push(`${unformatted} unformatted`);
+    if (fmtMachine) {
+      // The machine channel: one JSON document, nothing else on stdout.
+      fmtWriteDoc({ changed: fmtChanged, unchanged: fmtUnchanged, unplacedComments: fmtUnplaced, failed: fmtFailed });
     } else {
-      if (formatted > 0) parts.push(`${formatted} formatted`);
-      if (already > 0) parts.push(`${already} already formatted`);
+      const parts: string[] = [];
+      if (checkOnly || diffOnly) {
+        if (checked > 0) parts.push(`${checked} formatted`);
+        if (unformatted > 0) parts.push(`${unformatted} unformatted`);
+      } else {
+        if (formatted > 0) parts.push(`${formatted} formatted`);
+        if (already > 0) parts.push(`${already} already formatted`);
+      }
+      if (warnings > 0) {
+        // The check modes keep the warning count; in place the count comes with
+        // the first file's name — the run's failure must say where the
+        // formatting did not happen.
+        parts.push(
+          checkOnly || diffOnly
+            ? `${warnings} warning${warnings === 1 ? "" : "s"}`
+            : `could not format ${warnings} file${warnings === 1 ? "" : "s"}: ${firstUnplaced}`,
+        );
+      }
+      if (failed > 0) parts.push(`${failed} failed`);
+      console.log(parts.join(", "));
     }
-    if (warnings > 0) {
-      // The check modes keep the warning count; in place the count comes with
-      // the first file's name — the run's failure must say where the
-      // formatting did not happen.
-      parts.push(
-        checkOnly || diffOnly
-          ? `${warnings} warning${warnings === 1 ? "" : "s"}`
-          : `could not format ${warnings} file${warnings === 1 ? "" : "s"}: ${firstUnplaced}`,
-      );
-    }
-    if (failed > 0) parts.push(`${failed} failed`);
-    console.log(parts.join(", "));
     // An unplaced-comment file fails every mode: in place its bytes needed
     // reformatting and the run left them alone, so a chained command must
     // see 1 — the same signal --check and --diff have always given.
