@@ -971,6 +971,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       hasHandleBoundary = true;
     }
   }
+  // A handle face with no methods (the type carries no pub impl methods)
+  // still crosses live instances: the host class's dispose() and its
+  // finalizer drive the same release door.
+  if (module.structs.some((t) => t.exportHandle === true)) {
+    hasHandleBoundary = true;
+  }
   for (const fn of keptExterns) {
     for (const p of fn.params) {
       const value = boundaryAbiValue(p.type);

@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0248 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0251 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -126,10 +126,10 @@ describe("diagnostics numbering law", () => {
     // E0242 the [lib.instantiate] instantiation lists, E0243 the link
     // door boundary and E0244 the const-generic-argument family (the
     // const parameter's law), and E0245 the real-time allocation law (the
-    // #[real_time] transitive proof's refusal), E0246 the fn-value position
+    // #[real_time] transitive proof's refusal), E0249 the fn-value position
     // family (an fn value crosses OUT only as an extern's parameter) and
-    // E0247 the fn invoke set family (the callback's signature carries the
-    // invoke set within the area bound) — so the next family takes E0248 —
+    // E0250 the fn invoke set family (the callback's signature carries the
+    // invoke set within the area bound) — so the next family takes E0251 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -156,7 +156,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0248");
+    assert.equal(documented.get("E02"), "E0251");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

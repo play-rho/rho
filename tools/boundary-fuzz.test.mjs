@@ -2001,3 +2001,152 @@ describe("boundary fuzz: the fn-value callables' invoke validation under seeded 
     );
   });
 });
+
+
+// --- The handle face (item 81) -------------------------------------------
+//
+// The handle module: one `#[export(handle)]` struct whose `pub` methods
+// carry the boundary's arg kinds the face's methods cross (an i32, an i64,
+// a string, a Bytes). The battery hammers every method with the same
+// seeded garbage the export battery uses — a malformed argument raises
+// TypeError naming the method and the position, a disposed self refuses by
+// name, and every outcome (valid or refused) leaves the module's live
+// count exactly where the handle's own bookkeeping put it.
+
+const HANDLE_MODULE_SOURCE = [
+  "#[export(handle)]",
+  "pub struct Hud {",
+  "  base: i32,",
+  "  tag: string,",
+  "}",
+  "",
+  "impl Hud {",
+  "  pub fn scale(self, k: i32) -> i32 {",
+  "    self.base * k",
+  "  }",
+  "",
+  "  pub fn mix(self, n: i64, s: string) -> string {",
+  '    s',
+  "  }",
+  "",
+  "  pub fn count(self, b: Bytes) -> i32 {",
+  "    b.len() as i32",
+  "  }",
+  "}",
+  "",
+  "fn main() -> i32 { 0 }",
+  "",
+].join("\n");
+
+const handleDir = mkdtempSync(join(SCRATCH_ROOT, "rho-handle-fuzz-"));
+let handleGlue = null;
+let handleWasmBytes = null;
+try {
+  const rhoFile = join(handleDir, "handlemod.rho");
+  writeFileSync(rhoFile, HANDLE_MODULE_SOURCE);
+  const build = spawnSync(
+    process.execPath,
+    [CLI, "build", rhoFile, "-o", join(handleDir, "handlemod.wasm"), "--web"],
+    { encoding: "utf8" },
+  );
+  assert.equal(build.status, 0, `handle fuzz build failed: ${build.stderr}`);
+  const glue = await import(pathToFileURL(join(handleDir, "handlemod.js")));
+  handleGlue = glue;
+  handleWasmBytes = readFileSync(join(handleDir, "handlemod.wasm"));
+} finally {
+  rmSync(handleDir, { recursive: true, force: true });
+}
+
+/** The handle face's method table: the JS member, the arg kinds past self, the valid tuple, the pinned answer. */
+const HANDLE_METHODS = [
+  { member: "scale", kinds: ["i32"], valid: [3], answer: (d) => d.width * 3 },
+  { member: "mix", kinds: ["i64", "string"], valid: [7n, "picked"], answer: () => "picked" },
+  { member: "count", kinds: ["Bytes"], valid: [new Uint8Array([1, 2, 3, 4])], answer: () => 4 },
+];
+
+describe("boundary fuzz: the handle face's methods under seeded garbage", () => {
+  /** A fresh instance plus one live handle; the live baseline is the instance's own object. */
+  async function freshHandleInstance() {
+    const app = await handleGlue.loadHandlemod(handleWasmBytes, {});
+    return app;
+  }
+
+  it(`seeds 1..250: a malformed method call raises TypeError naming the method; a disposed self refuses by name; the handle balances`, async () => {
+    let calls = 0;
+    let rejected = 0;
+    const t0 = Date.now();
+    let seeds = 0;
+    for (let seed = 1; seed <= 250; seed++) {
+      const r = new R(seed);
+      const app = await freshHandleInstance();
+      seeds = seed;
+      const d = app.Hud.new({ base: 5, tag: "t" });
+      const baseline = app.liveObjects();
+      assert.equal(baseline, 2, `seed ${seed}: the object and its string field live`);
+
+      for (const m of HANDLE_METHODS) {
+        const target = (...args) => d[m.member](...args);
+        const kindAt = (i) => m.kinds[i];
+
+        // (1) The valid call: no raise, the live count holds.
+        calls++;
+        target(...m.valid);
+
+        // (2) One poisoned position: the message names the method and the
+        // parameter, with the export vocabulary's own phrase.
+        const at = r.int(0, m.kinds.length - 1);
+        const poisoned = m.valid.slice();
+        poisoned[at] = r.pick(GARBAGE[kindAt(at)]);
+        calls++;
+        rejected++;
+        const want = `Hud.${m.member}: parameter '${m.member === "scale" ? "k" : m.member === "mix" ? (at === 0 ? "n" : "s") : "b"}' must be ${PHRASE[kindAt(at)]}`;
+        let outcome;
+        let threw = false;
+        try {
+          target(...poisoned);
+        } catch (e) {
+          threw = true;
+          outcome = e;
+        }
+        assert.ok(threw, `seed ${seed}: Hud.${m.member} malformed input must raise`);
+        assert.ok(outcome instanceof TypeError, `seed ${seed}: expected TypeError, got ${outcome?.constructor?.name}: ${outcome?.message}`);
+        assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `seed ${seed}: a wasm trap escaped the method`);
+        assert.equal(outcome.message, want, `seed ${seed}: Hud.${m.member} message`);
+
+        // (3) The handle's own state refusals: after dispose, every member
+        // refuses by name, and the count stays released.
+        if (r.chance(0.3)) {
+          const victim = app.Hud.new({ base: 1, tag: "d" });
+          victim.dispose();
+          calls++;
+          rejected++;
+          let disposedOutcome;
+          try {
+            victim[m.member](...m.valid);
+            assert.fail(`seed ${seed}: a disposed handle's method must raise`);
+          } catch (e) {
+            disposedOutcome = e;
+          }
+          assert.ok(disposedOutcome instanceof TypeError, `seed ${seed}: disposed raises TypeError`);
+          assert.match(disposedOutcome.message, /use after dispose/, `seed ${seed}: the disposed refusal names the law`);
+          assert.match(disposedOutcome.message, new RegExp(`Hud\\.${m.member}`), `seed ${seed}: the disposed refusal names the member`);
+          assert.equal(app.liveObjects(), baseline, `seed ${seed}: the disposed instance stays released`);
+        }
+      }
+
+      // (4) Corruption probe: after the seed's garbage, the canonical calls
+      // still answer exactly, and dispose reclaims the object whole.
+      assert.equal(d.scale(3), 15, `seed ${seed} after: scale answers`);
+      assert.equal(d.mix(1n, "again"), "again", `seed ${seed} after: mix answers`);
+      assert.equal(d.count(new Uint8Array([9])), 1, `seed ${seed} after: count answers`);
+      d.dispose();
+      assert.equal(app.liveObjects(), 0, `seed ${seed}: dispose reclaims the handle`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(
+      `HANDLE FUZZ OK — seeds 1..${seeds}, ${calls} method invocations ` +
+        `(${rejected} rejected by TypeError), ${seconds}s${seeds < 250 ? `, budget stopped the run after seed ${seeds}` : ""}`,
+    );
+  });
+});

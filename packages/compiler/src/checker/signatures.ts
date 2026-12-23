@@ -51,7 +51,7 @@ function isBoundaryArrayElem(name: string): boolean {
  * builds and reads through `rho_abi_alloc` alone) and its packed layout
  * fits the module's fixed invoke area (`INVOKE_AREA_BYTES`). A member
  * outside the set, or a layout past the area, refuses at the declaration
- * with the set named — E0247, the invoke door has no other spelling.
+ * with the set named — E0250, the invoke door has no other spelling.
  */
 function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extract<RhoType, { kind: "fn" }>, span: Span): void {
   const refuseMember = (what: string, member: RhoType): void => {
@@ -61,7 +61,7 @@ function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extra
         `carries a callback whose ${what} is a '${typeName(member)}' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure`,
       ),
       span,
-      "E0247",
+      "E0250",
     );
   };
   const values: RhoAbiValueType[] = [];
@@ -92,7 +92,7 @@ function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extra
         `carries a callback whose packed arguments need ${layout.total} bytes — the invoke area holds ${INVOKE_AREA_BYTES}: shorten the callback's parameter list (the area is a fixed region, never grown)`,
       ),
       span,
-      "E0247",
+      "E0250",
     );
   }
 }
@@ -422,7 +422,7 @@ export function exportSignatureDiagnostics(
   }
   for (const param of params) {
     if (param.type.kind === "error") continue;
-    // An fn value at an EXPORT position refuses (E0246): the closure-out
+    // An fn value at an EXPORT position refuses (E0249): the closure-out
     // door — the registration table and `rho_invoke` — serves the extern
     // (import) side only today; an export's surface has no fn-value door.
     if (param.type.kind === "fn") {
@@ -432,7 +432,7 @@ export function exportSignatureDiagnostics(
           `takes an 'fn' parameter — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or change the parameter to a boundary kind`,
         ),
         param.nameSpan,
-        "E0246",
+        "E0249",
       );
       continue;
     }
@@ -479,7 +479,7 @@ export function exportSignatureDiagnostics(
     if (!checker.refuseValueStructPlacement(returnType, nameSpan, "export boundary")) {
       return;
     }
-    // The fn-value position law on the result side (E0246), before the
+    // The fn-value position law on the result side (E0249), before the
     // closure walk: an export's surface has no fn-value door yet.
     if (returnType.kind === "fn") {
       checker.error(
@@ -488,7 +488,7 @@ export function exportSignatureDiagnostics(
           `returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind`,
         ),
         nameSpan,
-        "E0246",
+        "E0249",
       );
       return;
     }
@@ -632,7 +632,7 @@ export function externSignatureDiagnostics(
     }
     const value =
       returnType.kind === "prim" && returnType.name === "unit" ? undefined : boundaryAbiValue(returnType);
-    // An fn result refuses with the position law (E0246): the fn kind rides
+    // An fn result refuses with the position law (E0249): the fn kind rides
     // a PARAMETER of an extern — the result side's flat set has no fn door.
     if (value !== undefined && value.kind === "fn") {
       checker.error(
@@ -641,7 +641,7 @@ export function externSignatureDiagnostics(
           `returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the parameter side); return a boundary kind, or take a callback parameter instead`,
         ),
         returnSpan,
-        "E0246",
+        "E0249",
       );
       return;
     }

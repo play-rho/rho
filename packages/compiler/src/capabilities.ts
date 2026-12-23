@@ -597,6 +597,37 @@ export function inferSourceCapabilities(
       }
       continue;
     }
+    if (item.kind === "StructDecl") {
+      // The handle face (item 81): the export mark on a struct whose
+      // inherent impls carry a `pub` method — or the face spelled directly —
+      // rides the handles policy (the method exports, the release door),
+      // the same policy the build-shaped section records from its
+      // exported-type rows. The textual attribute walk answers here: the
+      // inference reads the declarations, not resolutions.
+      const decl = item as unknown as {
+        isPub?: boolean;
+        isValue?: boolean;
+        name?: string;
+        attributes?: { attr?: string; mode?: string }[];
+      };
+      const mark = decl.attributes?.find((a) => a.attr === "export");
+      if (mark !== undefined && decl.isPub === true && decl.isValue !== true) {
+        const spelled = mark.mode !== undefined;
+        const hasMethod = ast.items.some(
+          (other) =>
+            other.kind === "ImplDecl" &&
+            (other as unknown as { traitName?: string }).traitName === undefined &&
+            (other as unknown as { targetType?: { name?: string } }).targetType?.name === decl.name &&
+            ((other as unknown as { methods?: { isPub?: boolean; params?: { isSelf?: boolean }[] }[] }).methods ?? []).some(
+              (m) => m.isPub === true && m.params?.[0]?.isSelf === true,
+            ),
+        );
+        if (mark.mode === "handle" || (!spelled && hasMethod)) {
+          features.add("handles");
+        }
+      }
+      continue;
+    }
     if (item.kind === "FnDecl") {
       walkFn(item as never);
       continue;

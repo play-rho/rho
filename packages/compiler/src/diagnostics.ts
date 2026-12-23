@@ -1127,7 +1127,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "E0246",
+    code: "E0249",
     name: "fn-value-position",
     phase: "type checker",
     family: "the fn-value boundary",
@@ -1145,7 +1145,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "E0247",
+    code: "E0250",
     name: "fn-invoke-set",
     phase: "type checker",
     family: "the fn invoke set",
@@ -1452,8 +1452,11 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0247 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246 the fn-value position family, E0247 the fn invoke set family) and the next checker family takes the table's next code",
-    next: "E0248",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0250 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families (allocated on master — the double wrap, the optional dispatch and the unit return; the rows land here with the merge), E0249 the fn-value position family, E0250 the fn invoke set family) and the next checker family takes the table's next code",
+    next: "E0251",
+    // E0246-E0248: master's throws-extern wrap families, allocated while this
+    // branch worked — documented holes until the merge lands their rows.
+    reservedCodes: ["E0246", "E0247", "E0248"],
   },
   {
     prefix: "E03",

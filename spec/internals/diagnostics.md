@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0245` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0250` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the conversion impls (From, TryFrom) family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -96,7 +96,11 @@ The allocation policy:
   of the wrong family or out of the declared width, a constant division by
   zero), E0245 the real-time allocation law family (a `#[real_time]` function
   whose body — or something its call graph reaches — allocates or grows: the
-  refusal sits at the first allocating call and names the callee), and the
+  refusal sits at the first allocating call and names the callee), E0249
+  the fn-value boundary family (an `fn` value at an export's parameter or
+  result — the closures-out door serves the extern side only), E0250 the fn
+  invoke set family (a callback's signature member outside the invoke set,
+  or a packed signature past the invoke area's 512 bytes), and the
   next checker family takes the next number after the highest allocated one
   (the designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -176,8 +180,8 @@ The allocation policy:
 | `E0243` | type checker | the link door boundary | a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling |
 | `E0244` | type checker | const generic arguments | a `const` parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the `[3, 4]` of `Mat[3, 4]`, the length of `[f64; N]`) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero; each distinct argument tuple instantiates its own copy (the mangled key spells the value), so the argument must fold to one number the declared width holds — a literal, a `const` item, a `const` parameter of the enclosing declaration, or arithmetic over those |
 | `E0245` | type checker | the real-time allocation law | a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it |
-| `E0246` | type checker | the fn-value boundary | an `fn` value at an export's parameter or result — the closures-out door (the registration table and `rho_invoke`) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind |
-| `E0247` | type checker | the fn invoke set | a member of an `fn` parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — `rho_invoke` reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape |
+| `E0249` | type checker | the fn-value boundary | an `fn` value at an export's parameter or result — the closures-out door (the registration table and `rho_invoke`) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind |
+| `E0250` | type checker | the fn invoke set | a member of an `fn` parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — `rho_invoke` reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

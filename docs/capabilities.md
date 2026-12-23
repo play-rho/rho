@@ -206,6 +206,15 @@ the host groups. Eight exist today:
   entry-context save stack, the registration table), and its entries
   save and restore the frame budget per entry depth (chapter 3's
   entry law).
+- `handles` — the handle face is present (the handle wave, spec/abi.md
+  chapter 5): an exported struct's instances cross as live pointers the
+  host class holds across calls — the type's `pub` inherent methods are
+  the boundary's method exports (`Type.method`, the exported-type
+  rows' method table), and the module carries the `rho_release(ptr)`
+  door, the one-release spelling the class's `dispose()` /
+  `[Symbol.dispose]()` and the finalizer fallback drive. A handle
+  parameter is answered with the class's own live instance and checked
+  against it; a handle result wraps, never copies.
 - `target-wasm` / `target-browser` / `target-node` — the manifest named
   the build target (`[host] target = "browser"`), and the
   conditional-compilation grammar's `#[cfg(target(…))]` arms were
