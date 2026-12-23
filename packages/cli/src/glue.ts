@@ -2725,7 +2725,14 @@ export function generateGlue(
     emit("    if (have < need) CORE.memory.grow(need - have);");
     emit("    // The shared bump heap begins above this module's static data (both");
     emit("    // static pools sit below it, both read immortal by the range check).");
-    emit("    CORE.g_heap_ptr.value = HEAP_START;");
+    emit("    // The move RAISES only: a module loading against a core that an");
+    emit("    // earlier module already serves keeps the heap above everything");
+    emit("    // allocated so far — the bump pointer never travels back over live");
+    emit("    // allocations, so several modules compose against one core instance");
+    emit("    // (each relocates its static pool to its own window and raises the");
+    emit("    // heap past it; the build refuses windows that overlap).");
+    emit("    const __heapNow = CORE.g_heap_ptr.value;");
+    emit("    if (HEAP_START > __heapNow) CORE.g_heap_ptr.value = HEAP_START;");
     emit("  }");
   }
   // WASI shims, exactly the declared subset, from the runtime's

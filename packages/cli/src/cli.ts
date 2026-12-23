@@ -2137,18 +2137,24 @@ function resolveBinaryDeps(manifest: Manifest): BinaryDep[] {
     }
     deps.push({ name: dep.name, wasmPath, wasm, staticDataBase, heapStart });
   }
-  // The one-shared-memory window law: every linked module relocates its
-  // static pool into the dynamic window, and two pools that overlap corrupt
-  // each other's literals. Today every `rho build --lib` relocates to the
-  // same DYNAMIC_POOL_BASE, so a second binary dependency always collides —
-  // refused with the standing fix (link from sources; the all-source build
-  // compiles both into one module).
-  if (deps.length > 1) {
-    const windows = deps.map((d) => `${d.name} [${d.staticDataBase}, ${d.heapStart})`).join(", ");
-    console.error(
-      `error: the build links more than one binary dependency (${windows}) — every linked module relocates its static pool into the same dynamic window, and the pools collide; depend on the packages' sources (the all-source build compiles them into one module), or link one package at a time`,
-    );
-    process.exit(1);
+  // The per-module window law: every linked module relocates its static
+  // pool into the dynamic region, each to its OWN 64 KiB-aligned window,
+  // and two pools that overlap corrupt each other's literals. A shipped
+  // artifact's window is fixed — its baked pool addresses ride its bytes —
+  // so two binary dependencies whose shipped windows collide refuse here,
+  // naming both; a module the consuming build compiles (`[link] separate`,
+  // the application itself) takes the next free page above the windows
+  // already claimed (the build driver's window walk).
+  const sorted = [...deps].sort((a, b) => a.staticDataBase - b.staticDataBase);
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1]!;
+    const at = sorted[i]!;
+    if (at.staticDataBase < prev.heapStart) {
+      console.error(
+        `error: the binary dependencies '${prev.name}' and '${at.name}' ship overlapping static-data windows (${prev.name} [${prev.staticDataBase}, ${prev.heapStart}), ${at.name} [${at.staticDataBase}, ${at.heapStart})) — two linked modules whose pools overlap corrupt each other's literals in the shared memory; link the packages from sources ([link] separate builds each at its own window) or link one package at a time`,
+      );
+      process.exit(1);
+    }
   }
   return deps;
 }
@@ -2181,10 +2187,12 @@ function hasRhoSourceUnder(root: string): boolean {
  * applying) and links through the doors — the application build's separate
  * shape. The dependency's module and abi.json land in a staging directory
  * beside the app's output, and the returned BinaryDep joins the link the
- * binary path already drives (the one-shared-memory window law applies the
- * same way).
+ * binary path already drives. `poolBase` is the window the build driver's
+ * walk assigned this module — its static pool relocates there, disjoint
+ * from every other linked module's (the several-entry build's per-module
+ * window law), and the staged abi.json records the same fact.
  */
-function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: string): BinaryDep {
+function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: string, poolBase: number): BinaryDep {
   const entry = manifest.dependencies.find((d) => d.name === name);
   if (entry === undefined || entry.kind !== "path" || entry.root === "") {
     console.error(
@@ -2204,7 +2212,7 @@ function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: s
   const libOpts: EmitOptions = {
     library: true,
     dynamicCore: true,
-    poolBase: DYNAMIC_POOL_BASE,
+    poolBase,
     ...(depManifest.libInstantiate.length > 0 ? { libInstantiate: depManifest.libInstantiate } : {}),
     names: false,
     onReport: (r) => {
@@ -2220,7 +2228,7 @@ function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: s
   }
   const abiJson = generateAbiJson(wasm, {
     moduleName: depManifest.name,
-    dynamic: { staticDataBase: DYNAMIC_POOL_BASE, heapStart: report.heapStart },
+    dynamic: { staticDataBase: poolBase, heapStart: report.heapStart },
   });
   try {
     mkdirSync(stagingDir, { recursive: true });
@@ -2231,8 +2239,10 @@ function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: s
     console.error(`error: failed to write the separate build of '${name}' into '${displayPath(stagingDir)}': ${msg}`);
     process.exit(1);
   }
-  console.log(`separate: built '${name}' as its own module (${wasm.length} bytes) — it links through its doors`);
-  return { name, wasmPath: join(stagingDir, `${name}.wasm`), wasm, staticDataBase: DYNAMIC_POOL_BASE, heapStart: report.heapStart };
+  console.log(
+    `separate: built '${name}' as its own module (${wasm.length} bytes, static data at ${poolBase}) — it links through its doors`,
+  );
+  return { name, wasmPath: join(stagingDir, `${name}.wasm`), wasm, staticDataBase: poolBase, heapStart: report.heapStart };
 }
 
 /**
@@ -5750,11 +5760,19 @@ async function runCommand(): Promise<void> {
       // The `[link] separate` list: the named source dependencies build as
       // their own modules (the lib shape) and join the link — the
       // application build's separate shape, one module per shared memory
-      // like every other linked dependency.
+      // like every other linked dependency. The window walk: the shipped
+      // binary windows are fixed, and each separately built dependency
+      // takes the next free 64 KiB page above them — every linked module's
+      // static pool in its own window, so several entry modules instantiate
+      // against ONE core instance without their literals colliding.
       if (manifest.linkSeparate.length > 0) {
         const stagingDir = join(manifest.dir, "target", manifest.name, "separate");
+        let nextWindow = DYNAMIC_POOL_BASE;
+        for (const dep of binaryDeps) nextWindow = Math.max(nextWindow, nextDynamicPage(dep.heapStart));
         for (const name of manifest.linkSeparate) {
-          binaryDeps.push(buildSeparateDependency(manifest, stagingDir, name));
+          const dep = buildSeparateDependency(manifest, stagingDir, name, nextWindow);
+          binaryDeps.push(dep);
+          nextWindow = nextDynamicPage(dep.heapStart);
         }
       }
       const linkReport: { heapStart?: number } = {};

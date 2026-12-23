@@ -343,6 +343,35 @@ describe("rho build --lib", () => {
     });
   });
 
+  it("a second load against one core raises the shared bump heap only — the pointer never rewinds over live allocations", async () => {
+    await inScratch(async (dir) => {
+      const project = makeLibProject(dir);
+      assert.equal(rhoIn(project, "build", "--lib", "--out", "dist").status, 0);
+      const mod = await import(pathToFileURL(join(project, "dist", "geomlib.js")).href);
+      const core = await makeCore();
+      // The first load allocates: the string concat moves the shared bump
+      // pointer above the module's own window (the loader aimed it there).
+      const first = await mod.default({ core });
+      assert.equal(first.describe("keep"), "lib:keep");
+      const raised = core.g_heap_ptr.value;
+      assert.ok(raised >= DYNAMIC_POOL_BASE, `the first load aimed the heap into the dynamic region (got ${raised})`);
+      // The second load of the SAME module against the SAME core: the heap
+      // aim raises only — the old unconditional write would rewind the bump
+      // pointer to the load's baked constant, putting the next allocation
+      // of either instance on top of the first one's live bytes.
+      const second = await mod.default({ core });
+      assert.equal(core.g_heap_ptr.value, raised, "the second load left the shared bump pointer where it stood");
+      // Both instances serve calls over the one heap without disturbing
+      // each other, and the pointer only ever rises.
+      assert.equal(first.describe("a"), "lib:a");
+      assert.equal(second.describe("b"), "lib:b");
+      const afterCalls = core.g_heap_ptr.value;
+      assert.ok(afterCalls >= raised, "the calls never lower the pointer");
+      assert.equal(first.liveObjects(), 0);
+      assert.equal(second.liveObjects(), 0);
+    });
+  });
+
   it("the exported-type class surface: every #[export] type constructs through Type.new and passes by pointer", async () => {
     await inScratch(async (dir) => {
       const project = join(dir, "shapes");

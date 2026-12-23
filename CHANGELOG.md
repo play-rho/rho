@@ -8,6 +8,65 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **several entry points over one runtime module: two entries share one
+  core instance** — the last tree-shaking slice closes the dynamic shape's
+  build: the consuming build walks the dynamic region and stages each
+  `[link] separate` entry module at its OWN 64 KiB window (the first at
+  the dynamic base, each next at the first page boundary past the previous
+  module's static data), relocates the application above every window, and
+  `rho run` chains the load over ONE core provider instance — the core
+  instantiated once, every entry and the app instantiated against its
+  exports and its one shared memory, the chain's type identities resolving
+  through the core instance's registry as before. The window law replaces
+  the one-dependency cap: a shipped artifact's window is fixed (its baked
+  pool addresses ride its bytes) and travels in its `abi.json` `memory`
+  block; a build whose shipped windows overlap refuses naming both modules
+  and the fixes (`[link] separate` builds each at its own page, or link
+  one at a time) — the old blanket two-dependency refusal named the count,
+  not the collision. The generated loader's heap aim RAISES only: a module
+  loading against a core that an earlier module already serves keeps the
+  shared bump pointer above everything allocated so far, so the second
+  load never rewinds the heap over the first instance's live allocations
+  (the pin re-verified red without the law). The laws live in
+  spec/abi.md chapter 6 (the per-module window) and chapter 9 (the
+  shared-core compose). The record (`lab/results/several-entries.json`):
+  two entries + app over one core at 111,531 total bytes with both runs
+  byte-identical to the all-source build's output — the honest accounting
+  named beside the numbers (the provider carries every module-independent
+  helper; each entry ships only what its consumers reached, pruned
+  4,249 -> 2,090 and 4,252 -> 2,093 bytes). Pinned: the CLI suite's
+  several-entry block (the disjoint-window build, the one-core direct-load
+  pin with each entry's literals intact at their own addresses, the
+  overlap refusal naming both, the binary-plus-separate composition) and
+  the lib loader's raise-only pin.
+
+- **tree-shaking's stage 3: the string pool prunes with the dead code,
+  the size analyzer answers `rho build --report=why:<symbol>`, and the
+  bundler-shakeable glue fetches on first use** — the three sub-items that
+  rode master while the lane worked, recorded here at the item's close.
+  The string pool's data segments walk the kept functions' mentions (the
+  `loadStaticString` instructions and the lowering's baked pool pointers in
+  both spellings, a live aggregate constant's slots, a kept optional
+  extern's lookup literals, a debug build's kept trace names): a dropped
+  function's literals stop being emitted and an unused import no longer
+  drags its unit's (the record `lab/results/tree-shaking-strpool-reach.json`,
+  -77 bytes module on the unused-import fixture, -88 on the debug fixture,
+  0 on the fully-live control — the pool's dedup law verified and pinned
+  beside it, `lab/results/tree-shaking-strpool-dedup.json`). The build
+  report's analyzer grows the per-data-block view with keep chains (the
+  chain of reasons an item was kept, the same first-discovery law the
+  functions' chains follow) and `rho build --report=why:<symbol>` answers
+  one item — a kept function's chain, a tree-shaken name, or a data block
+  through its roots (`lab/results/analyzer-why-report.json`; the reported
+  and the plain builds write identical bytes, pinned). The vite plugin's
+  `.rho` epilogues instantiate on the FIRST WRAPPER USED — one memoized
+  instance promise, one promise-returning wrapper per export, no top-level
+  side effects — so an app whose every imported binding shakes away ships
+  no wasm fetch, and the type-only import ships no runtime code at all
+  (the record `lab/results/vite-shape.json`: the type-only bundle carries
+  zero wasm bytes; the value-importing control ships the 1,407-byte module
+  fetched by the first wrapper used).
+
 - **`rho build --web --inline-max-bytes <N>`: the small module's
   self-contained glue** — a `--web` build whose module is at or below the
   threshold embeds it in the glue as one base64 constant: `load()` called
