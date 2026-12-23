@@ -352,8 +352,11 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // wasi recording (5590 → 5603 on this union): the capability list
     // records the tiers the import section carries, and this module's
     // status main carries the `_start` wrapper's `proc_exit` — one count
-    // byte plus the 12-char `wasi-streams` name.
-    assert.equal(wasm.length, 5603);
+    // byte plus the 12-char `wasi-streams` name. +4 on the closures-out
+    // landing (5603 → 5607): item 80's entry-context law zeroes the trap
+    // state in the trap helper itself — the i32.const/global.set prologue
+    // every module with a trap site carries.
+    assert.equal(wasm.length, 5607);
 
   });
 
