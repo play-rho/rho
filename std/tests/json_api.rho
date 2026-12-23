@@ -116,6 +116,13 @@ fn main() -> i32 {
   println("v14=${canon("\"\\uzzzz\"")}");
   println("v15=${canon("\"\\u00\"")}");
   println("v16=${canon("\"\\u0")}");
+  // \u0000 rides through the surrogate law's lowest arm: decoded to the
+  // NUL byte, re-escaped on output as \u0000.
+  println("v17=${canon("\"\\u0000\"")}");
+  // Surrogate pairs at the astral boundaries: U+10000 and U+10FFFF, each
+  // crossing as one four-byte scalar.
+  println("v18=${canon("\"\\ud800\\udc00\"")}");
+  println("v19=${canon("\"\\udbff\\udfff\"")}");
 
   // --- numbers: the exactness law ---
   println("n1=${canon("0")}");
@@ -141,6 +148,13 @@ fn main() -> i32 {
   println("n20=${canon("-")}");
   println("n21=${canon(".5")}");
   println("n22=${canon("1e+")}");
+  // f64 boundary spellings: the largest finite double, the smallest
+  // normal double, and the integral-float spellings the minimal printer
+  // answers.
+  println("n23=${canon("1.7976931348623157e308")}");
+  println("n24=${canon("2.2250738585072014e-308")}");
+  println("n25=${canon("0e0")}");
+  println("n26=${canon("1e1")}");
 
   // --- errors: structure and positions ---
   println("e1=${canon("[1,2")}");
@@ -156,6 +170,9 @@ fn main() -> i32 {
   println("e11=${canon("{]")}");
   println("e12=${canon("")}");
   println("e13=${canon("  ")}");
+  // The object's comma arm: a completed member value followed by neither
+  // ',' nor '}' (and not the end) — the twin of e7's array arm.
+  println("e14=${canon("{\"a\":1 \"b\":2}")}");
 
   // --- equality ---
   let mut a = Bytes.new();
