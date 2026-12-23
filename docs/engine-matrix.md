@@ -17,7 +17,7 @@ error.
 | Tier | Feature name | Status | Recorded when | Probe |
 | --- | --- | --- | --- | --- |
 | Baseline | — | the default; everything in rho including std lowers to it | never (no entry means baseline) | — |
-| SIMD | `simd` | today's default surface, switchable (`features = []` turns it off; E0213 at the call sites) | the emitted code carries v128 | yes |
+| SIMD | `simd` | today's default surface — the fixed-width families through std/simd (`f32x4`, `i32x4`, `f64x2`, `i64x2`, `i16x8`, `i8x16`, the compares, `bitselect`, the convert/trunc_sat/rounding families, the extended loads, the dot) — switchable (`features = []` turns it off; E0213 at the call sites). Floors: Chrome/Edge 91, Firefox 89, Safari/iOS 16.4, Node 16.4, Deno 1.9 — the same cutoffs `packages/cli/src/browserslist.ts` pins | the emitted code carries v128 | yes |
 | Threads | `threads` | opt-in with codegen: the memory becomes an imported shared memory, the shared region reserves below the heap, std/atomic's primitives expand to single atomic instructions (`#[cfg(threads)]` gates the unit; the off build is byte-identical). What phase 1 answers per engine, below | the build declares it | yes |
 | Reserved | `relaxed-simd` | reserved — no codegen yet; every browser engine has it since Safari 27.3, Firefox 145 is its own floor, and Wasmer/wasm3 have none (the landscape section below) | the build declares it | yes |
 | Reserved | `tail-call` | reserved — no codegen yet; every engine in the grid below has it, Safari 18.2 being the floor (the landscape section below) | the build declares it | yes |

@@ -304,14 +304,19 @@ export interface BuiltinCallInfo {
   floatOp?: FloatMathOp | FloatClassOp;
   /** For simd / simd_load / simd_store: which SIMD intrinsic the call names. */
   simdOp?: SimdOp;
-  /** For simd / simd_load / simd_store: the lane family (4xf32 or 4xi32). */
+  /** For simd / simd_load / simd_store: the lane family (f32x4, i32x4, f64x2, i64x2, i16x8 or i8x16). */
   simdLanes?: SimdLanes;
   /**
-   * For the extract/replace SIMD ops: the compile-time lane index 0..3 (the
-   * argument was checked to be an integer literal at the surface; the wasm
-   * instruction carries it as an immediate).
+   * For the extract/replace SIMD ops: the compile-time lane index within the
+   * family's lane count (0..3, or 0..1 on f64x2/i64x2 — the argument was
+   * checked to be an integer literal at the surface; the wasm instruction
+   * carries it as an immediate).
    */
   simdLane?: number;
+  /** For the i8x16.shuffle method: the sixteen compile-time lane indices 0..31. */
+  simdShuffleLanes?: number[];
+  /** For the Bytes/byte-view extended loads: the sign/zero-extended 8-byte window shape. */
+  simdExt?: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u";
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
   simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */

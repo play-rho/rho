@@ -1,0 +1,43 @@
+// Lab kernel (item 96, f64x2 family): an element-wise f64 mix pass.
+//
+// c[i] = min(a[i]*a[i] + b[i], cap) over 65536 f64 lanes: one multiply, one
+// add, one min per element — the never-trapping float ops the widened
+// auto-vectorizer maps onto the f64x2 windows. The checksum sums the raw f64
+// bit patterns through f64.toBits() (an i64 reinterpret), the same law the
+// fft kernel pins, so the scalar and family twins compare bit-exactly.
+//
+// This scalar twin is the BEFORE side of lab/results/opcodes.json's f64mix
+// row; f64mix-simd.rho is the AFTER side (the windowed spelling). The two
+// programs answer the same checksum bit-identically: every op is the scalar
+// IEEE method applied per lane in the same order (std/simd's law).
+
+fn main() -> i32 {
+  let n = 65536;
+  let mut a: Array[f64] = Array.new(n, 0.0);
+  let mut b: Array[f64] = Array.new(n, 0.0);
+  let mut c: Array[f64] = Array.new(n, 0.0);
+  let mut s = 12345;
+  let mut i = 0;
+  while i < n {
+    s = s * 1664525 + 1013904223;
+    let r = (s >> 8) & 4095;
+    a.set(i, (r - 2048) as f64 / 2048.0);
+    s = s * 1664525 + 1013904223;
+    let r2 = (s >> 8) & 4095;
+    b.set(i, (r2 - 2048) as f64 / 2048.0);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < n {
+    c.set(j, (a.get(j) * a.get(j) + b.get(j)).min(4.0));
+    j += 1;
+  }
+  let mut acc = 0i64;
+  let mut k = 0;
+  while k < n {
+    acc += c.get(k).toBits();
+    k += 1;
+  }
+  println("${acc}");
+  0
+}

@@ -19,6 +19,8 @@ export function writerOf(instr: IrInstr): number | undefined {
     case "simdSplat":
     case "simdExtractLane":
     case "simdReplaceLane":
+    case "simdBitSelect":
+    case "simdShuffle":
     case "convert":
     case "reinterpret":
     case "convertInt":
@@ -115,6 +117,15 @@ export function readCount(instrs: IrInstr[], target: number): number {
       case "simdReplaceLane":
         note(instr.src);
         note(instr.value);
+        break;
+      case "simdBitSelect":
+        note(instr.a);
+        note(instr.b);
+        note(instr.mask);
+        break;
+      case "simdShuffle":
+        note(instr.a);
+        note(instr.b);
         break;
       case "declareLocal":
         note(instr.init);

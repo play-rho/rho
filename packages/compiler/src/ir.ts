@@ -67,12 +67,17 @@ export interface IrLocal {
 /**
  * The SIMD operators of the std/simd surface, one wasm SIMD instruction each.
  * The lane family is part of the operator name so the (op, wasm "v128") pair
- * stays self-describing. `f32x4_*` follow the per-lane IEEE laws of their
- * scalar twins (`f32x4_min`/`f32x4_max` are `fmin`/`fmax`'s NaN/zero law,
- * per lane); `i32x4_add`/`sub`/`mul` wrap per lane like scalar i32; the bit
- * ops map to the lane-blind `v128.and`/`or`/`xor` instructions. Like the
- * scalar ops, they are never produced by rho's `+ - * /` operator lowering —
- * only by the std/simd method surface.
+ * stays self-describing. `f32x4_*`/`f64x2_*` follow the per-lane IEEE laws of
+ * their scalar twins (`f32x4_min`/`f32x4_max` are `fmin`/`fmax`'s NaN/zero
+ * law, per lane); the integer families' add/sub/mul wrap per lane like the
+ * scalar ops of the lane's width; the saturating ops clamp at the lane
+ * width; the compares answer the wasm lane masks (all-ones / all-zeros per
+ * lane); the bit ops map to the lane-blind `v128.and`/`or`/`xor`
+ * instructions; the shifts take the count in an i32 operand; `*_narrow_*`
+ * truncate with saturation from two source vectors; `i32x4_dot_i16x8_s`
+ * pairs the i16 lanes' signed products and sums adjacent pairs into the
+ * i32 lanes. Like the scalar ops, they are never produced by rho's
+ * `+ - * /` operator lowering — only by the std/simd method surface.
  */
 export type SimdBinOp =
   | "f32x4_add"
@@ -86,7 +91,113 @@ export type SimdBinOp =
   | "i32x4_mul"
   | "i32x4_and"
   | "i32x4_or"
-  | "i32x4_xor";
+  | "i32x4_xor"
+  | "i32x4_shl"
+  | "i32x4_shr_s"
+  | "i32x4_shr_u"
+  | "i32x4_min_s"
+  | "i32x4_min_u"
+  | "i32x4_max_s"
+  | "i32x4_max_u"
+  | "i32x4_eq"
+  | "i32x4_ne"
+  | "i32x4_lt_s"
+  | "i32x4_lt_u"
+  | "i32x4_gt_s"
+  | "i32x4_gt_u"
+  | "i32x4_le_s"
+  | "i32x4_le_u"
+  | "i32x4_ge_s"
+  | "i32x4_ge_u"
+  | "i32x4_dot_i16x8_s"
+  | "f64x2_add"
+  | "f64x2_sub"
+  | "f64x2_mul"
+  | "f64x2_div"
+  | "f64x2_min"
+  | "f64x2_max"
+  | "f64x2_eq"
+  | "f64x2_ne"
+  | "f64x2_lt"
+  | "f64x2_gt"
+  | "f64x2_le"
+  | "f64x2_ge"
+  | "i64x2_add"
+  | "i64x2_sub"
+  | "i64x2_mul"
+  | "i64x2_and"
+  | "i64x2_or"
+  | "i64x2_xor"
+  | "i64x2_shl"
+  | "i64x2_shr_s"
+  | "i64x2_shr_u"
+  | "i64x2_eq"
+  | "i64x2_ne"
+  | "i64x2_lt_s"
+  | "i64x2_gt_s"
+  | "i64x2_le_s"
+  | "i64x2_ge_s"
+  | "i16x8_add"
+  | "i16x8_sub"
+  | "i16x8_mul"
+  | "i16x8_add_sat_s"
+  | "i16x8_add_sat_u"
+  | "i16x8_sub_sat_s"
+  | "i16x8_sub_sat_u"
+  | "i16x8_min_s"
+  | "i16x8_min_u"
+  | "i16x8_max_s"
+  | "i16x8_max_u"
+  | "i16x8_q15mulr_sat_s"
+  | "i16x8_avgr_u"
+  | "i16x8_shl"
+  | "i16x8_shr_s"
+  | "i16x8_shr_u"
+  | "i16x8_narrow_i32x4_s"
+  | "i16x8_narrow_i32x4_u"
+  | "i16x8_eq"
+  | "i16x8_ne"
+  | "i16x8_lt_s"
+  | "i16x8_lt_u"
+  | "i16x8_gt_s"
+  | "i16x8_gt_u"
+  | "i16x8_le_s"
+  | "i16x8_le_u"
+  | "i16x8_ge_s"
+  | "i16x8_ge_u"
+  | "i8x16_add"
+  | "i8x16_sub"
+  | "i8x16_add_sat_s"
+  | "i8x16_add_sat_u"
+  | "i8x16_sub_sat_s"
+  | "i8x16_sub_sat_u"
+  | "i8x16_min_s"
+  | "i8x16_min_u"
+  | "i8x16_max_s"
+  | "i8x16_max_u"
+  | "i8x16_avgr_u"
+  | "i8x16_swizzle"
+  | "i8x16_narrow_i16x8_s"
+  | "i8x16_narrow_i16x8_u"
+  | "i8x16_shl"
+  | "i8x16_shr_s"
+  | "i8x16_shr_u"
+  | "i8x16_eq"
+  | "i8x16_ne"
+  | "i8x16_lt_s"
+  | "i8x16_lt_u"
+  | "i8x16_gt_s"
+  | "i8x16_gt_u"
+  | "i8x16_le_s"
+  | "i8x16_le_u"
+  | "i8x16_ge_s"
+  | "i8x16_ge_u"
+  | "f32x4_eq"
+  | "f32x4_ne"
+  | "f32x4_lt"
+  | "f32x4_gt"
+  | "f32x4_le"
+  | "f32x4_ge";
 
 export type IrBinOp =
   | "add"
@@ -182,7 +293,48 @@ export type IrUnOp =
   | "floor"
   | "ceil"
   | "trunc"
-  | "nearest";
+  | "nearest"
+  /**
+   * The SIMD family-spelled unary ops (over v128, one 0xFD instruction
+   * each): the float families' abs/neg/sqrt/rounding, the trunc_sat and
+   * convert pairs (the converting op names both sides — the source family
+   * and the destination family), the demote/promote pair, i8x16.popcnt and
+   * the i16x8 extends. The plain `sqrt`/`abs`/`neg` names with wasm "v128"
+   * remain the f32x4 readings (the pre-family spellings the emitter keeps
+   * as aliases).
+   */
+  | SimdUnOp;
+
+export type SimdUnOp =
+  | "f32x4_abs"
+  | "f32x4_neg"
+  | "f32x4_sqrt"
+  | "f32x4_ceil"
+  | "f32x4_floor"
+  | "f32x4_trunc"
+  | "f32x4_nearest"
+  | "f64x2_abs"
+  | "f64x2_neg"
+  | "f64x2_sqrt"
+  | "f64x2_ceil"
+  | "f64x2_floor"
+  | "f64x2_trunc"
+  | "f64x2_nearest"
+  | "i8x16_popcnt"
+  | "i16x8_extend_low_i8x16_s"
+  | "i16x8_extend_high_i8x16_s"
+  | "i16x8_extend_low_i8x16_u"
+  | "i16x8_extend_high_i8x16_u"
+  | "i32x4_trunc_sat_f32x4_s"
+  | "i32x4_trunc_sat_f32x4_u"
+  | "i32x4_trunc_sat_f64x2_s_zero"
+  | "i32x4_trunc_sat_f64x2_u_zero"
+  | "f32x4_convert_i32x4_s"
+  | "f32x4_convert_i32x4_u"
+  | "f32x4_demote_f64x2_zero"
+  | "f64x2_convert_low_i32x4_s"
+  | "f64x2_convert_low_i32x4_u"
+  | "f64x2_promote_low_f32x4";
 
 /**
  * Per-argument Wasm type conversion for `call`, used when an argument local's
@@ -427,24 +579,44 @@ export type IrInstr =
     }
   | { k: "unop"; dst: number; op: IrUnOp; wasm: IrWasmType; src: number; mask?: NarrowLaw }
   /**
-   * Broadcast one scalar (f32 or i32) into all four lanes of a fresh v128 —
-   * the only scalar-to-vector constructor of the SIMD surface (there are no
-   * vector literals). One wasm SIMD instruction (0xFD 17/19), no RC
-   * interaction: every operand is a non-heap scalar or a v128 value.
+   * Broadcast one scalar into every lane of a fresh v128 — the only
+   * scalar-to-vector constructor of the SIMD surface (there are no vector
+   * literals). One wasm SIMD instruction (0xFD 15..20 per family), no RC
+   * interaction: every operand is a non-heap scalar or a v128 value. The
+   * i16x8/i8x16 splats take the scalar's low 16 / 8 bits per lane.
    */
   | { k: "simdSplat"; dst: number; src: number; lanes: SimdLanes }
   /**
-   * Read one lane of a v128 local as a scalar (f32 or i32 per family). The
-   * lane index is a compile-time constant 0..3 (checked at the surface): the
-   * wasm instruction carries it as an immediate (0xFD 27/31 + lane byte).
+   * Read one lane of a v128 local as a scalar (f32/f64/i32/i64 per family).
+   * The lane index is a compile-time constant within the family's lane count
+   * (checked at the surface): the wasm instruction carries it as an
+   * immediate (0xFD 21..34 + lane byte). On i8x16/i16x8 the `ext` field
+   * picks the signed read (two's-complement) or the unsigned read
+   * (zero-extended); on the other families it is absent.
    */
-  | { k: "simdExtractLane"; dst: number; src: number; lane: number; lanes: SimdLanes }
+  | { k: "simdExtractLane"; dst: number; src: number; lane: number; lanes: SimdLanes; ext?: "s" | "u" }
   /**
    * Copy a v128 local and write one lane with a scalar value: dst = src with
-   * `lane` holding `value` (0xFD 28/32 + lane byte). Both src and value are
-   * consumed by the instruction; dst receives the result v128.
+   * `lane` holding `value` (0xFD 23/26/28/30/32/34 + lane byte per family).
+   * Both src and value are consumed by the instruction; dst receives the
+   * result v128.
    */
   | { k: "simdReplaceLane"; dst: number; src: number; value: number; lane: number; lanes: SimdLanes }
+  /**
+   * `v128.bitselect` (0xFD 82): the one ternary of the SIMD surface —
+   * `(a & mask) | (b & ~mask)` per bit, the lane-blind blend the compares'
+   * lane masks drive. a, b and mask are v128 locals; dst receives the
+   * blended vector. No RC interaction (all operands are pure values).
+   */
+  | { k: "simdBitSelect"; dst: number; a: number; b: number; mask: number }
+  /**
+   * `i8x16.shuffle` (0xFD 13): dst = the sixteen source bytes picked by the
+   * sixteen compile-time lane indices (each 0..31: 0..15 read the first
+   * operand's bytes, 16..31 the second's), checked at the surface. The
+   * indices ride the instruction as sixteen immediate bytes; nothing runs
+   * at runtime but the one instruction.
+   */
+  | { k: "simdShuffle"; dst: number; a: number; b: number; lanes: number[] }
   /**
    * Change an integer local's width: `to: "i64"` zero-extends an i32 (used to
    * feed an i32 shift count to an i64 shift), `to: "i32"` wraps an i64

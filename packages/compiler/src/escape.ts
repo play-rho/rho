@@ -300,6 +300,10 @@ function mentionedLocals(instr: IrInstr): number[] {
       return [instr.dst, instr.src];
     case "simdReplaceLane":
       return [instr.dst, instr.src, instr.value];
+    case "simdBitSelect":
+      return [instr.dst, instr.a, instr.b, instr.mask];
+    case "simdShuffle":
+      return [instr.dst, instr.a, instr.b];
     case "enumTag":
       return [instr.dst, instr.local];
     case "loadField":

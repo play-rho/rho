@@ -367,6 +367,11 @@ class BodyMapper {
     simdSplat: ["dst", "src"],
     simdExtractLane: ["dst", "src"],
     simdReplaceLane: ["dst", "src", "value"],
+    // The blend's three operands and the permute's two: the shuffle's
+    // sixteen lane immediates are constants, not locals — the spread keeps
+    // them untouched while dst/a/b remap.
+    simdBitSelect: ["dst", "a", "b", "mask"],
+    simdShuffle: ["dst", "a", "b"],
     convert: ["dst", "src"],
     reinterpret: ["dst", "src"],
     convertInt: ["dst", "src"],

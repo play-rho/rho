@@ -1,0 +1,44 @@
+// Lab kernel (item 96, i32x4.dot_i16x8_s): a quantized two-layer dot.
+//
+// Two 65536-lane i16 activation vectors (little-endian byte pairs in two
+// Bytes objects) reduce to one dot product: acc += a[i] * b[i], the products
+// exact in i32, the accumulation in i64. The lane values stay within
+// [-30000, 30000], so each adjacent PAIR's sum stays inside i32 — the dot
+// instruction's own accumulation width — which is what makes the family
+// twin's i32x4.dot_i16x8_s lane sums bit-identical to this loop's total
+// (std/simd's dot law; a value set that could overflow the pair sum would
+// wrap in the instruction where the scalar loop would not, and that corner
+// is the wrapper doc's named caveat).
+
+fn main() -> i32 {
+  let n = 65536;
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
+  let mut s = 13579;
+  let mut i = 0;
+  while i < n {
+    s = s * 1664525 + 1013904223;
+    let v = ((s >> 13) & 8191) - 4096;
+    let sv = v * 7;
+    let u = sv + 32768;
+    a.push(u & 255);
+    a.push((u >> 8) & 255);
+    s = s * 1664525 + 1013904223;
+    let w = ((s >> 13) & 8191) - 4096;
+    let sw = w * 7;
+    let uw = sw + 32768;
+    b.push(uw & 255);
+    b.push((uw >> 8) & 255);
+    i += 1;
+  }
+  let mut acc = 0i64;
+  let mut j = 0;
+  while j < n {
+    let x = (((a.get(j * 2) as i32 | a.get(j * 2 + 1) as i32 << 8) << 16) >> 16);
+    let y = (((b.get(j * 2) as i32 | b.get(j * 2 + 1) as i32 << 8) << 16) >> 16);
+    acc += (x * y) as i64;
+    j += 1;
+  }
+  println("${acc}");
+  0
+}
