@@ -316,6 +316,14 @@ fn main() -> i32 {
     "w2=2cffffffffff68c3a96c6c6f",
     "held=2 w3=2",
     "wb=7 01020304010203",
+    "ortrip=258:-559038737:seam left=0",
+    "orleak0=0",
+    "orfirst=111",
+    "orleak1=0",
+    "ordrain=24:drain me to the very end",
+    "orleak2=0",
+    "orloop=315",
+    "orleak3=0",
   ].join("\n") + "\n", 0],
 
   // binary/codec's wire law: LEB128 unsigned and signed round trips at the
