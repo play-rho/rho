@@ -20,7 +20,7 @@ into one written policy.
 Nothing is on the npm registry yet. Every number below is therefore
 **pre-publication**: `0.1.0` across the public packages (the list
 `tools/publish.test.mjs` pins and the release workflow verifies), ABI pair
-1.7 (the numbering restarted at 1.0 when the section gained its record
+1.9 (the numbering restarted at 1.0 when the section gained its record
 grammar — the pre-grammar counter's 1..8 are history; the additions since
 ride minors, and `spec/internals/abi.md` chapter 1 carries the list).
 The first published release fixes both anchors, and from
@@ -36,7 +36,7 @@ consumers, and the bump rules below become law.
 
 Publication waits for the pre-publication landing list to land — the
 roadmap's open items (the roadmap keeps only what has landed; the working
-list is todo.md, whose open items are 83, 118, 124 and 132). Nothing
+list is todo.md, whose open items are 118, 124 and 132). Nothing
 reaches the registry before the whole toolchain
 clears the gates of docs/release-gates.md. The first published line is
 the restart's 0.1.0, and the way to it is graded:
@@ -93,7 +93,7 @@ fix.
 0.1.0 is the first published line, and it fixes the anchors the
 pre-publication clause left floating: the toolchain's `0.1.0` becomes the
 published version, the ABI pair the compiler ships when 0.1.0 cuts
-(`RHO_ABI_MAJOR`/`RHO_ABI_MINOR`, 1.7 today) is the first published ABI, and
+(`RHO_ABI_MAJOR`/`RHO_ABI_MINOR`, 1.9 today) is the first published ABI, and
 the std units' development numbers become their binding semver (the
 section below).
 

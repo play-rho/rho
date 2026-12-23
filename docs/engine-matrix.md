@@ -18,10 +18,10 @@ error.
 | --- | --- | --- | --- | --- |
 | Baseline | — | the default; everything in rho including std lowers to it | never (no entry means baseline) | — |
 | SIMD | `simd` | today's default surface — the fixed-width families through std/simd (`f32x4`, `i32x4`, `f64x2`, `i64x2`, `i16x8`, `i8x16`, the compares, `bitselect`, the convert/trunc_sat/rounding families, the extended loads, the dot) — switchable (`features = []` turns it off; E0213 at the call sites). Floors: Chrome/Edge 91, Firefox 89, Safari/iOS 16.4, Node 16.4, Deno 1.9 — the same cutoffs `packages/cli/src/browserslist.ts` pins | the emitted code carries v128 | yes |
-| Threads | `threads` | opt-in with codegen: the memory becomes an imported shared memory, the shared region reserves below the heap, std/atomic's primitives expand to single atomic instructions (`#[cfg(threads)]` gates the unit; the off build is byte-identical). What phase 1 answers per engine, below | the build declares it | yes |
+| Threads | `threads` | opt-in with codegen: the memory becomes an imported shared memory, the shared region reserves below the heap, std/atomic's primitives expand to single atomic instructions (`#[cfg(threads)]` gates the unit; the off build is byte-identical). What each engine answers for it, in the grid below | the build declares it | yes |
 | Reserved | `relaxed-simd` | reserved — no codegen yet; every browser engine has it since Safari 27.3, Firefox 145 is its own floor, and Wasmer/wasm3 have none (the landscape section below) | the build declares it | yes |
 | Reserved | `tail-call` | reserved — no codegen yet; every engine in the grid below has it, Safari 18.2 being the floor (the landscape section below) | the build declares it | yes |
-| Exception handling | `exception-handling` | codegen tier whose switch is the panic mode (`[build] panic = "unwind"`, item 129): a trap throws the module's trap tag, every cleanup-carrying function carries a `try_table` landing pad, and `defer`/`Drop` run on the trap and exit paths. Recording is per-byte like `tail-call`'s. The DEFAULT stays abort: the floor measurement (`lab/results/exception-handling.json`) refused the probe under plain wasmtime 40 on the measuring machine, and one failing engine keeps every default abort until the matrix answers yes everywhere | the emitted code carries a `try_table`/`throw` (an unwind build only) | yes |
+| Exception handling | `exception-handling` | codegen tier whose switch is the panic mode (`[build] panic = "unwind"`): a trap throws the module's trap tag, every cleanup-carrying function carries a `try_table` landing pad, and `defer`/`Drop` run on the trap and exit paths. Recording is per-byte like `tail-call`'s. The DEFAULT stays abort: the floor measurement (`lab/results/exception-handling.json`) refused the probe under plain wasmtime 40 on the measuring machine, and one failing engine keeps every default abort until the matrix answers yes everywhere | the emitted code carries a `try_table`/`throw` (an unwind build only) | yes |
 | Reserved | `memory64` | reserved — no codegen yet; the browsers are complete as of Safari 27.3, Wasmer has none (the landscape section below) | the build declares it | yes |
 | Reserved | `js-promise-integration` | reserved — no codegen yet; import-shaped, so validation cannot see it on today's engines; Node 26 is on, wasmtime never (it routes async through the component model) | the build declares it | no — the engine answers at instantiate |
 
@@ -147,7 +147,7 @@ What this means per tier:
   targets.
 - **`js-promise-integration`** is a browser-and-embedder tier by nature:
   wasmtime will never carry it, so its hosts are the web glue, Node 26 and
-  Deno 2.3.2. The async wave's own face does not wait for it: the
+  Deno 2.3.2. The async surface's own face does not wait for it: the
   async externs' completion form, the `await` state machine and the
   exported async fn's Promise face (the watch/done protocol over the
   module's own imports and plumbing exports) run on every engine the
@@ -155,7 +155,7 @@ What this means per tier:
   JS glue's flavor, and that stays deferred with its evaluation record
   (`lab/results/js-promise-integration.json`).
 
-### Phase 4 — standardizing
+### In standardization
 
 | Proposal | Chrome | Firefox | Safari | Node | Deno | wasmtime | Wasmer | wasm3 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -186,7 +186,7 @@ What this means per tier:
   final proposal, and then the floors are Chrome 137 / Firefox 131 / Safari
   18.4 / Node 24.15.
 
-### Earlier phases, for orientation
+### Earlier-stage proposals, for orientation
 
 Stack switching (Chrome and wasmtime behind flags, Wasmer 7.0, wasm-tools —
 the base of WASI 0.3's async), ESM integration (Deno 2.1 only), custom page
@@ -195,7 +195,7 @@ the 64 KiB granularity of `initial-pages`), the extended name section (a
 candidate for the rho-native debugger's name needs, tooling only), custom
 descriptors, memory control, flexible vectors (SIMD beyond the fixed 128
 bits), FP16, acquire-release atomics, compilation hints, shared-everything
-threads and the component model (phase 1 on paper, real in the tooling —
+threads and the component model (on paper in the engines, real in the tooling —
 WASI preview 2 and 3 are built on it, and the 1.0 target keeps it a backlog
 item over `rho_abi`).
 

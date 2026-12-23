@@ -76,7 +76,7 @@ saturating arithmetic, `bigint`, regular expressions, property-based testing,
 test assertions and benchmarking, the atomics and data-parallel tiers, secure
 randomness, logging, memory statistics and the system-service units
 (`env`, `fs`, `stream`, `net`, `process`, `clock` under the WASI tier gate) —
-40 units shipped in `@play-rho/std`, each independent,
+41 units shipped in `@play-rho/std`, each independent,
 versioned, and contributing nothing to a program that does not import it.
 The units a program installs on demand live in the `@rho-libs` packages: the
 ordered containers (`deque`, `pqueue`, `bitset`, `lru`), the byte-level kit
@@ -254,7 +254,8 @@ drivers, documented determinism rule, gallery examples, a semantic version and
 a probe apiece in the claimcheck record. The threads-tier and host-service
 units landed with them: `std/atomic` (the shared region's typed words),
 `std/parallel` (the data-parallel lanes over the shared region, the bounded
-SPSC ring among them), `std/securerandom` (the host's randomness),
+SPSC ring among them), `std/future` (the async face's future kind),
+`std/securerandom` (the host's randomness),
 `std/log` (levels and the pluggable logger), `std/memory` (the statistics),
 `std/net`, `std/env`, `std/fs`, `std/stream`, `std/process` and `std/clock`
 under the WASI tier gate (`docs/capabilities.md` is the generated matrix the

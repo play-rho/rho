@@ -16,8 +16,8 @@
  *
  * to re-render.
  *
- * THE ENGINE CROSS. The unit matrix is crossed with the engine matrix
- * (todo 19): ENGINE_GRID commits the three engines this repo tests — the
+ * THE ENGINE CROSS. The unit matrix is crossed with the engine matrix:
+ * ENGINE_GRID commits the three engines this repo tests — the
  * rows docs/engine-matrix.md publishes, answered by the glue's own probe
  * bytes (tools/enginematrix.mjs re-answers the grid live on any machine) —
  * and `engineCross` derives, per engine, the units whose maximal tier set
@@ -235,7 +235,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
     "- **pure** — no capability recorded: the unit instantiates from the empty import object. The capability test pins it: every unit marked pure here compiles under `features = []` and instantiates from `{}`.",
   );
   lines.push(
-    "- The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). The tables' `exception-handling` column is the panic mode's tier (item 129): its switch is `[build] panic = \"unwind\"`, not the features list, and the recording is per-byte like tail-call's — an abort build emits no EH byte and records nothing, an unwind build records the tier so every glue probes before instantiate and refuses by name (the engine floors live in `lab/results/exception-handling.json`; until every target engine measures clean the default panic mode stays abort). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.",
+    "- The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). The tables' `exception-handling` column is the panic mode's tier: its switch is `[build] panic = \"unwind\"`, not the features list, and the recording is per-byte like tail-call's — an abort build emits no EH byte and records nothing, an unwind build records the tier so every glue probes before instantiate and refuses by name (the engine floors live in `lab/results/exception-handling.json`; until every target engine measures clean the default panic mode stays abort). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.",
   );
   lines.push(
     "- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `env`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.",
@@ -284,7 +284,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  entry-context save stack, the registration table), and its entries");
   lines.push("  save and restore the frame budget per entry depth (chapter 3's");
   lines.push("  entry law).");
-  lines.push("- `handles` — the handle face is present (the handle wave, spec/abi.md");
+  lines.push("- `handles` — the handle face is present (the handle kind, spec/abi.md");
   lines.push("  chapter 5): an exported struct's instances cross as live pointers the");
   lines.push("  host class holds across calls — the type's `pub` inherent methods are");
   lines.push("  the boundary's method exports (`Type.method`, the exported-type");
@@ -303,7 +303,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  names are absent from this build, and a host speaking the heap");
   lines.push("  convention to these exports corrupts the crossings.");
   lines.push("- `extern-handles` — an `extern \"ns\" type/class` declaration's value");
-  lines.push("  crosses a signature (item 80's opaque references, spec/abi.md chapter");
+  lines.push("  crosses a signature (the opaque-handle law, spec/abi.md chapter");
   lines.push("  5): the module holds the host's object as a");
   lines.push("  `[RC header][namespace][id]` record, its member calls go through the");
   lines.push("  `rho_extern_<ns>` doors the host binding implements, and the record's");

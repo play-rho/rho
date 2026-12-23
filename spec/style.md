@@ -52,8 +52,7 @@ through `rho build --web`.
   `weak[T]` form refuses with the pointed error naming `Weak[T]`.
   Inside the standard library's own files the bare spellings stay
   accepted for the runtime's own code; the four bare constructor
-  spellings are the exception — they left the language with the
-  deprecation lint that used to prefer the `Type.new()` sugar, and the
+  spellings are the exception — they left the language, and the
   name refuses everywhere (std included) with the sugar named. The
   checker's naming lint (W0201) warns on the
   underscore shapes this section outlaws.
@@ -255,8 +254,8 @@ through `rho build --web`.
   rejected. File and module names stay with the project driver.
 - The legacy bare constructor spellings are gone: the pre-release carries
   no deprecations (nothing is published, so there is nothing to carry),
-  so `array_new`, `map_new`, `set_new` and `bytes_new` were removed with
-  the deprecation lint that used to warn on them — the constructor sugar
+  so `array_new`, `map_new`, `set_new` and `bytes_new` are removed
+  outright — the constructor sugar
   (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) is the only
   spelling, and the bare name refuses everywhere (E0205) with the sugar
   named. The deprecation lint returns with the 0.1.0 freeze, when there
