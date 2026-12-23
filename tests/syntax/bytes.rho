@@ -32,6 +32,57 @@ fn main() -> i32 {
   other.push(1);
   let s = test.eqBool(s, "a length mismatch decides", true, b != other);
 
+  // The empty buffer: zero length, zero loop visits, and its own equality.
+  let e0 = Bytes.new();
+  let s = test.eqI32(s, "a fresh buffer's len is 0", 0, e0.len());
+  let s = test.eqBool(s, "two empty buffers compare equal", true, e0 == Bytes.new());
+  let mut emptyVisits = 0;
+  for byte in e0 {
+    emptyVisits += 1;
+  }
+  let s = test.eqI32(s, "a loop over the empty buffer visits nothing", 0, emptyVisits);
+
+  // A negative or over-wide store keeps the value's low eight bits.
+  let mut low8 = Bytes.new();
+  low8.push(0);
+  low8.set(0, 0 - 1);
+  let s = test.eqI32(s, "a negative store keeps the low eight bits", 255, low8.get(0));
+  low8.set(0, 0 - 256);
+  let s = test.eqI32(s, "a store of -256 keeps the low eight bits", 0, low8.get(0));
+
+  // Growth: 300 pushes cross every early doubling boundary; every byte
+  // reads back by its push index.
+  let mut grown = Bytes.new();
+  let mut i = 0;
+  while i < 300 {
+    grown.push(i % 251);
+    i += 1;
+  }
+  let s = test.eqI32(s, "the grown buffer holds every push", 300, grown.len());
+  let s = test.eqI32(s, "the first byte survived the growth", 0, grown.get(0));
+  let s = test.eqI32(s, "a mid byte reads back exact", 250, grown.get(250));
+  let s = test.eqI32(s, "the last byte reads back exact", 48, grown.get(299));
+  let mut growthOk = true;
+  i = 0;
+  while i < 300 {
+    if grown.get(i) != i % 251 {
+      growthOk = false;
+    }
+    i += 1;
+  }
+  let s = test.eqBool(s, "every byte reads back in push order", true, growthOk);
+
+  // The ordering law: lexicographic by unsigned byte, the first differing
+  // byte deciding, a prefix tie ordering the shorter buffer first.
+  let s = test.eqBool(s, "a prefix tie orders the shorter buffer first", true, b"a" < b"ab");
+  let s = test.eqBool(s, "the first differing unsigned byte decides", true, b"\x01" < b"\xFF");
+  let s = test.eqBool(s, "equal buffers are not less", false, b"ab" < b"ab");
+  let s = test.eqBool(s, "equal buffers are less-or-equal", true, b"ab" <= b"ab");
+  let s = test.eqBool(s, "a later byte orders greater", true, b"b" > b"a");
+  let s = test.eqBool(s, "the empty buffer orders below any byte", true, Bytes.new() < b"\x00");
+  let s = test.eqBool(s, "0xFF is the greatest first byte", true, b"\xFF" > b"\x00");
+  let s = test.eqBool(s, "ordering agrees with equality's boundary", true, b"\x00\xFF" >= b"\x00");
+
   println(test.report(s));
   test.exitCode(s)
 }

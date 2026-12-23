@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`docs/perf-walkthrough.md` — "why is my module slow or large?" as a
+  walked path** — the two questions every rho programmer asks, each
+  answered with the CLI's own tools against real programs whose sources
+  ship beside the doc under `lab/perf-walkthrough/` (the allocation-churn
+  pair and its self-timed variant, the cyclic leak, the trapping call
+  chain, the trap-plus-leak run, the bench kernel, the
+  no/unused/used-import trio, the tiny inlined callee, and the
+  `bigscan` project the size report, `why:` chains, `--compare`, the web
+  inline threshold and the byte-identity checksums all quote). The doc's
+  law is the repository's first law applied to prose: every output it
+  quotes is one the shown command printed — the cache's
+  compiled-vs-served step lines, the run report's alloc/dup/drop rows,
+  the memory report, the bench quiet gate's refusal naming its load, the
+  walls ledger's mandel row, the trap line and the debug build's shadow
+  stack, the leak verdicts, the full build report, the four `why:`
+  answers, the tree-shaking trio's byte counts, the compare deltas, the
+  inline-threshold note, and the reported-vs-plain sha256 pair.
+
 - **`rho build --component`, the component-model face** (item 126) — an
   output target, not a second ABI: the same core module, its exports
   speaking the canonical ABI the component model embeds, wrapped by an
@@ -1567,6 +1585,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   start-up line under each file's kernel lines.
 
 ### Fixed
+
+- **the runtime import codec's typed-array read threw the engine's bare
+  `RangeError` on a corrupt array header** — `readArray` (the rich extern's
+  `Array[i32]`-family parameter decode in `@play-rho/runtime`) trusted the
+  length and data pointer it read out of module memory without the span
+  check its sibling reads (`readString`, `readBytes`) keep, so a module
+  writing a corrupt length into its own array header handed the host the
+  constructor's bare "Invalid typed array length" (or a bare DataView
+  `RangeError` on the `Array[bool]` path) instead of the boundary's named
+  refusal. The read now checks the 24-byte header and the
+  `len * element-width` data region against linear memory's size before the
+  first byte moves, and a corrupt header refuses with the same
+  "rho boundary read refused" phrase the other parameter decodes answer,
+  naming the import, the span and the memory's size.
 
 - **binary/io's `overReader` leaked its whole source chain per
   construction** — `overReader(r)` over any std/io trait object left the

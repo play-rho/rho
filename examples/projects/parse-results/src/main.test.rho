@@ -1,0 +1,77 @@
+// title: parse-results — the parser's three arms, checked in code
+
+import "std/test";
+
+// The project's own suite. The entry file cannot be imported (it owns
+// `main`), so the suite replicates its computation — the same parser the
+// `[web.results]` value mode exposes to the host — and holds each arm to
+// the exact value the host driver in host/driver.mjs asserts on the
+// JavaScript side: 8080 parses, a stray letter is a NotANumber carrying
+// the whole raw input, and a port past 65535 is an OutOfRange carrying
+// the number.
+enum SettingErr {
+  NotANumber(string),
+  OutOfRange(i32),
+}
+
+fn parseSetting(raw: string) -> Result[i32, SettingErr] {
+  if raw.len() == 0 {
+    return Err(SettingErr.NotANumber(raw));
+  }
+  let mut i = 0;
+  while i < raw.len() {
+    let ok = match raw.charAt(i) {
+      Some(c) => c >= '0' && c <= '9',
+      None => false,
+    };
+    if !ok {
+      return Err(SettingErr.NotANumber(raw));
+    }
+    i += 1;
+  }
+  let mut n = 0;
+  let mut j = 0;
+  while j < raw.len() {
+    let c = match raw.charAt(j) {
+      Some(ch) => ch,
+      None => '0',
+    };
+    n = n * 10 + (c as i32 - '0' as i32);
+    j += 1;
+  }
+  if n > 65535 {
+    return Err(SettingErr.OutOfRange(n));
+  }
+  Ok(n)
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  s.eqI32("the digits parse", 8080, parseSetting("8080").unwrapOr(-1));
+  s.eqI32("the boundary port parses", 65535, parseSetting("65535").unwrapOr(-1));
+  s.eqStr("a stray letter refuses with the raw input", "8a", match parseSetting("8a") {
+    Ok(_) => "unreachable",
+    Err(e) => match e {
+      SettingErr.NotANumber(raw) => raw,
+      SettingErr.OutOfRange(_) => "unreachable",
+    },
+  });
+  s.eqI32("a port past the range refuses with the number", 99999, match parseSetting("99999") {
+    Ok(_) => -1,
+    Err(e) => match e {
+      SettingErr.NotANumber(_) => -1,
+      SettingErr.OutOfRange(n) => n,
+    },
+  });
+  s.eqStr("the empty input refuses as a NotANumber", "not-a-number", match parseSetting("") {
+    Ok(_) => "unreachable",
+    Err(e) => match e {
+      SettingErr.NotANumber(_) => "not-a-number",
+      SettingErr.OutOfRange(_) => "unreachable",
+    },
+  });
+
+  println(s.report());
+  s.exitCode()
+}

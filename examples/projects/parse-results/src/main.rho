@@ -1,0 +1,64 @@
+// title: The value-mode Result face — a parser whose Err reads as a value
+
+// The `[web.results]` table (see rho.toml) names `parseSetting`, so its
+// `Result` answers the JavaScript boundary the value union
+// `{ ok: true, value } | { ok: false, error }` instead of throwing on the
+// Err tag. A caller mistyping the arguments still meets a TypeError on
+// the throw channel — the two failures tell apart by `instanceof`, never
+// by parsing a message. The parser is ordinary rho: digits first, then
+// the range check, each business failure its own variant. The host story
+// lives in host/driver.mjs; src/main.test.rho holds the same three arms
+// in rho.
+pub enum SettingErr {
+  NotANumber(string),
+  OutOfRange(i32),
+}
+
+pub fn parseSetting(raw: string) -> Result[i32, SettingErr] {
+  if raw.len() == 0 {
+    return Err(SettingErr.NotANumber(raw));
+  }
+  let mut i = 0;
+  while i < raw.len() {
+    let ok = match raw.charAt(i) {
+      Some(c) => c >= '0' && c <= '9',
+      None => false,
+    };
+    if !ok {
+      return Err(SettingErr.NotANumber(raw));
+    }
+    i += 1;
+  }
+  let mut n = 0;
+  let mut j = 0;
+  while j < raw.len() {
+    let c = match raw.charAt(j) {
+      Some(ch) => ch,
+      None => '0',
+    };
+    n = n * 10 + (c as i32 - '0' as i32);
+    j += 1;
+  }
+  if n > 65535 {
+    return Err(SettingErr.OutOfRange(n));
+  }
+  Ok(n)
+}
+
+// The rho-side story: one input per arm, printed the way a caller reads
+// them on the JavaScript side.
+fn main() -> i32 {
+  let inputs: Array[string] = ["8080", "8a", "99999"];
+  let mut i = 0;
+  while i < inputs.len() {
+    match parseSetting(inputs.get(i)) {
+      Ok(n) => println("${inputs.get(i)} -> ok ${n}"),
+      Err(e) => match e {
+        SettingErr.NotANumber(raw) => println("${raw} -> err not-a-number"),
+        SettingErr.OutOfRange(n) => println("${n} -> err out-of-range"),
+      },
+    }
+    i += 1;
+  }
+  0
+}

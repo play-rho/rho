@@ -1,0 +1,84 @@
+// The same string built twice, each half timed by the program itself:
+// the ratio is the evidence, and both halves ride whatever load the
+// machine carries, so the comparison survives a busy box.
+import "std/clock";
+
+fn slowJoin(n: i32) -> string {
+  let mut s = "";
+  let mut i = 0;
+  while i < n {
+    s = s + "x";
+    s = s + "y";
+    s = s + "z";
+    s = s + "a";
+    s = s + "b";
+    s = s + "c";
+    s = s + "d";
+    s = s + "e";
+    s = s + "f";
+    s = s + "g";
+    s = s + "h";
+    s = s + "j";
+    s = s + "k";
+    s = s + "l";
+    s = s + "m";
+    s = s + "o";
+    s = s + "p";
+    s = s + "q";
+    s = s + "r";
+    s = s + "u";
+    s = s + "v";
+    s = s + "w";
+    i += 1;
+  }
+  return s;
+}
+
+fn fastJoin(n: i32) -> string {
+  let mut s = "";
+  let mut i = 0;
+  while i < n {
+    s += "x";
+    s += "y";
+    s += "z";
+    s += "a";
+    s += "b";
+    s += "c";
+    s += "d";
+    s += "e";
+    s += "f";
+    s += "g";
+    s += "h";
+    s += "j";
+    s += "k";
+    s += "l";
+    s += "m";
+    s += "o";
+    s += "p";
+    s += "q";
+    s += "r";
+    s += "u";
+    s += "v";
+    s += "w";
+    i += 1;
+  }
+  return s;
+}
+
+fn main() -> i32 {
+  let t0 = clock.now();
+  let mut i = 0;
+  while i < 60 {
+    let a = slowJoin(40);
+    i += 1;
+  }
+  let t1 = clock.now();
+  let mut j = 0;
+  while j < 60 {
+    let b = fastJoin(40);
+    j += 1;
+  }
+  let t2 = clock.now();
+  println("slow half: ${clock.betweenMs(t0, t1)} ms, append half: ${clock.betweenMs(t1, t2)} ms");
+  return 0;
+}

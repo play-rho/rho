@@ -1,0 +1,11 @@
+import "std/iter";
+import "std/json";
+
+fn main() -> i32 {
+  let names: Array[string] = ["a", "b", "c"];
+  let mut n = 0;
+  for name in names {
+    n += name.len();
+  }
+  return n;
+}
