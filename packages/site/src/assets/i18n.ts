@@ -64,8 +64,8 @@ export const SHARED_COPY: Copy = {
     // ABI52 lane: the ABI spec page joins the docs panel after style.
     "nav.abi": "ABI",
     "nav.std": "Std",
-    // SITEPLACE lane: the @rho-libs packages' pages join the Lib group
-    // after std (the libraries' module pages, todos 51 and 55).
+    // The @rho-libs packages' pages join the Lib group after std (the
+    // libraries' module pages).
     "nav.libs": "Libs",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",

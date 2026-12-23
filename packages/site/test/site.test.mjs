@@ -710,13 +710,16 @@ describe("built website", () => {
     // unit page) — then 101 since the numeric-levers landing's std/math
     // per-item examples joined (this leg rides the Chrome-needing file and
     // went unrun on that landing; the drift healed here naming the mover),
-    // and 102 since browseseam90's clock examples joined (item 90's sleep
+    // 102 since browseseam90's clock examples joined (item 90's sleep
     // floor-law fence rides here per-item, its sibling the unit page;
     // net's intro fence rides net's own page — the same unrun leg, healed
-    // together).
+    // together), and 110 since the real-time, atomics and cancellation
+    // landings' doc examples joined (std/atomic's orderings fences,
+    // std/parallel's chunk and cancellation fences — the same unrun leg,
+    // healed here naming the mover).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 102, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 110, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -930,7 +933,7 @@ describe("built website", () => {
     // The unique-payload totals: the landing's, guide's and spec's cards,
     // the gallery, the api fences, the bench kernels and the std fences'
     // programs, plus one ?std= arrival per shipped std unit — and, since
-    // the libraries' pages landed (todos 51 and 55), one ?std= arrival per
+    // the libraries' pages landed, one ?std= arrival per
     // importable library module. The sweep compiled every payload
     // clean above; these totals keep it from quietly asserting nothing.
     // They move when a page's card set moves, a std unit joins, a library
@@ -940,15 +943,18 @@ describe("built website", () => {
     // tools before it); std/net's page (the browseseam90 lane) then moved
     // the std arrivals to 40 — the pin rode the Chrome-needing file and
     // went unrun on that landing, and the drift healed here naming the
-    // mover — and this lane's libraries' pages moved the totals to 654/75/
+    // mover — this lane's libraries' pages moved the totals to 654/75/
     // 77: 35 module source-panel arrivals (a sub-module is not an
     // importable unit — the namespace law merges a directory module's
     // sub-modules at the parent — so its page opens no door), the pages'
     // doc fences' programs riding the same unique set, the multi-file
     // count the arrivals' two-file shape (77 = 2 project cards + 75 ?std=
-    // projects).
+    // projects) — and the real-time, atomics and cancellation landings'
+    // fences and cards joined on master after, on the pages' existing
+    // units (no new ?std= arrival): the sweep reads 670 here, the drift
+    // healed naming the mover.
     assert.equal(stdPayloads, 75, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 654, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 670, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 77, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -1478,7 +1484,7 @@ describe("built website", () => {
     const iterImpls = entries.filter((entry) => entry.u.startsWith("std/iter/#impl-"));
     assert.ok(iterImpls.length > 0, "std/iter's impl blocks are not searchable");
     assert.match(iterImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
-    // The libraries' module tree is searchable (items 51 and 55): every
+    // The libraries' module tree is searchable: every
     // module route carries a page entry whose title names it, and the
     // sub-module names land on the SUB-MODULE'S page — the parent's
     // submod-<name> entry redirects there, so the exact-title match for
@@ -1627,9 +1633,11 @@ describe("built website", () => {
     for (const source of ["pub fn scaled(n: i32) -> i32", 'import "geometry";', "pub fn triangle(base: i32, height: i32) -> i32"]) {
       assert.ok(interopPlain.includes(source), `the plugin section misses the project's own source line: ${source}`);
     }
-    // The generated declarations file, verbatim from the plugin.
+    // The generated declarations file, verbatim from the plugin (the
+    // declarations read Promise throughout — the loader awaits the
+    // instantiation, so every export is an async row).
     assert.ok(
-      interop.includes("export declare const scaled: (n: number) =&gt; number;"),
+      interop.includes("export declare const scaled: (n: number) =&gt; Promise&lt;number&gt;;"),
       "the plugin section does not carry the generated app.rho.d.ts",
     );
     assert.ok(
@@ -2357,7 +2365,7 @@ describe("built website", () => {
   it("the libraries' pages exist, are generated from the package sources, and the std index no longer lists the host bindings", () => {
     // Items 51 and 55: the module tree `rho doc` draws over the @rho-libs
     // packages renders as real site pages — the packages index, one page
-    // per package (the web package page item 55 names among them), one
+    // per package (the web package page among them), one
     // generated reference page per module and per sub-module, built from
     // the package sources exactly as the std pages' are — and the search
     // index carries the routes (the search test pins vec/png/histogram).
@@ -2485,7 +2493,7 @@ describe("built website", () => {
         `libs/graphics/linalg's sub-modules section misses ${sub}'s link`,
       );
     }
-    // The placement remainder (item 55): the std index carries no card for
+    // The placement remainder: the std index carries no card for
     // a moved unit, and no std page route survives for one — the three
     // live on libs/web now.
     const stdIndex = /<main[^>]*>([\s\S]*?)<\/main>/.exec(
@@ -2984,22 +2992,28 @@ describe("built website", () => {
     // growth carried it there, and 608 records that composite). The
     // browser-seams lane's std/net joined after (its chunk at 5.83),
     // beside the regex unit's Slot/Cell re-spell and the iter growth the
-    // inline-collections landing rode in with — the union measures
-    // 613.46 over the batch's tree; 624 records it. The library modules'
+    // inline-collections landing rode in with — the union measured
+    // 613.46 over the batch's tree — and the real-time, atomics and
+    // cancellation landings' doc sections joined after (std/atomic's
+    // orderings and width-matrix chapters, std/parallel's MPMC queue and
+    // cancellation sections, beside this lane's std/net arrival): the
+    // union measures 643.24; 650 records it. The library modules'
     // sources ship in their own per-package chunks beside these. Raise
     // when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 624,
+      unitChunkTotal < 650,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
       // Per-unit ceilings for the reference's heaviest payloads (tripwires,
       // not goals — a unit's chunk is its generated body plus its full
       // highlighted source; raise when the unit's docs or source grow).
-      // parallel: the threads tier's data-parallel surface, now with the
+      // parallel: the threads tier's data-parallel surface, with the
       // bounded SPSC ring's documented surface and source in the chunk
-      // (measures 18.50 — the ring's section joined the unit; was 12.92).
-      ["parallel", 20],
+      // (was 18.50), then the MPMC queue's chapter and the chunk loop's
+      // cancellation sections joined (the real-time landing's rows; the
+      // union measures 23.74 — the drift healed naming the mover).
+      ["parallel", 26],
       // text: the string library's source, its law paragraphs and
       // boilerplate fns (measures 46.68 — the directory composite's full
       // source rides the chunk since the splits).
@@ -3034,7 +3048,7 @@ describe("built website", () => {
         `std/${unit}'s chunk grew past its budget (${unitChunks.get(unit)?.toFixed(2)})`,
       );
     }
-    // The libraries' generated reference pages (todos 51 and 55): one route
+    // The libraries' generated reference pages: one route
     // chunk per module and sub-module (lib-<pkg>-<module>-<hash>.js), each
     // carrying that module's generated body — rho doc's API data plus the
     // module's complete highlighted source — beside the per-package pages
@@ -3246,9 +3260,12 @@ describe("built website", () => {
     // four pieces join beside both (the supertrait resolution and
     // impl-law drain, the dyn-to-dyn upcast's compare-and-re-box plan,
     // the boxed-result object form and the default-body synthesis —
-    // 350.64 on its union). The composite over all the movers measures
-    // 369.45 on the batch's union tree; 380 records it.
-    assert.ok(gzipKb("compiler") < 380, "compiler.js grew past its budget");
+    // 350.64 on its union). The composite over all the movers measured
+    // 369.45 on the batch's union tree, and the merged tree lands the
+    // lane's fully un-shadowed trait-system and inline-collection bodies
+    // beside master's const-generic, devirtualization and real-time
+    // additions at once — measures 388.27; 392 records it.
+    assert.ok(gzipKb("compiler") < 392, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3262,8 +3279,8 @@ describe("built website", () => {
     // and unit pages — bring the index to 95.80; webcodecs' documented
     // externs, webgl's 39 and parallel's docs joined after — re-measured
     // on the composite in this merge's gate. Raise when pages, sections
-    // or documented items grow. The libraries' pages joined (todos 51 and
-    // 55): every module's and sub-module's item entries — 43 routes'
+    // or documented items grow. The libraries' pages joined: every
+    // module's and sub-module's item entries — 43 routes'
     // signatures, docs and submod redirects — carried the index from
     // 102.65 to 130.4; 140 records it.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;

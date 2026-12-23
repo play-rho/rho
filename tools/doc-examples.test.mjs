@@ -349,7 +349,7 @@ describe("doc examples compile and run clean (std)", () => {
 });
 
 describe("doc examples compile and run clean (the @rho-libs libraries)", () => {
-  // The libraries' fences ride the same law (todos 51 and 55 put every
+  // The libraries' fences ride the same law (the libraries' pages put every
   // library module's doc fence on the site's pages, so a block that does
   // not compile would teach a visitor a program that never ran): the walk
   // mirrors the std one — the composite of every package module and, under

@@ -299,7 +299,7 @@ describe("the std layer", () => {
   });
 
   it("offers a @rho-libs module as a dependency: a project importing web/webgl compiles", async () => {
-    // The placement's playground face (todo 55): the embedded layer keys
+    // The placement's playground face: the embedded layer keys
     // the library modules by their import routes (`web/webgl.rho`), so a
     // program importing `web/webgl` resolves, checks and COMPILES without
     // the module becoming a tab — exactly like a std import does. The

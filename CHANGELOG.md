@@ -8,6 +8,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the site follows the placement; the libraries get their reference
+  pages** (items 55, 51) — the std index lists no host binding:
+  `webgl`, `webcodecs` and `webgpu` are units of `@rho-libs/web`
+  beside canvas, webaudio and serial, their taglines moved off the std
+  copy layer onto the web package's page, so a project depending on
+  nothing but std installs no host binding's source (the packages
+  test's acceptance project; the web package's manifest names its
+  units). The `@rho-libs` packages render as real site pages under
+  `/libs/` — the packages index, one page per package, and one
+  generated reference page per module and per sub-module — through the
+  same `rho doc` pipeline the std pages run: the signatures, doc
+  sections and the full source panel generate from the package sources
+  at build time, the search index carries every libs route plus one
+  exact-title entry per sub-module (`vec`, `png`, `histogram` land on
+  their pages), and a directory sub-module's page is a read-only
+  namespace slice of its parent (no playground door, no shipped
+  composite). The playground's std layer offers the library modules as
+  a dependency — a project importing `web/webgl` compiles — and its
+  `?std=` door opens a lib route. The site's docs carry the law
+  (`packages/site/README.md`), the site test pins the libraries' pages
+  and their search entries, and the capability page's host-group rows
+  stand unchanged. The landing also guards the run path's
+  `SharedArrayBuffer` reads through `globalThis` — a browser page the
+  COOP/COEP headers do not isolate has no such binding, and a bare
+  `instanceof` raised on every printing run there (the runtime's
+  `fd_write` decode and the trap message's decode now read the binding
+  safely).
+
 - **the security report policy and the Chrome re-probe** (item 119) —
   `SECURITY.md` beside the changelog: the private reporting channel (the
   repository's own GitHub vulnerability-reporting flow; public reporting

@@ -239,7 +239,7 @@ module carries of its doors and its core requirements.
 
 ## The standard library's packages
 
-The library ships as packages (the packages law, todo 55's catalog):
+The library ships as packages (the packages law, tools/package-catalog.mjs's catalog):
 `@play-rho/std` — the default, implicit set every program resolves without
 a manifest entry — and the `@rho-libs/*` scope, installed only when a
 program needs it (`collections`, `binary`, `crypto`, `decimal`, `csv`,

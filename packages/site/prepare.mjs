@@ -103,7 +103,7 @@ const STD_UNITS = [
 
 /**
  * The packages beyond std, by the dependency key their imports spell: the
- * @rho-libs cut of item 55. A page's `data-needs` and every example source
+ * @rho-libs cut. A page's `data-needs` and every example source
  * spell `import "<key>/<module>";` for these — the closure walk and the
  * card check resolve the spelling under packages/rho-libs/<key>/<module>.rho,
  * the same route an npm install lays down. The playground serves std only;
@@ -2943,11 +2943,11 @@ const docLinkTable = buildDocLinkTable([...unitDocs].map(([unit, info]) => [unit
 }
 
 /* ------------------------------------------------------------------ */
-/* The libraries' pages (items 51 and 55): the module tree `rho doc`   */
+/* The libraries' pages: the module tree `rho doc`                     */
 /* draws over the @rho-libs packages, rendered through the same        */
 /* pipeline the /std pages run. The packages index (/libs/), one page  */
-/* per package (/libs/<pkg>/ — the web package page item 55 names      */
-/* among them), one generated reference page per module                */
+/* per package (/libs/<pkg>/ — the web package page among them), one   */
+/* generated reference page per module                                 */
 /* (/libs/<pkg>/<module>/) and per sub-module                           */
 /* (/libs/<pkg>/<module>/<sub>/ — the module tree's next level, the    */
 /* pages `rho doc graphics/linalg/vec` and `rho doc                    */
@@ -3914,7 +3914,7 @@ writeFileSync(
 );
 
 /* The playground's embedded std sources, split per package and per module
-   (the packages law's chunk law, item 55): one generated file per module
+   (the packages law's chunk law): one generated file per module
    under app/data/generated/std-sources/<pkg>/<module>.ts, one index per
    package assembling the record, and the top-level std-sources.ts barrel
    the page's engine imports lazily (src/assets/std-embed.ts) — a route

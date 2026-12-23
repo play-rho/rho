@@ -1,5 +1,5 @@
 /**
- * The packages law's own proof (todo 55): every shipped unit lives in
+ * The packages law's own proof: every shipped unit lives in
  * exactly one package of the catalog (tools/package-catalog.mjs), the
  * manifests agree with the table (a package's rho.toml routes its own
  * imports' dependencies; package.json declares the same npm packages, so
@@ -69,7 +69,7 @@ describe("the packages law: every unit in exactly one package", () => {
   });
 
   it("the split units' files stay under the ~800-line reading bound", () => {
-    // The split law (todo 51): the units the lane split — std's json,
+    // The split law: the units the lane split — std's json,
     // text, regex and iter, the libraries' inflate, geom, image (its
     // sub-modules included), linalg (its sub-modules included), svg and
     // nn — read piecewise, every file of their trees under about 800
@@ -287,7 +287,7 @@ describe("the acceptance projects", () => {
       assert.equal(instance.exports.main(), 0, "the program must answer 0");
       assert.match(out.text, /\[2\] total: 400 at \d+;/, "the log line must carry the rank, the sum and the clock");
       assert.equal(instance.exports.__rho_live_objects(), 0, "leak-free");
-      // The acceptance's placement law (todo 55): the dependency set the
+      // The acceptance's placement law: the dependency set the
       // compile actually walks is std alone — no host binding's sources
       // (@rho-libs/web's among them) load into a std-only project.
       const loaded = project.modules.filter((m) => m.path.includes("/packages/rho-libs/")).map((m) => m.path);
@@ -302,7 +302,7 @@ describe("the acceptance projects", () => {
   });
 
   it("the web package's manifest names its units, and a web program loads web and std alone", async () => {
-    // The manifest law (todo 55's acceptance): the web package's
+    // The manifest law (the acceptance's): the web package's
     // package.json files list names every unit the catalog gives it — the
     // three host bindings (webgl, webcodecs, webgpu) beside canvas,
     // webaudio and serial — so an install lays down exactly the modules

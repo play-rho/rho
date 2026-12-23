@@ -10,7 +10,7 @@
  * the same way they pin the std index's `std.unit.*` keys.
  *
  * The taglines moved here from STD_COPY when the packages law placed the
- * host bindings and the media libraries in @rho-libs (todo 55): a std
+ * host bindings and the media libraries in @rho-libs: a std
  * index that no longer lists them cannot keep their copy. A sub-module's
  * tagline (`lib.tagline.<pkg>/<module>/<sub>`) ships the English text on
  * both sides — the sub-modules have no zh translations yet, and the same
