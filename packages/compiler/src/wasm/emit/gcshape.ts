@@ -88,6 +88,7 @@ export function buildGcShapeTable(module: IrModule): GcShapeTable {
   for (const s of module.cells ?? []) maxTag = Math.max(maxTag, s.typeId);
   for (const e of module.enums) maxTag = Math.max(maxTag, e.typeId);
   for (const c of module.closures ?? []) maxTag = Math.max(maxTag, c.typeId);
+  for (const h of module.handles ?? []) maxTag = Math.max(maxTag, h.typeId);
   const dirWords = maxTag + 1;
   for (let i = 0; i < dirWords; i++) words.push(0);
 
@@ -122,6 +123,14 @@ export function buildGcShapeTable(module: IrModule): GcShapeTable {
   for (const c of module.closures ?? []) {
     const strong = gcStrongFields({ fields: c.captures });
     emitRecord(c.typeId, (c.size + 7) & -8, GC_KIND_PLAIN, false, [strong.length, ...strong]);
+  }
+  // The handle defs (item 80): plain records with NO strong slots — a
+  // handle object holds no module references to trace (its id word points
+  // into the host's table, not this heap). The drop walk's per-tag branch
+  // does the release; the shape record only answers the walk's size read
+  // and the free-list class.
+  for (const h of module.handles ?? []) {
+    emitRecord(h.typeId, (h.size + 7) & -8, GC_KIND_PLAIN, false, [0]);
   }
   // Enums: per-variant blocks, selected by the tag word's high half.
   for (const e of module.enums) {

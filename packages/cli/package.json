@@ -74,7 +74,8 @@
   ],
   "dependencies": {
     "@play-rho/compiler": "workspace:^",
-    "@play-rho/runtime": "workspace:^"
+    "@play-rho/runtime": "workspace:^",
+    "typescript": "^5.8.0"
   },
   "scripts": {
     "build": "tsc -b && node scripts/copy-std.mjs",

@@ -650,10 +650,37 @@ const IMPORT_MODULE_SOURCE = [
   // built from the thrown value. `probeParse` is the export the battery
   // drives: it observes both arms as a string the harness pins.
   'extern "dom" throws fn parse(s: string) -> i32;',
+  // The extern-handle doors (item 80): one materializing door (twin — the
+  // binding answers with its own object), one identity door (adopt — the
+  // handle crosses back, the same host object answers), one plain door.
+  'extern "dom" class Panel {',
+  '  new(label: string);',
+  '  fn adopt(self, other: Panel);',
+  '  fn twin(self) -> Panel;',
+  '  fn label(self) -> string;',
+  '}',
   "pub fn drive(s: string, b: Bytes, t: bool, n: i32) -> i32 {",
   "  let f = fetch(b);",
   "  let mut total = shout(s) + f.len() + rows().len() + n + (if flip(t) { 1 } else { 0 });",
   "  total",
+  "}",
+  "pub fn probePanel(s: string) -> i32 {",
+  "  let p = Panel.new(s);",
+  "  let t = p.twin();",
+  "  p.adopt(t);",
+  "  p.label().len()",
+  "}",
+  // The shared-object shape: twin answers the binding's SHARED object, so
+  // two module handles name one host row — the drop of both discharges the
+  // row's count, and a second drive must behave identically (no stale-id
+  // aliasing: the row emptied, the next materialization re-issues).
+  "pub fn probeShared(s: string) -> i32 {",
+  "  let p = Panel.new(s);",
+  "  let a = p.twin();",
+  "  let b = p.twin();",
+  "  p.adopt(a);",
+  "  p.adopt(b);",
+  "  a.label().len() + b.label().len()",
   "}",
   "pub fn probeParse(s: string) -> string {",
   "  let r = parse(s);",
@@ -672,6 +699,28 @@ const IMPORT_MODULE_SOURCE = [
 // `parseThrow` (a thrown value) and `parseOk` (the Ok arm's raw answer) are
 // the throws extern's two poisons — the catch law and the Ok-arm result law.
 const importOverride = { fetch: null, rows: null, flip: undefined, parseThrow: null, parseOk: null };
+// The extern-handle door's per-call override (null = honest): the value the
+// twin door's binding answers instead of a fresh host object.
+const panelOverride = { twin: null, shared: false };
+// The objects the adopt door received, reset per canonical pin — the
+// identity law reads this record (the SAME object twin answered, not a copy).
+const panelAdopted = [];
+
+/** The extern doors' honest binding: fresh objects materialize, identity records. */
+const panelShared = { label: "shared", seen: 0 };
+
+function panelHostFns() {
+  return {
+    "Panel.new": (label) => ({ label }),
+    "Panel.adopt": (self, other) => {
+      self.other = other;
+      panelAdopted.push(other);
+    },
+    "Panel.twin": (self) =>
+      panelOverride.twin !== null ? panelOverride.twin : panelOverride.shared === true ? panelShared : { label: `${self.label}-twin` },
+    "Panel.label": (self) => self.label,
+  };
+}
 
 /** The throws extern's honest host answer (the declared i32 arm). */
 function hostParse(s) {
@@ -710,6 +759,7 @@ try {
       dom: {
         parse: hostParse,
       },
+      rho_extern_dom: panelHostFns(),
     },
   });
   // A poisoned host return raises TypeError OUT of the module's own call —
@@ -828,6 +878,7 @@ async function freshImport() {
       dom: {
         parse: hostParse,
       },
+      rho_extern_dom: panelHostFns(),
     },
   });
 }
@@ -913,6 +964,109 @@ describe("boundary fuzz: the extern wrappers' host-return validation under seede
     assert.equal(im.liveObjects(), 0);
     importOverride.fetch = null;
     importOverride.rows = null;
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The extern-handle doors (item 80): the materialization law under seeded
+// garbage. The binding's answer to a materializing door (twin) is the
+// host's OWN object — anything reference-shaped is a legal answer (the
+// object's face is the host's; the SAME object answers identity when the
+// module hands the handle back through adopt) — and anything else must
+// raise TypeError naming the door, BEFORE anything materializes (no table
+// row, no module record). Null stays absent: the allocation-failure
+// report, never garbage. The security review rides this battery: a
+// hostile binding's answer cannot forge a module-side record, and the
+// leak law holds on the pristine instance across the whole run.
+// ---------------------------------------------------------------------------
+
+// The twin door's garbage: every entry that is not reference-shaped must
+// raise. (Objects, arrays and functions are the VALID pool — the object
+// table's law — pinned by the round-trip leg below.)
+const EXTERN_HANDLE_GARBAGE = [42, -0, NaN, Infinity, "str", "", 7n, true, false, Symbol("fuzz")];
+const EXTERN_HANDLE_VALID = [{ label: "v" }, [1, 2], () => 1];
+
+describe("boundary fuzz: the extern-handle doors' materialization under seeded garbage", () => {
+  /** The canonical drive, pinned before and re-pinned after the fuzz. */
+  function assertPanelCanonical(where) {
+    panelOverride.twin = null;
+    panelAdopted.length = 0;
+    assert.equal(im.probePanel("box"), 3, `${where}: the drive answers the label's length`);
+    assert.equal(panelAdopted.length, 1, `${where}: the adopt door ran once`);
+    assert.equal(panelAdopted[0].label, "box-twin", `${where}: the adopted object is twin's own answer`);
+    assert.equal(im.liveObjects(), 0, `${where}: the drive leaves nothing live (both handles died at scope end)`);
+  }
+
+  it("pins the identity law and the valid pool before the fuzz", () => {
+    assertPanelCanonical("before");
+    // The shared-object law: one host object materialized TWICE (two module
+    // handles, one table row behind them), both handles dropped at the
+    // drive's scope end — and a second identical drive behaves identically:
+    // the emptied row cannot alias, the next materialization re-issues, and
+    // the binding still receives the same shared object it answered.
+    panelOverride.shared = true;
+    panelAdopted.length = 0;
+    assert.equal(im.probeShared("s"), 12, `the shared drive answers the pair's lengths`);
+    assert.deepEqual(panelAdopted, [panelShared, panelShared], `both adopts received the shared object`);
+    assert.equal(im.liveObjects(), 0, `the shared drive leaves nothing live`);
+    panelAdopted.length = 0;
+    assert.equal(im.probeShared("s"), 12, `the second shared drive answers identically (no stale-id alias)`);
+    assert.deepEqual(panelAdopted, [panelShared, panelShared], `the second drive's adopts receive the shared object`);
+    assert.equal(im.liveObjects(), 0, `the second shared drive leaves nothing live`);
+    panelOverride.shared = false;
+    // The valid pool: every reference-shaped answer materializes and the
+    // drive answers honestly (the label door reads the ORIGINAL object,
+    // not the twin — "box".length = 3).
+    for (const v of EXTERN_HANDLE_VALID) {
+      panelOverride.twin = v;
+      assert.equal(im.probePanel("box"), 3, `a ${Object.prototype.toString.call(v)} answer materializes`);
+      assert.equal(im.liveObjects(), 0, "the round trip stays balanced");
+    }
+    panelOverride.twin = null;
+  });
+
+  it(`seeds 1..200: a non-reference-shaped twin answer raises TypeError naming the door`, async () => {
+    assertPanelCanonical("before fuzz");
+    const t0 = Date.now();
+    let calls = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      const poison = r.pick(EXTERN_HANDLE_GARBAGE);
+      panelOverride.twin = poison;
+      // The raising call strands what it allocated (the unwind law), so
+      // the poison drives on a FRESH instance, discarded after.
+      const fresh = await freshImport();
+      let threw = false;
+      let outcome;
+      try {
+        calls++;
+        fresh.probePanel("x");
+      } catch (e) {
+        threw = true;
+        outcome = e;
+      }
+      assert.ok(threw, `seed ${seed}: a ${String(poison)} twin answer must raise`);
+      assert.ok(outcome instanceof TypeError, `seed ${seed}: expected TypeError, got ${outcome?.constructor?.name}: ${outcome?.message}`);
+      assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `seed ${seed}: a wasm trap escaped the wrapper`);
+      assert.ok(
+        outcome.message.startsWith("rho_extern_dom.Panel.twin: the result must be"),
+        `seed ${seed}: message names the door: ${outcome.message}`,
+      );
+      assert.ok(
+        outcome.message.includes("a Panel host object (an opaque dom handle)"),
+        `seed ${seed}: message names the handle law: ${outcome.message}`,
+      );
+      panelOverride.twin = null;
+      // The pristine instance's recovery call reads the honest door and
+      // stays leak-free.
+      calls++;
+      assert.equal(im.probePanel("box"), 3, `seed ${seed}: recovery call`);
+      assert.equal(im.liveObjects(), 0, `seed ${seed}: recovery leaves nothing live`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertPanelCanonical("after fuzz");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`EXTERN-HANDLE FUZZ OK — 200 seeds, ${calls} door calls, ${seconds}s`);
   });
 });
 

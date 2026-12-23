@@ -489,6 +489,30 @@ const COMMAND_MANUALS: CommandManual[] = [
     exit: "Exit status: 0 the markdown printed; 1 the source did not parse; 2 a usage refusal (the --builtins/--capabilities conflict, an input that does not exist among them).",
   },
   {
+    name: "externs",
+    usage: "externs from <pkg> [-- members …] [--ns <name>] [--out <file>]",
+    summary: "Generate extern class declarations from a package's .d.ts",
+    options: [
+      { flag: "from <pkg>", text: "a .d.ts path, a package directory, or a package name under node_modules" },
+      { flag: "[-- members …]", text: "generate only the named classes, functions, vars or namespaces; nothing means every exported one" },
+      { flag: "--ns <name>", text: 'the extern namespace (default the package name)' },
+      { flag: "--out <file>", text: "write there (default src/externs/<pkg>.rho in a project, ./<pkg>.rho outside one)" },
+    ],
+    notes: [
+      "Emits `extern \"ns\" class …` declarations (item 80): one class per host object, constructors, methods, accessors and statics — a package's top-level functions ride a module-object class's statics.",
+      "The types map onto the boundary value table's kinds: numbers to f64, bigint to i64, Uint8Array to Bytes, the typed arrays to their Array[T] rows, `T | null` to Option[T], a callback to an fn value, a class or interface reference to a handle.",
+      "Members the mapping cannot carry are skipped and named on stdout, never guessed at; a referenced class or interface that is not selected is emitted as a bare `extern \"ns\" type Name;` handle.",
+      "The output is an ordinary .rho file the project edits and commits; it is written in the formatter's own shape.",
+    ],
+    examples: [
+      { line: "rho externs from ./demo.d.ts", comment: "generate everything the file exports" },
+      { line: "rho externs from canvas-kit -- Canvas Context", comment: "only the named classes" },
+      { line: "rho externs from demo --ns demo --out src/demo.rho", comment: "spell the namespace and the destination" },
+    ],
+    exit:
+      "Exit status: 0 the file written; 1 the declarations did not resolve or nothing generated (the skips are named); 2 a usage refusal — a form or selection that names nothing, an unknown flag.",
+  },
+  {
     name: "init",
     usage: "init [<dir>] [--force]",
     summary: "Scaffold a hello-world project",

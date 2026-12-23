@@ -1102,6 +1102,12 @@ return class extends Base {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
+    // An extern handle's property write (item 80): the class's declared
+    // setters — resolved and recorded for the lowerer's extern path, the
+    // write carrying the receiver borrowed and the value moved.
+    if (objectType.kind === "handle") {
+      return this.checkHandleSetter(stmt, objectType);
+    }
     // Tuples are immutable: no field-by-field assignment, even on a `let mut`
     // tuple. A new tuple replaces the old one whole.
     if (objectType.kind === "struct" && objectType.def.isTuple) {
