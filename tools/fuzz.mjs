@@ -11,7 +11,12 @@
 //           a shared cell), string `+`/`+=` build-up loops, numeric `as`
 //           casts (truncate/saturate/clamp/wrap laws), and `?` on Result
 //           chains, char literals/escapes/astral code points, `pub fn`
-//           exports over boundary types, tuple destructuring and tuple
+//           exports over boundary types (each fn carrying one of the
+//           attribute grammar's export spellings — bare, quoted rename,
+//           worker, the comma form — and occasionally a doc run above the
+//           mark; the classic soup decorates its decls with the cfg family
+//           and the module header's #![requires(simd)]), tuple
+//           destructuring and tuple
 //           match arms, and interpolation edge shapes (a close brace, a
 //           char, a block expr, literal braces), collection literals
 //           (`[a, b]`, `{k: v}`, `{a, b,}` with dedup and the one-element
@@ -242,11 +247,14 @@ function genStmt(r, depth, indent) {
 // spelling fix (Set.add, not Set.insert — the checker only knows `add`).
 function genClassicProgram(r) {
   let s = "";
-  // Optional struct and enum decls.
-  if (r.chance(0.4)) s += `struct P {\n  x: i32,\n  y: i32\n}\n`;
-  if (r.chance(0.3)) s += `enum E {\n  A,\n  B(i32)\n}\n`;
-  if (r.chance(0.25)) s += `trait G {\n  fn g(self) -> i32;\n}\n`;
-  if (r.chance(0.2)) s += `fn helper(n: i32) -> i32 {\n  return n * 2;\n}\n`;
+  // Optional struct and enum decls. The attribute decoration rides the
+  // decls the oracle can see: `helper` is called by nothing, so the dropping
+  // cfg forms cannot break it; P is constructed by main in some shapes, so
+  // only predicates the default build answers may decorate it.
+  if (r.chance(0.4)) s += genAttrLines(r, "struct") + `struct P {\n  x: i32,\n  y: i32\n}\n`;
+  if (r.chance(0.3)) s += genAttrLines(r, "enum") + `enum E {\n  A,\n  B(i32)\n}\n`;
+  if (r.chance(0.25)) s += genAttrLines(r, "trait") + `trait G {\n  fn g(self) -> i32;\n}\n`;
+  if (r.chance(0.2)) s += genAttrLines(r, "uncalledFn") + `fn helper(n: i32) -> i32 {\n  return n * 2;\n}\n`;
   // A closure value (exercises the fat-object paths).
   if (r.chance(0.3)) s += `fn main() -> i32 {\n  let f = fn(a: i32) -> i32 { return a + 1; };\n  let mut x0 = f(1);\n`;
   else s += `fn main() -> i32 {\n  let mut x0 = ${r.int(0, 9)};\n`;
@@ -296,6 +304,10 @@ function genClassicProgram(r) {
     lines.splice(at, 0, "  // " + r.pick(["fuzz", "section", "x".repeat(r.int(1, 40))]));
     s = lines.join("\n");
   }
+  // The module-level contract, last so it stays the file's first line: the
+  // header attribute's own formatter unit (moduleAttrs unshifts to the
+  // front) and the parser's before-the-first-item law both need it there.
+  if (r.chance(0.15)) s = "#![requires(simd)]\n" + s;
   return s;
 }
 
@@ -320,6 +332,47 @@ function sprinkleComment(r, s) {
   const at = r.int(1, lines.length - 1);
   lines.splice(at, 0, "  // " + r.pick(["fuzz", "arm", "note", "x".repeat(r.int(1, 30))]));
   return lines.join("\n");
+}
+
+// ---------- attribute decoration ----------
+// The attribute grammar's spellings, emitted at known-safe sites so the
+// formatter oracles (AST equality, fmt∘fmt idempotence, the comment law and
+// the semantic rerun) exercise every mark the language carries. Only
+// spellings provably harmless at their site ride: cfg forms whose predicate
+// the DEFAULT build answers (features ["simd"], target wasm) keep the item
+// compiled in, so a decorated item main calls cannot drop out; the dropping
+// forms land only on the uncalled `helper`, where a dropped arm breaks no
+// caller; requires(simd) states a contract the default set satisfies;
+// real_time rides only the allocation-free helper body; the export marks
+// name pub fns whose boundary types already cross; repr(packed) changes a
+// field layout the generated reads handle (tests/syntax/packed-structs.rho
+// pins the shape). A doc run occasionally rides above the marks — the
+// doc-attachment shape the export surface's docs record carries.
+function genAttrLines(r, kind) {
+  // Kept under the default build: the item stays compiled in.
+  const keptCfg = ["cfg(simd)", "cfg(target(wasm))", "cfg(not(threads))", "cfg(not(target(node)))"];
+  // Dropped under the default build: safe only on items nothing calls.
+  const droppedCfg = ["cfg(not(simd))", "cfg(threads)", "cfg(relaxed-simd)", "cfg(target(node))", "cfg(not(target(wasm)))"];
+  const lines = [];
+  if (r.chance(0.25)) lines.push("/// doc " + r.pick(["one", "two words", "with ${x} nowhere"]));
+  if (kind === "exportFn") {
+    // The export mark's argument spellings: bare, quoted rename, worker,
+    // the comma form (rename first).
+    lines.push(r.pick([
+      "#[export]",
+      `#[export("jsName${r.int(0, 9)}")]`,
+      "#[export(worker)]",
+      "#[export(\"jsName\", worker)]",
+    ]));
+    return lines.length === 0 ? "" : lines.join("\n") + "\n";
+  }
+  if (r.chance(0.5)) lines.push(`#[${r.pick(kind === "uncalledFn" ? [...keptCfg, ...droppedCfg] : keptCfg)}]`);
+  if (kind === "uncalledFn") {
+    if (r.chance(0.2)) lines.push("#[requires(simd)]");
+    if (r.chance(0.15)) lines.push("#[real_time]");
+  }
+  if (kind === "struct" && r.chance(0.25)) lines.push("#[repr(packed)]");
+  return lines.length === 0 ? "" : lines.join("\n") + "\n";
 }
 
 const MATCH_ENUM_NAMES = ["E", "Shape", "Tok", "Node"];
@@ -694,22 +747,27 @@ function genPubExportProgram(r) {
   let tag = 0;
   for (const shape of shapes) {
     const t = tag++;
+    // The export mark's argument spellings (bare, rename, worker, the comma
+    // form) ride the boundary fns: the marks change the JS-facing surface,
+    // never the in-process run, so main's calls and the mirrors stand. A
+    // doc run occasionally rides above the mark — the doc-attachment shape.
+    const mark = r.chance(0.6) ? genAttrLines(r, "exportFn") : "";
     if (shape === "i32") {
       const k = r.int(2, 9);
-      s += `pub fn double${t}(x: i32) -> i32 { x * ${k} }\n`;
+      s += `${mark}pub fn double${t}(x: i32) -> i32 { x * ${k} }\n`;
       main += `  x0 += double${t}(${r.int(1, 20)});\n`;
     } else if (shape === "string") {
       const suffix = r.pick(["!", "?", "..."]);
-      s += `pub fn decorate${t}(name: string) -> string { name + "${suffix}" }\n`;
+      s += `${mark}pub fn decorate${t}(name: string) -> string { name + "${suffix}" }\n`;
       main += `  x0 += decorate${t}("${r.pick(["a", "rho"])}").len();\n`;
     } else if (shape === "char") {
-      s += `pub fn echo${t}(c: char) -> char { c }\n`;
+      s += `${mark}pub fn echo${t}(c: char) -> char { c }\n`;
       main += `  x0 += echo${t}('${r.pick(["q", "A"])}') as i32 % 16;\n`;
     } else if (shape === "bytes") {
-      s += `pub fn sum${t}(buf: Bytes) -> i32 {\n  let mut t = 0;\n  for b in buf {\n    t += b as i32;\n  }\n  t\n}\n`;
+      s += `${mark}pub fn sum${t}(buf: Bytes) -> i32 {\n  let mut t = 0;\n  for b in buf {\n    t += b as i32;\n  }\n  t\n}\n`;
       main += `  let b${t}: Bytes = Bytes.new();\n  b${t}.push(${r.int(1, 60)});\n  b${t}.push(${r.int(1, 60)});\n  x0 += sum${t}(b${t});\n`;
     } else {
-      s += `pub fn widen${t}(x: i32) -> i64 { x as i64 * 2 }\n`;
+      s += `${mark}pub fn widen${t}(x: i32) -> i64 { x as i64 * 2 }\n`;
       main += `  if widen${t}(${r.int(1, 20)}) > ${r.int(0, 9)} {\n    x0 += 1;\n  }\n`;
     }
   }
