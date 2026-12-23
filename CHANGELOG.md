@@ -1588,7 +1588,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   landed slice) — the bare `dynamic` type name resolves in any signature
   with no declaration written: a JavaScript value crosses the boundary as
   the `[RC header][namespace][id]` record the extern handles ride (rho_abi
-  1.8, wire code 24, taken from the record grammar's reserved range),
+  1.9, wire code 24, taken from the record grammar's reserved range — the
+  addition over the async face's 1.8),
   materialized through the same object table and released through the same
   `rho.js_release` law, and the module drives it through the synthesized
   `rho_extern_js` doors — `get`, `has`, `index`, `set.<V>`, `call.<tok>`,

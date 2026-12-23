@@ -1027,7 +1027,7 @@ and the page stays clean of problems).
 
 ## The dynamic surface (2026-12-24)
 
-The `dynamic` kind (rho_abi 1.8, wire code 24, taken from the record
+The `dynamic` kind (rho_abi 1.9, wire code 24, taken from the record
 grammar's reserved range) is a new boundary surface: any JavaScript
 value held opaque behind the `[RC header][namespace][id]` record the
 extern handles ride, driven through synthesized `dynamic.*` doors in the
