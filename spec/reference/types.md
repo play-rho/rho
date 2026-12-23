@@ -1428,5 +1428,5 @@ and writes through the shared object, so the write is real wherever the
 object lives (the borrowed `mut self` receiver cannot ride an index step;
 that refusal above is unchanged). Each refusal names its binding and its
 fix — `let mut x` for a declaration, `mut xs: T` on the header, `for mut
-x` in the loop header — and `rho lint --fix` (planned, item 43) rewrites
+x` in the loop header — and `rho lint --fix` rewrites
 the declaration line.

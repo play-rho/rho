@@ -9,9 +9,9 @@ import { FnPlan, planFunc } from "./plan.js";
 import { FuncEmitter } from "./funcemitter.js";
 import { WithUnwind } from "./fe-unwind.js";
 import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENTRY_BYTES, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY, isOverflowCheckedBinop } from "../../ir.js";
-import { OP_END, OP_I32_CONST, OP_I64_CONST, REFTYPE_FUNCREF } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GE_U, OP_I32_LOAD, OP_I32_MUL, OP_I32_NE, OP_I32_STORE, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_SHR_U, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_RETURN, REFTYPE_FUNCREF } from "./ops.js";
 import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, groupTypeMembers, isWeak } from "../../types.js";
-import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
+import { CORE_GLOBAL_NAMES, CORE_PROVIDER_DATA_LIMIT, CORE_REGISTRY_COUNT_ADDR, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_ENTRY_BYTES, CORE_REGISTRY_EXPORT, CORE_REGISTRY_MAX_ENTRIES, CORE_TYPE_ID_BASE, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
 import { RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { rootHookFamilies } from "./hooksroot.js";
 import { AbiExportEntry, ExportSig, LinkPlan, emitAbiSection } from "./abisection.js";
@@ -22,7 +22,7 @@ import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, 
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, ensureRtMap, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setBoundaryRegionEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, setUnwindEmit, setExitTagEmit, setTrapTagEmit, setTrapBlockTypeEmit, setFnProcExitHost, setUnwindBlockTypesEmit, unwindEmit, exitTagEmit, trapTagEmit, trapBlockTypeEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, ensureRtMap, exitTagEmit, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setBoundaryRegionEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setExitTagEmit, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnProcExitHost, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setHookEmit, setHookFireName, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, setTrapBlockTypeEmit, setTrapTagEmit, setUnwindBlockTypesEmit, setUnwindEmit, stackEmit, traceEmit, trapBlockTypeEmit, trapTagEmit, u32LebLength, unwindEmit } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildFixArrayHelper, buildGroupArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
@@ -274,13 +274,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   setUnwindEmit(opts?.panic === "unwind");
   // The core provider reserves the dynamic window: its bump heap starts at
   // DYNAMIC_POOL_BASE, leaving [4096, DYNAMIC_POOL_BASE) for its own static
-  // data. A provider whose data outgrows the reserve is refused — the
-  // dynamic module's relocated pool lands exactly there, and the loader
-  // patches the provider's heap pointer above it.
+  // data — whose top slice is the type registry (the link's registry rows
+  // resolve through it, chapters 4 and 6). A provider whose data outgrows
+  // the reserve is refused — the dynamic module's relocated pool lands
+  // exactly at DYNAMIC_POOL_BASE, and the loader patches the provider's heap
+  // pointer above it.
   if (coreProvider) {
-    if (heapStart > DYNAMIC_POOL_BASE) {
+    if (heapStart > CORE_PROVIDER_DATA_LIMIT) {
       throw new Error(
-        `emitWasm: a core provider's static data ends at byte ${heapStart}, past the dynamic window at ${DYNAMIC_POOL_BASE} — a provider's own data must fit below the dynamic module's relocated pool (DYNAMIC_POOL_BASE)`,
+        `emitWasm: a core provider's static data ends at byte ${heapStart}, past its reserve's registry region at ${CORE_PROVIDER_DATA_LIMIT} — a provider's own data must fit below the type registry (whose entries end at the dynamic window, ${DYNAMIC_POOL_BASE})`,
       );
     }
     heapStart = DYNAMIC_POOL_BASE;
@@ -961,6 +963,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // and with them the borrowed insert family the door dispatches to (the
   // door's runtime dispatch can meet any of the three variants, so the seed
   // pulls the family whole).
+  let hasHandleBoundary = false;
   for (const fn of keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
     const value =
@@ -972,6 +975,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     if (values.some((pv) => pv !== undefined && reachesTable(pv))) {
       hasTableBoundary = true;
     }
+    // The handle face (item 81): a method export whose receiver is the live
+    // pointer, or any export whose signature spells the handle kind. The
+    // face pulls `rho_release` in (the handle surface's one-release door)
+    // beside the boundary free.
+    if (fn.handleSelf === true) {
+      hasHandleBoundary = true;
+    }
+  }
+  // A handle face with no methods (the type carries no pub impl methods)
+  // still crosses live instances: the host class's dispose() and its
+  // finalizer drive the same release door.
+  if (module.structs.some((t) => t.exportHandle === true)) {
+    hasHandleBoundary = true;
   }
   for (const fn of keptExterns) {
     for (const p of fn.params) {
@@ -1767,10 +1783,21 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // provider's export surface alone.
   const coreVersion = coreVersionPair();
   let coreVersionOrd = -1;
+  let coreRegistryOrd = -1;
   if (coreProvider) {
     coreVersionOrd = startOrd + (mainFunc !== undefined ? 1 : 0);
     funcTypeIndices.push(types.intern([], [ValType.I64]));
     funcIndices.set(CORE_VERSION_EXPORT, fidx(coreVersionOrd));
+    // The type registry's intern (`__rho_core_register_type(hash: i64) -> i32`),
+    // beside the identity export: the linked program's loader walks every
+    // linked module's registry rows against this one function, and the
+    // structural content hash decides identity (chapters 4 and 6). The body
+    // below runs before any rho code of the chain — the loader calls it
+    // during the link — so its linear scan over the entries never meets a
+    // concurrent writer.
+    coreRegistryOrd = coreVersionOrd + 1;
+    funcTypeIndices.push(types.intern([ValType.I64], [ValType.I32]));
+    funcIndices.set(CORE_REGISTRY_EXPORT, fidx(coreRegistryOrd));
   }
 
   // Intern every call_indirect signature BEFORE the type section payload is
@@ -1882,6 +1909,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     hasObjBoundary,
     hasTableBoundary,
     hasFnBoundary,
+    hasHandleBoundary,
     gcCollectEmit,
     heapReset: opts?.heapReset === true,
     coreProvider,
@@ -2048,6 +2076,64 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       .s64(BigInt.asIntN(64, packedCoreVersion(coreVersion.major, coreVersion.minor)))
       .byte(OP_END);
     bodies.push(versionBytes.bytes);
+    // The registry intern's body (`__rho_core_register_type(hash: i64) ->
+    // i32`): a linear scan over the provider reserve's entry area — hash
+    // low word then high word at each entry — answering the stored canonical
+    // id on a hit, appending the shape and minting the next id on a miss,
+    // and answering 0 (the failure report) when the fixed capacity is full.
+    // Locals: 1 the scan index, 2 the count, 3 the entry's base address.
+    const registryBytes = new ByteWriter();
+    registryBytes.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+    const w = registryBytes;
+    // count = *COUNT_ADDR
+    w.byte(OP_I32_CONST).s32(CORE_REGISTRY_COUNT_ADDR).byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_LOCAL_SET).u32(2);
+    // block { loop { if i >= count br 1; entry = base(i); i++; miss -> br 0 } }
+    w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+    // base = ENTRIES + i * 12, then the index advances — every path below
+    // either continues the scan (br 0, the loop head, with i already
+    // incremented) or returns, so the head never re-reads one entry.
+    w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(CORE_REGISTRY_ENTRY_BYTES).byte(OP_I32_MUL);
+    w.byte(OP_I32_CONST).s32(CORE_REGISTRY_ENTRIES_ADDR).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+    w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(1);
+    // low word mismatch -> next entry
+    w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_NE).byte(OP_BR_IF).u32(0);
+    // high word mismatch -> next entry
+    w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(4);
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_I64_CONST).s64(32n).byte(OP_I64_SHR_U).byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_NE).byte(OP_BR_IF).u32(0);
+    // hit: the entry's canonical id is the answer
+    w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(8).byte(OP_RETURN);
+    w.byte(OP_END); // loop
+    w.byte(OP_END); // block
+    // capacity: a full registry answers 0 — the loader's refusal names it
+    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_REGISTRY_MAX_ENTRIES).byte(OP_I32_GE_U);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(0).byte(OP_RETURN);
+    w.byte(OP_END);
+    // base = ENTRIES + count * 12
+    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_REGISTRY_ENTRY_BYTES).byte(OP_I32_MUL);
+    w.byte(OP_I32_CONST).s32(CORE_REGISTRY_ENTRIES_ADDR).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+    // *base = hash low word
+    w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_WRAP_I64).byte(OP_I32_STORE).u32(2).u32(0);
+    // *(base+4) = hash high word
+    w.byte(OP_LOCAL_GET).u32(3);
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_I64_CONST).s64(32n).byte(OP_I64_SHR_U).byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_STORE).u32(2).u32(4);
+    // *(base+8) = the minted id: CORE_TYPE_ID_BASE + count
+    w.byte(OP_LOCAL_GET).u32(3);
+    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_TYPE_ID_BASE).byte(OP_I32_ADD);
+    w.byte(OP_I32_STORE).u32(2).u32(8);
+    // *COUNT_ADDR = count + 1
+    w.byte(OP_I32_CONST).s32(CORE_REGISTRY_COUNT_ADDR);
+    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+    // answer the minted id
+    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_TYPE_ID_BASE).byte(OP_I32_ADD).byte(OP_END);
+    bodies.push(registryBytes.bytes);
   }
   const codePayload = new ByteWriter();
   codePayload.u32(bodies.length);

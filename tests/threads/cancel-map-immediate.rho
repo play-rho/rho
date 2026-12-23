@@ -1,0 +1,124 @@
+// The cancellation proof, the earliest edge: the request lands BEFORE the
+// first chunk is published, and the run drains whole — zero kernels run,
+// every barrier answers, the pool exits clean.
+//
+// THE SHAPE. Ten chunks of ten elements (100 total, CHUNK=10) would map
+// through the pool; main sets the cancellation flag (parallel.cancelRun)
+// right after the sentinel setup, before the first publish. Every chunk
+// from the first onward drains: the workers observe the flag at their
+// chunk boundary and arrive EMPTY (no kernel — the cooperative point),
+// the machinery keeps draining so the barrier stays balanced, and main
+// copies nothing out — nothing was mapped.
+//
+// THE PROOF. Three facts hold in every round, whatever the scheduler did:
+// (1) no output cell was ever touched — all 100 keep the sentinel -1;
+// (2) the workers ran no kernel anywhere (the worked counters read 0 and
+// 0); (3) the protocol ends clean — every chunk's barrier answers, the
+// shutdown drains, both done flags answer, the run exits 0. A cancel that
+// arrives before any work is the run's ordinary end, not a stuck pool.
+//
+// Layout (the program's data area, parallel.dataBase() onward): the
+// input staging at +0 (10 words, bytes 0..39), the output at +48 (100
+// words, bytes 48..447 — one gap word keeps the two apart), the two
+// workers' done flags at +448 (+0, +4), the workers' worked counters at
+// +456 (+0, +4).
+import "std/atomic";
+import "std/parallel";
+
+const CHUNK: i32 = 10;
+
+const TOTAL: i32 = 100;
+
+const CHUNKS: i32 = 10;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let data = parallel.dataBase();
+  let flags = data + 448;
+  let worked = data + 456;
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      running = false;
+    } else if parallel.cancelRequested() != 0 {
+      // The cooperative boundary: a cancelled chunk runs no kernel — the
+      // arrival keeps the barrier balanced so main's waitChunk answers
+      // while the run drains.
+      parallel.arrive(2);
+      seen = seq;
+    } else {
+      let count = parallel.currentCount();
+      let start = parallel.sliceStart(count, 2, workerId);
+      let len = parallel.sliceLen(count, 2, workerId);
+      let out = data + 48;
+      let mut i = 0;
+      while i < len {
+        atomic.storeI32(
+          out + ((seq - 1) * CHUNK + start + i) * 4,
+          atomic.loadI32(data + (start + i) * 4) * 2 + 1,
+        );
+        i += 1;
+      }
+      atomic.addI32(worked + workerId * 4, 1);
+      parallel.arrive(2);
+      seen = seq;
+    }
+  }
+  parallel.signalDone(flags + workerId * 4);
+  0
+}
+
+fn main() -> i32 {
+  let data = parallel.dataBase();
+  let staging = data;
+  let out = data + 48;
+  let flags = data + 448;
+  let worked = data + 456;
+  // The sentinels first: every output cell reads -1 until a kernel maps it.
+  let mut i = 0;
+  while i < TOTAL {
+    atomic.storeI32(out + i * 4, -1);
+    i += 1;
+  }
+  // The request before the first publish: nothing will ever map.
+  parallel.cancelRun();
+  let mut chunk = 0;
+  while chunk < CHUNKS {
+    // The inputs still copy in (main's half of the recipe is unchanged);
+    // the workers answer every publish with an empty arrival.
+    let count = parallel.chunkLen(TOTAL, CHUNK, chunk);
+    let mut i = 0;
+    while i < count {
+      let e = chunk * CHUNK + i;
+      atomic.storeI32(staging + i * 4, e);
+      i += 1;
+    }
+    parallel.publishChunk(chunk + 1, count);
+    parallel.waitChunk();
+    chunk += 1;
+  }
+  parallel.shutdown();
+  parallel.waitDone(flags);
+  parallel.waitDone(flags + 4);
+  // The whole verification after the shutdown: nothing was mapped — all
+  // 100 cells keep their sentinel — and neither worker ran the kernel
+  // once.
+  let mut e = 0;
+  while e < TOTAL {
+    let got = atomic.loadI32(out + e * 4);
+    if got != -1 {
+      println("touched at ${e}: ${got}");
+      return 1;
+    }
+    e += 1;
+  }
+  let w0 = atomic.loadI32(worked);
+  let w1 = atomic.loadI32(worked + 4);
+  println("cancel=ok prefix=0 w0=${w0} w1=${w1}");
+  if w0 != 0 || w1 != 0 {
+    return 1;
+  }
+  0
+}

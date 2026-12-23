@@ -149,7 +149,7 @@ export function typedExternImports(
    * one reference per crossing, the object carries the namespace rank at
    * +12 and the id at +16 (the record's own numbers), the pointer returns.
    */
-  const makeHandle = (value: Extract<RhoAbiValueType, { kind: "handle" }>, obj: unknown, key: string): number => {
+  const makeHandle = (value: Extract<RhoAbiValueType, { kind: "extern-handle" }>, obj: unknown, key: string): number => {
     const fn = instance?.exports["rho_abi_alloc_obj"];
     if (typeof fn !== "function") {
       throw new TypeError(`${key}: the module exports no rho_abi_alloc_obj — a handle result cannot materialize`);
@@ -177,7 +177,7 @@ export function typedExternImports(
   };
 
   /** Resolve one handle pointer to its host object (the table's row). */
-  const readHandle = (value: Extract<RhoAbiValueType, { kind: "handle" }>, ptr: number): unknown => {
+  const readHandle = (value: Extract<RhoAbiValueType, { kind: "extern-handle" }>, ptr: number): unknown => {
     const { view } = views();
     const id = view.getInt32(ptr + 16, true);
     const row = handleTable.get(id);
@@ -206,7 +206,7 @@ export function typedExternImports(
    */
   const decodeParam = (value: RhoAbiValueType, ptr: number): unknown => {
     const { view, bytes } = views();
-    if (value.kind === "handle") {
+    if (value.kind === "extern-handle") {
       // The id word resolves through the table — the object the host
       // passed in answers identity (the same object out).
       return readHandle(value, ptr);
@@ -292,7 +292,7 @@ export function typedExternImports(
   /** Marshal one rich result into the pointer the module receives. */
   const result = (value: RhoAbiValueType, key: string, ret: unknown): number => {
     if (ret === null || ret === undefined) return 0;
-    if (value.kind === "handle") {
+    if (value.kind === "extern-handle") {
       return makeHandle(value, ret, key);
     }
     if (value.kind === "string") {
@@ -430,6 +430,7 @@ export function typedExternImports(
       return obj;
     }
     return buildErrArm("Error", String(ret));
+
   };
 
   /**
@@ -606,6 +607,7 @@ export function typedExternImports(
     };
     fnRegistry.register(cb, env, cb);
     return cb;
+
   };
 
   const imports: WebAssembly.Imports = {};
@@ -695,7 +697,7 @@ export function typedExternImports(
   // table's live entries; an unknown id answers the count unchanged (the
   // release is idempotent, exactly like the closure door's).
   const carriesHandles = declared.some(
-    (imp) => imp.params.some((p) => p.kind === "handle") || imp.result?.kind === "handle",
+    (imp) => imp.params.some((p) => p.kind === "extern-handle") || imp.result?.kind === "extern-handle",
   );
   if (carriesHandles) {
     imports.rho = imports.rho ?? {};

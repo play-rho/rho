@@ -86,12 +86,10 @@ fn firstDiff(want: Array[f32], got: Array[f32]) -> i32 {
   if want.len() != got.len() {
     return -2;
   }
-  let mut i = 0;
-  while i < want.len() {
+  for i in 0..want.len() {
     if want[i] != got[i] {
       return i;
     }
-    i += 1;
   }
   -1
 }
@@ -163,7 +161,7 @@ fn main() -> i32 {
   let hot = audio.Clip { samples: hotSamples, rate: 8000, channels: 1 };
   match audio.resample(hot, 8000) {
     Result.Ok(r) => {
-      test.eqF64(s, "clamp top", 1.0, r.samples[0] as f64);
+      test.eqF64(s, "clamp top", 1.0, r.samples[0]);
     },
     Result.Err(_) => {
       test.isTrue(s, "clamp top refused", false);
@@ -173,7 +171,7 @@ fn main() -> i32 {
   let cold = audio.Clip { samples: coldClip, rate: 8000, channels: 1 };
   match audio.resample(cold, 8000) {
     Result.Ok(r) => {
-      test.eqF64(s, "clamp bottom", 0.0 - 1.0, r.samples[0] as f64);
+      test.eqF64(s, "clamp bottom", 0.0 - 1.0, r.samples[0]);
     },
     Result.Err(_) => {
       test.isTrue(s, "clamp bottom refused", false);

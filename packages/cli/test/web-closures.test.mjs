@@ -160,11 +160,20 @@ describe("web glue: closures out", () => {
     });
   });
 
-  it("the capability list records fn-values and the module exports the invoke pair", async () => {
+  it("the capability list records fn-values and the doors stay off the declared API", async () => {
     await inScratch(async (dir) => {
-      const { app } = await buildAndLoad(dir, LISTENER_SOURCE, noopHost());
-      assert.equal(typeof app.rho_invoke, "function", "rho_invoke exports");
-      assert.equal(typeof app.rho_js_release, "function", "rho_js_release exports");
+      const { app, dts } = await buildAndLoad(dir, LISTENER_SOURCE, noopHost());
+      // The protocol's own names are the module's doors, never the declared
+      // API: the callable the host receives works through them (the first
+      // pin fires it), and the surface carries neither the doors nor any
+      // rho_* identifier (the .d.ts law).
+      assert.equal(typeof app.rho_invoke, "undefined", "rho_invoke is a door, not an API method");
+      assert.equal(typeof app.rho_js_release, "undefined", "rho_js_release is a door, not an API method");
+      const declared = dts
+        .split("\n")
+        .filter((l) => !l.trim().startsWith("//") && !l.trim().startsWith("/*") && !l.trim().startsWith("*"))
+        .join("\n");
+      assert.doesNotMatch(declared, /\brho_\w+/, "the declarations carry no rho_* identifier");
       // doc --capabilities names the policy (the same section the page documents)
       const doc = rho("doc", join(dir, "mod.rho"), "--capabilities");
       assert.equal(doc.status, 0, doc.stderr);

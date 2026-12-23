@@ -1749,6 +1749,13 @@ return class extends Base {
       if (moduleOfName(item.name) !== "") continue;
       this.exportMode = "explicit";
       if (item.kind === "FnDecl") {
+        if (attr.mode !== undefined) {
+          this.error(
+            `#[export(${attr.mode})] on '${item.name}' — the face form names a TYPE's crossing (how an annotated struct's instances cross the boundary); a function export has one form — drop the parentheses, or rename with #[export("jsName")]`,
+            item.nameSpan,
+            "E0225",
+          );
+        }
         if (!item.isPub) {
           this.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0225", {
             data: { fix: "make-pub", name: item.name, kind: "function" },
@@ -1766,6 +1773,25 @@ return class extends Base {
           item.nameSpan,
           "E0225",
         );
+      }
+      // The handle face is a heap struct's face: an enum's instances are
+      // tagged values and a value struct's are inline member groups — neither
+      // has an identity the host can hold, so the handle spelling on either
+      // refuses here and the mark resolves to the value face downstream.
+      if (attr.mode === "handle") {
+        if (item.kind === "EnumDecl") {
+          this.error(
+            `#[export(handle)] on '${item.name}' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face`,
+            item.nameSpan,
+            "E0225",
+          );
+        } else if (item.kind === "StructDecl" && (item as StructDecl).isValue === true) {
+          this.error(
+            `#[export(handle)] on '${item.name}' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face`,
+            item.nameSpan,
+            "E0225",
+          );
+        }
       }
       if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
         if (!item.isPub) {

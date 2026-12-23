@@ -80,10 +80,15 @@ export const traits = [
   // A clean run files and removes its entries: zero live, zero table entries,
   // and the zero-cost-when-off law — a build without the flag is
   // byte-identical to the default and leaves the state cells zeroed. The
-  // item escapes into `sink` so the allocation survives escape promotion
-  // (an unused constructor dissolves into frame slots and there is no table
-  // to reserve) and still dies at main's scope end.
-  ["alloclog/clean-exit-empty", 'struct Item { v: i32 }\nfn sink(n: Item) -> i32 { n.v }\nfn main() -> i32 {\n  let i = Item { v: 1 };\n  if i.v != 1 {\n    return 1;\n  }\n  sink(i);\n  0\n}\n', "ALLOCLOG", { want: 0, live: 0, sites: [], plainBytesEqual: true }],
+  // item escapes through an array store so the allocation survives escape
+  // promotion and the table has a site to reserve, then dies with the array
+  // at main's scope end. Re-record mover: item 99's escape widening (lane
+  // widen99, commit 2883099f) dissolves a constructor consumed only by a
+  // by-value call argument into frame slots in both builds — the old
+  // `sink(i)` shape allocates nothing and reserves no table — and the
+  // in-repo law re-recorded to this same array-store shape in
+  // packages/compiler/test/alloc-log.test.ts with the widening named.
+  ["alloclog/clean-exit-empty", 'struct Item { v: i32 }\nfn main() -> i32 {\n  let mut xs: Array[Item] = Array.new();\n  let i = Item { v: 1 };\n  xs.push(i);\n  if xs.get(0).v != 1 {\n    return 1;\n  }\n  0\n}\n', "ALLOCLOG", { want: 0, live: 0, sites: [], plainBytesEqual: true }],
   // A weak carried inside an Option inside an enum payload, moved out through
   // a match: the move must keep the weak count honest, and the upgrade must
   // fail once the pointee's last strong is gone.

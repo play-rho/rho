@@ -36,7 +36,17 @@
  * and heap values — wrong arities, wrong elements named at their index
  * (`xs[1]`, `t.0`) and table position (`#N.key`, `#N`), wrong table classes,
  * lying `size` properties, always through the same JS mirror that predicts
- * the exact `parameter 'p…path'` message (the ABI v2 source label).
+ * the exact `parameter 'p…path'` message (the ABI v2 source label). The
+ * throws battery (item 82) extends the import module with a `throws` extern
+ * and hammers the catch law: the Err arm's two facts (the constructor name
+ * and the message text; a non-Error throw rides `typeof`/`String`), the Ok
+ * arm, and the poisoned Ok arm's refusal naming the import and the Ok arm
+ * over an in-code-audited garbage pool (the rich-result garbage with its
+ * valid-i32 entries removed), on fresh instances — the raising call takes
+ * the trap unwind. The value-mode battery (item 82) builds a PROJECT (the
+ * `[web.results]` manifest table is project-shaped) and pins the law the
+ * mode must not have changed: every argument still checked before anything
+ * crosses, both arms answering as values, the leak law on both.
  *
  * Laws, per call:
  *   - Malformed input ALWAYS raises exactly a TypeError whose message names
@@ -65,7 +75,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
@@ -631,10 +641,23 @@ const IMPORT_MODULE_SOURCE = [
   'extern "env" fn rows() -> Array[byte];',
   'extern "env" fn flip(t: bool) -> bool;',
   'extern "env" fn note(n: i32);',
+  // The `throws` extern (item 82): the boundary's catch law. The wrapper
+  // catches the host's exception and answers the auto `Result[i32, JsError]`
+  // — the Ok arm the declared return, the Err arm `JsError { name, message }`
+  // built from the thrown value. `probeParse` is the export the battery
+  // drives: it observes both arms as a string the harness pins.
+  'extern "dom" throws fn parse(s: string) -> i32;',
   "pub fn drive(s: string, b: Bytes, t: bool, n: i32) -> i32 {",
   "  let f = fetch(b);",
   "  let mut total = shout(s) + f.len() + rows().len() + n + (if flip(t) { 1 } else { 0 });",
   "  total",
+  "}",
+  "pub fn probeParse(s: string) -> string {",
+  "  let r = parse(s);",
+  "  match r {",
+  '    Ok(v) => "ok",',
+  '    Err(e) => e.name + "|" + e.message,',
+  "  }",
   "}",
   "fn main() -> i32 { 0 }",
   "",
@@ -643,7 +666,16 @@ const IMPORT_MODULE_SOURCE = [
 // The build for the import fuzz: same one-build-at-top-level shape as the
 // export fuzz above.
 // The per-call override the host fns answer with (null/undefined = honest).
-const importOverride = { fetch: null, rows: null, flip: undefined };
+// `parseThrow` (a thrown value) and `parseOk` (the Ok arm's raw answer) are
+// the throws extern's two poisons — the catch law and the Ok-arm result law.
+const importOverride = { fetch: null, rows: null, flip: undefined, parseThrow: null, parseOk: null };
+
+/** The throws extern's honest host answer (the declared i32 arm). */
+function hostParse(s) {
+  if (importOverride.parseThrow !== null) throw importOverride.parseThrow;
+  if (importOverride.parseOk !== null) return importOverride.parseOk;
+  return s.length;
+}
 let importGlue = null;
 let importBytes = null;
 
@@ -672,6 +704,9 @@ try {
         flip: (t) => (importOverride.flip !== undefined ? importOverride.flip : t),
         note: () => {},
       },
+      dom: {
+        parse: hostParse,
+      },
     },
   });
   // A poisoned host return raises TypeError OUT of the module's own call —
@@ -686,6 +721,61 @@ try {
   rmSync(importDir, { recursive: true, force: true });
 }
 
+// ---------------------------------------------------------------------------
+// The [web.results] value mode (item 82): a per-export Result mode spelled in
+// the manifest's table, so this battery builds a PROJECT (rho.toml +
+// src/main.rho) — the manifest is project-shaped. The named export answers
+// `{ ok: true, value } | { ok: false, error }` on the Err tag instead of
+// throwing the RhoError; the boundary's own TypeError (a caller mistake)
+// stays on the throw channel. The battery pins both arms, the leak law on
+// both, and the argument law the mode must not have changed: nothing crosses
+// before every argument is checked, whatever way the Err answers.
+// ---------------------------------------------------------------------------
+
+const RESULTS_TOML = [
+  "[package]",
+  'name = "results"',
+  'version = "0.1.0"',
+  "",
+  "[web.results]",
+  'checkedDiv = "value"',
+  "",
+].join("\n");
+
+const RESULTS_MODULE_SOURCE = [
+  "pub enum MathErr { Overflow, Negative(string) }",
+  "pub fn checkedDiv(a: i32, b: i32) -> Result[i32, MathErr] {",
+  "  if b == 0 {",
+  '    Err(MathErr.Negative("division by zero"))',
+  "  } else if a == -1 && b == -1 {",
+  "    Err(MathErr.Overflow)",
+  "  } else {",
+  "    Ok(a / b)",
+  "  }",
+  "}",
+  "fn main() -> i32 { 0 }",
+  "",
+].join("\n");
+
+const resultsDir = mkdtempSync(join(SCRATCH_ROOT, "rho-results-fuzz-"));
+let resApp = null;
+let resGlue = null;
+try {
+  writeFileSync(join(resultsDir, "rho.toml"), RESULTS_TOML);
+  mkdirSync(join(resultsDir, "src"), { recursive: true });
+  writeFileSync(join(resultsDir, "src", "main.rho"), RESULTS_MODULE_SOURCE);
+  const build = spawnSync(
+    process.execPath,
+    [CLI, "build", "-o", "out.wasm", "--web"],
+    { encoding: "utf8", cwd: resultsDir },
+  );
+  assert.equal(build.status, 0, `results fuzz build failed: ${build.stderr}`);
+  resGlue = await import(pathToFileURL(join(resultsDir, "out.js")));
+  resApp = await resGlue.loadOut(readFileSync(join(resultsDir, "out.wasm")));
+} finally {
+  rmSync(resultsDir, { recursive: true, force: true });
+}
+
 
 // Garbage for a rich result: never null/undefined (the failure law), never a
 // valid shape — every entry must raise the wrapper's TypeError.
@@ -693,6 +783,19 @@ const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("f
   new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
 // null/undefined absent: the allocation-failure report, never garbage
 const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
+
+// The throws extern's Ok-arm garbage: the rich-result garbage audited against
+// the DECLARED return's own law (parse returns i32, so 42 and -0 are VALID
+// answers the boundary must accept — the audit removes exactly those two, and
+// every remaining entry must raise the wrapper's TypeError naming the Ok arm).
+const OK_GARBAGE = RESULT_GARBAGE.filter(
+  (v) => !(typeof v === "number" && Number.isSafeInteger(v) && v >= -2147483648 && v <= 2147483647),
+);
+assert.deepEqual(
+  RESULT_GARBAGE.filter((v) => !OK_GARBAGE.includes(v)),
+  [42, -0],
+  "the Ok-arm audit removes exactly the pool's valid-i32 entries",
+);
 const VALID_RESULT_POOLS = {
   string: ["", "rho", "héllo → 🎉"],
   Uint8Array: [new Uint8Array(0), new Uint8Array([1, 2, 3]), new Uint8Array([255, 0, 128])],
@@ -708,6 +811,9 @@ async function freshImport() {
         rows: () => (importOverride.rows !== null ? importOverride.rows : new Uint8Array(0)),
         flip: (t) => (importOverride.flip !== undefined ? importOverride.flip : t),
         note: () => {},
+      },
+      dom: {
+        parse: hostParse,
       },
     },
   });
@@ -794,6 +900,236 @@ describe("boundary fuzz: the extern wrappers' host-return validation under seede
     assert.equal(im.liveObjects(), 0);
     importOverride.fetch = null;
     importOverride.rows = null;
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The `throws` extern (item 82): the boundary's catch law under seeded
+// garbage. The wrapper catches the host's exception and answers the auto
+// `Result[i32, JsError]` — the module never sees the throw, only the Err
+// arm's two facts (the constructor name and the message text; a non-Error
+// throw rides `typeof`/`String`). The Ok arm is the host's plain answer,
+// validated through the result descriptor BEFORE anything is built — a
+// wrong-shaped return raises the same TypeError naming the import the
+// unmarked wrappers raise, and the raising call takes the trap unwind (the
+// fresh-instance law). The security review rides this battery: the host's
+// exception never escapes as a trap, and only the two string facts cross.
+// ---------------------------------------------------------------------------
+
+describe("boundary fuzz: the throws extern's catch law under seeded garbage", () => {
+  /** The canonical answers, pinned before and re-pinned after the fuzz. */
+  function assertThrowsCanonical(where) {
+    importOverride.parseThrow = null;
+    importOverride.parseOk = null;
+    assert.equal(im.probeParse("hi"), "ok", `${where}: the Ok arm carries the host's answer`);
+    assert.equal(im.probeParse(""), "ok", `${where}: the empty string's 0-length answer is an Ok`);
+    importOverride.parseThrow = new TypeError("bad input: boom");
+    assert.equal(im.probeParse("boom"), "TypeError|bad input: boom", `${where}: the catch names the constructor`);
+    importOverride.parseThrow = 42;
+    assert.equal(im.probeParse("boom"), "number|42", `${where}: a non-Error throw rides typeof/String`);
+    importOverride.parseThrow = {};
+    assert.equal(im.probeParse("boom"), "object|[object Object]", `${where}: an object throw's two facts only`);
+    importOverride.parseThrow = null;
+    assert.equal(im.liveObjects(), 0, `${where}: caught and Ok calls leave nothing live`);
+  }
+
+  it("pins the catch law, the facts law and the Ok arm before the fuzz", () => {
+    assertThrowsCanonical("before");
+    // The caught exception crosses as the Err arm's two strings — the
+    // thrown object itself (its stack, its own properties) never crosses.
+    // A caller mistake on the probe's own parameter keeps the argument law.
+    let outcome;
+    try {
+      im.probeParse(42);
+    } catch (e) {
+      outcome = e;
+    }
+    assert.ok(outcome instanceof TypeError, "a caller mistake stays a TypeError");
+    assert.equal(outcome.message, `probeParse: parameter 's' must be a string`);
+    assert.equal(im.liveObjects(), 0);
+    assertThrowsCanonical("after pins");
+  });
+
+  it("seeds 1..200: a poisoned Ok arm raises on a fresh instance; the catch law holds on the pristine one", async () => {
+    assertThrowsCanonical("fuzz start");
+    let calls = 0;
+    const t0 = Date.now();
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      // (1) The poisoned Ok arm: the wrapper's checkV runs before any
+      // build, the raise takes the module call's unwind, and what the call
+      // already allocated stays stranded — the fresh-instance law.
+      importOverride.parseOk = r.pick(OK_GARBAGE);
+      calls++;
+      const fresh = await freshImport();
+      let outcome;
+      let threw = false;
+      try {
+        fresh.probeParse("s");
+      } catch (e) {
+        threw = true;
+        outcome = e;
+      }
+      assert.ok(threw, `seed ${seed}: a poisoned Ok arm must raise`);
+      assert.ok(outcome instanceof TypeError, `seed ${seed}: expected TypeError, got ${outcome?.constructor?.name}: ${outcome?.message}`);
+      assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `seed ${seed}: a wasm trap escaped the wrapper`);
+      assert.equal(
+        outcome.message,
+        `dom.parse: parameter 'result (Ok)' must be ${PHRASE_I32}`,
+        `seed ${seed}: the refusal names the import and the Ok arm`,
+      );
+      importOverride.parseOk = null;
+      // (2) The catch row on the pristine instance: a seeded throw shape
+      // lands as exactly the two facts, nothing live.
+      importOverride.parseThrow = seed % 3 === 0 ? 42 : seed % 3 === 1 ? new TypeError("bad input: boom") : {};
+      const want = seed % 3 === 0 ? "number|42" : seed % 3 === 1 ? "TypeError|bad input: boom" : "object|[object Object]";
+      calls++;
+      assert.equal(im.probeParse("boom"), want, `seed ${seed}: the catch law's facts`);
+      assert.equal(im.liveObjects(), 0, `seed ${seed}: the caught Err's tree released cleanly`);
+      importOverride.parseThrow = null;
+      // (3) The Ok row: the honest answer crosses wrapped.
+      calls++;
+      assert.equal(im.probeParse("hi"), "ok", `seed ${seed}: the Ok arm`);
+      assert.equal(im.liveObjects(), 0, `seed ${seed}: the Ok arm leaves nothing live`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertThrowsCanonical("after");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`THROWS FUZZ OK — 200 seeds, ${calls} throws-extern calls, ${seconds}s`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The [web.results] value mode's battery: both arms answer as values, the
+// caller mistake stays a TypeError, and nothing crosses before every
+// argument is checked — the mode changes how the Err ANSWERS, never what
+// crosses or when. The export's body is total for every VALID input the
+// battery feeds: the seeded b pool never carries 0 (the Negative arm rides
+// explicit pins) or -1 (with a = i32.MIN the division itself would trap —
+// the wasm i32.div_s overflow the module's own law does not cover).
+// ---------------------------------------------------------------------------
+
+const RESULTS_VALID_A = [0, 5, -2, 7, 2147483647, -2147483648];
+const RESULTS_VALID_B = [2, -2, 3, 7];
+
+/** The module's arm, mirrored: which arm answers and with what payload. */
+function checkedDivExpect(a, b) {
+  if (b === 0) return { ok: false, payload: { tag: "Negative", f0: "division by zero" } };
+  if (a === -1 && b === -1) return { ok: false, payload: "Overflow" };
+  // An i32 division has no signed zero: trunc(0 / -2) is -0, the wasm
+  // quotient is 0 — the `+ 0` normalizes the float artifact away.
+  return { ok: true, value: Math.trunc(a / b) + 0 };
+}
+
+describe("boundary fuzz: the [web.results] value mode's argument law", () => {
+  /** A short rendering of an argument tuple for failure messages. */
+  function argSummary(args) {
+    return args
+      .map((a) => {
+        if (typeof a === "bigint") return `${a}n`;
+        if (typeof a === "number") return String(a);
+        if (a === null) return "null";
+        if (a === undefined) return "undefined";
+        if (typeof a === "string") return JSON.stringify(a);
+        if (typeof a === "function") return "fn";
+        if (typeof a === "symbol") return "symbol";
+        if (Array.isArray(a)) return "[]";
+        if (a instanceof ArrayBuffer) return "ArrayBuffer";
+        if (ArrayBuffer.isView(a)) return a.constructor.name;
+        return typeof a;
+      })
+      .join(", ");
+  }
+
+  /** One caller mistake: exactly the argument law's TypeError, nothing live. */
+  function resultsCallLaw(args, firstBad) {
+    const at = `checkedDiv(${argSummary(args)})`;
+    let outcome;
+    let threw = false;
+    try {
+      resApp.checkedDiv(...args);
+    } catch (e) {
+      threw = true;
+      outcome = e;
+    }
+    assert.ok(threw, `${at}: the caller mistake must raise`);
+    assert.ok(outcome instanceof TypeError, `${at}: expected TypeError, got ${outcome?.constructor?.name}: ${outcome?.message}`);
+    assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `${at}: a wasm trap escaped the boundary`);
+    assert.equal(
+      outcome.message,
+      `checkedDiv: parameter '${firstBad === 0 ? "a" : "b"}' must be ${PHRASE_I32}`,
+      `${at}: the mode must not have changed the argument law`,
+    );
+    assert.equal(resApp.liveObjects(), 0, `${at}: a rejected call must leave nothing live`);
+  }
+
+  /** Both arms and the leak law, pinned before and re-pinned after the fuzz. */
+  function assertResultsCanonical(where) {
+    assert.deepEqual(resApp.checkedDiv(84, 2), { ok: true, value: 42 }, `${where}: the Ok arm answers the value`);
+    const miss = resApp.checkedDiv(1, 0);
+    assert.equal(miss.ok, false, `${where}: the business failure answers, not throws`);
+    assert.ok(miss.error instanceof resGlue.OutRhoError, `${where}: the Err arm rides the RhoError carrier`);
+    assert.equal(miss.error.name, "RhoError", `${where}: the carrier's name`);
+    assert.deepEqual(miss.error.payload, { tag: "Negative", f0: "division by zero" }, `${where}: the converted Err value`);
+    const over = resApp.checkedDiv(-1, -1);
+    assert.equal(over.ok, false, `${where}: the Overflow arm answers too`);
+    assert.equal(over.error.payload, "Overflow", `${where}: a payload-less variant carries its name`);
+    assert.equal(resApp.liveObjects(), 0, `${where}: both arms released the result object`);
+  }
+
+  it("pins both arms and the caller-mistake law before the fuzz", () => {
+    assertResultsCanonical("before");
+    resultsCallLaw(["one", 2], 0);
+    resultsCallLaw([1.5, 2], 0);
+    resultsCallLaw([2 ** 31, 2], 0);
+    resultsCallLaw([7, NaN], 1);
+    resultsCallLaw([7, 42n], 1);
+    resultsCallLaw([7, null], 1);
+    // The truncated call: the missing tail position is named.
+    resultsCallLaw([7], 1);
+    assertResultsCanonical("after pins");
+  });
+
+  it("seeds 1..200: the arms answer as values and hostile arguments still raise TypeError", () => {
+    assertResultsCanonical("fuzz start");
+    let calls = 0;
+    const t0 = Date.now();
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      // (1) The valid row: either arm, the mirror's expectation, nothing live.
+      const a = r.pick(RESULTS_VALID_A);
+      const b = r.pick(RESULTS_VALID_B);
+      const want = checkedDivExpect(a, b);
+      calls++;
+      const out = resApp.checkedDiv(a, b);
+      if (want.ok) {
+        assert.deepEqual(out, { ok: true, value: want.value }, `seed ${seed}: the Ok arm's value`);
+      } else {
+        assert.equal(out.ok, false, `seed ${seed}: the Err arm answers`);
+        assert.ok(out.error instanceof resGlue.OutRhoError, `seed ${seed}: the carrier`);
+        assert.deepEqual(out.error.payload, want.payload, `seed ${seed}: the Err payload`);
+      }
+      assert.equal(resApp.liveObjects(), 0, `seed ${seed}: the answered arm released cleanly`);
+      // (2) The hostile row: one garbage position (valid elsewhere, or both
+      // garbage — the FIRST malformed position is named), the exact TypeError.
+      calls++;
+      const ga = r.pick(GARBAGE.i32);
+      const gb = r.pick(GARBAGE.i32);
+      const both = r.chance(0.3);
+      const args = both ? [ga, gb] : r.chance(0.5) ? [ga, b] : [a, gb];
+      const firstBad = [malformedOf("i32", args[0]), malformedOf("i32", args[1])].findIndex((m) => m !== undefined);
+      assert.ok(firstBad === 0 || firstBad === 1, `seed ${seed}: the mirror predicted a valid call — pool drift`);
+      resultsCallLaw(args, firstBad);
+      // (3) The truncated call, occasionally: the missing tail position.
+      if (r.chance(0.3)) {
+        calls++;
+        resultsCallLaw([a], 1);
+      }
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertResultsCanonical("after");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`RESULTS FUZZ OK — 200 seeds, ${calls} value-mode calls, ${seconds}s`);
   });
 });
 
@@ -1997,6 +2333,155 @@ describe("boundary fuzz: the fn-value callables' invoke validation under seeded 
     const seconds = ((Date.now() - t0) / 1000).toFixed(1);
     console.log(
       `FN FUZZ OK — seeds 1..${seeds}, ${calls} callable invocations ` +
+        `(${rejected} rejected by TypeError), ${seconds}s${seeds < 250 ? `, budget stopped the run after seed ${seeds}` : ""}`,
+    );
+  });
+});
+
+
+// --- The handle face (item 81) -------------------------------------------
+//
+// The handle module: one `#[export(handle)]` struct whose `pub` methods
+// carry the boundary's arg kinds the face's methods cross (an i32, an i64,
+// a string, a Bytes). The battery hammers every method with the same
+// seeded garbage the export battery uses — a malformed argument raises
+// TypeError naming the method and the position, a disposed self refuses by
+// name, and every outcome (valid or refused) leaves the module's live
+// count exactly where the handle's own bookkeeping put it.
+
+const HANDLE_MODULE_SOURCE = [
+  "#[export(handle)]",
+  "pub struct Hud {",
+  "  base: i32,",
+  "  tag: string,",
+  "}",
+  "",
+  "impl Hud {",
+  "  pub fn scale(self, k: i32) -> i32 {",
+  "    self.base * k",
+  "  }",
+  "",
+  "  pub fn mix(self, n: i64, s: string) -> string {",
+  '    s',
+  "  }",
+  "",
+  "  pub fn count(self, b: Bytes) -> i32 {",
+  "    b.len() as i32",
+  "  }",
+  "}",
+  "",
+  "fn main() -> i32 { 0 }",
+  "",
+].join("\n");
+
+const handleDir = mkdtempSync(join(SCRATCH_ROOT, "rho-handle-fuzz-"));
+let handleGlue = null;
+let handleWasmBytes = null;
+try {
+  const rhoFile = join(handleDir, "handlemod.rho");
+  writeFileSync(rhoFile, HANDLE_MODULE_SOURCE);
+  const build = spawnSync(
+    process.execPath,
+    [CLI, "build", rhoFile, "-o", join(handleDir, "handlemod.wasm"), "--web"],
+    { encoding: "utf8" },
+  );
+  assert.equal(build.status, 0, `handle fuzz build failed: ${build.stderr}`);
+  const glue = await import(pathToFileURL(join(handleDir, "handlemod.js")));
+  handleGlue = glue;
+  handleWasmBytes = readFileSync(join(handleDir, "handlemod.wasm"));
+} finally {
+  rmSync(handleDir, { recursive: true, force: true });
+}
+
+/** The handle face's method table: the JS member, the arg kinds past self, the valid tuple. */
+const HANDLE_METHODS = [
+  { member: "scale", kinds: ["i32"], valid: [3] },
+  { member: "mix", kinds: ["i64", "string"], valid: [7n, "picked"] },
+  { member: "count", kinds: ["Bytes"], valid: [new Uint8Array([1, 2, 3, 4])] },
+];
+
+describe("boundary fuzz: the handle face's methods under seeded garbage", () => {
+  /** A fresh instance plus one live handle; the live baseline is the instance's own object. */
+  async function freshHandleInstance() {
+    const app = await handleGlue.loadHandlemod(handleWasmBytes, {});
+    return app;
+  }
+
+  it(`seeds 1..250: a malformed method call raises TypeError naming the method; a disposed self refuses by name; the handle balances`, async () => {
+    let calls = 0;
+    let rejected = 0;
+    const t0 = Date.now();
+    let seeds = 0;
+    for (let seed = 1; seed <= 250; seed++) {
+      const r = new R(seed);
+      const app = await freshHandleInstance();
+      seeds = seed;
+      const d = app.Hud.new({ base: 5, tag: "t" });
+      const baseline = app.liveObjects();
+      assert.equal(baseline, 2, `seed ${seed}: the object and its string field live`);
+
+      for (const m of HANDLE_METHODS) {
+        const target = (...args) => d[m.member](...args);
+        const kindAt = (i) => m.kinds[i];
+
+        // (1) The valid call: no raise, the live count holds.
+        calls++;
+        target(...m.valid);
+
+        // (2) One poisoned position: the message names the method and the
+        // parameter, with the export vocabulary's own phrase.
+        const at = r.int(0, m.kinds.length - 1);
+        const poisoned = m.valid.slice();
+        poisoned[at] = r.pick(GARBAGE[kindAt(at)]);
+        calls++;
+        rejected++;
+        const want = `Hud.${m.member}: parameter '${m.member === "scale" ? "k" : m.member === "mix" ? (at === 0 ? "n" : "s") : "b"}' must be ${PHRASE[kindAt(at)]}`;
+        let outcome;
+        let threw = false;
+        try {
+          target(...poisoned);
+        } catch (e) {
+          threw = true;
+          outcome = e;
+        }
+        assert.ok(threw, `seed ${seed}: Hud.${m.member} malformed input must raise`);
+        assert.ok(outcome instanceof TypeError, `seed ${seed}: expected TypeError, got ${outcome?.constructor?.name}: ${outcome?.message}`);
+        assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `seed ${seed}: a wasm trap escaped the method`);
+        assert.equal(outcome.message, want, `seed ${seed}: Hud.${m.member} message`);
+
+        // (3) The handle's own state refusals: after dispose, every member
+        // refuses by name, and the count stays released.
+        if (r.chance(0.3)) {
+          const victim = app.Hud.new({ base: 1, tag: "d" });
+          victim.dispose();
+          calls++;
+          rejected++;
+          let disposedOutcome;
+          try {
+            victim[m.member](...m.valid);
+            assert.fail(`seed ${seed}: a disposed handle's method must raise`);
+          } catch (e) {
+            disposedOutcome = e;
+          }
+          assert.ok(disposedOutcome instanceof TypeError, `seed ${seed}: disposed raises TypeError`);
+          assert.match(disposedOutcome.message, /use after dispose/, `seed ${seed}: the disposed refusal names the law`);
+          assert.match(disposedOutcome.message, new RegExp(`Hud\\.${m.member}`), `seed ${seed}: the disposed refusal names the member`);
+          assert.equal(app.liveObjects(), baseline, `seed ${seed}: the disposed instance stays released`);
+        }
+      }
+
+      // (4) Corruption probe: after the seed's garbage, the canonical calls
+      // still answer exactly, and dispose reclaims the object whole.
+      assert.equal(d.scale(3), 15, `seed ${seed} after: scale answers`);
+      assert.equal(d.mix(1n, "again"), "again", `seed ${seed} after: mix answers`);
+      assert.equal(d.count(new Uint8Array([9])), 1, `seed ${seed} after: count answers`);
+      d.dispose();
+      assert.equal(app.liveObjects(), 0, `seed ${seed}: dispose reclaims the handle`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(
+      `HANDLE FUZZ OK — seeds 1..${seeds}, ${calls} method invocations ` +
         `(${rejected} rejected by TypeError), ${seconds}s${seeds < 250 ? `, budget stopped the run after seed ${seeds}` : ""}`,
     );
   });

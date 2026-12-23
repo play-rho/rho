@@ -7,6 +7,7 @@ import { parse, ParseResult } from "./parser.js";
 import type { FnDecl, Item } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
+import { incrementalDebugLevel } from "./incremental.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { devirtualizeCalls } from "./devirt.js";
@@ -550,7 +551,7 @@ function compileChecked(
       : {}),
   };
   const ir = lowerModule(checked, lowerOpts);
-  if (process.env.RHO_INCREMENTAL_DEBUG) {
+  if (incrementalDebugLevel()) {
     // The incremental layer's own trace: the session's counters, one line
     // per compile (the reuse decisions themselves trace under the same env
     // in incremental.ts; a cache the host asked to collect names prints
@@ -1591,7 +1592,8 @@ export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, ABI_RECORD, ABI_VALUE_KIND_CODES, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, isObjectValue, isArrayValue, isCollectionValue, invokeSlotWidth, INVOKE_AREA_BYTES, fnInvokeLayout } from "./abi.js";
-export { doorNameOf, linkImportModule, signatureContentHash, structuralSpelling, fnv1a64Hex, pruneLinkedModule, verifyLinkDoors } from "./link.js";
+export { doorNameOf, linkImportModule, signatureContentHash, structuralSpelling, fnv1a64Hex, pruneLinkedModule, verifyLinkDoors, registerLinkTypes } from "./link.js";
+export type { LinkTypeRegistration } from "./link.js";
 export type { RhoAbiLink, RhoAbiLinkDoor, RhoAbiLinkFuncEdges, RhoAbiCoreRequires } from "./abi.js";
 export { hostFunctionBridge, bridgeValType } from "./hostbridge.js";
 export { OPTIONAL_TABLE_EXPORT } from "./wasm/emit/exportsurface.js";
@@ -1599,7 +1601,7 @@ export type { BridgeValType } from "./hostbridge.js";
 export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind, RhoAbiCollectionKind } from "./abi.js";
 export { generateAbiJson } from "./abijson.js";
 export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
-export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
+export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, CORE_REGISTRY_EXPORT, CORE_TYPE_ID_BASE, CORE_REGISTRY_MAX_ENTRIES, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_COUNT_ADDR, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {

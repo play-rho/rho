@@ -1537,8 +1537,8 @@ fn main() -> i32 {
               checked at the declaration: the integer widths, <code>bool</code> and
               <code>char</code> — the families whose values have compile-time identities. A float
               refuses (its bit pattern is not its value), a string refuses (a heap reference), a
-              composite refuses (no single value to pin) — E0239. A method never declares const
-              parameters of its own (E0239): a method of an impl or ext block reads the
+              composite refuses (no single value to pin) — E0244. A method never declares const
+              parameters of its own (E0244): a method of an impl or ext block reads the
               parameters its owner's pattern already names.
             </li>
             <li>
@@ -1552,14 +1552,14 @@ fn main() -> i32 {
               <code>const N: byte</code> naming the family's domain). A division by a folded zero
               refuses at compile time, a float or string literal refuses (no compile-time
               identity), and a call or a mutable binding refuses by name — every refusal of the
-              family is E0239.
+              family is E0244.
             </li>
             <li>
               The written list maps onto the parameters <strong>in written order</strong>, a
               prefix of them, exactly the type list's positional law — each slot judged by its
               parameter's kind. A <code>const</code> slot takes a constant expression or a bare
               name reading a constant; a type slot takes a type; a constant expression at a type
-              slot and a type at a const slot both refuse (E0239), and a plain type parameter
+              slot and a type at a const slot both refuse (E0244), and a plain type parameter
               named at a const slot refuses with the spelling that works (declare it
               <code>const R: i32</code>).
             </li>
@@ -1592,7 +1592,7 @@ fn main() -> i32 {
               The <code>[T; N]</code> type and the <code>[v; N]</code> repeat count take the same
               grammar everywhere a type is written: <code>N</code> may be a const parameter or a
               constant expression over them (<code>[f64; SIZE * 2]</code>), the length compare
-              sees the folded number, and zero refuses (E0239).
+              sees the folded number, and zero refuses (E0244).
             </li>
             <li>
               <strong>The dimensions law: nothing solves.</strong>
@@ -2733,7 +2733,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0248</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0250</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -3695,7 +3695,8 @@ fn main() -&gt; i32 {
             <code>code</code> to the host: <code>rho run</code> and <code>rho test</code> exit the
             process with it (truncated to the low byte, the way a WASI <code>proc_exit</code>
             truncates; the hosts' exit-time leak check does not run — the program ended itself, and
-            its abandoned locals are the abort mode's law until item 129's <code>unwind</code>);
+            its abandoned locals are the abort mode's law; the <code>unwind</code> build mode's
+            pads run the defers and drops on the exit path);
             <code>rho run --wasmtime</code> reaches the engine's own <code>proc_exit</code> through
             the preloaded process bridge and the engine exits natively; a Node embedder (the
             register hook, a library over the generated glue) and the browser get

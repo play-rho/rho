@@ -99,7 +99,7 @@ return class extends Base {
       // the final values ride the extra results back out — so it is an
       // ordinary parameter with no borrowed marking at all.
       if (
-        sig.mutSelf === true &&
+        (sig.mutSelf === true || sig.boundarySelf === true) &&
         param === sig.params[0] &&
         param.name === "self" &&
         !isGroupType(param.type)
@@ -185,6 +185,11 @@ return class extends Base {
     // and roots the dead-code walk at it. The checker validated the shape.
     if (sig.isExport === true) {
       fn.exported = true;
+      // The handle face's receiver: parameter 0 crosses as the boundary's
+      // HANDLE kind — the live pointer the host class holds, forwarded and
+      // tag-spelled, never built or copied (the export surface reads the
+      // mark when it spells the section row).
+      if (sig.boundarySelf === true) fn.handleSelf = true;
       // A `#[export("jsName")]` rename rides the IR: the export section and
       // the `rho_abi` section record the JS-facing name, while the rho-side
       // function name (the IR key, every call site) never changes.
@@ -1154,7 +1159,7 @@ return class extends Base {
     for (const param of fnType.params) {
       const value = invokeSetValue(param);
       if (value === undefined) {
-        // The checker refuses this shape (E0245); the lowering still builds
+        // The checker refuses this shape (E0250); the lowering still builds
         // a body the walk keeps whole — read the parameter as its plain
         // wasm width so every later stage sees a consistent function.
         values.push({ kind: "scalar", name: "i32" });

@@ -24,6 +24,8 @@ export {
   locateDiagnostics,
   compileProgram,
   executeProgram,
+  executeProgramInteractive,
+  jspiAvailable,
   callRhoExport,
   withExecution,
   runProgram,

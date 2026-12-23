@@ -181,6 +181,13 @@ const INTERNAL_EXPORTS = new Set([
   "rho_abi_alloc",
   "rho_abi_free",
   "rho_abi_alloc_obj",
+  // The closures-out pair (1.4) and the handle release door (1.5): the
+  // specification exports the callable and handle surfaces ride — the
+  // protocol's own names, never declared rows (the .d.ts law carries no
+  // rho_* identifier).
+  "rho_invoke",
+  "rho_js_release",
+  "rho_release",
 ]);
 
 /** Options of `walkDeclarableMethods` — all optional. */
@@ -322,6 +329,11 @@ function declarableMethods(
     // surface, keyed by signature content hash) — never a declared API row.
     if (exp.name.startsWith("$")) continue;
     if (INTERNAL_EXPORTS.has(exp.name) && !(opts?.includeMain === true && exp.name === "main")) continue;
+    // A dotted name is the handle face's method row (`Decoder.decode`) —
+    // the class's member, declared by the flavors that read the face; it
+    // never joins the top-level walk, and rho identifiers cannot spell a
+    // dot, so nothing else produces one.
+    if (exp.name.includes(".")) continue;
     if (!TS_IDENTIFIER.test(exp.name) || TS_RESERVED.has(exp.name) || taken.has(exp.name)) {
       skipped.push(exp.name);
       continue;

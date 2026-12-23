@@ -38,6 +38,7 @@ import {
   generateDeclarations,
   linkImportModule,
   pruneLinkedModule,
+  registerLinkTypes,
   instantiateRho,
   locateDiagnostic,
   moduleAtOffset,
@@ -630,8 +631,10 @@ async function loadLinkChain(
   // Every linked dependency against the core: its pruned module's imports
   // (rho.core, the WASI subset it declared) bind here — the same shared
   // memory, the same runtime helpers, so its heap pointers name the core's
-  // bytes and its `$name` doors answer the app's imports.
+  // bytes and its `$name` doors answer the app's imports. The bytes are read
+  // once and reused for the type registration below.
   const depImports: WebAssembly.Imports = {};
+  const depBytes: Uint8Array[] = [];
   for (const dep of manifest.dependencies) {
     // The manifest's wasm path is relative to the manifest's own directory
     // (the app's output directory), spelled that way at the write.
@@ -644,6 +647,7 @@ async function loadLinkChain(
       console.error(`error: failed to read the linked module '${displayPath(depPath)}': ${msg}`);
       process.exit(1);
     }
+    depBytes.push(depWasm);
     // The dependency imports the CORE instance's surface directly (its
     // rho.core key resolves against `core`) — the app's imports of THIS
     // dependency's doors ride the key the manifest names.
@@ -656,6 +660,18 @@ async function loadLinkChain(
   // highest heap-start fact the link manifest carries.
   const heapStart = Math.max(manifest.app.heapStart, ...manifest.dependencies.map((d) => d.heapStart));
   (core.g_heap_ptr as WebAssembly.Global).value = heapStart;
+  // The type registry: every linked module's registry rows resolve through
+  // the core instance's intern, the structural content hash deciding
+  // identity — a type two separately compiled modules describe answers ONE
+  // canonical id (spec/abi.md chapters 4 and 6). The walk runs before the
+  // app instantiates, so a refusal names the chain instead of a run.
+  try {
+    registerLinkTypes(core, depBytes);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: the linked chain's type registration failed: ${msg}`);
+    process.exit(1);
+  }
   return { "rho.core": core, ...depImports };
 }
 

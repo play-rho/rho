@@ -1514,8 +1514,11 @@ describe("browser contract: the closures-out glue in Chrome", () => {
         `(${CLOSURE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
       );
       assert.equal(report.runAnswer, 0, "the registering call runs before any event");
-      assert.equal(report.invokeExported, true, "rho_invoke exports");
-      assert.equal(report.releaseExported, true, "rho_js_release exports");
+      // The protocol's own names are doors, never the declared API surface
+      // (the .d.ts law carries no rho_* identifier): the callable the host
+      // received works through them, and the module object carries neither.
+      assert.equal(report.invokeExported, false, "rho_invoke is a door, not an API method");
+      assert.equal(report.releaseExported, false, "rho_js_release is a door, not an API method");
       assert.deepEqual(
         report.events,
         [{ target: "click", first: "handled", second: "handled" }],
@@ -1523,6 +1526,108 @@ describe("browser contract: the closures-out glue in Chrome", () => {
       );
       assert.deepEqual(report.left, [0], "one release drops the one registration");
       assert.equal(report.live, 0, "the released closure and its capture are reclaimed in Chrome");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+const HANDLE_GLUE_RUNNER = `
+  async (glueText, wasmB64, runtimeB64) => {
+    const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+    const runtimeUrl = URL.createObjectURL(
+      new Blob([Uint8Array.from(atob(runtimeB64), (c) => c.charCodeAt(0))], { type: "text/javascript" }),
+    );
+    const glued = glueText.replaceAll('"@play-rho/runtime"', JSON.stringify(runtimeUrl));
+    const url = URL.createObjectURL(new Blob([glued], { type: "text/javascript" }));
+    try {
+      const mod = await import(url);
+      const m = await mod.load(bytes, {});
+      // The handle face's whole law, in the page: construct live, call the
+      // methods, release once, refuse the use after dispose by name, and
+      // answer the live count at every step.
+      const live0 = m.liveObjects();
+      const d = m.Hud.new({ base: 7, tag: "hi" });
+      const live1 = m.liveObjects();
+      const scale = d.scale(6);
+      const tag = d.tag;
+      d.dispose();
+      const live2 = m.liveObjects();
+      let refused = "";
+      try {
+        d.scale(1);
+      } catch (e) {
+        refused = e instanceof TypeError ? e.message : "not a TypeError: " + e;
+      }
+      const releaseOffSurface = typeof m.rho_release === "undefined";
+      return { live0, live1, scale, tag, live2, refused, releaseOffSurface };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+`;
+
+describe("browser contract: the handle face's glue in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it("constructs live, calls the methods, releases once, and refuses the use after dispose by name", { skip }, async () => {
+    const source = [
+      "#[export(handle)]",
+      "pub struct Hud {",
+      "  base: i32,",
+      "  tag: string,",
+      "}",
+      "",
+      "impl Hud {",
+      "  pub fn scale(self, k: i32) -> i32 {",
+      "    self.base * k",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const compiled = compileOk(source);
+    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
+      module: imp.module,
+      name: imp.name,
+      kind: imp.kind,
+    }));
+    const generated = generateGlue(compiled, imports);
+    assert.ok(generated !== undefined, "the glue generates");
+    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<!doctype html><title>rho glue</title>");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
+    try {
+      const report = await page.evaluate(
+        `(${HANDLE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+      );
+      assert.equal(report.live0, 0, "the load leaves nothing live");
+      assert.equal(report.live1, 2, "the object and its string field live");
+      assert.equal(report.scale, 42, "the method answers through the held pointer");
+      assert.equal(report.tag, "hi", "the field accessor reads");
+      assert.equal(report.live2, 0, "dispose releases: the count returns to zero");
+      assert.match(report.refused, /Hud\.scale/, "the refusal names the member");
+      assert.match(report.refused, /use after dispose/, "the refusal names the law");
+      assert.equal(report.releaseOffSurface, true, "rho_release is a door, not an API method");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

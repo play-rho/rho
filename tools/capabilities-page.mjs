@@ -284,6 +284,15 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  entry-context save stack, the registration table), and its entries");
   lines.push("  save and restore the frame budget per entry depth (chapter 3's");
   lines.push("  entry law).");
+  lines.push("- `handles` — the handle face is present (the handle wave, spec/abi.md");
+  lines.push("  chapter 5): an exported struct's instances cross as live pointers the");
+  lines.push("  host class holds across calls — the type's `pub` inherent methods are");
+  lines.push("  the boundary's method exports (`Type.method`, the exported-type");
+  lines.push("  rows' method table), and the module carries the `rho_release(ptr)`");
+  lines.push("  door, the one-release spelling the class's `dispose()` /");
+  lines.push("  `[Symbol.dispose]()` and the finalizer fallback drive. A handle");
+  lines.push("  parameter is answered with the class's own live instance and checked");
+  lines.push("  against it; a handle result wraps, never copies.");
   lines.push('- `target-wasm` / `target-browser` / `target-node` — the manifest named');
   lines.push("  the build target (`[host] target = \"browser\"`), and the");
   lines.push("  conditional-compilation grammar's `#[cfg(target(…))]` arms were");

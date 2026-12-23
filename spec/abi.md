@@ -73,7 +73,9 @@ them is the package version.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
-  restart and rides the prologue's trailing u16s. A core change is
+  restart and rides the prologue's trailing u16s; the first addition rides
+  **1.1** — the type registry's intern and the provider reserve's registry
+  region (chapter 6). A core change is
   additive within a major (`coreMinor` rises) and breaking across it
   (`coreMajor` rises, and `abiMajor` rises with it — a new core contract
   is a new module format).
@@ -284,6 +286,7 @@ An **EDGE** is one inline leaf or one pool reference:
 | 18 | map | EDGE EDGE — the key type, then the value type (the key law, chapter 5) |
 | 19 | set | EDGE — the element type (the map key law) |
 | 20 | fn | `area:u32`, `count:u32`, then `count` × (`offset:u32` EDGE), then a result flag byte (`1` = result present: EDGE, `resultOffset:u32`; `0` = unit) — the closures-out crossing (chapter 5's fn kind): the invoke area's absolute address, the packed argument slots and the optional answer slot. The slots carry the invoke set's leaf kinds only (no composites, no collections, no nested edges to resolve), so the payload parses inline in signature position and the kind never joins the pool |
+| 21 | handle | `u32 node id` — the referenced struct's pool node (the handle face's positions, chapter 5's handle kind: a handle-exported struct's method receivers). The payload spells the type-ref's own shape, and the edge is alone in referencing ANY id — a handle position may close a shape cycle (the DAG law below), because the receiver never builds the shape from the edge; the range check is the pool's end alone |
 
 The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
 POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
@@ -300,28 +303,38 @@ a tuple interned once would deduplicate an anonymous shape the source
 spells fresh at every site, and the walking kinds' inner `type-ref`s
 still obey the pool's smaller-id law through the pool node whose body
 they ride in. The VALUE-kind alphabet is frozen at this ABI major:
-0..20 assigned (1.2 added 15..19, 1.4 added 20), 21..127 reserved, 128..255 refused;
-a reader meeting a reserved or refused code in edge position refuses
-naming the number, because an unframed edge cannot be skipped.
+0..22 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21, 1.6 added
+22 — the `extern-handle` kind, the `extern "ns" type/class`
+declarations' opaque host-object references), 23..127 reserved,
+128..255 refused; a reader meeting a reserved or refused code in edge
+position refuses naming the number, because an unframed edge cannot be
+skipped.
 
 **The DAG law.** Node id = index in the pool. A by-value edge — a struct
 field, an enum payload slot, an option's inner, a result's ok or err, a
 tuple's element, an array-ref's element, a map's key or value, a set's
 element — references only SMALLER ids, so a by-value cycle is detected in
 O(1) and refuses, naming both node ids. A cycle in a shape goes through a
-type-ref leaf at a HANDLE position — the `by: value|handle` attribute's
-spelling — which may reference any id; *in flight:* the handle attribute
-lands with the handle wave, and until it does today's producer never
-writes a back-reference (the checker refuses recursive shapes at the
-boundary outright, and a link door — the flat set only — carries no
-composite at all).
+HANDLE edge (code 21) — which may reference any id; *in flight:* today's
+producer never writes a back-reference (the checker still refuses
+recursive shapes at the boundary outright — the handle positions it spells
+are the handle face's method receivers, a type's own `self`, and no shape
+record reaches one), and a link door — the flat set only — carries no
+composite at all.
 
 **The exported-type table** (record 5) carries the `#[export]`-annotated
 types' pool ids in the deterministic definition order — the structs in
 declaration order, then the enums — so a host constructs an annotated
 type through `rho_abi_alloc_obj` even when no export's signature
 mentions it (chapter 7's law). A module that annotates no type writes
-the zero count. A row naming an unknown node refuses.
+the zero count. A row naming an unknown node refuses. 1.5 added the FACE
+BYTE each row carries after its id: `0` the value face (the plain
+by-value crossing), `1` the handle face (chapter 5's handle kind) with
+its METHOD TABLE — `u32 methodCount`, then `methodCount` names, each
+naming the wasm export whose signature row spells the method whole (the
+`Type.method` spellings, in declaration order); a reader pairs each name
+with its export row, and a name with no row refuses. A face byte other
+than 0 or 1 refuses, naming the value.
 
 **The link record** (kind 9, library builds only) is the module's offer
 to another rho module. One **door** per host export: the same function
@@ -334,8 +347,8 @@ doors ride the lists the consumer's link prunes from: every function's
 callee set and the data segments it reads, then the module-level kept
 segments, and last the type-registry rows — every pool node's runtime
 tag beside its tag-free structural hash, the pair two separately
-compiled modules compute identically for one shape (chapter 6's link
-law spells what a consumer does with them). A program module writes no
+compiled modules compute identically for one shape (chapter 6's
+registry law spells what the chain does with them). A program module writes no
 link record: its section ends at the optional records.
 
 **The core record** (kind 10, library builds only) names the `rho.core`
@@ -628,15 +641,21 @@ byte-packed array. Every named type a module declares — structs, enums,
 tuples, closure capture layouts — mints the next id from 16 in its own
 compile; the supply is capped at 65536 (the tag word's low half), and
 exceeding it is a compile-time crash, never silent corruption. IDs are
-per-module: generics monomorphize per module — each instantiation of a
-generic gets its own layout and its own id, and the section's composite
-kinds carry the canonical mangled key (`Pair[i32, string]`) so a consumer
-spells the type without re-deriving it. *In flight:* the shared registry a
-dynamic link deduplicates ids through — type identity resolved at
-instantiation (`rho.core.register_type`) by the structural hash the link
-record's registry rows carry — is the handle wave's work; today every
-module owns its id space, and the link's doors cross the flat kinds only
-(chapter 6's case (b)), which need no id agreement.
+per-module — a module's own code and its objects' headers carry its own
+tags, always — and the CROSS-MODULE identity is the registry's (chapter
+6): at instantiation, every linked module's link-record registry rows —
+each pool node's runtime tag beside its tag-free structural content hash —
+resolve through the core instance's intern, and a type two separately
+compiled modules describe answers ONE canonical id, keyed by the
+structural content hash of the type (the type pool's node spelling, never
+a compiler's mangled name). Generics monomorphize per module — each
+instantiation of a generic gets its own layout and its own id, and the
+section's composite kinds carry the canonical mangled key
+(`Pair[i32, string]`) so a consumer spells the type without re-deriving
+it. The link's doors cross the flat kinds only (chapter 6's case (b)),
+whose heap shapes are the built-in tags above — a flat crossing needs no
+id agreement; the canonical ids are the identity a composite crossing and
+the handle surface read.
 
 **Tuples** are structs: anonymous, positional fields named `"0"`, `"1"`,
 ..., same heap layout, same reference-counting, same disposal walk; the
@@ -680,11 +699,16 @@ supported types named and its `.d.ts` is never produced — a weak
 reference, a recursive composite) is outside the boundary set and the
 checker refuses a signature that carries one. A **function type** is a
 boundary value at an EXTERN's parameter position only (the fn kind, the
-law below — an export position refuses naming the cure); a **value
-struct** and an **inline enum** are boundary values under the flat wire
-only (the flat boundary below — the default pointer wire refuses the
-signature, its wording naming the flat cure; a group whose members reach
-another group stays outside on both wires). One table, every cell
+law below — an export position refuses naming the cure); a **handle**
+is a boundary value where the handle face spells it (the handle kind,
+the law below); an **extern handle** — the `extern "ns" type/class`
+declaration's opaque host-object reference — is a boundary value at any
+signature position of an extern door (the extern-handle kind, the law
+below); a **value struct** and an
+**inline enum** are boundary values under the flat wire only (the flat
+boundary below — the default pointer wire refuses the signature, its
+wording naming the flat cure; a group whose members reach another group
+stays outside on both wires). One table, every cell
 round-trip-tested by the glue's suite:
 
 | rho | JavaScript | Generated declaration |
@@ -735,6 +759,7 @@ parsing a message. The declarations spell the union in the export's
 signature and drop the `@throws`. The configuration is strict: a key
 naming no exported function, naming an export whose result is not a
 `Result`, or spelling any mode but `"value"` refuses the build by name.
+
 **The fn kind — closures crossing OUT.** A boundary value whose rho type
 is an `fn` type crosses as TWO i32 slots at the signature position: the
 **boundary thunk's** funcref-table slot, then the closure object pointer
@@ -783,11 +808,56 @@ crossing; the JS-facing shapes carry a `release()` and ride a
 **invoke set** only — the boundary scalars, `string`, `Bytes` and
 `Array[byte]`, packed within the area's 512 bytes; anything richer
 refuses at the declaration naming the set (E0250), and an `fn` value at
-an export position refuses naming the cure (E0244 — the door serves the
+an export position refuses naming the cure (E0249 — the door serves the
 extern side only). An `optional` extern never carries an `fn` parameter
 (the funcref-table dispatch and the registration pair are different
 laws). Both specification names are **frozen now** (chapter 7), and the
 capability list records `fn-values` when any signature carries the kind.
+
+**The handle kind — instances crossing as held pointers.** A
+handle-face struct's instances cross as ONE i32 — the heap object's
+pointer — that a generated JavaScript class holds for as long as the
+host keeps it: the VALUE kind is `handle` (code 21), a signature node
+wrapping the struct's own shape record, spelled at the face's method
+receivers and wherever an export's signature names the type (the
+exported-type table's face byte and method table mark the row, chapter
+7's face law spells the mode). The crossing's laws are three.
+**One release**: the instance lives until its explicit
+`rho_release(ptr)` — the handle surface's name for the same one-strong
+drop `rho_abi_free` serves (the count falls, the ordinary disposal walk
+frees the tree at zero) — and the class guards the second release
+itself: `dispose()`, `[Symbol.dispose]` and the `FinalizationRegistry`
+fallback are the three roads to that one call. **Use after dispose
+refuses by name**: the class keeps the disposed flag beside the
+pointer, and every member — a method, a field accessor, a second
+dispose — checks it first and throws a `TypeError` naming the member
+and the law; the module never sees the call. **The type check**: a
+handle crossing back as a parameter is checked against the instance
+the host holds AND the shape the signature spells — a live instance of
+another face's class refuses naming the expected type, never a raw
+pointer cast. The value view survives the face: `Type.fromValue(obj)`
+builds a live instance from the plain shape the value face would have
+crossed — one class, both spellings. An undisposed instance the host
+drops is the registry's business, and a leak it misses shows in
+`__rho_live_objects`; the capability list records `handles` when any
+type carries the face.
+
+**The extern-handle kind — the host's own objects crossing IN.** An
+`extern "ns" type/class` declaration's value is a reference to ONE host
+object: the module holds it as a `[RC header][namespace][id]` record
+(the host's object-table id at +16, the section's namespace rank at
++12) whose last reference's drop fires the `rho.js_release(id)` import —
+one release per object death, so the host table stays bounded and a
+host GC sees the object exactly as long as rho does. The VALUE kind is
+`extern-handle` (code 22), a signature node carrying the namespace, the
+declared name, the object's runtime tag and the namespace's rank,
+self-delimiting like the fn kind — a host materializes the record with
+`rho_abi_alloc_obj(20, tag)` and writes the two words. The record is
+distinct from the handle face's code 21: that kind's payload is a
+pool-node edge into the module's own type pool (a shape this record has
+no need to name — the object lives on the host side). The kind crosses
+at any extern signature position, nested included; the capability list
+records `extern-handles` when any declaration carries one.
 
 **The composite law.** A struct, enum, Option or Result crosses as ONE i32 —
 the heap-object pointer it already is. On the way in, the host allocates
@@ -1099,6 +1169,33 @@ readable section or link record refuses naming the rebuild
 (`rho build --lib`). Chapter 9 carries what the build writes and what
 `rho run` chains.
 
+**The type registry.** A linked chain resolves its cross-module type
+identity at instantiation, through the core instance. The provider build
+exports `__rho_core_register_type(hash: i64) -> i32` beside its identity
+export — the intern over the STRUCTURAL CONTENT HASH of a shape (chapter
+2's link record carries every pool node's hash beside its module-local
+tag), never a mangled name and never a tag. The chain's loader walks the
+linked modules' registry rows against it in load order: the first
+presentation of a hash mints the next canonical id — ids start at 16, the
+same base a compile's own ids mint from — and every later presentation of
+the same hash answers the same id, so a type two separately compiled
+modules describe resolves to ONE canonical id no matter which module
+claimed it first or what tags their own code carries. A module's own
+objects keep its local tags in the shared heap; the canonical ids are the
+identity the registry answers and a composite crossing reads. The state
+is the provider reserve's fixed region — the provider's own static data
+ends by the count cell at 40956 and the entries sit at 40960, 2048
+shapes of twelve bytes (hash low word, hash high word, id) below the
+dynamic window — zero-initialized, allocator-free, and never touched by a
+heap that starts at the window; a chain that names more shapes than the
+registry holds meets the intern's 0 answer and the loader refuses naming
+the count. The flat doors (case (b)) need none of this — their kinds are
+the built-in tags' shapes, and the hash agreement a door's signature
+already carries is the whole identity a raw crossing needs — so a chain
+of flat doors runs correctly against a core that predates the registry;
+a core lacking the export refuses a chain that registers naming the
+rebuild.
+
 ## 7 · Export naming {#naming}
 
 The export surface has three classes, and the law separates them:
@@ -1118,7 +1215,11 @@ The export surface has three classes, and the law separates them:
   `rho_invoke(slot, env)` / `rho_js_release(env)` (chapter 5's fn kind —
   the one dispatch every host-held callable enters, and the release that
   drops one registration and answers the table's remaining entries;
-  present exactly when a signature carries an `fn` value). Presence
+  present exactly when a signature carries an `fn` value), and the
+  handle surface's release door `rho_release(ptr)` (chapter 5's handle
+  kind — the same one-release drop `rho_abi_free` serves, the generated
+  class's `dispose()` / `[Symbol.dispose]()` / finalizer's spelling;
+  present exactly when a handle face is present). Presence
   follows the boundary's
   needs where this list says so: the boundary allocators
   are present exactly when the boundary needs
@@ -1142,9 +1243,11 @@ The export surface has three classes, and the law separates them:
   `main` and its WASI-command `_start` wrapper (program
   builds), and the core surface's own names a dynamic library's import
   key carries: the registry helpers (chapter 3), the four runtime
-  globals, `memory`, and the core instance's identity export
+  globals, `memory`, the core instance's identity export
   `__rho_core_version() -> i64` (chapter 1's pair, packed major-high,
-  minor-low). The frozen six never gain a sibling by growing a parameter
+  minor-low), and the type registry's intern
+  `__rho_core_register_type(hash: i64) -> i32` (chapter 6 — the canonical
+  id a linked chain's shared types resolve to, 0 the failure report). The frozen six never gain a sibling by growing a parameter
   or changing an answer's meaning — that is an `abiMajor` (chapter 1's
   versioning law); a new specification export joins the list additively,
   a `abiMinor` rise. A scalar-only static module in default mode carries
@@ -1173,7 +1276,22 @@ The export surface has three classes, and the law separates them:
   and the annotation roots reachability — an annotated type is kept,
   recorded and disposed by the module's ordinary laws even when the
   module's own code never names it (its Drop hook, when it declares one,
-  rides along).
+  rides along). The struct's face decides HOW its instances cross: the
+  value face (the default, spelled `#[export(value)]`) keeps the
+  by-value construction the shape record spells; the handle face —
+  spelled `#[export(handle)]`, and the bare mark's own default when the
+  struct declares `pub` inherent methods taking `self` — makes the
+  type's instances the held pointers of chapter 5's handle kind. The
+  face's rows: the exported-type table's record gains the face byte and
+  the method table, the type's `pub` inherent methods export under the
+  dotted names `Type.method` (the receiver is parameter 0 and crosses
+  as the handle kind — a type's own `self` is the one position the DAG
+  law's carve-out lets close a shape cycle), `rho_release` joins the
+  specification names, and the capability list records `handles`. Only
+  the type's own inherent methods cross — a trait impl's stay internal —
+  and a method's parameters keep the fn kind's laws: an `fn` parameter
+  refuses at the position law (E0249; the callable is the extern side's
+  kind, the invoke set E0250's alone).
 - **Source names** — the default mode's exports: a module that carries no
   `#[export]` keeps the entry-file rule — every root-module `pub fn` exports
   under its own name, verbatim. `main` is the program entry: a unit `main`
@@ -1208,12 +1326,17 @@ E0214 for the inline groups (a value struct, a fixed array, an inline enum
 **Placement.** The mark refuses wherever the boundary cannot exist (E0225):
 on a non-pub item, on an item kind with no export slot (a trait, a
 constant, an extern, an impl or trait method), on a generic type (no
-concrete shape exists to record), and on a rename that no declaration file
+concrete shape exists to record), on a face the kind cannot carry (the
+handle face on an enum or a value struct — no pointer exists to hold),
+and on a rename that no declaration file
 could spell — a reserved word or a non-identifier. Two exports resolving to
 one JavaScript name refuse (E0226): the wasm export section, the generated
 declarations and the glue each carry one entry per name, so a rename
 landing on a name another export already carries — its rho name or another
-rename — is refused naming both sides.
+rename — is refused naming both sides. The handle face runs the same law
+over the generated class's own namespace: `dispose` is the release
+member's reserved name, and a method whose name a field already carries
+refuses under the same code.
 
 The module also carries the standard `name` custom section (module and
 function names, imports included) for profilers — with the dynamic
@@ -1269,7 +1392,8 @@ out of the export call uncaptured. The mark refuses beside `optional`
 and beside a source-declared Result return (the wrap is the mark's own
 doing — a double wrap refuses, E0246). An `fn` value refuses here with
 the position law, E0249 — the kind rides a PARAMETER only. An extern's
-PARAMETERS carry theexport side's set (chapter 5's table): the flat kinds, the typed scalar
+PARAMETERS carry the
+export side's set (chapter 5's table): the flat kinds, the typed scalar
 arrays, and the composite kinds — structs, enums, Option, the tuples
 under their own kind, and the element-walking collections (Array[string],
 an array over an exported struct, a Map, a Set — a table parameter
@@ -1281,7 +1405,13 @@ boundary thunk's table slot, then the closure object pointer), the host
 receives a callable that enters `rho_invoke`, and the module-side
 registration table keeps the environment alive until the host calls
 `rho_js_release`. The fn kind's own slots keep to the invoke set (the
-checkered refusal names it, E0245). The
+checkered refusal names it, E0250). And, since abi 1.6, the
+`extern-handle` kind: a parameter whose rho type is an `extern "ns"
+type/class` declaration's value crosses as the opaque module-side
+record chapter 5 spells (the `[RC header][namespace][id]` pointer), the
+host binding answers the declared member through the `rho_extern_<ns>`
+doors, and the record's last drop fires the `rho.js_release` import.
+The
 checker refuses the rest with the path named: a parameter's shape whose
 boundary closure reaches a private type or a boundary-crossing shape
 refuses like an export's (the privacy voice and the boundary voice), and
@@ -1506,7 +1636,10 @@ chain aims — each pool's base and the heap start the shared bump pointer
 starts above — and the prune's counts), and the application's own module,
 whose import section names the reached doors. **`rho run`** reads the
 manifest and chains the load: one core instance (a core-provider build),
-then every pruned dependency against it, then the application — the
+then every pruned dependency against it, the chain's type identities
+resolved through the core instance's registry before the application
+instantiates (chapter 6 — a refusal there names the chain, never a run),
+then the application — the
 linked program's output is bit-identical to the all-source build's.
 **`[link] separate = ["name"]`** builds a SOURCE dependency as its own
 dynamic module (the dependency's own manifest's `[lib.instantiate]`
@@ -1637,7 +1770,15 @@ named in its row.
   all-source build's; an instantiation absent from the package's
   `[lib.instantiate]` list refuses naming the two fixes; a door the
   dependency's record does not carry, or whose hash disagrees, refuses
-  naming both sides; `rho abi` on the library reproduces the declarations
+  naming both sides; a consumer reaching two of a forty-export
+  dependency's doors links a module whose other thirty-eight export
+  bodies are three bytes `unreachable` and whose unreferenced data
+  segment (the const pool's, its only readers pruned) is gone whole;
+  the chain's shared types resolve through the registry — a core
+  provider instantiated in place interns both modules' registry rows and
+  a type two separately compiled modules describe (at DIFFERENT
+  module-local tags) answers ONE canonical id, a different shape a
+  different one; `rho abi` on the library reproduces the declarations
   its source build emits and prints the doors. These ride the CLI suite's
   `packages/cli/test/link.test.mjs`, the compiler's own
   `packages/compiler/test/link.test.ts`, and the packaged-artifact legs

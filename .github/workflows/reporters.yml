@@ -7,7 +7,7 @@
 # documents a runner will consume come out well-formed on a clean machine.
 # The runner-side verification (a GitHub Actions test-reporter action on
 # the JUnit document, code scanning on the SARIF document, the browser and
-# engine matrix legs) is item 118's, not this workflow's.
+# engine matrix legs) is the consuming workflows', not this workflow's.
 
 name: Reporters
 
@@ -58,7 +58,7 @@ jobs:
       # The structural self-lint: the documents parse, the top-level shapes
       # the schemas promise hold, and the declared counts agree with the
       # elements on disk. Semantic verification — the runner reading them —
-      # is item 118's.
+      # is the consuming runner's job, not this gate's.
       - name: Structurally check the documents
         run: node tools/reporter-docs.mjs junit.xml test-results.json rho.sarif rho-lint.json
 

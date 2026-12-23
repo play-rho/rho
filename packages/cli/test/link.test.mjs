@@ -315,4 +315,172 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
       assert.match(refused.stderr, /no readable rho_abi section/);
     });
   });
+
+  it("a consumer reaching two of a forty-export dependency prunes the other thirty-eight bodies to `unreachable` and drops their data segments", async () => {
+    await inScratch(async (dir) => {
+      // The dependency: forty self-contained exports — ten scalar, ten
+      // carrying a distinct string literal (the string pool's segment a
+      // reached door reads), and twenty over heap-array constants (the
+      // const pool's segment only UNREACHED doors read) — plus no private
+      // helpers, so the module's internal functions are the forty exports
+      // and the emitter's module-shaped disposal pair.
+      const dep = join(dir, "wide");
+      mkdirSync(join(dep, "src"), { recursive: true });
+      const lines = [];
+      for (let i = 1; i <= 10; i++) lines.push(`pub fn f${i}() -> i32 { ${i} }`);
+      for (let i = 1; i <= 10; i++) lines.push(`pub fn s${i}() -> string { "wide-literal-${i}-padding-padding-padding" }`);
+      for (let i = 1; i <= 20; i++) {
+        lines.push(`const C${i}: Array[i32] = [${Array.from({ length: 10 }, (_, k) => k * 100 + i).join(", ")}];`);
+      }
+      for (let i = 1; i <= 20; i++) lines.push(`pub fn c${i}() -> i32 { C${i}[2] + C${i}[9] }`);
+      writeFileSync(
+        join(dep, "rho.toml"),
+        '[package]\nname = "wide"\nversion = "0.1.0"\nentry = "src/wide.rho"\n',
+      );
+      writeFileSync(join(dep, "src", "wide.rho"), lines.join("\n") + "\n");
+      const depBuild = rhoIn(dep, "build", "--lib");
+      assert.equal(depBuild.status, 0, `the wide dep's --lib build failed:\n${depBuild.stderr}`);
+
+      // The consumer reaches exactly two of the forty: one scalar, one
+      // string.
+      const app = join(dir, "app");
+      mkdirSync(join(app, "src"), { recursive: true });
+      writeFileSync(
+        join(app, "rho.toml"),
+        '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\nwide = "packages/wide"\n',
+      );
+      writeFileSync(
+        join(app, "src", "main.rho"),
+        'import "wide" as w;\n\nfn main() -> i32 {\n  let n = w.f1();\n  let t = w.s1();\n  println(n + t.len() as i32);\n  0\n}\n',
+      );
+      const staged = join(app, "packages", "wide");
+      mkdirSync(staged, { recursive: true });
+      for (const file of ["wide.wasm", "wide.abi.json", "package.json"]) {
+        copyFileSync(join(dep, "dist", file), join(staged, file));
+      }
+      const appBuild = rhoIn(app, "build");
+      assert.equal(appBuild.status, 0, `the consumer build failed:\n${appBuild.stderr}`);
+
+      // The manifest names exactly the two reached doors, the prune tally,
+      // and the dropped segments. The prune count rides the record's whole
+      // internal-function list: the forty exports minus the two reached,
+      // PLUS the module-shaped disposal pair (`rho_drop`,
+      // `__rho_drop_child`) the string-returning bodies embed and nothing
+      // in the pruned graph reaches — the acceptance's thirty-eight is the
+      // EXPORTS' count, pinned exactly below.
+      const outDir = join(app, "target", "app");
+      const manifest = JSON.parse(readFileSync(join(outDir, "app.link.json"), "utf8"));
+      assert.equal(manifest.dependencies.length, 1);
+      const depRow = manifest.dependencies[0];
+      assert.deepEqual(
+        [...depRow.doors].sort(),
+        ["$f1", "$s1"],
+        `exactly the doors the program reaches: ${JSON.stringify(depRow.doors)}`,
+      );
+      assert.ok(depRow.prunedFunctions >= 38, `the unreached bodies prune (got ${depRow.prunedFunctions})`);
+      assert.ok(depRow.droppedSegments >= 1, `the unreached literals' segments drop (got ${depRow.droppedSegments})`);
+
+      // The pruned module: of the forty door functions, exactly the
+      // thirty-eight unreached ones carry the three-byte `unreachable`
+      // body — the two reached doors keep their real bodies — the const
+      // pool's segment (whose only readers pruned) is gone whole, and the
+      // string pool's segment survives.
+      const prunedWasm = readFileSync(join(outDir, "app.deps", "wide.wasm"));
+      const prunedAbi = readRhoAbi(prunedWasm);
+      const bodies = codeSectionBodies(prunedWasm);
+      const isStub = (b) => b.length === 3 && b[0] === 0 && b[1] === 0 && b[2] === 0x0b;
+      const link = prunedAbi.link;
+      let stubbedDoors = 0;
+      let keptDoors = 0;
+      for (const door of link.doors) {
+        const body = bodies[door.funcIndex - link.importFuncCount];
+        if (isStub(body)) stubbedDoors += 1;
+        else keptDoors += 1;
+      }
+      assert.equal(stubbedDoors, 38, `thirty-eight unreached exports are ` + "`unreachable`" + ` (got ${stubbedDoors})`);
+      assert.equal(keptDoors, 2, "the two reached doors keep their bodies");
+      const totalStubs = bodies.filter(isStub).length;
+      assert.equal(totalStubs, depRow.prunedFunctions, "every pruned function's body is the stub");
+      assert.equal(dataSegmentCount(prunedWasm), dataSegmentCount(readFileSync(join(staged, "wide.wasm"))) - depRow.droppedSegments, "the data section lost exactly the dropped segments");
+
+      // The linked run is bit-identical to the all-source build's.
+      const run = rhoIn(app, "run", "target/app/app.wasm");
+      assert.equal(run.status, 0, `the linked run failed:\n${run.stderr}`);
+      const twin = join(dir, "appsrc");
+      mkdirSync(join(twin, "src"), { recursive: true });
+      writeFileSync(
+        join(twin, "rho.toml"),
+        '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n',
+      );
+      writeFileSync(join(twin, "src", "wide.rho"), lines.join("\n") + "\n");
+      writeFileSync(join(twin, "src", "main.rho"), readFileSync(join(app, "src", "main.rho"), "utf8"));
+      assert.equal(rhoIn(twin, "build").status, 0, "the all-source twin builds");
+      const srcRun = rhoIn(twin, "run", "target/app/app.wasm");
+      assert.equal(srcRun.status, 0, srcRun.stderr);
+      assert.equal(run.stdout, srcRun.stdout, "the linked run is bit-identical to the all-source build");
+      assert.equal(run.stdout, "39\n", `the two reached doors answer: ${run.stdout}`);
+    });
+  });
 });
+
+/** Read a wasm module's code section: one body's byte array per function. */
+function codeSectionBodies(wasm) {
+  const readU32 = (p) => {
+    let result = 0;
+    let shift = 0;
+    let at = p;
+    for (;;) {
+      const byte = wasm[at++];
+      result += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) return [result, at - p];
+    }
+  };
+  let p = 8;
+  const bodies = [];
+  while (p < wasm.length) {
+    const id = wasm[p++];
+    const [size, n] = readU32(p);
+    p += n;
+    const end = p + size;
+    if (id === 10) {
+      const [count, cn] = readU32(p);
+      let q = p + cn;
+      for (let i = 0; i < count; i++) {
+        const [len, ln] = readU32(q);
+        q += ln;
+        bodies.push([...wasm.slice(q, q + len)]);
+        q += len;
+      }
+    }
+    p = end;
+  }
+  return bodies;
+}
+
+/** Count a wasm module's data segments (the section's leading u32). */
+function dataSegmentCount(wasm) {
+  const readU32 = (p) => {
+    let result = 0;
+    let shift = 0;
+    let at = p;
+    for (;;) {
+      const byte = wasm[at++];
+      result += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) return [result, at - p];
+    }
+  };
+  let p = 8;
+  while (p < wasm.length) {
+    const id = wasm[p++];
+    const [size, n] = readU32(p);
+    p += n;
+    if (id === 11) {
+      const [count] = readU32(p);
+      return count;
+    }
+    p += size;
+  }
+  return 0;
+}

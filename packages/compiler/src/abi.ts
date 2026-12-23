@@ -68,11 +68,15 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * the minor), 1.4 the `fn` VALUE kind — a closure crossing out to the
  * host as its registration pair (the boundary thunk's table slot plus the
  * environment pointer), with the `rho_invoke` / `rho_js_release`
- * specification exports beside it. The numbering law is frozen at
- * spec/abi.md's chapter 1.
+ * specification exports beside it, 1.5 the `handle` VALUE kind (code 21 —
+ * the handle face's method exports, the exported-type rows' face bytes
+ * and the `rho_release` specification export), 1.6 the `extern-handle`
+ * VALUE kind (code 22 — the `extern "ns" type/class` declarations' opaque
+ * host-object references, the `rho.js_release` import the drop walk
+ * fires). The numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 4;
+export const RHO_ABI_MINOR = 6;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -248,20 +252,44 @@ export const ABI_VALUE_KIND_CODES = {
    */
   fn: 20,
   /**
-   * An opaque host-object handle — the `extern "ns" type/class Name`
-   * declarations (item 80's opaque references). The wasm wire rides ONE
-   * i32 slot at the signature position: the module-side handle object's
-   * pointer, `[RC header][namespace][id]` (the host's object-table id at
-   * +16, the section's namespace rank at +12). The host keeps the JS
-   * object alive in its table for exactly as long as some module-side
-   * reference exists — one `rho.js_release(id)` per object death, the
-   * import the drop walk fires — so a host GC sees the object exactly as
-   * long as rho does. The payload spells the namespace and the declared
-   * name (both length-prefixed) plus the object's runtime type tag and
-   * the namespace's rank, self-delimiting like the fn kind: signature
-   * position only, never a pool node.
+   * A HANDLE — an exported struct's instance crossing at a position the
+   * handle face spells (item 81's handle wave): the type's `pub` inherent
+   * methods' `self` parameter. The wasm wire rides ONE i32 slot — the live
+   * object's pointer, exactly the composite law's pointer — but the
+   * ownership is the held-longer class: the host class instance keeps the
+   * pointer across calls and releases it once (the handle surface's
+   * `rho_release` door, the same one-release law `rho_abi_free` serves the
+   * value face), so a handle parameter is BORROWED by the callee — the body
+   * never drops it, never copies it, and the glue forwards the instance's
+   * own pointer after checking the instance and the type. The payload is
+   * ONE EDGE — the referenced struct's pool node — and, alone among the
+   * edges, it may reference ANY id: a handle position may close a shape
+   * cycle (the DAG law's handle spelling), because the receiver never
+   * builds the shape from the edge (it holds the object already). 1.5's
+   * addition (the minor rides from 1.4), refused by name on an older
+   * reader.
    */
   handle: 21,
+  /**
+   * An EXTERN HANDLE — an opaque host-object reference, the
+   * `extern "ns" type/class Name` declarations (item 80's opaque
+   * references). The wasm wire rides ONE i32 slot at the signature
+   * position: the module-side handle object's pointer,
+   * `[RC header][namespace][id]` (the host's object-table id at +16, the
+   * section's namespace rank at +12). The host keeps the JS object alive
+   * in its table for exactly as long as some module-side reference exists
+   * — one `rho.js_release(id)` per object death, the import the drop walk
+   * fires — so a host GC sees the object exactly as long as rho does. The
+   * payload spells the namespace and the declared name (both
+   * length-prefixed) plus the object's runtime type tag and the
+   * namespace's rank, self-delimiting like the fn kind: signature
+   * position only, never a pool node. Distinct from the handle face's
+   * code 21 — that kind's payload is a pool-node edge into this module's
+   * own type pool, a shape this record has no need to name (the object
+   * lives on the host side). 1.6's addition, refused by name on an older
+   * reader.
+   */
+  "extern-handle": 22,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -426,14 +454,29 @@ export type RhoAbiValueType =
     }
   | {
       /**
-       * An opaque host-object handle (the `extern "ns" type/class`
-       * declarations). The wire is ONE i32 — the module-side handle
-       * object's pointer; the host's id sits at +16, the namespace rank at
-       * +12. The record carries what a host needs to materialize the
-       * object (`rho_abi_alloc_obj(size, tag)`, then the two words) and to
-       * name the shape in its refusals.
+       * A HANDLE position (item 81's handle face): the live instance of the
+       * referenced struct crossing as the pointer its class holds. The
+       * inner value is the referenced struct's shape (a materialized
+       * `struct` tree); before resolution — and, alone among the edges,
+       * legitimately forever, when the handle closes a shape cycle — it
+       * stays the `type-ref` leaf. JavaScript maps it to the struct's own
+       * handle class: a parameter accepts the class instance (refusing a
+       * plain object and a disposed instance by name) and forwards its
+       * pointer; a result wraps the returned pointer live.
        */
       kind: "handle";
+      type: RhoAbiValueType;
+    }
+  | {
+      /**
+       * An EXTERN HANDLE position (the `extern "ns" type/class`
+       * declarations, item 80's opaque references). The wire is ONE i32 —
+       * the module-side handle object's pointer; the host's id sits at
+       * +16, the namespace rank at +12. The record carries what a host
+       * needs to materialize the object (`rho_abi_alloc_obj(size, tag)`,
+       * then the two words) and to name the shape in its refusals.
+       */
+      kind: "extern-handle";
       /** The object's byte size (always 20: header 16 + namespace + id). */
       size: number;
       /** The object's runtime type tag (the `rho_abi_alloc_obj` tag argument). */
@@ -706,6 +749,17 @@ export interface RhoAbi {
    */
   types: RhoAbiValueType[];
   /**
+   * The handle faces (the exported-types record's face rows, 1.5's
+   * addition): one entry per HANDLE-exported struct, in the same
+   * deterministic order as `types` (this list is a filter of it), each
+   * carrying the type's `pub` inherent method table — the wasm export
+   * names (the `Type.method` spellings) paired with their export-table
+   * signature rows, in declaration order. The generated glue and
+   * declarations build the host class's methods and the release surface
+   * from this list; a module with no handle face carries none.
+   */
+  handles: { typeName: string; methods: RhoAbiExport[] }[];
+  /**
    * The core version pair, off the prologue's trailing u16s: the
    * major.minor identity the module's core layer carries
    * (dynamiccore.ts's `coreVersionPair`). A dynamic module's loader
@@ -938,9 +992,11 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
  * between two modules hands over raw (the scalars, `string`, `Bytes`, the
  * scalar arrays). Everything else the host boundary takes (a heap struct,
  * an enum, `Option`, `Result`) stays outside: a door's two sides agree on
- * nothing but the flat shapes today — a composite crossing resolves its
- * type identity at instantiation (`rho.core.register_type`, the link's
- * registry rows), which is the handle wave's business, not this slice's.
+ * nothing but the flat shapes — whose heap forms are the built-in tags, so
+ * a raw crossing needs no id agreement; a composite crossing reads its
+ * identity through the link's type registry (the chain resolves every
+ * linked module's registry rows at instantiation, spec/abi.md chapter 6),
+ * and the door spelling that would carry one is the handle wave's work.
  * A value struct, a fn value, `unit`, a weak reference and a recursive
  * type are outside both sets (the host walk refuses them first), so the
  * door check is this table's flat kinds on top of the host walk.
@@ -975,14 +1031,22 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
     return undefined;
   }
   if (type.kind === "bytes") return { kind: "bytes" };
-  // A handle crosses at any signature position, nested included: the wire
-  // is the module-side object's pointer (the id rides at +16), the edge is
+  // An extern handle (the `extern "ns" type/class` declaration's type)
+  // crosses at any signature position, nested included: the wire is the
+  // module-side object's pointer (the id rides at +16), the edge is
   // self-contained, and the drop walk releases the host table's row — no
   // invoke-area involvement, no nested-shape walk. The nsIndex is not
   // known here (module assembly ranks the namespaces); the section writer
   // fills it.
   if (type.kind === "handle") {
-    return { kind: "handle", size: type.def.size, tag: type.def.typeId, ns: type.def.ns, nsIndex: -1, name: type.def.name };
+    return {
+      kind: "extern-handle",
+      size: type.def.size,
+      tag: type.def.typeId,
+      ns: type.def.ns,
+      nsIndex: -1,
+      name: type.def.name,
+    };
   }
   // An fn value crosses OUT at a signature's own position only: an extern's
   // parameter (or, once the export side lands, an export's surface). Inside
@@ -1549,6 +1613,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
    */
   const pool: PoolNode[] = [];
   let exportedTypeIds: number[] = [];
+  const handleRows: { id: number; methods: string[] }[] = [];
   let exports: RhoAbiExport[] = [];
   let imports: RhoAbiImport[] = [];
   let compilerVersion = "";
@@ -1603,6 +1668,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
         case ABI_RECORD.exportedTypes: {
           const count = readU32();
           exportedTypeIds = [];
+          handleRows.length = 0;
           for (let i = 0; i < count; i++) {
             const id = readU32();
             if (id >= pool.length) refuse(`exported-type row ${i} names pool node ${id}, past the pool's end`);
@@ -1611,6 +1677,18 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
               refuse(`exported-type row ${i} names pool node ${id}, which this reader does not know: ${node.unknown}`);
             }
             exportedTypeIds.push(id);
+            // The face byte (1.5): 0 the value face, 1 the handle face with
+            // its method table — one name per method, each naming the wasm
+            // export whose signature row spells the method whole.
+            const face = readByte();
+            if (face === 1) {
+              const methodCount = readU32();
+              const names: string[] = [];
+              for (let m = 0; m < methodCount; m++) names.push(readName());
+              handleRows.push({ id, methods: names });
+            } else if (face !== 0) {
+              refuse(`exported-type row ${i} carries face byte ${face} (0 the value face, 1 the handle face)`);
+            }
           }
           break;
         }
@@ -1703,6 +1781,22 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   // a cycle keeps its `type-ref` leaf here (the construction shape is still
   // visible), while a SIGNATURE that reaches it goes uncallable.
   const types = exportedTypeIds.map((id) => materializeTolerant(pool[id]!.tree!));
+  // The handle faces: pair each face row's method names with their
+  // export-table signature rows (the methods ARE exports; the pairing is
+  // the record's law — a name with no row refuses, a row is shared by one
+  // name only by construction).
+  const handles = handleRows.map(({ id, methods }) => {
+    const node = pool[id]!.tree!;
+    const typeName = node.kind === "struct" ? node.name : `pool node ${id}`;
+    const sigs = methods.map((m) => {
+      const row = exports.find((e) => e.name === `${typeName}.${m}`);
+      if (row === undefined) {
+        refuse(`handle face of '${typeName}' names method '${m}', whose export row the section does not carry`);
+      }
+      return row!;
+    });
+    return { typeName, methods: sigs };
+  });
   return {
     abiVersion,
     buildId,
@@ -1712,6 +1806,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     exports,
     imports,
     types,
+    handles,
     coreVersion,
     hookPath,
     variadicExports,
@@ -1807,6 +1902,18 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
         }
         return { kind: "type-ref", node: id };
       }
+      if (name === "handle") {
+        // The handle edge (1.5): ONE edge payload, the referenced struct's
+        // node. Alone among the edges it may reference ANY id — a handle
+        // position may close a shape cycle (the DAG law's handle
+        // spelling), because the receiver never builds the shape from the
+        // edge; the range check is the pool's end alone.
+        const id = readU32();
+        if (id >= pool.length) {
+          refuse(`pool node ${self} references pool node ${id}, past the pool's end`);
+        }
+        return { kind: "handle", type: { kind: "type-ref", node: id } };
+      }
       if (name === undefined) {
         // The edge alphabet is frozen at this ABI major: an unknown byte in
         // edge position is a refusal naming the number (the node frame
@@ -1897,6 +2004,17 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
         })),
       };
     }
+    if (value.kind === "handle") {
+      const inner = value.type;
+      if (inner.kind === "type-ref") {
+        const node = pool[inner.node];
+        if (node === undefined || node.tree === undefined) {
+          throw new Error(`internal: handle edge names pool node ${inner.node}, which has no tree`);
+        }
+        return { kind: "handle", type: materialize(node.tree!, at, path) };
+      }
+      return value;
+    }
     if (value.kind === "option") return { ...value, inner: materialize(value.inner, at, path) };
     if (value.kind === "result") {
       return { ...value, ok: materialize(value.ok, at, path), err: materialize(value.err, at, path) };
@@ -1915,6 +2033,13 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
    * visible), an unknown referent stays a leaf naming its reason.
    */
   function materializeTolerant(value: RhoAbiValueType, path: Set<number> = new Set()): RhoAbiValueType {
+    if (value.kind === "handle") {
+      const inner = value.type;
+      if (inner.kind !== "type-ref") return value;
+      const node = pool[inner.node]!;
+      if (node.unknown !== undefined) return value;
+      return { kind: "handle", type: materializeTolerant(node.tree!, path) };
+    }
     if (value.kind === "type-ref") {
       const node = pool[value.node]!;
       if (node.unknown !== undefined || path.has(value.node)) return value;
@@ -2026,23 +2151,32 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       }
       return { kind: "fn", area, slots };
     }
-    if (name === "handle") {
+    if (name === "extern-handle") {
       // Self-delimiting like the fn kind: tag, namespace rank, then the two
       // length-prefixed names (the namespace, the declared name).
       const tag = readU32();
       const nsIndex = readU32();
       const ns = readName();
       const handleName = readName();
-      return { kind: "handle", size: 20, tag, ns, nsIndex, name: handleName };
+      return { kind: "extern-handle", size: 20, tag, ns, nsIndex, name: handleName };
     }
     if (name === "type-ref") {
       const id = readU32();
       if (id >= pool.length) refuse(`a signature references pool node ${id}, past the pool's end`);
       return { kind: "type-ref", node: id };
     }
+    if (name === "handle") {
+      // The handle edge (1.5): the referenced struct's node id — the live
+      // instance the host class holds, forwarded never built. Alone among
+      // the signature edges it may name any pool id (a handle position may
+      // close a shape cycle); the range check is the pool's end alone.
+      const id = readU32();
+      if (id >= pool.length) refuse(`a signature references pool node ${id}, past the pool's end`);
+      return { kind: "handle", type: { kind: "type-ref", node: id } };
+    }
     if (name === undefined) {
       if (code >= 128) refuse(`boundary value kind ${code} is in the refused range (128..255)`);
-      refuse(`reserved boundary value kind ${code} (22..127 is reserved)`);
+      refuse(`reserved boundary value kind ${code} (23..127 is reserved)`);
     }
     refuse(`boundary value kind ${code} is a pool node kind — a signature carries it through 'type-ref'`);
   }

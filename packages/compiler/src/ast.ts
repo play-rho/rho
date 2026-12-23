@@ -79,6 +79,15 @@ export interface Attribute {
    */
   rename?: string;
   renameSpan?: Span;
+  /**
+   * The export face `#[export(handle)]` / `#[export(value)]` spells — how an
+   * annotated type's instances cross (a live pointer the host class holds
+   * and releases, or the plain by-value object). Present only on the
+   * identifier parenthesized form; the bare `#[export]` lets the explicit
+   * mode's default answer (handle for a struct with `pub` methods, value
+   * otherwise), and the string rename form is mutually exclusive with it.
+   */
+  mode?: "handle" | "value";
   span: Span;
 }
 

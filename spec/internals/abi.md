@@ -120,10 +120,11 @@ diagnostics while typing, with the fixes "add `#[export]` to 'T'" and
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
   engines' crash reports) and rho's `rho_abi` section — the record grammar
-  of `spec/abi.md` chapter 2, its pair at `abiMajor.abiMinor` = 1.3 (the
+  of `spec/abi.md` chapter 2, its pair at `abiMajor.abiMinor` = 1.5 (the
   numbering restarted at 1.0 with the grammar; the additions since ride
   minors — 1.1 the panic-hook and variadic-exports records, 1.2 the VALUE
-  alphabet's growth, 1.3 the link and core records) —
+  alphabet's growth, 1.3 the link and core records, 1.4 the fn kind, 1.5
+  the handle face) —
   carrying the compiler version and the build id, every export's boundary
   signature (the composite kinds carry their shape records: name, size,
   type tag, fields and variants with absolute offsets, Option/Result their
