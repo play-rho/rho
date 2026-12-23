@@ -550,8 +550,9 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     const uri = "file:///workspace/noted.rho";
     // (The parser-refusal sample was the trait default body's footer until
     // the trait system made that shape the language; the reserved word's
-    // pin carries the same help field now.)
-    const source = 'fn main() -> i32 { let await = 1; let x: i32 = "s"; 0 }';
+    // pin carries the same help field now. The word rode 'await' until the
+    // async wave made it a keyword — 'derive' still refuses with the pin.)
+    const source = 'fn main() -> i32 { let derive = 1; let x: i32 = "s"; 0 }';
     h.notify("textDocument/didOpen", {
       textDocument: { uri, languageId: "rho", version: 1, text: source },
     });
@@ -564,9 +565,9 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     const note = mismatch.relatedInformation![0]!;
     assert.equal(note.message, "expected 'i32' because of this annotation");
     assert.equal(note.location.uri, uri);
-    assert.deepEqual(note.location.range, { start: { line: 0, character: 41 }, end: { line: 0, character: 44 } });
+    assert.deepEqual(note.location.range, { start: { line: 0, character: 42 }, end: { line: 0, character: 45 } });
 
-    const reserved = published.diagnostics.find((d) => d.message.startsWith("'await' is a reserved word"));
+    const reserved = published.diagnostics.find((d) => d.message.startsWith("'derive' is a reserved word"));
     assert.ok(reserved !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
     assert.match(reserved.message, /\n\nhelp: /);
   });
