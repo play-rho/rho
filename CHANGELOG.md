@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`#[export(worker)]`, the long-export mark** (declaration polish,
+  item 84's slice 2) — an exported `pub fn` marked worker (or
+  `#[export("jsName", worker)]`) answers the call with a `Promise`: the
+  call runs on a worker instance of the same module (its own linear
+  memory, its own heap, its own trap records), the result crossing by
+  value through the runtime package's worker runner — one worker per
+  glue, spawned lazily at the first worker-marked call, the compiled
+  module posted once and every call reusing it. The module-level law:
+  a worker instance binds no host function (a JS function cannot cross
+  postMessage), so a worker-marked export beside a REQUIRED extern
+  refuses at the checker (E0252, the checker block's next family after
+  master's fn-value, fn-invoke-set and layout-constants rows); an
+  `optional` extern stays
+  legal with its worker-side slot null. A direct print in the
+  worker-marked body warns (W0215 — the worker's stdout discards), a
+  `[web.views]` entry naming a worker-marked export refuses the build,
+  a threads build refuses the spawn by name, and a trap in the worker
+  rejects the Promise with the same named RhoError (the record's kind
+  words and the source location riding the posted facts). The section
+  carries the marks as the worker-exports record (rho_abi 1.7, chapter
+  2's kind 14) and the declarations spell the `Promise<T>` rows. Pins:
+  the body-seam legs and the checker laws in
+  `packages/cli/test/web-worker.test.mjs`, and the real-Chrome spawn in
+  `tools/browser-contract.test.mjs`'s worker leg.
+
 - **the language server's degrade laws** (item 120) — a document the
   server cannot analyze degrades by law instead of half-serving. The
   size law: a document above `rho.analysis.maxDocumentBytes` (default

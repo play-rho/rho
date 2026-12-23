@@ -509,8 +509,8 @@ describe("browser contract: the variadic export's glue in Firefox", () => {
     // The glue spells the JS rest parameter; the raw d.ts keeps the
     // gathered-array row (the pointer law's row, for direct hosts).
     assert.match(generated.js, /const total = \(arg0, \.\.\.arg1\) =>/);
-    assert.match(generated.dts, /total\(a: number, \.\.\.rest: number\[\] \| Int32Array\): number;/);
-    assert.match(generated.dts, /word\(\.\.\.parts: number\[\] \| Uint32Array\): string;/);
+    assert.match(generated.dts, /total\(a: number, \.\.\.rest: readonly number\[\] \| Int32Array\): number;/);
+    assert.match(generated.dts, /word\(\.\.\.parts: readonly number\[\] \| Uint32Array\): string;/);
     const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
     const report = await runAsync(VARIADIC_GLUE_RUNNER, [generated.js, b64(compiled), runtimeB64]);
     assert.equal(report.fixed, 16, "10 + 1 + 2 + 3 — the rest gathered beside the fixed head");

@@ -2815,7 +2815,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0251</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0252</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2865,7 +2865,10 @@ fn main() -&gt; i32 {
               <code>offsetOf</code> call whose shape the compile-time
               question cannot take — a type argument that is not a type
               name, an arity off the law, or an <code>offsetOf</code> whose
-              field name is not a string literal)), and
+              field name is not a string literal), E0252 the worker export's
+              module law family (a <code>#[export(worker)]</code> export
+              beside a required extern — a worker instance binds no host
+              function, and a JS function cannot cross postMessage)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -3274,6 +3277,12 @@ fn main() -&gt; i32 {
                   <td>a <code>sizeOf</code>, <code>alignOf</code> or <code>offsetOf</code> call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an <code>offsetOf</code> whose field name is not a string literal; write the type name in the argument and spell the field name as a literal (<code>offsetOf(Vertex, "u")</code>)</td>
                 </tr>
                 <tr>
+                  <th scope="row"><code>E0252</code></th>
+                  <td>type checker</td>
+                  <td>the worker export's module law</td>
+                  <td>a <code>#[export(worker)]</code> export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage; drop the worker mark, or make the extern(s) optional (<code>extern "ns" optional fn …;</code>) so the worker instance leaves their slots null</td>
+                </tr>
+                <tr>
                   <th scope="row"><code>E0900</code></th>
                   <td>emit</td>
                   <td>RC balance tripwire</td>
@@ -3374,6 +3383,12 @@ fn main() -&gt; i32 {
                   <td>language server</td>
                   <td>oversized document</td>
                   <td>an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result; the budget is <code>rho.analysis.maxDocumentBytes</code> (1 MiB by default, 0 disables the skip)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0215</code></th>
+                  <td>type checker</td>
+                  <td>the worker export's discarded output</td>
+                  <td>a <code>#[export(worker)]</code> export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (<code>-&gt; string</code>), or drop the worker mark</td>
                 </tr>
               </tbody>
             </table>
