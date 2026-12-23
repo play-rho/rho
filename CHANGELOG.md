@@ -26,6 +26,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   record: one leaf edit re-lowered 3 of 22,002 functions, byte-identical),
   and the fast suite's `incremental-scaling` gate watches them under the
   wall-pins law.
+- **`rho api diff <from.wasm> <to.wasm>`: the public-API surface diff the
+  versioning policy calls for** (item 117) — the classifier diffs two builds'
+  `rho_abi` sections (the export, exported-type and import tables the one
+  reader decodes) and classifies every change by `spec/versions.md`'s
+  classes: breaking (an export removed or renamed — a rename reads as remove
+  plus add; a signature, parameter-name, callability or variadic-shape
+  change; an exported type removed or reshaped in any row; an import added
+  or signature-moved, the host's obligations growing), additive (an export
+  or exported type added; an import removed — the obligations shrinking),
+  patch (a trailing parameter's default value changed — invisible to a
+  caller that spells its arguments). One line per change, then a summary
+  tally; exit 0 only additive/patch, 1 breaking or a module without a
+  readable section, 2 the usage refusals — the gate the release checklist
+  runs before a version is called. The classification is pinned on modules
+  the real compiler built (`packages/cli/test/api-diff.test.mjs`: the four
+  breaking lines, the additive pair, the default-only patch, the rename as
+  remove + add, the zero tally, the no-section refusal, the usage law), and
+  the command's page joins the help surface's laws.
+- **the publishing runbooks in docs/release-gates.md** (item 117) — three
+  runbooks written as the steps that actually run, anchored to
+  `.github/workflows/release.yml`'s own steps: the program's `rho package`
+  zip (target/package/<name>-<version>.zip — the module, the sources, the
+  manifest and only the used `[dependencies]` sources at their
+  project-relative paths; `[build] dts = true` shipping the declarations;
+  the unpack-and-run law — no registry, no git resolution, no lockfile in
+  the archive), the toolchain's npm publication in the workflow's order (the
+  tag-against-every-manifest verification, the dist-tag law — a prerelease
+  version publishes `--tag alpha`, `latest` reserved for 0.1.0 — the eight
+  packages through `pnpm publish` because workspace:^ substitution is why
+  release tarballs are always pnpm-built, the tarball collection and the
+  GitHub Release; the freeze criterion and a clean `rho api diff` as the
+  pre-tag gates, the diff's output the evidence the changelog's
+  ### Breaking entry is the classification of record), and the editor's
+  package (the workflow's `vsce package` step landing the .vsix on the
+  GitHub Release; the Marketplace publish the owner's manual step at the
+  tag's version — nothing is uploaded by the flow itself).
 - **the CLI's machine-readable surface** (item 116) — the reporters, the
   exit-code law and the output flags: `rho test --reporter junit|json`
   writes the run's results (the same outcomes the verdict lines read — one
