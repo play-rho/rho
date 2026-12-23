@@ -1491,6 +1491,19 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   },
   {
     code: "W0214",
+    name: "document-too-large",
+    phase: "language server",
+    family: "oversized document",
+    summary:
+      "an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result",
+    cause:
+      "the open buffer's text exceeds `rho.analysis.maxDocumentBytes` (1 MiB by default) — analyzing it would dominate every keystroke, so the analysis is skipped whole: no hover tables, no project check, no lints for that text",
+    fix: "split the document into modules, or raise the budget (`rho.analysis.maxDocumentBytes`, 0 disables the skip) and let the server analyze it",
+    example:
+      "this document is too large to analyze (1572864 bytes; the limit is 1048576) — the language server skips it rather than serve a half-answer",
+  },
+  {
+    code: "W0215",
     name: "worker-export-prints",
     phase: "type checker",
     family: "the worker export's discarded output",
@@ -1583,8 +1596,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the worker export's discarded-output warning; append-only, so the next lint family takes the table's next code",
-    next: "W0215",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning; append-only, so the next lint family takes the table's next code",
+    next: "W0216",
   },
 ];
 

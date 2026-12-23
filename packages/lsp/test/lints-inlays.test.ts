@@ -629,23 +629,25 @@ describe("the lint codes' allocation law", () => {
     // warning took W0210, the redundant-widening-cast lint took the next
     // free code, W0211, the manual-unwrap-or style lint took W0212, the
     // build-define override's unknown-key warning took the next free
-    // code, W0213, and the worker mark's discarded-output warning took
-    // the next free code, W0214 (the #[export(worker)] landing).
+    // code, W0213, the server's too-large-document skip (the degrade
+    // law's one diagnostic) took the next free code, W0214, and the worker
+    // mark's discarded-output warning took the next free code, W0215 (the
+    // #[export(worker)] landing).
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
     assert.deepEqual(
       compilerWarnings,
-      [200, 201, 206, 207, 208, 209, 210, 211, 212, 213, 214],
-      "the checker's warning rows are W0200-W0201, the struct-reference-cycle lint continues at W0206, rho lint's rows take W0207-W0209, the driver's module-shadowing warning takes W0210, the redundant-widening-cast lint takes W0211, the manual-unwrap-or lint takes W0212, the unknown-build-define warning takes W0213, and the worker export's discarded-output warning takes W0214",
+      [200, 201, 206, 207, 208, 209, 210, 211, 212, 213, 215],
+      "the checker's warning rows are W0200-W0201, the struct-reference-cycle lint continues at W0206, rho lint's rows take W0207-W0209, the driver's module-shadowing warning takes W0210, the redundant-widening-cast lint takes W0211, the manual-unwrap-or lint takes W0212, the unknown-build-define warning takes W0213, and the worker export's discarded-output warning takes W0215",
     );
     const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
       Number(row.code.slice(1)),
     );
     assert.deepEqual(
       serverLints,
-      [202, 203, 204, 205],
-      "the server's registered lint rows stay the contiguous W0202-W0205 run",
+      [202, 203, 204, 205, 214],
+      "the server's registered rows are the W0202-W0205 lint run and the degrade law's W0214 skip",
     );
     const expected = ["W0202", "W0203", "W0204", "W0205"].map((code) => Number(code.slice(1)));
     const actual = [

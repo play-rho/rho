@@ -10,7 +10,7 @@
  * postMessage as the structured clone of the plain value the method
  * returned. A trap rejects with the same `RhoError` the main instance
  * throws (the worker posts its words and its `at`), and the worker's stdout
- * is the glue's own default write — discarded, the law the compiler's W0214
+ * is the glue's own default write — discarded, the law the compiler's W0215
  * warns about at the print call sites.
  *
  * All of one glue's worker-marked calls run against ONE worker instance,

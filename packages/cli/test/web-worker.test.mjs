@@ -7,7 +7,7 @@
  * protocol (import the glue at its URL, load the compiled module, answer
  * call messages, post results by value, post a trap's RhoError facts) —
  * beside the checker's laws: E0251 (a required extern beside the mark),
- * W0214 (the discarded stdout a direct print rides), the Promise rows in
+ * W0215 (the discarded stdout a direct print rides), the Promise rows in
  * the declarations, and the view configuration's refusal.
  */
 
@@ -210,7 +210,7 @@ describe("web glue: the worker mark's checker laws", () => {
     assert.equal(result.ok, true, `an optional extern is legal: ${result.diagnostics.map((d) => d.message).join("; ")}`);
   });
 
-  it("W0214: a direct print in a worker export warns — the worker's stdout is discarded", () => {
+  it("W0215: a direct print in a worker export warns — the worker's stdout is discarded", () => {
     const result = compile([
       "#[export(worker)]",
       "pub fn crunch(n: i32) -> i32 {",
@@ -222,13 +222,13 @@ describe("web glue: the worker mark's checker laws", () => {
       "",
     ].join("\n"));
     assert.equal(result.ok, true, "a warning compiles");
-    const w = result.diagnostics.find((d) => d.code === "W0214");
+    const w = result.diagnostics.find((d) => d.code === "W0215");
     assert.ok(w !== undefined, `the warning fired: ${result.diagnostics.map((d) => d.code).join(",")}`);
     assert.match(w.message, /#\[export\(worker\)\] on 'crunch'/);
     assert.match(w.message, /stdout, which is discarded/);
   });
 
-  it("W0214 stays quiet without the mark, and fires once per print call", () => {
+  it("W0215 stays quiet without the mark, and fires once per print call", () => {
     const result = compile([
       "pub fn loud(n: i32) -> i32 {",
       '  print("a", n);',
@@ -246,7 +246,7 @@ describe("web glue: the worker mark's checker laws", () => {
       "",
     ].join("\n"));
     assert.equal(result.ok, true);
-    const ws = result.diagnostics.filter((d) => d.code === "W0214");
+    const ws = result.diagnostics.filter((d) => d.code === "W0215");
     assert.equal(ws.length, 2, `one warning per print call site in the worker export: ${ws.length}`);
   });
 

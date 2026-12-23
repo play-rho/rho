@@ -221,7 +221,7 @@ export function WithRealtime<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
   /**
-   * The worker export's discarded-output warning (W0214): every resolved
+   * The worker export's discarded-output warning (W0215): every resolved
    * print-family call that lies inside a `#[export(worker)]` function's
    * body warns — a worker instance's `fd_write` discards its bytes, so the
    * text never reaches the caller. One warning per call site, at the call.
@@ -247,7 +247,7 @@ return class extends Base {
       this.warning(
         `#[export(worker)] on '${home.name}': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark`,
         expr.span,
-        "W0214",
+        "W0215",
       );
     }
   }

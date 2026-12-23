@@ -3287,6 +3287,12 @@ fn main() -&gt; i32 {
                 </tr>
                 <tr>
                   <th scope="row"><code>W0214</code></th>
+                  <td>language server</td>
+                  <td>oversized document</td>
+                  <td>an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result; the budget is <code>rho.analysis.maxDocumentBytes</code> (1 MiB by default, 0 disables the skip)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0215</code></th>
                   <td>type checker</td>
                   <td>the worker export's discarded output</td>
                   <td>a <code>#[export(worker)]</code> export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (<code>-&gt; string</code>), or drop the worker mark</td>

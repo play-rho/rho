@@ -294,7 +294,7 @@ export function checkModule(
   // compile that already failed is skipped inside; a body that errored has
   // no trustworthy records to prove over).
   checker.checkRealTimeFunctions(module);
-  // The worker export's discarded-output warning (W0214): the print-family
+  // The worker export's discarded-output warning (W0215): the print-family
   // calls the builtin-call records resolved, judged against the
   // worker-marked bodies — the same post-body hook the real-time proof
   // rides, and skipped by the same a-compile-already-failed law inside.
