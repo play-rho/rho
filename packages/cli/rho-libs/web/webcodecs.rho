@@ -172,8 +172,8 @@
 /// # Example
 ///
 /// ```rho
-/// import "std/codec";
-/// import "std/io";
+/// import "binary/codec";
+/// import "binary/io";
 /// import "web/webcodecs";
 ///
 /// fn main() -> i32 {

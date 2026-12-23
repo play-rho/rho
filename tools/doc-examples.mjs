@@ -136,8 +136,12 @@ export function docDriverOf(block, importPath) {
  * dependency, exactly as the CLI and the example harness register it).
  *
  * `kind` is `"std"` for a block documented in `std/<unit>.rho` (the import
- * of that unit is prepended) and `"example"` for a block in an example's
- * doc run (no import: the example is a program, its block self-contained).
+ * of that unit is prepended), `"lib"` for a block in a @rho-libs module's
+ * or sub-module's doc run (the module's import route is prepended —
+ * `audio/blocks`, `graphics/linalg/vec` — over the same dependency table,
+ * which carries every @rho-libs package at its package root) and
+ * `"example"` for a block in an example's doc run (no import: the example
+ * is a program, its block self-contained).
  */
 export function docCompilePlan(block, file) {
   if (file.kind === "std") {
@@ -146,6 +150,22 @@ export function docCompilePlan(block, file) {
       kind: "std",
       source: docDriverOf(block, `std/${file.unit}.rho`),
       path: `${driverDir}/${file.unit}.driver.rho`,
+      scopes: [{ dir: driverDir, dependencies: repoDependencyTable() }],
+    };
+  }
+  if (file.kind === "lib") {
+    const driverDir = `${file.pkgDir}.doc-examples`;
+    // A sub-module's fence drivers import the PARENT module's route: the
+    // namespace law merges a directory module's sub-modules into one
+    // namespace at the parent (`graphics/image`), and a standalone sub
+    // import does not carry the parent's types — the importable unit the
+    // fence's reader reaches is the parent, so that is what the driver
+    // imports.
+    const importRoute = file.parentRoute ?? file.route;
+    return {
+      kind: "lib",
+      source: docDriverOf(block, importRoute),
+      path: `${driverDir}/${file.route.replaceAll("/", ".")}.driver.rho`,
       scopes: [{ dir: driverDir, dependencies: repoDependencyTable() }],
     };
   }

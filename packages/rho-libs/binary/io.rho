@@ -68,12 +68,6 @@
 /// ```rho
 /// import "binary/io";
 /// import "std/bytesio";
-// The trait seam (std/io's Reader): the overReader source composes with
-// every host-facing source the seam units hand out, under an alias — the
-// module's own name is io, and an import alias is how one file names both.
-import "std/bytesio";
-import "std/io" as traits;
-
 ///
 /// fn main() -> i32 {
 ///   // Write a little-endian pair and a byte, read them back through the
@@ -98,6 +92,12 @@ import "std/io" as traits;
 /// Deterministic behavior: every source this module builds is a pure
 /// function of its bytes, cursor and the caller's own pull closure; no
 /// input traps.
+
+// The trait seam (std/io's Reader): the overReader source composes with
+// every host-facing source the seam units hand out, under an alias — the
+// module's own name is io, and an import alias is how one file names both.
+import "std/bytesio";
+import "std/io" as traits;
 
 // ------------------------------------------------------------- errors --
 
@@ -181,7 +181,7 @@ pub struct Reader {
 ///
 /// ```rho
 /// import "binary/io";
-///
+/// import "std/bytesio";
 ///
 /// fn main() -> i32 {
 ///   let mut b = Bytes.new();
@@ -745,7 +745,7 @@ impl Reader {
   ///
   /// ```rho
   /// import "binary/io";
-  ///
+  /// import "std/bytesio";
   ///
   /// fn main() -> i32 {
   ///   let mut b = Bytes.new();
