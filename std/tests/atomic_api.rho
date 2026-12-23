@@ -2,7 +2,8 @@
 // documented boundary, single-threaded — the store/load round trip, the
 // add chain answering the old values, the rmw family's old-value answers
 // (sub, and, or, xor, xchg), the cas hit and miss answers, the i64
-// family wide, and the poll/notify pairs answered on the caller's own
+// family wide (the rmw set and the cas pair answered wide as well), and
+// the poll/notify pairs answered on the caller's own
 // thread (poll's not-equal fast path in both widths, notify's zero
 // waiters). The pattern library rides the same driver: the handoff's
 // woken count, the generation wait's fast path in both widths, and the
@@ -44,9 +45,13 @@ fn main() -> i32 {
   wide.store(1234567890123i64);
   let oldW = wide.add(1i64);
   let oldSubW = wide.sub(2i64);
+  let oldAndW = wide.and(0xFFi64);
+  let oldXorW = wide.xor(0xF0i64);
   let oldOrW = wide.or(0i64);
   let oldXchgW = wide.xchg(1234567890124i64);
-  println("wide=${wide.load()} oldW=${oldW} subW=${oldSubW} orW=${oldOrW} xchgW=${oldXchgW} raw=${atomic.loadI64(wide.address())}");
+  let missW = wide.cas(0i64, 5i64);
+  let hitW = wide.cas(1234567890124i64, 42i64);
+  println("wide=${wide.load()} oldW=${oldW} subW=${oldSubW} andW=${oldAndW} xorW=${oldXorW} orW=${oldOrW} xchgW=${oldXchgW} casW=${missW},${hitW} raw=${atomic.loadI64(wide.address())}");
   let notEqual = flag.poll(999);
   let woke = flag.notify(1);
   let notEqualW = wide.poll(0i64);
