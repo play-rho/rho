@@ -601,7 +601,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6699, sha256: "3275a070ffb704a588ea6684dc4ea82cde5331c12ad718f7219a4c9734de7cdf" },
+`, bytes: 6784, sha256: "7f849176ffc0e6005e6f50e48b645b504e1225aade497df754ce42e00e2dd6f7" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -611,7 +611,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5291, sha256: "28f2fec002f2a76534cca2bbfa6190dfb4d7d541671c08e3f4dd0f5c60e62933" },
+`, bytes: 5379, sha256: "c4c5d5449c0251e7b7a14745fcba320a2cc3cac3712d4126e6b48b863aff6afb" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -629,7 +629,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8858, sha256: "0c51a37d865d720ff2158cb1f917ad7d1ffaa4155e8bf83b4ba5fd8caebacd4f" },
+`, bytes: 8943, sha256: "efa712252544803b1a07df4aa1dba20f330cd8d4c35a6cc13cd9ad352fe5fc6b" },
   ];
 
   for (const pin of PINS) {

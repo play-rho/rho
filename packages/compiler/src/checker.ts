@@ -29,6 +29,7 @@ import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
 import { WithEqCmp } from "./checker/eqcmp.js";
+import { WithPacked } from "./checker/packed.js";
 import { WithClone } from "./checker/clone.js";
 import { WithKeys } from "./checker/keys.js";
 import { WithJson } from "./checker/json.js";
@@ -104,6 +105,7 @@ const CheckerFull =
   WithExpressions(
   WithShow(
   WithEqCmp(
+  WithPacked(
   WithClone(
   WithKeys(
   WithJson(
@@ -123,6 +125,7 @@ const CheckerFull =
   WithStatements(
   WithRealtime(
     Checker,
+  )
   )
   )
   )
