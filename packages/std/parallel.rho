@@ -48,6 +48,13 @@
 ///     let seq = parallel.waitGo(seen);
 ///     if seq < 0 {
 ///       running = false;
+///     } else if parallel.cancelRequested() != 0 {
+///       // The cooperative boundary: a cancelled chunk runs no kernel —
+///       // the chunk IS the time slice, the flag is checked at every
+///       // slice's edge, and the arrival keeps the barrier balanced so
+///       // main's waitChunk answers while the run drains.
+///       parallel.arrive(2);
+///       seen = seq;
 ///     } else {
 ///       let count = parallel.currentCount();
 ///       let start = parallel.sliceStart(count, 2, workerId);
@@ -89,9 +96,11 @@
 /// spins. The parties may start before the program's main runs (the pool
 /// spawns first): a party that reads the still-fresh layout (capacity 0)
 /// parks on the capacity cell until `ringInit` stores it and wakes them.
-/// One producer, one consumer — the counters carry no multi-party law;
-/// wider shapes (a multi-producer queue, a closing ring) are later work
-/// over the same two primitives.
+/// One producer, one consumer — the counters carry no multi-party law.
+/// The WIDER shape is the QUEUE below: the bounded multi-producer
+/// multi-consumer queue over the same region, where every party claims its
+/// slot through a cas (the claim-loop primitive — exactly-once by
+/// construction) and the futex patterns carry the blocking directions.
 ///
 /// THE GATE AND THE ENGINES. Every item carries #[cfg(threads)]: a build
 /// whose features omit `threads` compiles this unit to nothing, and a use
@@ -102,9 +111,9 @@
 /// `#![requires(threads)]` refuses cleanly on a threads-off build with
 /// E0213 at the attribute.
 ///
-/// CAPACITY AND THE MEASURED CROSSOVER. The region is 4 KiB by default;
-/// the coordination block below `dataBase()` leaves 4080 bytes — 1020
-/// i32/f32 slots or 508 i64/f64 slots per chunk — and a workload that
+/// CAPACITY AND THE MEASURED CROSSOVER. The region is 4 KiB; the
+/// coordination block below `dataBase()` leaves 4068 bytes — 1017 i32/f32
+/// slots or 508 i64/f64 slots per chunk — and a workload that
 /// wants more per chunk spells `[build] shared-region-bytes` (an 8-aligned
 /// byte count of at least 16; the emitter reserves the region as static
 /// data, so the memory auto-fits over it). The lab record
@@ -234,15 +243,18 @@ pub fn chunkLen(len: i32, cap: i32, chunk: i32) -> i32 {
 // ------------------------------------------------------ region layout ---
 
 /// The first address of the program's data area in the shared region: the
-/// sixteen bytes below it are this unit's coordination block (the chunk
-/// sequence, the arrival count, the done flag, the published count), so a
-/// program's own cells and chunk payload start here. The region holds
-/// 4096 bytes by default (`[build] shared-region-bytes` spells more),
-/// leaving 4080 per program at the default; an address taken once is valid
+/// twenty-four bytes below it are this unit's coordination block (the chunk
+/// sequence, the arrival count, the done flag, the published count, and the
+/// cancellation flag `cancelRun` stores and `cancelRequested` reads), so a
+/// program's own cells and chunk payload start here. The block's size keeps
+/// `dataBase()` 8-aligned — the i64/f64 cells a program lays at fixed
+/// offsets from it (the folds' partial cells, the ring tests' sums) stay
+/// unexceptional without arithmetic of their own. The region holds 4096
+/// bytes in all, leaving 4068 per program; an address taken once is valid
 /// for the module's whole life (the region is immortal, std/atomic's law).
 #[cfg(threads)]
 pub fn dataBase() -> i32 {
-  atomic.regionBase() + 16
+  atomic.regionBase() + 24
 }
 
 // -------------------------------------------------------- copy kernels ---
@@ -372,6 +384,29 @@ pub fn arrive(workers: i32) {
 #[cfg(threads)]
 pub fn waitChunk() {
   atomic.pollI32(atomic.regionBase() + 8, 0);
+}
+
+/// Request cancellation: store 1 into the run's cancellation flag — the
+/// cooperative stop the chunk loop checks between chunks. Any thread may
+/// call it (main between chunks, a host callback thread, a worker); the
+/// store needs no notify, because the parties that honor it read the flag
+/// at their own chunk boundaries (a worker parked in `waitGo` wakes at the
+/// next publish and checks then — a run that cancels between publishes
+/// simply stops publishing). No notify, no allocation, one store.
+#[cfg(threads)]
+pub fn cancelRun() {
+  atomic.storeI32(atomic.regionBase() + 16, 1);
+}
+
+/// Read the run's cancellation flag (see `cancelRun`): 1 once a
+/// cancellation was requested, 0 before. Worker-safe — this is the
+/// between-chunks check the worker recipe keeps — and main-safe — the
+/// between-copies check the chunk loop keeps. The flag answers for the
+/// whole run: a cancelled run stays cancelled (there is no un-cancel; the
+/// recipe ends the run through `shutdown` once the drain completes).
+#[cfg(threads)]
+pub fn cancelRequested() -> i32 {
+  atomic.loadI32(atomic.regionBase() + 16)
 }
 
 /// End the run: publish the shutdown sequence and wake the pool. Every
@@ -663,5 +698,241 @@ impl SpscRing {
   #[cfg(threads)]
   pub fn capacity(self) -> i32 {
     ringCap(self.base)
+  }
+}
+
+// ---------------------------------------------------------------- queue ---
+
+/// The bounded multi-producer multi-consumer queue's capacity, parking the
+/// caller while the layout is still fresh (a capacity cell reading 0): a
+/// party may start before the program's main runs (the pool spawns first),
+/// and this answers `queueInit`'s stored capacity once its store-and-notify
+/// lands. Never answers 0, so the modulo and the fullness laws below stay
+/// total. Worker-safe: allocation-free, parks instead of spinning.
+#[cfg(threads)]
+fn queueReady(base: i32) -> i32 {
+  let mut cap = atomic.loadI32(base + 0);
+  while cap == 0 {
+    atomic.pollI32(base + 0, 0);
+    cap = atomic.loadI32(base + 0);
+  }
+  cap
+}
+
+/// Write the MPMC queue's layout at `base`, once per run, before any party
+/// exchanges through it (re-initializing under a running exchange corrupts
+/// the queue). `base` must be 4-aligned and the 16 + 8*cap bytes must stay
+/// inside the program's own data-area budget — the region's law, the
+/// program's layout. The stores make the fresh region's zeros explicit and
+/// idempotent: the head counter (items ever popped) at `base + 4`, the
+/// tail counter (items ever claimed for writing) at `base + 8`, the
+/// capacity at `base + 0`, and each slot's sequence cell — the slot's
+/// turnstile — at `base + 16 + i * 8`, written `i` (slot i is writable
+/// when its sequence reads the position that maps to it; readable at that
+/// position plus one). The capacity store lands LAST and wakes whoever
+/// parked on the still-fresh layout, because a party may have started
+/// before the program's main ran. `cap` below 1 answers 1, so every
+/// downstream law stays total. The per-slot stores run on the main thread
+/// before the pool exchanges — never concurrently with a party.
+#[cfg(threads)]
+pub fn queueInit(base: i32, cap: i32) {
+  let c = if cap < 1 { 1 } else { cap };
+  atomic.storeI32(base + 0, c);
+  atomic.storeI32(base + 4, 0);
+  atomic.storeI32(base + 8, 0);
+  let mut i = 0;
+  while i < c {
+    atomic.storeI32(base + 16 + i * 8, i);
+    i += 1;
+  }
+  atomic.notifyI32(base + 0, 64);
+}
+
+/// Push one i32 word into the MPMC queue at `base`, parking while it is
+/// full: claim a position through a `cas` on the tail (two producers
+/// racing for one position resolve through the total order — exactly one
+/// claim lands, the loser re-reads), publish the value into the claimed
+/// slot (data FIRST, then the slot's sequence flip to `pos + 1`, then the
+/// notify), and park only when the slot's sequence shows the queue full at
+/// this position — parked on the sequence value the decision itself read
+/// (the generation law: parking on a value read AFTER the decision could
+/// wait out the pop that already answered it; a pop that lands before the
+/// park unwinds through the not-equal fast path, a pop that lands after
+/// wakes it, either way the loop re-reads and re-decides). Every state
+/// change notifies the cell it changed — the wasm wait wakes only through
+/// a notify (or the entry-time not-equal check), never through a value
+/// change, so a claim notifies the tail cell and a publish notifies the
+/// slot: no wake is ever lost behind the change that caused it. The i-th
+/// claimed position is the i-th write across ALL producers — every value
+/// a push claims lands in exactly one slot, exactly once. Worker-safe:
+/// allocation-free, parks instead of spinning.
+#[cfg(threads)]
+pub fn queuePush(base: i32, v: i32) {
+  let cap = queueReady(base);
+  let mut pushing = true;
+  while pushing {
+    let pos = atomic.loadI32(base + 8);
+    let slot = base + 16 + pos % cap * 8;
+    let seq = atomic.loadI32(slot);
+    if seq == pos {
+      // Writable at this position: claim it (the cas answers the pre-swap
+      // value — a hit means this producer owns position `pos`). The claim
+      // notifies the TAIL cell — a parked party's cell owes every state
+      // change a notify (the wait wakes only through one), and an
+      // empty-parked consumer and a stale-parked producer are both waiting
+      // on the tail's movement.
+      if atomic.casI32(base + 8, pos, pos + 1) == pos {
+        atomic.storeI32(slot + 4, v);
+        atomic.storeI32(slot, pos + 1);
+        atomic.notifyI32(slot, 64);
+        atomic.notifyI32(base + 8, 64);
+        pushing = false;
+      }
+    } else if seq < pos {
+      // Full at this position: the slot still holds an unconsumed item
+      // (its sequence has not reached `pos + cap`). Park on the slot's
+      // sequence cell with the value this decision read; the consumer's
+      // freeing store (`seq = head + cap`) wakes it.
+      atomic.pollI32(slot, seq);
+    } else {
+      // The tail read is stale (another producer claimed past it — the
+      // sequence cannot run ahead of a still-current position). Park on
+      // the tail cell with the value read; the claim that moved it (or
+      // its already-absence) re-decides.
+      atomic.pollI32(base + 8, pos);
+    }
+  }
+}
+
+/// Pop one i32 word from the MPMC queue at `base`, parking while it is
+/// empty: claim a read position through a `cas` on the head (two consumers
+/// racing resolve exactly once, the loser re-reads), and only the claim's
+/// winner reads the value — the FIFO law holds ACROSS all parties: the
+/// i-th claim reads the i-th push's value, exactly once each, whatever the
+/// interleaving. A claim whose slot is not yet published (a producer holds
+/// it mid-publish) parks on the slot's sequence cell with the value the
+/// decision read — the publish's store wakes it; an empty queue parks on
+/// the tail cell with the value the emptiness decision read — a producer's
+/// claim wakes it. The winner reads the data BEFORE the freeing store (the
+/// slot may be reclaimed the moment its sequence moves) and frees the slot
+/// by storing `head + cap` into its sequence, waking a full-parked
+/// producer. Worker-safe: allocation-free, parks instead of spinning.
+#[cfg(threads)]
+pub fn queuePop(base: i32) -> i32 {
+  let cap = queueReady(base);
+  let mut popping = true;
+  let mut v = 0;
+  while popping {
+    let head = atomic.loadI32(base + 4);
+    let slot = base + 16 + head % cap * 8;
+    let seq = atomic.loadI32(slot);
+    if seq == head + 1 {
+      // Published and readable at this position: claim it. The claim
+      // notifies the head cell — the same owe-a-notify law the push's
+      // claim keeps (a party parking on the head's change would starve
+      // without it).
+      if atomic.casI32(base + 4, head, head + 1) == head {
+        v = atomic.loadI32(slot + 4);
+        atomic.storeI32(slot, head + cap);
+        atomic.notifyI32(slot, 64);
+        atomic.notifyI32(base + 4, 64);
+        popping = false;
+      }
+    } else if seq == head {
+      // Claimed but not yet published: park on the slot's sequence cell
+      // with the value this decision read; the publish wakes it.
+      atomic.pollI32(slot, seq);
+    } else {
+      // Empty at this position (the slot's sequence has run past — the
+      // queue's next item arrives with a tail claim). Park on the tail
+      // cell with the tail the emptiness decision read; a producer's
+      // claim moves it and wakes the park.
+      let tail = atomic.loadI32(base + 8);
+      atomic.pollI32(base + 8, tail);
+    }
+  }
+  v
+}
+
+/// The queue's occupancy at `base`, read as a snapshot: the head first,
+/// the tail second, so the answer never goes negative (the tail only grows
+/// past a head already read). In-flight claims (a push claimed but not yet
+/// published) count as occupied — the value's slot is spoken for. Exact
+/// (0..=capacity) once the parties hold; a reading taken while the parties
+/// run can overshoot by the pops that landed between the two loads.
+/// Worker-safe: two loads, no allocation, no parking.
+#[cfg(threads)]
+pub fn queueLen(base: i32) -> i32 {
+  let head = atomic.loadI32(base + 4);
+  atomic.loadI32(base + 8) - head
+}
+
+/// The queue's stored capacity (see `queueInit`): the slots' period and
+/// the fullness bound. Worker-safe: one load, no parking — a still-fresh
+/// layout answers 0 (only `queuePush` / `queuePop` wait it out, through
+/// `queueReady`).
+#[cfg(threads)]
+pub fn queueCap(base: i32) -> i32 {
+  atomic.loadI32(base + 0)
+}
+
+/// A main-thread handle to one bounded MPMC queue's layout: one address
+/// word — the base a program chose in its own data area — nothing more
+/// (the parties call the free functions directly; that is the worker law).
+/// The methods fold to the free functions at the inliner; the layout
+/// outlives the handle, because the region is immortal.
+#[cfg(threads)]
+pub struct Queue {
+  base: i32,
+}
+
+/// A handle to the MPMC queue laid out at the raw address `base` (see
+/// `queueInit` for the layout law; the handle carries the address, the
+/// capacity lives in the region).
+#[cfg(threads)]
+pub fn queueAt(base: i32) -> Queue {
+  Queue { base }
+}
+
+/// The handle's method surface: each method is the same-named free
+/// function's law carried by the handle (queueInit, queuePush, queuePop,
+/// queueLen, queueCap).
+impl Queue {
+  /// The handle's raw base address — the form the free functions take.
+  #[cfg(threads)]
+  pub fn address(self) -> i32 {
+    self.base
+  }
+
+  /// Write the layout (see queueInit): the capacity in, the counters and
+  /// the slots' turnstiles seeded, the parties parked on a still-fresh
+  /// layout woken.
+  #[cfg(threads)]
+  pub fn init(self, cap: i32) {
+    queueInit(self.base, cap)
+  }
+
+  /// Push one word, parking while the queue is full (see queuePush).
+  #[cfg(threads)]
+  pub fn push(self, v: i32) {
+    queuePush(self.base, v)
+  }
+
+  /// Pop one word, parking while the queue is empty (see queuePop).
+  #[cfg(threads)]
+  pub fn pop(self) -> i32 {
+    queuePop(self.base)
+  }
+
+  /// The occupancy snapshot (see queueLen).
+  #[cfg(threads)]
+  pub fn len(self) -> i32 {
+    queueLen(self.base)
+  }
+
+  /// The stored capacity (see queueCap).
+  #[cfg(threads)]
+  pub fn capacity(self) -> i32 {
+    queueCap(self.base)
   }
 }

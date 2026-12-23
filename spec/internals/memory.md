@@ -145,22 +145,59 @@ homing treats the slots as the binding it replaced (the case that matters
 is the inliner's early-return carrier, whose allocation sits inside the
 synthesized block while the binding's declaration sits before it).
 
+The qualification widens to five shapes past the first landing's narrow
+form (the recorded measurement, `lab/results/widenings.json`; the
+compiler suite's `escape.test.ts` holds every firing pin and every
+kept-refusal pin byte for byte):
+
+- **Boxed enums.** A boxed `allocEnum` binding dissolves into a tag slot
+  plus one payload slot per (offset, heapness, width) word — the key the
+  `loadPayload` instructions themselves carry, the layout item 63's
+  inline-group record names the family of. A variant with fewer payloads
+  than the widest one leaves real frame slots its construction never
+  writes; each such heap slot is seeded with a null word at the slot's
+  homing position, so the guarded payload reads balance on every path
+  and `rho_drop`'s null-safety makes a dropped seed exact. `enumTag`
+  mirrors to the tag slot, `loadPayload` to the word's own slot.
+- **The mut receiver through a borrowed field read.** A mut-method call
+  whose receiver step reads the binding into a borrow temp feeding one
+  borrowed `loadField` mirrors to a read of the field slot — the callee
+  mutates the very object the slot names, and rc-insert's ordinary
+  local discipline carries the call's borrow.
+- **The whole-value move** (`let q = p`): when the move target itself
+  qualifies, the copy site rewrites to per-field slot copies; rc-insert
+  dups or moves each heap field exactly as the object's field would
+  have moved.
+- **The branch-select merge** (`let p = if … { A } else { B }`): each
+  arm's allocation writes a bare-declared carrier, the binding reads it
+  after the `if`; the slots home at the carrier's own bare declare (the
+  positional mirror's frame law), the arms' allocations expand into
+  slot stores and the post-if binding deletes. The match-select chain
+  (nested arms, the final arm `unreachable`) is the same shape.
+- **The dying-container move**: a field read whose value feeds an
+  owning consume — a call argument, a `concatN` piece, a `return`, a
+  `storeField` source, another constructor's field source — mirrors to
+  a slot read, and rc-insert's last-use move or dup carries the
+  transfer: a surviving container honestly copies, a dying one moves,
+  both balanced.
+
 The refusals are the soundness fence, and each keeps today's heap path
-unchanged: a return, a call argument (a collection push, `Weak.new`, any
-user call), a store into another object's field, a closure capture, a
-whole-struct copy, a mut-method receiver (direct or through a borrowed
-field read), a branch-select merge, a user `Drop` hook on the struct or a
-direct field (the hook fires at the object's count-zero moment and reads
-the dying fields, which per-slot drops cannot do — and sibling hooks would
-fire in the opposite order), a weak field, and a group-typed (value
-struct, fixed array, inline enum) or V128 field. A refused constructor
-compiles byte-identically to the no-pass shape; nothing observable about a
-promoted one changes — `__rho_live_objects` never counts the object (it
-never existed), the allocation counters never see a site, and `weak`
-timing is untouched because no reference to the object ever escapes the
-frame. Boxed enums and tuples: tuples already ride the zero-heap group
-shapes; boxed `allocEnum` values are the widening path, not this pass's
-shape.
+unchanged: the container itself escaping (a return of the binding, the
+binding as a call argument or a store into another object's field, a
+closure capture), a whole-struct copy into a target that does not
+itself qualify, a whole-value move of a promoted ENUM (the inactive
+variants' unwritten slots have no copy to give), the container consumed
+whole where a reference to the dissolved object would have to exist, a
+user `Drop` hook on the struct or a direct field (the hook fires at the
+object's count-zero moment and reads the dying fields, which per-slot
+drops cannot do — and sibling hooks would fire in the opposite order),
+a weak field, and a group-typed (value struct, fixed array, inline
+enum) or V128 field. Tuples already ride the zero-heap group shapes. A
+refused constructor compiles byte-identically to the no-pass shape;
+nothing observable about a promoted one changes — `__rho_live_objects`
+never counts the object (it never existed), the allocation counters
+never see a site, and `weak` timing is untouched because no reference
+to the object ever escapes the frame.
 
 ## The threads build's shared region
 

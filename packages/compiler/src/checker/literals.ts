@@ -111,6 +111,20 @@ return class extends Base {
         expr.repeat.count = Number(folded.value);
       }
       const count = expr.repeat.count;
+      // The fold law the type slot applies (the const-generic-argument
+      // family's width bound): a count that folds negative names a fixed
+      // array no layout can carry — the written type `[T; -1]` refuses at
+      // the length slot, so the literal's own count refuses with the same
+      // family's wording.
+      if (count < 0) {
+        this.error(
+          `the repeat count folds to ${count} — a fixed array holds at least one element (E0244)`,
+          expr.span,
+          "E0244",
+        );
+        this.checkExpr(expr.elems[0]!, undefined);
+        return { kind: "error" };
+      }
       if (count === 0 || !Number.isSafeInteger(count)) {
         this.error(
           `'[v; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or repeat at least once`,

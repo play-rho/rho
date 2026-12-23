@@ -69,6 +69,15 @@
 /// }
 /// ```
 
+// The unit's capability, selected (the nn law): under a build whose
+// features list omits `simd` the import never loads (the unit compiles
+// pure — resample's accelerated arm carries its baseline twin), and under
+// the default build it binds std/simd for that arm. Identical results
+// under both arms are pinned by the driver under std/tests and by
+// tools/capabilities.test.mjs's identical-results law.
+#[cfg(simd)]
+import "std/simd";
+
 import "dsp";
 import "std/math";
 import "wav";
@@ -484,6 +493,19 @@ pub fn peak(c: Clip) -> Result[f32, AudioErr] {
 /// 2^31 - 1) — the plain cast would wrap it into a small or negative
 /// clip instead (the same guard audio/video's reader applies to a frame
 /// region).
+///
+/// THE SIMD TWIN. The accelerated arm (the build's `simd` feature; the
+/// baseline under a build without it) walks each channel's output frames
+/// TWO at a time on the f64x2 lanes — each lane carries its own frame's
+/// position, truncation, fraction and blend through the SAME operation
+/// chain the scalar loop spells (multiply then divide, the trunc-saturate
+/// cast, the convert back, subtract/multiply/add, the f32 demote, the
+/// clamp) — so the lanes land the scalar bits exactly; the only piece
+/// that cannot vectorize, the gather of the two source frames per lane
+/// and the hold-last tail, stays scalar and spells the scalar expressions
+/// itself. Bit-identical on every input; the pins hold it (std/tests,
+/// plus the identical-results law under both builds in
+/// tools/capabilities.test.mjs).
 pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   if toRate < 1 {
@@ -497,7 +519,100 @@ pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
   if nOut64 > 2147483647i64 {
     return Result.Err(AudioErr.BadParams);
   }
-  let nOut = nOut64 as i32;
+  resampleImpl(c, toRate, n, nOut64 as i32)
+}
+
+// The accelerated/baseline pair behind `resample` (the capability pair
+// law): one private kernel, the build's features list picks the arm, and
+// the results are bit-identical — the driver under std/tests pins each
+// arm against the same naive in-driver reference, and
+// tools/capabilities.test.mjs runs the driver under both builds.
+#[cfg(simd)]
+fn resampleImpl(c: Clip, toRate: i32, n: i32, nOut: i32) -> Result[Clip, AudioErr] {
+  let mut out: Array[f32] = Array.new(nOut * c.channels, 0.0);
+  let rateV = simd.f64x2Splat(c.rate as f64);
+  let toRateV = simd.f64x2Splat(toRate as f64);
+  // The lane step [0, 1]: (k + t) as f64 is splat(k) plus the step, exact
+  // at every frame count the i32 domain allows.
+  let step = simd.f64x2Splat(0.0).f64x2ReplaceLane(1, 1.0);
+  let one = simd.f32x4Splat(1.0);
+  let negOne = simd.f32x4Splat(0.0 - 1.0);
+  let mut ch = 0;
+  while ch < c.channels {
+    let mut k = 0;
+    while k < nOut {
+      if k + 2 <= nOut {
+        // The two lanes' positions: (k + t) * rate / toRate per lane —
+        // the scalar expression's own multiply-then-divide.
+        let idx = simd.f64x2Add(simd.f64x2Splat(k as f64), step);
+        let pos = simd.f64x2Div(simd.f64x2Mul(idx, rateV), toRateV);
+        let i0v = pos.i32x4TruncSatF64x2SZero();
+        let i0a = i0v.i32x4ExtractLane(0);
+        let i0b = i0v.i32x4ExtractLane(1);
+        if i0b < n - 1 {
+          // Both lanes blend: the positions are monotonic, so lane 1's
+          // check covers lane 0's. The gather stays scalar (the lanes'
+          // source frames are at data-dependent addresses); the blend
+          // rides the lanes — promote the f32 samples to f64 (exact),
+          // subtract/multiply/add per lane, demote, clamp.
+          let frac = simd.f64x2Sub(pos, simd.f64x2ConvertLowI32x4S(i0v));
+          let aV = simd.f64x2PromoteLowF32x4(
+            simd.f32x4Splat(c.samples[i0a * c.channels + ch]).f32x4ReplaceLane(
+              1,
+              c.samples[i0b * c.channels + ch],
+            ),
+          );
+          let bV = simd.f64x2PromoteLowF32x4(
+            simd.f32x4Splat(c.samples[(i0a + 1) * c.channels + ch]).f32x4ReplaceLane(
+              1,
+              c.samples[(i0b + 1) * c.channels + ch],
+            ),
+          );
+          let blended = simd.f64x2Add(aV, simd.f64x2Mul(simd.f64x2Sub(bV, aV), frac));
+          let clamped = simd.f32x4Max(simd.f32x4Min(blended.f32x4DemoteF64x2Zero(), one), negOne);
+          out[k * c.channels + ch] = clamped.f32x4ExtractLane(0);
+          out[(k + 1) * c.channels + ch] = clamped.f32x4ExtractLane(1);
+          k += 2;
+        } else {
+          // The hold-last tail, one frame at a time — the scalar
+          // expressions the baseline arm spells, exactly.
+          let posS = k as f64 * c.rate as f64 / toRate as f64;
+          let i0 = posS as i32;
+          let frac = posS - i0 as f64;
+          let v = if i0 >= n - 1 {
+            c.samples[(n - 1) * c.channels + ch]
+          } else {
+            let a = c.samples[i0 * c.channels + ch] as f64;
+            let b = c.samples[(i0 + 1) * c.channels + ch] as f64;
+            (a + (b - a) * frac) as f32
+          };
+          out[k * c.channels + ch] = clamp1(v);
+          k += 1;
+        }
+      } else {
+        let posS = k as f64 * c.rate as f64 / toRate as f64;
+        let i0 = posS as i32;
+        let frac = posS - i0 as f64;
+        let v = if i0 >= n - 1 {
+          c.samples[(n - 1) * c.channels + ch]
+        } else {
+          let a = c.samples[i0 * c.channels + ch] as f64;
+          let b = c.samples[(i0 + 1) * c.channels + ch] as f64;
+          (a + (b - a) * frac) as f32
+        };
+        out[k * c.channels + ch] = clamp1(v);
+        k += 1;
+      }
+    }
+    ch += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: toRate, channels: c.channels })
+}
+
+// The baseline arm of the `resample` pair: the scalar walk this module
+// has always shipped — the frame loop pushing each clamped blend.
+#[cfg(not(simd))]
+fn resampleImpl(c: Clip, toRate: i32, n: i32, nOut: i32) -> Result[Clip, AudioErr] {
   let mut out: Array[f32] = Array.new();
   let mut k = 0;
   while k < nOut {

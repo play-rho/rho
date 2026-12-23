@@ -681,7 +681,7 @@ describe("rho doc --builtins", () => {
       const file = join(dir, "x.rho");
       writeFileSync(file, "fn main() -> i32 {\n  0\n}\n");
       const run = rho("doc", file, "--builtins");
-      assert.equal(run.status, 1);
+      assert.equal(run.status, 2);
       assert.match(run.stderr, /--builtins/);
     });
   });

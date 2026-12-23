@@ -280,7 +280,7 @@ describe("rho init: package-name derivation refusals", () => {
       // An existing scaffold file is the visitor's work: --force never rewrites.
       writeFileSync(join(project, "src", "main.rho"), "fn main() -> i32 { 42 }\n");
       const refused = rhoIn(dir, "init", "keeper");
-      assert.equal(refused.status, 1);
+      assert.equal(refused.status, 2);
       assert.match(
         refused.stderr,
         /error: refusing to scaffold into non-empty '.*keeper' — pass --force to add only the missing scaffold files\n$/,

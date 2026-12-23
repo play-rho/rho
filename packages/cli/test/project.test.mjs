@@ -204,7 +204,7 @@ describe("rho projects", () => {
       writeFileSync(join(project, "src", "main.rho"), "fn main() -> i32 {\n  7\n}\n");
 
       const refused = rhoIn(dir, "init", "occupied");
-      assert.equal(refused.status, 1);
+      assert.equal(refused.status, 2);
       assert.match(refused.stderr, /refusing to scaffold into non-empty/);
       assert.match(refused.stderr, /--force/);
       assert.equal(readFileSync(join(project, "notes.txt"), "utf8"), "someone was here\n");
@@ -228,7 +228,7 @@ describe("rho projects", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "a-file"), "x\n");
       const result = rhoIn(dir, "init", "a-file");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /exists and is not a directory/);
     }));
 
@@ -262,10 +262,10 @@ describe("rho projects", () => {
   it("build with no file and no manifest is the old missing-input error", () =>
     inScratch((dir) => {
       const result = rhoIn(dir, "build");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /no rho\.toml found in this directory or above/);
       assert.match(result.stderr, /rho init/);
-      assert.equal(rhoIn(dir, "package").status, 1);
+      assert.equal(rhoIn(dir, "package").status, 2);
       assert.match(rhoIn(dir, "package").stderr, /no rho\.toml found/);
     }));
 
@@ -411,7 +411,7 @@ describe("rho projects", () => {
       mkdirSync(join(project, "nested"), { recursive: true });
       writeFileSync(join(project, "rho.toml"), '[package]\nname = "bare"\nversion = "0.1.0"\n');
       const result = rhoIn(join(project, "nested"), "test");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /no '\*\.test\.rho' test files found under the project at/);
     }));
 
@@ -787,7 +787,7 @@ describe("rho check's file-argument shapes", () => {
         [dir, built],
       ]) {
         const result = rhoIn(cwd, "check", arg);
-        assert.equal(result.status, 1);
+        assert.equal(result.status, 2);
         assert.match(result.stderr, new RegExp(`'${arg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' is a compiled module, not a rho source`));
         assert.match(result.stderr, /run the module with 'rho run/);
       }

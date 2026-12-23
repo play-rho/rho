@@ -2569,8 +2569,11 @@ describe("built website", () => {
     // compiler — the defer walk, the optional externs, the float-fit
     // checker, the memory-statistics getters — rides it (measured 13.24
     // before the comptime evaluator, the link records and the
-    // trait-system pieces joined the composite: measures 16.63 over the
-    // batch's union tree).
+    // trait-system pieces joined the composite: 16.63 over the earlier
+    // batch's union tree, then the interprocedural devirtualization, the
+    // SIMD method tables, the const-generic argument slots and the
+    // string-pool reachability joined — measures 16.81 on the composite's
+    // union).
     assert.ok(gzipKb("core") < 18, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
@@ -2639,8 +2642,10 @@ describe("built website", () => {
     // generic-methods union — and the batch's spec chapters joined after
     // (the trait-system's dyn rows, supertraits and default bodies, the
     // comptime sections, the path-alias/cfg(target) sections and the
-    // flat-boundary value-struct rows): measures 68.59 over the batch's
-    // union tree; 72 records it.
+    // flat-boundary value-struct rows): 68.59 over the earlier batch's
+    // union tree, then the const-generics chapters and the diagnostics
+    // registry's E0244 row joined the copy — measures 71.12 on the
+    // composite's union; 72 records it.
     assert.ok(gzipKb("spec-alias") < 72, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
