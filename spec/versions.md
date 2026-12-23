@@ -18,12 +18,12 @@ into one written policy.
 ## The pre-publication clause
 
 Nothing is on the npm registry yet. Every number below is therefore
-**pre-publication**: `0.1.0` across the ten packages, ABI pair 1.3 (the
-numbering restarted at 1.0 when the section gained its record grammar —
-the pre-grammar counter's 1..8 are history; the additions since ride
-minors: 1.1 the panic-hook and variadic-exports records, 1.2 the VALUE
-alphabet's growth, 1.3 the link and core records — spec/abi.md chapter
-1's frozen law). The first published release fixes both anchors, and from
+**pre-publication**: `0.1.0` across the public packages (the list
+`tools/publish.test.mjs` pins and the release workflow verifies), ABI pair
+1.7 (the numbering restarted at 1.0 when the section gained its record
+grammar — the pre-grammar counter's 1..8 are history; the additions since
+ride minors, and `spec/internals/abi.md` chapter 1 carries the list).
+The first published release fixes both anchors, and from
 that moment
 the laws in this document bind in full. Before publication the ABI pair
 still moves when an addition lands — there is no published module
@@ -35,13 +35,14 @@ consumers, and the bump rules below become law.
 ## Publication and the dist-tags
 
 Publication waits for the pre-publication landing list to land — the
-roadmap's open items (`spec/roadmap.md`; the working list is todo.md,
-items 1–16). Nothing reaches the registry before the whole toolchain
+roadmap's open items (the roadmap keeps only what has landed; the working
+list is todo.md, whose open items are 83, 118, 124 and 132). Nothing
+reaches the registry before the whole toolchain
 clears the gates of docs/release-gates.md. The first published line is
 the restart's 0.1.0, and the way to it is graded:
 
 - **Prereleases** are cut as tags `v0.1.0-alpha.N` (N counts from 1) with
-  the prerelease version across the ten packages and the compiler's
+  the prerelease version across the public packages and the compiler's
   `VERSION` — the one-version law binds an alpha exactly as it binds a
   release, and the workflow verifies every manifest against the tag
   before anything publishes. They go to npm under the **`alpha`
@@ -91,7 +92,8 @@ fix.
 
 0.1.0 is the first published line, and it fixes the anchors the
 pre-publication clause left floating: the toolchain's `0.1.0` becomes the
-published version, ABI pair 1.3 is the first published ABI, and
+published version, the ABI pair the compiler ships when 0.1.0 cuts
+(`RHO_ABI_MAJOR`/`RHO_ABI_MINOR`, 1.7 today) is the first published ABI, and
 the std units' development numbers become their binding semver (the
 section below).
 
@@ -210,11 +212,12 @@ history), and the law is frozen at spec/abi.md chapter 1: an addition to
 the section bumps `RHO_ABI_MINOR` and never refuses a reader at run time;
 an incompatible change — the prologue, the record header, the meaning of
 a known kind, a core calling-convention rule — bumps `RHO_ABI_MAJOR` and
-refuses at load, naming both numbers and the fix. The additions so far:
-1.1 the panic-hook and variadic-exports records, 1.2 the VALUE-kind
-alphabet's growth (the tuple and the table-backed collections), 1.3 the
-link and core records — the self-description every `rho build --lib`
-module carries of its doors and its core requirements.
+refuses at load, naming both numbers and the fix. The additions ride
+minors — the panic-hook and variadic-exports records, the VALUE-kind
+alphabet's growth (the tuple and the table-backed collections), the link
+and core records, the fn kind, the handle face, the array-packed kind, the
+docs and worker-exports records so far — and `spec/internals/abi.md`
+chapter 1's frozen law carries the enumerated list beside the pair.
 
 - The major bumps when the section's layout or the meaning of anything in
   it changes incompatibly: a VALUE encoding, an export-kind semantic, a

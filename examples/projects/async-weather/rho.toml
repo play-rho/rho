@@ -1,0 +1,15 @@
+[package]
+name = "async-weather"
+version = "0.1.0"
+
+# The exported Promise face, the second of the JS-boundary showcases: long
+# exports (`#[export(worker)]`) answer the host a Promise — the call runs
+# on a worker instance of the same module and the result crosses by value —
+# so a JavaScript caller `await`s a rho computation and the dependent steps
+# read as straight-line code, not a continuation chain. The rho side is
+# src/main.rho; the host side is host/driver.mjs, which drives the
+# generated glue's worker runner through the runtime's in-process body
+# seam (the same protocol a browser page's worker runs) and holds the two
+# spellings — the awaited chain and the hand-written callback chain — to
+# the same answer. The manifest carries no web table: the worker marks
+# alone give the exports their Promise rows.

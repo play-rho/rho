@@ -147,3 +147,41 @@ describe("the style guide's string-building rule", () => {
     );
   });
 });
+
+describe("the types section's float literal fit law", () => {
+  const types = read("spec/reference/types.md");
+
+  /** `fn main` whose body binds one float literal at `ty` and answers 0. */
+  const program = (ty, literal) =>
+    `fn main() -> i32 {\n  let x: ${ty} = ${literal};\n  0\n}\n`;
+
+  it("the section states the fit law beside the float literals' bullet", () => {
+    assert.ok(
+      states(types, "a literal that rounds to infinity, or a non-zero literal that rounds to zero, is a compile error (E0234)"),
+      "the float literals' bullet must state the fit law with its code",
+    );
+  });
+
+  it("the law's four named spellings answer exactly as the sentence says", () => {
+    for (const [literal, ok] of [["1e999", false], ["1e-400", false], ["1e308", true], ["1e-308", true]]) {
+      const result = compile(program("f64", literal), { path: `preambles-fit${literal}.rho` });
+      assert.equal(result.ok, ok, `the f64 literal ${literal} must ${ok ? "compile" : "refuse"}`);
+      if (!result.ok) {
+        const diag = result.diagnostics.find((d) => d.code === "E0234");
+        assert.ok(diag, `the ${literal} refusal is E0234`);
+        assert.match(diag.message, /nearest representable neighbors/, "the refusal names the two neighbors");
+      }
+    }
+  });
+
+  it("the fit is judged at the literal's own type's precision", () => {
+    // The same overflowing digits refuse in an f32 context naming f32's
+    // neighbors, not the f64 ones — the precision law the bullet states.
+    const result = compile(program("f32", "1e999"), { path: "preambles-fit-f32.rho" });
+    assert.ok(!result.ok, "the f32 literal 1e999 refuses");
+    const diag = result.diagnostics.find((d) => d.code === "E0234");
+    assert.ok(diag && diag.message.includes("in f32"), "the refusal names f32's precision");
+    const okFit = compile(program("f32", "1e38"), { path: "preambles-fit-f32-ok.rho" });
+    assert.ok(okFit.ok, "1e38 fits f32 (it overflows nothing at f32's precision)");
+  });
+});

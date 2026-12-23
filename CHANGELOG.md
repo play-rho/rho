@@ -53,6 +53,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `packages/cli/test/component.test.mjs`,
   `tools/component-face-fuzz.test.mjs`.
 
+- **the documentation sync** — the planning documents take the tree they
+  describe. The roadmap's stage sections keep only what has landed and
+  point at todo.md for what remains (the nine per-stage "Remaining" lists
+  retired): Stage 7 states the landed real-time law, threads tier, SIMD
+  tier, exception-handling tier and the engine matrix instead of "Not
+  landed"; Stage 8 states `@rho-libs/web`'s extern groups and the protocol
+  kit instead of "none of the host bindings exist yet"; Stage 2 states the
+  boundary kinds that landed (tuples, heap-element collections, handles,
+  closures out, `#[export]` classes, the throws extern, the worker export,
+  `RhoError`); Stage 10 states source maps (`rho build --sourcemap`);
+  section 7's decision table keeps only the open rows. `spec/1.0-target.md`
+  takes the module law's two shapes and marks out only what is actually
+  out (`async` syntax, the `#[derive]` pin, DWARF); `spec/versions.md`
+  states the ABI pair the compiler declares and names todo.md's open
+  items; `spec/reference/types.md`'s slices section stops calling landed
+  slice returns out of scope; `spec/style.md`'s allocation block
+  regenerates to the registry's live rows (E0252 / W0215, the next codes
+  named); `spec/internals/abi.md` states the vite plugin's std law after
+  the `stdRoot` removal; and `docs/ecosystem.md` is new — every
+  `@play-rho` and `@rho-libs` package's Goal, Depends on, Shape and
+  Acceptance law, restating the catalog the tests pin. The freshness pins
+  ride in the errors-page pattern: `tools/roadmap.test.mjs` ties the
+  roadmap's landed sentences to their anchors and versions.md's two living
+  numbers (the ABI pair against the compiler source, the item list against
+  todo.md's headings), and `tools/preambles.test.mjs` gains the float
+  literal fit law's pin (the four named spellings answering through the
+  real pipeline, the fit judged at the literal's own precision). Also
+  healed on the way: the syntax inventory's duplicate packed-structs entry
+  the reconciliations both grew.
+
 - **`#[export(worker)]`, the long-export mark** (declaration polish,
   item 84's slice 2) — an exported `pub fn` marked worker (or
   `#[export("jsName", worker)]`) answers the call with a `Promise`: the
@@ -1536,6 +1566,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   three-iteration construction loop — each pinned at zero.
 
 ### Changed
+
+- **the link's byte assembly builds through the compiler's ByteWriter**
+  (the optimization survey's finding 6, `lab/notes/optsurvey-2026-12-24.md`)
+  — link time and memory on binary-dependency builds. `pruneLinkedModule`
+  assembled the rewritten module through JS `number[]` builders pushed one
+  byte at a time (`link.ts`'s `out`/`codeOut`/`dataOut` and the
+  `rho_abi` section rewrite), so every module byte cost a tagged array
+  slot and kept bytes were pushed twice (builder, then the assembly's
+  re-push) before the final `Uint8Array` copy. The builders are now the
+  emitter's own growable `Uint8Array` writer
+  (`packages/compiler/src/wasm/encoder.ts`'s `ByteWriter`), every
+  verbatim span (kept bodies, kept segments, untouched sections,
+  unmodified record payloads) copying in one bulk `set`. The linked
+  module's bytes are IDENTICAL — the law, asserted per case every run by
+  `lab/perfopts2-linkbuf.mjs` against the committed verbatim copy of the
+  old implementation, and held structurally by the link pins
+  (`packages/compiler/test/link.test.ts`,
+  `packages/cli/test/link.test.mjs`, both suites green). The A/B record
+  (`lab/results/linkbuf-ab.json`, before = master 18a215630, the probe
+  self-contained so a re-take reproduces the pair): on a 2.63 MB
+  dependency with every const door reached, the number[] element writes
+  drop from 5,229,904 per prune to zero (the load-independent measure),
+  the smallest heap the prune completes under drops from 73 MB to 31 MB
+  (the node floor of ~27-29 MB — the transient fell from ~17x the module
+  size to within the floor's noise), and the interleaved wall reads
+  53.1 ms → 0.85 ms (62x, min-of-21, taken at a 1-minute load average of
+  73-182 on 12 cores with the calibration kernel healthy at 1.005x — the
+  ratio is the verdict, never an absolute wall); the prune-heavy shape
+  (the const pool dropped) reads 0.8 ms → 0.4 ms, and the everyday
+  8-export library stays sub-millisecond both sides. The survey's row 7
+  (the core registry's linear intern) measured out a no-op in the same
+  lane: `lab/results/registry-intern-scale.json` holds the scale ladder —
+  the whole quadratic totals 1.20 ms at the absolute 2048-entry capacity
+  wall (one-time at instantiation, beside a 3.97 ms provider instantiate
+  floor) and 0.08 ms at the 40-shape corpus scale — so the slot-hash
+  rewrite stays refused, measurement over churn.
 
 - **the incremental lowering's rebuild short-circuits fingerprinting by
   file** (the compile-cache layer's own next lever, `ProjectOptions.reuse`):

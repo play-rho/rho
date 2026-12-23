@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -430,6 +430,73 @@ describe("showcased example projects (examples/projects/*/rho.toml)", () => {
         projectTestFiles(project.dir).length >= 1,
         `${project.dir}: an example project pins its behavior with src/*.test.rho suites`,
       );
+    });
+  }
+});
+
+/**
+ * The boundary showcase projects: example projects whose host side is a
+ * JavaScript driver — `host/driver.mjs` beside the sources — run against
+ * the web glue the CLI generates for the project (`rho build --web
+ * --dts`). The map is explicit harness code, like FILE_EXTERNS above: a
+ * project not named here loses its host leg silently, so the guard below
+ * refuses a directory that carries a driver the map does not name, and a
+ * named project whose driver vanished fails loudly. The build runs in a
+ * fresh scratch under the repo root — the generated glue imports
+ * `@play-rho/runtime` by bare specifier, and a scratch inside the
+ * workspace resolves it the way any consumer's project does — and the
+ * driver's own run is held to the exit law: 0 only when every in-code
+ * check passed, with the run's output printed under a failing line. The
+ * rho-computable half of each project pins in its own `src/*.test.rho`
+ * suite (the legs above); these legs hold the JavaScript side.
+ */
+const BOUNDARY_DRIVERS = [
+  { name: "counter-handle", driver: "host/driver.mjs" },
+  { name: "async-weather", driver: "host/driver.mjs" },
+  { name: "parse-results", driver: "host/driver.mjs" },
+];
+
+describe("the boundary showcase projects' JS drivers (examples/projects/*/host)", () => {
+  const projectsRoot = fileURLToPath(new URL("../examples/projects/", import.meta.url));
+  const scratchRoot = fileURLToPath(new URL("../.scratch/", import.meta.url));
+
+  it("every project carrying a host driver is named in the map", () => {
+    for (const entry of readdirSync(projectsRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (existsSync(join(projectsRoot, entry.name, "host", "driver.mjs"))) {
+        assert.ok(
+          BOUNDARY_DRIVERS.some((project) => project.name === entry.name),
+          `${entry.name}: a project with a host driver must ride the boundary map`,
+        );
+      }
+    }
+  });
+
+  for (const { name, driver } of BOUNDARY_DRIVERS) {
+    it(`${name}: builds with --web and the JS driver's checks pass`, async () => {
+      const projectDir = join(projectsRoot, name);
+      assert.equal(existsSync(join(projectDir, "rho.toml")), true, `${name}: the project must exist`);
+      const driverPath = join(projectDir, driver);
+      assert.equal(existsSync(driverPath), true, `${name}: the driver must exist`);
+      mkdirSync(scratchRoot, { recursive: true });
+      const scratch = mkdtempSync(join(scratchRoot, `rho-boundary-${name}-`));
+      try {
+        const build = spawnSync(
+          process.execPath,
+          [CLI_PATH, "build", "-o", join(scratch, `${name}.wasm`), "--web", "--dts"],
+          { cwd: projectDir, encoding: "utf8" },
+        );
+        assert.equal(build.status, 0, `the web build failed:\n${build.stdout}${build.stderr}`);
+        const run = spawnSync(process.execPath, [driverPath, scratch], { encoding: "utf8" });
+        assert.equal(
+          run.status,
+          0,
+          `${name}: the driver's checks must pass (exit 0):\n${run.stdout}${run.stderr}`,
+        );
+        assert.match(run.stdout, new RegExp(`^${name}: all checks passed$`, "m"), run.stdout);
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
     });
   }
 });
