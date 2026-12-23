@@ -315,6 +315,7 @@ fn main() -> i32 {
     "fzero=0 asks=",
     "w2=2cffffffffff68c3a96c6c6f",
     "held=2 w3=2",
+    "wb=7 01020304010203",
   ].join("\n") + "\n", 0],
 
   // binary/codec's wire law: LEB128 unsigned and signed round trips at the
