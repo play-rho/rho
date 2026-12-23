@@ -8,6 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the bounded MPMC queue over the shared region** (item 103's queue row)
+  — `std/parallel`'s `queueInit`/`queuePush`/`queuePop` (plus `queueLen`,
+  `queueCap` and the `Queue` handle), the generalization of the SPSC ring
+  to many parties: every push and pop claims its position through a `cas`
+  on the shared cursor (two racing parties resolve through the atomics'
+  total order — exactly one claim lands, the loser re-reads), each slot
+  carries a sequence cell that turns it from writable to readable and back
+  (the Vyukov turnstile, seeded per slot by `queueInit`), and the blocking
+  directions ride the futex patterns — a full producer parks on the slot
+  sequence its decision read, an empty consumer parks on the tail cell,
+  the publish and the freeing store wake their cell. Every state change
+  notifies the cell it changed — the wasm wait wakes only through a notify
+  (or its entry-time not-equal check), never through a value change, so a
+  claim notifies the tail, a publish the slot, a pop the slot and the
+  head: no wake is lost behind the change that caused it. The FIFO law
+  holds across all parties: the i-th claim reads the i-th push's value,
+  exactly once each, whatever the interleaving. The two-producer
+  two-consumer proof (`tests/threads/queue-mpmc.rho` — workers 0/1 push
+  their contiguous halves of 40000 items through the 32-slot queue,
+  workers 2/3 pop exactly 20000 each) holds count, the exact i64 sums and
+  the out-of-range bad count in five rounds of
+  `tools/parallel.test.mjs`'s new pin — deterministic across rounds.
 - **the atomics' width matrix and the orderings chapter** (item 103's
   atomics row) — `std/atomic` at 8/16/32/64 bits: `loadI8`/`loadI16`/
   `storeI8`/`storeI16` join the 32/64 family (the narrow widths are i32
