@@ -28,6 +28,13 @@ export { makeImportCodec, type ImportCodec, type ImportCodecEnv } from "./codec.
 export {
   makeCompositeWalk,
   LEAF_EXPECTED,
+  BYTE_VIEW_EXPECTED,
+  BYTE_VIEW_LIVE,
+  isByteView,
+  byteViewBufferIsDetached,
+  bytesOfView,
+  byteViewBytes,
+  byteViewLength,
   ARRAY_INFO,
   ELEM_CHECK,
   descPhrase,

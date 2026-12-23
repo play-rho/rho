@@ -44,7 +44,7 @@
  * Zero Node-only dependencies for browser compatibility.
  */
 
-import { readRhoAbi, RHO_SCALAR_TS_TYPES, rhoValueTsType, type RhoAbiValueType } from "./abi.js";
+import { readRhoAbi, RHO_SCALAR_TS_TYPES, rhoValueTsType, isArrayValue, type RhoAbiValueType } from "./abi.js";
 import type { ParamDefault } from "./types.js";
 
 /** Options for `generateDeclarations` — all optional. */
@@ -343,12 +343,19 @@ function declarableMethods(
     // feeds exactly the flavors whose runtime is the generated glue — the
     // CLI's and the vite plugin's): an i64 parameter accepts a bigint or a
     // safe integer number, the wrapper converting with BigInt(v), so the
-    // declaration spells `bigint | number`. The raw flavor never reads this
-    // row — `generateDeclarations` re-derives its texts from `rawParams`
-    // through `rawTsType`, whose i64 stays the engine's exact `bigint`.
+    // declaration spells `bigint | number`. A typed scalar-array parameter
+    // spells the plain-array arm readonly (the wrapper only reads it — the
+    // one copy in is the boundary's): `readonly number[] | Int32Array`, the
+    // typed class keeping its mutable row (a view is a view). The raw
+    // flavor never reads these rows — `generateDeclarations` re-derives its
+    // texts from `rawParams` through `rawTsType`, whose i64 stays the
+    // engine's exact `bigint`.
     const paramTypes = exp.params.map((t) => {
       const base = rhoValueTsType(t);
-      return base !== undefined && t.kind === "scalar" && t.name === "i64" ? "bigint | number" : base;
+      if (base === undefined) return undefined;
+      if (t.kind === "scalar" && t.name === "i64") return "bigint | number";
+      if (isArrayValue(t)) return `readonly ${base}`;
+      return base;
     });
     const resultType = exp.result !== undefined ? rhoValueTsType(exp.result) : "void";
     // A signature with a type outside the boundary table has no declared

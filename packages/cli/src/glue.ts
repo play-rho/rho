@@ -89,10 +89,13 @@
  *                              one-character string
  *   unit                       undefined                         void
  *   string                     string (UTF-8 on the wire)        string
- *   Bytes, Array[byte]         Uint8Array (copy, or view)        Uint8Array
- *   Array[i32]                 number[] | Int32Array in;         Int32Array (param:
- *                              copied elements out as an         number[] | Int32Array)
- *                              Int32Array the host owns — or a
+ *   Bytes, Array[byte]         Uint8Array | Uint8ClampedArray |  Uint8Array
+ *                              DataView in (the byte views over
+ *                              the right element type); Uint8Array
+ *                              out — copied by default, or a view
+ *   Array[i32]                 readonly number[] | Int32Array in; Int32Array (param:
+ *                              copied elements out as an         readonly
+ *                              Int32Array the host owns — or a   number[] | Int32Array)
  *                              zero-copy Int32Array view under
  *                              [web.views]
  *   Array[i64]                 (bigint | number)[] |             BigInt64Array
@@ -233,6 +236,7 @@ import {
   type RhoTsNames,
   type ParamDefault,
 } from "@play-rho/compiler";
+import { BYTE_VIEW_EXPECTED } from "@play-rho/runtime";
 
 /** One declared import of the module, as `WebAssembly.Module.imports` reports it. */
 export interface ModuleImport {
@@ -481,7 +485,10 @@ function expectedOf(value: RhoAbiValueType): string {
   }
   if (value.kind === "string") return "a string";
   if (isArrayValue(value)) return arrayExpectedOf(value.kind);
-  return "a Uint8Array";
+  // The byte kinds (bytes, array-byte): the byte views over the right
+  // element type — the same phrase the runtime walk's table names, so a
+  // composite field and a top-level parameter refuse with the same words.
+  return BYTE_VIEW_EXPECTED;
 }
 
 /**
@@ -522,7 +529,11 @@ function checkExpr(value: RhoAbiValueType, arg: string, charStringMode: boolean)
     return SCALAR_CHECKS[value.name ?? ""]?.(arg);
   }
   if (value.kind === "string") return `typeof ${arg} === "string"`;
-  return `${arg} instanceof Uint8Array`;
+  // The byte kinds: every ArrayBufferView over the right element type —
+  // the unsigned 8-bit views and DataView (byte granularity). An Int8Array
+  // is the WRONG element type (signed) and stays refused, like every view
+  // whose element law the kind does not name.
+  return `(${arg} instanceof Uint8Array || ${arg} instanceof Uint8ClampedArray || ${arg} instanceof DataView)`;
 }
 
 /**
@@ -2113,6 +2124,12 @@ export function generateGlue(
   runtimeNames.push("makeViews"); // the linear-memory view cache, always bound
   if (hasWrappedImports) runtimeNames.push("makeImportCodec");
   if (hasBuffers || hasTypeClasses) runtimeNames.push("isDetached");
+  // The byte views' DataView normalization (the detached-buffer refusal
+  // named inside it): needed exactly when a Bytes/Array[byte] parameter
+  // crosses.
+  if (abi.exports.some((e) => e.kind === "fn" && (e.params.some((p) => p.kind === "bytes" || p.kind === "array-byte")))) {
+    runtimeNames.push("byteViewBytes");
+  }
   if (hasBuffers || hasTypeClasses) runtimeNames.push("checkSpan"); // the reads' span law
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
   if (hasOptionalImports) runtimeNames.push("wasmBridgeFunction", "bridgeValType");
@@ -3269,6 +3286,15 @@ export function generateGlue(
         emit(
           `    const ${encoded} = Array.isArray(arg${i}) ? arg${i}.map((x) => typeof x === "bigint" ? x : BigInt(x)) : arg${i};`,
         );
+      } else if (param.kind === "bytes" || param.kind === "array-byte") {
+        // The byte views (Uint8Array, Uint8ClampedArray, DataView — the
+        // check accepted them) normalize once here: a DataView has no
+        // `length` and no `set()`, so it reads through its wrapped region
+        // as one Uint8Array; the typed views pass through unchanged (zero
+        // copy either way).
+        emit(
+          `    const ${encoded} = arg${i} instanceof DataView ? byteViewBytes(arg${i}, fail, ${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}) : arg${i};`,
+        );
       } else if (i === restParam) {
         // The rest array packs from the plain JS array the wrapper gathered.
         emit(`    const ${encoded} = arg${i};`);
@@ -3289,7 +3315,7 @@ export function generateGlue(
       const unit = isByteElem ? "elements" : "bytes";
       const expected = JSON.stringify(`${expectedOf(param)} of at most ${bound} ${unit}`);
       emit(`    if (${encoded}.length > ${bound}) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${expected});`);
-      emit(`    if (${encoded}.byteLength === 0 && isDetached(${encoded})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${JSON.stringify("a live Uint8Array (one over a detached ArrayBuffer is refused)")});`);
+      emit(`    if (${encoded}.byteLength === 0 && isDetached(${encoded})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${JSON.stringify("a live byte view (one over a detached ArrayBuffer is refused)")});`);
       buffers.push({ arg: i, encoded, len: `${encoded}.length`, ptr: `p${i}` });
     });
     // Allocate + fill (views refreshed: ALLOC may grow memory). A string
