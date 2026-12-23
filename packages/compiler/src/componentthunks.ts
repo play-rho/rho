@@ -1504,6 +1504,16 @@ export function injectComponentThunks(ir: IrModule, opts: ComponentThunkOptions)
   const synthesized: string[] = [];
   const declOffsets = opts.declOffsets ?? new Map<string, number>();
 
+  // The handle faces' type names (the IR's `exportHandle` defs): the walk
+  // spells a handle-marked struct's by-value shape while the core export
+  // passes the live pointer (the class face's crossing), so a signature
+  // reaching one refuses with the `handle` kind — the same law the WIT
+  // generator applies from the section's `handles` rows (componentabi.ts's
+  // one truth), and the two sides cannot drift.
+  const handleNames = new Set<string>(
+    ir.structs.filter((s) => s.exportHandle === true).map((s) => s.name),
+  );
+
   // The door set: every `#[export]`/`pub fn` export, plus `main` (the
   // program entry — the command face's run door wraps it by name; main
   // carries no export flag in the IR, the module emitter roots it itself).
@@ -1534,7 +1544,7 @@ export function injectComponentThunks(ir: IrModule, opts: ComponentThunkOptions)
         refused = "outside the boundary set";
         break;
       }
-      const kind = componentRefusal(shape);
+      const kind = componentRefusal(shape, handleNames);
       if (kind !== undefined) {
         refused = kind;
         break;
@@ -1550,7 +1560,7 @@ export function injectComponentThunks(ir: IrModule, opts: ComponentThunkOptions)
       refused = "outside the boundary set";
     }
     if (refused === undefined && resultShape !== undefined) {
-      refused = componentRefusal(resultShape);
+      refused = componentRefusal(resultShape, handleNames);
     }
     if (refused !== undefined) {
       omitted.push({ name: exportName, kind: refused });

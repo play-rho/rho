@@ -24,6 +24,22 @@
 //   own; the disposal walk's stride law rides the tags the constructors
 //   bake).
 
+/**
+ * The helper names the module's export seeding adds when the component face
+ * is on (module.ts reads this list): every one of them seeds whole — a face
+ * with an all-flat-scalar export set still exports the realloc the engine's
+ * lowering protocol expects.
+ */
+export const COMPONENT_RUNTIME_SEEDS: readonly string[] = [
+  "rho_cabi_realloc",
+  "__rho_raw_memcpy",
+  "__rho_bytes_from_raw",
+  "__rho_bytes_array_from_raw",
+  "__rho_word_array_from_raw",
+  "__rho_wide_array_from_raw",
+  "__rho_f64_array_from_raw",
+];
+
 import { ByteWriter, ValType } from "../encoder.js";
 import {
   BLOCK_VOID,

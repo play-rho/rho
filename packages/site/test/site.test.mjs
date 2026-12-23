@@ -3204,8 +3204,9 @@ describe("built website", () => {
     // (the widened vectorizer, the locals ceiling, the LSP degrade laws,
     // item 130's packed-layout family — the page's first browser-leg
     // measurement since those entries landed) and the chunk measures
-    // 253.51; 258 records it.
-    assert.ok(gzipKb("changelog") < 258, "changelog grew past its budget");
+    // 253.51; 258 records it. Item 126's Unreleased entry joins after
+    // that and the chunk measures 258.6; 262 records it.
+    assert.ok(gzipKb("changelog") < 262, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.

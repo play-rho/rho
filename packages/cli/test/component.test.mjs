@@ -259,6 +259,150 @@ describe("component build: the embed's resolution law", () => {
   });
 });
 
+describe("component build: the acceptance legs", () => {
+  /** The round-trip source: every carried kind the 0.1.0 face speaks. A
+   * module with an explicit `#[export("name")]` mark roots exactly its
+   * marks (the reachability walk's library law), so every export here is
+   * spelled. */
+  const ROUNDTRIP = `\
+/// Greets.
+#[export("greet")]
+pub fn greet(name: string) -> string {
+  "hi, " + name + "!"
+}
+/// A flat record's field sum.
+pub struct Point {
+  x: i32,
+  y: i32,
+}
+#[export("manhattan")]
+pub fn manhattan(p: Point) -> i32 {
+  if p.x < 0 { -p.x } else { p.x } + if p.y < 0 { -p.y } else { p.y }
+}
+/// A result's two arms.
+#[export("divide")]
+pub fn divide(a: i32, b: i32) -> Result[i32, string] {
+  if b == 0 { Err("divide by zero") } else { Ok(a / b) }
+}
+`;
+
+  it("an export carrying a handle is refused from the face with the kind named, and the core module still builds", async () => {
+    await inScratch(async (dir) => {
+      const src = join(dir, "counter.rho");
+      writeFileSync(
+        src,
+        [
+          "#[export(handle)]",
+          "pub struct Counter {",
+          "  value: i32,",
+          "}",
+          "impl Counter {",
+          "  pub fn read(self) -> i32 { self.value }",
+          "}",
+          '#[export("make")]',
+          "pub fn make() -> Counter { Counter { value: 3 } }",
+          '#[export("fresh")]',
+          "pub fn fresh() -> i32 { 7 }",
+        ].join("\n"),
+      );
+      const out = join(dir, "counter.wasm");
+      const r = rho("build", src, "--component", "-o", out);
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stderr, /omitted 'make': handle/, "the refusal names the kind");
+      const text = readFileSync(join(dir, "counter.wit"), "utf8");
+      assert.match(text, /fresh: func\(\) -> s32;/, "the carried export stays");
+      assert.doesNotMatch(text, /record counter/, "the handle type's record never joins the world");
+      if (WASM_TOOLS && HAS_WASMTIME) {
+        const invoke = spawnSync("wasmtime", ["--invoke", "fresh()", out], { encoding: "utf8" });
+        assert.equal(invoke.status, 0, `the carried export still calls: ${invoke.stderr}`);
+        assert.match(invoke.stdout, /7/);
+      }
+    });
+  });
+
+  it("the built component's wit prints the signatures the .d.ts declares", async () => {
+    if (!WASM_TOOLS) {
+      return; // honestly named: reading the embedded world needs the tool
+    }
+    await inScratch(async (dir) => {
+      const src = join(dir, "trip.rho");
+      writeFileSync(src, ROUNDTRIP);
+      // The same module, both artifacts: the declarations and the component.
+      const plain = rho("build", src, "-o", join(dir, "trip-plain.wasm"), "--dts");
+      assert.equal(plain.status, 0, plain.stderr);
+      const comp = rho("build", src, "--component", "-o", join(dir, "trip.wasm"));
+      assert.equal(comp.status, 0, comp.stderr);
+      // The tool's own parse of the EMBEDDED world (not the side file) —
+      // the acceptance's parse law runs against the artifact itself.
+      const printed = spawnSync("wasm-tools", ["component", "wit", join(dir, "trip.wasm")], {
+        encoding: "utf8",
+      });
+      assert.equal(printed.status, 0, `the embedded world parses: ${printed.stderr}`);
+      // Every WIT function is a declaration, same name, same arity, same
+      // parameter names in order — the two artifacts read one section, and
+      // the tool's parse cannot drift from the side file either.
+      const sideWit = readFileSync(join(dir, "trip.wit"), "utf8");
+      const dts = readFileSync(join(dir, "trip-plain.d.ts"), "utf8");
+      const dtsRows = new Map(
+        [...dts.matchAll(/export declare function (\w+)\(([^)]*)\)/g)].map((m) => [
+          m[1],
+          m[2].split(",").filter((s) => s.trim() !== "").map((p) => p.split(":")[0].trim()),
+        ]),
+      );
+      const iface = printed.stdout.match(/interface api \{([\s\S]*?)\n\}/)?.[1] ?? "";
+      const witRows = new Map(
+        [...iface.matchAll(/(\w+): func\(([^)]*)\)/g)].map((m) => [
+          m[1],
+          m[2].split(",").filter((s) => s.trim() !== "").map((p) => p.split(":")[0].trim()),
+        ]),
+      );
+      assert.deepEqual([...witRows.keys()].sort(), ["divide", "greet", "manhattan"]);
+      for (const [name, params] of witRows) {
+        const declared = dtsRows.get(name);
+        assert.ok(declared !== undefined, `${name} is declared in the .d.ts`);
+        assert.deepEqual(declared, params, `${name}'s parameter names ride both artifacts in order`);
+      }
+      for (const line of sideWit.split("\n")) {
+        const m = line.match(/^  (\w+): func\(/);
+        if (m !== null && m !== undefined) {
+          assert.ok(iface.includes(`${m[1]}: func(`), `the tool prints the side file's ${m[1]}`);
+        }
+      }
+    });
+  });
+
+  it("a host calls the component: string, record and result round-trip through wasmtime", async () => {
+    if (!WASM_TOOLS || !HAS_WASMTIME) {
+      return; // honestly named: the engine leg needs both binaries
+    }
+    await inScratch(async (dir) => {
+      const src = join(dir, "trip.rho");
+      writeFileSync(src, ROUNDTRIP);
+      const out = join(dir, "trip.wasm");
+      const r = rho("build", src, "--component", "-o", out);
+      assert.equal(r.status, 0, r.stderr);
+      // A string crosses in and out whole.
+      const greet = spawnSync("wasmtime", ["--invoke", 'greet("rho")', out], { encoding: "utf8" });
+      assert.equal(greet.status, 0, `greet calls: ${greet.stderr}`);
+      assert.match(greet.stdout, /"hi, rho!"/, "the string answers bit-exactly");
+      // A record lowers member-wise; the answer is the field sum.
+      const manhattan = spawnSync("wasmtime", ["--invoke", "manhattan({x: 3, y: -4})", out], {
+        encoding: "utf8",
+      });
+      assert.equal(manhattan.status, 0, `manhattan calls: ${manhattan.stderr}`);
+      assert.match(manhattan.stdout, /7/, "the record's members arrive");
+      // The result's two arms answer spelled — Ok carries the quotient,
+      // Err carries the string.
+      const ok = spawnSync("wasmtime", ["--invoke", "divide(9, 4)", out], { encoding: "utf8" });
+      assert.equal(ok.status, 0, `divide Ok calls: ${ok.stderr}`);
+      assert.match(ok.stdout, /ok\(2\)/, "the Ok arm carries the value");
+      const err = spawnSync("wasmtime", ["--invoke", "divide(9, 0)", out], { encoding: "utf8" });
+      assert.equal(err.status, 0, `divide Err calls: ${err.stderr}`);
+      assert.match(err.stdout, /err\("divide by zero"\)/, "the Err arm carries the string");
+    });
+  });
+});
+
 describe("component build: the command face under wasmtime", () => {
   it("main's status lifts: zero exits 0, nonzero exits 1", async () => {
     if (!WASM_TOOLS || !HAS_WASMTIME) {

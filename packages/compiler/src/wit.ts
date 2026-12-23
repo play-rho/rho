@@ -15,13 +15,16 @@
  * types' own records (the section's exported-types order) — the section's
  * own deterministic order, never a sort.
  *
- * An `#[export]`-annotated type is the class face's handle on the JavaScript
- * path, and on the component path its instances cross BY VALUE — the same
- * shape record every non-annotated struct spells — so an annotated type's
- * record joins the interface like any other reached composite. What cannot
- * cross the component face at all: a `handle` position (the class face's
- * method receiver — the dotted `Type.method` rows the walk never reads), a
- * closure (`fn` value), a `map` or a `set` (the 0.1.0 face's carried set —
+ * An `#[export]`-annotated type takes its face from the mark: `#[export(value)]`
+ * (or a value face default) crosses BY VALUE — the same shape record every
+ * non-annotated struct spells — so its record joins the interface like any
+ * other reached composite; a HANDLE-face type (`#[export(handle)]`, the
+ * class face) refuses: the section spells its by-value shape while the core
+ * export passes the live pointer, so a signature reaching one omits with
+ * the `handle` kind named. What cannot cross the component face at all: a
+ * `handle` position (the class face's method receiver — the dotted
+ * `Type.method` rows the walk never reads), a closure (`fn` value), a
+ * `map` or a `set` (the 0.1.0 face's carried set —
  * the pair-list spelling below is the documented mapping for the wave that
  * lifts the refusal), a cyclic shape (the section's `type-ref` leaf) and an
  * unknown pool kind — each omits its export from the world with the kind
@@ -548,6 +551,14 @@ export function generateWit(
   const omitted: { name: string; kind: string }[] = [];
   const functions: string[] = [];
 
+  // The handle faces' type names (the section's `handles` rows): the section
+  // spells a handle-marked struct's by-value shape while the core export
+  // passes the live pointer (the class face's crossing), so a signature
+  // reaching one refuses with the `handle` kind — the component face has no
+  // resource spelling this item carries, and spelling the record would hand
+  // a host the pointer rendered as its first field.
+  const handleNames = new Set<string>(abi.handles.map((h) => h.typeName));
+
   // The dotted names are the class face's method rows (`Decoder.decode`) —
   // the handle surface's members, never the world's functions (the same
   // skip the declaration walk makes); rho identifiers cannot spell a dot,
@@ -663,15 +674,19 @@ export function generateWit(
 
   /** The spelling of one signature side's shape, with its refusal kinds. */
   const spell = (value: RhoAbiValueType): string | undefined => {
-    const kind = componentRefusal(value);
+    const kind = componentRefusal(value, handleNames);
     if (kind !== undefined) return undefined;
     if (!collect(value)) return undefined;
     return witTypeOf(value, collector);
   };
 
   // The `#[export]`-annotated types' own records first, in the section's
-  // deterministic order: every exported type is a WIT item, named or not.
+  // deterministic order: every exported type is a WIT item, named or not —
+  // the handle faces excepted (a handle type is not a component-face type;
+  // its record would spell the pointer face the refusal above keeps out).
   for (const type of abi.types) {
+    if (type.kind === "struct" && handleNames.has(type.name)) continue;
+    if (type.kind === "enum" && handleNames.has(type.name)) continue;
     if (type.kind === "struct" || type.kind === "enum") collect(type);
   }
 
@@ -700,9 +715,9 @@ export function generateWit(
     }
     // The refusal kinds walk first (a handle or a closure omits with the
     // kind named), then the parameter spellings.
-    const paramKinds = exp.params.map((p) => componentRefusal(p));
+    const paramKinds = exp.params.map((p) => componentRefusal(p, handleNames));
     const resultKind =
-      exp.result !== undefined ? componentRefusal(exp.result) : undefined;
+      exp.result !== undefined ? componentRefusal(exp.result, handleNames) : undefined;
     const kind = paramKinds.find((k) => k !== undefined) ?? resultKind;
     if (kind !== undefined) {
       omitted.push({ name: rowName, kind });

@@ -453,6 +453,88 @@ describe("component face: refusals and the run door", () => {
     assert.equal(d.live(), 0);
   });
 
+  it("an export whose signature carries a handle omits with the kind named, and the world never spells its record", async () => {
+    // The handle face's class crossing (item 81) passes the live pointer;
+    // the section's by-value shape would spell the record — spelling it
+    // handed a host the pointer rendered as its first field, so the face
+    // refuses (todo 126's law) and the export stays a plain rho export.
+    const wasm = compileComponent(
+      [
+        "#[export(handle)]",
+        "pub struct Counter {",
+        "  value: i32,",
+        "}",
+        "impl Counter {",
+        "  pub fn read(self) -> i32 { self.value }",
+        "}",
+        '#[export("make")]',
+        "pub fn make() -> Counter { Counter { value: 3 } }",
+        '#[export("take")]',
+        "pub fn take(c: Counter) -> i32 { c.read() }",
+        '#[export("fresh")]',
+        "pub fn fresh() -> i32 { 7 }",
+      ].join("\n"),
+    );
+    const generated = generateWit(wasm, {
+      packageId: "acme:demo@1.0.0",
+      worldName: "demo",
+      interfaceName: "api",
+    });
+    assert.ok(generated);
+    assert.deepEqual(
+      generated.omitted,
+      [
+        { name: "make", kind: "handle" },
+        { name: "take", kind: "handle" },
+      ],
+    );
+    assert.deepEqual(generated.functions, ["fresh"]);
+    assert.ok(!generated.text.includes("counter"), "the handle type's record never joins the world");
+    // The carried export answers, and the refused ones keep their plain rho
+    // exports in the core module (no thunk, no component address spelling) —
+    // `make` answers the raw pointer the class face serves, released through
+    // the handle surface's one-release door.
+    const d = await drive(wasm);
+    assert.equal(d.call(core("fresh")), 7);
+    const ptr = d.call("make") as number;
+    assert.equal(typeof ptr, "number", "the plain rho export stays in the core");
+    d.call("rho_release", ptr);
+    assert.equal(d.live(), 0);
+  });
+
+  it("a handle reached through a carried struct's field refuses the carrier with the kind named", async () => {
+    // The walk is by name at every depth: a struct field whose type is a
+    // handle-face struct makes the whole signature a handle crossing (the
+    // field's by-value spelling would embed the pointer the same way).
+    const wasm = compileComponent(
+      [
+        "#[export(handle)]",
+        "pub struct Counter {",
+        "  value: i32,",
+        "}",
+        "impl Counter {",
+        "  pub fn read(self) -> i32 { self.value }",
+        "}",
+        "pub struct Wrap {",
+        "  c: Counter,",
+        "  name: string,",
+        "}",
+        '#[export("peek")]',
+        "pub fn peek(w: Wrap) -> i32 { w.name.len() }",
+      ].join("\n"),
+    );
+    const generated = generateWit(wasm, {
+      packageId: "acme:demo@1.0.0",
+      worldName: "demo",
+      interfaceName: "api",
+    });
+    assert.ok(generated);
+    assert.deepEqual(generated.omitted, [{ name: "peek", kind: "handle" }]);
+    assert.deepEqual(generated.functions, []);
+    assert.ok(!generated.text.includes("wrap"), "the carrier's record never joins the world either");
+    assert.equal((await drive(wasm)).live(), 0);
+  });
+
   it("the refusal kinds name handle, closure, map, set and cyclic shapes", () => {
     // A handle wraps its value shape; an fn value carries the invoke area;
     // a type-ref is the cyclic-shape escape. Real compiles refuse these
@@ -475,6 +557,35 @@ describe("component face: refusals and the run door", () => {
         elem: { kind: "scalar", name: "i32" },
       }),
       "set",
+    );
+    // The handle-name law (the section's `handles` rows / the IR's
+    // `exportHandle` defs): a struct whose NAME is on the list refuses at
+    // any depth — a plain struct's name not on it still carries.
+    const handles = new Set(["Counter"]);
+    const counterShape = {
+      kind: "struct" as const,
+      name: "Counter",
+      size: 16,
+      tag: 1,
+      fields: [{ name: "value", offset: 12, value: { kind: "scalar" as const, name: "i32" } }],
+    };
+    assert.equal(componentRefusal(counterShape, handles), "handle");
+    assert.equal(componentRefusal(counterShape), undefined, "the same shape without the list crosses");
+    assert.equal(
+      componentRefusal(
+        {
+          kind: "result",
+          size: 24,
+          tag: 2,
+          okOffset: 4,
+          errOffset: 4,
+          ok: counterShape,
+          err: { kind: "scalar", name: "string" as const },
+        },
+        handles,
+      ),
+      "handle",
+      "a shape reaching the handle type refuses through options, results, tuples and arrays alike",
     );
   });
 

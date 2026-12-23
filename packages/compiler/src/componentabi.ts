@@ -50,8 +50,20 @@ export type ComponentRefusal =
  * omissions (wit.ts reads it) and the thunk synthesis's refusal (the
  * compiler pipeline reads it) — a shape one side carries, the other does
  * too, or the face refuses both by the same name.
+ *
+ * `handleNames` carries the module's handle-face type names (the section's
+ * `handles` rows on the generator's side, the IR's `exportHandle` defs on
+ * the thunk side): the section spells a handle-marked struct's by-value
+ * shape — the same record the `.d.ts` value view reads — while the core
+ * export passes the live POINTER (the class face's crossing), so spelling
+ * it as a record would hand a host the pointer rendered as its first
+ * field. A struct (or a shape reaching one) whose name is on the list
+ * refuses with the `handle` kind, and the export omits whole.
  */
-export function componentRefusal(value: RhoAbiValueType): ComponentRefusal | undefined {
+export function componentRefusal(
+  value: RhoAbiValueType,
+  handleNames?: ReadonlySet<string>,
+): ComponentRefusal | undefined {
   switch (value.kind) {
     case "handle":
       return "handle";
@@ -63,6 +75,13 @@ export function componentRefusal(value: RhoAbiValueType): ComponentRefusal | und
       return "set";
     case "type-ref":
       return "cyclic shape";
+    case "struct":
+      if (handleNames?.has(value.name) === true) return "handle";
+      for (const f of value.fields) {
+        const kind = componentRefusal(f.value, handleNames);
+        if (kind !== undefined) return kind;
+      }
+      return undefined;
     case "scalar":
     case "string":
     case "bytes":
@@ -76,27 +95,21 @@ export function componentRefusal(value: RhoAbiValueType): ComponentRefusal | und
     case "array-string":
       return undefined;
     case "array-ref":
-      return componentRefusal(value.elem);
+      return componentRefusal(value.elem, handleNames);
     case "tuple":
       for (const e of value.elems) {
-        const kind = componentRefusal(e.value);
+        const kind = componentRefusal(e.value, handleNames);
         if (kind !== undefined) return kind;
       }
       return undefined;
     case "option":
-      return componentRefusal(value.inner);
+      return componentRefusal(value.inner, handleNames);
     case "result":
-      return componentRefusal(value.ok) ?? componentRefusal(value.err);
-    case "struct":
-      for (const f of value.fields) {
-        const kind = componentRefusal(f.value);
-        if (kind !== undefined) return kind;
-      }
-      return undefined;
+      return componentRefusal(value.ok, handleNames) ?? componentRefusal(value.err, handleNames);
     case "enum":
       for (const v of value.variants) {
         for (const s of v.payloads) {
-          const kind = componentRefusal(s.value);
+          const kind = componentRefusal(s.value, handleNames);
           if (kind !== undefined) return kind;
         }
       }
