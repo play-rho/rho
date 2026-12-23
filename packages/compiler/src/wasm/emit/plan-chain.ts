@@ -27,6 +27,8 @@ export function producerDst(instr: IrInstr): number | undefined {
     case "simdSplat":
     case "simdExtractLane":
     case "simdReplaceLane":
+    case "simdBitSelect":
+    case "simdShuffle":
       return instr.dst;
     default:
       return undefined;
@@ -53,6 +55,10 @@ export function instrReadsLocal(instr: IrInstr, local: number): boolean {
       return instr.src === local;
     case "simdReplaceLane":
       return instr.src === local || instr.value === local;
+    case "simdBitSelect":
+      return instr.a === local || instr.b === local || instr.mask === local;
+    case "simdShuffle":
+      return instr.a === local || instr.b === local;
     case "binop":
       return instr.lhs === local || instr.rhs === local;
     case "enumTag":
@@ -124,6 +130,10 @@ export function instrReadLocals(instr: IrInstr): number[] {
       return [instr.src];
     case "simdReplaceLane":
       return [instr.src, instr.value];
+    case "simdBitSelect":
+      return [instr.a, instr.b, instr.mask];
+    case "simdShuffle":
+      return [instr.a, instr.b];
     case "binop":
       return [instr.lhs, instr.rhs];
     case "enumTag":

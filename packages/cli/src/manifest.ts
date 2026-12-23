@@ -51,6 +51,15 @@ export interface BuildConfig {
   initialPages?: number;
   /** Maximum linear memory in 64 KiB pages; absent: memory grows unbounded. */
   maxPages?: number;
+  /**
+   * The threads build's shared-region size in bytes (`shared-region-bytes`):
+   * an 8-aligned integer of at least 16 (16 keeps std/parallel's
+   * coordination block addressable), reserved below the heap start as the
+   * raw-word exchange area std/atomic's `regionBase()` answers. Absent: the
+   * compiler's 4096-byte default. The compiler refuses the key without the
+   * `threads` feature — a region exists only where a shared memory does.
+   */
+  sharedRegionBytes?: number;
   /** Fixed-size mode: the maximum is pinned at the initial size, growth takes the OOM path. */
   fixedMemory: boolean;
   /**
@@ -949,6 +958,25 @@ function parseBuildTable(
       build.initialPages = parsePagesValue(filePath, "initial-pages", value);
     } else if (key === "max-pages") {
       maxPages = parsePagesValue(filePath, "max-pages", value);
+    } else if (key === "shared-region-bytes") {
+      // The threads build's shared region in bytes: an 8-aligned integer of
+      // at least 16 (16 keeps std/parallel's coordination block addressable).
+      // No upper cap here — the reservation is static data, and a region the
+      // memory limits cannot hold refuses through the compiler's ordinary
+      // layout error naming the page count. The pairing with the `threads`
+      // feature is the compiler's check (a profile may layer the feature in),
+      // so this table accepts the shape and the emitter refuses the orphan.
+      if (typeof value !== "number" || !Number.isInteger(value)) {
+        throw new ManifestError(
+          `${disp(filePath)}: 'shared-region-bytes' must be an integer, found ${typeName(value)}`,
+        );
+      }
+      if (value < 16 || value % 8 !== 0) {
+        throw new ManifestError(
+          `${disp(filePath)}: invalid shared-region-bytes '${value}' — must be an 8-aligned integer of at least 16 bytes`,
+        );
+      }
+      build.sharedRegionBytes = value;
     } else if (key === "fixed-memory") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -1160,7 +1188,7 @@ function parseBuildTable(
       }
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
       );
     }
   }

@@ -421,7 +421,9 @@ pub fn allPass(sampleRate: f64, f0: f64, q: f64) -> Result[Biquad, DspErr] {
   rbjArgs(sampleRate, f0, q)?;
   let (w0, alpha) = rbjW0(sampleRate, f0, q);
   let cw = math.cos(w0);
-  Result.Ok(biquadRaw(1.0 - alpha, 0.0 - 2.0 * cw, 1.0 + alpha, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha))
+  Result.Ok(
+    biquadRaw(1.0 - alpha, 0.0 - 2.0 * cw, 1.0 + alpha, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha),
+  )
 }
 
 // The shelf-and-peak shared law: the q law rbjArgs states plus a finite,
@@ -446,9 +448,7 @@ pub fn peaking(sampleRate: f64, f0: f64, q: f64, dbGain: f64) -> Result[Biquad, 
   let a = math.pow(10.0, dbGain / 40.0);
   let aa = alpha * a;
   let aaInv = alpha / a;
-  Result.Ok(
-    biquadRaw(1.0 + aa, 0.0 - 2.0 * cw, 1.0 - aa, 1.0 + aaInv, 0.0 - 2.0 * cw, 1.0 - aaInv),
-  )
+  Result.Ok(biquadRaw(1.0 + aa, 0.0 - 2.0 * cw, 1.0 - aa, 1.0 + aaInv, 0.0 - 2.0 * cw, 1.0 - aaInv))
 }
 
 /// The RBJ cookbook low shelf: everything below `f0` lifted or cut by
@@ -462,15 +462,15 @@ pub fn lowShelf(sampleRate: f64, f0: f64, q: f64, dbGain: f64) -> Result[Biquad,
   let a = math.pow(10.0, dbGain / 40.0);
   let sq = math.sqrt(a);
   let twoSqA = 2.0 * sq * alpha;
-  let apc = (a + 1.0) - (a - 1.0) * cw;
-  let amc = (a + 1.0) + (a - 1.0) * cw;
+  let apc = a + 1.0 - (a - 1.0) * cw;
+  let amc = a + 1.0 + (a - 1.0) * cw;
   Result.Ok(
     biquadRaw(
       a * (apc + twoSqA),
-      2.0 * a * ((a - 1.0) - (a + 1.0) * cw),
+      2.0 * a * (a - 1.0 - (a + 1.0) * cw),
       a * (apc - twoSqA),
       amc + twoSqA,
-      -2.0 * ((a - 1.0) + (a + 1.0) * cw),
+      -2.0 * (a - 1.0 + (a + 1.0) * cw),
       amc - twoSqA,
     ),
   )
@@ -486,15 +486,15 @@ pub fn highShelf(sampleRate: f64, f0: f64, q: f64, dbGain: f64) -> Result[Biquad
   let a = math.pow(10.0, dbGain / 40.0);
   let sq = math.sqrt(a);
   let twoSqA = 2.0 * sq * alpha;
-  let apc = (a + 1.0) + (a - 1.0) * cw;
-  let amc = (a + 1.0) - (a - 1.0) * cw;
+  let apc = a + 1.0 + (a - 1.0) * cw;
+  let amc = a + 1.0 - (a - 1.0) * cw;
   Result.Ok(
     biquadRaw(
       a * (apc + twoSqA),
-      -2.0 * a * ((a - 1.0) + (a + 1.0) * cw),
+      -2.0 * a * (a - 1.0 + (a + 1.0) * cw),
       a * (apc - twoSqA),
       amc + twoSqA,
-      2.0 * ((a - 1.0) - (a + 1.0) * cw),
+      2.0 * (a - 1.0 - (a + 1.0) * cw),
       amc - twoSqA,
     ),
   )

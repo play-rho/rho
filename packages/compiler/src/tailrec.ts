@@ -834,6 +834,8 @@ const SCC_FIELD_MAP: Readonly<Record<string, readonly string[]>> = {
   simdSplat: ["dst", "src"],
   simdExtractLane: ["dst", "src"],
   simdReplaceLane: ["dst", "src", "value"],
+  simdBitSelect: ["dst", "a", "b", "mask"],
+  simdShuffle: ["dst", "a", "b"],
   convert: ["dst", "src"],
   reinterpret: ["dst", "src"],
   convertInt: ["dst", "src"],

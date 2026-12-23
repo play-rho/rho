@@ -1,9 +1,9 @@
 // FuncEmitter's inlined element access as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_STORE } from "./ops.js";
+import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_LOAD16_U, SUB_ATOMIC_I32_LOAD8_U, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I32_STORE16, SUB_ATOMIC_I32_STORE8, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_LOAD16X4_S, SUB_V128_LOAD16X4_U, SUB_V128_LOAD32X2_S, SUB_V128_LOAD32X2_U, SUB_V128_LOAD8X8_S, SUB_V128_LOAD8X8_U, SUB_V128_STORE } from "./ops.js";
 import { FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
-import { InlineAccess, SIMD_WINDOW_OF, SLOT_OF } from "./plan.js";
+import { InlineAccess, SLOT_OF } from "./plan.js";
 import { IrFunc, IrInstr } from "../../ir.js";
 import { boundaryAbiValue } from "../../abi.js";
 import { concatShapeKey, concatShapeKinds } from "./reach.js";
@@ -89,8 +89,11 @@ return class extends Base {
     const deferOrSet = (): void => {
       if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
     };
-    const memarg = (width: "i32" | "i64"): void => {
-      w.u32(width === "i64" ? 3 : 2).u32(0);
+    // The alignment immediate is the width's own natural alignment: 0 for
+    // the byte atomics, 1 for the 16-bit forms, 2 for i32, 3 for i64 — the
+    // log2 of the byte width, the proposal's memarg law.
+    const memarg = (width: "i8" | "i16" | "i32" | "i64"): void => {
+      w.u32(width === "i64" ? 3 : width === "i32" ? 2 : width === "i16" ? 1 : 0).u32(0);
     };
     switch (shape.kind) {
       case "atomicRegionBase": {
@@ -102,16 +105,29 @@ return class extends Base {
         return;
       }
       case "atomicLoad": {
+        // The narrow widths are i32 words: load8_u / load16_u zero-extend
+        // the byte or half into the i32 the site answers.
         pushArg(0);
-        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_LOAD : SUB_ATOMIC_I32_LOAD);
+        w.byte(OP_PREFIX_0FE).u32(
+          shape.width === "i64" ? SUB_ATOMIC_I64_LOAD
+          : shape.width === "i32" ? SUB_ATOMIC_I32_LOAD
+          : shape.width === "i16" ? SUB_ATOMIC_I32_LOAD16_U
+          : SUB_ATOMIC_I32_LOAD8_U,
+        );
         memarg(shape.width);
         deferOrSet();
         return;
       }
       case "atomicStore": {
+        // The narrow widths truncate the i32 operand to the byte or half.
         pushArg(0);
         pushArg(1);
-        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_STORE : SUB_ATOMIC_I32_STORE);
+        w.byte(OP_PREFIX_0FE).u32(
+          shape.width === "i64" ? SUB_ATOMIC_I64_STORE
+          : shape.width === "i32" ? SUB_ATOMIC_I32_STORE
+          : shape.width === "i16" ? SUB_ATOMIC_I32_STORE16
+          : SUB_ATOMIC_I32_STORE8,
+        );
         memarg(shape.width);
         return;
       }
@@ -323,11 +339,12 @@ return class extends Base {
     // operands, check) and carry their own window-width check and move.
     if (shape.kind === "loadV" || shape.kind === "storeV") {
       if (inline.checked) {
-        emitWindowBoundsCheck(w, idx, recv, instr.span?.start ?? 0, SIMD_WINDOW_OF[shape.lanes][shape.over], lenL);
+        emitWindowBoundsCheck(w, idx, recv, instr.span?.start ?? 0, shape.window, lenL);
       }
-      // Address: data + idx * slotWidth — arrays scale by the 4-byte element,
-      // bytes by 1. A strength-reduced register replaces the arithmetic; the
-      // static constant-index fold (addrNoIdx) does the same, with the memarg
+      // Address: data + idx * stride — arrays scale by the element slot's
+      // own width (4 for f32/i32, 8 for f64/i64), bytes by 1. A
+      // strength-reduced register replaces the arithmetic; the static
+      // constant-index fold (addrNoIdx) does the same, with the memarg
       // offset carrying the element.
       const simdAddr = (): void => {
         if (addrL !== undefined) {
@@ -349,7 +366,7 @@ return class extends Base {
           else this.g(idx);
         }
         if (shape.over === "array") {
-          w.byte(OP_I32_CONST).s32(4);
+          w.byte(OP_I32_CONST).s32(shape.stride);
           w.byte(OP_I32_MUL);
         }
         if (ptrL !== undefined) {
@@ -360,22 +377,80 @@ return class extends Base {
         }
         w.byte(OP_I32_ADD);
       };
+      // memarg align: arrays hint their element stride's alignment (8-byte
+      // slots hint 3, 4-byte slots 2), bytes hint 0 (the byte index is
+      // arbitrary); the offset field stays 0.
+      const align = shape.over === "array" ? (shape.stride === 8 ? 3 : 2) : 0;
       if (shape.kind === "loadV") {
         simdAddr();
-        // memarg: arrays hint 4-byte alignment (the element stride), bytes
-        // hint 1 (the byte index is arbitrary); the offset field stays 0.
         this.usesV128 = true;
-        w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(shape.over === "array" ? 2 : 0).u32((instr.addrOffset ?? 0) >>> 0);
+        w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(align).u32((instr.addrOffset ?? 0) >>> 0);
         if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
       } else {
         const value = this.wIdx(instr.args[2]!) ?? fail("value");
         simdAddr();
         this.g(value);
         this.usesV128 = true;
-        w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(shape.over === "array" ? 2 : 0).u32((instr.addrOffset ?? 0) >>> 0);
+        w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(align).u32((instr.addrOffset ?? 0) >>> 0);
         // The v128 value is a pure local write: no slot zeroing, no element
         // drop (scalar window), only the receiver's owned-tail law below.
       }
+      if (owned) {
+        this.g(recv);
+        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        this.bumpCounters(2);
+        this.zeroIfHeap(instr.args[0]!);
+      }
+      return;
+    }
+    // The extended loads: an 8-byte window sign/zero-extended into the wide
+    // lanes. The address is data + idx (a byte index, stride 1); the check
+    // bounds the 8-byte window; the memarg hints no alignment.
+    if (shape.kind === "loadVext") {
+      if (inline.checked) {
+        emitWindowBoundsCheck(w, idx, recv, instr.span?.start ?? 0, shape.window, lenL);
+      }
+      const extSub =
+        shape.ext === "8x8_s" ? SUB_V128_LOAD8X8_S
+          : shape.ext === "8x8_u" ? SUB_V128_LOAD8X8_U
+            : shape.ext === "16x4_s" ? SUB_V128_LOAD16X4_S
+              : shape.ext === "16x4_u" ? SUB_V128_LOAD16X4_U
+                : shape.ext === "32x2_s" ? SUB_V128_LOAD32X2_S
+                  : SUB_V128_LOAD32X2_U;
+      // Address: data + idx (a byte index, no scaling) — the same push law
+      // as the window address above (hoisted register, constant-index fold,
+      // or the plain index-and-add).
+      const extAddr = (): void => {
+        if (addrL !== undefined) {
+          this.g(addrL);
+          return;
+        }
+        if (inline.addrNoIdx === true) {
+          if (ptrL !== undefined) {
+            this.g(ptrL);
+          } else {
+            this.g(recv);
+            w.byte(OP_I32_LOAD).u32(2).u32(20);
+          }
+          return;
+        }
+        if (!skipIdx) {
+          const idxUse = this.constAt(instr, instr.args[1]!);
+          if (idxUse !== undefined) this.emitConstBytes(idxUse.constInstr);
+          else this.g(idx);
+        }
+        if (ptrL !== undefined) {
+          this.g(ptrL);
+        } else {
+          this.g(recv);
+          w.byte(OP_I32_LOAD).u32(2).u32(20);
+        }
+        w.byte(OP_I32_ADD);
+      };
+      extAddr();
+      this.usesV128 = true;
+      w.byte(OP_PREFIX_0FD).u32(extSub).u32(0).u32((instr.addrOffset ?? 0) >>> 0);
+      if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
       if (owned) {
         this.g(recv);
         w.byte(OP_CALL).u32(rt(FN_RHO_DROP));

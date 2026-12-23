@@ -1,0 +1,98 @@
+{
+ "record": "wide arithmetic: the staged evaluation of the 64x64->128 multiply proposal — the engine census on this machine (every reachable engine refuses the opcodes), the tier-vocabulary survey, the control anchor and the verdict",
+ "date": "2026-12-23",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "Apple M4 Pro",
+  "os": "darwin arm64",
+  "load_1m": 32.22607421875
+ },
+ "proposal_note": "wide arithmetic (the 64×64→128 multiply proposal) is flag-only in every browser engine and first default-on in wasmtime 49 / Wasmer 7.1 / wasm3 0.9.2 — the engine matrix's phase-4 row. It is not a tier: features.ts names no tier for it, so there is no manifest declaration, no rho_abi recording and no host probe for it today.",
+ "engines": {
+  "node": {
+   "control_validates": true,
+   "candidates": {
+    "i32.mul_wide_s (candidate)": {
+     "encoding": "0xfc 0x19",
+     "validates": false
+    },
+    "i32.mul_wide_u (candidate)": {
+     "encoding": "0xfc 0x1a",
+     "validates": false
+    },
+    "i64.mul_wide_s (candidate)": {
+     "encoding": "0xfc 0x1b",
+     "validates": false
+    },
+    "i64.mul_wide_u (candidate)": {
+     "encoding": "0xfc 0x1c",
+     "validates": false
+    },
+    "0xfc sub 29 (adjacency probe)": {
+     "encoding": "0xfc 0x1d",
+     "validates": false
+    },
+    "0xfc sub 30 (adjacency probe)": {
+     "encoding": "0xfc 0x1e",
+     "validates": false
+    }
+   },
+   "v8_flag_named": [],
+   "v8_jspi_flags": [
+    "--wasm-stack-switching-stack-size",
+    "--wasm-stack-switching-stack-size"
+   ]
+  },
+  "wasmtime": {
+   "bin": "wasmtime",
+   "version": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+   "answers": {
+    "i64.div_s (control)": {
+     "ok": true,
+     "answer": "3"
+    },
+    "i32.mul_wide_s (candidate)": {
+     "encoding": "0xfc 0x19",
+     "ok": false,
+     "stderr": "    1: Invalid input WebAssembly code at offset 38: unknown 0xfc subopcode: 0x19"
+    },
+    "i32.mul_wide_u (candidate)": {
+     "encoding": "0xfc 0x1a",
+     "ok": false,
+     "stderr": "    1: Invalid input WebAssembly code at offset 38: unknown 0xfc subopcode: 0x1a"
+    },
+    "i64.mul_wide_s (candidate)": {
+     "encoding": "0xfc 0x1b",
+     "ok": false,
+     "stderr": "    1: Invalid input WebAssembly code at offset 38: unknown 0xfc subopcode: 0x1b"
+    },
+    "i64.mul_wide_u (candidate)": {
+     "encoding": "0xfc 0x1c",
+     "ok": false,
+     "stderr": "    1: Invalid input WebAssembly code at offset 38: unknown 0xfc subopcode: 0x1c"
+    },
+    "0xfc sub 29 (adjacency probe)": {
+     "encoding": "0xfc 0x1d",
+     "ok": false,
+     "stderr": "    1: Invalid input WebAssembly code at offset 38: unknown 0xfc subopcode: 0x1d"
+    },
+    "0xfc sub 30 (adjacency probe)": {
+     "encoding": "0xfc 0x1e",
+     "ok": false,
+     "stderr": "    1: Invalid input WebAssembly code at offset 38: unknown 0xfc subopcode: 0x1e"
+    }
+   }
+  }
+ },
+ "verdict": {
+  "engines_carry_the_opcodes": {
+   "node": false,
+   "wasmtime": false
+  },
+  "control_anchor_ok": true,
+  "tier_vocabulary": "none: no tier name in features.ts's roster, nothing in the manifest's [build].features vocabulary, nothing the rho_abi section could record — the proposal has no landing path in the tree, exactly the state the opcode-coverage note describes",
+  "scenario": "no rho surface computes a 128-bit product today: std has no bigint unit, no example or kernel multiplies into a wide pair, and the auto-vectorizer's families (the f64/i16x8/i8x16/i64x2 remainder) do not include the mul_wide shape. The one live question the proposal once carried — whether i64.mul_wide_s beats the div-based strength reduction on a constant divisor — is answered for the shapes the tree HAS by lab/results/i64-div-strength.json; the wide opcode's leg of that question has no measurable engine on this machine",
+  "verdict": "DEFER — three floors fail at once and any one would suffice: (1) no tier exists in features.ts, so there is no vocabulary to land codegen behind; (2) no engine on this machine carries the opcodes (wasmtime 40.0.0 names each candidate subopcode unknown, verbatim in the census above; Node's V8 refuses all candidates at validation and names no wide-arithmetic flag), so the measure-against-i64.div_s question cannot be taken here; (3) no browser ships the proposal, so even a landed tier would be server-runtime-only — a target the matrix's wide-arithmetic row already names. The control anchor (i64.div_s validating and answering on both engines) pins the harness: a future re-take that flips a candidate green on a newer engine re-runs this probe unchanged",
+  "reopens_when": "a scenario asks for a 128-bit product (a bigint unit, a wide-hash kernel) AND a reachable engine carries the opcodes (wasmtime >= 49 or a browser shipping default-on) AND features.ts names a tier for it — the three floors the reserved-tier law requires, all currently unmet; the probe re-runs unchanged on the newer engine and the go question's A/B rides the committed div-strength baseline"
+ }
+}

@@ -161,6 +161,12 @@ function instrReads(instr: IrInstr): number[] {
     case "simdReplaceLane":
       reads.push(instr.src, instr.value);
       break;
+    case "simdBitSelect":
+      reads.push(instr.a, instr.b, instr.mask);
+      break;
+    case "simdShuffle":
+      reads.push(instr.a, instr.b);
+      break;
     case "declareLocal":
       if (instr.init !== undefined) reads.push(instr.init);
       break;

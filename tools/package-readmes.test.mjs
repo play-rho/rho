@@ -790,9 +790,12 @@ describe("@play-rho/vite-plugin README", () => {
     const dist = await import(pathToFileURL(join(ROOT, "packages/vite-plugin/dist/index.js")).href);
     const dts = dist.generateModuleDeclarations(project.result.wasm, { moduleName: "app" });
     assert.ok(dts, "the plugin generates declarations for the module");
-    assert.match(dts, /export declare const twice: \(x: number\) => number/);
-    assert.match(dts, /export declare const main: \(\) => number/);
-    assert.match(dts, /export declare const liveObjects: \(\) => number/);
+    // The vite flavor's wrappers are lazy — the wasm loads when the first
+    // wrapper runs (item 104) — so every export answers a promise, exactly
+    // what the plugin's own test pins beside the transform.
+    assert.match(dts, /export declare const twice: \(x: number\) => Promise<number>/);
+    assert.match(dts, /export declare const main: \(\) => Promise<number>/);
+    assert.match(dts, /export declare const liveObjects: \(\) => Promise<number>/);
     assert.match(dts, /export declare function setWrite\(/);
     assert.ok(dts.includes(`rho ABI ${abi}`), "the generated file stamps the ABI");
   });

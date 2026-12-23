@@ -74,7 +74,11 @@ export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
   // The threads tier's atomic primitives (std/atomic is their only home):
   // raw addresses into the shared region, one wasm atomic instruction each.
   ["atomic_region_base", "atomic.regionBase()"],
+  ["atomic_load_i8", "atomic.loadI8(a)"],
+  ["atomic_load_i16", "atomic.loadI16(a)"],
   ["atomic_load_i32", "atomic.loadI32(a)"],
+  ["atomic_store_i8", "atomic.storeI8(a, v)"],
+  ["atomic_store_i16", "atomic.storeI16(a, v)"],
   ["atomic_store_i32", "atomic.storeI32(a, v)"],
   ["atomic_add_i32", "atomic.addI32(a, v)"],
   ["atomic_sub_i32", "atomic.subI32(a, v)"],

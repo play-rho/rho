@@ -1,26 +1,29 @@
 // Builtin method surfaces: SIMD lanes, slice/builtin method name tables, float/checked/int-bit op surfaces — moved verbatim from checker.ts.
 
 import { Expr, IntLitExpr } from "../ast.js";
-import { SimdLanes } from "../types.js";
+import { SimdLanes, simdLaneCount } from "../types.js";
 
 /**
  * The SIMD intrinsic named by a `simd` builtin call. Each one compiles to
  * exactly one wasm SIMD instruction (the 0xFD opcode space) over v128
  * locals — no runtime call anywhere in the lowering:
  *
- * - f32x4 arithmetic follows the per-lane IEEE laws of the scalar methods
- *   (`f32x4Add` is four independent `+`; `f32x4Min`/`f32x4Max` propagate NaN
- *   per lane and order zeros exactly like scalar `min`/`max`; `f32x4Sqrt` is
- *   correctly rounded per lane). Reassociating a sum ACROSS lanes or over
- *   the loop (`(a+b)+(c+d)` versus `((a+b)+c)+d`) gives a different
- *   rounding — that is the one determinism note of the surface, stated in
- *   the spec.
- * - i32x4 arithmetic wraps per lane exactly like scalar i32 ops; the bit ops
- *   are the lane-blind `v128.and`/`or`/`xor` instructions.
+ * - f32x4/f64x2 arithmetic follows the per-lane IEEE laws of the scalar
+ *   methods (`f32x4Add` is four independent `+`; `f32x4Min`/`f32x4Max`
+ *   propagate NaN per lane and order zeros exactly like scalar `min`/`max`;
+ *   `f32x4Sqrt` is correctly rounded per lane). Reassociating a sum ACROSS
+ *   lanes or over the loop (`(a+b)+(c+d)` versus `((a+b)+c)+d`) gives a
+ *   different rounding — that is the one determinism note of the surface,
+ *   stated in the spec.
+ * - i32x4/i64x2/i16x8/i8x16 arithmetic wraps per lane exactly like the
+ *   scalar integer ops of the lane's width; the bit ops are the lane-blind
+ *   `v128.and`/`or`/`xor` instructions; the saturating ops clamp at the
+ *   family's lane width; the compares answer the wasm lane masks
+ *   (all-ones / all-zeros per lane) as a V128.
  * - `ExtractLane` takes the lane index as a compile-time integer literal
- *   0..3 (the wasm instruction carries it as an immediate); `ReplaceLane`
- *   additionally takes the lane's value.
- * - `Splat` broadcasts one scalar into all four lanes; it is the only way to
+ *   0..3 (0..1 on the two-lane f64x2/i64x2) — the wasm instruction carries
+ *   it as an immediate; `ReplaceLane` additionally takes the lane's value.
+ * - `Splat` broadcasts one scalar into every lane; it is the only way to
  *   build a V128 from scalars (there are no vector literals).
  */
 export type SimdOp =
@@ -34,8 +37,21 @@ export type SimdOp =
   | "f32x4Abs"
   | "f32x4Neg"
   | "f32x4Sqrt"
+  | "f32x4Ceil"
+  | "f32x4Floor"
+  | "f32x4Trunc"
+  | "f32x4Nearest"
   | "f32x4ExtractLane"
   | "f32x4ReplaceLane"
+  | "f32x4Eq"
+  | "f32x4Ne"
+  | "f32x4Lt"
+  | "f32x4Le"
+  | "f32x4Gt"
+  | "f32x4Ge"
+  | "f32x4ConvertI32x4S"
+  | "f32x4ConvertI32x4U"
+  | "f32x4DemoteF64x2Zero"
   | "i32x4Splat"
   | "i32x4Add"
   | "i32x4Sub"
@@ -43,103 +59,456 @@ export type SimdOp =
   | "i32x4And"
   | "i32x4Or"
   | "i32x4Xor"
+  | "i32x4Shl"
+  | "i32x4ShrS"
+  | "i32x4ShrU"
+  | "i32x4MinS"
+  | "i32x4MinU"
+  | "i32x4MaxS"
+  | "i32x4MaxU"
   | "i32x4ExtractLane"
-  | "i32x4ReplaceLane";
+  | "i32x4ReplaceLane"
+  | "i32x4Eq"
+  | "i32x4Ne"
+  | "i32x4LtS"
+  | "i32x4LtU"
+  | "i32x4GtS"
+  | "i32x4GtU"
+  | "i32x4LeS"
+  | "i32x4LeU"
+  | "i32x4GeS"
+  | "i32x4GeU"
+  | "i32x4TruncSatF32x4S"
+  | "i32x4TruncSatF32x4U"
+  | "i32x4TruncSatF64x2SZero"
+  | "i32x4TruncSatF64x2UZero"
+  | "i32x4DotI16x8S"
+  | "f64x2Splat"
+  | "f64x2Add"
+  | "f64x2Sub"
+  | "f64x2Mul"
+  | "f64x2Div"
+  | "f64x2Min"
+  | "f64x2Max"
+  | "f64x2Abs"
+  | "f64x2Neg"
+  | "f64x2Sqrt"
+  | "f64x2Ceil"
+  | "f64x2Floor"
+  | "f64x2Trunc"
+  | "f64x2Nearest"
+  | "f64x2ExtractLane"
+  | "f64x2ReplaceLane"
+  | "f64x2Eq"
+  | "f64x2Ne"
+  | "f64x2Lt"
+  | "f64x2Le"
+  | "f64x2Gt"
+  | "f64x2Ge"
+  | "f64x2ConvertLowI32x4S"
+  | "f64x2ConvertLowI32x4U"
+  | "f64x2PromoteLowF32x4"
+  | "i64x2Splat"
+  | "i64x2Add"
+  | "i64x2Sub"
+  | "i64x2Mul"
+  | "i64x2And"
+  | "i64x2Or"
+  | "i64x2Xor"
+  | "i64x2Shl"
+  | "i64x2ShrS"
+  | "i64x2ShrU"
+  | "i64x2ExtractLane"
+  | "i64x2ReplaceLane"
+  | "i64x2Eq"
+  | "i64x2Ne"
+  | "i64x2LtS"
+  | "i64x2GtS"
+  | "i64x2LeS"
+  | "i64x2GeS"
+  | "i16x8Splat"
+  | "i16x8Add"
+  | "i16x8Sub"
+  | "i16x8Mul"
+  | "i16x8AddSatS"
+  | "i16x8AddSatU"
+  | "i16x8SubSatS"
+  | "i16x8SubSatU"
+  | "i16x8MinS"
+  | "i16x8MinU"
+  | "i16x8MaxS"
+  | "i16x8MaxU"
+  | "i16x8Q15MulrSatS"
+  | "i16x8AvgrU"
+  | "i16x8Shl"
+  | "i16x8ShrS"
+  | "i16x8ShrU"
+  | "i16x8NarrowI32x4S"
+  | "i16x8NarrowI32x4U"
+  | "i16x8ExtendLowI8x16S"
+  | "i16x8ExtendHighI8x16S"
+  | "i16x8ExtendLowI8x16U"
+  | "i16x8ExtendHighI8x16U"
+  | "i16x8ExtractLaneS"
+  | "i16x8ExtractLaneU"
+  | "i16x8ReplaceLane"
+  | "i16x8Eq"
+  | "i16x8Ne"
+  | "i16x8LtS"
+  | "i16x8LtU"
+  | "i16x8GtS"
+  | "i16x8GtU"
+  | "i16x8LeS"
+  | "i16x8LeU"
+  | "i16x8GeS"
+  | "i16x8GeU"
+  | "i8x16Splat"
+  | "i8x16Add"
+  | "i8x16Sub"
+  | "i8x16AddSatS"
+  | "i8x16AddSatU"
+  | "i8x16SubSatS"
+  | "i8x16SubSatU"
+  | "i8x16MinS"
+  | "i8x16MinU"
+  | "i8x16MaxS"
+  | "i8x16MaxU"
+  | "i8x16AvgrU"
+  | "i8x16Popcnt"
+  | "i8x16Shl"
+  | "i8x16ShrS"
+  | "i8x16ShrU"
+  | "i8x16Swizzle"
+  | "i8x16Shuffle"
+  | "i8x16NarrowI16x8S"
+  | "i8x16NarrowI16x8U"
+  | "i8x16ExtractLaneS"
+  | "i8x16ExtractLaneU"
+  | "i8x16ReplaceLane"
+  | "i8x16Eq"
+  | "i8x16Ne"
+  | "i8x16LtS"
+  | "i8x16LtU"
+  | "i8x16GtS"
+  | "i8x16GtU"
+  | "i8x16LeS"
+  | "i8x16LeU"
+  | "i8x16GeS"
+  | "i8x16GeU"
+  | "v128BitSelect";
 
-/** The f32x4 method names on a V128 receiver, keyed to their SimdOp. */
-export const F32X4_V128_METHODS: ReadonlyMap<string, SimdOp> = new Map([
-  ["f32x4Add", "f32x4Add"],
-  ["f32x4Sub", "f32x4Sub"],
-  ["f32x4Mul", "f32x4Mul"],
-  ["f32x4Div", "f32x4Div"],
-  ["f32x4Min", "f32x4Min"],
-  ["f32x4Max", "f32x4Max"],
-  ["f32x4Abs", "f32x4Abs"],
-  ["f32x4Neg", "f32x4Neg"],
-  ["f32x4Sqrt", "f32x4Sqrt"],
-  ["f32x4ExtractLane", "f32x4ExtractLane"],
-  ["f32x4ReplaceLane", "f32x4ReplaceLane"],
+/** How one V128-receiver SIMD method lowers. */
+export interface SimdV128Method {
+  op: SimdOp;
+  lanes: SimdLanes;
+  /**
+   * - "bin": `(V128, V128) -> V128` — the arithmetic, the compares, the dot,
+   *   the swizzle and the narrow ops (narrow takes TWO source vectors: the
+   *   result's low half narrows the receiver's lanes, the high half the
+   *   argument's).
+   * - "un": `(V128) -> V128` — abs/neg/sqrt/rounding, the conversions, the
+   *   extends and popcnt.
+   * - "shift": `(V128, i32) -> V128` — the count wraps modulo the lane width
+   *   exactly like the scalar shifts.
+   * - "extract" / "replace": the lane-immediate laws (the wasm instruction
+   *   carries the lane as an immediate; the two-lane f64x2/i64x2 bound is 1).
+   * - "select": `(V128, V128, V128) -> V128` — bitselect, the one ternary:
+   *   `(a & mask) | (b & ~mask)` per bit.
+   * - "shuffle": `(V128, V128, 16 lane literals) -> V128` — i8x16.shuffle's
+   *   byte permutation; each lane index is a compile-time literal 0..31
+   *   (0..15 read the receiver's bytes, 16..31 the argument's).
+   */
+  kind: "bin" | "un" | "shift" | "extract" | "replace" | "select" | "shuffle";
+  /** extract_lane signedness: "s" reads two's complement, "u" zero-extends (i8x16/i16x8 only). */
+  ext?: "s" | "u";
+}
+
+const bin = (op: SimdOp, lanes: SimdLanes): [string, SimdV128Method] => [op, { op, lanes, kind: "bin" }];
+const un = (op: SimdOp, lanes: SimdLanes): [string, SimdV128Method] => [op, { op, lanes, kind: "un" }];
+const shift = (op: SimdOp, lanes: SimdLanes): [string, SimdV128Method] => [op, { op, lanes, kind: "shift" }];
+const extract = (op: SimdOp, lanes: SimdLanes, ext?: "s" | "u"): [string, SimdV128Method] =>
+  ext === undefined
+    ? [op, { op, lanes, kind: "extract" }]
+    : [op, { op, lanes, kind: "extract", ext }];
+const replace = (op: SimdOp, lanes: SimdLanes): [string, SimdV128Method] => [op, { op, lanes, kind: "replace" }];
+
+/**
+ * The V128-receiver methods of the whole SIMD surface, keyed by method name.
+ * A V128 carries no lane type, so the family rides the name — exactly the
+ * law the wasm instructions follow.
+ */
+export const SIMD_V128_METHODS: ReadonlyMap<string, SimdV128Method> = new Map([
+  // f32x4: the per-lane IEEE arithmetic and the rounding family.
+  bin("f32x4Add", "f32x4"), bin("f32x4Sub", "f32x4"), bin("f32x4Mul", "f32x4"), bin("f32x4Div", "f32x4"),
+  bin("f32x4Min", "f32x4"), bin("f32x4Max", "f32x4"),
+  un("f32x4Abs", "f32x4"), un("f32x4Neg", "f32x4"), un("f32x4Sqrt", "f32x4"),
+  un("f32x4Ceil", "f32x4"), un("f32x4Floor", "f32x4"), un("f32x4Trunc", "f32x4"), un("f32x4Nearest", "f32x4"),
+  extract("f32x4ExtractLane", "f32x4"), replace("f32x4ReplaceLane", "f32x4"),
+  bin("f32x4Eq", "f32x4"), bin("f32x4Ne", "f32x4"), bin("f32x4Lt", "f32x4"), bin("f32x4Le", "f32x4"),
+  bin("f32x4Gt", "f32x4"), bin("f32x4Ge", "f32x4"),
+  un("f32x4ConvertI32x4S", "f32x4"), un("f32x4ConvertI32x4U", "f32x4"), un("f32x4DemoteF64x2Zero", "f32x4"),
+  // f64x2: the same laws at double width.
+  bin("f64x2Add", "f64x2"), bin("f64x2Sub", "f64x2"), bin("f64x2Mul", "f64x2"), bin("f64x2Div", "f64x2"),
+  bin("f64x2Min", "f64x2"), bin("f64x2Max", "f64x2"),
+  un("f64x2Abs", "f64x2"), un("f64x2Neg", "f64x2"), un("f64x2Sqrt", "f64x2"),
+  un("f64x2Ceil", "f64x2"), un("f64x2Floor", "f64x2"), un("f64x2Trunc", "f64x2"), un("f64x2Nearest", "f64x2"),
+  extract("f64x2ExtractLane", "f64x2"), replace("f64x2ReplaceLane", "f64x2"),
+  bin("f64x2Eq", "f64x2"), bin("f64x2Ne", "f64x2"), bin("f64x2Lt", "f64x2"), bin("f64x2Le", "f64x2"),
+  bin("f64x2Gt", "f64x2"), bin("f64x2Ge", "f64x2"),
+  un("f64x2ConvertLowI32x4S", "f64x2"), un("f64x2ConvertLowI32x4U", "f64x2"), un("f64x2PromoteLowF32x4", "f64x2"),
+  // i32x4: wrapping arithmetic, the lane-blind bit ops, the shifts, the
+  // min/max, the compares, the trunc_sat conversions and the dot product.
+  bin("i32x4Add", "i32x4"), bin("i32x4Sub", "i32x4"), bin("i32x4Mul", "i32x4"),
+  bin("i32x4And", "i32x4"), bin("i32x4Or", "i32x4"), bin("i32x4Xor", "i32x4"),
+  shift("i32x4Shl", "i32x4"), shift("i32x4ShrS", "i32x4"), shift("i32x4ShrU", "i32x4"),
+  bin("i32x4MinS", "i32x4"), bin("i32x4MinU", "i32x4"), bin("i32x4MaxS", "i32x4"), bin("i32x4MaxU", "i32x4"),
+  extract("i32x4ExtractLane", "i32x4"), replace("i32x4ReplaceLane", "i32x4"),
+  bin("i32x4Eq", "i32x4"), bin("i32x4Ne", "i32x4"), bin("i32x4LtS", "i32x4"), bin("i32x4LtU", "i32x4"),
+  bin("i32x4GtS", "i32x4"), bin("i32x4GtU", "i32x4"), bin("i32x4LeS", "i32x4"), bin("i32x4LeU", "i32x4"),
+  bin("i32x4GeS", "i32x4"), bin("i32x4GeU", "i32x4"),
+  un("i32x4TruncSatF32x4S", "i32x4"), un("i32x4TruncSatF32x4U", "i32x4"),
+  un("i32x4TruncSatF64x2SZero", "i32x4"), un("i32x4TruncSatF64x2UZero", "i32x4"),
+  bin("i32x4DotI16x8S", "i32x4"),
+  // i64x2: wrapping arithmetic, the bit ops, the shifts, the signed compares.
+  bin("i64x2Add", "i64x2"), bin("i64x2Sub", "i64x2"), bin("i64x2Mul", "i64x2"),
+  bin("i64x2And", "i64x2"), bin("i64x2Or", "i64x2"), bin("i64x2Xor", "i64x2"),
+  shift("i64x2Shl", "i64x2"), shift("i64x2ShrS", "i64x2"), shift("i64x2ShrU", "i64x2"),
+  extract("i64x2ExtractLane", "i64x2"), replace("i64x2ReplaceLane", "i64x2"),
+  bin("i64x2Eq", "i64x2"), bin("i64x2Ne", "i64x2"), bin("i64x2LtS", "i64x2"), bin("i64x2GtS", "i64x2"),
+  bin("i64x2LeS", "i64x2"), bin("i64x2GeS", "i64x2"),
+  // i16x8: wrapping and saturating arithmetic, min/max, the q15 multiply,
+  // the shifts, the narrow/extend pair, the compares.
+  bin("i16x8Add", "i16x8"), bin("i16x8Sub", "i16x8"), bin("i16x8Mul", "i16x8"),
+  bin("i16x8AddSatS", "i16x8"), bin("i16x8AddSatU", "i16x8"), bin("i16x8SubSatS", "i16x8"), bin("i16x8SubSatU", "i16x8"),
+  bin("i16x8MinS", "i16x8"), bin("i16x8MinU", "i16x8"), bin("i16x8MaxS", "i16x8"), bin("i16x8MaxU", "i16x8"),
+  bin("i16x8Q15MulrSatS", "i16x8"), bin("i16x8AvgrU", "i16x8"),
+  shift("i16x8Shl", "i16x8"), shift("i16x8ShrS", "i16x8"), shift("i16x8ShrU", "i16x8"),
+  bin("i16x8NarrowI32x4S", "i16x8"), bin("i16x8NarrowI32x4U", "i16x8"),
+  un("i16x8ExtendLowI8x16S", "i16x8"), un("i16x8ExtendHighI8x16S", "i16x8"),
+  un("i16x8ExtendLowI8x16U", "i16x8"), un("i16x8ExtendHighI8x16U", "i16x8"),
+  extract("i16x8ExtractLaneS", "i16x8", "s"), extract("i16x8ExtractLaneU", "i16x8", "u"),
+  replace("i16x8ReplaceLane", "i16x8"),
+  bin("i16x8Eq", "i16x8"), bin("i16x8Ne", "i16x8"), bin("i16x8LtS", "i16x8"), bin("i16x8LtU", "i16x8"),
+  bin("i16x8GtS", "i16x8"), bin("i16x8GtU", "i16x8"), bin("i16x8LeS", "i16x8"), bin("i16x8LeU", "i16x8"),
+  bin("i16x8GeS", "i16x8"), bin("i16x8GeU", "i16x8"),
+  // i8x16: wrapping and saturating arithmetic, min/max, the average, popcnt,
+  // the shifts, the byte permutes, the narrow pair, the compares.
+  bin("i8x16Add", "i8x16"), bin("i8x16Sub", "i8x16"),
+  bin("i8x16AddSatS", "i8x16"), bin("i8x16AddSatU", "i8x16"), bin("i8x16SubSatS", "i8x16"), bin("i8x16SubSatU", "i8x16"),
+  bin("i8x16MinS", "i8x16"), bin("i8x16MinU", "i8x16"), bin("i8x16MaxS", "i8x16"), bin("i8x16MaxU", "i8x16"),
+  bin("i8x16AvgrU", "i8x16"),
+  un("i8x16Popcnt", "i8x16"),
+  shift("i8x16Shl", "i8x16"), shift("i8x16ShrS", "i8x16"), shift("i8x16ShrU", "i8x16"),
+  bin("i8x16Swizzle", "i8x16"),
+  ["i8x16Shuffle", { op: "i8x16Shuffle", lanes: "i8x16", kind: "shuffle" }],
+  bin("i8x16NarrowI16x8S", "i8x16"), bin("i8x16NarrowI16x8U", "i8x16"),
+  extract("i8x16ExtractLaneS", "i8x16", "s"), extract("i8x16ExtractLaneU", "i8x16", "u"),
+  replace("i8x16ReplaceLane", "i8x16"),
+  bin("i8x16Eq", "i8x16"), bin("i8x16Ne", "i8x16"), bin("i8x16LtS", "i8x16"), bin("i8x16LtU", "i8x16"),
+  bin("i8x16GtS", "i8x16"), bin("i8x16GtU", "i8x16"), bin("i8x16LeS", "i8x16"), bin("i8x16LeU", "i8x16"),
+  bin("i8x16GeS", "i8x16"), bin("i8x16GeU", "i8x16"),
+  // The lane-blind ternary: bitselect.
+  ["v128BitSelect", { op: "v128BitSelect", lanes: "i32x4", kind: "select" }],
 ]);
 
-/** The i32x4 method names on a V128 receiver. */
-export const I32X4_V128_METHODS: ReadonlyMap<string, SimdOp> = new Map([
-  ["i32x4Add", "i32x4Add"],
-  ["i32x4Sub", "i32x4Sub"],
-  ["i32x4Mul", "i32x4Mul"],
-  ["i32x4And", "i32x4And"],
-  ["i32x4Or", "i32x4Or"],
-  ["i32x4Xor", "i32x4Xor"],
-  ["i32x4ExtractLane", "i32x4ExtractLane"],
-  ["i32x4ReplaceLane", "i32x4ReplaceLane"],
-]);
+/** The scalar type a family's extract answers / replace takes. */
+export function simdScalarTypeOf(lanes: SimdLanes): "i32" | "i64" | "f32" | "f64" {
+  switch (lanes) {
+    case "f32x4":
+      return "f32";
+    case "f64x2":
+      return "f64";
+    case "i64x2":
+      return "i64";
+    default:
+      return "i32";
+  }
+}
 
 /**
  * The splat methods: `f32x4Splat()` on an f32 receiver, `i32x4Splat()` on an
- * i32 receiver — the scalar-to-vector constructors of the surface.
+ * i32 receiver, `f64x2Splat()` on f64, `i64x2Splat()` on i64, and the narrow
+ * splats `i16x8Splat()`/`i8x16Splat()` on i32 (the lane takes the scalar's
+ * low 16 / 8 bits — the same law the wasm splat instruction follows) — the
+ * scalar-to-vector constructors of the surface.
  */
-export const SIMD_SPLAT_METHODS: ReadonlyMap<string, { op: SimdOp; lanes: SimdLanes }> = new Map([
-  ["f32x4Splat", { op: "f32x4Splat", lanes: "f32x4" }],
-  ["i32x4Splat", { op: "i32x4Splat", lanes: "i32x4" }],
+export const SIMD_SPLAT_METHODS: ReadonlyMap<string, { op: SimdOp; lanes: SimdLanes; recv: "f32" | "f64" | "i32" | "i64" }> = new Map([
+  ["f32x4Splat", { op: "f32x4Splat", lanes: "f32x4", recv: "f32" }],
+  ["i32x4Splat", { op: "i32x4Splat", lanes: "i32x4", recv: "i32" }],
+  ["f64x2Splat", { op: "f64x2Splat", lanes: "f64x2", recv: "f64" }],
+  ["i64x2Splat", { op: "i64x2Splat", lanes: "i64x2", recv: "i64" }],
+  ["i16x8Splat", { op: "i16x8Splat", lanes: "i16x8", recv: "i32" }],
+  ["i8x16Splat", { op: "i8x16Splat", lanes: "i8x16", recv: "i32" }],
 ]);
+
+/**
+ * The element type an array (or element-view) window method answers: the
+ * family's own lane scalar. `loadF32x4` on Array[i32] refuses exactly as it
+ * does today; the new families add Array[f64] to loadF64x2 and Array[i64]
+ * to loadI64x2. The i16x8/i8x16 families have NO array spelling (an
+ * Array[i16]/Array[i8] element rides a 4-byte slot, so eight or sixteen
+ * lanes are not contiguous memory) — they are Bytes/byte-view windows only.
+ */
+function arrayElemOf(lanes: SimdLanes): "f32" | "i32" | "f64" | "i64" | undefined {
+  switch (lanes) {
+    case "f32x4":
+      return "f32";
+    case "i32x4":
+      return "i32";
+    case "f64x2":
+      return "f64";
+    case "i64x2":
+      return "i64";
+    default:
+      return undefined;
+  }
+}
+
+interface WindowShape {
+  lanes: SimdLanes;
+  store: boolean;
+  unchecked?: boolean;
+  /** An extended load: the sign/zero-extended 8-byte window shape. */
+  ext?: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u";
+}
 
 /**
  * The window load/store methods over the array families: `loadF32x4(i)` /
  * `storeF32x4(i, v)` on Array[f32] (the element index selects a 4-element
- * window) and the i32x4 twins on Array[i32]. Bounds-checked like element
- * access, with the window's width: `i + 4 <= len` must hold.
+ * window) and the i32x4 twins on Array[i32]; the item-96 families add the
+ * 2-element windows over Array[f64] and Array[i64]. Bounds-checked like
+ * element access, with the window's width: `i + 4 <= len` (or `i + 2`).
  */
-export const SIMD_ARRAY_METHODS: ReadonlyMap<string, { lanes: SimdLanes; store: boolean; unchecked?: boolean }> = new Map([
+export const SIMD_ARRAY_METHODS: ReadonlyMap<string, WindowShape> = new Map([
   ["loadF32x4", { lanes: "f32x4", store: false }],
   ["storeF32x4", { lanes: "f32x4", store: true }],
   ["loadI32x4", { lanes: "i32x4", store: false }],
   ["storeI32x4", { lanes: "i32x4", store: true }],
+  ["loadF64x2", { lanes: "f64x2", store: false }],
+  ["storeF64x2", { lanes: "f64x2", store: true }],
+  ["loadI64x2", { lanes: "i64x2", store: false }],
+  ["storeI64x2", { lanes: "i64x2", store: true }],
   // The explicit escape hatches (same contract as getUnchecked/setUnchecked):
   // out-of-range access is undefined within the sandbox.
   ["loadF32x4Unchecked", { lanes: "f32x4", store: false, unchecked: true }],
   ["storeF32x4Unchecked", { lanes: "f32x4", store: true, unchecked: true }],
   ["loadI32x4Unchecked", { lanes: "i32x4", store: false, unchecked: true }],
   ["storeI32x4Unchecked", { lanes: "i32x4", store: true, unchecked: true }],
+  ["loadF64x2Unchecked", { lanes: "f64x2", store: false, unchecked: true }],
+  ["storeF64x2Unchecked", { lanes: "f64x2", store: true, unchecked: true }],
+  ["loadI64x2Unchecked", { lanes: "i64x2", store: false, unchecked: true }],
+  ["storeI64x2Unchecked", { lanes: "i64x2", store: true, unchecked: true }],
 ]);
 
+/** The array window methods' element law: the family's own element type. */
+export function simdArrayElemOf(lanes: SimdLanes): string | undefined {
+  return arrayElemOf(lanes);
+}
+
 /**
- * The window load/store methods over Bytes: the byte index selects a
- * 16-byte window (four f32 or four i32 lanes), bounds-checked with the
- * byte width: `b + 16 <= len`.
+ * The window methods over Bytes: the BYTE index selects a 16-byte window,
+ * bounds-checked with the byte width: `b + 16 <= len`. Every lane family
+ * reinterprets the same sixteen bytes (the lane-blind memory law); the
+ * extended loads read an 8-byte window sign/zero-extended into the wide
+ * lanes (`b + 8 <= len`) — loads only, the proposal has no extended stores.
  */
-export const SIMD_BYTES_METHODS: ReadonlyMap<string, { lanes: SimdLanes; store: boolean; unchecked?: boolean }> = new Map([
+export const SIMD_BYTES_METHODS: ReadonlyMap<string, WindowShape> = new Map([
   ["loadF32x4", { lanes: "f32x4", store: false }],
   ["storeF32x4", { lanes: "f32x4", store: true }],
   ["loadI32x4", { lanes: "i32x4", store: false }],
   ["storeI32x4", { lanes: "i32x4", store: true }],
+  ["loadF64x2", { lanes: "f64x2", store: false }],
+  ["storeF64x2", { lanes: "f64x2", store: true }],
+  ["loadI64x2", { lanes: "i64x2", store: false }],
+  ["storeI64x2", { lanes: "i64x2", store: true }],
+  ["loadI16x8", { lanes: "i16x8", store: false }],
+  ["storeI16x8", { lanes: "i16x8", store: true }],
+  ["loadI8x16", { lanes: "i8x16", store: false }],
+  ["storeI8x16", { lanes: "i8x16", store: true }],
+  ["load8x8S", { lanes: "i16x8", store: false, ext: "8x8_s" }],
+  ["load8x8U", { lanes: "i16x8", store: false, ext: "8x8_u" }],
+  ["load16x4S", { lanes: "i32x4", store: false, ext: "16x4_s" }],
+  ["load16x4U", { lanes: "i32x4", store: false, ext: "16x4_u" }],
+  ["load32x2S", { lanes: "i64x2", store: false, ext: "32x2_s" }],
+  ["load32x2U", { lanes: "i64x2", store: false, ext: "32x2_u" }],
   ["loadF32x4Unchecked", { lanes: "f32x4", store: false, unchecked: true }],
   ["storeF32x4Unchecked", { lanes: "f32x4", store: true, unchecked: true }],
   ["loadI32x4Unchecked", { lanes: "i32x4", store: false, unchecked: true }],
   ["storeI32x4Unchecked", { lanes: "i32x4", store: true, unchecked: true }],
+  ["loadF64x2Unchecked", { lanes: "f64x2", store: false, unchecked: true }],
+  ["storeF64x2Unchecked", { lanes: "f64x2", store: true, unchecked: true }],
+  ["loadI64x2Unchecked", { lanes: "i64x2", store: false, unchecked: true }],
+  ["storeI64x2Unchecked", { lanes: "i64x2", store: true, unchecked: true }],
+  ["loadI16x8Unchecked", { lanes: "i16x8", store: false, unchecked: true }],
+  ["storeI16x8Unchecked", { lanes: "i16x8", store: true, unchecked: true }],
+  ["loadI8x16Unchecked", { lanes: "i8x16", store: false, unchecked: true }],
+  ["storeI8x16Unchecked", { lanes: "i8x16", store: true, unchecked: true }],
+  ["load8x8SUnchecked", { lanes: "i16x8", store: false, unchecked: true, ext: "8x8_s" }],
+  ["load8x8UUnchecked", { lanes: "i16x8", store: false, unchecked: true, ext: "8x8_u" }],
+  ["load16x4SUnchecked", { lanes: "i32x4", store: false, unchecked: true, ext: "16x4_s" }],
+  ["load16x4UUnchecked", { lanes: "i32x4", store: false, unchecked: true, ext: "16x4_u" }],
+  ["load32x2SUnchecked", { lanes: "i64x2", store: false, unchecked: true, ext: "32x2_s" }],
+  ["load32x2UUnchecked", { lanes: "i64x2", store: false, unchecked: true, ext: "32x2_u" }],
 ]);
 
 /**
- * The window load/store methods over a slice view: the ELEMENT index of a
- * `Slice[f32]`/`Slice[i32]` selects a 4-element window (the array twin's
- * law, `i + 4 <= s.len()` against the view's own length), and the byte
- * index of a `Slice[byte]` selects a 16-byte window (the Bytes twin's law,
- * `b + 16 <= s.len()`). The same eight spellings, the same window width
- * per carrier; the view's own check and nothing else.
+ * The window methods over a slice view: the ELEMENT index of an element
+ * view selects the family's own window (4 elements for f32x4/i32x4, 2 for
+ * f64x2/i64x2), the byte index of a `Slice[byte]` selects a 16-byte window
+ * — every family's reinterprets included, the Bytes twin's law. The
+ * extended loads ride the byte view like they ride Bytes. The same
+ * spellings, the same window width per carrier; the view's own check and
+ * nothing else.
  */
-export const SIMD_SLICE_METHODS: ReadonlyMap<string, { lanes: SimdLanes; store: boolean; unchecked?: boolean }> = new Map([
+export const SIMD_SLICE_METHODS: ReadonlyMap<string, WindowShape> = new Map([
   ["loadF32x4", { lanes: "f32x4", store: false }],
   ["storeF32x4", { lanes: "f32x4", store: true }],
   ["loadI32x4", { lanes: "i32x4", store: false }],
   ["storeI32x4", { lanes: "i32x4", store: true }],
+  ["loadF64x2", { lanes: "f64x2", store: false }],
+  ["storeF64x2", { lanes: "f64x2", store: true }],
+  ["loadI64x2", { lanes: "i64x2", store: false }],
+  ["storeI64x2", { lanes: "i64x2", store: true }],
   ["loadF32x4Unchecked", { lanes: "f32x4", store: false, unchecked: true }],
   ["storeF32x4Unchecked", { lanes: "f32x4", store: true, unchecked: true }],
   ["loadI32x4Unchecked", { lanes: "i32x4", store: false, unchecked: true }],
   ["storeI32x4Unchecked", { lanes: "i32x4", store: true, unchecked: true }],
+  ["loadF64x2Unchecked", { lanes: "f64x2", store: false, unchecked: true }],
+  ["storeF64x2Unchecked", { lanes: "f64x2", store: true, unchecked: true }],
+  ["loadI64x2Unchecked", { lanes: "i64x2", store: false, unchecked: true }],
+  ["storeI64x2Unchecked", { lanes: "i64x2", store: true, unchecked: true }],
+  ["loadI16x8", { lanes: "i16x8", store: false }],
+  ["storeI16x8", { lanes: "i16x8", store: true }],
+  ["loadI8x16", { lanes: "i8x16", store: false }],
+  ["storeI8x16", { lanes: "i8x16", store: true }],
+  ["loadI16x8Unchecked", { lanes: "i16x8", store: false, unchecked: true }],
+  ["storeI16x8Unchecked", { lanes: "i16x8", store: true, unchecked: true }],
+  ["loadI8x16Unchecked", { lanes: "i8x16", store: false, unchecked: true }],
+  ["storeI8x16Unchecked", { lanes: "i8x16", store: true, unchecked: true }],
+  ["load8x8S", { lanes: "i16x8", store: false, ext: "8x8_s" }],
+  ["load8x8U", { lanes: "i16x8", store: false, ext: "8x8_u" }],
+  ["load16x4S", { lanes: "i32x4", store: false, ext: "16x4_s" }],
+  ["load16x4U", { lanes: "i32x4", store: false, ext: "16x4_u" }],
+  ["load32x2S", { lanes: "i64x2", store: false, ext: "32x2_s" }],
+  ["load32x2U", { lanes: "i64x2", store: false, ext: "32x2_u" }],
+  ["load8x8SUnchecked", { lanes: "i16x8", store: false, unchecked: true, ext: "8x8_s" }],
+  ["load8x8UUnchecked", { lanes: "i16x8", store: false, unchecked: true, ext: "8x8_u" }],
+  ["load16x4SUnchecked", { lanes: "i32x4", store: false, unchecked: true, ext: "16x4_s" }],
+  ["load16x4UUnchecked", { lanes: "i32x4", store: false, unchecked: true, ext: "16x4_u" }],
+  ["load32x2SUnchecked", { lanes: "i64x2", store: false, unchecked: true, ext: "32x2_s" }],
+  ["load32x2UUnchecked", { lanes: "i64x2", store: false, unchecked: true, ext: "32x2_u" }],
 ]);
+
+/** The element window (in the carrier's own index units) of a window shape. */
+export function simdWindowOf(shape: WindowShape): number {
+  if (shape.ext !== undefined) return 8;
+  if (shape.lanes === "f64x2" || shape.lanes === "i64x2") return 2;
+  return 4;
+}
 
 /** Every SIMD method name, for the "not a method value" diagnostic set. */
 export const SIMD_METHOD_NAMES: ReadonlySet<string> = new Set([
-  ...F32X4_V128_METHODS.keys(),
-  ...I32X4_V128_METHODS.keys(),
+  ...SIMD_V128_METHODS.keys(),
   ...SIMD_SPLAT_METHODS.keys(),
   ...SIMD_ARRAY_METHODS.keys(),
 ]);
@@ -162,15 +531,35 @@ export const SIMD_SURFACE_METHOD_NAMES: ReadonlySet<string> = new Set([
 
 /**
  * The lane index of an extract/replace call must be a compile-time integer
- * literal in 0..3: the wasm instruction carries it as an immediate operand,
- * so a runtime index cannot lower to one instruction. Returns undefined when
- * the argument is not a plain integer literal.
+ * literal within the family's lane count (0..3 on the four-lane families,
+ * 0..1 on f64x2/i64x2): the wasm instruction carries it as an immediate
+ * operand, so a runtime index cannot lower to one instruction. Returns
+ * undefined when the argument is not a plain integer literal or is out of
+ * range.
  */
-export function laneIndexOf(arg: Expr | undefined): number | undefined {
+export function laneIndexOf(arg: Expr | undefined, lanes: SimdLanes): number | undefined {
   if (arg === undefined || arg.kind !== "IntLitExpr") return undefined;
   const v = arg.value;
-  if (v < 0n || v > 3n) return undefined;
+  const bound = BigInt(simdLaneCount(lanes));
+  if (v < 0n || v >= bound) return undefined;
   return Number(v);
+}
+
+/** The i8x16.shuffle lane-literal law: the call's arguments are the second
+ * source vector followed by sixteen compile-time integers 0..31 (0..15 read
+ * the receiver's bytes, 16..31 the second operand's). Returns undefined when
+ * the shape or any literal is off. */
+export function shuffleLanesOf(args: readonly Expr[]): number[] | undefined {
+  if (args.length !== 17) return undefined;
+  const lanes: number[] = [];
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg.kind !== "IntLitExpr") return undefined;
+    const v = arg.value;
+    if (v < 0n || v > 31n) return undefined;
+    lanes.push(Number(v));
+  }
+  return lanes;
 }
 /** Builtin method names, for the "method values are not supported" diagnostic. */
 /** The method spellings a slice view carries (see checkFieldExpr's refusal). */
@@ -262,6 +651,10 @@ export const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> 
       "storeI32x4",
       "storeF32x4Unchecked",
       "storeI32x4Unchecked",
+      "storeF64x2",
+      "storeI64x2",
+      "storeF64x2Unchecked",
+      "storeI64x2Unchecked",
     ]),
   ],
   [
@@ -274,11 +667,36 @@ export const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> 
       "storeI32x4",
       "storeF32x4Unchecked",
       "storeI32x4Unchecked",
+      "storeF64x2",
+      "storeI64x2",
+      "storeI16x8",
+      "storeI8x16",
+      "storeF64x2Unchecked",
+      "storeI64x2Unchecked",
+      "storeI16x8Unchecked",
+      "storeI8x16Unchecked",
     ]),
   ],
   ["map", new Set(["set", "remove", "getOrInit"])],
   ["set", new Set(["add", "remove"])],
-  ["slice", new Set(["setUnchecked", "storeF32x4", "storeI32x4", "storeF32x4Unchecked", "storeI32x4Unchecked"])],
+  [
+    "slice",
+    new Set([
+      "setUnchecked",
+      "storeF32x4",
+      "storeI32x4",
+      "storeF32x4Unchecked",
+      "storeI32x4Unchecked",
+      "storeF64x2",
+      "storeI64x2",
+      "storeF64x2Unchecked",
+      "storeI64x2Unchecked",
+      "storeI16x8",
+      "storeI8x16",
+      "storeI16x8Unchecked",
+      "storeI8x16Unchecked",
+    ]),
+  ],
 ]);
 
 /**

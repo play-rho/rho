@@ -1,0 +1,30 @@
+// The workers-add proof, as an app: two pool workers add 1 to one shared
+// cell one thousand times each; main waits on the per-worker done flags
+// (a fresh shared region reads zero, so no initialization stores are
+// needed) and reports the exact total. The answer is 2000 whatever the
+// interleaving — the rmw-adds keep every increment.
+import "std/atomic";
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let mut i = 0;
+  while i < 1000 {
+    atomic.addI32(base + 0, 1);
+    i += 1;
+  }
+  atomic.storeI32(base + 8 + workerId * 4, 1);
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  while atomic.loadI32(base + 8) == 0 {}
+  while atomic.loadI32(base + 12) == 0 {}
+  let total = atomic.loadI32(base + 0);
+  println("counter=${total}");
+  if total != 2000 {
+    return 1;
+  }
+  0
+}

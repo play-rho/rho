@@ -8,7 +8,168 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-<<<<<<< HEAD
+- **the security report policy and the Chrome re-probe** (item 119) —
+  `SECURITY.md` beside the changelog: the private reporting channel (the
+  repository's own GitHub vulnerability-reporting flow; public reporting
+  refused outright), the supported-versions law (pre-0.1.0: `master`
+  only — there are no release lines to support yet), the response
+  windows (acknowledgment in 5 business days, a verdict within 90) and
+  the coordinated-disclosure law (details private until a fix lands; a
+  fix carries a pinned test, a changelog entry and, on the host
+  boundary, a `docs/security-review.md` update). The release checklist
+  names it: the fast `security-policy` gate
+  (`tools/security-policy.test.mjs`) joins the runner and the doc's gate
+  table in lockstep. The security review's risk 6 closes: the boundary
+  fuzz's recorded adversarial corpus — the same seeded workloads over a
+  fixed slice of each battery — runs through the production
+  `rho build --web` glue in headless Chrome
+  (`tools/security-corpus-chrome.mjs`, riding `pnpm test:browser`,
+  skipped with a named reason when no browser is found) and must answer
+  every refusal byte-for-byte as Node answers it (2,088 refusals and
+  1,352 valid calls in the corpus's first green run, zero live objects
+  on either side); `docs/security-review.md` carries the dated re-probe
+  record.
+
+- **inline collections: inline enums and value structs as elements, captures
+  and exports** (item 63) — the inline group layout becomes a first-class
+  element layout: an inline enum rides `Array[T]` and fixed-array slots
+  under the same packed-group law a value struct does (one group per
+  element, no header, no RC word per element — the enum's tag word is
+  member 0 of the same flat list), so an `Array[Option[i32]]` of 100 000
+  entries allocates ONE object (the alloc-log pin), answers `for`, `push`,
+  `set` and the fill constructor, and stays leak-free; a value-struct field
+  inside an inline enum inside an array round-trips bit-exact (the
+  mixed-width slot law completed: the width cast gains the cross-size bit
+  routes — i32/f64 through extend+reinterpret, f32/i64 and f32/f64 through
+  the integer class — no float convert anywhere, so a NaN's bits survive
+  the round trip; the shape was previously unreachable and emitted invalid
+  wasm). An inline-enum element joins the builtin structural equality (the
+  member-wise walk `==`, `contains` and `indexOf` answer element-wise), a
+  `Set` takes inline enums and value structs as elements (the key law's
+  member-wise boxing), and the `Map` value side keeps its pointed E0223. A
+  closure capture and a method value take an inline group: the env object's
+  capture span packs the member words under the struct-field alignment
+  rule, a `let mut` capture boxes into a shared cell whose field is the
+  group (every party reads and writes member-wise), the receiver of a
+  method value copies member-wise, and the aggregate move law invalidates
+  the original (E0208) — the old E0214/E0223 capture refusals turned into
+  acceptance. The boundary carries the groups under
+  `[abi] canonical = "flat"`: a value struct or an inline enum — an
+  all-scalar `Option`/`Result` spelling included — crosses the `pub fn`
+  export boundary as its own flat member expansion (the wasm multi-value
+  signature speaks the member words directly; the door assembles a group
+  parameter member-wise, validates the variant tag against the declared
+  set with the kind-13 record, range-checks the narrow scalars, and
+  returns a group result as the body's own words, building no object for
+  either), and an extern's group parameters and results flatten to a
+  multi-value import row; the default pointer wire keeps refusing the
+  signature, its wording naming the flat cure, and a group past the
+  sixteen-word budget or reaching another group refuses outright (a group
+  has no pointer form to keep). Pins: the compiler suite's
+  `group-boundary-flat.test.ts` and the array/value-struct/inline-enum
+  files' flipped acceptance rows, the claimcheck probes
+  `inlcoll/group-array-elements`, `inlcoll/group-captures`,
+  `inlcoll/group-equality-and-fixed`, `inlcoll/flat-boundary-groups` and
+  the flipped `enum/element-and-capture` (all leak-checked);
+  spec/reference/types.md's value-struct and inline-enum chapters and
+  spec/abi.md's layout record and flat-boundary chapter carry the law.
+  Named as the flat wire's remaining host surface (item 125's, shared with
+  every flat shape): the generated declarations and the `--web` glue keep
+  the pointer wire's voice — the raw multi-value signature is the wire the
+  tests pin, and a glue that speaks the flat rows is the flat-boundary
+  slice's own work.
+
+- **the `#[real_time]` allocation proof** (item 103's real-time row) —
+  the attribute states the audio-callback law in the language: the marked
+  function, and everything its call graph reaches, allocates nothing and
+  grows nothing, proven before the program ever runs. The checker walks
+  every reached body once for the direct heap shapes (a heap struct
+  literal, a boxed enum variant, an array/map/set construction or growth,
+  a closure/fn-value/method-value object, a `dyn` box, a string template
+  or concatenation, the `?` propagation's failure variant, an extern call
+  whose host side allocates) and the direct call edges, dirtiness flows
+  backwards along the edges in one bounded fixpoint, and the first site in
+  source order that reaches an allocation is the refusal (E0245) — located
+  at the call, naming the allocating callee and the hops that reach it. An
+  indirect call (a fn value, a dyn dispatch) and an extern call refuse
+  outright — the callee is a runtime choice (or a host body) no static
+  proof can cover; a value struct and an inline enum stay clean (their
+  value is a group of locals, never a heap object), and a clean cycle
+  converges — recursion among allocation-free functions passes.
+  `spec/reference/realtime.md` states the law in prose with the
+  AudioWorklet recipe; the pins live in `packages/compiler/test/realtime.test.ts`
+  (the allocating callee refused by name at the call, the two-hop chain
+  naming the intermediate hop and the far callee, each direct heap shape at
+  its own span, the clean preallocated-buffer callback, the converging
+  clean recursion, the variadic gather's refusal beside the one-spread
+  shape's pass, the growing Bytes push, the mark riding functions only, and
+  the per-template dedup). E0245 is the real-time allocation law — const
+  generics allocated E0244 first, and a code is never reused.
+- **cooperative cancellation and time-slicing in the chunk loop** (item
+  103's cancellation row) — `std/parallel`'s `cancelRun` and
+  `cancelRequested`: one flag cell in the coordination block (which grows
+  from sixteen to twenty-four bytes — `dataBase()` moves from
+  `regionBase() + 16` to `+ 24`; the extra word keeps the block's
+  8-alignment, so the i64/f64 cells a program lays at fixed offsets from
+  `dataBase()` — the folds' partial cells, the proofs' sums — stay
+  unexceptional without arithmetic of their own; programs lay out from
+  `dataBase()` relative and keep working), stored by any thread, read by
+  every party at its own chunk boundaries. The chunk IS the time slice: a worker checks
+  the flag when each chunk's sequence wakes it and arrives EMPTY on a
+  cancelled chunk (no kernel — the pool stops working the moment the flag
+  is set, the arrival keeps the barrier balanced so the run drains), and
+  main checks between chunks — the recipe in the module doc carries both
+  halves. The proof (`tests/threads/cancel-map.rho`, three rounds in
+  `tools/parallel.test.mjs`'s new pin): a cancelled chunked map stops at
+  the chunk boundary with clean state — after the fourth chunk's copy-out
+  main calls `cancelRun()` and keeps publishing; the prefix (cells 0..39)
+  holds the kernel's exact answers, the suffix (cells 40..99) keeps its
+  sentinel, each worker's kernel ran exactly four times, and the protocol
+  ends clean (every barrier answers, the shutdown drains, the exit is 0) —
+  deterministic across rounds.
+- **the bounded MPMC queue over the shared region** (item 103's queue row)
+  — `std/parallel`'s `queueInit`/`queuePush`/`queuePop` (plus `queueLen`,
+  `queueCap` and the `Queue` handle), the generalization of the SPSC ring
+  to many parties: every push and pop claims its position through a `cas`
+  on the shared cursor (two racing parties resolve through the atomics'
+  total order — exactly one claim lands, the loser re-reads), each slot
+  carries a sequence cell that turns it from writable to readable and back
+  (the Vyukov turnstile, seeded per slot by `queueInit`), and the blocking
+  directions ride the futex patterns — a full producer parks on the slot
+  sequence its decision read, an empty consumer parks on the tail cell,
+  the publish and the freeing store wake their cell. Every state change
+  notifies the cell it changed — the wasm wait wakes only through a notify
+  (or its entry-time not-equal check), never through a value change, so a
+  claim notifies the tail, a publish the slot, a pop the slot and the
+  head: no wake is lost behind the change that caused it. The FIFO law
+  holds across all parties: the i-th claim reads the i-th push's value,
+  exactly once each, whatever the interleaving. The two-producer
+  two-consumer proof (`tests/threads/queue-mpmc.rho` — workers 0/1 push
+  their contiguous halves of 40000 items through the 32-slot queue,
+  workers 2/3 pop exactly 20000 each) holds count, the exact i64 sums and
+  the out-of-range bad count in five rounds of
+  `tools/parallel.test.mjs`'s new pin — deterministic across rounds.
+- **the atomics' width matrix and the orderings chapter** (item 103's
+  atomics row) — `std/atomic` at 8/16/32/64 bits: `loadI8`/`loadI16`/
+  `storeI8`/`storeI16` join the 32/64 family (the narrow widths are i32
+  words at the site — a load zero-extends, a store truncates, the rmw
+  family and the wait stay at 32/64 exactly as the proposal gives), each
+  lowering to its one 0xFE instruction (`i32.atomic.load8_u`/`load16_u`,
+  `store8`/`store16`) with the stack-depth scan's pinned vocabulary
+  extended beside them; the `AtomicI32` handle gains the narrow twin
+  methods (`load8`/`load16`/`store8`/`store16`); the module doc carries
+  THE ORDERINGS section — every operation sequentially consistent, the one
+  total order the proposal gives, no acquire/release spellings to reach
+  for and no relaxed load in the surface — and THE WIDTH MATRIX, and
+  `spec/reference/atomics.md` states the law in prose (the publish-then-
+  flag shape, the rmw's last-write answer, the cas claim, the wait/notify
+  inheritance, the alignment law per width); the two-worker orderings
+  proof (`tests/threads/orderings.rho`, run three times by
+  `tools/threads.test.mjs`) pins the publish-then-flag behavior across
+  500 rounds with alternating payload patterns — a reordered store or a
+  hoisted read counts `bad`, and the run is deterministic across rounds;
+  the std/atomic API driver exercises the narrow widths at their
+  documented truncation/zero-extension boundary.
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -178,6 +339,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the manifest's `[build.comptime]` (profiles included), and the checker
   options — a program that writes no `comptime` never runs any of it (the
   drain is one queue-length check, the compile-speed pins unchanged).
+- **const generics** — a type parameter may be a `const` of scalar type:
+  `struct Mat[const R: i32, const C: i32]`, `fn eye[const R: i32,
+  const C: i32]() -> Mat[R, C]`, `impl Mat[R, C] { fn transpose(self) ->
+  Mat[C, R]; }`, and `[T; N]` (the type and the `[v; N]` repeat count) with
+  `N` a parameter or a constant expression over one. The const families are
+  the integer widths, `bool` and `char`; an argument is a constant
+  expression — a literal of the family, a `const` item, a `const` parameter
+  of the enclosing declaration, arithmetic over those — folded in exact
+  integers and range-checked into the declared width (E0244 refuses the
+  rest: a non-scalar parameter family, a non-constant or wrong-family or
+  out-of-range argument, a constant division by zero, a method declaring
+  its own const parameters). The written argument list maps onto the
+  parameters in written order (a prefix, each slot judged by its
+  parameter's kind), and a const argument is never inferred — an unpinned
+  const parameter refuses at the call naming the spelling (E0207). Each
+  distinct argument tuple instantiates its own copy under the
+  monomorphizer's budget (the mangled key spells the values,
+  `sumTo__4096`; two call sites with the same tuple share the one body — a
+  `[f64; 4096]` sum stays a loop), and the instance body reads its const
+  parameters as ordinary immutable locals. The dimensions law: nothing
+  solves — `Mat[R, C]` with `Mat[C, K]` type-checks generically, and
+  `Mat[3, 3]` with `Mat[2, 3]` refuses naming the conflict (`const
+  parameter 'C' cannot be both 3 and 2`, E0207). Impl patterns fix const
+  positions with folded constants and match by value under the
+  most-specific law (`impl Tile[8]` beside `impl Tile[N]`); ext blocks take
+  the parameter form whole. Across a binary package an instantiation
+  reaches the consumer only through the list the package records — no
+  const argument is inferable at the link. `spec/reference/generics.md`
+  gains "Const generics"; the fixed-array grammar (types.md, its site twin)
+  takes the constant-expression length.
 - **source maps — the DevTools layer** — `rho build --sourcemap[=embedded|external]`
   (and the manifest's `[build] sourcemap` key, the flag overriding it)
   emits a Source Map v3 in the wasm debugging dialect the browsers'
@@ -418,57 +609,90 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the boundary table: a trait object crosses no host boundary in 0.1 (the
   export refusal names the supported types), the law the ABI chapter
   states.
-=======
-- **inline collections: inline enums and value structs as elements, captures
-  and exports** (item 63) — the inline group layout becomes a first-class
-  element layout: an inline enum rides `Array[T]` and fixed-array slots
-  under the same packed-group law a value struct does (one group per
-  element, no header, no RC word per element — the enum's tag word is
-  member 0 of the same flat list), so an `Array[Option[i32]]` of 100 000
-  entries allocates ONE object (the alloc-log pin), answers `for`, `push`,
-  `set` and the fill constructor, and stays leak-free; a value-struct field
-  inside an inline enum inside an array round-trips bit-exact (the
-  mixed-width slot law completed: the width cast gains the cross-size bit
-  routes — i32/f64 through extend+reinterpret, f32/i64 and f32/f64 through
-  the integer class — no float convert anywhere, so a NaN's bits survive
-  the round trip; the shape was previously unreachable and emitted invalid
-  wasm). An inline-enum element joins the builtin structural equality (the
-  member-wise walk `==`, `contains` and `indexOf` answer element-wise), a
-  `Set` takes inline enums and value structs as elements (the key law's
-  member-wise boxing), and the `Map` value side keeps its pointed E0223. A
-  closure capture and a method value take an inline group: the env object's
-  capture span packs the member words under the struct-field alignment
-  rule, a `let mut` capture boxes into a shared cell whose field is the
-  group (every party reads and writes member-wise), the receiver of a
-  method value copies member-wise, and the aggregate move law invalidates
-  the original (E0208) — the old E0214/E0223 capture refusals turned into
-  acceptance. The boundary carries the groups under
-  `[abi] canonical = "flat"`: a value struct or an inline enum — an
-  all-scalar `Option`/`Result` spelling included — crosses the `pub fn`
-  export boundary as its own flat member expansion (the wasm multi-value
-  signature speaks the member words directly; the door assembles a group
-  parameter member-wise, validates the variant tag against the declared
-  set with the kind-13 record, range-checks the narrow scalars, and
-  returns a group result as the body's own words, building no object for
-  either), and an extern's group parameters and results flatten to a
-  multi-value import row; the default pointer wire keeps refusing the
-  signature, its wording naming the flat cure, and a group past the
-  sixteen-word budget or reaching another group refuses outright (a group
-  has no pointer form to keep). Pins: the compiler suite's
-  `group-boundary-flat.test.ts` and the array/value-struct/inline-enum
-  files' flipped acceptance rows, the claimcheck probes
-  `inlcoll/group-array-elements`, `inlcoll/group-captures`,
-  `inlcoll/group-equality-and-fixed`, `inlcoll/flat-boundary-groups` and
-  the flipped `enum/element-and-capture` (all leak-checked);
-  spec/reference/types.md's value-struct and inline-enum chapters and
-  spec/abi.md's layout record and flat-boundary chapter carry the law.
-  Named as the flat wire's remaining host surface (item 125's, shared with
-  every flat shape): the generated declarations and the `--web` glue keep
-  the pointer wire's voice — the raw multi-value signature is the wire the
-  tests pin, and a glue that speaks the flat rows is the flat-boundary
-  slice's own work.
+- **threads phases 2.5–4: the futex patterns as a documented library, the
+  browser worker pool, the region knob, the per-worker trap record, and
+  the phase-4 probe that closes the worker-heap question**
+  (todo item 102; phase 4's per-worker heaps do not land — the probe's
+  numbers closed the item: the allocation-shaped workload (a decimal
+  digit string per element, the object-per-element map a worker body
+  cannot run) spells allocation-free bit-exactly, the encoded spelling
+  is 1.688x faster than the natural one on one thread, the pooled
+  encoded lane wins 0.906x at four workers at the phase-2 crossover's
+  winning kernel point and 1.86x end to end, and the tax the numbers
+  name is region traffic no heap partition removes — see
+  `lab/results/threads4-heaps.json` and the lab note's phase-4
+  section). std/atomic grows the pattern library
+  over the existing poll/notify primitives: `handoffI32`/`handoffI64`
+  (store first, then notify, answering the wake count — the publish half
+  of every wait/notify exchange), `waitPastI32`/`waitPastI64` (the
+  generation counter's wait: park past the value the blocking decision
+  read, answer the fresh one — parking on a fresh load is the
+  lost-wake/deadlock bug), and the reusable sense-reversing barrier
+  `barrierInit(base, parties)` + `barrierWait(base, sense) -> fresh` —
+  the caller carries each round's answered sense back in, which is what
+  makes the barrier reusable (an arrival counts for exactly the round
+  its caller is passing through, so a fast party's next-round arrival
+  can never be absorbed by the previous round's reset). The two-worker
+  proofs pin each pattern deterministic across three rounds through the
+  real pool: the handoff's woken + fast-path totals exactly one per
+  exchange with both tokens exact; the generation handshake answers
+  every round exactly once per worker; the barrier's three rounds hold a
+  data dependence that makes an early release visible (r1 = 2, r2 = 40,
+  r3 = 8000). The browser embedding lands: `@play-rho/runtime` grows
+  `spawnRhoWorkerPool` (the `--workers` law in browser vocabulary — N in
+  1..64 over one compiled module and one shared `WebAssembly.Memory`,
+  the limits read from the import section by the compiler host's walk's
+  twin, refusals carrying the CLI's texts, a Blob-inline worker whose
+  import table is rho.memory plus the WASI trio, and a module importing
+  anything else refusing by name since a JS function cannot cross
+  postMessage) and `readSharedMemoryImport`; the playground gains a
+  threads toggle (compiles the threads build, spawns the pool, runs main
+  against the pool's memory through `instantiateRho`'s new
+  `opts.memory` — a host may hand ITS shared memory instead of letting
+  the loader create one — and terminates the pool on every exit path;
+  the page needs cross-origin isolation, which the local preview sends
+  and GitHub Pages cannot, and the toggle states that law where it
+  holds), with the site's browser suite running the workers-add proof
+  on the page and reading `counter=2000` exactly; and the vite plugin
+  grows `workers` (the same law at the bundler: the same refusals, the
+  glue binding `rho.memory` itself from the import's own baked limits
+  with a host-provided memory winning and the instance's memory exposed
+  as `module.memory`, the pool spawned before any export runs, `main()`
+  wrapped to join after a successful run and terminate on a failed one,
+  the declarations spelling `main(): Promise<...>`, SSR environments
+  loading without the pool) with a Chrome E2E over the threads fixture.
+  `[build] shared-region-bytes` spells the shared region's size (the
+  compiler API's `EmitOptions.sharedRegionBytes`; an 8-aligned integer
+  of at least 16 bytes, reserved as static data so the memory auto-fits,
+  refused without the threads feature, byte-identical when unspelled) —
+  pinned by the emit report's heapStart delta, the refusals, and a pool
+  proof whose cells live past 4096. A worker that traps now reads its
+  own record at trap time and posts it with the verdict, and
+  `rho run --workers` renders the per-worker failure located like
+  main's traps (`worker 1: integer division fault (divisor 0) at
+  tests/threads/worker-trap.rho:27:5` — the per-worker COPY of the
+  record stays undone: the worker-side read gives the diagnosis
+  everything it needs without moving a fixed emitter constant). One
+  shared-memory law fell out of the sharing: every TextDecoder site
+  over the module's linear memory (the compiler host's WASI shim, the
+  runtime's, the playground's fs shim and panic renderer) copies a span
+  before decoding when the buffer is shared — `decode` refuses a
+  shared-buffer view by its own law, and plain memories keep the
+  zero-copy subarrays. The pool gains `ready` (the blob-fetch law the
+  vite plugin's browser E2E exposed: a worker's bootstrap — the Blob
+  URL's script fetch — is the main thread's own task, so a page-thread
+  main that spins on worker-produced flags right after the spawn
+  starves it forever; each worker now posts a readiness message after
+  its instantiation, `pool.ready` settles when all are up and rejects
+  with the named failure when one cannot start, and the generated
+  `main()` awaits it before its first call — the playground's
+  worker-thread main has no such starvation, and awaiting there is
+  harmless). Docs: lab/notes/threads.md carries the landed phases, the
+  phase-4 probe's numbers and their verdict, spec/internals/memory.md
+  the region's paragraph and the knob, spec/abi.md the glue's binding
+  and the plugin's option, docs/engine-matrix.md the threads row's
+  browser answer with the floors named.
 
->>>>>>> lane-inlcoll63
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range
@@ -534,6 +758,86 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the compiler devirtualizes across the call boundary by per-site
+  specialization** (item 98) — the same-frame pass sees only the closure
+  objects its own function constructs, so a function that dispatches
+  through a fn value it received, or through a field of a struct it
+  received, kept its `call_indirect` forever and its callee could not
+  inline (`std/iter`'s lazy driver measured ~2x the hand-rolled loop on
+  exactly that shape). The new pass (`devirt-inter.ts`, immediately after
+  the same-frame pass, before constant folding, `devirtInterOpt` default
+  on) proves each direct call site's argument identities with the
+  same-frame pass's own fact machinery run caller-side — the inliner has
+  by then flattened the construction chain into the caller, so a fn-value
+  argument names a specific `allocClosure`, a trait-object argument names
+  an `allocDyn` vtable, and a struct argument's fields carry their own
+  facts (the stage closures of a view, the scalar constants beside them).
+  A proven site clones its callee (a fresh `$d<n>` function, body verbatim),
+  seeds the clone's parameters with the site's facts, and the seeded walk
+  rewrites the clone's dispatches: closure dispatches direct to
+  `table[fnSlot]`, trait-object dispatches direct to
+  `table[vtable + methodIndex]` (the +12 slot law written once at
+  allocation, the same soundness basis the same-frame pass states, extended
+  with an alias-sweeping field kill and the same refusal discipline — call
+  results, heap reads, redefinitions, disagreeing branch merges and
+  loop-carried reassignment stay indirect), and a non-heap field load
+  whose construction constant is known becomes that constant. A clone
+  commits only when its walk rewrote something; capture-free fn facts
+  share one instance (the shared thunk makes them dispatch-identical);
+  capture-bearing facts keep their allocation site. The walker kills each
+  local's fact at its last operand read — a dead local's entry is pure map
+  weight, and the guard constants of a deeply nested match chain would
+  otherwise accumulate into every later branch copy, the quadratic the
+  big-match compile-scaling pin caught (the loop phases snapshot and
+  restore the read counts, so the record walk, the gated walk and the
+  post-loop code each start from the entry counts; each walk also runs on
+  its own copy of an instance's seed, so the stored seed stays pristine
+  across rounds). The budgets are the
+  item's pair — the inliner's global instruction budget caps total cloned
+  volume, and the instance law is the monomorphizer's in miniature (one
+  clone per distinct seed key, four instances per function, specialization
+  chains four deep); instrumented builds refuse stamped bodies (a clone
+  runs under a new name), and both optimizing levels run the pass — on
+  dispatch-heavy code the pass plus its second inline round is net-shrink,
+  so the size level rides it at the halved budget exactly as the first
+  inline round; `none` builds never run it. Because the proven dispatches
+  are created after the pipeline's
+  inline round, the pipeline now runs a SECOND `inlineFunctions` round
+  right after the pass (same budgets, same eligibility laws) — the item's
+  motivating gap was that such a callee "cannot inline", and the splice is
+  the compiler-side answer. The second round rides one inliner widening:
+  a borrowed-env call site (`borrowRecv` on the call, the callee's first
+  parameter `borrowedRecv` and fn/dyn-typed — every devirtualized
+  fn-value dispatch and a mut trait-object dispatch's dyn thunk) inlines,
+  binding the env as a borrowed `loadLocal` read, the shape rc-insert
+  already balances alive-at-exit; a user `mut self` method's struct-typed
+  borrowed receiver is NOT admitted — rcborrow's read-only-call rewrite
+  judges those sites whole, and they keep their calls. Measured on the
+  std/iter trio A/B (`lab/iterlazy/interdevirt-ab.mjs`,
+  `lab/results/interdevirt-trio.json`): the lazy driver's fused loop loses
+  its two per-element `call_indirect`s (census 6 -> 4; the survivors are
+  the dead table-referenced composition bodies), the specialized
+  terminal's take-bound words fold to constants, and the eager and
+  hand-rolled spellings compile byte-identically across the switch with
+  every variant answering equal checksums and live == 0. The committed
+  walls rode load 355 at calibration 8.3-12.8x with a 30% spread between
+  IDENTICAL binaries — the record is marked walls-re-take-owed and its
+  ratios are direction only (the on side read lazy/loop 0.98, eager/loop
+  1.56, vs off 1.73/2.20); the instance-heavy compile-scaling pins hold
+  (the pass's per-function walks are linear and its cloning is
+  budget-bounded). The specialized loop still pays its take-bound branch:
+  constant propagation's loop regions start fresh by design and the bounds
+  elision's counting law refuses compound conditions, so the branch
+  structure survives even where the field load folded — named in
+  `spec/internals/pipeline.md`'s new interprocedural-devirtualization
+  section. Pins: the `devirt-inter: the specialization law` suite
+  (specialization per proven argument, the unprovable site alongside,
+  instance sharing and the cap, the loop-reassignment refusal, the
+  struct-field chain with its folded constants, the trait-object vtable
+  dispatch, the byte-identity and level laws) and the healed
+  `devirt: post-inline pass` pins whose rewritten dispatches now splice;
+  claimcheck's `devirt/post-inline-inlined-caller` probe asserts the
+  end-to-end splice (zero callIndirect, zero fnref calls left in main).
 - **the i64 constant-division strength reduction is kept only where it
   wins** (item 100's measured verdict) — the shift-plus-bias rewrite keeps
   the power-of-two window (it ties the native division and compiles

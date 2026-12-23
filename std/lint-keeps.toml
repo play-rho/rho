@@ -151,3 +151,39 @@ code = "W0209"
 path = "tests/utf8feed_api.rho"
 line = 49
 reason = "the body writes the counter elsewhere and touches the sequence by name: decodeChunks jumps the counter to chunks.len() on a truncated feed and reads chunks.len() in the body"
+
+[keep.tests-audio-blocks-stream-same-walk]
+code = "W0209"
+path = "tests/audio_blocks_api.rho"
+line = 160
+reason = "the counter is read after the loop: the streaming-vs-whole comparison walk joins its same flag to the pinned check below, so the for form's scoped counter is not the same loop"
+
+[keep.tests-color-space-corner-cube-i]
+code = "W0209"
+path = "tests/color_space_api.rho"
+line = 47
+reason = "the body touches the sequence by name: the corner cube's outer walk reads corners.len() per level beside corners[i] (the nested i/j/k spell one cube walk), so the for form's cached bound is not the same loop"
+
+[keep.tests-color-space-corner-cube-j]
+code = "W0209"
+path = "tests/color_space_api.rho"
+line = 49
+reason = "the body touches the sequence by name: the corner cube's middle walk reads corners.len() per level beside corners[j], so the for form's cached bound is not the same loop"
+
+[keep.tests-gfx-cpu-half-identity-walk]
+code = "W0209"
+path = "tests/gfx_cpu_api.rho"
+line = 52
+reason = "the counter is read after the loop: the half-float identity walk's flag joins the pinned isTrue below, and the same counter name restarts in the scalar-twin walk beside it"
+
+[keep.tests-gfx-cpu-half-scalar-walk]
+code = "W0209"
+path = "tests/gfx_cpu_api.rho"
+line = 63
+reason = "the counter is read after the loop: the scalar-twin walk's flag joins the pinned isTrue below, the counter name shared with the identity walk beside it"
+
+[keep.tests-gfx-cpu-frustum-allin-walk]
+code = "W0209"
+path = "tests/gfx_cpu_api.rho"
+line = 111
+reason = "the counter is read after the loop: the frustum containment walk's allIn flag joins the pinned isTrue below, so the for form's scoped counter is not the same loop"

@@ -412,8 +412,10 @@ reversible on its own:
    host resolves them, one per turn), timeouts as library functions over
    the clock, the playground's `fetch` against a recorded response, and
    the reference chapter.
-The `js-promise-integration` tier stays where it is — item 101's optional
-fast path for slice 4 where the engine has it; nothing here waits for it.
+The `js-promise-integration` tier stays where it is — this item's optional
+fast path for slice 4 where the engine has it (its own evaluation record
+under `lab/results/` defers it until slice 4 lands); nothing here waits
+for it.
 
 **Acceptance.** A recorded-host test resolves an async extern through the
 callback form (slice 1); a program that `await`s three dependent host
@@ -556,25 +558,6 @@ emit tests pin the single instructions; `std/simd`'s reference lists
 the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
 
-### 98. Interprocedural devirtualization
-
-**Why.** The devirt pass in the tree sees the construction of a `dyn` or fn value
-only in the same function that calls it; when the concrete type flows in
-from a caller, the `call_indirect` stays and the callee cannot inline —
-`std/iter`'s lazy chain runs 1.5–2x behind the eager loop where the
-callee cannot see the construction (`lab/notes/std-iter-lazy.md:107-114`).
-
-**Change.** A call-graph pass: for a function taking a `dyn`/fn
-parameter, the pass finds the call sites whose argument's concrete type it
-can prove and specializes the function per concrete type (bounded by the
-same budget the inliner uses), leaving the indirect form for the rest;
-the monomorphizer's instance budget applies. Escape analysis supplies the
-proof for constructions that do not escape.
-
-**Acceptance.** `std/iter`'s lazy driver measures within noise of the
-eager loop through two call layers (the record); the instance-heavy
-compile-scaling pin holds; the off-build (pass disabled) is byte-identical
-and every output bit-identical.
 
 ### 99. The pass widenings
 
@@ -602,57 +585,54 @@ on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
 push-built kernel, the enum-churn kernel); every refusal that stays
 refused keeps its byte-identical pin; the compile-scaling pins hold.
 
-### 101. The reserved tiers: `memory64`, `js-promise-integration`, wide arithmetic
 
-**Why.** Two tiers are reserved in `features.ts` with a probe and no
-codegen, and the engine matrix states their floors (memory64: Chrome 133,
-Firefox 134, Safari 27.3, Node 24, wasmtime 30, Wasmer none; Promise
-Integration: Chrome 137, Firefox 153, Safari 27, Node 26, Deno 2.3.2,
-wasmtime never); wide arithmetic has no tier at all, although the
-runtimes have it and no browser does. wasm32's 4 GiB ceiling is the first
-limit a program will meet.
+**Why.** Phases 2.5–3 landed (the lab note, `lab/notes/threads.md`, carries
+them: the futex patterns as documented library shapes in `std/atomic` —
+the handoff, the generation counter, the reusable sense-reversing barrier
+— with their three-round two-worker proofs; the browser embedding —
+`@play-rho/runtime`'s `spawnRhoWorkerPool`, the playground's threads mode
+behind the COOP/COEP headers the local preview sends and GitHub Pages
+cannot, the vite plugin's `workers` option mirroring the `--workers` law —
+with the workers-add proof reading exactly 2N on the page;
+`[build].shared-region-bytes` pinned; the per-worker trap record rendered
+located like main's; and the pool's `ready` signal, the blob-fetch law
+the vite browser E2E exposed — a page-thread main that spins on
+worker-produced flags starves the workers' Blob bootstrap, so main now
+awaits `pool.ready` and the workers-add leg passes). What remained was
+the phase the item always gated on the numbers: partitioning the bump
+heap per worker (a per-instance heap base global the host seeds
+differently per worker) would lift the no-allocation worker law.
 
-**Change.** Each tier lands its codegen when a scenario needs it and its
-floors are met, behind `[build].features`: `memory64` (the memory import
-and the pointer width — a compiler-wide change, staged first as an
-evaluation record on a >4 GiB working set); `js-promise-integration`
-(item 83's optional fast path for its JS-Promise slice — the callback
-form is the portable road and waits for nothing); wide arithmetic (item
-96's `mul_wide`). The
-browserslist floors are pinned when a tier turns on; the capability page
-names the tier; the plain-wasmtime contract pins the default build.
+**Change — CLOSED by the probe: the numbers did not ask.** The probe
+(`lab/threads4/`, record `lab/results/threads4-heaps.json`) built the
+workload whose shape needs allocation — per element, the phase-2 128-step
+f32 chain truncated and rendered as its decimal digit bytes, the natural
+spelling a fresh heap string per element — and spelled it allocation-free
+(two region words per element, the digit fold derived by division). All
+four variants (natural serial, encoded serial, encoded at 2 and 4
+workers) print the JS replica's checksum bit for bit; the encoded
+spelling is 1.688x FASTER than the natural one on one thread; the pooled
+encoded lane wins 0.906x against its own serial twin at four workers at
+the phase-2 crossover's winning kernel point (the two-word copy narrowed
+phase 2's 0.670x and did not flip it; at two workers the copy tax flips
+it, 1.186x); and end to end the pooled no-allocation lane beats the
+natural allocating program 1.86x. The tax the numbers name is region
+traffic — copy-in, handshake, copy-out — which a per-worker heap cannot
+remove (the results still cross as bytes; RC never crosses a thread
+survives any partition), and the scratch a partition would buy is a shape
+no workload in the family needs (the encoded body is locals plus region
+words). The record's `probe` note names the law the probe surfaced: a
+pool program's declared maximum must cover the working set AND the
+geometric grow overshoot (`memory.grow` refuses whole deltas — this
+workload spells `[build].max-pages = 1024`, the default 256 failing on
+the working set, 512 on the overshoot).
 
-**Acceptance.** One evaluation record per tier under `lab/results/`
-(go/no-go with numbers); a landed tier's features are byte-recorded on
-the off build and exercised on every engine the matrix names in the
-GitHub Actions leg (item 118).
-
-### 102. Threads, phases 2.5–4
-
-**Why.** `std/parallel` carries phase 2; the lab note names what follows:
-the futex patterns (handoff, generation counter, barrier) exist only
-inside `std/parallel`'s implementation and `wait64` has no surface; the
-browser and playground have no worker pool for a threads build (the
-COOP/COEP headers the local preview sends for the debugger are the
-playground's only threads-adjacent plumbing); the shared region is the
-`layout.ts` constant 4096 with no manifest knob; and a worker's trap has
-no per-worker record.
-
-**Change.** Phase 2.5: the futex patterns as documented library shapes in
-`std/atomic` (`handoff`, `generation`, `barrier`) and `pollI64`/`wait64`.
-Phase 3: the browser embedding — `@play-rho/runtime` spawns the worker
-pool over the same module bytes and one shared `WebAssembly.Memory`, the
-playground's threads mode behind the COOP/COEP headers it can set in
-preview and states it cannot on GitHub Pages, the `--workers` law
-mirrored in the vite plugin's `workers` option. Phase 4 (if the numbers
-ask): per-worker heap regions. Plus `[build].shared-region-bytes` for the
-region, and a per-worker trap record when the diagnosis story needs it.
-
-**Acceptance.** The pattern library's two-worker proofs (handoff,
-generation, barrier) are deterministic across rounds; a browser page runs
-`workers-add` under the runtime package's pool and reads exactly 2N; the
-region knob's pin; the engine matrix's threads row is updated with the
-browser floors.
+**Acceptance.** The probe's numbers decide, recorded under
+`lab/results/threads4-heaps.json` — they did, and they closed the item;
+no partition landed, so the allocator's single-threaded shape is
+untouched and byte-identical by construction, the RC never crosses a
+thread, and the phase-2 proofs still total exactly (the two-worker
+threads suite, 20/20, green on this lane).
 
 ### 103. The real-time, atomics, queue and SIMD-lane rows
 
@@ -1235,8 +1215,7 @@ Wave 3 — the language
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  96's SIMD-families remainder · 98 devirt · 99 widenings ·
-  101 reserved tiers · 102 threads 2.5–4 ·
+  99 widenings ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation

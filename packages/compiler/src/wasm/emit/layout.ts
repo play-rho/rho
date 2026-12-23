@@ -82,8 +82,9 @@ export const FREE_LIST_CLASSES = 32;
  * (an `i32.const` of the reserved address); std/atomic's `regionBase()`
  * wraps it. 4 KiB is the phase-1 size — an address space the deterministic
  * proofs and the follow-up lanes' coordination cells fit in with room to
- * spare; a data-parallel phase that wants more can grow the constant (and
- * nothing else) with the layout comment naming the change.
+ * spare — and the DEFAULT: a build whose chunks or cells outgrow it spells
+ * `EmitOptions.sharedRegionBytes` (the manifest's `shared-region-bytes`)
+ * and this constant answers nothing but the unspelled shape.
  */
 export const SHARED_REGION_BYTES = 4096;
 
@@ -479,7 +480,7 @@ export const HT_LOAD_FACTOR_NUM = 3;
 //   +0    .. +512  the INVOKE AREA — `rho_invoke`'s argument/answer buffer,
 //                  packed per the fn-kind record's own offsets (abi.ts's
 //                  `fnInvokeLayout`); a signature that does not fit refused
-//                  at compile time (E0245's area clause).
+//                  at compile time (E0247's area clause).
 //   +512   depth   the entry-context save stack's depth (u32): how many
 //                  nested entries (host calls re-entering through
 //                  `rho_invoke`) have saved the running context.

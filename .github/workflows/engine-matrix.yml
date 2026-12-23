@@ -1,0 +1,179 @@
+# The engine matrix as CI legs (todo 118).
+# =========================================
+#
+# The local gate stays `pnpm build && pnpm test` — wall-clock-free, browser
+# legs excluded. Everything the engine matrix (docs/engine-matrix.md) marks
+# CI-measured runs HERE, as separate slow jobs:
+#
+#   chrome-contract   the headless-Chrome contract suite (the same legs a
+#                     developer runs with `pnpm test:browser`);
+#   firefox-contract  the same boundary round-trips and glue round-trips
+#                     under Firefox through geckodriver (Mozilla's official
+#                     WebDriver server);
+#   safari-contract   the opt-in Safari boundary suite (RHO_SAFARI=1) driven
+#                     by the macOS runner's own safaridriver;
+#   jsc-bench         the nightly engine-startup bench (tools/engine-startup.mjs)
+#                     against the macOS runner's own JavaScriptCore — the
+#                     runner ships the engine, nothing here builds one. The
+#                     record uploads as an artifact named per commit.
+#
+# SpiderMonkey has no leg: Mozilla ships no official prebuilt jsshell for the
+# runners (Firefox installers only; the jsshell zips that exist are TaskCluster
+# CI artifacts, and Homebrew builds from source). tools/engine-startup.mjs
+# still probes for it locally, skip-if-absent, so a machine that has one
+# measures it — docs/engine-matrix.md's CI section carries the same note.
+#
+# Every browser job obeys the repo's skip law where it can: a leg whose
+# browser or driver cannot start fails THIS job only with its named reason
+# (the scripts print it), never a silent pass.
+
+name: Engine matrix
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    # Nightly on master (the contract jobs also run per push/PR above; this
+    # schedule exists so the jsc-bench record lands per commit even on days
+    # nobody pushes).
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chrome-contract:
+    name: Browser contract suite (Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm/action-setup reads the version from the `packageManager` field.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      # test:browser needs the built packages (it compiles through the real
+      # pipeline and loads the built site pages).
+      - run: pnpm build
+      - name: Run the headless-Chrome legs
+        run: pnpm test:browser
+
+  firefox-contract:
+    name: Browser contract suite (Firefox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      # Firefox and geckodriver from Mozilla's own release channels, resolved
+      # to the current release at run time (no pin to rot): the firefox-latest
+      # installer endpoint names the versioned tarball in its redirect, and
+      # geckodriver's latest release comes from Mozilla's geckodriver
+      # repository. Both unpack under the runner temp; RHO_FIREFOX /
+      # RHO_GECKODRIVER hand the paths to the leg (the same env law as
+      # RHO_BROWSER).
+      - name: Install Firefox and geckodriver (Mozilla's official prebuilts)
+        run: |
+          set -eu
+          ff_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+            'https://download.mozilla.org/?product=firefox-latest&os=linux64&lang=en-US')
+          echo "Firefox: $ff_url"
+          curl -fsSL "$ff_url" -o "$RUNNER_TEMP/firefox.tar"
+          mkdir -p "$RUNNER_TEMP/firefox"
+          tar -xf "$RUNNER_TEMP/firefox.tar" -C "$RUNNER_TEMP/firefox"
+          echo "RHO_FIREFOX=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
+
+          case "$(uname -m)" in
+            x86_64) gecko_arch=linux-x86_64 ;;
+            aarch64) gecko_arch=linux-aarch64 ;;
+            *) echo "unsupported arch $(uname -m)"; exit 1 ;;
+          esac
+          gecko_tag=$(curl -fsSL https://api.github.com/repos/mozilla/geckodriver/releases/latest \
+            | node -e 'let d="";process.stdin.on("data",(c)=>d+=c).on("end",()=>console.log(JSON.parse(d).tag_name))')
+          echo "geckodriver: $gecko_tag ($gecko_arch)"
+          curl -fsSL \
+            "https://github.com/mozilla/geckodriver/releases/download/$gecko_tag/geckodriver-$gecko_tag-$gecko_arch.tar.gz" \
+            -o "$RUNNER_TEMP/geckodriver.tar.gz"
+          tar -xzf "$RUNNER_TEMP/geckodriver.tar.gz" -C "$RUNNER_TEMP"
+          echo "RHO_GECKODRIVER=$RUNNER_TEMP/geckodriver" >> "$GITHUB_ENV"
+
+      - name: Run the Firefox contract legs (boundary round-trips, glue round-trips, the matrix row)
+        run: node --test tools/browser-contract-firefox.test.mjs
+
+  safari-contract:
+    name: Browser contract suite (Safari)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      # Safari has no headless mode; the runner's GUI session drives the real
+      # browser. Remote automation is off by default — enable it once per VM.
+      - name: Enable remote automation (safaridriver)
+        run: sudo safaridriver --enable
+
+      # Only the Safari suites of the contract file: the pattern keeps the
+      # Chrome suites on the ubuntu job. RHO_SAFARI=1 is the suite's opt-in.
+      - name: Run the Safari boundary round-trip legs
+        env:
+          RHO_SAFARI: "1"
+        run: node --test --test-name-pattern "Safari" tools/browser-contract.test.mjs
+
+  jsc-bench:
+    name: Engine-startup bench (JSC)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    # A bench, not a gate: nightly and on an explicit dispatch. The runner's
+    # JavaScriptCore ships with macOS — this job never builds an engine; bun
+    # and SpiderMonkey ride the same tool's skip-if-absent law.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      # The record (boot/module/instance/first/steady per engine and kernel,
+      # with the machine block and the load averages) lands at the repo root;
+      # the artifact name carries the commit so the regression flags read one
+      # record per commit.
+      - name: Measure the engine start-up split
+        run: node tools/engine-startup.mjs --out engine-startup-${{ github.sha }}.json
+
+      - name: Upload the bench record
+        uses: actions/upload-artifact@v5
+        with:
+          name: engine-startup-${{ github.sha }}
+          path: engine-startup-${{ github.sha }}.json
+          retention-days: 90

@@ -33,6 +33,7 @@
     "image.rho",
     "geom.rho",
     "linalg.rho",
+    "mesh.rho",
     "color.rho",
     "font.rho",
     "svg.rho",

@@ -88,6 +88,13 @@ const GATES = [
     record: false,
   },
   {
+    id: "security-policy",
+    title: "SECURITY.md states the private reporting channel, supported versions, response window and disclosure law; the checklist names it",
+    cmd: "node --test tools/security-policy.test.mjs",
+    slow: false,
+    record: false,
+  },
+  {
     id: "bench-programs",
     title: "every benchmark program in lab/kernels/bench compiles, runs, and leaves zero live objects",
     cmd: "node lab/bench-run.mjs",

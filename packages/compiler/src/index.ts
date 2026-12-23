@@ -10,6 +10,7 @@ import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { devirtualizeCalls } from "./devirt.js";
+import { devirtualizeAcrossCalls } from "./devirt-inter.js";
 import { propagateConstants } from "./constprop.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
@@ -471,6 +472,17 @@ function compileChecked(
      * ride one compiler.
      */
     readOnlyCallOpt?: boolean;
+    /**
+     * Internal switch for the interprocedural devirtualization pass (default
+     * on): the callee whose provable arguments the caller-side facts carry is
+     * specialized per argument set and the clone's dispatches rewrite direct
+     * (devirt-inter.ts, immediately after the same-frame devirt pass). Test
+     * code and the lab A/B harness pass false to keep the indirect form, so
+     * both sides of the record ride one compiler; the off build is the
+     * pass's byte-identity baseline. A size build stands down with the other
+     * growth passes regardless of the switch.
+     */
+    devirtInterOpt?: boolean;
     path?: string;
     modulePath?: string;
     build?: EmitOptions;
@@ -548,6 +560,29 @@ function compileChecked(
   // dispatchable) and the loop-stability/slot-shape laws.
   if (!skipOpts) {
     devirtualizeCalls(ir);
+  }
+  // Interprocedural devirtualization: see devirt-inter.ts for the position
+  // argument (after the inliner, whose flattened construction chains give a
+  // caller-side walk the argument identities, and after the same-frame pass,
+  // whose rewrites took every dispatch provable inside the caller) and the
+  // specialization/instance-budget laws. On dispatch-heavy code the pair is
+  // net-shrink (the dead originals and collapsed dispatch frames outweigh
+  // the clone copies — the corpus leg holds size no larger than speed only
+  // with the pair running at both levels), so it rides the inliner's own
+  // size treatment: both levels run it, the size level at the halved
+  // budgets. The explicit off switch exists for the lab A/B harness and the
+  // byte-identity pins.
+  if (!skipOpts && opts?.devirtInterOpt !== false) {
+    devirtualizeAcrossCalls(ir, sizeMode ? 0.5 : 1);
+    // The specialization's direct calls were created after the first inline
+    // round ran — the item's motivating gap is exactly that a callee whose
+    // concrete argument flows in from a caller could not inline. The second
+    // round gives the proven dispatches (this pass's rewrites and the
+    // same-frame pass's alike) the same compiler-side inlining every
+    // hand-written call gets: the hoisted closure bodies splice into the
+    // specialized loops under the same budgets and eligibility laws, and the
+    // constant pass then folds what the spliced frames expose.
+    inlineFunctions(ir, sizeMode ? 0.5 : 1);
   }
   // Scalar constant folding/propagation + block-local GVN: see constprop.ts
   // for the position argument (after inlining exposed the constants, before
@@ -1437,7 +1472,7 @@ export {
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece, RawStringLayoutError } from "./lexer.js";
 export { parse } from "./parser.js";
 export type { ParseResult };
-export { format, formatResult, formatConstDefault } from "./format.js";
+export { format, formatResult, formatConstDefault, formatConstArgExpr } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
 export type { AssocUse, CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
@@ -1448,6 +1483,7 @@ export type { TailRecResult } from "./tailrec.js";
 export { inlineFunctions } from "./inline.js";
 export type { InlineResult } from "./inline.js";
 export { devirtualizeCalls } from "./devirt.js";
+export { devirtualizeAcrossCalls } from "./devirt-inter.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
 export { elideReadOnlyCallRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";

@@ -1,0 +1,44 @@
+// Lab kernel (item 96, f64x2 family): f64mix.rho's windowed twin.
+//
+// The two-lane spelling of the element-wise mix: two lanes move per window
+// load/store, and the multiply/add/min are one f64x2 instruction each. The
+// op order per lane is the scalar kernel's exactly, so the checksum matches
+// bit-identically (std/simd's float law; the min keeps the wasm zero/NaN
+// law the scalar min pins). The checked window loads keep their bounds
+// checks here — the loop shape does not prove them — so the census row
+// also carries the check arithmetic both sides can be compared through.
+
+fn main() -> i32 {
+  let n = 65536;
+  let mut a: Array[f64] = Array.new(n, 0.0);
+  let mut b: Array[f64] = Array.new(n, 0.0);
+  let mut c: Array[f64] = Array.new(n, 0.0);
+  let mut s = 12345;
+  let mut i = 0;
+  while i < n {
+    s = s * 1664525 + 1013904223;
+    let r = (s >> 8) & 4095;
+    a.set(i, (r - 2048) as f64 / 2048.0);
+    s = s * 1664525 + 1013904223;
+    let r2 = (s >> 8) & 4095;
+    b.set(i, (r2 - 2048) as f64 / 2048.0);
+    i += 1;
+  }
+  let cap = 4.0.f64x2Splat();
+  let mut j = 0;
+  while j < n {
+    let va = a.loadF64x2(j);
+    let vb = b.loadF64x2(j);
+    let t = va.f64x2Mul(va).f64x2Add(vb).f64x2Min(cap);
+    c.storeF64x2(j, t);
+    j += 2;
+  }
+  let mut acc = 0i64;
+  let mut k = 0;
+  while k < n {
+    acc += c.get(k).toBits();
+    k += 1;
+  }
+  println("${acc}");
+  0
+}

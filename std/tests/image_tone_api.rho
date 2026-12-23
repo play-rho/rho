@@ -10,10 +10,8 @@ import "std/test";
 
 fn sumOf(pixels: Bytes) -> i64 {
   let mut acc: i64 = 0;
-  let mut i = 0;
-  while i < pixels.len() {
-    acc += pixels[i] as i64;
-    i += 1;
+  for i in 0..pixels.len() {
+    acc += pixels[i];
   }
   acc
 }
@@ -75,11 +73,11 @@ fn main() -> i32 {
       test.isTrue(s, "gaussian spike refused", false);
     },
     Result.Ok(b) => {
-      test.eqI32(s, "gaussian spike at 0", 14, b.pixels[0] as i32);
-      test.eqI32(s, "gaussian spike at 1", 62, b.pixels[3] as i32);
-      test.eqI32(s, "gaussian spike at 2 (center)", 102, b.pixels[6] as i32);
-      test.eqI32(s, "gaussian spike at 3", 62, b.pixels[9] as i32);
-      test.eqI32(s, "gaussian spike at 4", 14, b.pixels[12] as i32);
+      test.eqI32(s, "gaussian spike at 0", 14, b.pixels[0]);
+      test.eqI32(s, "gaussian spike at 1", 62, b.pixels[3]);
+      test.eqI32(s, "gaussian spike at 2 (center)", 102, b.pixels[6]);
+      test.eqI32(s, "gaussian spike at 3", 62, b.pixels[9]);
+      test.eqI32(s, "gaussian spike at 4", 14, b.pixels[12]);
     },
   }
 
@@ -96,8 +94,8 @@ fn main() -> i32 {
       test.isTrue(s, "levels identity refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "levels identity black", 0, out.pixels[0] as i32);
-      test.eqI32(s, "levels identity white", 255, out.pixels[3] as i32);
+      test.eqI32(s, "levels identity black", 0, out.pixels[0]);
+      test.eqI32(s, "levels identity white", 255, out.pixels[3]);
     },
   }
   match image.levels(ramp, 0, 255, 1000, 51, 204) {
@@ -105,8 +103,8 @@ fn main() -> i32 {
       test.isTrue(s, "levels window refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "levels window floor", 51, out.pixels[0] as i32);
-      test.eqI32(s, "levels window ceiling", 204, out.pixels[3] as i32);
+      test.eqI32(s, "levels window floor", 51, out.pixels[0]);
+      test.eqI32(s, "levels window ceiling", 204, out.pixels[3]);
     },
   }
   match image.levels(ramp, 200, 100, 1000, 0, 255) {
@@ -137,8 +135,8 @@ fn main() -> i32 {
       test.isTrue(s, "curves identity refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "curves identity black", 0, out.pixels[0] as i32);
-      test.eqI32(s, "curves identity white", 255, out.pixels[3] as i32);
+      test.eqI32(s, "curves identity black", 0, out.pixels[0]);
+      test.eqI32(s, "curves identity white", 255, out.pixels[3]);
     },
   }
   let mut mid: Array[i32] = Array.new();
@@ -157,7 +155,7 @@ fn main() -> i32 {
       test.isTrue(s, "curves midpoint refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "curves halfway cell", 32, out.pixels[0] as i32);
+      test.eqI32(s, "curves halfway cell", 32, out.pixels[0]);
     },
   }
   let mut one: Array[i32] = Array.new();
@@ -197,8 +195,8 @@ fn main() -> i32 {
       test.isTrue(s, "pd src refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "pd src r", 200, out.pixels[0] as i32);
-      test.eqI32(s, "pd src a", 255, out.pixels[3] as i32);
+      test.eqI32(s, "pd src r", 200, out.pixels[0]);
+      test.eqI32(s, "pd src a", 255, out.pixels[3]);
     },
   }
   match image.porterDuff(image.BlendOp.Clear, opaqueRed, halfBlue) {
@@ -206,7 +204,7 @@ fn main() -> i32 {
       test.isTrue(s, "pd clear refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "pd clear a", 0, out.pixels[3] as i32);
+      test.eqI32(s, "pd clear a", 0, out.pixels[3]);
     },
   }
   match image.porterDuff(image.BlendOp.Over, opaqueRed, halfBlue) {
@@ -214,8 +212,8 @@ fn main() -> i32 {
       test.isTrue(s, "pd over refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "pd over opaque src r", 200, out.pixels[0] as i32);
-      test.eqI32(s, "pd over opaque src a", 255, out.pixels[3] as i32);
+      test.eqI32(s, "pd over opaque src r", 200, out.pixels[0]);
+      test.eqI32(s, "pd over opaque src a", 255, out.pixels[3]);
     },
   }
   let mut halfA = image.rgbaNew(1, 1);
@@ -227,7 +225,7 @@ fn main() -> i32 {
       test.isTrue(s, "pd xor refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "pd xor of halves", 127, out.pixels[3] as i32);
+      test.eqI32(s, "pd xor of halves", 127, out.pixels[3]);
     },
   }
   let mut clear2 = image.rgbaNew(1, 1);
@@ -236,7 +234,7 @@ fn main() -> i32 {
       test.isTrue(s, "pd out refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "pd out over transparent", 200, out.pixels[0] as i32);
+      test.eqI32(s, "pd out over transparent", 200, out.pixels[0]);
     },
   }
   match image.porterDuff(image.BlendOp.Plus, halfBlue, halfBlue) {
@@ -244,13 +242,13 @@ fn main() -> i32 {
       test.isTrue(s, "pd plus refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "pd plus saturates alpha", 255, out.pixels[3] as i32);
+      test.eqI32(s, "pd plus saturates alpha", 255, out.pixels[3]);
     },
   }
   let pm = image.premultiply(halfBlue);
-  test.eqI32(s, "premultiply scales to coverage", 60, pm.pixels[2] as i32);
+  test.eqI32(s, "premultiply scales to coverage", 60, pm.pixels[2]);
   let upm = image.unpremultiply(pm);
-  test.eqI32(s, "unpremultiply round trip", 120, upm.pixels[2] as i32);
+  test.eqI32(s, "unpremultiply round trip", 120, upm.pixels[2]);
   let mut oddShape = image.rgbaNew(2, 1);
   match image.porterDuff(image.BlendOp.Over, opaqueRed, oddShape) {
     Result.Err(_) => {
@@ -272,8 +270,8 @@ fn main() -> i32 {
       test.isTrue(s, "bridge decode refused a png", false);
     },
     Result.Ok(px) => {
-      test.eqI32(s, "bridge decode keeps red", 30, px.pixels[0] as i32);
-      test.eqI32(s, "bridge decode is opaque", 255, px.pixels[3] as i32);
+      test.eqI32(s, "bridge decode keeps red", 30, px.pixels[0]);
+      test.eqI32(s, "bridge decode is opaque", 255, px.pixels[3]);
     },
   }
   match image.rgbaForCanvas(Bytes.new(4, 0)) {
@@ -296,8 +294,8 @@ fn main() -> i32 {
         test.isTrue(s, "bridge encode does not decode", false);
       },
       Result.Ok(back) => {
-        test.eqI32(s, "bridge encode round trips alpha", 255, back.pixels[3] as i32);
-        test.eqI32(s, "bridge encode round trips red", 255, back.pixels[0] as i32);
+        test.eqI32(s, "bridge encode round trips alpha", 255, back.pixels[3]);
+        test.eqI32(s, "bridge encode round trips red", 255, back.pixels[0]);
       },
     },
   }

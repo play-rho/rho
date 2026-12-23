@@ -1,15 +1,15 @@
-// The Data section's segments: the string literal pool at the build's pool
-// base (only if non-empty), then the entry source path at TRAP_SOURCE_NAME
-// (see ir.ts) — a u32 byte count, then the UTF-8 bytes, so a host reading
-// the trap record can label the location even without the source. A path
-// longer than the region's capacity, or no path at all, emits no segment:
-// the memory zero-initializes, which reads as count 0 (unknown). A gc
-// build's shape table and a static-closures build's immortal pool join as
-// their own segments.
+// The Data section's segments: the string literal pool's pruned runs at the
+// build's pool base (strpool.ts's plan — the tree shaking keeps only what
+// the kept functions can still reach), then the entry source path at
+// TRAP_SOURCE_NAME (see ir.ts) — a u32 byte count, then the UTF-8 bytes, so
+// a host reading the trap record can label the location even without the
+// source. A path longer than the region's capacity, or no path at all,
+// emits no segment: the memory zero-initializes, which reads as count 0
+// (unknown). A gc build's shape table and a static-closures build's
+// immortal pool join as their own segments.
 
-import { IrModule, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY } from "../../ir.js";
+import { TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY } from "../../ir.js";
 import { ByteWriter } from "../encoder.js";
-import { STR_CAP, STR_DATA, STR_IDX } from "./layout.js";
 import { OP_END, OP_I32_CONST } from "./ops.js";
 
 /** One active data segment: its linear-memory address and its bytes. */
@@ -20,10 +20,9 @@ export interface DataSegment {
 
 /** Input of `buildDataSegments` — the build facts the segments follow. */
 export interface DataSectionInput {
-  /** The module's string pool (marked in place for ASCII). */
-  stringPool: IrModule["stringPool"];
-  /** The pool's base address (the plain 4096, or the dynamic shape's relocated base). */
-  poolBase: number;
+  /** The string pool's pruned runs (strpool.ts's plan, marked and cut once);
+   * absent writes nothing (an empty pool, or every entry pruned). */
+  stringPoolSegments?: DataSegment[];
   /** The entry source path for the trap-name region; absent writes no segment. */
   sourcePath?: string;
   /** The core-provider shape skips the source name (the dynamic module instantiated later owns that slot). */
@@ -45,40 +44,8 @@ export interface DataSectionInput {
 /** The section's segments, in address-independent assembly order. */
 export function buildDataSegments(input: DataSectionInput): DataSegment[] {
   const segments: DataSegment[] = [];
-  if (input.stringPool.bytes.length > 0) {
-    // The ASCII flag is a compile-time fact for every literal: scan each
-    // pool object's bytes and set bit 31 of its capacity word (byte 3 of the
-    // little-endian word) exactly when all of them are below 0x80. The
-    // rewrite is idempotent, so a second emission of the same module
-    // produces the same bytes. Heap copies of literals re-scan in
-    // `rho_alloc_string`; the immortals themselves are what interpolation
-    // pieces and direct references see. A non-ASCII literal's side-index
-    // slot is patched here too: the lowerer stored the pool-relative offset
-    // of the literal's build-time index in the entry, and only this pass
-    // knows poolBase — the slot reads the absolute address, so nothing
-    // builds at run time for a literal. Both rewrites are idempotent.
-    for (const entry of input.stringPool.entries.values()) {
-      let ascii = true;
-      const data = entry.offset + STR_DATA;
-      for (let i = 0; i < entry.len; i++) {
-        if (input.stringPool.bytes[data + i]! >= 0x80) {
-          ascii = false;
-          break;
-        }
-      }
-      if (ascii) {
-        input.stringPool.bytes[entry.offset + STR_CAP + 3]! |= 0x80;
-      }
-      if (entry.idxOff !== undefined) {
-        const addr = input.poolBase + entry.idxOff;
-        const slot = entry.offset + STR_IDX;
-        input.stringPool.bytes[slot] = addr & 0xff;
-        input.stringPool.bytes[slot + 1] = (addr >>> 8) & 0xff;
-        input.stringPool.bytes[slot + 2] = (addr >>> 16) & 0xff;
-        input.stringPool.bytes[slot + 3] = (addr >>> 24) & 0xff;
-      }
-    }
-    segments.push({ addr: input.poolBase, bytes: input.stringPool.bytes });
+  if (input.stringPoolSegments !== undefined) {
+    segments.push(...input.stringPoolSegments);
   }
   if (input.sourcePath !== undefined && !input.skipSourceName) {
     const encoded = new TextEncoder().encode(input.sourcePath);

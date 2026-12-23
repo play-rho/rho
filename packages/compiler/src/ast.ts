@@ -29,7 +29,8 @@ export interface Module {
 
 /**
  * An attribute: the conditional-compilation grammar's scoped forms plus the
- * host-boundary mark — the attribute spellings the language carries.
+ * host-boundary mark and the real-time mark — the attribute spellings the
+ * language carries.
  * `#[cfg(simd)]` / `#[cfg(not(simd))]` mark an item as one variant of its
  * name (the project driver compiles exactly the variants the build's
  * features select); `#[requires(simd)]` states a function's own requirement
@@ -37,7 +38,10 @@ export interface Module {
  * of a file states the module-level contract the code cannot show;
  * `#[export]` marks the item as the compiled module's host surface (a `pub
  * fn` exported under its rho name, or a `pub` struct/enum JavaScript can
- * construct), and `#[export("jsName")]` renames the JS-facing export. The
+ * construct), and `#[export("jsName")]` renames the JS-facing export;
+ * `#[real_time]` marks a function whose body — and everything it calls —
+ * must allocate nothing and grow nothing (the audio-callback law; the
+ * checker's transitive proof refuses the first allocating call, E0244). The
  * name inside cfg/requires' parentheses is one of the build's wasm feature
  * names — or, spelled `cfg(target(name))`, one of the build's targets (`wasm`,
  * `browser`, `node`, the manifest's `[host].target` names it); an unknown
@@ -47,9 +51,10 @@ export interface Attribute {
   kind: "Attribute";
   /**
    * The attribute's word: `cfg` selects a variant, `requires` states a
-   * contract, `export` marks the host boundary.
+   * contract, `export` marks the host boundary, `real_time` states the
+   * allocation-free law a function's body must keep.
    */
-  attr: "cfg" | "requires" | "export";
+  attr: "cfg" | "requires" | "export" | "real_time";
   /** True for the negative selection, `#[cfg(not(simd))]`. */
   negated: boolean;
   /**
@@ -112,6 +117,23 @@ export interface ConstDecl {
   type: TypeExpr;
   init: Expr;
   span: Span;
+}
+
+/**
+ * One `const` parameter of a generic declaration: the `const N: i32` head
+ * of `fn eye[const R: i32, const C: i32]() -> Mat[R, C]`. The declared
+ * `type` must be a scalar the const law carries — an integer width, `bool`
+ * or `char` — because a const argument compares by value, and a float (a
+ * bit pattern that is not its value) or a string (a heap reference) has no
+ * value identity the type system can pin. The parameter is never inferred:
+ * every instantiation spells its argument explicitly as a constant
+ * expression.
+ */
+export interface ConstParamDecl {
+  name: string;
+  nameSpan: Span;
+  /** The declared scalar type (`i32`); a non-scalar or float/string type refuses (E0239). */
+  type: TypeExpr;
 }
 
 export interface Param {
@@ -198,7 +220,21 @@ export interface FnDecl {
   attributes?: Attribute[];
   name: string;
   nameSpan: Span;
+  /**
+   * Every parameter's name — the plain type parameters AND the `const`
+   * parameters — in written order. A name's const-ness is the membership in
+   * `constParams`; every generic path (registration, resolution, the
+   * shadowing law) reads this list whole.
+   */
   typeParams?: string[];
+  /**
+   * The `const` parameters (`fn eye[const R: i32, const C: i32]()`), in
+   * written order. Each names a compile-time VALUE of one scalar type —
+   * integer widths, `bool` or `char` — that the declaration's type
+   * positions name (`Mat[R, C]`, `[f64; N]`) and every call site passes as
+   * a constant expression. Absent when the declaration takes none.
+   */
+  constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
   params: Param[];
@@ -228,7 +264,10 @@ export interface StructDecl {
   attributes?: Attribute[];
   name: string;
   nameSpan: Span;
+  /** Every parameter's name (type and `const` alike), in written order — see FnDecl.typeParams. */
   typeParams?: string[];
+  /** The `const` parameters (`struct Row[const N: i32]`), in written order — see ConstParamDecl. */
+  constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
   fields: StructField[];
@@ -249,7 +288,10 @@ export interface EnumDecl {
   attributes?: Attribute[];
   name: string;
   nameSpan: Span;
+  /** Every parameter's name (type and `const` alike), in written order — see FnDecl.typeParams. */
   typeParams?: string[];
+  /** The `const` parameters (`enum Grid[const N: i32]`), in written order — see ConstParamDecl. */
+  constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
   variants: EnumVariant[];
@@ -409,8 +451,10 @@ export interface ExtDecl {
   kind: "ExtDecl";
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
-  /** The block's own type parameters (`ext[T, U]`'s `[T, U]`). */
+  /** The block's own type parameters (`ext[T, U]`'s `[T, U]`), type and `const` alike in written order. */
   typeParams?: string[];
+  /** The block's own `const` parameters (`ext[const N: i32] Row[N]`), in written order — see ConstParamDecl. */
+  constParams?: ConstParamDecl[];
   /** Type-parameter bounds spelled on the block's parameters. */
   typeParamBounds?: TypeParamBound[];
   targetType: TypeExpr;
@@ -536,7 +580,15 @@ export interface ExternDecl {
 
 // Type expressions
 
-export type TypeExpr = NamedType | UnitType | FnTypeExpr | DynTypeExpr | TupleTypeExpr | ArrayTypeExpr | ErrorType;
+export type TypeExpr =
+  | NamedType
+  | UnitType
+  | FnTypeExpr
+  | DynTypeExpr
+  | TupleTypeExpr
+  | ArrayTypeExpr
+  | ConstArgTypeExpr
+  | ErrorType;
 
 export interface NamedType {
   kind: "NamedType";
@@ -594,6 +646,28 @@ export interface ErrorType {
 }
 
 /**
+ * A constant expression written in a type position: the `4096` of
+ * `sumTo[4096](xs)`, the `SIZE * 2` of `Row[f64, SIZE * 2]`, the length of
+ * `[f64; N]` when `N` names a constant. The parser produces it wherever a
+ * type-argument slot or a fixed-array length slot starts a constant
+ * expression (an integer literal, a leading `-`, or a name — bare or
+ * module-qualified — followed by an arithmetic operator); a bare name with
+ * no operator stays a `NamedType`, because the same spelling names a type
+ * (`Pair[T]`) and a constant (`Row[SIZE]`) and only the checker can tell
+ * them apart. The checker folds the expression under the const-argument
+ * law (E0239) — literals, `const` items and the enclosing declaration's own
+ * `const` parameters, arithmetic over them — and the value lands in the
+ * instantiation; anything runtime-shaped (a call, a mutable binding) is
+ * refused by name.
+ */
+export interface ConstArgTypeExpr {
+  kind: "ConstArgTypeExpr";
+  /** The constant expression exactly as written. */
+  expr: Expr;
+  span: Span;
+}
+
+/**
  * A fixed-array type written `[T; N]` — an inline, unboxed sequence of
  * exactly `N` elements. Legal in every type position; the `[` that leads an
  * EXPRESSION is the array literal, so the two never collide (the grammar
@@ -618,6 +692,17 @@ export interface ArrayTypeExpr {
    * fields.
    */
   lengthProj?: { head: string; headSpan: Span; member: string; memberSpan: Span };
+  /**
+   * The length written as a constant expression (`[f64; N]` over a `const`
+   * parameter, `[f64; SIZE * 2]` over a `const` item). The parser fills it
+   * when the slot starts an integer literal with a suffix or a `-`, or a
+   * name followed by an arithmetic operator; the plain literal and the
+   * `T.CAP` projection keep their own fields. The checker folds it per
+   * resolution under the const-argument law and lands the value in
+   * `length`/`lengthText`, so every downstream consumer reads the ordinary
+   * literal fields — the same law `lengthProj` follows.
+   */
+  lengthExpr?: Expr;
   span: Span;
 }
 
@@ -1306,6 +1391,14 @@ export interface ArrayLitExpr {
      * same law the fixed-array type's `lengthProj` follows.
      */
     countProj?: { head: string; headSpan: Span; member: string; memberSpan: Span };
+    /**
+     * The count written as a constant expression (`[0.0; N]` over a `const`
+     * parameter, `[0.0; SIZE * 2]` over a `const` item). The checker folds
+     * it per instantiation under the const-argument law and lands the value
+     * in `count` — the same law the fixed-array type's `lengthExpr`
+     * follows.
+     */
+    countExpr?: Expr;
   };
   span: Span;
 }
