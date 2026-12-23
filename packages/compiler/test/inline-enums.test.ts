@@ -247,8 +247,11 @@ describe("inline enums: the two-layout law", () => {
     // boundary region's save-state store — four bytes in the `_start`
     // body every module carries. Item 130's half-array disposal branch
     // then added its +85 (the tag compare-and-push every walk-carrying
-    // module carries, Array[f16]/Array[bf16] recycling at cap * 2).
-    assert.equal(result.wasm!.length, 6085);
+    // module carries, Array[f16]/Array[bf16] recycling at cap * 2). The
+    // wide-array strand's heal added its +82 (the same compare-and-push
+    // shape, the wide tag recycling Array[i64]/Array[u64]/Array[f64]
+    // buffers at cap * 8).
+    assert.equal(result.wasm!.length, 6167);
 
     await runMain(src, 4);
   });

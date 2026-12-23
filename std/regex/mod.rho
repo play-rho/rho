@@ -91,9 +91,11 @@
 /// and neither unit re-exports the other's spelling.
 ///
 /// PERFORMANCE. Compile is one pass over the pattern plus one pass over
-/// the small AST; every search pass reuses one scratch (generation stamps
-/// make the dense arrays reusable with no clearing), so a search allocates
-/// nothing but the matches it returns. The measured record lives in
+/// the small AST, and it builds the one Scratch the Regex will ever need
+/// (generation stamps make the dense arrays reusable with no clearing),
+/// so a search allocates nothing but its input snapshot and the matches
+/// it returns — no per-call scratch build, however many calls ride one
+/// Regex. The measured record lives in
 /// std/tests/regex_perf.rho: the driver self-times with std/bench and
 /// prints its figures — on a developer machine (Node/V8) about 20
 /// microseconds per (a+)+$ compile, about 23 microseconds per isMatch
@@ -160,12 +162,15 @@ fn failErr(msg: string, pos: i32) -> RegexErr {
 
 /// A compiled pattern. Build one with compile; treat the fields as
 /// private — the search internals read them, callers pass the value
-/// around.
+/// around. `sc` is the Pike VM's scratch (vm.rho): compile builds it
+/// once and every public call reuses it, so repeated calls on one Regex
+/// pay no per-call scratch build.
 pub struct Regex {
   prog: Array[Cell],
   classes: Array[ClassDef],
   nGroups: i32,
   anchored: bool,
+  sc: Scratch,
 }
 
 /// One match of a Regex in a text: `start` and `end` are CHARACTER
@@ -235,8 +240,7 @@ fn maxDepth() -> i32 {
 pub fn isMatch(re: Regex, s: string) -> bool {
   let cs = s.chars();
   let n = cs.len();
-  let sc = newScratch(re);
-  scanOnce(re, cs, n, 0, true, sc)
+  scanOnce(re, cs, n, 0, true, re.sc)
 }
 
 /// The leftmost match of `re` in `s`, None when there is none. At the
@@ -244,12 +248,11 @@ pub fn isMatch(re: Regex, s: string) -> bool {
 pub fn find(re: Regex, s: string) -> Option[Match] {
   let cs = s.chars();
   let n = cs.len();
-  let sc = newScratch(re);
   // stopAtFirst stays false: the first surfacing Match is the greedy
   // minimum, and the drain's upgrades (the same pass findAll uses) are
   // what make it leftmost-first. isMatch is the only stop-at-first user.
-  if scanOnce(re, cs, n, 0, false, sc) {
-    Option.Some(toMatch(sc, s))
+  if scanOnce(re, cs, n, 0, false, re.sc) {
+    Option.Some(toMatch(re.sc, s))
   } else {
     Option.None
   }
@@ -261,15 +264,14 @@ pub fn find(re: Regex, s: string) -> Option[Match] {
 pub fn findAll(re: Regex, s: string) -> Array[Match] {
   let cs = s.chars();
   let n = cs.len();
-  let sc = newScratch(re);
   let mut out: Array[Match] = Array.new();
   let mut from = 0;
   let mut running = true;
   while running {
-    if scanOnce(re, cs, n, from, false, sc) {
-      out.push(toMatch(sc, s));
-      let end = sc.cell[3];
-      from = if sc.cell[3] > sc.cell[2] {
+    if scanOnce(re, cs, n, from, false, re.sc) {
+      out.push(toMatch(re.sc, s));
+      let end = re.sc.cell[3];
+      from = if re.sc.cell[3] > re.sc.cell[2] {
         end
       } else {
         end + 1
@@ -368,11 +370,10 @@ pub fn split(re: Regex, s: string) -> Array[string] {
 pub fn replaceFirst(re: Regex, s: string, replacement: string) -> Result[string, RegexErr] {
   let cs = s.chars();
   let n = cs.len();
-  let sc = newScratch(re);
-  if !scanOnce(re, cs, n, 0, false, sc) {
+  if !scanOnce(re, cs, n, 0, false, re.sc) {
     return Result.Ok(s);
   }
-  let m = toMatch(sc, s);
+  let m = toMatch(re.sc, s);
   let exp = expand(re, m, replacement, cs)?;
   // The splices build from the ONE snapshot the scan already decoded —
   // per splice the cost is the piece, not the whole text.
