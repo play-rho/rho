@@ -101,6 +101,10 @@ export const SHARED_COPY: Copy = {
     "card.noMain": "This program does not define a main function.",
     "card.runtimeError": "Runtime error: {error}",
     "card.stopped": "Stopped: the program did not finish within {seconds} seconds.",
+    // The three named time caps (runner.ts): the engine download, the
+    // compile, the run — each with its own copy, the run's above.
+    "card.cap.download": "Stopped: the compiler engine took longer than {seconds} seconds to download — check your connection and run again.",
+    "card.cap.compile": "Stopped: compiling took longer than the {seconds}-second ceiling, so the run did not start.",
     "card.noCompile": "The program did not compile.",
     "card.compilerError": "The compiler could not be loaded: {error}",
     // SITECODE lane: the cards' playground affordance (the build-time link's
@@ -195,6 +199,9 @@ export const SHARED_COPY: Copy = {
     "card.noMain": "这个程序没有定义 main 函数。",
     "card.runtimeError": "运行时错误：{error}",
     "card.stopped": "已停止：程序未能在 {seconds} 秒内运行结束。",
+    // The three named time caps, zh mirror of the en keys above.
+    "card.cap.download": "已停止：编译器引擎下载超过 {seconds} 秒——请检查网络后重试。",
+    "card.cap.compile": "已停止：编译时间超过 {seconds} 秒上限，运行未开始。",
     "card.noCompile": "程序没有编译通过。",
     "card.compilerError": "无法加载编译器：{error}",
     // SITECODE lane: appended as one contiguous block, matching the en keys above.

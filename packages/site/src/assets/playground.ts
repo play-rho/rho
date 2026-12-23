@@ -77,7 +77,7 @@ import {
 import { loadStdSources } from "./std-embed.js";
 import { STD_CAPABILITIES } from "../../app/data/generated/std-capabilities";
 import { runExportInWorker } from "./export-runner.js";
-import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { RUN_LIMIT_MS, runInWorker } from "./runner.js";
 import { spawnRhoWorkerPool, type RhoWorkerPool } from "@play-rho/runtime";
 import { detectMedia, renderMedia, resetMediaView, trailingText } from "./pg-media.js";
 import {
@@ -422,7 +422,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     gutter: debugGutters,
     panel: debugPanel,
     makeWorker: debugAvailable ? debugWorker : undefined,
-    limitMs: DEFAULT_LIMIT_MS,
+    limitMs: RUN_LIMIT_MS,
     compileDebug: compileForDebug,
     stdin: () => stdinBytes(),
     showFile: (file, line) => {
@@ -1581,7 +1581,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     exportsBody,
     (call) => {
       if (lastWasm === undefined) return Promise.resolve({ ok: false });
-      return runExportInWorker(lastWasm, call, DEFAULT_LIMIT_MS, lastWasmSource);
+      return runExportInWorker(lastWasm, call, RUN_LIMIT_MS, lastWasmSource);
     },
     exportsStrings(),
   );
@@ -1729,7 +1729,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
           .join("\n");
         entry.detail = undefined;
       } else {
-        const result = await runInWorker(compiled.outcome.wasm, DEFAULT_LIMIT_MS, undefined, compiled.composite);
+        const result = await runInWorker(compiled.outcome.wasm, RUN_LIMIT_MS, undefined, compiled.composite);
         const passed = result.ok === true && result.value === "0";
         entry.status = passed ? "pass" : "fail";
         entry.report = result.printed ?? "";
@@ -1737,7 +1737,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
         if (result.runMs !== undefined) facts.push(ms(result.runMs));
         if (result.timedOut === true) {
           entry.status = "fail";
-          entry.report = tf("pg.result.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
+          entry.report = tf("pg.result.stopped", { seconds: RUN_LIMIT_MS / 1000 });
         } else if (result.runtimeError !== undefined) {
           entry.status = "fail";
           entry.report = tf("pg.result.runtimeError", { error: result.runtimeError });
@@ -1851,7 +1851,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       output.textContent = tf("pg.result.runtimeError", { error: result.runtimeError });
     } else if (result.timedOut === true) {
       output.classList.add("is-error");
-      output.textContent = tf("pg.result.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
+      output.textContent = tf("pg.result.stopped", { seconds: RUN_LIMIT_MS / 1000 });
     } else {
       output.classList.add("is-error");
       output.textContent =
@@ -2036,7 +2036,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       const result = withExecution(
         compiled,
         compiled.ok
-          ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), trapSource, undefined, compiled.sourceMap, pool?.memory)
+          ? await runInWorker(compiled.wasm, RUN_LIMIT_MS, stdinBytes(), trapSource, undefined, compiled.sourceMap, pool?.memory)
           : undefined,
       );
       if (id !== latestRun) return;

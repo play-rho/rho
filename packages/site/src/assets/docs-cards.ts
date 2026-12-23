@@ -39,7 +39,16 @@ import {
   type CompilerApi,
   type RunResult,
 } from "@play-rho/playground/core";
-import { DEFAULT_LIMIT_MS, runInWorker, runInteractiveInWorker } from "./runner.js";
+import {
+  COMPILE_LIMIT_MS,
+  DOWNLOAD_LIMIT_MS,
+  RUN_LIMIT_MS,
+  DownloadCapError,
+  compileOverrunsCeiling,
+  runInWorker,
+  runInteractiveInWorker,
+  withDownloadCap,
+} from "./runner.js";
 import { exampleTitle } from "./example-titles.js";
 import { fetchStdUnit } from "./std-units.js";
 import { attachCardTools } from "./card-tools.js";
@@ -56,7 +65,13 @@ import {
 
 let loading: Promise<CompilerApi> | undefined;
 
-/** The compiler, loaded once. A failed load is retried on the next call. */
+/**
+ * The compiler, loaded once, under the engine download's named ceiling: a
+ * card whose engine download breaches `DOWNLOAD_LIMIT_MS` gets the
+ * download-cap message instead of a card that waits forever. The load
+ * itself is shared and retried (a failed load is retried on the next
+ * call); the ceiling races per call, so each Run gets its own window.
+ */
 function compiler(): Promise<CompilerApi> {
   if (loading === undefined) {
     loading = loadCompiler(compilerUrl()).catch((error: unknown) => {
@@ -64,26 +79,50 @@ function compiler(): Promise<CompilerApi> {
       throw error;
     });
   }
-  return loading;
+  return withDownloadCap(() => loading!, DOWNLOAD_LIMIT_MS);
 }
+
+/** A card's run result, carrying the compile ceiling's verdict: a compile
+ * that finished over `COMPILE_LIMIT_MS` reports the compile-cap message
+ * and the run never starts (the page-thread compile cannot be preempted
+ * mid-flight — the ceiling is the checked measurement). */
+type CardRunResult = RunResult & { compileOverran?: boolean };
 
 /** How one run gets its stdin: the pre-filled form's bytes (`input`) or the
  * terminal line the visitor types into (`onLine`, the JSPI flavor). */
 interface RunOptions {
   fsFiles?: Record<string, string>;
-  input?: Uint8Array;
+  input?: Uint8Array<ArrayBufferLike> | undefined;
   onLine?: (printed: string) => Promise<string | null>;
 }
 
+/**
+ * The compile ceiling's verdict, applied to a finished compile: an
+ * over-ceiling compile answers a failed outcome carrying `compileOverran`,
+ * and the run never starts — the compile-cap message is the ceiling's own
+ * copy, distinct from a run timeout's. (The page-thread compile cannot be
+ * preempted mid-flight; the ceiling is the checked measurement.)
+ */
+function overCeiling(compiled: CardRunResult): boolean {
+  return compiled.ok && compileOverrunsCeiling(compiled.compileMs);
+}
+
 /** Compile here, execute in a worker: a program that never returns cannot freeze the page. */
-async function run(source: string, opts: RunOptions = {}): Promise<RunResult> {
-  const compiled = await compileProgram(await compiler(), source);
+async function run(source: string, opts: RunOptions = {}): Promise<CardRunResult> {
+  const compiled = compileProgram(await compiler(), source);
+  if (compiled.ok && overCeiling(compiled as CardRunResult)) {
+    return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOverran: true };
+  }
   const ran = compiled.ok
     ? opts.onLine !== undefined
-      ? runInteractiveInWorker(compiled.wasm, { onLine: opts.onLine, source, fsFiles: opts.fsFiles })
-      : runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, opts.input, source, opts.fsFiles)
+      ? runInteractiveInWorker(compiled.wasm, RUN_LIMIT_MS, {
+          onLine: opts.onLine,
+          source,
+          ...(opts.fsFiles !== undefined ? { fsFiles: opts.fsFiles } : {}),
+        })
+      : runInWorker(compiled.wasm, RUN_LIMIT_MS, opts.input, source, opts.fsFiles)
     : undefined;
-  return withExecution(compiled, await ran);
+  return withExecution(compiled, await ran) as CardRunResult;
 }
 
 /**
@@ -95,23 +134,26 @@ async function run(source: string, opts: RunOptions = {}): Promise<RunResult> {
  * (the card's `data-fs-input`), so a file-reading card runs against the
  * same bytes here that `rho run` answers over its own root.
  */
-async function runWithStd(source: string, needs: string[], opts: RunOptions = {}): Promise<RunResult> {
+async function runWithStd(source: string, needs: string[], opts: RunOptions = {}): Promise<CardRunResult> {
   const files = new Map<string, string>([["main.rho", source]]);
   for (const unit of needs) {
     await fetchStdUnit(unit, files);
   }
   const project = compileProjectProgram(await compiler(), { files, main: "main.rho", std: files });
   const compiled = project.outcome;
+  if (compiled.ok && overCeiling(compiled as CardRunResult)) {
+    return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOverran: true };
+  }
   const ran = compiled.ok
     ? opts.onLine !== undefined
-      ? runInteractiveInWorker(compiled.wasm, {
+      ? runInteractiveInWorker(compiled.wasm, RUN_LIMIT_MS, {
           onLine: opts.onLine,
           source: project.composite,
-          fsFiles: opts.fsFiles,
+          ...(opts.fsFiles !== undefined ? { fsFiles: opts.fsFiles } : {}),
         })
-      : runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, opts.input, project.composite, opts.fsFiles)
+      : runInWorker(compiled.wasm, RUN_LIMIT_MS, opts.input, project.composite, opts.fsFiles)
     : undefined;
-  return withExecution(compiled, await ran);
+  return withExecution(compiled, await ran) as CardRunResult;
 }
 
 /**
@@ -131,15 +173,18 @@ function cardProjectFiles(card: HTMLElement): Map<string, string> | undefined {
 }
 
 /** Compile a multi-file card as one project, `main.rho` the root. */
-async function runProject(files: Map<string, string>, opts: RunOptions = {}): Promise<RunResult> {
+async function runProject(files: Map<string, string>, opts: RunOptions = {}): Promise<CardRunResult> {
   const project = compileProjectProgram(await compiler(), { files, main: "main.rho", std: files });
   const compiled = project.outcome;
+  if (compiled.ok && overCeiling(compiled as CardRunResult)) {
+    return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOverran: true };
+  }
   const ran = compiled.ok
     ? opts.onLine !== undefined
-      ? runInteractiveInWorker(compiled.wasm, { onLine: opts.onLine, source: project.composite })
-      : runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, opts.input, project.composite)
+      ? runInteractiveInWorker(compiled.wasm, RUN_LIMIT_MS, { onLine: opts.onLine, source: project.composite })
+      : runInWorker(compiled.wasm, RUN_LIMIT_MS, opts.input, project.composite)
     : undefined;
-  return withExecution(compiled, await ran);
+  return withExecution(compiled, await ran) as CardRunResult;
 }
 
 /**
@@ -234,10 +279,17 @@ function setDynamic(container: HTMLElement, text: string): void {
   container.textContent = text;
 }
 
-/** Show one run in a code card's output strip, printed lines included. */
-function showRun(output: HTMLElement, result: RunResult): void {
+/** Show one run in a code card's output strip, printed lines included.
+ * The three named caps each show their own copy: the compile ceiling's
+ * verdict rides the result (`compileOverran`), the run ceiling's is the
+ * `timedOut` branch, and the engine download's arrives as the caught
+ * `DownloadCapError` in `runCard`. */
+function showRun(output: HTMLElement, result: CardRunResult): void {
   setDynamic(output, "");
-  if (result.ok) {
+  if (result.compileOverran === true) {
+    output.dataset.state = "error";
+    output.textContent = tf("card.cap.compile", { seconds: COMPILE_LIMIT_MS / 1000 });
+  } else if (result.ok) {
     output.dataset.state = "done";
     if (result.printed !== undefined && result.printed !== "") {
       output.append(el("span", "printed", result.printed.endsWith("\n") ? result.printed : `${result.printed}\n`));
@@ -262,7 +314,7 @@ function showRun(output: HTMLElement, result: RunResult): void {
     output.textContent = tf("card.runtimeError", { error: result.runtimeError });
   } else if (result.timedOut === true) {
     output.dataset.state = "error";
-    output.textContent = tf("card.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
+    output.textContent = tf("card.stopped", { seconds: RUN_LIMIT_MS / 1000 });
   } else {
     output.dataset.state = "error";
     output.textContent = result.diagnostics.length === 0 ? t("card.noCompile") : "";
@@ -354,7 +406,8 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
       // pair the run suspends at readLine() and the terminal line opens;
       // everywhere else the pre-filled form's bytes ride the run as one
       // chunk — the program reads the same bytes either way.
-      const opts: RunOptions = { fsFiles };
+      const opts: RunOptions = {};
+      if (fsFiles !== undefined) opts.fsFiles = fsFiles;
       if (card.dataset["stdin"] !== undefined && jspiAvailable()) {
         opts.onLine = (printed) => askTerminal(card, printed);
       } else {
@@ -367,7 +420,14 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
     return result;
   } catch (error) {
     output.dataset.state = "error";
-    setDynamic(output, tf("card.compilerError", { error: problem(error) }));
+    if (error instanceof DownloadCapError) {
+      // The engine download's named ceiling: the download-cap message, the
+      // ceiling's own copy — a slow or hung fetch is not a compile error
+      // and not a run timeout.
+      setDynamic(output, tf("card.cap.download", { seconds: DOWNLOAD_LIMIT_MS / 1000 }));
+    } else {
+      setDynamic(output, tf("card.compilerError", { error: problem(error) }));
+    }
     return undefined;
   } finally {
     button.disabled = false;

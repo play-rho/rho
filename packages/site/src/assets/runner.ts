@@ -19,7 +19,85 @@ import { executeProgram, type ExecutionResult } from "@play-rho/playground/core"
 // relative to this module's own script, at any deployment path. The whole
 // pattern must stay inline in the `new Worker` call: vite rewrites worker
 // references only for a literal `new URL(..., import.meta.url)` right there.
-export const DEFAULT_LIMIT_MS = 5000;
+
+/**
+ * The three named ceilings a page's card run lives under, each with its
+ * own user-facing message (the `card.cap.*` copy keys):
+ *
+ * - `DOWNLOAD_LIMIT_MS` bounds the compiler engine's download — the one
+ *   ceiling a network can breach on an otherwise fine machine. The race
+ *   is real (`withDownloadCap`): a fetch can hang, and the event loop
+ *   stays free to fire the timer while it waits.
+ * - `COMPILE_LIMIT_MS` bounds the compile step. The page-thread compile is
+ *   synchronous and cannot be preempted mid-flight, so the ceiling is
+ *   enforced as a checked measurement: a compile that returns over the
+ *   ceiling reports the compile-cap message and the run never starts (a
+ *   compile that never returns freezes the page as it always has — the
+ *   worker-based preemptible compile is a different shape and a different
+ *   lane).
+ * - `RUN_LIMIT_MS` bounds the run — the worker is terminated at it, the
+ *   runner's original single limit, now named for what it covers and
+ *   covering only the run.
+ */
+export const DOWNLOAD_LIMIT_MS = 15000;
+export const COMPILE_LIMIT_MS = 10000;
+export const RUN_LIMIT_MS = 5000;
+/** The run ceiling's original name, kept for the callers it still reads. */
+export const DEFAULT_LIMIT_MS = RUN_LIMIT_MS;
+
+/**
+ * The download ceiling's refusal, thrown by `withDownloadCap` when the
+ * engine download breaches its window. The card engines catch it and show
+ * the download-cap message — the ceiling's own copy, distinct from a run
+ * timeout's.
+ */
+export class DownloadCapError extends Error {
+  /** The ceiling that answered, in milliseconds. */
+  readonly limitMs: number;
+
+  constructor(limitMs: number) {
+    super(`the compiler engine did not download within ${limitMs} ms`);
+    this.name = "DownloadCapError";
+    this.limitMs = limitMs;
+  }
+}
+
+/**
+ * Race `load` against the download ceiling: whichever settles first wins,
+ * so a hung engine download answers with `DownloadCapError` instead of a
+ * card that waits forever. (The engine download is a network fetch — the
+ * event loop stays free, and the race is a real preemption, unlike the
+ * compile ceiling's checked measurement.)
+ */
+export async function withDownloadCap<T>(
+  load: () => Promise<T>,
+  limitMs: number = DOWNLOAD_LIMIT_MS,
+): Promise<T> {
+  let breached = false;
+  const guard = new Promise<never>((_, reject) => {
+    setTimeout(() => {
+      breached = true;
+      reject(new DownloadCapError(limitMs));
+    }, limitMs);
+  });
+  const result = await Promise.race([load(), guard]);
+  // A load that settles after the breach must not leak its timer's
+  // rejection as an unhandled error: the guard settled already, so the
+  // loser's rejection is silenced by the very race that discarded it.
+  void breached;
+  return result;
+}
+
+/**
+ * The compile ceiling's check: true when a finished compile took longer
+ * than its ceiling — the caller reports the compile-cap message and skips
+ * the run. A compile hanging past this check never reaches it (the
+ * page-thread compile cannot be interrupted); the ceiling catches every
+ * compile that finishes slow and gives the hang's message its own line.
+ */
+export function compileOverrunsCeiling(compileMs: number, limitMs: number = COMPILE_LIMIT_MS): boolean {
+  return compileMs > limitMs;
+}
 
 /** The request a run worker answers with one `ExecutionResult`. */
 export interface RunRequestMessage {
