@@ -1623,6 +1623,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "rho boundary read refused" phrase the other parameter decodes answer,
   naming the import, the span and the memory's size.
 
+- **the ABI section's record order was crossed and `rho build --web`
+  silently wrote no glue for doc'd worker exports** — the emitter wrote
+  the worker-exports record (kind 14) before the docs record (kind 13),
+  and the reader's strictly-increasing order law refused every module
+  carrying a doc comment above `#[export(worker)]` — the corpus-real
+  shape — at read ("record 13 appears out of the fixed order"), so
+  `generateAbiJson` answered undefined and the web build emitted nothing
+  where its glue belonged. The blocks sit in increasing order again, the
+  section reads whole, and the shared compile cache's key bumps a
+  version for the changed section bytes (a pre-fix entry demonstrably
+  served the broken output).
+
+- **the formatter dropped the export mark's arguments** — `#[export(worker)]`,
+  `#[export(handle)]`, the rename form and the comma form all printed back
+  as bare `#[export]`, silently changing the mark's meaning on the
+  formatted file (the face mode fell to the bare-mark default). The
+  printer now carries rename, face mode, worker and the comma form whole,
+  and the fuzz's generators decorate their programs with the full
+  attribute family so the oracles see the marks.
+
+- **an unbound optional extern's trap named nothing** — the trap record
+  always carried the words ("unbound optional extern 'ns.name'") but the
+  CLI's trap renderer and both generated glue flavors dropped them,
+  answering a bare "runtime failure (kind 12)" where the spec names the
+  extern. The renderer and the glue switches quote the record's message,
+  so the trap reads `unbound optional extern 'env.fetch' at file:line:col`.
+
+- **std/toml's month bound refused with another site's message** — month
+  13 answered code 21's "duplicate key in inline table", a message no
+  month site could truthfully raise (inline-table duplicates answer a
+  different code; the month bound was code 21's only raiser). The
+  message reads "month out of range", parallel to the day bound's.
+
+- **the module law's cross-feature refusals** — two files of one
+  directory module declaring one name under opposite cfg variants
+  refused as duplicates at load although every build keeps exactly one
+  (the duplicate law now reads only what this build keeps; co-selected
+  duplicates still refuse, and cross-file target arms join one arm
+  group); the project driver's target-arm coverage refusal carried the
+  wasi gate's code where every other surface says the arm-coverage code;
+  and a link dependency handed to the embedding API with no bytes
+  crashed the ABI reader with a raw `TypeError` instead of the
+  instantiation refusal naming the two fixes.
+
 - **the negative/combination audit over the newest language surfaces
   found and fixed four compiler bugs** (the slices, const generics, packed
   layouts and the surfaces they ride; every row a real program through the
