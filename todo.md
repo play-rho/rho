@@ -326,31 +326,6 @@ class` round-trip test drives a recorded DOM-like object through methods,
 accessors, a static and a constructor; the capability page rows name the
 groups; the security review (item 88) covers the new kinds.
 
-### 81. Handles: rho objects living in JavaScript
-
-**Why.** An exported struct crosses by value (a plain object), so a large
-image, a decoder or a connection cannot be *held* by JavaScript — every
-call copies it back and forth; and impl methods are not exported, so the
-object's behavior is not callable from the host.
-
-**Change.** A `#[export]` struct may be *handle-exported* (`#[export(handle)]`
-or the explicit-mode default for types with methods): its instances cross
-as a pointer held by a JS class instance (the `Type.new(…)` of the
-dynamic shape, item 52(4), gains a live instance), the type's `pub` impl
-methods are exported through the `abi.json` method table (item 52(4)) and
-become methods
-of the class, `dispose()` and `Symbol.dispose` release the pointer,
-`FinalizationRegistry` is the fallback, the instance's live-handle table
-refuses use-after-dispose by name, and the value views of the same type
-still exist (`Type.fromValue(obj)`). A handle crossing back as a
-parameter is checked against the instance and the type.
-
-**Acceptance.** A JS caller constructs a `Decoder`, calls methods,
-disposes it and the live-object count returns to zero; a use after
-`dispose` is refused by name; a `using` block in TS (explicit resource
-management) releases it; the boundary fuzz covers the handle kind; the
-`.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
-
 ### 82. JS exceptions as `Result`, `Result` as a value
 
 **Why.** A host function that throws ends the rho call with a bare JS
@@ -1149,6 +1124,25 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 81: rho objects live in JavaScript — the handle face
+  (`#[export(handle)]`; the bare mark's default for a struct with `pub`
+  inherent `self` methods; `#[export(value)]` keeps the by-value
+  crossing; an enum or a value struct refuses the face) whose instances
+  cross as live pointers a generated class holds: `Type.new`/`fromValue`
+  construct, the type's `pub` methods are the class's members under the
+  dotted `Type.method` exports with the receiver riding the handle VALUE
+  kind (code 21, abi 1.5 — a type's own `self` is the one position a
+  shape cycle may close), `dispose()`/`[Symbol.dispose]` release exactly
+  once through the `rho_release` door (the FinalizationRegistry the
+  fallback), a use after dispose refuses by name, a handle parameter
+  checks the instance and the type, and the `.d.ts` spells the class
+  whole (a TS `using` block type-checks); the face rows ride the
+  exported-type table (the face byte and the method table), the
+  capability list records `handles`, the law sits in spec/abi.md
+  chapters 2, 5 and 7, and the fn-kind refusals moved to E0249/E0250
+  (master allocated E0246–E0248 while the lane worked — a code is never
+  reused).
+
 Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
   pool and the one reader are in; the ban on new section readers and
   positional fields lifts, and every addition now rides the grammar (a

@@ -2057,11 +2057,11 @@ try {
   rmSync(handleDir, { recursive: true, force: true });
 }
 
-/** The handle face's method table: the JS member, the arg kinds past self, the valid tuple, the pinned answer. */
+/** The handle face's method table: the JS member, the arg kinds past self, the valid tuple. */
 const HANDLE_METHODS = [
-  { member: "scale", kinds: ["i32"], valid: [3], answer: (d) => d.width * 3 },
-  { member: "mix", kinds: ["i64", "string"], valid: [7n, "picked"], answer: () => "picked" },
-  { member: "count", kinds: ["Bytes"], valid: [new Uint8Array([1, 2, 3, 4])], answer: () => 4 },
+  { member: "scale", kinds: ["i32"], valid: [3] },
+  { member: "mix", kinds: ["i64", "string"], valid: [7n, "picked"] },
+  { member: "count", kinds: ["Bytes"], valid: [new Uint8Array([1, 2, 3, 4])] },
 ];
 
 describe("boundary fuzz: the handle face's methods under seeded garbage", () => {
