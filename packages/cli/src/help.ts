@@ -82,7 +82,10 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },
-      { flag: "--web", text: "write the browser ES-module glue (out.js) and its declarations" },
+      {
+        flag: "--web",
+        text: "write the browser ES-module glue (out.js) and its declarations; --inline-max-bytes <N> embeds the module in the glue as base64 when it fits (one self-contained file, no sibling fetch; default 0 — never; [web] inline-max-bytes spells the same)",
+      },
       {
         flag: "--report[=file]",
         text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report; --report=why:<symbol> prints only the chain of reasons the build kept that one item — a kept function's IR name (the unit/leaf spelling works: why:std/json.parse), a tree-shaken one, or a data block through its roots",

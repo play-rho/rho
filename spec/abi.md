@@ -1342,7 +1342,14 @@ the import list, the per-export configuration and the module's name — same
 module, same name, same config, same glue. Its TypeScript names namespace
 by module (a module `app` declares `AppRhoModule`, `AppRhoError`,
 `AppRhoImports`, `AppLoadOptions`, `loadApp`) so two modules' glues collide
-on nothing.
+on nothing. A call without the bytes reads the sibling module the build
+wrote beside the glue (Node fs or fetch) — unless the module fit the
+`--inline-max-bytes` threshold (`[web] inline-max-bytes` spells the same;
+`0`, never, the default): the glue then carries the module as one base64
+constant and `load()` instantiates that, one self-contained file with no
+sibling fetch, the small-module case the loaders' own embedding has always
+served. The threshold names only what the glue reads — the `.wasm` artifact
+lands beside the glue either way, byte-identical under both shapes.
 
 **The vite plugin** compiles each `.rho` entry the build imports to its
 own wasm asset and resolves the import to the same generated glue,

@@ -443,20 +443,17 @@ emit tests pin the single instructions; `std/simd`'s reference lists
 the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
 
-### 104. Tree-shaking's Stage 3 remainder — the last slices
+### 104. Tree-shaking's Stage 3 remainder — the last slice
 
-**Why.** Several entry points still share no runtime module, and a small
-module is never inlined into the glue below a configurable size.
+**Why.** Several entry points still share no runtime module.
 
-**Change.** Two sub-items remain, each landing whole and independently
-where it can: several entry points over one runtime module — this rides
-the dynamic shape's link (the core instance several entries instantiate
-against; the source-side reachability walk this family shares is landed,
-and the link-time pruning side is in flight on its own lane) — and the
-base64-inline threshold (`--inline-max-bytes`) for the small-module case.
+**Change.** One sub-item remains: several entry points over one runtime
+module — this rides the dynamic shape's link (the core instance several
+entries instantiate against). The source-side reachability walk this
+slice shares is landed, and the link-time pruning side is in flight on
+its own lane; the slice lands with that link.
 
-**Acceptance.** Two entries share one core instance; a small module's
-glue ships one file under the threshold.
+**Acceptance.** Two entries share one core instance.
 
 ## The standard library and the platform libraries
 

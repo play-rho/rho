@@ -8,6 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`rho build --web --inline-max-bytes <N>`: the small module's
+  self-contained glue** — a `--web` build whose module is at or below the
+  threshold embeds it in the glue as one base64 constant: `load()` called
+  without the bytes instantiates the embedded module — no sibling
+  `.wasm` fetch, no fs/fork split, one deployable file (the small-module
+  case the loaders' embedding has always served by necessity; the
+  threshold brings the choice to the CLI's own glue). `[web]
+  inline-max-bytes` spells the same in the manifest, the flag overrides
+  the key, and `0` — never inline — stays the default: the sibling-file
+  shape byte for byte. The threshold names only what the glue reads — the
+  `.wasm` artifact lands beside the glue either way, byte-identical under
+  both shapes, and the generator refuses a glue asked to carry both
+  spellings. The record (`lab/results/inline-max-bytes.json`): a
+  1,555-byte module's glue grows by the base64 inflation (1,431 bytes,
+  11,536 → 12,967) in exchange for two files becoming one. Pinned: the
+  CLI suite's `--inline-max-bytes` block — the embedded glue instantiates
+  end to end with the sibling removed, the over-threshold build keeps the
+  sibling read with the module bytes identical, the manifest key applies
+  and the flag overrides it, and a bad threshold (negative, fractional,
+  non-numeric) is the usage refusal.
+
 - **project features: the manifest's `[features]` table compiles a unit's
   optional surface in or out** — the conditional-compilation vocabulary
   widens beside the wasm feature tiers: each `name = true|false` row of the

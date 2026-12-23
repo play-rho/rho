@@ -1378,6 +1378,22 @@ function featuresFlagValue(values: Map<string, string>): string[] | undefined {
 }
 
 /**
+ * The `--inline-max-bytes <N>` spelling as the byte threshold: a
+ * non-negative integer (0 — the default — never inlines). Anything else is
+ * a usage refusal naming the shape.
+ */
+function inlineMaxBytesFlagValue(values: Map<string, string>): number | undefined {
+  const raw = values.get("--inline-max-bytes");
+  if (raw === undefined) return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    console.error(`error: --inline-max-bytes expects a non-negative integer (bytes), found '${raw}'`);
+    process.exit(USAGE_EXIT);
+  }
+  return parsed;
+}
+
+/**
  * The host's mode decides debug (item 53): one precedence in every host.
  * The CLI's commands carry their own default mode — run and test default
  * to the dev profile when the manifest defines one, build, bench and
@@ -1618,6 +1634,7 @@ function writeWebGlue(
   web?: WebConfig,
   debug?: GlueDebugCarry,
   sourceMap?: { sources: string[]; frames: Array<[number, number, number, number]> },
+  inlineBytes?: Uint8Array,
 ): void {
   let declaredImports: ModuleImport[];
   try {
@@ -1635,8 +1652,10 @@ function writeWebGlue(
     generated = generateGlue(wasm, declaredImports, {
       moduleName: tsModuleName(moduleName, output),
       // The glue reads its sibling module when load() is called without the
-      // bytes — the wasm the build writes beside the glue (see gluePath).
-      wasmName: basename(output),
+      // bytes — the wasm the build writes beside the glue (see gluePath) —
+      // unless the module fit the --inline-max-bytes threshold and the
+      // bytes are embedded instead: one self-contained file, no fetch.
+      ...(inlineBytes !== undefined ? { inlineBytes } : { wasmName: basename(output) }),
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
       ...(web?.results !== undefined ? { results: web.results } : {}),
@@ -1669,6 +1688,11 @@ function writeWebGlue(
   const plural = generated.exports === 1 ? "" : "s";
   console.log(`wrote ${displayPath(jsPath)} (glue, ${generated.exports} export${plural})`);
   console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+  if (inlineBytes !== undefined) {
+    console.log(
+      `note: the glue embeds the module (${inlineBytes.length} bytes, at or below the --inline-max-bytes threshold) — load() needs no sibling fetch`,
+    );
+  }
   if (generated.skipped.length > 0) {
     console.log(`note: skipped ${generated.skipped.join(", ")}`);
   }
@@ -5572,6 +5596,7 @@ async function runCommand(): Promise<void> {
       "--set",
       "--build-id",
       "--features",
+      "--inline-max-bytes",
       ...(libMode ? ["--lib", "--out", "--names"] : []),
       ...BUILD_FLAG_FLAGS,
       ...COMPILE_VALUE_FLAGS,
@@ -5580,7 +5605,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -5593,6 +5618,7 @@ async function runCommand(): Promise<void> {
         "--set",
         "--build-id",
         "--features",
+        "--inline-max-bytes",
         ...COMPILE_VALUE_FLAGS,
       ],
       false,
@@ -6051,10 +6077,17 @@ async function runCommand(): Promise<void> {
         sourceMapText !== undefined && buildOpts.sourcemap !== undefined && webDebug === undefined
           ? mapToGlueTable(sourceMapText)
           : undefined;
+      // The inline threshold: the flag over the manifest's
+      // [web] inline-max-bytes key, 0 — never inline — under both. A
+      // module at or below the threshold embeds: the glue carries the
+      // bytes as one base64 constant and load() needs no sibling fetch.
+      // The .wasm artifact lands beside the glue either way.
+      const inlineThreshold = inlineMaxBytesFlagValue(values) ?? webConfig?.inlineMaxBytes ?? 0;
+      const inlineBytes = wasm.length <= inlineThreshold ? wasm : undefined;
       // The web glue's declarations describe the glue's own load() surface;
       // the raw module declarations would not match the .js file beside it,
       // so --web supersedes --dts for the .d.ts path.
-      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig, webDebug, webSourceMap);
+      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig, webDebug, webSourceMap, inlineBytes);
     } else if (wantDts) {
       writeBuildDeclarations(wasm, output, buildOpts.moduleName);
     }

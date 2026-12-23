@@ -1078,6 +1078,13 @@ export interface GlueDeclarationOptions {
    * text an embedded glue has always declared.
    */
   wasmName?: string;
+  /**
+   * The embedded spelling (`generateGlue`'s `inlineBytes`, the
+   * `--inline-max-bytes` case): the doc comment names the constant the
+   * bytes-free call instantiates, and the signature keeps the bytes
+   * optional exactly as the sibling spelling's.
+   */
+  inlineBytes?: Uint8Array;
 }
 
 /**
@@ -1725,6 +1732,17 @@ export function generateGlueDeclarations(
     lines.push(
       `export declare function ${names.load}(source?: BufferSource | WebAssembly.Module | ${names.loadOptions} | null, options?: ${names.loadOptions}): Promise<${names.module}>;`,
     );
+  } else if (opts?.inlineBytes !== undefined) {
+    lines.push("/**");
+    lines.push(` * Instantiates the module once and returns one validated method per export.`);
+    lines.push(` * The module's bytes ride this file: ${names.load} called without them`);
+    lines.push(" * instantiates the embedded constant, so `load({ write })` needs no");
+    lines.push(" * positional null. Pass the bytes explicitly to instantiate another");
+    lines.push(" * module's shape.");
+    lines.push(" */");
+    lines.push(
+      `export declare function ${names.load}(source?: BufferSource | WebAssembly.Module | ${names.loadOptions} | null, options?: ${names.loadOptions}): Promise<${names.module}>;`,
+    );
   } else {
     lines.push(
       `export declare function ${names.load}(source: BufferSource | WebAssembly.Module, options?: ${names.loadOptions}): Promise<${names.module}>;`,
@@ -1824,6 +1842,16 @@ export function generateGlue(
      */
     wasmName?: string;
     /**
+     * The module's bytes, embedded: the glue carries them as one base64
+     * constant and `load()` called without the bytes instantiates THOSE —
+     * no sibling file read, no fetch, one self-contained file (the
+     * `--inline-max-bytes` small-module case; the build passes the bytes
+     * when the module fits the threshold). The sibling spelling wins
+     * nothing here: `wasmName` and `inlineBytes` never both apply — the
+     * caller passes one, the other, and the generator refuses both.
+     */
+    inlineBytes?: Uint8Array;
+    /**
      * The debug carry (a debug build only): the compile's source table, so
      * a runtime error under this glue renders the trap record and the
      * shadow call stack (`integer overflow at src/main.rho:5:9` under the
@@ -1857,6 +1885,11 @@ export function generateGlue(
     dynamic?: GlueDynamicSpec;
   },
 ): GlueResult | undefined {
+  if (opts?.wasmName !== undefined && opts?.inlineBytes !== undefined) {
+    throw new GlueConfigError(
+      "generateGlue: wasmName and inlineBytes are the two load spellings — the glue reads a sibling or embeds the bytes, never both",
+    );
+  }
   const abi = readRhoAbi(wasm);
   if (abi === undefined) return undefined;
   const names = rhoTsNames(opts?.moduleName);
@@ -2252,6 +2285,24 @@ export function generateGlue(
   // in the first argument slot is recognized as the options (`load({ write
   // })`, no positional null). The bytes-required signature (no `wasmName`)
   // emits none of this.
+  if (opts?.inlineBytes !== undefined) {
+    // The embedded spelling: the bytes ride the source as one base64
+    // constant (atob is the one decode spelling every host answers — the
+    // browser, Node 16+, the worker). No sibling reader emits beside it.
+    emit("");
+    emit(`// The module's bytes, embedded: ${names.load}() called without them`);
+    emit("// instantiates these. The module lives in this file.");
+    emit("function __rhoFromBase64(text) {");
+    emit("  const binary = atob(text);");
+    emit("  const bytes = new Uint8Array(binary.length);");
+    emit("  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);");
+    emit("  return bytes;");
+    emit("}");
+    emit(
+      `const __rhoInlineBytes = __rhoFromBase64("${Buffer.from(opts.inlineBytes).toString("base64")}");`,
+    );
+    emit("");
+  }
   if (opts?.wasmName !== undefined) {
     emit("");
     emit(`// The module's bytes, when ${names.load}() is called without them: read`);
@@ -2278,7 +2329,7 @@ export function generateGlue(
     emit("");
   }
   emit(`export async function ${names.load}(source, options = {}) {`);
-  if (opts?.wasmName !== undefined) {
+  if (opts?.wasmName !== undefined || opts?.inlineBytes !== undefined) {
     // The bytes and the options share the call's first slot: an argument
     // that is not a buffer source, a compiled module or a Response IS the
     // options — `load({ write })` needs no positional null, and the bytes
@@ -2293,7 +2344,13 @@ export function generateGlue(
     emit("    options = source;");
     emit("    source = undefined;");
     emit("  }");
-    emit("  if (source === undefined || source === null) source = await __rhoReadSibling();");
+    // The bytes-free call's answer: the embedded constant when the glue
+    // carries one, the sibling read when it ships beside its module.
+    if (opts?.inlineBytes !== undefined) {
+      emit("  if (source === undefined || source === null) source = __rhoInlineBytes;");
+    } else {
+      emit("  if (source === undefined || source === null) source = await __rhoReadSibling();");
+    }
   }
   emit("  const write = options.write ?? (() => {});");
   emit("  const read = options.read ?? (() => null);");
@@ -3684,6 +3741,7 @@ export function generateGlue(
     ...(hasReset ? { reset: true } : {}),
     ...(hasProcImports ? { process: true } : {}),
     ...(opts?.wasmName !== undefined ? { wasmName: opts.wasmName } : {}),
+    ...(opts?.inlineBytes !== undefined ? { inlineBytes: opts.inlineBytes } : {}),
     ...(dynamic !== undefined ? { dynamic } : {}),
     ...(hasTypeClasses
       ? {

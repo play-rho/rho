@@ -2944,8 +2944,13 @@ describe("built website", () => {
     // flat-boundary value-struct rows): 68.59 over the earlier batch's
     // union tree, then the const-generics chapters and the diagnostics
     // registry's E0244 row joined the copy — measures 71.12 on the
-    // composite's union; 72 records it.
-    assert.ok(gzipKb("spec-alias") < 72, "spec-alias grew past its budget");
+    // composite's union; 72 records it. The unrun-leg drift healed again
+    // on this lane's re-run: master's build (the landings since the 72
+    // record — the const-generics chapters' completion, the panic mode's
+    // modules section — rode in while the Chrome-needing file went
+    // unrun) answers 73.96, and the project-features paragraph joins
+    // beside them — measures 74.21; 76 records it.
+    assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy

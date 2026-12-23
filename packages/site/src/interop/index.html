@@ -180,9 +180,12 @@ fn main() -> i32 {
           <p data-i18n="build.lede">
             One command writes the module, the glue, and the declarations beside it — and the
             glue's load() reads its sibling library.wasm itself when called without the bytes
-            (Node fs or fetch). The two files below are what the command generates for the demo
-            module above — the build compiled that module to produce them, and the test suite
-            checks them against a fresh compile.
+            (Node fs or fetch). A small module can ride one file instead:
+            <code>--inline-max-bytes &lt;N&gt;</code> (or <code>[web] inline-max-bytes</code>)
+            embeds a module that fits the threshold as base64 in the glue — no sibling fetch, the
+            .wasm still written beside it. The two files below are what the command generates for
+            the demo module above — the build compiled that module to produce them, and the test
+            suite checks them against a fresh compile.
           </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> rho build library.rho --web

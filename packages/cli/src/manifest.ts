@@ -366,6 +366,16 @@ export interface WebConfig {
    * Err value), so the arm's shape does not depend on the mode.
    */
   results?: Record<string, string>;
+  /**
+   * The `--inline-max-bytes` threshold (`web.inline-max-bytes`): a `--web`
+   * glue whose built module is at or below this many bytes embeds the
+   * module as one base64 constant and instantiates from it — one
+   * self-contained file, no sibling `.wasm` fetch at load. The default is
+   * 0: never inline, the sibling-file shape. The module artifact still
+   * lands beside the glue either way; the threshold names only what the
+   * GLUE reads. `rho build --inline-max-bytes <N>` overrides the key.
+   */
+  inlineMaxBytes?: number;
 }
 
 /**
@@ -1428,9 +1438,16 @@ function parseWebSection(filePath: string, table: Record<string, TomlValue | und
         results[name] = mode;
       }
       web.results = results;
+    } else if (key === "inline-max-bytes") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+        throw new ManifestError(
+          `${disp(filePath)}: 'web.inline-max-bytes' must be a non-negative integer (the byte threshold a --web glue embeds the module at), found ${typeName(value)}`,
+        );
+      }
+      web.inlineMaxBytes = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars, results`,
+        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars, results, inline-max-bytes`,
       );
     }
   }
