@@ -75,7 +75,7 @@ caught it). The convention is repo law, commented at the splice sites.
 |---|---|---|---|
 | `/` | `src/index.html` (decorated) | `landing.ts` (cards, live bench table) | landing sections law, lab-table pin, math/imgkit anti-stale, `?selftest` browser run, language toggle |
 | `/docs/` | `src/docs/index.html` | docs-cards | the hub's five cards resolve; budget row |
-| `/docs/guide/` | `src/guide/index.html` | docs-cards | every card compiles and runs; tooling section (relocated from the landing) |
+| `/docs/guide/` | `src/guide/index.html` (the `@guide-blocks` marker; the body renders from the typed block model — contract 10) | docs-cards | every card compiles and runs, the corpus test holds the model honest; tooling section (relocated from the landing) |
 | `/docs/spec/` | `src/spec/index.html` (decorated) | docs-cards + outline | cards run, outline lands and sticks, ports pinned against the spec's reference sections |
 | `/docs/spec/style/` | `spec/style.md` | docs-cards | renders the repo's style guide |
 | `/docs/interop/` | `src/interop/index.html` + generated glue/d.ts | interop demo (worker) | real vite-plugin build; rows from `rho_abi`; edited module recompiles; extern-bound card is `data-static` |
@@ -152,6 +152,45 @@ route, landing `?selftest` compiling and running every card and benchmark).
    chunk), not a reason to shave bytes; work that legitimately moves a
    number records the measurement in the ceiling comment and bumps once.
 9. **A11y is pinned, not aspirational** — see the requirements in section c.
+10. **The guide page is data** (`src/assets/guide-blocks.ts`, rendered by
+   `guide-render.ts` at build): eight block kinds (`h`, `p`, `list`,
+   `code`, `table`, `note`, `rho`, `quiz`), the prose riding the guide's
+   copy layer by key in both languages. The corpus test
+   (`test/guide-corpus.test.mjs`) is the page's honesty pin, in the
+   `tests/examples` manner — expectations live in the model, never in
+   comments and never read back from the rendered HTML: every `rho`
+   card compiles and runs through the real compiler against its stated
+   result (and stdout, where the card states one), leak-free; every
+   number the prose quotes recomputes against the model's fact table;
+   the rendered card markers carry exactly the source the suite
+   compiles. A quiz carries exactly one keyed answer, keyed in the
+   model; the page's engine grades from that table, and the shipped
+   markup carries no trace of which choice is right (an attribute,
+   class or marker naming it fails the corpus test).
+11. **The io lesson's stdin has two doors, one lesson.** Where the engine
+   carries the JSPI pair (`jspiAvailable()`: both `WebAssembly.promising`
+   and `WebAssembly.Suspending`), the `fd_read` shim suspends, the run
+   worker asks the page for each line the buffered stdin cannot serve,
+   and the lesson opens a terminal line while the run waits. Where it
+   does not, the pre-filled stdin form stays. Bytes already handed over
+   serve synchronously (a program reading a full buffer never
+   suspends); the run cap covers the run's compute, not the visitor's
+   typing (the timer retires while a line request is open and restarts
+   on the reply); and the visitor program never runs on the page thread
+   — no in-place fallback, a page without workers reports the refusal.
+   The Chrome leg pins the door the engine chose against the markup's
+   own offer.
+12. **The three named time caps** (`src/assets/runner.ts`): the engine
+   download (`DOWNLOAD_LIMIT_MS`, raced — a hung fetch refuses with the
+   download-cap message, the one ceiling a network can breach on an
+   otherwise fine machine), the compile (`COMPILE_LIMIT_MS`, the
+   page-thread compile's checked ceiling — a breach reports the
+   compile-cap line and never starts the run; a compile that never
+   returns freezes the page as it always has, the honest limit of a
+   synchronous compile) and the run (`RUN_LIMIT_MS`, the worker
+   termination — named for what it covers and covering only the run).
+   Each cap's message is its own copy key (`card.cap.*`), pinned in both
+   languages by `test/runner.test.mjs`.
 
 ## c. Design system
 
@@ -311,41 +350,41 @@ table below mirrors it.
 | `docs-cards` (the docs engine, shared by six pages) | 6 |
 | `card-tools` (copy button) | 2 |
 | `std-units` (unit mapping, card fetch, embedded-sources planner) | 10 |
-| `core` (@play-rho/playground's compile/run/boundary core) | 12 |
+| `core` (@play-rho/playground's compile/run/boundary core) | 18 |
 | `scalars` (interop boundary scalars) | 3 |
-| `runner` (worker bootstrap + time limit) | 2 |
+| `runner` (worker bootstrap + the caps) | 2 |
 
 **Route chunks (one per page, engine + copy + page data):**
 
 | Chunk | Ceiling |
 |---|---|
-| `guide` | 76 |
+| `guide` | 90 |
 | `docs` (the hub) | 4 |
-| `spec` | 72 |
-| `spec-style` | 10 |
-| `spec-alias` | 48 |
-| `examples` | 139 |
+| `spec` | 74 |
+| `spec-style` | 11 |
+| `spec-alias` | 76 |
+| `examples` | 172 |
 | `std` (the index) | 56 |
-| `std-unit-copy` (the units' generated shared copy layer) | 8 |
-| `/std/<unit>/` chunks, total over all 45 units | 680 |
-| — per-unit ceilings: geom 34, nn 29, text 40, inflate 22, json 31, regex 23, math 29 | |
-| `api` | 136 |
+| `std-unit-copy` (the units' generated shared copy layer) | 12 |
+| `/std/<unit>/` chunks, total over all shipped units | 650 |
+| — per-unit ceilings: parallel 26, text 48, unicode 62, json 42, toml 38, regex 24, math 43 | |
+| `api` | 182 |
 | `bench` | 48 |
-| `changelog` | 182 |
+| `changelog` | 252 |
 | `interop` | 36 |
 | `playground` | 328 |
-| `playground-examples` | 66 |
-| `std-sources` (the playground's embedded unit sources) | 380 |
+| `playground-examples` | 79 |
+| `std-sources` (the playground's embedded unit sources) | 690 |
 
 **Workers, the compiler bundle and the stylesheet:**
 
 | Asset | Ceiling |
 |---|---|
-| `run-worker` / `interop-worker` / `live-worker` | 5 / 5 / 7 |
-| `compiler.js` (esbuild bundle) | 266 |
+| `run-worker` / `interop-worker` / `live-worker` | 18 / 9 / 10 |
+| `compiler.js` (esbuild bundle) | 398 |
 | `site.css` | 36 |
 
-`search-index.json` carries its ceiling in the suite (76 KB gzip): it grows
+`search-index.json` carries its ceiling in the suite (140 KB gzip): it grows
 with pages, sections and documented std items, one entry each.
 
 ## f. Open work
