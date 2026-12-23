@@ -9464,6 +9464,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   now stay English under either chrome, and the heading-hash, slug-parity
   and bullet-count pins that held the twins together leave with them.
 
+### Changed
+
+- **std/regex's search scratch is built once per `Regex`** — the Pike
+  VM's scratch (the prog-x-slots working memory) rides on the compiled
+  `Regex` instead of being rebuilt by every public call: `isMatch` pays
+  1 allocation per call instead of 9, `find` 4 instead of 12, `findAll`
+  8 instead of 16, `replaceAll` 38 instead of 46 (std/memory's allocator
+  counters, deterministic and engine-independent). Correctness is
+  unchanged — every battery row is byte-identical; the engine never
+  calls user code, so one `Regex` has at most one driver and the reuse
+  needs no pool.
+
+### Fixed
+
+- **the wide-array disposal walk leaked its element buffers** — an
+  `Array[f64]`/`Array[i64]` (and the other wide-element arrays) grown to
+  its large-class capacity leaked its buffer on drop: the walk stated
+  the small class's byte width, so the exact-class free lists never saw
+  the block back (818 pages leaked per 20,000 create/fill/drop cycles
+  against the `Array[i32]` twin's 0). The disposal walk now names each
+  array's element width through the one tag function every
+  array-building site shares, the GC shape table carries the wide tag,
+  and the leak probe's 20k churn cycle reports 0 pages.
+
 ## [0.1.0] - 2026-12-11
 
 The first language release. rho was restarted from scratch — the two earlier lines of
