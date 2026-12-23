@@ -155,7 +155,8 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // the canonical encoding of the shape (its own fields with nested
   // composites spelled out recursively), never a compiler mangled name:
   // two builds that name the same struct produce the same key, and the
-  // recorded hash is the structural identity the later slice's registry
+  // recorded hash is the structural identity the type registry (the link
+  // record's rows, resolved at instantiation — spec/abi.md chapter 6)
   // matches on.
 
   interface PoolEntry {

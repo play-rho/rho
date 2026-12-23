@@ -73,7 +73,9 @@ them is the package version.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
-  restart and rides the prologue's trailing u16s. A core change is
+  restart and rides the prologue's trailing u16s; the first addition rides
+  **1.1** — the type registry's intern and the provider reserve's registry
+  region (chapter 6). A core change is
   additive within a major (`coreMinor` rises) and breaking across it
   (`coreMajor` rises, and `abiMajor` rises with it — a new core contract
   is a new module format).
@@ -328,8 +330,8 @@ doors ride the lists the consumer's link prunes from: every function's
 callee set and the data segments it reads, then the module-level kept
 segments, and last the type-registry rows — every pool node's runtime
 tag beside its tag-free structural hash, the pair two separately
-compiled modules compute identically for one shape (chapter 6's link
-law spells what a consumer does with them). A program module writes no
+compiled modules compute identically for one shape (chapter 6's
+registry law spells what the chain does with them). A program module writes no
 link record: its section ends at the optional records.
 
 **The core record** (kind 10, library builds only) names the `rho.core`
@@ -594,15 +596,21 @@ byte-packed array. Every named type a module declares — structs, enums,
 tuples, closure capture layouts — mints the next id from 16 in its own
 compile; the supply is capped at 65536 (the tag word's low half), and
 exceeding it is a compile-time crash, never silent corruption. IDs are
-per-module: generics monomorphize per module — each instantiation of a
-generic gets its own layout and its own id, and the section's composite
-kinds carry the canonical mangled key (`Pair[i32, string]`) so a consumer
-spells the type without re-deriving it. *In flight:* the shared registry a
-dynamic link deduplicates ids through — type identity resolved at
-instantiation (`rho.core.register_type`) by the structural hash the link
-record's registry rows carry — is the handle wave's work; today every
-module owns its id space, and the link's doors cross the flat kinds only
-(chapter 6's case (b)), which need no id agreement.
+per-module — a module's own code and its objects' headers carry its own
+tags, always — and the CROSS-MODULE identity is the registry's (chapter
+6): at instantiation, every linked module's link-record registry rows —
+each pool node's runtime tag beside its tag-free structural content hash —
+resolve through the core instance's intern, and a type two separately
+compiled modules describe answers ONE canonical id, keyed by the
+structural content hash of the type (the type pool's node spelling, never
+a compiler's mangled name). Generics monomorphize per module — each
+instantiation of a generic gets its own layout and its own id, and the
+section's composite kinds carry the canonical mangled key
+(`Pair[i32, string]`) so a consumer spells the type without re-deriving
+it. The link's doors cross the flat kinds only (chapter 6's case (b)),
+whose heap shapes are the built-in tags above — a flat crossing needs no
+id agreement; the canonical ids are the identity a composite crossing and
+the handle surface read.
 
 **Tuples** are structs: anonymous, positional fields named `"0"`, `"1"`,
 ..., same heap layout, same reference-counting, same disposal walk; the
@@ -1010,6 +1018,33 @@ readable section or link record refuses naming the rebuild
 (`rho build --lib`). Chapter 9 carries what the build writes and what
 `rho run` chains.
 
+**The type registry.** A linked chain resolves its cross-module type
+identity at instantiation, through the core instance. The provider build
+exports `__rho_core_register_type(hash: i64) -> i32` beside its identity
+export — the intern over the STRUCTURAL CONTENT HASH of a shape (chapter
+2's link record carries every pool node's hash beside its module-local
+tag), never a mangled name and never a tag. The chain's loader walks the
+linked modules' registry rows against it in load order: the first
+presentation of a hash mints the next canonical id — ids start at 16, the
+same base a compile's own ids mint from — and every later presentation of
+the same hash answers the same id, so a type two separately compiled
+modules describe resolves to ONE canonical id no matter which module
+claimed it first or what tags their own code carries. A module's own
+objects keep its local tags in the shared heap; the canonical ids are the
+identity the registry answers and a composite crossing reads. The state
+is the provider reserve's fixed region — the provider's own static data
+ends by the count cell at 40956 and the entries sit at 40960, 2048
+shapes of twelve bytes (hash low word, hash high word, id) below the
+dynamic window — zero-initialized, allocator-free, and never touched by a
+heap that starts at the window; a chain that names more shapes than the
+registry holds meets the intern's 0 answer and the loader refuses naming
+the count. The flat doors (case (b)) need none of this — their kinds are
+the built-in tags' shapes, and the hash agreement a door's signature
+already carries is the whole identity a raw crossing needs — so a chain
+of flat doors runs correctly against a core that predates the registry;
+a core lacking the export refuses a chain that registers naming the
+rebuild.
+
 ## 7 · Export naming {#naming}
 
 The export surface has three classes, and the law separates them:
@@ -1048,9 +1083,11 @@ The export surface has three classes, and the law separates them:
   `main` and its WASI-command `_start` wrapper (program
   builds), and the core surface's own names a dynamic library's import
   key carries: the registry helpers (chapter 3), the four runtime
-  globals, `memory`, and the core instance's identity export
+  globals, `memory`, the core instance's identity export
   `__rho_core_version() -> i64` (chapter 1's pair, packed major-high,
-  minor-low). The frozen six never gain a sibling by growing a parameter
+  minor-low), and the type registry's intern
+  `__rho_core_register_type(hash: i64) -> i32` (chapter 6 — the canonical
+  id a linked chain's shared types resolve to, 0 the failure report). The frozen six never gain a sibling by growing a parameter
   or changing an answer's meaning — that is an `abiMajor` (chapter 1's
   versioning law); a new specification export joins the list additively,
   a `abiMinor` rise. A scalar-only static module in default mode carries
@@ -1405,7 +1442,10 @@ chain aims — each pool's base and the heap start the shared bump pointer
 starts above — and the prune's counts), and the application's own module,
 whose import section names the reached doors. **`rho run`** reads the
 manifest and chains the load: one core instance (a core-provider build),
-then every pruned dependency against it, then the application — the
+then every pruned dependency against it, the chain's type identities
+resolved through the core instance's registry before the application
+instantiates (chapter 6 — a refusal there names the chain, never a run),
+then the application — the
 linked program's output is bit-identical to the all-source build's.
 **`[link] separate = ["name"]`** builds a SOURCE dependency as its own
 dynamic module (the dependency's own manifest's `[lib.instantiate]`
@@ -1536,7 +1576,15 @@ named in its row.
   all-source build's; an instantiation absent from the package's
   `[lib.instantiate]` list refuses naming the two fixes; a door the
   dependency's record does not carry, or whose hash disagrees, refuses
-  naming both sides; `rho abi` on the library reproduces the declarations
+  naming both sides; a consumer reaching two of a forty-export
+  dependency's doors links a module whose other thirty-eight export
+  bodies are three bytes `unreachable` and whose unreferenced data
+  segment (the const pool's, its only readers pruned) is gone whole;
+  the chain's shared types resolve through the registry — a core
+  provider instantiated in place interns both modules' registry rows and
+  a type two separately compiled modules describe (at DIFFERENT
+  module-local tags) answers ONE canonical id, a different shape a
+  different one; `rho abi` on the library reproduces the declarations
   its source build emits and prints the doors. These ride the CLI suite's
   `packages/cli/test/link.test.mjs`, the compiler's own
   `packages/compiler/test/link.test.ts`, and the packaged-artifact legs
