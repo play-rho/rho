@@ -21,6 +21,7 @@ import {
 import { statedRequires } from "../capabilities.js";
 import { Span } from "../span.js";
 import {
+  constArgText,
   EnumDef,
   FnSignature,
   RhoType,
@@ -236,27 +237,36 @@ return class extends Base {
     for (const item of module.items) {
       if (item.kind === "StructDecl" && this.isGenericDecl(item.typeParams)) {
         this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
+        this.validateConstParams(item);
         if (item.fields.length === 0) {
           this.warning(`struct '${item.name}' has no fields`, item.nameSpan);
         }
+        const constList = (item.constParams ?? []).map((c) => c.name);
         for (const field of item.fields) {
-          this.validateTypeExprInScope(field.type, item.typeParams!, `field '${field.name}' of struct '${item.name}'`, item.typeParamBounds);
+          this.validateTypeExprInScope(field.type, item.typeParams!, `field '${field.name}' of struct '${item.name}'`, item.typeParamBounds, constList);
         }
-        this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, item.fields.map((f) => f.type), "field");
+        // A const parameter is exempt from the mention law: it is never
+        // inferred, so nothing could determine it is not the valve the law
+        // answers — every instantiation spells it explicitly.
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        this.requireParamsUsed(item.name, item.nameSpan, inferable, item.fields.map((f) => f.type), "field");
       } else if (item.kind === "EnumDecl" && this.isGenericDecl(item.typeParams)) {
         this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
+        this.validateConstParams(item);
         if (item.variants.length === 0) {
           this.error(`enum '${item.name}' has no variants`, item.nameSpan);
         }
+        const constList = (item.constParams ?? []).map((c) => c.name);
         const payloadTypes: TypeExpr[] = [];
         for (const variant of item.variants) {
           this.lintName(variant.name, variant.nameSpan, "member");
           for (const payload of variant.payload ?? []) {
             payloadTypes.push(payload);
-            this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`, item.typeParamBounds);
+            this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`, item.typeParamBounds, constList);
           }
         }
-        this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, payloadTypes, "variant payload");
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        this.requireParamsUsed(item.name, item.nameSpan, inferable, payloadTypes, "variant payload");
       }
     }
 
@@ -466,7 +476,26 @@ return class extends Base {
    * with well-formed arguments, or one of the declaration's type parameters
    * (which never takes arguments of its own).
    */
-  validateTypeExprInScope(te: TypeExpr, params: string[], where: string, bounds?: TypeParamBound[]): void {
+  validateTypeExprInScope(
+    te: TypeExpr,
+    params: string[],
+    where: string,
+    bounds?: TypeParamBound[],
+    constParams?: readonly string[],
+  ): void {
+    if (te.kind === "ConstArgTypeExpr") {
+      this.validateConstArgExpr(te.expr, params, where);
+      return;
+    }
+    if (te.kind === "ArrayTypeExpr") {
+      // A constant-expression length validates the names it reads (const
+      // items and const parameters in scope); the element keeps the
+      // declaration-time law it always had.
+      if (te.lengthExpr !== undefined) {
+        this.validateConstArgExpr(te.lengthExpr, params, where);
+      }
+      return;
+    }
     if (te.kind === "DynTypeExpr") {
       if (!this.traits.has(te.name)) {
         this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0206");
@@ -474,7 +503,7 @@ return class extends Base {
       return;
     }
     if (te.kind === "TupleTypeExpr") {
-      for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where, bounds);
+      for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where, bounds, constParams);
       return;
     }
     if (te.kind !== "NamedType") return;
@@ -482,6 +511,15 @@ return class extends Base {
     if (params.includes(te.name)) {
       if (te.typeArgs.length > 0) {
         this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0220");
+      }
+      // A bare CONST parameter in a type slot: it names a value, not a type
+      // — its slots are the const-argument positions.
+      if (constParams?.includes(te.name) === true && te.typeArgs.length === 0) {
+        this.error(
+          `'${te.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${te.name}]', '[f64; ${te.name}]') (E0239)`,
+          te.span,
+          "E0239",
+        );
       }
       return;
     }
@@ -530,6 +568,46 @@ return class extends Base {
             "E0220",
           );
         }
+        // The argument list maps onto the parameters IN WRITTEN ORDER: a
+        // type slot validates as a type, a `const` slot as a constant
+        // expression (a bare name reading a const parameter of this
+        // declaration or a registered const item).
+        const declConstNames = this.constParamNameSet(decl);
+        const declConstList = (decl.constParams ?? []).map((c) => c.name);
+        for (let i = 0; i < te.typeArgs.length; i++) {
+          const arg = te.typeArgs[i]!;
+          if (declConstNames.has(decl.typeParams![i]!)) {
+            if (arg.kind === "ConstArgTypeExpr") {
+              this.validateConstArgExpr(arg.expr, params, where);
+              continue;
+            }
+            if (arg.kind === "NamedType" && arg.typeArgs.length === 0) {
+              if (this.consts.has(arg.name) || (constParams !== undefined && constParams.includes(arg.name))) {
+                continue;
+              }
+              if (params.includes(arg.name)) {
+                // The name IS a parameter of the enclosing declaration, but
+                // a plain type parameter: a dimension is a value, not a
+                // type — the declaration spells the const head.
+                const owner = where.includes("of function") ? "the function" : "the declaration";
+                this.error(
+                  `'${arg.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of ${owner} — a dimension is a value, not a type: declare it 'const ${arg.name}: i32' on ${owner} to take the constant (E0239)`,
+                  arg.span,
+                  "E0239",
+                );
+                continue;
+              }
+            }
+            this.error(
+              `the slot fills '${decl.typeParams![i]}', a const parameter of '${te.name}', and takes a constant expression — a literal, a const item, or arithmetic over those (E0239)`,
+              arg.span,
+              "E0239",
+            );
+            continue;
+          }
+          this.validateTypeExprInScope(arg, params, where, bounds, declConstList);
+        }
+        return;
       } else if (arity === undefined) {
         this.error(this.notGenericOrUnknown(te.name, ` in ${where}`), te.span);
       } else if (te.typeArgs.length !== arity) {
@@ -551,6 +629,68 @@ return class extends Base {
       "E0200",
       { data: { fix: "rename", name: te.name } },
     );
+  }
+
+  /**
+   * The declaration-time scalar law of a generic struct/enum's `const`
+   * parameters: each declares one of the const-scalar families (the integer
+   * widths, `bool`, `char`), the same law a `const` fn parameter runs at
+   * its registration.
+   */
+  validateConstParams(decl: StructDecl | EnumDecl): void {
+    for (const c of decl.constParams ?? []) {
+      this.constParamScalarType(c.type, c.type.span, decl.name);
+    }
+  }
+
+  /**
+   * Declaration-time validation of a constant expression written in a type
+   * position (`[f64; SIZE * 2]`'s length, a const slot's argument): every
+   * name it reads must be a const parameter of the declaration or a
+   * registered constant, and every form must be one the const-argument law
+   * folds (the literals, the negation, the arithmetic/bitwise operators).
+   * The resolution-time fold carries the value law; this pass is what a
+   * dead declaration reports.
+   */
+  validateConstArgExpr(expr: Expr, params: string[], where: string): void {
+    switch (expr.kind) {
+      case "IntLitExpr":
+      case "FloatLitExpr":
+      case "BoolLitExpr":
+      case "CharLitExpr":
+        return;
+      case "UnaryExpr":
+        this.validateConstArgExpr(expr.operand, params, where);
+        return;
+      case "BinaryExpr":
+        this.validateConstArgExpr(expr.left, params, where);
+        this.validateConstArgExpr(expr.right, params, where);
+        return;
+      case "IdentExpr":
+        if (params.includes(expr.name) || this.consts.has(expr.name)) return;
+        this.error(
+          `'${expr.name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0239)`,
+          expr.span,
+          "E0239",
+        );
+        return;
+      case "PathExpr": {
+        const name = expr.segments.join(".");
+        if (this.consts.has(name)) return;
+        this.error(
+          `'${name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0239)`,
+          expr.span,
+          "E0239",
+        );
+        return;
+      }
+      default:
+        this.error(
+          `this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0239)`,
+          expr.span,
+          "E0239",
+        );
+    }
   }
 
   /**
@@ -768,15 +908,20 @@ return class extends Base {
     }
     if (typeExpr.kind === "ArrayTypeExpr") {
       // The fixed-array type `[T; N]`: an inline, unboxed sequence of exactly
-      // N elements. The parser guarantees a plain positive integer literal
-      // for N — or the associated-const projection `T.CAP`, which resolves
-      // per instantiation through the head's bound traits and lands the
-      // value in `length` (the resolved fields the downstream passes read).
-      // `[T; 0]` is refused here (an inline group of zero elements
-      // has no layout to name). The element law is the value-struct
-      // eligibility law extended: non-heap T only, checked at EVERY
-      // resolution site — declarations, annotations, parameters, and every
-      // generic instantiation re-resolves its field types through here.
+      // N elements. The length is a plain positive integer literal — or one
+      // of the three constant spellings the length law carries: the
+      // associated-const projection `T.CAP` (resolved per instantiation
+      // through the head's bound traits), or a constant expression over a
+      // `const` item or a `const` parameter of the enclosing declaration
+      // (`[f64; SIZE * 2]`, `[f64; N]` — folded under the const-argument
+      // law). Every spelling lands the value in `length` (the resolved
+      // fields the downstream passes read), so the lowering sees the fixed
+      // array it always did. `[T; 0]` is refused here (an inline group of
+      // zero elements has no layout to name). The element law is the
+      // value-struct eligibility law extended: non-heap T only, checked at
+      // EVERY resolution site — declarations, annotations, parameters, and
+      // every generic instantiation re-resolves its field types through
+      // here.
       if (typeExpr.lengthProj !== undefined) {
         const n = this.assocConstValue(
           typeExpr.lengthProj.head,
@@ -784,6 +929,26 @@ return class extends Base {
           typeExpr.lengthProj.memberSpan,
         );
         if (n === undefined) return { kind: "error" };
+        typeExpr.length = n;
+        typeExpr.lengthText = String(n);
+      } else if (typeExpr.lengthExpr !== undefined) {
+        const lengthI32 = this.ctx.i32;
+        const folded = this.foldConstArgExpr(
+          typeExpr.lengthExpr,
+          lengthI32,
+          typeExpr.lengthExpr.span,
+          "the fixed-array length",
+        );
+        if (folded === undefined) return { kind: "error" };
+        const n = Number(folded.value);
+        if (!(n >= 1)) {
+          this.error(
+            `the fixed-array length folds to ${constArgText(folded)} — a fixed array holds at least one element (E0239)`,
+            typeExpr.lengthExpr.span,
+            "E0239",
+          );
+          return { kind: "error" };
+        }
         typeExpr.length = n;
         typeExpr.lengthText = String(n);
       }
@@ -811,6 +976,17 @@ return class extends Base {
       }
       return this.ctx.fixArrayType(elem, typeExpr.length);
     }
+    if (typeExpr.kind === "ConstArgTypeExpr") {
+      // A constant expression written where a TYPE was the slot's answer:
+      // the const slots are the ones that take constants (`Mat[3, 4]`, the
+      // fixed-array length), and this is not one.
+      this.error(
+        `a constant expression names a value, not a type — this slot takes a type; the constant belongs at a const-argument position ('Mat[3, 4]', '[f64; N]') (E0239)`,
+        typeExpr.span,
+        "E0239",
+      );
+      return { kind: "error" };
+    }
     if (typeExpr.name === "Self" && this.currentSelfType !== undefined) {
       return this.currentSelfType;
     }
@@ -818,6 +994,17 @@ return class extends Base {
     if (typeExpr.typeArgs.length === 0 && this.typeBindings !== undefined) {
       const bound = this.typeBindings.get(typeExpr.name);
       if (bound !== undefined) return bound;
+      // A bare const parameter spelled where a TYPE was the slot's answer:
+      // it names a value (`Mat[N]`, `[f64; N]` are its slots), so the
+      // refusal says so instead of the plain unknown-type voice.
+      if (this.constBindings?.has(typeExpr.name) === true) {
+        this.error(
+          `'${typeExpr.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${typeExpr.name}]', '[f64; ${typeExpr.name}]') (E0239)`,
+          typeExpr.span,
+          "E0239",
+        );
+        return { kind: "error" };
+      }
     }
     // A bare ASSOCIATED name (`Item` inside the trait's own requirement
     // signatures): the active trait context answers it through the impl
@@ -990,7 +1177,11 @@ return class extends Base {
         if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Slice[${typeName(elem)}] elements`)) return { kind: "error" };
         return this.ctx.sliceType(elem);
       }
-      // A use site of a user-generic type: instantiate it (cached).
+      // A use site of a user-generic type: instantiate it (cached). The
+      // argument list maps onto the parameters IN WRITTEN ORDER — a type
+      // slot takes a type, a `const` slot a constant expression (the
+      // const-argument law) — and each distinct argument tuple, constants
+      // included, is its own instance.
       const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
       if (genericDecl !== undefined) {
         if (typeExpr.typeArgs.length !== genericDecl.typeParams!.length) {
@@ -1001,18 +1192,28 @@ return class extends Base {
           );
           return { kind: "error" };
         }
-        const args = typeExpr.typeArgs.map((te) => this.resolveTypeExpr(te));
-        if (args.some((a) => a.kind === "error")) return { kind: "error" };
-        return this.instantiateUserType(genericDecl, args, typeExpr.span);
+        const slots = this.resolveTypeArgSlots(
+          genericDecl,
+          typeExpr.typeArgs,
+          typeExpr.span,
+          `the type arguments of '${genericDecl.name}'`,
+        );
+        if (slots === undefined) return { kind: "error" };
+        if (slots.args.some((a) => a.kind === "error")) return { kind: "error" };
+        return this.instantiateUserType(genericDecl, slots.args, typeExpr.span, slots.constArgs);
       }
       this.error(this.notGenericOrUnknown(typeExpr.name, ""), typeExpr.span);
       return { kind: "error" };
     }
     // A bare use of a user-generic type: usable only with explicit arguments.
+    // The fix's spelling names every parameter's kind: a type slot its
+    // parameter, a const slot a placeholder constant.
     const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
     if (genericDecl !== undefined) {
+      const constNames = this.constParamNameSet(genericDecl);
+      const slots = genericDecl.typeParams!.map((p) => (constNames.has(p) ? "<const>" : p)).join(", ");
       this.error(
-        `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${genericDecl.typeParams!.join(", ")}]' with concrete types`,
+        `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${slots}]' with concrete types (and constants at its const positions)`,
         typeExpr.span,
         "E0220",
       );

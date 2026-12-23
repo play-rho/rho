@@ -96,6 +96,19 @@ return class extends Base {
         this.checkExpr(expr.elems[0]!, undefined);
         if (n === undefined) return { kind: "error" };
         expr.repeat.count = n;
+      } else if (expr.repeat.countExpr !== undefined) {
+        // A constant-expression count (`[0.0; N]`, `[0.0; SIZE * 2]`)
+        // folds per instantiation under the const-argument law and lands
+        // in `count`, exactly like the projection spelling above.
+        const folded = this.foldConstArgExpr(
+          expr.repeat.countExpr,
+          this.ctx.i32,
+          expr.repeat.countExpr.span,
+          "the repeat count",
+        );
+        this.checkExpr(expr.elems[0]!, undefined);
+        if (folded === undefined) return { kind: "error" };
+        expr.repeat.count = Number(folded.value);
       }
       const count = expr.repeat.count;
       if (count === 0 || !Number.isSafeInteger(count)) {
@@ -411,13 +424,22 @@ return class extends Base {
         checkBase(undefined);
         return { kind: "error" };
       }
-      const args = expr.typeArgs.map((te) => this.resolveTypeExpr(te));
-      if (args.some((a) => a.kind === "error")) {
+      // The literal's argument list maps onto the parameters IN WRITTEN
+      // ORDER: a type slot takes a type, a `const` slot a constant
+      // expression (the const-argument law). Each distinct tuple — constants
+      // included — is its own instance.
+      const slots = this.resolveTypeArgSlots(
+        genericDecl,
+        expr.typeArgs,
+        expr.nameSpan,
+        `the type arguments of '${genericDecl.name}'`,
+      );
+      if (slots === undefined || slots.args.some((a) => a.kind === "error")) {
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         checkBase(undefined);
         return { kind: "error" };
       }
-      const instantiated = this.instantiateUserType(genericDecl, args, expr.nameSpan);
+      const instantiated = this.instantiateUserType(genericDecl, slots.args, expr.nameSpan, slots.constArgs);
       if (instantiated.kind !== "struct") {
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         checkBase(undefined);

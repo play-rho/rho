@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0239` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0239 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the const-generic-argument family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0240` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1688,6 +1688,40 @@ fn main() {
 
 ```text
 main.rho:2:3: error[E0238]: 'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
+```
+
+<a id="E0239"></a>
+
+### E0239 — const-generic-argument
+
+`E0239` · type checker · const generic arguments
+
+a `const` parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the `[3, 4]` of `Mat[3, 4]`, the length of `[f64; N]`) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero
+
+**Cause.** a const argument is a compile-time VALUE the instantiation is built from: each distinct argument tuple is its own instance (the mangled key spells the value), so the argument must fold to one number the parameter's declared width holds — a literal, a `const` item, a `const` parameter of the enclosing declaration, or arithmetic over those. Nothing runtime-shaped can answer, a constant is never inferred from a call's arguments, and a float (or a string) has no value identity a type can pin
+
+**Fix.** spell a constant expression of the parameter's declared type — an integer, bool or char literal, a `const` item, arithmetic over those — and declare the const parameter over an integer type, bool or char; a method takes the const parameter from the type its impl targets
+
+**Example message.**
+
+```text
+the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0239)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct Row[const N: i32] { xs: [f64; N] }
+fn main() -> i32 {
+  let n = 4;
+  let r: Row[n] = Row { xs: [0.0; 4] };
+  return 0;
+}
+```
+
+```text
+main.rho:4:14: error[E0239]: the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0239)
+main.rho:1:38: error[E0239]: the fixed-array length: the name 'N' (it names no constant in scope) — a const argument must be a literal of the parameter's scalar type, a const item, a const parameter of the enclosing declaration, or an arithmetic expression over those (E0239)
 ```
 
 <a id="E0900"></a>

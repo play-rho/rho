@@ -982,6 +982,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0239",
+    name: "const-generic-argument",
+    phase: "type checker",
+    family: "const generic arguments",
+    summary:
+      "a `const` parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the `[3, 4]` of `Mat[3, 4]`, the length of `[f64; N]`) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero",
+    cause:
+      "a const argument is a compile-time VALUE the instantiation is built from: each distinct argument tuple is its own instance (the mangled key spells the value), so the argument must fold to one number the parameter's declared width holds — a literal, a `const` item, a `const` parameter of the enclosing declaration, or arithmetic over those. Nothing runtime-shaped can answer, a constant is never inferred from a call's arguments, and a float (or a string) has no value identity a type can pin",
+    fix:
+      "spell a constant expression of the parameter's declared type — an integer, bool or char literal, a `const` item, arithmetic over those — and declare the const parameter over an integer type, bool or char; a method takes the const parameter from the type its impl targets",
+    example:
+      "the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0239)",
+    repro: {
+      source:
+        'struct Row[const N: i32] { xs: [f64; N] }\nfn main() -> i32 {\n  let n = 4;\n  let r: Row[n] = Row { xs: [0.0; 4] };\n  return 0;\n}',
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1271,8 +1289,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate) and the next checker family takes the table's next code",
-    next: "E0239",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0239 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the const-generic-argument family) and the next checker family takes the table's next code",
+    next: "E0240",
   },
   {
     prefix: "E03",

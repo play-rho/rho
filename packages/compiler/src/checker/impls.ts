@@ -1,8 +1,10 @@
 // The type checker, impl collection: operator/Drop/Show/From/ToJson/FromJson impls and their lookup helpers, the impl-ownership laws (the module law, the partial inherent impls, coherence, the orphan rule) and the ext blocks — Checker members moved verbatim from checker.ts.
 
-import { ExtDecl, FnDecl, ImplDecl, Module, TraitDecl, TypeExpr } from "../ast.js";
+import { ConstParamDecl, ExtDecl, FnDecl, ImplDecl, Module, TraitDecl, TypeExpr } from "../ast.js";
 import { Span } from "../span.js";
 import {
+  ConstArgValue,
+  constArgText,
   FnSignature,
   RhoType,
   isSlice,
@@ -258,8 +260,61 @@ return class extends Base {
     // that permutes them reads as a different impl than it writes.
     const free: boolean[] = [];
     const fixed: (RhoType | undefined)[] = [];
+    const fixedConst: (ConstArgValue | undefined)[] = [];
+    const constParamDecls = new Map<string, ConstParamDecl>();
+    for (const c of genericDecl.constParams ?? []) constParamDecls.set(c.name, c);
     let patternOk = true;
     targetTe.typeArgs.forEach((arg, i) => {
+      const constParam = constParamDecls.get(params[i]!);
+      if (constParam !== undefined) {
+        // A const position: the free spelling is the position's own
+        // parameter name, the fixed one a constant expression folded under
+        // the const-argument law — the value is part of the pattern, and
+        // arithmetic that spells one value fixes exactly that value.
+        if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === params[i]) {
+          free.push(true);
+          fixed.push(undefined);
+          fixedConst.push(undefined);
+          return;
+        }
+        free.push(false);
+        fixed.push(undefined);
+        if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && params.includes(arg.name)) {
+          this.error(
+            `impl blocks for generic type '${baseName}' spell its parameters positionally: parameter '${arg.name}' stands at position ${params.indexOf(arg.name)}, so write it there ('impl ${baseName}[${params.join(", ")}]') or fix this position with a constant`,
+            arg.span,
+            "E0206",
+          );
+          fixedConst.push(undefined);
+          patternOk = false;
+          return;
+        }
+        if (arg.kind !== "ConstArgTypeExpr") {
+          this.error(
+            `the slot fills '${params[i]}', a const parameter of '${baseName}', and takes a constant expression — a type names nothing there (E0239)`,
+            arg.span,
+            "E0239",
+          );
+          fixedConst.push(undefined);
+          patternOk = false;
+          return;
+        }
+        const scalar = this.constParamScalarType(constParam.type, constParam.type.span, baseName);
+        if (scalar === undefined) {
+          fixedConst.push(undefined);
+          patternOk = false;
+          return;
+        }
+        const folded = this.foldConstArgExpr(arg.expr, scalar, arg.span, `the pattern of '${baseName}'`);
+        if (folded === undefined) {
+          fixedConst.push(undefined);
+          patternOk = false;
+          return;
+        }
+        fixedConst.push(folded);
+        return;
+      }
+      fixedConst.push(undefined);
       if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === params[i]) {
         free.push(true);
         fixed.push(undefined);
@@ -295,11 +350,20 @@ return class extends Base {
       if (!sameShape) continue;
       const sameTypes = entry.fixed.every((t: RhoType | undefined, i: number) => {
         const other = fixed[i];
+        const entryConst = entry.fixedConst?.[i];
+        const thisConst = fixedConst[i];
+        if (entryConst !== undefined || thisConst !== undefined) {
+          return (
+            entryConst !== undefined &&
+            thisConst !== undefined &&
+            constArgText(entryConst) === constArgText(thisConst)
+          );
+        }
         return t === undefined ? other === undefined : other !== undefined && typesEqual(t, other);
       });
       if (sameTypes) {
         this.error(
-          `two inherent impls of '${baseName}' spell the same pattern ('${this.implHeaderSpelling(baseName, free, fixed, params)}') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one`,
+          `two inherent impls of '${baseName}' spell the same pattern ('${this.implHeaderSpelling(baseName, free, fixed, params, fixedConst)}') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one`,
           decl.span,
           "E0200",
           { data: { fix: "remove-impl" } },
@@ -324,7 +388,7 @@ return class extends Base {
       seen.add(method.name);
     }
 
-    entries.push({ decl, free, fixed });
+    entries.push({ decl, free, fixed, fixedConst });
     this.genericImpls.set(baseName, entries);
   }
 
@@ -332,8 +396,18 @@ return class extends Base {
    * The header spelling of an inherent impl's pattern, for the diagnostics:
    * free positions print the type's parameter, fixed ones the concrete type.
    */
-  implHeaderSpelling(baseName: string, free: boolean[], fixed: (RhoType | undefined)[], params: string[]): string {
-    const args = free.map((f, i) => (f ? params[i]! : typeName(fixed[i]!)));
+  implHeaderSpelling(
+    baseName: string,
+    free: boolean[],
+    fixed: (RhoType | undefined)[],
+    params: string[],
+    fixedConst?: (ConstArgValue | undefined)[],
+  ): string {
+    const args = free.map((f, i) => {
+      if (f) return params[i]!;
+      const c = fixedConst?.[i];
+      return c !== undefined ? constArgText(c) : typeName(fixed[i]!);
+    });
     return `impl ${baseName}[${args.join(", ")}]`;
   }
 
@@ -350,7 +424,19 @@ return class extends Base {
     method: FnDecl,
     ownerParams: string[],
     ownerLabel: string,
+    ownerConstParams?: readonly string[],
   ): void {
+    // A method's own CONST parameter is not in this release: the method's
+    // own parameters infer from the call's arguments (the generic-method
+    // law), and a constant is a value no runtime argument can infer — the
+    // declaration refuses the form outright (E0239).
+    for (const c of method.constParams ?? []) {
+      this.error(
+        `method '${method.name}' cannot declare its own const parameter '${c.name}' — a method's own parameters infer from the call's arguments, and a constant is a value no runtime argument carries; put the const parameter on the type the impl (or the ext block) targets, or fix the constant at the call site`,
+        c.nameSpan,
+        "E0239",
+      );
+    }
     if (method.typeParams === undefined || method.typeParams.length === 0) return;
     const scope = [...ownerParams, ...method.typeParams];
     const seenOwn = new Set<string>();
@@ -819,6 +905,11 @@ return class extends Base {
         seenParams.add(tp);
       }
       this.validateTypeParamBounds(decl.typeParamBounds, `ext block of '${baseName}'`);
+      // The block's own const parameters carry the scalar law like a
+      // generic fn's: one of the const-scalar families.
+      for (const c of decl.constParams ?? []) {
+        this.constParamScalarType(c.type, c.type.span, `the ext block of '${baseName}'`);
+      }
 
       const methodNames = new Map<string, FnDecl>();
       for (const method of decl.methods) {
@@ -899,7 +990,7 @@ return class extends Base {
         // joins the per-call-site template table instead.
         for (const [methodName, method] of methodNames) {
           if (this.isGenericDecl(method.typeParams)) {
-            this.validateOwnTypeParams(method, blockParams, "ext block");
+            this.validateOwnTypeParams(method, blockParams, "ext block", decl.constParams?.map((c) => c.name));
             const byName = this.concreteGenericMethods.get(baseName) ?? new Map<string, FnDecl>();
             byName.set(methodName, method);
             this.concreteGenericMethods.set(baseName, byName);

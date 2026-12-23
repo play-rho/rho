@@ -32,6 +32,7 @@ import {
 import { Diagnostic, Span } from "../span.js";
 import {
   ArrayType,
+  ConstArgValue,
   DynType,
   EnumDef,
   EnumType,
@@ -390,6 +391,13 @@ export interface GenericImplEntry {
   free: boolean[];
   /** The resolved concrete type at a fixed position (`impl List[i32]`'s `i32`). */
   fixed: (RhoType | undefined)[];
+  /**
+   * The folded constant at a fixed CONST position (`impl Mat[3, 2]`'s `3`),
+   * parallel to the params — `undefined` at every type position and at a
+   * free const position. A const position matches by value: the pattern
+   * fixes the argument tuple's constant exactly.
+   */
+  fixedConst?: (ConstArgValue | undefined)[];
 }
 
 /**

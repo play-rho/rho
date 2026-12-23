@@ -1,7 +1,10 @@
 // The type checker, the plain-call dispatcher and overload-independent call resolution — Checker members moved verbatim from checker.ts.
 
-import { CallExpr, Expr, FieldExpr, IdentExpr, PathExpr } from "../ast.js";
-import { closestName } from "../span.js";
+import {
+  ConstArgTypeExpr,
+  IndexExpr,
+  TypeExpr, CallExpr, Expr, FieldExpr, IdentExpr, PathExpr } from "../ast.js";
+import { mergeSpans, closestName } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { FnSignature, RhoType, typeName } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
@@ -57,8 +60,30 @@ return class extends Base {
         if (genericFn !== undefined && !this.functions.has(name)) {
           return this.checkGenericFnCall(expr, genericFn, expected);
         }
-        const refused = this.refuseTypedCallOnNonGeneric(expr, name);
-        if (refused !== undefined) return refused;
+        // A LOCAL head whose bracket list carries only constant expressions
+        // is an index the postfix read as a typed call (`fns[0](3)` — a
+        // numeric index before a call stays an index): the list is
+        // rewritten onto the callee as the index read it spells, and the
+        // ordinary call path answers. A mixed list (a constant beside a
+        // type) keeps the typed-call refusal voice.
+        if (
+          this.lookupLocal(name) !== undefined &&
+          expr.typeArgs.length > 0 &&
+          expr.typeArgs.every((t) => t.kind === "ConstArgTypeExpr")
+        ) {
+          const first = expr.typeArgs[0] as ConstArgTypeExpr;
+          const indexCallee: IndexExpr = {
+            kind: "IndexExpr",
+            object: expr.callee,
+            index: first.expr,
+            span: mergeSpans(expr.callee.span, first.span),
+          };
+          delete (expr as unknown as { typeArgs?: TypeExpr[] }).typeArgs;
+          expr.callee = indexCallee;
+        } else {
+          const refused = this.refuseTypedCallOnNonGeneric(expr, name);
+          if (refused !== undefined) return refused;
+        }
         // The callee is neither a user name nor a local: the ordinary flow's
         // builtin dispatcher and undefined-name voice answer from here.
       }
