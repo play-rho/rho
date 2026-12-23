@@ -61,13 +61,125 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   declarations compile against item 80's test host and round-trip their
   members leak-free (the extern class round trip drives a recorded host
   object through methods, accessors, a static, a constructor and a
-  callback); the extern-handle kind rides ABI minor 1.6 (wire code 22 —
+  callback); the extern-handle kind rides ABI minor 1.7 (wire code 23 —
   the opaque host-object reference, distinct from the handle face's code
   21), records the `extern-handles` build policy in the capability list,
   and rides the boundary fuzz and the security corpus (the 2026-12-24
   review extension: 3,569 → 3,609 calls, the materialization law's
   refusals byte-identical in Node and headless Chrome, F10's door-naming
   fix pinned).
+
+- **several entry points over one runtime module: two entries share one
+  core instance** — the last tree-shaking slice closes the dynamic shape's
+  build: the consuming build walks the dynamic region and stages each
+  `[link] separate` entry module at its OWN 64 KiB window (the first at
+  the dynamic base, each next at the first page boundary past the previous
+  module's static data), relocates the application above every window, and
+  `rho run` chains the load over ONE core provider instance — the core
+  instantiated once, every entry and the app instantiated against its
+  exports and its one shared memory, the chain's type identities resolving
+  through the core instance's registry as before. The window law replaces
+  the one-dependency cap: a shipped artifact's window is fixed (its baked
+  pool addresses ride its bytes) and travels in its `abi.json` `memory`
+  block; a build whose shipped windows overlap refuses naming both modules
+  and the fixes (`[link] separate` builds each at its own page, or link
+  one at a time) — the old blanket two-dependency refusal named the count,
+  not the collision. The generated loader's heap aim RAISES only: a module
+  loading against a core that an earlier module already serves keeps the
+  shared bump pointer above everything allocated so far, so the second
+  load never rewinds the heap over the first instance's live allocations
+  (the pin re-verified red without the law). The laws live in
+  spec/abi.md chapter 6 (the per-module window) and chapter 9 (the
+  shared-core compose). The record (`lab/results/several-entries.json`):
+  two entries + app over one core at 111,531 total bytes with both runs
+  byte-identical to the all-source build's output — the honest accounting
+  named beside the numbers (the provider carries every module-independent
+  helper; each entry ships only what its consumers reached, pruned
+  4,249 -> 2,090 and 4,252 -> 2,093 bytes). Pinned: the CLI suite's
+  several-entry block (the disjoint-window build, the one-core direct-load
+  pin with each entry's literals intact at their own addresses, the
+  overlap refusal naming both, the binary-plus-separate composition) and
+  the lib loader's raise-only pin.
+
+- **tree-shaking's stage 3: the string pool prunes with the dead code,
+  the size analyzer answers `rho build --report=why:<symbol>`, and the
+  bundler-shakeable glue fetches on first use** — the three sub-items that
+  rode master while the lane worked, recorded here at the item's close.
+  The string pool's data segments walk the kept functions' mentions (the
+  `loadStaticString` instructions and the lowering's baked pool pointers in
+  both spellings, a live aggregate constant's slots, a kept optional
+  extern's lookup literals, a debug build's kept trace names): a dropped
+  function's literals stop being emitted and an unused import no longer
+  drags its unit's (the record `lab/results/tree-shaking-strpool-reach.json`,
+  -77 bytes module on the unused-import fixture, -88 on the debug fixture,
+  0 on the fully-live control — the pool's dedup law verified and pinned
+  beside it, `lab/results/tree-shaking-strpool-dedup.json`). The build
+  report's analyzer grows the per-data-block view with keep chains (the
+  chain of reasons an item was kept, the same first-discovery law the
+  functions' chains follow) and `rho build --report=why:<symbol>` answers
+  one item — a kept function's chain, a tree-shaken name, or a data block
+  through its roots (`lab/results/analyzer-why-report.json`; the reported
+  and the plain builds write identical bytes, pinned). The vite plugin's
+  `.rho` epilogues instantiate on the FIRST WRAPPER USED — one memoized
+  instance promise, one promise-returning wrapper per export, no top-level
+  side effects — so an app whose every imported binding shakes away ships
+  no wasm fetch, and the type-only import ships no runtime code at all
+  (the record `lab/results/vite-shape.json`: the type-only bundle carries
+  zero wasm bytes; the value-importing control ships the 1,407-byte module
+  fetched by the first wrapper used).
+
+- **`rho build --web --inline-max-bytes <N>`: the small module's
+  self-contained glue** — a `--web` build whose module is at or below the
+  threshold embeds it in the glue as one base64 constant: `load()` called
+  without the bytes instantiates the embedded module — no sibling
+  `.wasm` fetch, no fs/fork split, one deployable file (the small-module
+  case the loaders' embedding has always served by necessity; the
+  threshold brings the choice to the CLI's own glue). `[web]
+  inline-max-bytes` spells the same in the manifest, the flag overrides
+  the key, and `0` — never inline — stays the default: the sibling-file
+  shape byte for byte. The threshold names only what the glue reads — the
+  `.wasm` artifact lands beside the glue either way, byte-identical under
+  both shapes, and the generator refuses a glue asked to carry both
+  spellings. The record (`lab/results/inline-max-bytes.json`): a
+  1,555-byte module's glue grows by the base64 inflation (1,431 bytes,
+  11,536 → 12,967) in exchange for two files becoming one. Pinned: the
+  CLI suite's `--inline-max-bytes` block — the embedded glue instantiates
+  end to end with the sibling removed, the over-threshold build keeps the
+  sibling read with the module bytes identical, the manifest key applies
+  and the flag overrides it, and a bad threshold (negative, fractional,
+  non-numeric) is the usage refusal.
+
+- **project features: the manifest's `[features]` table compiles a unit's
+  optional surface in or out** — the conditional-compilation vocabulary
+  widens beside the wasm feature tiers: each `name = true|false` row of the
+  manifest's `[features]` table declares one `#[cfg(name)]` selection key
+  with its default state, and `rho build/run/test/bench/package --features
+  a,b` adds to the defaults for that one build (additive — turning a
+  default-on feature off is the manifest's edit). A unit gates its optional
+  surface with the same attribute grammar the tier cfgs read
+  (`#[cfg(png)]`, the `#[cfg(not(png))]` twin, stacking conjuncts): an item
+  under a dropped feature never type-checks, and its code and literals
+  never reach the module — the tree-shaking law holds ahead of the walk
+  (the record: `lab/results/unit-features.json`, an app whose optional
+  codec surface carries 48 pub fns with their literals — 9,203 bytes with
+  the surface on, 1,414 without, and no compiled-out literal in the off
+  module). The vocabularies stay distinct: a `[features]` name is never a
+  wasm tier's name, `#[requires]` still states a tier alone (a contract is
+  an engine capability the module's wire records), and no project name
+  rides the module's recorded feature list — a project feature is a
+  source-selection switch no host probes for. A use of a dropped name is
+  the ordinary undefined-name error naming the variant, its flag note
+  pointing at the `[features]` route; a name the table does not declare is
+  the pointed parse error naming both vocabularies, and a manifest-less
+  build keeps the tiers alone (the table is the root project's; the loaders
+  honor the defaults the same way a CLI build does). Pinned: the compiler
+  suite's `unit-features.test.ts` (the vocabulary laws, the selection
+  through an import, the literal's absence read out of the data section,
+  the ABI's feature list untouched) and the CLI suite's `[features]` block
+  (the off build runs the plain arm, `--features png` the other, the built
+  bytes carry the right literals, `rho test` and the file-mode run ride the
+  same selection, the flag refuses an undeclared name, the table validates
+  keys and values).
 - **handles: rho objects living in JavaScript** (item 81) — a
   `#[export]`-annotated struct with `pub` inherent `self` methods takes
   the handle face (spelled `#[export(handle)]`; `#[export(value)]` keeps
@@ -1279,6 +1391,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **std/math's exact-op family reads subnormal operands whole** — the
+  coverage audit's new battery (std/tests/math_round.rho, the RoundMode
+  law table in printed form, riding
+  `tools/std-tests-fmt-parse.test.mjs`'s std/math block) exposed three
+  frame bugs the family's own reference tests shared and so never saw.
+  The shared decode (`decodeAbs`) handed a subnormal's significand out
+  with the raw -1074 exponent while every consumer reconstructs the
+  value as `sig * 2^(e - 52)` — 52 binary scales small — so
+  `divRound` folded exact representable quotients to zero
+  (`divRound(3e-323, 2.0)` answered `0.0`; the true 3 quanta are
+  representable), hid the half-quantum ties from the nearest modes, and
+  `sqrtRound`'s walk answered roots 2^26 times small
+  (`sqrtRound(5e-324)` answered 2^-563; the true root is 2^-537) or
+  ~2^-35 relative off. The decode now returns -1022 (the frame's own
+  convention); `divRound`'s pre-division alignment doubles `sb` until it
+  passes `sa` (a subnormal denominator can sit far below one doubling's
+  reach — a mixed normal-over-subnormal pair once answered garbage
+  `1.9990234375` for the exact 2^52); and `sqrtRound` normalizes the
+  significand to full width before the walk (a small k starves the cut's
+  54 significant bits). The JS references in
+  `tools/std-tests-fmt-parse.test.mjs` rebase the same way — their
+  `scale` was taken before their own subnormal rebase and `refSqrtRound`
+  walked the raw width, so the "exact reference" agreed with the bug it
+  was judging — and the corner tables gain the discriminators (the
+  destroyed exact quotient, the odd-parity half-quantum tie, the mixed
+  pair, 1e-320's root pinned on `Math.sqrt`'s own bits). The doc
+  examples' printed claims that had drifted (divRound's Zero-mode line,
+  fma's composed-form value) re-read the real outputs.
 - **the complexity survey's second pass fixes two more quadratic compile
   paths** — the post-merge acquittal walk (the real-time proof, the
   atomics/MPMC/cancellation row, the SIMD twins, the pass widenings, the
