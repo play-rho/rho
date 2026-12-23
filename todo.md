@@ -610,31 +610,6 @@ served half-way.
 analysis, a throwing one, an oversized document); the extension shows
 the degraded state.
 
-### 121. The site: typed lesson blocks, interactive stdin, the three time caps
-
-**Why.** The site's guide cards compile only where a card documents a
-result; the playground's stdin is pre-filled text or a file, so
-`readLine()`'s interactive form cannot be taught; and the runner has one
-time limit for run, no named cap for the compiler or for the engine
-download.
-
-**Change.** (1) A typed block model for the guide pages (`h`, `p`,
-`list`, `code`, `table`, `note`, `rho`, `quiz`) with every `rho` block
-compiled and run by a corpus test against its stated output — in the
-`tests/examples/*.test.rho` manner (expectations in code, never in
-comments) — and every number the prose quotes recomputed by the same
-test; quizzes carry one keyed answer. (2) JSPI interactive stdin: the
-`fd_read` shim suspends through `WebAssembly.promising` and the page
-offers a terminal line, with the pre-filled form as the fallback where
-JSPI is absent. (3) Three named caps with their own copy — the engine
-download, the compile, the run — the runner's limit covering only the
-run.
-
-**Acceptance.** The corpus test fails on a drifting block or number;
-the interactive lesson runs in the Chrome leg under JSPI and falls back
-without it; each cap's message is pinned and the compile hang has its
-own.
-
 ### 123. The documentation sync
 
 **Why.** The planning documents contradict the tree and each other:
@@ -867,6 +842,31 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 121: the site's typed lesson blocks, interactive stdin and the
+  three named time caps. The guide page's body is a typed block model
+  (eight kinds — `h`, `p`, `list`, `code`, `table`, `note`, `rho`,
+  `quiz`) rendered at build by one renderer, and the corpus test
+  (packages/site/test/guide-corpus.test.mjs) compiles and runs every
+  `rho` card through the real compiler against the model's stated
+  result and stdout, leak-free, recomputes every number the prose
+  quotes against the model's fact table, and holds the rendered markup
+  to the model byte for byte; the three quizzes carry exactly one keyed
+  answer each, keyed in the model, graded by the page's engine from the
+  same table, and the rendered markup carries no trace of the right
+  choice. The io lesson's stdin runs through the JSPI pair (the fd_read
+  shim suspends, the worker asks the page for each line, the page
+  offers a terminal line) with the pre-filled form the fallback where
+  the engine carries no JSPI — the same lesson runs both ways, the
+  Chrome leg pinning the door the engine chose against the markup's own
+  offer. The runner's one limit became three named caps — the engine
+  download (15 s, raced, its own refusal and copy), the compile (10 s,
+  the page-thread compile's checked ceiling, its breach reporting the
+  compile-cap line and never starting the run) and the run (5 s, the
+  worker termination the old default covered, now named for what it
+  covers and covering only the run) — each cap's message pinned in both
+  languages, the compile hang's its own. The laws live in
+  docs/site-plan.md's contracts and budgets.
+
 Landed — 131: const generics. A type parameter may be a `const` of
   scalar type — `struct Mat[const R: i32, const C: i32]`,
   `fn mul[const R: i32, const C: i32, const K: i32](a: Mat[R, C], b:
@@ -1106,7 +1106,6 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
-  118 CI matrix ·
-  119 security policy · 120 LSP degrade · 121 site ·
+  118 CI matrix · 120 LSP degrade ·
   123's document pass
 ```

@@ -19,7 +19,7 @@ import {
   type CompilerApi,
   type RunResult,
 } from "@play-rho/playground/core";
-import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { RUN_LIMIT_MS, runInWorker } from "./runner.js";
 import { attachCardTools } from "./card-tools.js";
 import { LANDING_COPY } from "./landing-copy.js";
 import {
@@ -52,7 +52,7 @@ function compiler(): Promise<CompilerApi> {
 /** Compile here, execute in a worker: a program that never returns cannot freeze the page. */
 async function run(source: string): Promise<RunResult> {
   const compiled = compileProgram(await compiler(), source);
-  return withExecution(compiled, compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, source) : undefined);
+  return withExecution(compiled, compiled.ok ? await runInWorker(compiled.wasm, RUN_LIMIT_MS, undefined, source) : undefined);
 }
 
 const ms = (value: number): string => `${value.toFixed(2)} ms`;
@@ -115,7 +115,7 @@ function showRun(output: HTMLElement, result: RunResult): void {
     output.textContent = tf("card.runtimeError", { error: result.runtimeError });
   } else if (result.timedOut === true) {
     output.dataset.state = "error";
-    output.textContent = tf("card.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
+    output.textContent = tf("card.stopped", { seconds: RUN_LIMIT_MS / 1000 });
   } else {
     output.dataset.state = "error";
     output.textContent = result.diagnostics.length === 0 ? t("card.noCompile") : "";

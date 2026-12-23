@@ -108,6 +108,32 @@ export const GUIDE_COPY: Copy = {
     "guide.io.title": "In and out",
     "guide.io.body":
       "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>readLine()</code> reads stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached sees end of input.",
+    "guide.io.doors.lead": "The lesson below reads its stdin through three doors:",
+    "guide.io.door.terminal":
+      "the lesson's terminal line, where the engine can suspend the run at <code>readLine()</code> — you type, press Enter, the program continues;",
+    "guide.io.door.form":
+      "the lesson's pre-filled form, where it cannot — the box's bytes feed the run as one chunk, then end of input;",
+    "guide.io.door.pipe":
+      "<code>rho run</code>'s piped stdin and the playground's input box.",
+    "guide.io.note":
+      "The lesson asks for your name and waits. Where the engine carries the WebAssembly JSPI pair, the run suspends at <code>readLine()</code> — the card opens a terminal line, your Enter hands the program its next line, and the page never freezes. Where it does not (most engines today), the same lesson runs against a pre-filled form: the box's bytes reach the program as one chunk followed by end of input, exactly the playground input box's law. The program cannot tell the two doors apart — the bytes it reads are identical.",
+
+    // The quizzes' copy: one question and its choices per quiz block. The
+    // keyed answer never rides these keys — it lives in guide-blocks.ts,
+    // graded in the page's engine, absent from the page's HTML.
+    "guide.quiz.vars.q": "Which binding can the program assign again later?",
+    "guide.quiz.vars.o0": "<code>let count = 3;</code>",
+    "guide.quiz.vars.o1": "<code>let mut total = 0;</code>",
+    "guide.quiz.vars.o2": "<code>const VERSION: i32 = 3;</code>",
+    "guide.quiz.collections.q":
+      "What does <code>Map.get</code> answer when the key can be missing?",
+    "guide.quiz.collections.o0": "It traps.",
+    "guide.quiz.collections.o1": "An <code>Option</code> — <code>Some</code> value or <code>None</code>.",
+    "guide.quiz.collections.o2": "The fallback you pass.",
+    "guide.quiz.errors.q": "On a <code>Result</code> error, what does <code>?</code> do?",
+    "guide.quiz.errors.o0": "Traps the run.",
+    "guide.quiz.errors.o1": "Returns the error to the caller at once.",
+    "guide.quiz.errors.o2": "Retries the call.",
 
     "guide.modules.title": "Several files, one program",
     "guide.modules.body":
@@ -312,6 +338,29 @@ export const GUIDE_COPY: Copy = {
     "guide.io.title": "输入与输出",
     "guide.io.body":
       "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>readLine()</code> 一行一行地读 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的就是输入结束。",
+    "guide.io.doors.lead": "下面的课程经三扇门读到它的 stdin：",
+    "guide.io.door.terminal":
+      "课程的终端行——引擎能在 <code>readLine()</code> 处挂起运行时：你输入、按回车，程序继续；",
+    "guide.io.door.form":
+      "课程的预填表单——引擎不能时：文本框里的字节作为一整块喂给运行，随后是输入结束；",
+    "guide.io.door.pipe": "<code>rho run</code> 的管道输入与 playground 的输入框。",
+    "guide.io.note":
+      "下面的课程会询问你的名字并等待。引擎带有 WebAssembly JSPI 这对 API 时，运行会在 <code>readLine()</code> 处挂起——卡片打开一个终端行，你按下回车便把下一行交给程序，页面从不会卡住。没有这对 API 时（如今多数引擎如此），同一课程以预填表单运行：文本框里的字节作为一整块、连同其后的输入结束送到程序，正是 playground 输入框的法则。程序分辨不出两扇门——它读到的字节完全相同。",
+
+    // The quizzes' copy, zh mirror of the en keys above (the keyed answer
+    // never rides these keys — it lives in guide-blocks.ts).
+    "guide.quiz.vars.q": "哪个绑定之后程序还能再赋值？",
+    "guide.quiz.vars.o0": "<code>let count = 3;</code>",
+    "guide.quiz.vars.o1": "<code>let mut total = 0;</code>",
+    "guide.quiz.vars.o2": "<code>const VERSION: i32 = 3;</code>",
+    "guide.quiz.collections.q": "当键可能缺失时，<code>Map.get</code> 回答什么？",
+    "guide.quiz.collections.o0": "陷入陷阱。",
+    "guide.quiz.collections.o1": "一个 <code>Option</code>——<code>Some</code> 值或 <code>None</code>。",
+    "guide.quiz.collections.o2": "你传入的回退值。",
+    "guide.quiz.errors.q": "在 <code>Result</code> 出错时，<code>?</code> 做什么？",
+    "guide.quiz.errors.o0": "让运行陷入陷阱。",
+    "guide.quiz.errors.o1": "立刻把错误交还调用方。",
+    "guide.quiz.errors.o2": "重试这次调用。",
 
     "guide.modules.title": "多个文件，一个程序",
     "guide.modules.body":
