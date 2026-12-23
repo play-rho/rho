@@ -285,6 +285,14 @@ return class extends Base {
       structType.def.typeArgs = args;
       if (constBindings.size > 0) structType.def.constArgs = decl.typeParams!.map((p) => constBindings.get(p));
       if (decl.isValue === true) structType.def.value = true;
+      // `#[repr(packed)]`: the mark carries to every instantiation — the
+      // packed law rides the declaration, the eligibility re-check below
+      // runs the tightened field law, and the instantiation's layout uses
+      // the packed offsets.
+      if (decl.isPacked === true) {
+        structType.def.packed = true;
+        structType.def.value = true;
+      }
       this.fillStructInstantiation(decl, structType, bindings, constBindings);
       this.instanceDepth--;
       return structType;
@@ -310,6 +318,7 @@ return class extends Base {
       const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
       const seen = new Set<string>();
       const isValue = decl.isValue === true;
+      const isPacked = decl.isPacked === true;
       for (const field of decl.fields) {
         if (seen.has(field.name)) {
           this.error(`duplicate field '${field.name}' in struct '${decl.name}'`, field.nameSpan);
@@ -319,8 +328,11 @@ return class extends Base {
         const ft = this.resolveTypeExpr(field.type);
         // The eligibility law runs again at every instantiation: a generic
         // value struct instantiated at a heap type argument is refused HERE,
-        // naming the field, not at the declaration.
-        if (isValue) {
+        // naming the field, not at the declaration. A packed instantiation
+        // runs the tightened packed field law the same way.
+        if (isPacked) {
+          this.checkPackedStructFieldType(field, ft, target.def.name);
+        } else if (isValue) {
           this.checkValueStructFieldType(field, ft, target.def.name);
         } else {
           this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of '${target.def.name}'`);
@@ -331,7 +343,7 @@ return class extends Base {
           nameSpan: field.nameSpan,
         });
       }
-      const updated = layoutStructFields(fieldTypes, target.def.typeId);
+      const updated = layoutStructFields(fieldTypes, target.def.typeId, { packed: isPacked });
       target.def.fields = updated.fields;
       target.def.size = updated.size;
     } finally {
@@ -2246,7 +2258,7 @@ return class extends Base {
       }
     }
 
-    // The worker export's module law (E0251): a `#[export(worker)]` export
+    // The worker export's module law (E0252): a `#[export(worker)]` export
     // needs a module a worker instance can instantiate — the worker binds
     // the WASI shims and the built-in groups' defaults, but a REQUIRED
     // extern is a host FUNCTION, and a JS function cannot cross postMessage.
@@ -2265,7 +2277,7 @@ return class extends Base {
         this.error(
           `#[export(worker)] on '${sig.exportName ?? name}' — the module imports the host function${requiredExterns.length === 1 ? "" : "s"} ${requiredExterns.map((e) => `'${e}'`).join(", ")}, and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make ${requiredExterns.length === 1 ? "that extern" : "those externs"} optional`,
           sig.nameSpan,
-          "E0251",
+          "E0252",
         );
       }
     }

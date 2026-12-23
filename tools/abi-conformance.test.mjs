@@ -1015,7 +1015,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // and no capability, and the core pair is the core counter's own
     // (core 1.1 is the type registry's addition — the intern and the
     // provider reserve's registry region).
-    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 6 }, "the numbering restarted at 1.0 with the record grammar; 1.6 is the docs and worker-exports records (1.5 the handle kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 7 }, "the numbering restarted at 1.0 with the record grammar; 1.7 is the docs and worker-exports records (1.6 the array-packed kind — edge 22, item 130; 1.5 the handle kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 1 }, "the core counter restarts at 1.0 beside it; 1.1 is the type registry");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
@@ -1105,10 +1105,10 @@ describe("abi conformance (spec/abi.md leg a)", () => {
       },
     );
     const newerMinor = new Uint8Array(FIXTURE_WASM);
-    newerMinor[start + 2] = 7; // the abiMinor low byte: seven ahead
+    newerMinor[start + 2] = 8; // the abiMinor low byte: past this reader's own minor (7)
     const newerAbi = readRhoAbi(newerMinor);
     assert.ok(newerAbi, "a higher abiMinor loads");
-    assert.deepEqual(newerAbi.abiVersion, { major: 1, minor: 7 });
+    assert.deepEqual(newerAbi.abiVersion, { major: 1, minor: 8 });
   });
 
   it("forward compatibility: an unknown clear-bit record skips, a must-understand one refuses by number, a reserved VALUE code refuses", async () => {
@@ -1332,13 +1332,13 @@ describe("abi conformance: the application build (rho build)", () => {
     assert.equal(built.status, 0, `rho build failed:\n${built.stderr}`);
     const wasm = readFileSync(join(project, "target", "hookbuild", "hookbuild.wasm"));
     // The spec-only parser walks the section: the pair reads the compiler's
-    // own current minor (1.6 — the docs and worker-exports records are the
-    // grammar's latest additions; the panic-hook record at 1.1 was the
-    // first), and the record itself — one byte after the imports record —
-    // reads 1. The same parser read the plain fixture's section above and
-    // found no row.
+    // own current minor (1.7 — the docs and worker-exports records are the
+    // grammar's latest additions; the array-packed kind at 1.6 and the
+    // panic-hook record at 1.1 were earlier), and the record itself —
+    // one byte after the imports record — reads 1. The same parser read
+    // the plain fixture's section above and found no row.
     const parsed = parseRhoAbiPayload(wasm, ...findRhoAbiSection(wasm));
-    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 6 });
+    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 7 });
     assert.equal(parsed.hookPath, true, "a registering build records the panic-hook row");
     assert.equal(readRhoAbi(wasm)?.hookPath, true, "the compiler's reader answers the same");
   });

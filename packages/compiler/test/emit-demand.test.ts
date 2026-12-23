@@ -107,9 +107,12 @@ describe("emit: demand-driven runtime", () => {
     // surface, then +13 on the [host] wasi recording — the capability
     // list records the tiers the import section carries, and this
     // module's status main carries the `_start` wrapper's `proc_exit` —
-    // 7303 measured on this union.
+    // 7303 measured on that union. Item 130's half-array disposal branch
+    // then added its +85 (the tag compare-and-push every walk-carrying
+    // module carries, Array[f16]/Array[bf16] recycling at cap * 2) —
+    // 7388 measured now.
     assert.ok(bodyCount(wasm) < 30, `map module has ${bodyCount(wasm)} bodies`);
-    assert.ok(wasm.length < 7310, `map module is ${wasm.length} bytes`);
+    assert.ok(wasm.length < 7395, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {

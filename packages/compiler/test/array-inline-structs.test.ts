@@ -360,10 +360,17 @@ describe("inline value-struct arrays: the layout law", () => {
     // width law is pinned through the exported helper on synthesized widths.
     const vec = layoutOfWidths([f32t.wasm, f32t.wasm]);
     assert.equal(vec.suffix, "gff");
-    assert.deepEqual(vec.members, [{ wasm: "f32", offset: 0 }, { wasm: "f32", offset: 4 }]);
+    assert.deepEqual(vec.members, [
+      { wasm: "f32", offset: 0, bytes: 4 },
+      { wasm: "f32", offset: 4, bytes: 4 },
+    ]);
     assert.equal(vec.stride, 8);
     const mixed = layoutOfWidths(["i32", "i64", "f32"]);
-    assert.deepEqual(mixed.members, [{ wasm: "i32", offset: 0 }, { wasm: "i64", offset: 8 }, { wasm: "f32", offset: 16 }]);
+    assert.deepEqual(mixed.members, [
+      { wasm: "i32", offset: 0, bytes: 4 },
+      { wasm: "i64", offset: 8, bytes: 8 },
+      { wasm: "f32", offset: 16, bytes: 4 },
+    ]);
     assert.equal(mixed.stride, 24);
     const wide = layoutOfWidths(["i64", "i64"]);
     assert.equal(wide.stride, 16);

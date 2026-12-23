@@ -646,8 +646,8 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       assert.equal(build.status, 1, "the extern result is refused");
       assert.match(
         `${build.stdout}${build.stderr}`,
-        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only\)/,
-        "the refusal names the result and the parameter-side-only law",
+        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#\[repr\(packed\)\]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape\)/,
+        "the refusal names the result and the parameter-side-only law (the packed lane's clause names the packed array's OUT-only crossing)",
       );
     });
   });
