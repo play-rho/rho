@@ -46,6 +46,7 @@ import { WithClosures } from "./checker/closures.js";
 import { WithBlocks } from "./checker/blocks.js";
 import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
+import { WithAsync } from "./checker/async.js";
 import { WithRealtime } from "./checker/realtime.js";
 
 export type {
@@ -121,8 +122,10 @@ const CheckerFull =
   WithBlocks(
   WithPatterns(
   WithStatements(
+  WithAsync(
   WithRealtime(
     Checker,
+  )
   )
   )
   )

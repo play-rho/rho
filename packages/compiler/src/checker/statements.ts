@@ -82,6 +82,11 @@ return class extends Base {
       case "DeferStmt":
         return this.checkDeferStmt(stmt);
       case "ExprStmt": {
+        // The await position law: an expression statement's whole expression
+        // (optionally under '?') may be an await of an async fn or async
+        // extern call. The pre-approval is the checker's record of the
+        // position; checkAwait refuses an await anywhere else.
+        this.noteAwaitStatementShape(stmt.expr);
         const type = this.checkExpr(stmt.expr, undefined);
         return type;
       }
@@ -102,6 +107,19 @@ return class extends Base {
    * the exits, not at the defer — both refuse, naming the fix.
    */
   checkDeferStmt(stmt: DeferStmt): RhoType {
+    // The defer law holds per wasm frame; an async fn's suspension ends the
+    // step's frame and the resumption runs in a new one, so a registration
+    // made before an await would neither fire on time nor carry its captured
+    // operands across. Refused until the state machine carries its own defer
+    // replay through the frame.
+    if (this.fnCtx?.sig?.async === true) {
+      this.error(
+        "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
+        stmt.span,
+        "E0249",
+      );
+      return this.ctx.unit;
+    }
     const inner = stmt.stmt;
     let call: CallExpr | undefined;
     if (inner.kind === "ExprStmt") {
@@ -709,6 +727,9 @@ return class extends Base {
   }
 
   checkAssignStmt(stmt: AssignStmt): RhoType {
+    // The await position law: the whole right side (optionally under '?')
+    // may be an await in an async fn's body.
+    this.noteAwaitStatementShape(stmt.value);
     // A compound assignment READS the current value: on an unassigned
     // deferred binding that is a use before the first assignment — checked
     // before the mutability law, whose immutable message would point at the
@@ -1837,6 +1858,12 @@ return class extends Base {
     const activeSliceReturn = this.fnCtx?.sliceReturn;
     if (activeSliceReturn !== undefined) {
       sig.sliceReturnOwnerParams = activeSliceReturn.ownerParams;
+    }
+    // The async fn's end-of-body pass: the frame plan (spills, await sites,
+    // memo fields) lands while the scope stack still resolves names, and the
+    // W0214 scan runs over the future bindings the body never awaited.
+    if (sig.async === true) {
+      this.finishAsyncBody(decl, sig);
     }
     this.fnCtx = undefined;
     this.currentModule = prevModule;

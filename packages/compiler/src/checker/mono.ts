@@ -59,6 +59,7 @@ import { Span, makeSpan, mergeSpans } from "../span.js";
 import {
   EnumType,
   FnSignature,
+  isGroupType,
   isInlineEnum,
   isValueStruct,
   PrimType,
@@ -1616,6 +1617,51 @@ return class extends Base {
       }
     }
 
+    // The `async` mark's laws, before anything registers. (1) The optional
+    // dispatch runs INSIDE the module through the exported rho_optional
+    // table — its JS bridge is a static wasm wrapper that answers
+    // synchronously, so there is no boundary able to drive a Promise and
+    // resolve the completion. (2) The async delivery is already the
+    // Result[T, JsError] the `throws` mark would build — both marks wrap
+    // the same answer, and a double wrap has no meaning. (3) A unit return
+    // has no boundary spelling for the section's import row (the same law
+    // the throws mark's unit refusal states, E0248).
+    if (decl.async === true) {
+      if (decl.optional === true) {
+        this.error(
+          externRestriction(
+            decl.name,
+            "cannot be both 'optional' and 'async' — an optional extern dispatches through the module's exported rho_optional table inside the module, and the dispatch's bridge answers synchronously: no boundary drives a Promise to resolve the completion; drop one of the two marks",
+          ),
+          decl.nameSpan,
+          "E0249",
+        );
+        return;
+      }
+      if (decl.throws === true) {
+        this.error(
+          externRestriction(
+            decl.name,
+            "cannot be both 'throws' and 'async' — the async delivery already answers Result[T, JsError] to the completion (the host's resolve builds the Ok arm, its rejection the Err arm), so a throws wrap would wrap twice; the async mark alone spells the boundary's catch law",
+          ),
+          decl.nameSpan,
+          "E0249",
+        );
+        return;
+      }
+      if (declaredReturnType.kind === "prim" && declaredReturnType.name === "unit") {
+        this.error(
+          externRestriction(
+            decl.name,
+            "returns unit — an async extern's delivery carries the declared Ok type to the completion closure, and a unit Ok arm has no boundary spelling for the section's import row; declare a value return (-> bool, answering true) or drop the mark",
+          ),
+          decl.returnType?.span ?? decl.nameSpan,
+          "E0249",
+        );
+        return;
+      }
+    }
+
     // The boundary diagnostics run on the DECLARED return: the mark changes
     // what the call site sees, not what the host function itself produces —
     // T stays inside the extern result's flat set (scalars, string, Bytes,
@@ -1651,6 +1697,7 @@ return class extends Base {
         ordinal,
         ...(decl.optional === true ? { optional: true } : {}),
         ...(decl.throws === true ? { throws: true } : {}),
+        ...(decl.async === true ? { async: true } : {}),
       },
     };
     this.functions.set(decl.name, sig);
@@ -1801,6 +1848,14 @@ return class extends Base {
         // not the host export surface, carry the concrete surface.
         if (this.fnWantsExport(decl) && !(this.libInstantiateKeys ?? []).some((k) => k === decl.name || k.startsWith(`${decl.name}[`) || k.startsWith(`${decl.name}__`))) {
           this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none (a library build that ships the generic item lists its instantiations under [lib.instantiate])"), decl.nameSpan, "E0201");
+        }
+        if (decl.async === true) {
+          this.error(
+            `async fn '${decl.name}' must not be generic — the state machine's frame is one per-source-function shape, and a generic async fn has no single frame layout to lower; spell the generic work in a plain generic fn and keep the async fn concrete`,
+            decl.nameSpan,
+            "E0249",
+          );
+          continue;
         }
         // The const parameters carry the scalar law at the declaration: one
         // of the const-scalar families (the integer widths, bool, char).
@@ -2056,6 +2111,52 @@ return class extends Base {
         }
       }
 
+      // The async fn's registration laws, before the signature exists. The
+      // state machine frame is one per-source-function shape: a generic
+      // async fn has no single frame layout to lower (E0249 names the fix).
+      // A value-struct return has no frame field to buffer through (the
+      // group members ride the call ABI, not a heap field). `main` has no
+      // driver for a future answer. And an export answers the host, whose
+      // Promise face the async export machinery owns — refused until that
+      // machinery lands, with the callback form as the boundary's answer.
+      if (decl.async === true) {
+        if (returnType !== undefined && isGroupType(returnType)) {
+          this.error(
+            `async fn '${decl.name}' cannot return a value struct — the future's frame buffers the answer in one field, and a group's members ride the call ABI, not a heap field; return a heap struct or a scalar`,
+            decl.returnType?.span ?? decl.nameSpan,
+            "E0249",
+          );
+          continue;
+        }
+        if (decl.name === "main") {
+          this.error(
+            "'main' cannot be 'async' — the entry point has no driver for a future answer: keep 'main' synchronous and start the chain through the callback form (the completion closure the async extern's call spells)",
+            decl.nameSpan,
+            "E0249",
+          );
+          continue;
+        }
+        if (this.fnWantsExport(decl)) {
+          this.error(
+            `async fn '${decl.name}' cannot carry the export mark yet — an exported async fn answers the host a Promise, and the host side of that machinery is not wired; keep the fn unexported and drive it through an exported synchronous starter (the callback form)`,
+            decl.nameSpan,
+            "E0249",
+          );
+          continue;
+        }
+        // The future's VALUE type: minted at registration (before any body
+        // checks — an async body may call another async fn whose body has
+        // not run yet). The frame plan at body end grows the def's field
+        // list; the type object and its typeId never change.
+        this.futureStructs.set(
+          decl.name,
+          this.ctx.defineStruct(`Future$${decl.name}`, decl.nameSpan, [
+            { name: "__state", type: this.ctx.i32, nameSpan: decl.nameSpan },
+            { name: "__parent", type: this.ctx.internFn([returnType], this.ctx.unit), nameSpan: decl.nameSpan },
+            { name: "__result", type: returnType, nameSpan: decl.nameSpan },
+          ]),
+        );
+      }
       const variadicMarker = this.variadicMarkerOf(decl.params, params);
       const sig: FnSignature = {
         name: decl.name,
@@ -2064,6 +2165,7 @@ return class extends Base {
         returnType,
         declSpan: decl.span,
         ...(variadicMarker !== undefined ? { variadic: variadicMarker } : {}),
+        ...(decl.async === true ? { async: true } : {}),
       };
       // A variadic function never returns a view: the rest array is built at
       // the call site, so no parameter's scope protects a view rooted at it.

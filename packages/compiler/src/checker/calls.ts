@@ -328,6 +328,16 @@ return class extends Base {
     // The stated #[requires] contract: a build whose features lack the
     // capability refuses the call here (E0213), naming capability and flag.
     this.requireCapabilities(name, name, expr.callee.span, sig);
+    // The async surfaces leave the ordinary argument law before it applies:
+    // an async fn's call answers the fn's future, an async extern's call
+    // takes the completion closure and answers unit. Inside an await the
+    // operand call never reaches this path (checkAwait types it directly).
+    if (sig.extern?.async === true) {
+      return this.checkAsyncExternCall(expr, name, sig);
+    }
+    if (sig.async === true) {
+      return this.checkAsyncFnCall(expr, name, sig);
+    }
     // A variadic function's own call law: the fixed prefix checks like a
     // plain call's, the tail gathers into the rest parameter's array (the
     // trailing spread reads its source's elements), and the element type

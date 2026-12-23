@@ -902,6 +902,11 @@ function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number, at?: nu
 
 function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 0): string {
   switch (expr.kind) {
+    case "AwaitExpr":
+      // The await prefix prints tight against its operand — the postfix `?`
+      // completes inside the prefix's own text, so the whole form round-trips
+      // through the parser (the operator-operand law the unary forms follow).
+      return `await ${formatExpr(ctx, expr.expr, level)}`;
     case "IntLitExpr":
       return expr.raw;
     case "FloatLitExpr":

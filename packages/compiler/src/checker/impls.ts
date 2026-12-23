@@ -777,6 +777,16 @@ return class extends Base {
       }
 
       const paramNames = new Set<string>();
+      // The async form is a top-level function's: an impl or trait method
+      // carries no async state machine (the frame's parent cell would have
+      // no owner to deliver to through the method dispatch).
+      if (method.async === true) {
+        this.error(
+          `'${method.name}' cannot be 'async' — an async fn is a top-level state machine; impl and trait methods have no async form`,
+          method.nameSpan,
+          "E0249",
+        );
+      }
       const params: FnSignature["params"] = [];
       // A method dispatches on its receiver's type through one fixed
       // signature; the variadic parameter is the free function's trailing

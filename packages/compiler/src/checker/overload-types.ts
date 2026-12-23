@@ -87,9 +87,12 @@ export function inlineGroupNoun(t: RhoType): string {
  * field assignment through the moved binding), so the read allowance never
  * applies: the slice law's observing reads are the plain uses, not places.
  */
-export function bindingMovedMessage(local: { movedKind?: "closure" | "slice" }, lead: string): string {
+export function bindingMovedMessage(local: { movedKind?: "closure" | "slice" | "await" }, lead: string): string {
   if (local.movedKind === "slice") {
     return `${lead}: it was moved into a slice view — one binding yields one root view, and writes stay refused; re-slice the view ('s[a..b]') instead`;
+  }
+  if (local.movedKind === "await") {
+    return `${lead}: it was consumed by 'await' — one awaiter per future, and the await's delivery closure now owns the resumption; the binding has no value to read here`;
   }
   return `${lead}: it was moved into a closure`;
 }
