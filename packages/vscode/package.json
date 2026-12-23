@@ -284,6 +284,29 @@
           "minimum": 0,
           "description": "How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts — run rho: Restart Language Server after changing it."
         },
+        "rho.inlay.typeHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the inferred type (`: T`) after every unannotated let binding."
+        },
+        "rho.inlay.parameterHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the parameter name (`name:`) before each argument of a resolved call; single-argument calls and uncertain overload sites stay quiet regardless."
+        },
+        "rho.lint.disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "The lint codes (W02xx) whose warnings the language server drops from its diagnostics. Changing this republishes every open document."
+        },
+        "rho.format.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let the language server format rho documents (Format Document, range formatting and format-on-save)."
+        },
         "rho.cli.path": {
           "type": "string",
           "default": "rho",

@@ -140,6 +140,10 @@ extension starts and talks to over stdio)
 | `rho.lsp.path` | `"rho-lsp"` | Path or command name for the language server executable. |
 | `rho.lsp.args` | `[]` | Additional command-line arguments passed to `rho-lsp`. |
 | `rho.lsp.changeDebounceMs` | `200` | How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts — a restart applies a change, no reload needed. |
+| `rho.inlay.typeHints` | `true` | Show the inferred type (`: T`) after every unannotated `let` binding. Pushed to the server as it changes. |
+| `rho.inlay.parameterHints` | `true` | Show the parameter name (`name:`) before each argument of a resolved call; single-argument calls and uncertain overload sites stay quiet regardless. Pushed to the server as it changes. |
+| `rho.lint.disabled` | `[]` | The lint codes (W02xx) whose warnings the language server drops from its diagnostics. Changing it republishes every open document. |
+| `rho.format.enabled` | `true` | Let the language server format rho documents (Format Document, range formatting and format-on-save). |
 | `rho.cli.path` | `"rho"` | Path or command name for the rho CLI, used by the build/check/test/fmt/run tasks and the status bar. |
 | `rho.dap.path` | `"rho-dap"` | Path or command name for the `rho-dap` debug adapter executable (the bin `@play-rho/lsp` ships). |
 | `rho.dap.args` | `[]` | Additional command-line arguments passed to `rho-dap`. |

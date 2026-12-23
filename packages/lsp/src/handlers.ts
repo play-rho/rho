@@ -86,6 +86,7 @@ import {
   importDeclsOf,
   importInsertionEdit,
   importPathPrefixAt,
+  INLAY_HINT_KIND_PARAMETER,
   inlayHintsOf,
   isLintDiagnostic,
   interpIdentSpanAt,
@@ -243,6 +244,96 @@ export const MessageType = {
 export interface LogMessageParams {
   type: number;
   message: string;
+}
+
+// ---------------------------------------------------------------------------
+// Server configuration (initializationOptions + workspace/configuration)
+// ---------------------------------------------------------------------------
+
+/** The `rho.inlay.*` knobs: which hint kinds the provider answers with. */
+export interface RhoInlayConfig {
+  /** The let-binding type hints (`: T` after an unannotated `let`). */
+  typeHints: boolean;
+  /** The call-site parameter-name hints (`name:` before an argument). */
+  parameterHints: boolean;
+}
+
+/** The `rho.lint.*` knobs: which lint warnings the publish drops. */
+export interface RhoLintConfig {
+  /** The diagnostic codes (the W02xx lints) whose warnings never publish. */
+  disabled: string[];
+}
+
+/** The `rho.format.*` knobs: whether the server formats at all. */
+export interface RhoFormatConfig {
+  /** When false, `textDocument/formatting` (and range) answer null. */
+  enabled: boolean;
+}
+
+/** The server's whole configuration, the `rho` section the client holds. */
+export interface RhoServerConfig {
+  inlay: RhoInlayConfig;
+  lint: RhoLintConfig;
+  format: RhoFormatConfig;
+}
+
+/** The configuration a session starts with, before any client says otherwise. */
+export const DEFAULT_RHO_CONFIG: RhoServerConfig = {
+  inlay: { typeHints: true, parameterHints: true },
+  lint: { disabled: [] },
+  format: { enabled: true },
+};
+
+/**
+ * The partial `rho` section a client may send — `initializationOptions` at
+ * initialize, the `settings` of `workspace/didChangeConfiguration`, or the
+ * `workspace/configuration` pull's answer. Every namespace is optional and
+ * merged key-wise over what the server already holds, so a change to one
+ * namespace never resets the others and a missing key keeps its value.
+ */
+export interface RhoConfigPartial {
+  inlay?: Partial<RhoInlayConfig>;
+  lint?: Partial<RhoLintConfig>;
+  format?: Partial<RhoFormatConfig>;
+}
+
+function readBool(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function readStringArray(value: unknown, fallback: string[]): string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string")
+    ? (value as string[])
+    : fallback;
+}
+
+/**
+ * Merge a partial `rho` section over a base configuration, key-wise. Unknown
+ * namespaces and wrongly-typed values are ignored (the client's shape is not
+ * to be trusted); a valid value always wins over the base. `disabled` is a
+ * replaced list, not a union: a client that narrows the list means the
+ * narrower list, and re-enabling a code must be expressible.
+ */
+export function mergeRhoConfig(base: RhoServerConfig, partial: RhoConfigPartial | undefined): RhoServerConfig {
+  if (partial === undefined || partial === null || typeof partial !== "object") return base;
+  const merged: RhoServerConfig = {
+    inlay: { ...base.inlay },
+    lint: { disabled: [...base.lint.disabled] },
+    format: { ...base.format },
+  };
+  if (partial.inlay !== undefined && partial.inlay !== null && typeof partial.inlay === "object") {
+    if ("typeHints" in partial.inlay) merged.inlay.typeHints = readBool(partial.inlay.typeHints, merged.inlay.typeHints);
+    if ("parameterHints" in partial.inlay) {
+      merged.inlay.parameterHints = readBool(partial.inlay.parameterHints, merged.inlay.parameterHints);
+    }
+  }
+  if (partial.lint !== undefined && partial.lint !== null && typeof partial.lint === "object") {
+    if ("disabled" in partial.lint) merged.lint.disabled = readStringArray(partial.lint.disabled, merged.lint.disabled);
+  }
+  if (partial.format !== undefined && partial.format !== null && typeof partial.format === "object") {
+    if ("enabled" in partial.format) merged.format.enabled = readBool(partial.format.enabled, merged.format.enabled);
+  }
+  return merged;
 }
 
 export interface InitializeResult {
@@ -971,6 +1062,15 @@ export interface LspServerOptions {
    * the inline mode's surface.
    */
   workerAnalysis?: boolean;
+  /**
+   * The server-to-client request channel (`workspace/configuration` needs
+   * it): `sendRequest` writes one outgoing JSON-RPC request, and the
+   * transport routes the client's response back into `handleMessage`/
+   * `handleMessageAsync`, where the pending pull resolves. Absent: the
+   * server never pulls — the client pushes everything through
+   * `initializationOptions` and `workspace/didChangeConfiguration`.
+   */
+  sendRequest?: (request: JsonRpcRequest) => void;
 }
 
 export class LspServer {
@@ -999,6 +1099,7 @@ export class LspServer {
    */
   private readonly callHierarchyAnchors = new Map<string, CallHierarchySymbol>();
   private readonly sendNotification: (method: string, params?: unknown) => void;
+  private readonly sendRequestToClient: ((request: JsonRpcRequest) => void) | undefined;
   private readonly onExit: ((exitCode: number) => void) | undefined;
   private readonly onProjectFileRead: ((path: string) => void) | undefined;
   private readonly onFileRechecked: ((filePath: string) => void) | undefined;
@@ -1029,13 +1130,25 @@ export class LspServer {
   /** Worker mode: the uri whose next job parks at its checkpoints. */
   private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
+  /** The server's configuration, seeded by initialize and updated live. */
+  private config: RhoServerConfig = DEFAULT_RHO_CONFIG;
+  /** The id counter for the server's own outgoing requests. */
+  private nextServerRequestId = 0;
+  /** Outgoing request id -> the callback its response resolves. */
+  private readonly pendingServerRequests = new Map<string | number, (result: unknown) => void>();
 
   constructor(options: LspServerOptions) {
     this.sendNotification = options.sendNotification;
+    this.sendRequestToClient = options.sendRequest;
     this.onExit = options.onExit;
     this.onProjectFileRead = options.onProjectFileRead;
     this.onFileRechecked = options.onFileRechecked;
     this.workerAnalysis = options.workerAnalysis === true;
+  }
+
+  /** The configuration the server currently serves with. */
+  get rhoConfig(): RhoServerConfig {
+    return this.config;
   }
 
   /**
@@ -1063,6 +1176,9 @@ export class LspServer {
       this.handleNotification(message);
       return undefined;
     }
+    // Neither request nor notification: a response to one of this server's
+    // own outgoing requests (the configuration pull), routed by id.
+    this.routeServerResponse(message);
     return undefined;
   }
 
@@ -1096,7 +1212,26 @@ export class LspServer {
       this.handleNotification(message);
       return undefined;
     }
+    this.routeServerResponse(message);
     return undefined;
+  }
+
+  /**
+   * A response to one of this server's own outgoing requests, routed by id
+   * to the pull that awaits it. An id nothing waits on (a stray response,
+   * one whose pull already timed its guard) is dropped: the server cannot
+   * answer it and must not treat it as a client error.
+   */
+  private routeServerResponse(message: JsonRpcMessage): void {
+    if (typeof message !== "object" || message === null || !("id" in message)) return;
+    if ("method" in message) return;
+    const id = (message as JsonRpcResponse).id;
+    if (id === null) return;
+    const pending = this.pendingServerRequests.get(id);
+    if (pending === undefined) return;
+    this.pendingServerRequests.delete(id);
+    const response = message as JsonRpcResponse;
+    pending(response.error === undefined ? response.result : undefined);
   }
 
   getDocument(uri: string): DocumentState | undefined {
@@ -1153,7 +1288,7 @@ export class LspServer {
           return {
             jsonrpc: "2.0",
             id: request.id,
-            result: this.onInitialize(),
+            result: this.onInitialize(request.params),
           };
         case "shutdown":
           this.shutdownRequested = true;
@@ -1375,10 +1510,19 @@ export class LspServer {
     try {
       switch (notification.method) {
         case "initialized":
+          // The pull half of the configuration story: a client that answers
+          // server-initiated requests gets the `rho` section asked for once,
+          // after the handshake (LSP forbids requests before it). The push
+          // channels — initializationOptions and didChangeConfiguration —
+          // work without this; a host with no request channel loses nothing.
+          this.pullClientConfiguration();
           return;
         case "exit":
           this.disposeWorker();
           this.onExit?.(this.shutdownRequested ? 0 : 1);
+          return;
+        case "workspace/didChangeConfiguration":
+          this.onDidChangeConfiguration(notification.params);
           return;
         case "textDocument/didOpen":
           this.onDidOpen(notification.params as DidOpenTextDocumentParams);
@@ -1436,7 +1580,12 @@ export class LspServer {
   // Lifecycle
   // -------------------------------------------------------------------------
 
-  private onInitialize(): InitializeResult {
+  private onInitialize(params: unknown): InitializeResult {
+    // The client's `rho` section rides `initializationOptions` — the push
+    // half of the configuration story. The pull half (`workspace/
+    // configuration`) runs once the client confirms `initialized`.
+    const options = (params as { initializationOptions?: unknown } | undefined)?.initializationOptions;
+    this.config = mergeRhoConfig(DEFAULT_RHO_CONFIG, this.rhoSectionOf(options));
     return {
       capabilities: {
         textDocumentSync: 1,
@@ -2014,6 +2163,94 @@ export class LspServer {
     void worker.terminate();
   }
 
+  // -------------------------------------------------------------------------
+  // Configuration (rho.inlay.* / rho.lint.* / rho.format.*)
+  // -------------------------------------------------------------------------
+
+  /**
+   * The `rho` section out of one of the three carrier shapes the client may
+   * use: `initializationOptions` (the section itself), `workspace/
+   * didChangeConfiguration`'s `settings` (either the whole settings tree
+   * with the section under `rho`, or the section directly), or the
+   * `workspace/configuration` pull's answer (one element per requested
+   * item, the section itself). Anything else reads as "no section".
+   */
+  private rhoSectionOf(value: unknown): RhoConfigPartial | undefined {
+    if (value === undefined || value === null || typeof value !== "object") return undefined;
+    const record = value as Record<string, unknown>;
+    if (record.inlay !== undefined || record.lint !== undefined || record.format !== undefined) {
+      return record as RhoConfigPartial;
+    }
+    if (record.rho !== undefined && record.rho !== null && typeof record.rho === "object") {
+      return record.rho as RhoConfigPartial;
+    }
+    return undefined;
+  }
+
+  /**
+   * The one door a configuration change walks through, whichever channel
+   * carried it. The merged config applies to the next request of each kind
+   * (inlay hints and formatting are pull-shaped, so the next request
+   * answers under the new knobs); the lint filter is publish-shaped, so a
+   * change to it re-publishes every open document's diagnostics — the
+   * panel's view follows the setting without the user touching a buffer.
+   */
+  private applyConfiguration(section: unknown): void {
+    const next = mergeRhoConfig(this.config, this.rhoSectionOf(section));
+    const lintChanged =
+      next.lint.disabled.length !== this.config.lint.disabled.length ||
+      next.lint.disabled.some((code, i) => code !== this.config.lint.disabled[i]);
+    this.config = next;
+    if (lintChanged) this.republishOpenDocuments();
+  }
+
+  /**
+   * Re-run the publish for every open document under the current config.
+   * The per-document memo serves the analysis when the text still holds —
+   * the lint filter is applied at publish time from the live config — and
+   * a document whose memo does not hold re-analyzes, the same fresh path a
+   * text change takes. The generation guard keeps a superseded re-publish
+   * from overrunning an in-flight analysis.
+   */
+  private republishOpenDocuments(): void {
+    for (const [uri, live] of this.liveDocuments) {
+      this.analyzeAndPublish(uri, live.version, live.text);
+    }
+  }
+
+  /**
+   * The configuration pull: one `workspace/configuration` request naming the
+   * `rho` section, answered on the same transport. Fire-and-forget with a
+   * bounded pending set — the pull is a convenience over the push channels,
+   * and a client that never answers simply leaves the request pending (the
+   * next pull's id replaces nothing; the set cannot grow without bound
+   * because there is exactly one pull per session).
+   */
+  private pullClientConfiguration(): void {
+    if (this.sendRequestToClient === undefined) return;
+    const id = `rho-cfg-${this.nextServerRequestId++}`;
+    const request: JsonRpcRequest = {
+      jsonrpc: "2.0",
+      id,
+      method: "workspace/configuration",
+      params: { items: [{ section: "rho" }] },
+    };
+    this.pendingServerRequests.set(id, (result) => {
+      const section = Array.isArray(result) ? result[0] : undefined;
+      if (section !== undefined && section !== null) this.applyConfiguration(section);
+    });
+    this.sendRequestToClient(request);
+  }
+
+  private onDidChangeConfiguration(params: unknown): void {
+    const settings = (params as { settings?: unknown } | undefined)?.settings;
+    // The LSP shape is the whole settings tree with the section under the
+    // server's own key (`settings.rho`); a client that pushes only the
+    // changed section spells the section itself — `rhoSectionOf` accepts
+    // both.
+    this.applyConfiguration(settings);
+  }
+
   /** Store the newest analysis and publish its diagnostics, if still newest. */
   private publishAnalyzed(
     uri: string,
@@ -2028,9 +2265,11 @@ export class LspServer {
     // the newest analysis, and the diagnostics below would only drag an
     // older snapshot's view of it to the client.
     if (this.analysisGenerations.get(uri) !== generation) return;
+    const disabled = new Set(this.config.lint.disabled);
+    const visible = disabled.size === 0 ? published : published.filter((d) => d.code === undefined || !disabled.has(d.code));
     const params: PublishDiagnosticsParams = {
       uri,
-      diagnostics: published.map((d) => diagnosticToLsp(text, d, uri)),
+      diagnostics: visible.map((d) => diagnosticToLsp(text, d, uri)),
     };
     this.sendNotification("textDocument/publishDiagnostics", params);
     // The imported files' own diagnostics, under their own URIs. A file that
@@ -2045,7 +2284,11 @@ export class LspServer {
       current.add(entry.uri);
       this.sendNotification("textDocument/publishDiagnostics", {
         uri: entry.uri,
-        diagnostics: entry.diagnostics,
+        diagnostics: disabled.size === 0
+          ? entry.diagnostics
+          : entry.diagnostics.filter(
+              (d) => d.code === undefined || typeof d.code !== "string" || !disabled.has(d.code),
+            ),
       } satisfies PublishDiagnosticsParams);
     }
     // A URI this root published before but no longer groups (the import was
@@ -4210,6 +4453,9 @@ export class LspServer {
    */
   private onFormatting(params: DocumentFormattingParams | undefined): LspTextEdit[] | null {
     if (params?.textDocument === undefined) return null;
+    // rho.format.enabled: the server's formatting service switched off —
+    // the null answer is the client's signal to leave the file alone.
+    if (!this.config.format.enabled) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
     const result = formatResult(doc.text);
@@ -4239,6 +4485,7 @@ export class LspServer {
    */
   private onRangeFormatting(params: DocumentRangeFormattingParams | undefined): LspTextEdit[] | null {
     if (params?.textDocument === undefined || params.range === undefined) return null;
+    if (!this.config.format.enabled) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
     const rangeStart = positionToOffset(doc.text, params.range.start);
@@ -4314,18 +4561,24 @@ export class LspServer {
   }
 
   /**
-   * The inferred-type hints for the requested range: `: T` after every
-   * `let` binding the checker resolved without a written annotation. An
-   * unseen document answers null (the client asked before the didOpen
-   * arrived); the analysis layer returns an empty list for a document whose
-   * checker could not run, so a broken file hints nothing rather than
-   * guessing.
+   * The hints for the requested range — the let-binding types and the
+   * call-site parameter names — each kind gated by its `rho.inlay.*` knob
+   * (the pull-shaped answer follows the current config; a change applies
+   * from the next request, no re-publish involved). An unseen document
+   * answers null (the client asked before the didOpen arrived); the
+   * analysis layer returns an empty list for a document whose checker could
+   * not run, so a broken file hints nothing rather than guessing.
    */
   private onInlayHint(params: InlayHintParams | undefined): InlayHint[] | null {
     if (params?.textDocument === undefined) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
-    return inlayHintsOf(doc, params);
+    const hints = inlayHintsOf(doc, params);
+    const { typeHints, parameterHints } = this.config.inlay;
+    if (typeHints && parameterHints) return hints;
+    return hints.filter((hint) =>
+      hint.kind === INLAY_HINT_KIND_PARAMETER ? parameterHints : typeHints,
+    );
   }
 
   /**

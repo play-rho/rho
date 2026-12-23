@@ -530,6 +530,40 @@ const SEMANTIC_TOKEN_MODIFIERS = ["declaration", "modification"];
 export const CHANGE_DEBOUNCE_MS_DEFAULT = 200;
 
 /**
+ * The `rho` section the extension forwards to the server: the three
+ * namespaces the server serves with (`rho.inlay.*`, `rho.lint.*`,
+ * `rho.format.*`), read off the workspace configuration at whatever moment
+ * the caller needs them — `initializationOptions` at the handshake, the
+ * `settings` of `workspace/didChangeConfiguration` when one of them
+ * changes. Exported so a test pins the shape the server merges from.
+ */
+export function rhoSection(): Record<string, unknown> {
+  const inlay = vscode.workspace.getConfiguration("rho.inlay");
+  const lint = vscode.workspace.getConfiguration("rho.lint");
+  const format = vscode.workspace.getConfiguration("rho.format");
+  return {
+    inlay: {
+      typeHints: inlay.get<boolean>("typeHints", true),
+      parameterHints: inlay.get<boolean>("parameterHints", true),
+    },
+    lint: {
+      disabled: lint.get<string[]>("disabled", []),
+    },
+    format: {
+      enabled: format.get<boolean>("enabled", true),
+    },
+  };
+}
+
+/** The configuration keys the rho section covers; a change event touching
+ * one of them forwards the section to the server. */
+const RHO_SECTION_SECTIONS = ["rho.inlay", "rho.lint", "rho.format", "rho"];
+
+function rhoSectionAffects(event: vscode.ConfigurationChangeEvent): boolean {
+  return RHO_SECTION_SECTIONS.some((section) => event.affectsConfiguration(section));
+}
+
+/**
  * The didChange coalescer: one pending payload per key (a document URI),
  * sent by a timer after the quiet window — or immediately by `flushNow`
  * (requests, save, close) — later payloads for the same key replacing the
@@ -725,6 +759,9 @@ class RhoLspClient implements vscode.Disposable {
           name: "rho",
           version: "0.1.0",
         },
+        // The rho section rides the handshake: the server seeds its
+        // rho.inlay/lint/format knobs from it before the first request.
+        initializationOptions: rhoSection(),
       });
 
       this.sendNotification("initialized", {});
@@ -868,6 +905,15 @@ class RhoLspClient implements vscode.Disposable {
       // open project.
       vscode.languages.registerWorkspaceSymbolProvider({
         provideWorkspaceSymbols: (query) => this.provideWorkspaceSymbols(query),
+      }),
+      // The rho section's settings push to the server as they change: the
+      // inlay and format knobs govern the next request of their kind, and a
+      // lint-filter change re-publishes every open document server-side.
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (!rhoSectionAffects(event) || !this.initialized) return;
+        this.sendNotification("workspace/didChangeConfiguration", {
+          settings: { rho: rhoSection() },
+        });
       }),
     );
     // A file changed on disk behind the editor's back (an imported-but-closed

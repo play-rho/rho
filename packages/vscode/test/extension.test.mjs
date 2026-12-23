@@ -260,6 +260,11 @@ function fakeVscode() {
     "cli.path": "rho-missing-on-purpose",
     "format.onSave": true,
     "statusBar.enabled": true,
+    // The rho section's flat keys (the fake getConfiguration is nameless).
+    "typeHints": true,
+    "parameterHints": true,
+    "disabled": [],
+    "enabled": true,
     // A debounce long enough to observe (didChange coalescing) but short
     // enough not to slow the other tests down.
     "changeDebounceMs": 150,
@@ -1295,6 +1300,114 @@ describe("VS Code extension against the real language server", () => {
     await fake.commands.get("rho.restartServer")();
     await waitFor(() => initialized() === 4, "the final handshake");
     fake.diagnostics.delete(debounceUri);
+  });
+
+  it("forwards the rho section: initializationOptions at the handshake, a settings push on change", async () => {
+    // The section the extension builds from the workspace configuration:
+    // the shape the server merges its rho.inlay/lint/format knobs from.
+    const section = extension.rhoSection();
+    assert.deepEqual(section, {
+      inlay: { typeHints: true, parameterHints: true },
+      lint: { disabled: [] },
+      format: { enabled: true },
+    });
+
+    // One document carrying both a lint warning and a multi-argument call:
+    // the lint knob is publish-shaped (a change republishes), the inlay
+    // knob pull-shaped (the next request answers under it).
+    const cfgUri = "file:///workspace/examples/configured.rho";
+    const cfgSource = [
+      "fn connect(host: string, port: i32) -> i32 {",
+      "  port",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let a = 1.5;",
+      "  let b = 2.5;",
+      "  let n = a + b;",
+      "  n + n;",
+      '  let code = connect("rho.dev", 7070);',
+      "  if a == b { return 1; }",
+      "  code",
+      "}",
+    ].join("\n");
+    fake.events.open.emit(document(cfgUri, cfgSource));
+    await waitFor(
+      () => (fake.diagnostics.get(cfgUri) ?? []).some((d) => d.code === "W0203"),
+      "the discarded-result warning",
+    );
+    const inlayProvider = fake.providers.inlayHints[0];
+    const hints = await inlayProvider.provideInlayHints(
+      document(cfgUri, cfgSource),
+      new fake.vscode.Range(0, 0, 99, 0),
+    );
+    assert.ok(
+      hints.some((hint) => hint.kind === fake.vscode.InlayHintKind.Parameter && hint.label === "host:"),
+      "the parameter hints answer while the knob is on",
+    );
+
+    // rho.lint.disabled = ["W0203"]: the push goes out, and the server
+    // re-publishes every open document under the new filter — no buffer
+    // edit touched (the collection holds the newest publish's list).
+    fake.config["disabled"] = ["W0203"];
+    fake.events.configChange.emit({
+      affectsConfiguration: (section) => section === "rho.lint" || section === "rho",
+    });
+    await waitFor(
+      () => (fake.diagnostics.get(cfgUri) ?? []).every((d) => d.code !== "W0203"),
+      "the republish under the narrowed lint filter",
+    );
+    assert.ok(
+      (fake.diagnostics.get(cfgUri) ?? []).some((d) => d.code === "W0204"),
+      "the untouched lint survives the filter",
+    );
+
+    // rho.inlay.parameterHints = false: the pull-shaped knob — the next
+    // inlay request answers without the call-site labels, the type hints
+    // untouched.
+    fake.config["parameterHints"] = false;
+    fake.events.configChange.emit({
+      affectsConfiguration: (section) => section === "rho.inlay",
+    });
+    const after = await inlayProvider.provideInlayHints(
+      document(cfgUri, cfgSource),
+      new fake.vscode.Range(0, 0, 99, 0),
+    );
+    assert.ok(
+      after.every((hint) => hint.kind !== fake.vscode.InlayHintKind.Parameter),
+      `the parameter hints are gone: ${JSON.stringify(after)}`,
+    );
+    assert.ok(after.some((hint) => hint.kind === fake.vscode.InlayHintKind.Type), "the type hints stay");
+
+    // The merge is key-wise: a format-knob change must not resurrect the
+    // parameter hints.
+    fake.config["enabled"] = false;
+    fake.events.configChange.emit({
+      affectsConfiguration: (section) => section === "rho.format",
+    });
+    const stillOff = await inlayProvider.provideInlayHints(
+      document(cfgUri, cfgSource),
+      new fake.vscode.Range(0, 0, 99, 0),
+    );
+    assert.ok(stillOff.every((hint) => hint.kind !== fake.vscode.InlayHintKind.Parameter));
+    const refused = await fake.providers.formatting[0].provideDocumentFormattingEdits(
+      document(cfgUri, cfgSource),
+      {},
+    );
+    assert.equal(refused, undefined, "rho.format.enabled = false stops the formatting service");
+
+    // Put the shared configuration back the way the other tests expect it.
+    fake.config["disabled"] = [];
+    fake.config["parameterHints"] = true;
+    fake.config["enabled"] = true;
+    fake.events.configChange.emit({
+      affectsConfiguration: () => true,
+    });
+    await waitFor(
+      () => (fake.diagnostics.get(cfgUri) ?? []).some((d) => d.code === "W0203"),
+      "the warning restored after the filter empties",
+    );
+    fake.diagnostics.delete(cfgUri);
   });
 
   it("troubleshoots the toolchain from the command: the missing-CLI dialog with the fixes", async () => {
