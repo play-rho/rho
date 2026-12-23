@@ -24,11 +24,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   message. A group without the mark keeps the default law (the exception
   propagates out of the export call uncaptured). The mark refuses beside
   `optional` (the optional dispatch runs inside the module — no JS boundary
-  to catch at, E0246), beside a source-declared `Result` return (the wrap
-  is the mark's own doing — a double wrap refuses, E0245) and on a
-  unit-returning extern (a unit Ok arm has no boundary spelling, E0247 —
-  three new checker codes in the throws-wrap family, `docs/errors.md`
-  regenerated). The declarations spell the plain Ok arm on the imports
+  to catch at, E0247), beside a source-declared `Result` return (the wrap
+  is the mark's own doing — a double wrap refuses, E0246) and on a
+  unit-returning extern (a unit Ok arm has no boundary spelling, E0248 —
+  three new checker codes in the throws wrap's three families,
+  `docs/errors.md` regenerated). The declarations spell the plain Ok arm on the imports
   interface (the host answers the value; the boundary catches) and intern
   the `JsError` shape, and a throws group's module exports
   `rho_abi_alloc_obj` (the shells the wrapper builds go through it). The
@@ -108,6 +108,97 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tests pin, and a glue that speaks the flat rows is the flat-boundary
   slice's own work.
 
+- **the `#[real_time]` allocation proof** (item 103's real-time row) —
+  the attribute states the audio-callback law in the language: the marked
+  function, and everything its call graph reaches, allocates nothing and
+  grows nothing, proven before the program ever runs. The checker walks
+  every reached body once for the direct heap shapes (a heap struct
+  literal, a boxed enum variant, an array/map/set construction or growth,
+  a closure/fn-value/method-value object, a `dyn` box, a string template
+  or concatenation, the `?` propagation's failure variant, an extern call
+  whose host side allocates) and the direct call edges, dirtiness flows
+  backwards along the edges in one bounded fixpoint, and the first site in
+  source order that reaches an allocation is the refusal (E0245) — located
+  at the call, naming the allocating callee and the hops that reach it. An
+  indirect call (a fn value, a dyn dispatch) and an extern call refuse
+  outright — the callee is a runtime choice (or a host body) no static
+  proof can cover; a value struct and an inline enum stay clean (their
+  value is a group of locals, never a heap object), and a clean cycle
+  converges — recursion among allocation-free functions passes.
+  `spec/reference/realtime.md` states the law in prose with the
+  AudioWorklet recipe; the pins live in `packages/compiler/test/realtime.test.ts`
+  (the allocating callee refused by name at the call, the two-hop chain
+  naming the intermediate hop and the far callee, each direct heap shape at
+  its own span, the clean preallocated-buffer callback, the converging
+  clean recursion, the variadic gather's refusal beside the one-spread
+  shape's pass, the growing Bytes push, the mark riding functions only, and
+  the per-template dedup). E0245 is the real-time allocation law — const
+  generics allocated E0244 first, and a code is never reused.
+- **cooperative cancellation and time-slicing in the chunk loop** (item
+  103's cancellation row) — `std/parallel`'s `cancelRun` and
+  `cancelRequested`: one flag cell in the coordination block (which grows
+  from sixteen to twenty-four bytes — `dataBase()` moves from
+  `regionBase() + 16` to `+ 24`; the extra word keeps the block's
+  8-alignment, so the i64/f64 cells a program lays at fixed offsets from
+  `dataBase()` — the folds' partial cells, the proofs' sums — stay
+  unexceptional without arithmetic of their own; programs lay out from
+  `dataBase()` relative and keep working), stored by any thread, read by
+  every party at its own chunk boundaries. The chunk IS the time slice: a worker checks
+  the flag when each chunk's sequence wakes it and arrives EMPTY on a
+  cancelled chunk (no kernel — the pool stops working the moment the flag
+  is set, the arrival keeps the barrier balanced so the run drains), and
+  main checks between chunks — the recipe in the module doc carries both
+  halves. The proof (`tests/threads/cancel-map.rho`, three rounds in
+  `tools/parallel.test.mjs`'s new pin): a cancelled chunked map stops at
+  the chunk boundary with clean state — after the fourth chunk's copy-out
+  main calls `cancelRun()` and keeps publishing; the prefix (cells 0..39)
+  holds the kernel's exact answers, the suffix (cells 40..99) keeps its
+  sentinel, each worker's kernel ran exactly four times, and the protocol
+  ends clean (every barrier answers, the shutdown drains, the exit is 0) —
+  deterministic across rounds.
+- **the bounded MPMC queue over the shared region** (item 103's queue row)
+  — `std/parallel`'s `queueInit`/`queuePush`/`queuePop` (plus `queueLen`,
+  `queueCap` and the `Queue` handle), the generalization of the SPSC ring
+  to many parties: every push and pop claims its position through a `cas`
+  on the shared cursor (two racing parties resolve through the atomics'
+  total order — exactly one claim lands, the loser re-reads), each slot
+  carries a sequence cell that turns it from writable to readable and back
+  (the Vyukov turnstile, seeded per slot by `queueInit`), and the blocking
+  directions ride the futex patterns — a full producer parks on the slot
+  sequence its decision read, an empty consumer parks on the tail cell,
+  the publish and the freeing store wake their cell. Every state change
+  notifies the cell it changed — the wasm wait wakes only through a notify
+  (or its entry-time not-equal check), never through a value change, so a
+  claim notifies the tail, a publish the slot, a pop the slot and the
+  head: no wake is lost behind the change that caused it. The FIFO law
+  holds across all parties: the i-th claim reads the i-th push's value,
+  exactly once each, whatever the interleaving. The two-producer
+  two-consumer proof (`tests/threads/queue-mpmc.rho` — workers 0/1 push
+  their contiguous halves of 40000 items through the 32-slot queue,
+  workers 2/3 pop exactly 20000 each) holds count, the exact i64 sums and
+  the out-of-range bad count in five rounds of
+  `tools/parallel.test.mjs`'s new pin — deterministic across rounds.
+- **the atomics' width matrix and the orderings chapter** (item 103's
+  atomics row) — `std/atomic` at 8/16/32/64 bits: `loadI8`/`loadI16`/
+  `storeI8`/`storeI16` join the 32/64 family (the narrow widths are i32
+  words at the site — a load zero-extends, a store truncates, the rmw
+  family and the wait stay at 32/64 exactly as the proposal gives), each
+  lowering to its one 0xFE instruction (`i32.atomic.load8_u`/`load16_u`,
+  `store8`/`store16`) with the stack-depth scan's pinned vocabulary
+  extended beside them; the `AtomicI32` handle gains the narrow twin
+  methods (`load8`/`load16`/`store8`/`store16`); the module doc carries
+  THE ORDERINGS section — every operation sequentially consistent, the one
+  total order the proposal gives, no acquire/release spellings to reach
+  for and no relaxed load in the surface — and THE WIDTH MATRIX, and
+  `spec/reference/atomics.md` states the law in prose (the publish-then-
+  flag shape, the rmw's last-write answer, the cas claim, the wait/notify
+  inheritance, the alignment law per width); the two-worker orderings
+  proof (`tests/threads/orderings.rho`, run three times by
+  `tools/threads.test.mjs`) pins the publish-then-flag behavior across
+  500 rounds with alternating payload patterns — a reordered store or a
+  hoisted read counts `bad`, and the run is deterministic across rounds;
+  the std/atomic API driver exercises the narrow widths at their
+  documented truncation/zero-extension boundary.
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point

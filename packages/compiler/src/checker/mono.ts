@@ -1340,9 +1340,9 @@ return class extends Base {
           // a value, not a type — the declaration spells the const head.
           if (argTe.kind === "NamedType" && argTe.typeArgs.length === 0 && !constNames.has(argTe.name)) {
             this.error(
-              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0239)`,
+              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0244)`,
               argTe.span,
-              "E0239",
+              "E0244",
             );
             return;
           }
@@ -1582,7 +1582,7 @@ return class extends Base {
             "cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
           ),
           decl.nameSpan,
-          "E0246",
+          "E0247",
         );
         return;
       }
@@ -1595,23 +1595,23 @@ return class extends Base {
             )}) and let the mark add the Result`,
           ),
           decl.returnType?.span ?? decl.nameSpan,
-          "E0245",
+          "E0246",
         );
         return;
       }
-      // The wrap's Ok arm must be spellable: a unit return wraps into
-      // Result[unit, JsError], and the boundary's edge alphabet has no unit
-      // spelling — the section could not record the composite, and the
-      // wrapper could not build the Ok arm it answers (E0247).
-      if (declaredReturnType.kind === "prim" && declaredReturnType.name === "unit") {
-        this.error(
-          externRestriction(
-            decl.name,
-            "returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
-          ),
-          decl.returnType?.span ?? decl.nameSpan,
-          "E0247",
-        );
+    // The wrap's Ok arm must be spellable: a unit return wraps into
+    // Result[unit, JsError], and the boundary's edge alphabet has no unit
+    // spelling — the section could not record the composite, and the
+    // wrapper could not build the Ok arm it answers (E0248).
+    if (declaredReturnType.kind === "prim" && declaredReturnType.name === "unit") {
+      this.error(
+        externRestriction(
+          decl.name,
+          "returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
+        ),
+        decl.returnType?.span ?? decl.nameSpan,
+        "E0248",
+      );
         return;
       }
     }

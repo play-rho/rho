@@ -572,7 +572,10 @@ class Parser {
    *   (a `pub fn` exported under its rho name, a `pub` struct or enum
    *   JavaScript can construct);
    * - `#[export("jsName")]`: the same mark with a JS-facing rename for the
-   *   function export.
+   *   function export;
+   * - `#[real_time]` on a function: the item states the real-time law — its
+   *   body, and everything it calls, must allocate nothing and grow nothing
+   *   (the checker's transitive proof refuses the first allocating call).
    *
    * cfg carries one of the build's wasm feature names, or one of the build's
    * target names spelled `target(name)`; requires carries a feature name.
@@ -590,18 +593,18 @@ class Parser {
       endTok = this.advance();
       if (!allowBang) {
         this.error(
-          "a '#!' attribute is the module-level form and rides the top of the file, before the first item — #![requires(name)]; the item-level forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export(\"jsName\")]",
+          "a '#!' attribute is the module-level form and rides the top of the file, before the first item — #![requires(name)]; the item-level forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export], #[export(\"jsName\")] and #[real_time]",
           mergeSpans(startTok.span, endTok.span),
         );
         this.syncPastAttribute();
         return undefined;
       }
     }
-    if (!this.expect("LBracket", "'[' — the attribute forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export(\"jsName\")] on an item, #![requires(name)] at the top of a module")) {
+    if (!this.expect("LBracket", "'[' — the attribute forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export], #[export(\"jsName\")] and #[real_time] on an item, #![requires(name)] at the top of a module")) {
       this.syncPastAttribute();
       return undefined;
     }
-    const attrTok = this.expect("Ident", "the attribute's word — 'cfg' selects a build variant, 'requires' states a contract, 'export' marks the host boundary");
+    const attrTok = this.expect("Ident", "the attribute's word — 'cfg' selects a build variant, 'requires' states a contract, 'export' marks the host boundary, 'real_time' states the allocation-free law");
     if (attrTok === undefined) {
       // The reserved word spelled where the attribute's word belongs
       // (`#[derive(...)]` is the pin's future spelling): the expectation
@@ -611,13 +614,44 @@ class Parser {
       return undefined;
     }
     const word = attrTok.text;
-    if (word !== "cfg" && word !== "requires" && word !== "export") {
+    if (word !== "cfg" && word !== "requires" && word !== "export" && word !== "real_time") {
       this.error(
-        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export] and #[export("jsName")] on an item, #![requires(name)] at the top of a module`,
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")] and #[real_time] on an item, #![requires(name)] at the top of a module`,
         attrTok.span,
       );
       this.syncPastAttribute();
       return undefined;
+    }
+    // `#[real_time]` is a bare word like `#[export]` — no parentheses, no
+    // name: the mark states the whole law, the checker's transitive proof
+    // carries it. It rides items only (a function's law; the module-level
+    // form stays #![requires(name)] alone).
+    if (word === "real_time") {
+      if (endTok !== startTok) {
+        this.error(
+          "the real-time mark rides items, not the module — #[real_time] marks one function's allocation law; the module-level form is #![requires(name)]",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+      if (this.at("LParen")) {
+        this.error(
+          "#[real_time] takes no parentheses — the mark is one bare word stating the whole law (the body and everything it calls allocate nothing and grow nothing)",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+      const rbracket = this.expect("RBracket", "']' closing the attribute");
+      return {
+        kind: "Attribute",
+        attr: "real_time",
+        negated: false,
+        name: "",
+        nameSpan: attrTok.span,
+        span: mergeSpans(startTok.span, rbracket?.span ?? attrTok.span),
+      };
     }
     // `#[export]`'s parentheses are OPTIONAL and carry a string, never a
     // capability name: the bare form exports under the item's own rho name,

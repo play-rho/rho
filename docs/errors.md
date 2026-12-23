@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0247 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245-E0247 the throws extern's Result wrap family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0248` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0249` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1876,9 +1876,48 @@ main.rho:1:38: error[E0244]: the fixed-array length: the name 'N' (it names no c
 
 <a id="E0245"></a>
 
-### E0245 — throws-result-wrap
+### E0245 — real-time-allocation
 
-`E0245` · type checker · the throws extern's Result wrap
+`E0245` · type checker · the real-time allocation law
+
+a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function
+
+**Cause.** `#[real_time]` states the audio-callback law: the audio thread runs the marked function against a deadline budget, and one allocation (or one buffer growth, or one linear-memory growth) can blow it — so the checker proves the whole transitive call graph allocation-free: every function's body is walked once for the direct heap shapes and the direct call edges (the same resolution records the lowering reads — the escape pass and the alloc-log's site table answer the same question from the IR side), dirtiness flows backwards along the edges in one bounded fixpoint, and the first site in source order that reaches an allocation is the refusal, located at that call and naming the allocating callee and the hops that reach it. An indirect call (a fn value, a dyn dispatch) refuses: the callee is a runtime choice no static proof can cover. An extern refuses: the host side is outside the proof. A clean cycle converges — recursion among allocation-free functions passes
+
+**Fix.** make the refused callee allocate nothing (compute into preallocated buffers, return raw words, spell callbacks as named functions instead of closures), or drop the #[real_time] mark from the function that legitimately allocates — a mark that states a law the body cannot keep is the compiler's to refuse, not the reviewer's to catch
+
+**Example message.**
+
+```text
+#[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn build() -> i32 {
+  let mut xs: Array[i32] = Array.new();
+  xs.push(1);
+  xs[0]
+}
+#[real_time]
+fn pull() -> i32 {
+  build()
+}
+fn main() -> i32 {
+  0
+}
+```
+
+```text
+main.rho:8:3: error[E0245]: #[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
+```
+
+<a id="E0246"></a>
+
+### E0246 — throws-result-wrap
+
+`E0246` · type checker · the throws extern's Result wrap
 
 a `throws`-marked extern whose declared return is already a `Result` — the mark wraps the declared return into `Result[T, JsError]` itself, so a Result return would be wrapped twice
 
@@ -1900,14 +1939,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:44: error[E0245]: extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
+main.rho:1:44: error[E0246]: extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
 ```
 
-<a id="E0246"></a>
+<a id="E0247"></a>
 
-### E0246 — throws-optional-extern
+### E0247 — throws-optional-extern
 
-`E0246` · type checker · the throws extern's Result wrap
+`E0247` · type checker · the throws extern (the optional dispatch)
 
 an extern marked both `optional` and `throws` — the optional dispatch runs inside the module, where no JavaScript boundary exists to catch a host exception at
 
@@ -1929,14 +1968,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:33: error[E0246]: extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
+main.rho:1:33: error[E0247]: extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
 ```
 
-<a id="E0247"></a>
+<a id="E0248"></a>
 
-### E0247 — throws-unit-return
+### E0248 — throws-unit-return
 
-`E0247` · type checker · the throws extern's Result wrap
+`E0248` · type checker · the throws extern (the unit return)
 
 a `throws`-marked extern whose declared return is unit — the Result wrap has no Ok payload to spell on the boundary (the section's value grammar carries no unit edge)
 
@@ -1958,7 +1997,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:24: error[E0247]: extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
+main.rho:1:24: error[E0248]: extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
 ```
 
 <a id="E0900"></a>

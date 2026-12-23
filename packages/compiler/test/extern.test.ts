@@ -421,29 +421,29 @@ describe("extern: the throws mark (the boundary catch law)", () => {
     assert.ok(both.includes('extern "dom" throws optional fn f() -> i32;'), both);
   });
 
-  it("refuses the double wrap: a throws extern whose return is already a Result (E0245)", () => {
+  it("refuses the double wrap: a throws extern whose return is already a Result (E0246)", () => {
     expectDiagnostic(
       'extern "dom" throws fn parse(s: string) -> Result[i32, string];\nfn main() -> i32 { 0 }',
       "extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
-      "E0245",
+      "E0246",
       "Result[i32, string]",
     );
   });
 
-  it("refuses the mark on an optional extern: no boundary exists to catch at (E0246)", () => {
+  it("refuses the mark on an optional extern: no boundary exists to catch at (E0247)", () => {
     expectDiagnostic(
       'extern "dom" optional throws fn parse(s: string) -> i32;\nfn main() -> i32 { 0 }',
       "extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
-      "E0246",
+      "E0247",
       "parse",
     );
   });
 
-  it("refuses a unit-returning throws extern: the wrap has no Ok payload to spell (E0247)", () => {
+  it("refuses a unit-returning throws extern: the wrap has no Ok payload to spell (E0248)", () => {
     expectDiagnostic(
       'extern "dom" throws fn ping();\nfn main() -> i32 { 0 }',
       "extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
-      "E0247",
+      "E0248",
       "ping",
     );
   });

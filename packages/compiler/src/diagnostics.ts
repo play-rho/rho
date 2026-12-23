@@ -1110,6 +1110,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   },
   {
     code: "E0245",
+    name: "real-time-allocation",
+    phase: "type checker",
+    family: "the real-time allocation law",
+    summary:
+      "a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function",
+    cause:
+      "`#[real_time]` states the audio-callback law: the audio thread runs the marked function against a deadline budget, and one allocation (or one buffer growth, or one linear-memory growth) can blow it — so the checker proves the whole transitive call graph allocation-free: every function's body is walked once for the direct heap shapes and the direct call edges (the same resolution records the lowering reads — the escape pass and the alloc-log's site table answer the same question from the IR side), dirtiness flows backwards along the edges in one bounded fixpoint, and the first site in source order that reaches an allocation is the refusal, located at that call and naming the allocating callee and the hops that reach it. An indirect call (a fn value, a dyn dispatch) refuses: the callee is a runtime choice no static proof can cover. An extern refuses: the host side is outside the proof. A clean cycle converges — recursion among allocation-free functions passes",
+    fix:
+      "make the refused callee allocate nothing (compute into preallocated buffers, return raw words, spell callbacks as named functions instead of closures), or drop the #[real_time] mark from the function that legitimately allocates — a mark that states a law the body cannot keep is the compiler's to refuse, not the reviewer's to catch",
+    example:
+      "#[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)",
+    repro: {
+      source:
+        "fn build() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs[0]\n}\n#[real_time]\nfn pull() -> i32 {\n  build()\n}\nfn main() -> i32 {\n  0\n}",
+    },
+  },
+  {
+    code: "E0246",
     name: "throws-result-wrap",
     phase: "type checker",
     family: "the throws extern's Result wrap",
@@ -1127,10 +1145,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "E0246",
+    code: "E0247",
     name: "throws-optional-extern",
     phase: "type checker",
-    family: "the throws extern's Result wrap",
+    family: "the throws extern (the optional dispatch)",
     summary:
       "an extern marked both `optional` and `throws` — the optional dispatch runs inside the module, where no JavaScript boundary exists to catch a host exception at",
     cause:
@@ -1144,10 +1162,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "E0247",
+    code: "E0248",
     name: "throws-unit-return",
     phase: "type checker",
-    family: "the throws extern's Result wrap",
+    family: "the throws extern (the unit return)",
     summary:
       "a `throws`-marked extern whose declared return is unit — the Result wrap has no Ok payload to spell on the boundary (the section's value grammar carries no unit edge)",
     cause:
@@ -1451,8 +1469,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0247 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245-E0247 the throws extern's Result wrap family) and the next checker family takes the table's next code",
-    next: "E0248",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return) and the next checker family takes the table's next code",
+    next: "E0249",
   },
   {
     prefix: "E03",

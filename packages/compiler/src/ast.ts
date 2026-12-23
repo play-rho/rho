@@ -29,7 +29,8 @@ export interface Module {
 
 /**
  * An attribute: the conditional-compilation grammar's scoped forms plus the
- * host-boundary mark — the attribute spellings the language carries.
+ * host-boundary mark and the real-time mark — the attribute spellings the
+ * language carries.
  * `#[cfg(simd)]` / `#[cfg(not(simd))]` mark an item as one variant of its
  * name (the project driver compiles exactly the variants the build's
  * features select); `#[requires(simd)]` states a function's own requirement
@@ -37,7 +38,10 @@ export interface Module {
  * of a file states the module-level contract the code cannot show;
  * `#[export]` marks the item as the compiled module's host surface (a `pub
  * fn` exported under its rho name, or a `pub` struct/enum JavaScript can
- * construct), and `#[export("jsName")]` renames the JS-facing export. The
+ * construct), and `#[export("jsName")]` renames the JS-facing export;
+ * `#[real_time]` marks a function whose body — and everything it calls —
+ * must allocate nothing and grow nothing (the audio-callback law; the
+ * checker's transitive proof refuses the first allocating call, E0244). The
  * name inside cfg/requires' parentheses is one of the build's wasm feature
  * names — or, spelled `cfg(target(name))`, one of the build's targets (`wasm`,
  * `browser`, `node`, the manifest's `[host].target` names it); an unknown
@@ -47,9 +51,10 @@ export interface Attribute {
   kind: "Attribute";
   /**
    * The attribute's word: `cfg` selects a variant, `requires` states a
-   * contract, `export` marks the host boundary.
+   * contract, `export` marks the host boundary, `real_time` states the
+   * allocation-free law a function's body must keep.
    */
-  attr: "cfg" | "requires" | "export";
+  attr: "cfg" | "requires" | "export" | "real_time";
   /** True for the negative selection, `#[cfg(not(simd))]`. */
   negated: boolean;
   /**

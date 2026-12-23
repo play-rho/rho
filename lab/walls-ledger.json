@@ -1198,6 +1198,55 @@
     ]
    },
    "note": "the reserved memory64 tier's evaluation record: engine ceilings (the size ladder, the engine's own refusals recorded), a >4 GiB working set served above the wasm32 line at address-width parity, the realistic near-ceiling working sets both shapes serve (checksums identical), the grow path past the line, the BigInt boundary tax the pointer-width change pays, the compiler survey and the NO-GO verdict; mins across interleaved rounds are the claims, loads ride the record"
+  },
+  {
+   "record": "interdevirt-trio.json",
+   "kind": "absolute",
+   "harness": "lab/iterlazy/interdevirt-ab.mjs",
+   "engines": "node's V8 in-process (instantiate + main() per pass, bench-run.mjs's shape); the eager, lazy-pipeline and loop spellings x the devirt-inter flag sides, one compiler",
+   "retake": {
+    "command": [
+     "node",
+     "lab/iterlazy/interdevirt-ab.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/interdevirt-trio.json",
+    "headlines": [
+     "variants.eager:off.bestMs",
+     "variants.eager:on.bestMs",
+     "variants.lazy:off.bestMs",
+     "variants.lazy:on.bestMs",
+     "variants.loop:off.bestMs",
+     "variants.loop:on.bestMs"
+    ]
+   },
+   "note": "the interprocedural devirtualization lever's evaluation record (item 98): three spellings whose dispatches the specialization proves, each compiled both flag sides through one compiler, interleaved passes with best-of per variant, checksums asserted equal and live == 0 asserted, the callIndirect census showing the proven dispatches gone; the on/off best-of ratios are the claim, absolute walls carry the record's calibration caveat (taken on a loaded machine — the walls-re-take-owed note rides the record)"
+  },
+  {
+   "record": "threads4-heaps.json",
+   "kind": "absolute",
+   "harness": "lab/threads4/run.mjs",
+   "engines": "node's V8 via `rho run` spawns (CLI process included, spawn_baseline_ms measured apart); the natural and encoded serial spellings, the encoded body pooled at 2 and 4 workers over the phase's shared region",
+   "retake": {
+    "command": [
+     "node",
+     "lab/threads4/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/threads4-heaps.json",
+    "headlines": [
+     "kernels.natural:serial.best_ms",
+     "kernels.enc:serial.best_ms",
+     "kernels.enc:w2.best_ms",
+     "kernels.enc:w4.best_ms",
+     "spawn_baseline_ms"
+    ]
+   },
+   "note": "the threads phase-4 probe's record (item 102's gated decision): the allocation-shaped workload measured through the no-allocation lane the worker law keeps — the natural per-element string spelling serial by construction, the encoded two-words-per-element spelling serial and pooled at 2 and 4 workers over the [build] shared-region-bytes region with the required shared-memory maximum — checksums held against the JS replica, the churn re-check and the spawn baseline cancelling in the within-record ratios; the phase's NO-GO verdict rides the record"
   }
  ]
 }

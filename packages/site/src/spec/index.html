@@ -2710,7 +2710,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0247</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0248</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2743,22 +2743,26 @@ fn main() -&gt; i32 {
               the compile-time world has no runtime for — each refusal
               naming the offending function or site), E0241 the binary dependency link
               family, E0242 the <code>[lib.instantiate]</code> instantiation
-              list family, E0243 the link door boundary family), and
-              naming the setting), E0244 the const-generic-argument family (a
-              <code>const</code> parameter or argument breaking the const-generic
-              law: a const parameter over a non-scalar type, a non-constant in a
-              const-argument slot, a constant of the wrong family or out of the
-              declared width, a constant division by zero)), E0245–E0247 the
-              throws extern's Result wrap family (a <code>throws</code>-marked
-              extern group (<code>extern "ns" throws fn …;</code>) whose declared
-              return is already a <code>Result</code> — the mark wraps the
-              return into <code>Result[T, JsError]</code> itself, so a
-              <code>Result</code> return would be wrapped twice; an extern
-              marked both <code>optional</code> and <code>throws</code> — the
+              list family, E0243 the link door boundary family, E0244 the
+              const-generic-argument family (a <code>const</code> parameter or
+              argument breaking the const-generic law: a const parameter over a
+              non-scalar type, a non-constant in a const-argument slot, a
+              constant of the wrong family or out of the declared width, a
+              constant division by zero), E0245 the real-time allocation law
+              family (a <code>#[real_time]</code> function whose body — or
+              something its call graph reaches — allocates or grows; the
+              refusal sits at the first allocating call and names the callee),
+              E0246–E0248 the throws extern's three wrap families (the double
+              wrap — a <code>throws</code>-marked extern group
+              (<code>extern "ns" throws fn …;</code>) whose declared return is
+              already a <code>Result</code>, the mark wraps the return into
+              <code>Result[T, JsError]</code> itself, so a <code>Result</code>
+              return would be wrapped twice; the optional dispatch — an extern
+              marked both <code>optional</code> and <code>throws</code>, the
               optional dispatch runs inside the module, where no JavaScript
-              boundary exists to catch a host exception at; or a
-              unit-returning <code>throws</code> extern — a unit Ok arm has no
-              boundary spelling), and
+              boundary exists to catch a host exception at; and the unit
+              return — a unit-returning <code>throws</code> extern, a unit Ok
+              arm has no boundary spelling)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -3125,10 +3129,28 @@ fn main() -&gt; i32 {
                   <td>a <code>const</code> parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the <code>[3, 4]</code> of <code>Mat[3, 4]</code>, the length of <code>[f64; N]</code>) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero; each distinct argument tuple instantiates its own copy (the mangled key spells the value), so the argument must fold to one number the declared width holds — a literal, a <code>const</code> item, a <code>const</code> parameter of the enclosing declaration, or arithmetic over those</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>E0245</code>–<code>E0247</code></th>
+                  <th scope="row"><code>E0245</code></th>
+                  <td>type checker</td>
+                  <td>the real-time allocation law</td>
+                  <td>a <code>#[real_time]</code> function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a <code>dyn</code> box, a string template or concatenation, a <code>?</code> propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0246</code></th>
                   <td>type checker</td>
                   <td>the throws extern's Result wrap</td>
-                  <td>a <code>throws</code>-marked extern group (<code>extern "ns" throws fn …;</code>, the boundary catch law — the declared return wraps into <code>Result[T, JsError]</code>, the Err arm built from the caught host exception's constructor name and message) breaking the wrap's laws: the declared return is already a <code>Result</code> (the mark wraps it itself — a double wrap refuses, E0245), the extern is also <code>optional</code> (the optional dispatch runs inside the module through the <code>rho_optional</code> table, where no JavaScript boundary exists to catch at, E0246), or the declared return is unit (a unit Ok arm has no boundary spelling on the section's edge alphabet, E0247 — declare a value return, or drop the mark)</td>
+                  <td>a <code>throws</code>-marked extern group (<code>extern "ns" throws fn …;</code>, the boundary catch law — the declared return wraps into <code>Result[T, JsError]</code>, the Err arm built from the caught host exception's constructor name and message) whose declared return is already a <code>Result</code>: the mark wraps it itself, so a <code>Result</code> return would be wrapped twice — declare the plain Ok type and let the mark add the Result</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0247</code></th>
+                  <td>type checker</td>
+                  <td>the throws extern (the optional dispatch)</td>
+                  <td>an extern marked both <code>optional</code> and <code>throws</code> — the optional dispatch runs inside the module through the <code>rho_optional</code> table (<code>call_indirect</code>), where no JavaScript boundary exists to catch a host exception at; drop one of the two marks</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0248</code></th>
+                  <td>type checker</td>
+                  <td>the throws extern (the unit return)</td>
+                  <td>a unit-returning <code>throws</code> extern — the wrap's Ok arm has no boundary spelling on the section's edge alphabet (nothing crosses for <code>()</code>), so the wrapped shape could not be recorded; declare a value return (<code>-&gt; bool</code>, answering true), or drop the mark</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>
