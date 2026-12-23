@@ -29,6 +29,7 @@ import {
   RhoType,
   SimdLanes,
   isFixArray,
+  isHalfFloat,
   isHeap,
   isInlineEnum,
   isIntLike,
@@ -61,6 +62,7 @@ import {
   laneIndexOf,
   shuffleLanesOf,
   simdArrayElemOf,
+  simdHalfElemOf,
   simdScalarTypeOf,
   simdWindowOf,
 } from "./surfaces.js";
@@ -407,10 +409,18 @@ return class extends Base {
         if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_ARRAY_METHODS.get(methodName)!;
         const elem = recvType.elem;
-        const wantElem = simdArrayElemOf(shape.lanes)!;
-        if (elem.kind !== "prim" || elem.name !== wantElem) {
+        // The element law: the width families' own prim names, the i16x8
+        // window both half-storage types (pattern-blind 2-byte slots, item
+        // 130 — the proposal has no f16x8).
+        const wantElem = simdArrayElemOf(shape.lanes);
+        const elemOk =
+          wantElem !== undefined
+            ? elem.kind === "prim" && elem.name === wantElem
+            : simdHalfElemOf(shape.lanes) && elem.kind === "prim" && isHalfFloat(elem);
+        if (!elemOk) {
+          const want = wantElem ?? "f16, bf16";
           this.error(
-            `SIMD method '${methodName}' is only defined on Array[${wantElem}], found '${typeName(recvType)}'`,
+            `SIMD method '${methodName}' is only defined on Array[${want}], found '${typeName(recvType)}'`,
             expr.span,
             "E0206",
           );
@@ -884,6 +894,28 @@ return class extends Base {
     // by sign (min(+0,-0) = -0, max(+0,-0) = +0); `copysign(y)` is
     // |self|'s magnitude carrying y's sign bit. `toBits` reinterprets the
     // receiver's bits without conversion (f64 -> i64, f32 -> i32).
+    // The 16-bit float storage types' conversion surface (item 130): no
+    // arithmetic, no ordering — storage and conversion only. `toF32()` is
+    // exact (a binary16 value is a binary32 value); `fromF32` is the
+    // static twin rounding to nearest even; `toBits()`/`fromBits()` move
+    // the 16-bit pattern as an i32/u16 word without conversion.
+    if (recvType.kind === "prim" && (recvType.name === "f16" || recvType.name === "bf16")) {
+      const bitsType = this.ctx.i32;
+      if (methodName === "toF32" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, {
+          kind: "half_to_f32",
+          isMethod: true,
+          argType: recvType,
+          halfKind: recvType.name,
+        });
+        return this.ctx.f32;
+      }
+      if (methodName === "toBits" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "half_to_bits", isMethod: true, argType: recvType });
+        return bitsType;
+      }
+    }
+
     if (recvType.kind === "prim" && (recvType.name === "f64" || recvType.name === "f32")) {
       const classOp = FLOAT_CLASS_OPS.get(methodName);
       if (classOp !== undefined) {
@@ -2297,13 +2329,13 @@ return class extends Base {
     void recvType;
     void expected;
     // `.clone()` on a handle refuses with the capability law's own code
-    // (E0251) before the surface walk — the Clone mixin owns the wording,
+    // (E0252) before the surface walk — the Clone mixin owns the wording,
     // the handle law owns the code.
     if (callee.field === "clone" && expr.args.length === 0) {
       this.error(
-        `cannot clone a value of type '${typeName(recvType)}' — an extern handle is a capability (E0251): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`,
+        `cannot clone a value of type '${typeName(recvType)}' — an extern handle is a capability (E0252): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`,
         callee.fieldSpan,
-        "E0251",
+        "E0252",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -2411,7 +2443,7 @@ return class extends Base {
         this.error(
           `'${cls.name}.${fieldTarget.field}' declares no setter — the property is read-only (the getter '${getter.mangled}' answers reads only)`,
           fieldTarget.fieldSpan,
-          "E0252",
+          "E0253",
         );
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
@@ -2432,7 +2464,7 @@ return class extends Base {
       this.error(
         `cannot '${stmt.op}' a property of '${cls.name}': the setter door writes whole values — read the property into a local first, then write it back`,
         fieldTarget.fieldSpan,
-        "E0252",
+        "E0253",
       );
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;

@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the handle capability law, E0252 the extern class member law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0253` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0253 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families (allocated on master — the double wrap, the optional dispatch and the unit return; the rows land here with the merge), E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the handle capability law, E0253 the extern class member law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0254` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -2000,45 +2000,6 @@ fn main() -> i32 { 0 }
 main.rho:1:24: error[E0248]: extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
 ```
 
-<a id="E0900"></a>
-
-### E0900 — rc-balance-tripwire
-
-`E0900` · emit · RC balance tripwire
-
-internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input
-
-**Cause.** an internal invariant broke: the deterministic RC pass inserted increment/decrement pairs the verifier cannot balance. No rho program can cause this — it is a compiler bug
-
-**Fix.** report it to the compiler's maintainers with the program that tripped it; a user workaround does not exist
-
-**Example message.**
-
-```text
-internal RC balance error in 'f': slot 3 is consumed after its last use
-```
-
-**Reproducer.** none — E0900 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
-
-<a id="E0901"></a>
-
-### E0901 — unwind-pad-verification
-
-`E0901` · emit · unwind landing pad verification
-
-internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts — a compiler bug, never caused by user input
-
-**Cause.** an internal invariant broke: the pads are composed after RC insert from facts the lowering and rc-insert recorded on the IR (the flag-guarded defer replays, the frame-end drop walk), and the verifier holds the pad defers as a second body over a maybe-seeded state and the walk structurally — every pad drop names a heap slot some completed frame homed, and no slot drops twice in one pad. No rho program can cause this — it is a compiler bug
-
-**Fix.** report it to the compiler's maintainers with the program that tripped it; a user workaround does not exist
-
-**Example message.**
-
-```text
-unwind landing pad in 'f': pad drops 'b' twice
-```
-
-**Reproducer.** none — E0901 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
 
 <a id="E0249"></a>
 
@@ -2104,9 +2065,38 @@ main.rho:2:22: error[E0250]: extern 'fire' carries a callback whose parameter is
 
 <a id="E0251"></a>
 
-### E0251 — handle-capability
+### E0251 — layout-constant-shape
 
-`E0251` · type checker · the handle capability law
+`E0251` · type checker · the layout constants (sizeOf / alignOf / offsetOf)
+
+a sizeOf, alignOf or offsetOf call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an offsetOf whose field name is not a string literal
+
+**Cause.** the layout constants are compile-time questions about a TYPE's byte layout: the argument is a type name written in type position (sizeOf(Vertex), alignOf(u16)), and offsetOf names the field with a string literal (offsetOf(Vertex, "u")) so the answer can fold to a constant. A value argument has no type for the question to read, and a computed field name has no constant to answer
+
+**Fix.** write the type name in the argument (sizeOf(Vertex)), keep the arity the law spells, and spell the field name as a string literal (offsetOf(Vertex, "u"))
+
+**Example message.**
+
+```text
+'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct V { x: i32 }
+fn main() -> i32 { println(offsetOf(V, x)); 0 }
+```
+
+```text
+main.rho:2:28: error[E0251]: 'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
+```
+
+<a id="E0252"></a>
+
+### E0252 — handle-capability
+
+`E0252` · type checker · the handle capability law
 
 a use that breaks the opaque handle's capability law (item 80): `.clone()` (or a `Clone` impl) over an `extern` handle type, a handle at a position the host ABI cannot carry it (V128's word slots, a slice view's owner word — the placements the group laws already name), a `#[export]` or `pub` mark on the declaration, an empty or preview1 namespace, or a Json/Show synthesis over a member whose tree the host side holds
 
@@ -2135,14 +2125,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:7:13: error[E0251]: cannot clone a value of type 'Element' — an extern handle is a capability (E0251): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
+main.rho:7:13: error[E0252]: cannot clone a value of type 'Element' — an extern handle is a capability (E0252): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
 ```
 
-<a id="E0252"></a>
+<a id="E0253"></a>
 
-### E0252 — extern-class-member
+### E0253 — extern-class-member
 
-`E0252` · type checker · the extern class member law
+`E0253` · type checker · the extern class member law
 
 a member of an `extern "ns" class` breaking the member law (item 80): a getter with parameters or without a result type, a setter without exactly one parameter or with a result type, a method without `self` first (or a second `self`), a static carrying a receiver, a constructor carrying `self`, a compound assignment (`op=`) over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or the same name across kinds)
 
@@ -2167,7 +2157,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:3: error[E0252]: class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind
+main.rho:3:3: error[E0253]: class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind
 ```
 
 <a id="E0900"></a>
@@ -2189,6 +2179,27 @@ internal RC balance error in 'f': slot 3 is consumed after its last use
 ```
 
 **Reproducer.** none — E0900 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
+
+<a id="E0901"></a>
+
+### E0901 — unwind-pad-verification
+
+`E0901` · emit · unwind landing pad verification
+
+internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts — a compiler bug, never caused by user input
+
+**Cause.** an internal invariant broke: the pads are composed after RC insert from facts the lowering and rc-insert recorded on the IR (the flag-guarded defer replays, the frame-end drop walk), and the verifier holds the pad defers as a second body over a maybe-seeded state and the walk structurally — every pad drop names a heap slot some completed frame homed, and no slot drops twice in one pad. No rho program can cause this — it is a compiler bug
+
+**Fix.** report it to the compiler's maintainers with the program that tripped it; a user workaround does not exist
+
+**Example message.**
+
+```text
+unwind landing pad in 'f': pad drops 'b' twice
+```
+
+**Reproducer.** none — E0901 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
+
 
 <a id="W0200"></a>
 

@@ -221,6 +221,14 @@ export function typedExternImports(
       const data = view.getUint32(ptr + 20, true);
       return bytes.slice(data, data + len);
     }
+    if (value.kind === "array-packed") {
+      // The packed-element array: len elements at the element's packed byte
+      // stride (the descriptor's `size`), the region one contiguous
+      // field-by-field encoding — one copy out, the host owns it.
+      const len = view.getUint32(ptr + 12, true);
+      const data = view.getUint32(ptr + 20, true);
+      return bytes.slice(data, data + len * value.size);
+    }
     if (value.kind.startsWith("array-")) {
       const len = view.getUint32(ptr + 12, true);
       const data = view.getUint32(ptr + 20, true);

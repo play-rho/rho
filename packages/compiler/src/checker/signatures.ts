@@ -9,6 +9,7 @@ import {
   isArrayValue,
   isCollectionValue,
   isObjectValue,
+  valueReachesPackedArray,
   type RhoAbiValueType,
 } from "../abi.js";
 import { RECOVERY_NAME } from "../ast.js";
@@ -123,7 +124,7 @@ function boundaryMemberClause(member: RhoType): string {
     if (elem.kind === "enum") {
       return "an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields";
     }
-    return "the boundary carries Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string] and Array over an exported struct — an array over this element has no element kind; flatten the elements into a plain struct's fields, or keep the member inside the module";
+    return "the boundary carries Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct and Array over a '#[repr(packed)]' struct (the packed bytes cross out as one Uint8Array) — an array over this element has no element kind; flatten the elements into a plain struct's fields, or keep the member inside the module";
   }
   if (member.kind === "enum" && member.def.genericBase === "Result") {
     return "a Result nested inside a composite has no throw to ride — the error-throwing mapping only works at a signature's top level; move the Result to the export's own result type, or carry the arms in a plain struct";
@@ -373,10 +374,14 @@ export function exportClosureWalk(
     if (type.kind === "array") {
       const elem = type.elem;
       // The element kinds the boundary carries: byte-packed, the typed
-      // scalar arrays, the string elements (their own kind) — and an
-      // exported struct or tuple element, whose own walk (privacy, members)
-      // runs like a member position.
+      // scalar arrays, the string elements (their own kind) — an exported
+      // struct or tuple element, whose own walk (privacy, members) runs
+      // like a member position — and a `#[repr(packed)]` struct element,
+      // whose whole packed bytes cross as one `array-packed` kind (no
+      // member walk of its own; the out-only direction law is the
+      // signature legs', not the closure's).
       if (elem.kind === "prim" && (isBoundaryArrayElem(elem.name) || elem.name === "string")) return false;
+      if (elem.kind === "struct" && elem.def.packed === true) return false;
       if (elem.kind === "struct" && elem.def.value !== true) {
         return visit(elem, path, active, true);
       }
@@ -446,6 +451,24 @@ export function exportSignatureDiagnostics(
     // diagnostic names the group laws; the refused site skips the closure
     // walk and the boundary set's message.
     if (!checker.refuseValueStructPlacement(param.type, param.nameSpan, "export boundary")) {
+      continue;
+    }
+    // The packed-element array's direction law: the kind crosses OUT only —
+    // the boundary has no door that builds the module's packed-element
+    // array shape — so a parameter (or any shape a parameter builds, a
+    // field or payload the walk reaches) refuses naming the cure. The
+    // closure walk below would admit the member (the bytes read fine), so
+    // the gate runs BEFORE it, over the resolved tree.
+    const resolvedParam = boundaryAbiValue(param.type);
+    if (resolvedParam !== undefined && valueReachesPackedArray(resolvedParam)) {
+      checker.error(
+        exportRestriction(
+          name,
+          `takes a '${typeName(param.type)}' parameter — Array over a '#[repr(packed)]' struct crosses OUT only (a result hands the host the packed bytes as one Uint8Array); take 'Bytes' or the element fields as parameters instead`,
+        ),
+        param.nameSpan,
+        "E0201",
+      );
       continue;
     }
     // The export closure: a composite parameter walks member by member —
@@ -653,14 +676,14 @@ export function externSignatureDiagnostics(
       value === undefined
         ? returnType.kind === "prim" && returnType.name === "unit"
         : value.kind === "extern-handle" ||
-          (!isObjectValue(value) && !isArrayValue(value) && !isCollectionValue(value));
+          (!(isObjectValue(value) || isArrayValue(value) || isCollectionValue(value)) && value.kind !== "array-packed");
     if (!ok) {
       checker.error(
         externRestriction(
           name,
           isV128(returnType)
             ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only)`,
+            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)`,
         ),
         returnSpan,
         "E0202",

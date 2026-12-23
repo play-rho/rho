@@ -762,7 +762,7 @@ drop — both show in the two counters the batteries read.
 `.clone()` over an extern handle type, an export-side `pub`/`#[export]`
 mark on the declaration, an empty or `wasi_snapshot_preview1` namespace,
 and the Json/Show synthesis over a member whose tree the host holds are
-refused at the declaration (E0251, the capability law) — the host object
+refused at the declaration (E0252, the capability law) — the host object
 is reachable only through the declared member doors, each one import the
 host binding implements. The generated doors validate their own
 signatures (every other kind's argument law rides the same wrappers the

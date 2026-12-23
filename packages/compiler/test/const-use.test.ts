@@ -255,8 +255,11 @@ describe("const-at-use: the measured size pin", () => {
     // trap reset (5984 → 5988): `__rho_trap` zeroes the frame-budget
     // counter itself now — the trap unwinds the whole wasm stack without
     // running any return path, so the helper restores the clean state the
-    // next entry assumes (`i32.const 0` + `global.set g_stack`).
-    assert.equal(wasm.length, 5988);
+    // next entry assumes (`i32.const 0` + `global.set g_stack`). Item
+    // 130's half-array disposal branch then added its +85 (the tag
+    // compare-and-push every walk-carrying module carries,
+    // Array[f16]/Array[bf16] recycling at cap * 2).
+    assert.equal(wasm.length, 6073);
   });
 });
 
@@ -555,8 +558,11 @@ describe("set-value reposition: the measured size pin", () => {
     // counter itself now — the trap unwinds the whole wasm stack without
     // running any return path, so the helper restores the clean state the
     // next entry assumes (`i32.const 0` + `global.set g_stack`, the same
-    // mover the luma pin above carries).
-    assert.equal(wasm.length, 5667);
+    // mover the luma pin above carries). Item 130's half-array disposal
+    // branch then added its +85 (the tag compare-and-push every
+    // walk-carrying module carries, Array[f16]/Array[bf16] recycling at
+    // cap * 2).
+    assert.equal(wasm.length, 5752);
   });
 });
 
@@ -598,6 +604,8 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
       reinterpret: { instr: { k: "reinterpret", dst: 9, src: 1, wasm: "i32" }, reads: [1] },
       enumTag: { instr: { k: "enumTag", dst: 9, local: 3 }, reads: [3] },
       loadField: { instr: { k: "loadField", dst: 9, local: 3, offset: 8, wasm: "i32", heap: true }, reads: [3] },
+      loadPacked: { instr: { k: "loadPacked", dst: 9, addr: 3, offset: 8, bytes: 2, wasm: "i32" }, reads: [3] },
+      storePacked: { instr: { k: "storePacked", addr: 3, offset: 8, bytes: 2, wasm: "i32", src: 1 }, reads: [3, 1] },
       loadPayload: { instr: { k: "loadPayload", dst: 9, local: 3, slot: 0, offset: 8, wasm: "i32", heap: true }, reads: [3] },
       storeField: { instr: { k: "storeField", local: 3, offset: 8, wasm: "i32", src: 1 }, reads: [1] },
       dropField: { instr: { k: "dropField", local: 3, offset: 8 }, reads: [] },

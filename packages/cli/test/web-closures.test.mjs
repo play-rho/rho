@@ -14,7 +14,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { typedExternImports } from "@play-rho/compiler";
+import { instantiateModule, wasiStreams } from "@play-rho/runtime";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
@@ -270,9 +272,6 @@ describe("web glue: the convenience layer's callables (typedExternImports)", () 
       writeFileSync(join(dir, "mod.rho"), TYPED_SOURCE);
       const build = rho("build", join(dir, "mod.rho"), "-o", join(dir, "mod.wasm"), "--dts");
       assert.equal(build.status, 0, build.stderr);
-      const { typedExternImports } = await import(
-        pathToFileURL(fileURLToPath(new URL("../../compiler/dist/src/typedexterns.js", import.meta.url)))
-      );
       const wasmBytes = readFileSync(join(dir, "mod.wasm"));
       const recorded = [];
       const typed = typedExternImports(wasmBytes, {
@@ -283,9 +282,6 @@ describe("web glue: the convenience layer's callables (typedExternImports)", () 
           },
         },
       });
-      const { instantiateModule, wasiStreams } = await import(
-        pathToFileURL(fileURLToPath(new URL("../../runtime/dist/index.js", import.meta.url)))
-      );
       // The raw module imports the exit door (proc_exit); the typed layer
       // covers only the declared externs, so the streams shim rides beside it.
       const wasi = wasiStreams({ write: () => {} });

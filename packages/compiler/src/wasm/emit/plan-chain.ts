@@ -65,6 +65,10 @@ export function instrReadsLocal(instr: IrInstr, local: number): boolean {
     case "loadField":
     case "loadPayload":
       return instr.local === local;
+    case "loadPacked":
+      return instr.addr === local;
+    case "storePacked":
+      return instr.addr === local || instr.src === local;
     case "call":
       return instr.args.includes(local);
     case "callIndirect":
@@ -140,6 +144,10 @@ export function instrReadLocals(instr: IrInstr): number[] {
     case "loadField":
     case "loadPayload":
       return [instr.local];
+    case "loadPacked":
+      return [instr.addr];
+    case "storePacked":
+      return [instr.addr, instr.src];
     case "call":
       return instr.args;
     case "callIndirect":

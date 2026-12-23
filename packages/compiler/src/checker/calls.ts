@@ -117,6 +117,14 @@ return class extends Base {
           return this.checkBuiltinResultCtor(expr, name, expected);
         }
       }
+      // The layout constants (sizeOf/alignOf/offsetOf) answer before the
+      // builtin-function dispatcher: their argument is TYPE position, a
+      // shape the function dispatcher does not speak.
+      const layoutConst = this.tryCheckLayoutConstCall(expr, name);
+      if (layoutConst !== undefined) {
+        return layoutConst;
+      }
+
       // Built-in runtime functions
       const builtinRet = this.tryCheckBuiltinFn(expr, name, expected);
       if (builtinRet !== undefined) {
@@ -169,6 +177,14 @@ return class extends Base {
       if (path.segments.length === 2) {
         const enumName = path.segments[0]!;
         const variantName = path.segments[1]!;
+        // The packed-struct view creation (`Vertex.view(bytes, off)`) answers
+        // before the constructor voices: the head names a #[repr(packed)]
+        // struct, and 'view' is its zero-copy static — a shape neither the
+        // enum-ctor nor the builtin-sugar dispatcher speaks.
+        const viewCreated = this.tryCheckPackedViewCreation(expr, enumName, variantName);
+        if (viewCreated !== undefined) {
+          return viewCreated;
+        }
         // An extern class's companion door (item 80): `Blob.new(...)` builds
         // the host object, `Blob.create(...)` names a static. The desugar
         // keeps the ONE method-call shape the FieldExpr route carries, so

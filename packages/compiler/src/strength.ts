@@ -75,11 +75,14 @@ const STRIDE_OF: ReadonlyMap<string, number> = new Map([
   ["rho_array_set1", 1],
   ["rho_bytes_get", 1],
   ["rho_bytes_set", 1],
-  // SIMD windows: the 4-byte-slot arrays step 4 elements per induction
-  // step, the 8-byte-slot arrays step 2; the Bytes twins index bytes
-  // directly (stride 1), as do the extended loads.
+  // SIMD windows: the element slot's BYTE stride per index unit — the
+  // 4-byte-slot arrays stride 4, the 8-byte-slot arrays 8, the 2-byte
+  // half-slot arrays (the i16x8 window over Array[f16]/Array[bf16], item
+  // 130) 2; the Bytes twins index bytes directly (stride 1), as do the
+  // extended loads.
   ...["f32x4", "i32x4"].flatMap((l) => [[`rho_simd_load_${l}`, 4], [`rho_simd_store_${l}`, 4]] as [string, number][]),
   ...["f64x2", "i64x2"].flatMap((l) => [[`rho_simd_load_${l}`, 8], [`rho_simd_store_${l}`, 8]] as [string, number][]),
+  ...["i16x8"].flatMap((l) => [[`rho_simd_load_${l}`, 2], [`rho_simd_store_${l}`, 2]] as [string, number][]),
   ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
     [`rho_simd_bytes_load_${l}`, 1],
     [`rho_simd_bytes_store_${l}`, 1],

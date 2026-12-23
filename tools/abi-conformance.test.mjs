@@ -635,6 +635,7 @@ function parseRhoAbiPayload(wasm, start, end) {
     for (let i = 0; i < count; i++) list.push(name());
     return list;
   });
+  const handleRows = [];
   const types = inRecord(5, () => {
     const count = u32();
     const ids = [];
@@ -642,6 +643,18 @@ function parseRhoAbiPayload(wasm, start, end) {
       const id = u32();
       if (id >= pool.length) fail(`exported-type row ${i} names pool node ${id}, past the pool's end`);
       ids.push(id);
+      // The face byte (1.5): 0 the value face, 1 the handle face with its
+      // method table — one name per method, each naming the wasm export
+      // whose signature row spells the method whole.
+      const face = byte();
+      if (face === 1) {
+        const methodCount = u32();
+        const methods = [];
+        for (let m = 0; m < methodCount; m++) methods.push(name());
+        handleRows.push({ id, methods });
+      } else if (face !== 0) {
+        fail(`exported-type row ${i} carries face byte ${face} (0 the value face, 1 the handle face)`);
+      }
     }
     return ids.map((id) => materialize(pool[id].tree));
   });
@@ -717,6 +730,16 @@ function parseRhoAbiPayload(wasm, start, end) {
       })
     : [];
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
+  const handles = handleRows.map(({ id, methods }) => {
+    const node = pool[id].tree;
+    const typeName = node.kind === "struct" ? node.name : `pool node ${id}`;
+    const sigs = methods.map((m) => {
+      const row = exports.find((e) => e.name === `${typeName}.${m}`);
+      if (row === undefined) fail(`handle face of '${typeName}' names method '${m}', whose export row the section does not carry`);
+      return row;
+    });
+    return { typeName, methods: sigs };
+  });
   return {
     abiVersion,
     buildId: compilerVersion.buildId,
@@ -726,6 +749,7 @@ function parseRhoAbiPayload(wasm, start, end) {
     exports,
     imports,
     types,
+    handles,
     coreVersion,
     hookPath,
     variadicExports,
@@ -950,7 +974,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // and no capability, and the core pair is the core counter's own
     // (core 1.1 is the type registry's addition — the intern and the
     // provider reserve's registry region).
-    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 3 }, "the numbering restarted at 1.0 with the record grammar; 1.3 is the link and core records (1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 6 }, "the numbering restarted at 1.0 with the record grammar; 1.6 is the array-packed kind (1.5 the handle face's kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records) — master's fn and handle kinds took edges 20 and 21 while the packed lane was in flight, so the kind lands at edge 22 riding the rebumped pair");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 1 }, "the core counter restarts at 1.0 beside it; 1.1 is the type registry");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
@@ -1266,13 +1290,13 @@ describe("abi conformance: the application build (rho build)", () => {
     const built = rhoIn(project, "build");
     assert.equal(built.status, 0, `rho build failed:\n${built.stderr}`);
     const wasm = readFileSync(join(project, "target", "hookbuild", "hookbuild.wasm"));
-    // The spec-only parser walks the section: the pair reads 1.2 (the
-    // tuple and collection kinds are the grammar's latest addition; the
-    // panic-hook record at 1.1 was the first), and the record itself — one
-    // byte after the imports record — reads 1. The same parser read the
+    // The spec-only parser walks the section: the pair reads the compiler's
+    // current 1.6 (the array-packed kind is the grammar's latest addition;
+    // the panic-hook record at 1.1 was the first), and the record itself —
+    // one byte after the imports record — reads 1. The same parser read the
     // plain fixture's section above and found no row.
     const parsed = parseRhoAbiPayload(wasm, ...findRhoAbiSection(wasm));
-    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 3 });
+    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 6 });
     assert.equal(parsed.hookPath, true, "a registering build records the panic-hook row");
     assert.equal(readRhoAbi(wasm)?.hookPath, true, "the compiler's reader answers the same");
   });

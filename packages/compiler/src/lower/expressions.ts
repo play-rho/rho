@@ -38,12 +38,14 @@ import {
   groupTypeMembers,
   isGroupType,
   isHeap,
+  isPackedView,
   isValueStruct,
   valueStructFieldSpan,
+  valueStructMembers,
   wasmOf,
 } from "../types.js";
 import { ConstDef, ConstValue } from "../checker/records.js";
-import { CLOSURE_SLOT_OFFSET, narrowLawOf } from "./shared.js";
+import { CLOSURE_SLOT_OFFSET, I32_TYPE, narrowLawOf } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
 export function WithExpressions<TBase extends LowererCtor>(Base: TBase) {
@@ -337,13 +339,56 @@ return class extends Base {
         }
         const objType = this.typeOf(expr.object);
         if (objType.kind !== "struct") return;
-        const field = objType.def.fields.find((f) => f.name === expr.field);
-        if (field === undefined || field.size === 0) return;
+        // A packed-struct VIEW field read (`v.x` over View[Vertex]): the
+        // view's two words give the region address (data pointer + view
+        // offset, computed once per access); the field answers from the
+        // elem's PACKED member walk. Every member loads through loadPacked
+        // — the aligned direct form or the byte-assembly, the static
+        // offset's alignment deciding — and a group-typed field fills the
+        // destination member-wise from scalar temps.
+        if (isPackedView(objType) && objType.def.view !== undefined) {
+          const elem = objType.def.view.elem;
+          if (elem.kind !== "struct") return;
+          const field2 = elem.def.fields.find((f) => f.name === expr.field);
+          if (field2 === undefined) return;
+          const viewT = this.evalToTemp(expr.object, "viewVal");
+          if (viewT === undefined) return;
+          const ownerT = this.newTemp(I32_TYPE, "viewOwner");
+          this.emit({ k: "groupGet", dst: ownerT.index, src: viewT.index, member: 0, wasm: "i32" });
+          const offT = this.newTemp(I32_TYPE, "viewOff");
+          this.emit({ k: "groupGet", dst: offT.index, src: viewT.index, member: 1, wasm: "i32" });
+          const addrT = this.newTemp(I32_TYPE, "viewAddr");
+          this.emit({ k: "binop", dst: addrT.index, op: "add", wasm: "i32", lhs: ownerT.index, rhs: offT.index });
+          const members = valueStructMembers(elem.def);
+          const span = valueStructFieldSpan(elem.def, field2.name);
+          if (span === undefined || span.count === 0) return;
+          for (let i = 0; i < span.count; i++) {
+            const m = members[span.start + i]!;
+            const piece = this.newTemp(m.type, "viewPiece");
+            this.emit({
+              k: "loadPacked",
+              dst: piece.index,
+              addr: addrT.index,
+              offset: m.offset,
+              bytes: m.size as 1 | 2 | 4 | 8,
+              wasm: m.wasm as WasmVal,
+              ...(m.type.kind === "prim" && (m.type.name === "i8" || m.type.name === "i16") ? { signed: true } : {}),
+            });
+            if (span.count === 1) {
+              this.emit({ k: "loadLocal", dst: dst.index, src: piece.index, wasm: m.wasm as WasmVal });
+            } else {
+              this.emit({ k: "groupSet", dst: dst.index, member: i, src: piece.index, wasm: m.wasm as WasmVal });
+            }
+          }
+          return;
+        }
         // Reading through a value-struct OBJECT (`p.x`, `p.a` where p is a
         // group binding): the members are the object's own wasm locals —
         // groupGet copies them, no memory access, no RC traffic. A nested
         // group field (`p.a`) fills the destination group member slot by
         // slot, with the destination's own index in `dstMember`.
+        const field = objType.def.fields.find((f) => f.name === expr.field);
+        if (field === undefined || field.size === 0) return;
         if (isValueStruct(objType)) {
           const objTemp = this.evalToTemp(expr.object, "fieldBase");
           if (objTemp === undefined) return;

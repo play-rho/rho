@@ -292,7 +292,7 @@ describe("extern: checking (E0202)", () => {
     const structRet = "pub struct P { x: i32 }\nextern \"env\" fn p() -> P;";
     expectDiagnostic(
       structRet,
-      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only)",
+      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
       "E0202",
       "P",
       structRet.indexOf("-> "),
@@ -302,13 +302,13 @@ describe("extern: checking (E0202)", () => {
       // carries the pin; the inline-enum spelling (payload-less E) refuses
       // first with the E0223 boundary wording.
       "enum E { Bad(string) }\nextern \"env\" fn r() -> Result[i32, E];",
-      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only)",
+      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
       "E0202",
       "Result[i32, E]",
     );
     expectDiagnostic(
       'extern "env" fn m() -> Map[string, i32];',
-      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only)",
+      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
       "E0202",
       "Map[string, i32]",
     );

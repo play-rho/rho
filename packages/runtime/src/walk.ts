@@ -88,6 +88,9 @@ export const LEAF_EXPECTED: Readonly<Record<string, string>> = {
   string: "a string",
   bytes: "a Uint8Array",
   "array-byte": "a Uint8Array",
+  // A parameter position never carries one (the checker refuses the
+  // out-only kind there); the row serves the hand-built-section refusal.
+  "array-packed": "a Uint8Array (a packed-element array crosses out only — a parameter takes Bytes or the scalar arrays)",
   "array-i32":
     `an Int32Array or a number[] whose elements are each an i32 (integer in [-2147483648, 2147483647])`,
   "array-i64": `a BigInt64Array or a bigint[] whose elements are each an i64 (bigint, or a safe integer number)`,
@@ -404,6 +407,15 @@ export function makeCompositeWalk(env: CompositeEnv): {
       }
       return;
     }
+    if (k === "array-packed") {
+      // The direction law, at the walk's own gate: the packed-element array
+      // crosses OUT only (the boundary has no door that builds the
+      // module's packed-element array shape), so a build-side value fails
+      // with the named cure — only a hand-built section naming the kind in
+      // a parameter position can reach this branch.
+      fail(fn, param + path, LEAF_EXPECTED["array-packed"]!);
+      return;
+    }
     if (k === "array-i32" || k === "array-i64" || k === "array-f32" || k === "array-f64" || k === "array-bool" || k === "array-char") {
       const a = ARRAY_INFO[k]!;
       const plain = Array.isArray(v);
@@ -695,6 +707,12 @@ export function makeCompositeWalk(env: CompositeEnv): {
       }
       return arr;
     }
+    if (d.k === "array-packed") {
+      // Unreachable through a checked call (checkV refuses the kind — it
+      // crosses out only); the throw keeps a hand-built descriptor from
+      // silently building the wrong shape.
+      throw new TypeError("array-packed crosses out only: no boundary door builds a packed-element array");
+    }
     if (d.k === "map" || d.k === "set") return buildTable(d, v);
     const obj = allocateObj(d.s, d.t);
     if (d.k === "tuple") {
@@ -800,6 +818,17 @@ export function makeCompositeWalk(env: CompositeEnv): {
       const out = new Array(d.e.length);
       for (let j = 0; j < d.e.length; j++) out[j] = readSlotInto(d.e[j]![1], ptr, d.e[j]![0]);
       return out;
+    }
+    if (d.k === "array-packed") {
+      // The packed-element group array: len elements at the descriptor's
+      // packed byte stride behind the data pointer — the raw region IS the
+      // field-by-field encoding (little-endian, no padding), so the read
+      // is one contiguous copy out.
+      checkSpan(cur.size, ptr, 24, "the rho array at " + ptr);
+      const len = cur.view.getUint32(ptr + 12, true);
+      const data = cur.view.getUint32(ptr + 20, true);
+      checkSpan(cur.size, data, len * d.s, "the rho array's elements at " + ptr);
+      return cur.bytes.slice(data, data + len * d.s);
     }
     if (d.k === "array-string" || d.k === "array-ref") {
       // The heap-element array: word-pointer slots behind the data pointer,

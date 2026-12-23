@@ -167,6 +167,7 @@ interface ComptimeChecker {
   readonly constUses: Map<IdentExpr, ConstDef>;
   readonly enumCtors: Map<Expr, EnumCtorInfo>;
   readonly builtinCalls: Map<CallExpr, BuiltinCallInfo>;
+  readonly viewCreations: Map<CallExpr, RhoType>;
   readonly methodCalls: Map<CallExpr, string>;
   readonly genericCalls: Map<CallExpr, string>;
   readonly overloadCalls: Map<CallExpr, string>;
@@ -599,6 +600,16 @@ class ComptimeEngine {
       }
       case "FieldExpr": {
         const s = expr as FieldExpr;
+        // A packed-struct view's field read rides runtime memory (the
+        // borrowed region): the comptime walk aborts rather than answer a
+        // constant the region never held.
+        const objType = this.c.typeOf.get(s.object);
+        if (objType !== undefined && objType.kind === "struct" && objType.def.view !== undefined) {
+          throw new ComptimeAbort(
+            "reached a field read through a packed-struct view — the view reads the borrowed Bytes region at runtime, which the compile-time evaluator does not carry",
+            s.span,
+          );
+        }
         const object = this.evalExpr(s.object, env);
         return this.fieldPlace(object, s.field, s.fieldSpan).read();
       }
@@ -760,6 +771,16 @@ class ComptimeEngine {
     if (this.c.fnCalls.has(call)) {
       throw new ComptimeAbort(
         "reached a call through a function-typed value — a fn value has no compile-time target; a comptime callee calls functions by name",
+        call.span,
+      );
+    }
+    // A packed-struct view creation aborts the comptime walk: the view's
+    // words are runtime addresses over a Bytes region — the compile-time
+    // evaluator carries no borrowed windows, and a wrong constant here
+    // would poison every field read through the view.
+    if (this.c.viewCreations.has(call)) {
+      throw new ComptimeAbort(
+        "reached a packed-struct view creation — the view's words are runtime addresses over a Bytes region, which the compile-time evaluator does not carry",
         call.span,
       );
     }

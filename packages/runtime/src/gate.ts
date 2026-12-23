@@ -34,14 +34,15 @@ export interface AbiIdentity {
  * `rho_invoke`/`rho_js_release` specification exports and the
  * registration law), minor 5 the handle kind (code 21 — the handle
  * face's method exports, the exported-type rows' face bytes and the
- * `rho_release` specification export) and minor 6 the extern-handle kind
- * (code 22 — the `extern "ns" type/class` declarations' opaque
- * host-object references): records this reader's fast path never parses,
- * the generic-machinery layers they serve being exactly what the kinds'
- * crossings ride.
+ * `rho_release` specification export), minor 6 the array-packed kind
+ * (edge 22, the packed-element array) and minor 7 the extern-handle
+ * kind (code 23 — the `extern "ns" type/class` declarations' opaque
+ * host-object references): records this reader's fast path never
+ * parses, the generic-machinery layers they serve being exactly what
+ * the kinds' crossings ride.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 6;
+export const RHO_ABI_MINOR = 7;
 
 /**
  * The ABI identity a compiled module carries, or undefined when the bytes

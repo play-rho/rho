@@ -117,6 +117,11 @@ export function structuralSpelling(value: RhoAbiValueType): string {
       );
     case "array-string":
       return "array-string";
+    case "array-packed":
+      // The packed-element array's shape IS its stride: two modules agree
+      // on the element byte size alone (the tag-free encoding, like the
+      // other element kinds).
+      return `array-packed ${value.size}`;
     case "handle":
       // The handle position spells its REFERENT (the struct shape whole) —
       // the wire word is the same pointer either face spells, and two

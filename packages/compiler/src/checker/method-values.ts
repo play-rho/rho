@@ -63,6 +63,25 @@ return class extends Base {
       }
       return { kind: "error" };
     }
+    // A packed-struct view (`View[Vertex]`): the elem's fields ARE the
+    // surface — a read compiles to a memory load at the field's packed
+    // offset over the borrowed region. The view's own two words (the region
+    // pointer, the offset) are the representation, not surface: a field
+    // name outside the elem refuses with the view's own voice.
+    if (objectType.kind === "struct" && objectType.def.view !== undefined) {
+      const elem = objectType.def.view.elem;
+      if (elem.kind !== "struct") return { kind: "error" };
+      const field = elem.def.fields.find((f) => f.name === expr.field);
+      if (field === undefined) {
+        this.error(
+          `a '${typeName(objectType)}' view exposes the '${typeName(elem)}' fields only${elem.def.fields.length > 0 ? ` (its fields are ${elem.def.fields.map((f) => `'${f.name}'`).join(", ")})` : ""} — the view's own words are the representation, never surface`,
+          expr.fieldSpan,
+          "E0216",
+        );
+        return { kind: "error" };
+      }
+      return field.type;
+    }
     // Tuple element access: `t.0`, `t.1`. The parser only produces digit
     // field names here when the source wrote an integer literal, so a
     // non-numeric name on a tuple is always a user error.

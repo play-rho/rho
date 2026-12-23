@@ -92,53 +92,6 @@ column is the memory of the alternative, for the implementer only.
 
 
 
-### 130. Packed layout, zero-copy views, and the 16-bit float storage types
-
-**Why.** A struct's layout is the compiler's: a vertex, a wire header or a
-GPU uniform gets its bytes today by writing field after field into a
-`Bytes`, and data read from a host is decoded field by field — the
-per-field copy is what every upload and download path pays; and a 16-bit
-float exists only as conversion functions.
-
-**Change.** (1) `#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16,
-v: u16 }` — a value type with `size = 12` and `align = 1`: fields in
-declaration order, no padding, little-endian (the wasm law; `std/bits`
-has the byte-order tools); a field is a scalar, a fixed array or a nested
-packed struct, never a heap type. (2) `Array[Vertex]` stores its elements
-inline and tightly (item 63's element layout, the stride equal to the
-packed size), so the backing buffer crosses to the host as a typed-array
-view with no serialization — the GPU upload path. (3) `Vertex.view(bytes,
-byteOffset)` — a zero-copy view reading and writing fields at
-compile-time offsets, bounds-checked at creation: the protocol header,
-the video frame block. (4) `sizeOf(T)`, `alignOf(T)` and `offsetOf(T,
-"field")` as constants; the constant pool carries packed tables. (5)
-`f16` and `bf16` as storage-only scalar types (IEEE binary16 and
-bfloat16: no arithmetic; `toF32` is exact; `fromF32` rounds to nearest
-with ties to even, answers an infinity of the argument's sign on
-overflow and reaches zero through the subnormals on underflow; a NaN
-input answers the canonical quiet NaN of the target width and carries no
-payload — one law for both widths and for the vector path)
-— item 96's `i16x8` load, store and shuffle act on `Array[f16]` directly,
-because the standard SIMD proposal has no `f16x8`; the conversion is
-software, scalar or four lanes at a time through `i16x8`/`i32x4`, and
-both items share one layouts-record entry. Bit fields are not in this
-item. A packed struct crosses to JavaScript field by field like any
-struct; the views are rho's own. The layout laws land in
-`spec/reference/types.md`.
-
-**Acceptance.** `sizeOf(Vertex) == 12`, `alignOf(Vertex) == 1` and
-`offsetOf(Vertex, "u") == 8`; an `Array[Vertex]` of 1,000 entries hands
-the host one `Uint8Array` view of 12,000 bytes whose contents equal the
-field-by-field encoding; a view over a recorded header round-trips
-byte-exact; every one of the 65,536 `f16` bit patterns round-trips
-through `toF32` and `fromF32` to itself, the NaNs excepted (they answer
-the canonical quiet NaN), and the vector conversion agrees with the
-scalar one bit for bit on all of them; the escape and RC records are
-unchanged;
-the layouts record names the packed form.
-
-## The JavaScript boundary
-
 ### 80. Closures out, opaque JS references, and `extern "ns" class`
 
 **Why.** A rho closure cannot be handed to JavaScript (the boundary has no
@@ -1086,7 +1039,7 @@ Wave 2 — the boundary
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  130 packed layout (after 63) · 131 const generics ·
+  131 const generics ·
   132 dynamic (after 80)
 
 Wave 4 — performance

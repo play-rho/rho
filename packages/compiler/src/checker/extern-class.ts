@@ -35,21 +35,21 @@ export function registerExternTypeDecl(checker: { lintName(name: string, span: S
       checker.error(
         `'${item.name}' carries #[export] — an extern declaration imports the host surface, it never exports this module's; drop the attribute`,
         item.nameSpan,
-        "E0251",
+        "E0252",
       );
     }
     if (item.ns === "") {
       checker.error(
         `extern type '${item.name}' names an empty namespace — spell the host module the handle's doors live in (for example extern "dom" type ${item.name};)`,
         item.nameSpan,
-        "E0251",
+        "E0252",
       );
     }
     if (item.ns === "wasi_snapshot_preview1") {
       checker.error(
         `extern type '${item.name}' declares the 'wasi_snapshot_preview1' namespace — the preview1 vocabulary is the fixed WASI seam the host tier gate serves, not a host-object namespace; pick the host's own namespace`,
         item.nameSpan,
-        "E0251",
+        "E0252",
       );
     }
     if (checker.typeNameTaken(item.name)) {
@@ -68,7 +68,7 @@ return class extends Base {
    * import one `rho_extern_<ns>` door per declared shape — so the
    * emitter's import section, the section's import rows and the glue's
    * host bindings flow through the exact machinery a written `extern`
-   * declaration rides. The member laws (E0252) check here: the member
+   * declaration rides. The member laws (@@M@@) check here: the member
    * shapes, the arity law (overloads at distinct arities), the receiver
    * spellings, and the boundary law over every member signature.
    */
@@ -108,7 +108,7 @@ return class extends Base {
         this.error(
           `class '${decl.name}' declares '${mname}' twice${seen.has(key) ? ` at arity ${marity}` : " across kinds"} — a member name binds one host door per shape; overloads live at distinct arities of the same kind`,
           member.span,
-          "E0252",
+          "E0253",
         );
         continue;
       }
@@ -152,7 +152,7 @@ return class extends Base {
     nextOrdinal: (mangled: string) => number,
   ): ExternClassMemberSig | undefined {
     const refuse = (message: string, span: Span): undefined => {
-      this.error(message, span, "E0252");
+      this.error(message, span, "E0253");
       return undefined;
     };
     let kind: ExternClassMemberSig["kind"];
