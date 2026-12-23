@@ -289,14 +289,6 @@ export const SYNTAX_INVENTORY = [
     sections: ["Casts: `expr as Type`"],
   },
   {
-    file: "packed-structs.rho",
-    group: "types",
-    spellings: ["#[repr(packed)]", "sizeOf(T)", "offsetOf(T, \"field\")", "Vertex.view(bytes, byteOffset)"],
-    spec: ["#[repr(packed)] struct Vertex", "sizeOf(T)", "offsetOf(Vertex, \"u\")", "zero-copy view"],
-    readme: [],
-    sections: ["Packed structs: `#[repr(packed)]`, their zero-copy views, and the 16-bit float storage types"],
-  },
-  {
     file: "v128.rho",
     group: "types",
     spellings: ["V128", "f32x4Splat", "f32x4ExtractLane"],
@@ -318,6 +310,20 @@ export const SYNTAX_INVENTORY = [
     spec: ["value struct"],
     readme: ["value struct"],
     sections: ["Value types: `value struct`"],
+  },
+  {
+    file: "packed-structs.rho",
+    group: "types",
+    spellings: [
+      "#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }",
+      "Hdr.view(hdr, 0)",
+      "f16.fromF32(0.5).toBits()",
+      "bf16.fromBits(0xC000)",
+    ],
+    spec: ["packed structs", "#[repr(packed)]", "zero-copy views", "storage-only scalar types"],
+    sections: [
+      "Packed structs: `#[repr(packed)]`, their zero-copy views, and the 16-bit float storage types",
+    ],
   },
   {
     file: "fixed-arrays.rho",
