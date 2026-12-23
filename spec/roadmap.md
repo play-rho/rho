@@ -66,17 +66,27 @@ that neither prints nor reads instantiates with an empty import object and runs
 on plain `wasmtime run`. Every checked runtime failure fills a trap record that
 names its rho source location, and builds are byte-reproducible.
 
-The standard library covers serialization (JSON, CSV, INI, Base64, hex),
-text and case mapping with exact float parsing, formatting with the `Show`
+The standard library is the default, implicit unit set every program resolves
+without a manifest entry — serialization (JSON, TOML, Base64, hex), text
+and case mapping with exact float parsing, formatting with the `Show`
 trait, mathematics with stated ulp bounds, bit streams and byte I/O, hashing and
-checksums, deterministic randomness, time and a host clock, arrays, sorting,
-search, `iter` free functions, `deque`, `pqueue`, `omap`, `bitset`, checked and
+checksums, deterministic and host randomness, time and a host clock, arrays,
+sorting, search, `iter` free functions, `omap`, checked and
 saturating arithmetic, `bigint`, regular expressions, property-based testing,
-test assertions and benchmarking, DEFLATE/zlib/gzip, PNG and PPM images, WAVE
-audio and y4m video, plus graphics, media and document units (`geom`, `svg`,
-`color`, `image`, `font`, `tex`, `pdf`, `design`, `hyphen`, `nn`, `simd`,
-`audio`, `dsp`). Each unit is independent,
-versioned, and contributes nothing to a program that does not import it.
+test assertions and benchmarking, the atomics and data-parallel tiers, secure
+randomness, logging, memory statistics and the system-service units
+(`env`, `fs`, `stream`, `net`, `process`, `clock` under the WASI tier gate) —
+40 units shipped in `@play-rho/std`, each independent,
+versioned, and contributing nothing to a program that does not import it.
+The units a program installs on demand live in the `@rho-libs` packages: the
+ordered containers (`deque`, `pqueue`, `bitset`, `lru`), the byte-level kit
+(cursors, the wire codec, DEFLATE/GZIP), crypto, the money decimal, CSV, INI,
+XML, the image and geometry kit (PNG/PPM, the 2D geometry, the 3D linear
+algebra, color, fonts, the SVG subset, the design compositor, hyphenation,
+the TeX typesetting kernel, the PDF writer), the audio and video kit (DSP,
+WAVE, y4m), the neural-network kit, and the host web surfaces (canvas,
+WebAudio, serial, WebGL, WebCodecs, WebGPU); `docs/ecosystem.md` names each
+package's units.
 
 Performance is tracked against a committed record of four kernels (Mandelbrot,
 FIR, luma reduce, FNV-1a), each written three times in rho, Rust and JavaScript
@@ -90,28 +100,26 @@ and proven copy/fill loops lower to `memory.copy`/`memory.fill`.
 ## 4. The capability stages
 
 The stages are ordered by dependency: each depends only on the stages before it.
-Each subsection states what has landed and what remains. The stage that finishes
-is validated by a scenario in section 5 that uses only what that stage shipped.
+Each subsection states what has landed — everything named below is compiled and
+run by the test suite. This roadmap keeps only what has landed: the open work
+lives in [`todo.md`](../todo.md), the working plan each stage points at instead
+of carrying its own remaining list. The stage that finishes is validated by a
+scenario in section 5 that uses only what that stage shipped.
 
 ### Stage 1 — Modules a host can call
 
 Landed: exported `pub fn`s with the full boundary set; library builds with no
 entry point, no `_start` and no WASI imports; the WASI command form unchanged;
-typed, namespaced externs bound by `rho run --extern`; the opt-in OOM hook with
+typed, namespaced externs bound by `rho run --extern`, with the optional form
+(`extern "ns" optional fn ...;`) a module runs without when the host does not
+provide the function; the opt-in OOM hook with
 the trap-record default; the instance contract after a trap, pinned per trap
 class; independent instances; synchronous instantiation; build-time memory
-configuration; the `name` and `rho_abi` sections.
-
-Remaining:
-
-- An optional import with a rho fallback: a declared extern a module can run
-  without when the host does not provide it.
-- A build identifier in the module metadata, so two builds of the same source
-  are distinguishable next to the ABI and compiler versions.
-- Start-up tracking completed: compile, instantiate and first-call time recorded
-  per engine (recorded on V8 and wasmtime today; the JavaScriptCore walls are in
-  the lab notes without a start-up split; SpiderMonkey is not installed on the
-  development machine).
+configuration; the build identity in the module metadata beside the ABI and
+compiler versions; the `name` and `rho_abi` sections; and start-up tracking
+per engine in the lab record (`docs/engine-matrix.md` names the exercised
+engines; `lab/results/` carries the walls). What remains open here is
+[`todo.md`](../todo.md)'s.
 
 ### Stage 2 — Typed two-way interop
 
@@ -119,62 +127,30 @@ Landed: the value mapping (scalars, `i64` as exact `bigint`, strings with the
 replace-or-reject law, `Bytes` and every typed scalar array by copy or as
 zero-copy views with growth-detach and release laws, structs as plain objects,
 enums as variant names or tagged objects, `Option` as `T | null`, `Result` as
-the Ok value or a thrown typed error carrying the payload); boundary validation
+the Ok value or a thrown typed error carrying the payload); tuples as the
+anonymous positional struct of the type pool, and the heap-element collections
+(`Array[string]`, struct arrays, map and set entries) crossing as deep,
+element-by-element copies under one copy-and-validation law (`spec/abi.md`
+chapter 5); boundary validation
 that raises a `TypeError` naming the parameter and never lets a rejected call
 cross; generated `.d.ts` and glue that refuse an ABI mismatch; a cyclic composite in
 an export signature refused at compile time (E0201/E0202) instead of walking
 to overflow; free-function
 externs with the borrow/alloc law; the `.rho`-import vite plugin; a JS function
-supplied through a scalar extern driving a rho call mid-call (JS into rho).
-
-Remaining, in dependency order:
-
-- **Tuples at the boundary** — a fixed-length array mapping, the one composite
-  kind that does not cross yet.
-- **Collections of heap elements** — `Array[string]`, maps and sets have no
-  element-by-element mapping yet: their elements are heap objects the copy has
-  to walk and convert, a layer the buffer kinds do not need.
-- **Handles** — a value that must not be copied (a large buffer, stateful
-  object, closure or trait object) crossing as a handle: a JavaScript object
-  wrapping the pointer, with methods, an explicit release, `Symbol.dispose`, and
-  a `FinalizationRegistry` fallback. This needs method dispatch across the
-  boundary (impl methods are not exported yet), a lifetime law for a pointer a
-  host holds past one call, and use-after-release detection. The glue's
-  view-release machinery is the precedent.
-- **Closures crossing out** — a rho closure handed to JavaScript and callable
-  there, its captured environment alive until released. The boundary has no
-  fn-value kind yet (fn-typed parameters are refused with the honest diagnostic);
-  the design needs the kind, an invoke path through the closure's table slot, a
-  module-side registration table, and a re-entrancy law for calls that go out to
-  JavaScript and back in. Host-driven callbacks (JavaScript into rho through a
-  scalar extern) work today and are pinned end to end.
-- **Opaque JavaScript references inside rho** — a type for an event target, an
-  `AudioNode`, a canvas: stored in rho's own data structures, used through
-  declared members, without garbage-collected wasm objects.
-- **Richer declared externs** — methods, constructors, getters, setters and
-  static members, with `this` and overload rules (free functions land today).
-- **JavaScript exceptions as values** — a thrown exception becoming a `Result`
-  under `?`, with a trap mode available.
-- **Dynamic values, property and index access, iteration** — the untyped
-  JavaScript value type for code with no declaration; reading, writing,
-  constructing and type-testing host objects; JavaScript iterables under rho's
-  `for` and rho values exposed as JavaScript iterables.
-- **Asynchronous calls** — a Promise-returning extern consumed in a callback
-  form that works everywhere and, where JavaScript Promise Integration exists,
-  in direct await-style code; one rho source lowering to whichever the target
-  supports.
-- **Console and errors from callbacks, string cost** — structured logging to the
-  console, uncaught-problem reporting, the ASCII fast path and cached encoders.
-- **Declaration polish** — doc comments carrying into `.d.ts`; optional and
-  default parameters; an asynchronous worker variant of long-running exports; a
-  rho function as an event listener; one typed error type carrying the rho
-  source location in every host.
-- **TypeScript to rho** — generating typed extern declarations from TypeScript
-  declaration files, only for the members a project uses.
-- **Real-engine interop legs** — the mapping table's round-trip tests in
-  Firefox (no driver; not installed on the development machines) and Safari
-  (the opt-in safaridriver leg exists; blocked only by the machine's one-time
-  "Allow remote automation" setting).
+supplied through a scalar extern driving a rho call mid-call (JS into rho);
+handles — values that must not be copied crossing as held pointers the host
+releases (`Symbol.dispose`, `impl Drop` as the module side, chapter 5's handle
+kind); closures crossing out through the fn kind's funcref-table invoke sets;
+`#[export]` host classes — exported structs with methods and constructors under
+an extern namespace (chapter 7's export naming); a thrown JavaScript exception
+becoming a `Result` under `?` through the throws extern's wrap families; a rho
+function as an event listener; one typed error type (`RhoError`) carrying the
+rho source location in every host; the worker export (`#[export(worker)]`) —
+a long-running export answering a `Promise` from a worker instance of the same
+module; and declaration polish — doc comments carrying into the generated
+`.d.ts` and default export parameters. The open remainder — asynchronous
+externs, the dynamic JavaScript value type, TypeScript-to-rho extern
+generation — is [`todo.md`](../todo.md)'s.
 
 ### Stage 3 — Tree-shaking
 
@@ -182,29 +158,23 @@ Landed: exports root the dead-code walk; runtime helpers appear only on demand
 (no formatter without printing, no float code without floats); library units
 compile independently, an unused unit adding no code bytes; dependencies
 contribute only what is used, through reachability and `rho package`; size
-budgets fail the build in CI; byte-identical recompiles; the optional offline
+budgets fail the build in CI; byte-identical recompiles; the feature tiers a
+build trades size for capability with (`rho.toml`'s `[build].features` list;
+a gated unit such as `std/atomic` compiles to nothing when the build omits
+the tier); the size report with the chain of reasons an item was kept
+(`rho build --report=why:<symbol>` — a kept function's keep chain, a
+tree-shaken one, or a data block through its roots; the playground's Module
+panel breaks module bytes down by section); several entry points per project
+sharing one runtime module (each entry staged at its own 64 KiB window over
+one core instance — `spec/abi.md` chapters 6 and 9 carry the law); the
+optional offline
 `wasm-opt` post-processing (`rho build --wasm-opt[=1|2|3]`, `[build]
 wasm-opt = true`) when a local Binaryen resolves — never required, never in
 the browser compiler, a failed pass shipping nothing, and the lab record
 reading run-speed parity through rho's own pipeline (`lab/notes/wasmopt.md`).
-
-Remaining:
-
-- String-pool reachability: a dropped function's literals are still emitted; an
-  unused import drags its unit's retained literals.
-- Per-unit feature switches that trade size for capability.
-- Sharing generic code between instantiations with the same layout
-  (monomorphization only for used type arguments is landed).
-- Clean data: string-pool deduplication, constant folding, and separate code/data
-  reporting.
-- The size analyzer: size per function, per unit and per data block, with the
-  chain of reasons an item was kept (the playground's Module panel breaks module
-  bytes down by section today).
-- Glue a bundler can shake end to end: one wrapper per export, the wasm fetched
-  by the first wrapper used, type-only and constant-only exports shipping no
-  runtime code.
-- Several entry points per project sharing one runtime module, and inlining a
-  small module into the glue as base64 below a configurable size.
+What remains open here — string-pool reachability's remainder, glue a bundler
+shakes end to end, generic-code sharing between same-layout instantiations —
+is [`todo.md`](../todo.md)'s.
 
 ### Stage 4 — Code generation and performance
 
@@ -232,35 +202,18 @@ whose bound is a receiver's length and whose body is pure same-index
 element-wise computation over length-proven receivers rewrites into a 4-wide
 windowed main loop plus the original scalar body as the tail (the firing law,
 the trap-parity argument and the committed A/B live in `lab/notes/vec.md`; the
-off-tier build is untouched).
-
-Remaining:
-
-- Loop unswitching.
-- Floats: fused multiply-add only where asked for, and the four rounding modes.
-- Integers: general shift masking and 64-bit arithmetic tuning.
-- Tail calls on engines with the proposal, the rewrite-into-a-loop kept as the
-  portable fallback.
-- Typed function references for closures and `dyn` dispatch, with a portable
-  fallback.
-- Closures without allocation: a capture-less closure as a plain function
-  reference; vtables shared between instantiations.
-- Less reference counting: paired increment/decrement elision and a local-value
-  analysis (borrowed receivers landed); the RC balance verifier keeps checking
-  every transform.
-- Baseline-tier friendliness: explicit function and local-count budgets per
-  engine, and time-to-first-result tracked per engine.
-- Optimization levels with defined semantics (none, size, speed) and a debug
-  build with overflow and bounds checks that a release build omits.
+off-tier build is untouched); loop unswitching; the optimization levels with
+defined semantics (`rho build --opt speed|size|none`, observable results
+identical at every level). The open remainder — tail-call codegen beside the
+rewrite-into-a-loop fallback, the float rounding modes — is
+[`todo.md`](../todo.md)'s.
 
 ### Stage 5 — Language features for demanding code
 
 Landed: the cast table total over the numeric types; `std/math` with stated ulp
 bounds; the bit intrinsics (`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap`) and
-the unsigned views on `i32`/`i64` (`udiv`/`urem`, `shr_u`, and the unsigned
-ordering methods `ult`/`ule`/`ugt`/`uge` — one wasm comparison instruction each
-— with the three-way `ucmp` under the `Cmp` sign convention; the whole view
-family retired when the unsigned word types landed — the unsigned reading is
+the unsigned word types `u16`/`u32`/`u64` and the narrow `i8`/`i16` with their
+wrap, shift and conversion laws (the unsigned reading is
 the `/ % >> < <= > >=` operators on `u32`/`u64`, and `x.ult(y)` is a pointed
 error naming them),
 `std/bits` readers/writers and `bytesio`'s endian loads/stores; `checked_*`
@@ -272,218 +225,134 @@ runtime failures; assertions; stack safety with a configurable depth limit; the
 enum variant tag packed into the wrapper's type word (every
 `Option`/`Result`-style heap wrapper is 16 bytes, with the 16-bit type-id
 budget enforced); and the control-flow conveniences (`for` with index, labeled
-break/continue).
-
-Remaining:
-
-**Numbers**
-
-- Debug builds that trap on integer overflow.
-- Bit-field extract/insert intrinsics, if codec work shows the shift-and-mask
-  pattern hot.
-- The four rounding modes.
-- Half-precision and bfloat16 conversion, fixed-point types (the standard
-  arbitrary-precision integer is `std/bigint`).
-
-**Buffers and data layout**
-
-- Inline enums: `Option`/`Result` over scalars and small enums without heap
-  allocation.
-- Packed layout, so a struct matches a file, wire or GPU format exactly.
-- The full buffer API: capacity, reserve, resize, truncate, split (in-place
-  `set`, `extendFrom` and preallocation are landed).
-- Strided views: rows, columns and planes with stride and pitch.
-- Pluggable allocators: a bump arena that resets, a fixed-capacity pool, and
-  their interaction with reference counting.
-
-**Control flow and abstraction**
-
-- Lazy iterator adaptors — map, filter, zip, enumerate, chunks, windows, fold —
-  compiling to plain loops (`std/iter`'s eager free functions and `for` over
-  ranges, arrays, sets, bytes and map pairs are landed).
-- Overloadable indexing for user types (`Array`/`Bytes` indexing is language
-  built-in).
-- Conversion traits invoked by a cast.
-- Derived implementations: equality, ordering, hashing (so user types work as
-  map keys) and cloning (debug printing is the `Show` trait).
-- Associated types and constants, and compile-time evaluation for build-time
-  lookup tables.
-- Trait objects over traits that use `Self` or operators, upcasting, and
-  downcasting (boxed `dyn` dispatch over data traits is landed with the
-  object-safety boundary enforced).
-- Default method bodies and supertraits.
-
-**Strings, errors, modules**
-
-- Constant-time character access (position reads decode from the start today).
-- A panic hook for logging, error context on the way up, and backtraces in debug
-  builds.
-- Named modules and re-exports, so a package presents one front.
-- Per-item visibility inside a file (the root-file export law is landed).
-- Aliases for qualified paths.
-- Conditional compilation by target and engine feature, each with a fallback.
-- Attributes alongside doc comments (doc comments feed `rho doc`, the LSP and
-  the site today).
+break/continue); and the lazy iterator view — `std/iter`'s `Lazy[T, U]`
+pipelines composing map/filter/take over the eager free functions. The
+data-layout trio landed whole: inline enums
+(`Option`/`Result` over scalars and small enums without heap allocation),
+packed structs matching a file, wire or GPU format exactly, and slices that
+return over a parameter (`spec/reference/types.md` carries each law). The
+abstraction batch landed too: the attribute system alongside doc comments
+(`#[export]` and its worker and rename marks, `#[real_time]`, `#[requires]`,
+`#[cfg(...)]` feature gates), compile-time evaluation for build-time lookup
+tables (`const NAME: T = comptime f(args);`, `spec/reference/modules.md`),
+associated types and constants the impls bind, const generic arguments, and
+the synthesized impls a user impl overrides — `Eq` and `Cmp` on demand for
+members that carry the law, the structural hashing walks that key the tables,
+`Clone`, the `Show` printing, `ToJson`/`FromJson` — plus the panic hook
+(`setPanicHook`, `spec/reference/builtins.md`) for logging and error context
+on the way up. What remains open — the half-precision and fixed-point types,
+strided views, pluggable allocators, the `#[derive]` pin, default method
+bodies and supertraits, trait objects over `Self`/operator traits with
+upcasting — is [`todo.md`](../todo.md)'s.
 
 ### Stage 6 — The standard library
 
 Landed: the serialization, text, formatting, mathematics, hashing, randomness,
 time, collections, testing and codec units listed in section 3, each with its
 drivers, documented determinism rule, gallery examples, a semantic version and
-a probe apiece in the claimcheck record.
-
-Remaining:
-
-- Iterator types in the core unit (structural key support for user types
-  landed: tuples, structs, `value struct`s and enums key tables through the
-  compiler's synthesized walks; conversions live in `std/parse`, assertions
-  in `std/test`, the `Option`/`Result` method surface is in the language).
-- A single-producer single-consumer ring buffer (it waits for threads).
-- Secure randomness through the host (`std/random` is deterministic seeded only,
-  on purpose).
-- Logging and diagnostics: levels, a pluggable logger calling into the host, and
-  memory statistics (the public leak counter is every host's exit check today).
-- Optional codecs: GIF and AIFF (deflate/zlib/gzip, PNG and WAVE are landed) and
-  MIDI files; optional CBOR, MessagePack and TOML.
+a probe apiece in the claimcheck record. The threads-tier and host-service
+units landed with them: `std/atomic` (the shared region's typed words),
+`std/parallel` (the data-parallel lanes over the shared region, the bounded
+SPSC ring among them), `std/securerandom` (the host's randomness),
+`std/log` (levels and the pluggable logger), `std/memory` (the statistics),
+`std/net`, `std/env`, `std/fs`, `std/stream`, `std/process` and `std/clock`
+under the WASI tier gate (`docs/capabilities.md` is the generated matrix the
+test pins). The `@rho-libs` packages hold the units a program installs on
+demand (`docs/ecosystem.md` names each package). What remains open — the
+optional codecs no scenario has asked for yet — is
+[`todo.md`](../todo.md)'s.
 
 ### Stage 7 — Real-time, threads and SIMD
 
-Not landed. This stage is the next major body of work after the boundary and
-performance stages, and every row below is open:
-
-- **Real-time**: static checks that a function marked real-time cannot allocate
-  or grow memory; buffers, voices and state allocated at initialization;
-  documented worst-case times; no blocking and no locks.
-- **Threads**: a shared-memory build (with the glue's single-thread fallback);
-  atomics at all widths with the orderings documented; the type rule that
-  reference-counted values never cross a thread boundary; data-parallel loops
-  with results identical to the single-thread run; lock-free queues with a
-  waiting mechanism that works where `Atomics.waitAsync` is missing; worker and
-  task pools from the glue; cooperative cancellation and time-slicing.
-- **SIMD**: lanes beyond the f32x4/i32x4 workhorses; comparisons, shuffles, bit
-  select, narrowing and widening, dot product and reductions (`std/simd` wraps
-  the landed operations); SIMD versions of the hot platform-library routines,
-  each agreeing with its scalar version exactly where the operation is exact;
-  relaxed SIMD where an engine has it, with a defined fallback.
-- **Platform support**: memory64 evaluated for working sets above 4 GB; the
-  engine matrix completed — relaxed SIMD, Promise Integration, memory64 and
-  `Atomics.waitAsync` probed per engine, build targets derived from it, and the
-  measured grid published (the `/bench` page publishes the exercised engines and
-  the required feature surface honestly today; the machine scan so far covers
-  V8, JavaScriptCore, wasmtime, WAMR and the WABT interpreter).
+Landed: the real-time law — `#[real_time]` marks a function whose body, and
+everything it calls, allocates nothing and grows nothing; the checker proves
+the contract or refuses it before the program runs
+(`spec/reference/realtime.md`); the threads tier — a build declaring
+`[build].features = ["threads"]` gets an imported shared memory with the
+shared region reserved below the heap, `std/atomic`'s typed operations over
+raw i32/i64 words at raw addresses (each one wasm atomic instruction,
+sequentially consistent — the proposal's whole ordering,
+`spec/reference/atomics.md`), the law that reference-counted heap values
+never cross a thread, `#[cfg(threads)]` gating the unit code with the off
+build byte-identical, and `std/parallel`'s data-parallel lanes over the
+shared region — the deterministic split, the chunk handshake, the fold in
+worker-id order, and the bounded SPSC ring — whose results are a pure
+function of the input; the SIMD tier as the default surface — `std/simd`'s
+fixed-width families (`f32x4`, `i32x4`, `f64x2`, `i64x2`, `i16x8`, `i8x16`):
+the lanes, the compares, `bitselect`, the convert/trunc_sat/rounding
+families, the extended loads, the dot product — switchable off
+(`features = []`, the call sites refusing by name with E0213); the
+exception-handling tier behind the panic mode (`[build] panic = "unwind"`:
+the trap tag, the `try_table` landing pads, `defer`/`Drop` running on the
+trap and exit paths; the default stays abort); and the engine matrix —
+`docs/engine-matrix.md`'s measured grid of per-engine floors and probes,
+every host gating a recorded tier with `WebAssembly.validate` and refusing
+by name. What remains open — the reserved tiers' codegen (relaxed SIMD,
+tail calls, memory64, JavaScript Promise Integration) and the SIMD families'
+remainder — is [`todo.md`](../todo.md)'s.
 
 ### Stage 8 — A platform library per scenario
 
 Each subsection is a general library plus typed bindings to the host API, tested
 on recorded data. The host owns the device — the canvas, the audio graph, the
-decoder, the port; rho owns the computation and the bytes. The std graphics and
-media units (`image`, `geom`, `svg`, `color`, `font`, `audio`, `dsp`, `video`)
-are the landed beginnings; none of the host bindings exist yet.
-
-- **Canvas 2D**: pixel buffers as `ImageData` in both directions with a stated
-  lifetime rule; workers and offscreen canvases; host decode and encode through
-  `createImageBitmap` and the offscreen canvas; the rest of the image library
-  (formats beyond gray/RGB/RGBA/palette, YUV to RGB, resampling beyond bilinear,
-  blur, morphology, histograms, levels, hue/saturation, OKLab, compositing,
-  dithering, anti-aliased shapes); regions and tiles processed in parallel;
-  wide-gamut and HDR evaluation.
-- **WebGL/WebGPU**: packed buffer layouts matching vertex formats and uniform
-  blocks; upload paths through typed-array views and mapped ranges; graphics
-  math (vectors, matrices, quaternions, transforms, bounding volumes, SIMD
-  variants, half-floats); content generation; CPU-side simulation; culling and
-  skinning; the division of labour against compute shaders documented.
-- **Web Audio**: generated worklet glue so the author writes only signal code;
-  the callback with inputs, outputs and parameters as views; control and state
-  over the port; a module that loads in a worklet scope (no WASI imports); the
-  DSP library's remainder (FIR/IIR design, STFT, band-limited oscillators,
-  compressors, mixers and panning, convolution reverb); voice management;
-  offline rendering; main-thread exchange; glitch detection.
-- **WebCodecs video**: frames in and out of wasm memory with sizes, strides and
-  rotation handled; planar and semi-planar YUV and packed RGB pixel formats;
-  correct colour matrix, range and primaries; the video library; frame pools
-  with strict ownership; frame-time budgets; pipelines in workers with
-  backpressure; camera and screen capture; audio alongside; 64-bit microsecond
-  timestamps with a stated wrap rule.
-- **Web Serial, WebUSB, Web MIDI, Web Bluetooth, WebHID**: stream reassembly
-  with framing and resynchronisation; schema-first codecs producing both the rho
-  encoder/decoder and the TypeScript types; the protocol toolkit (varints,
-  tagged fields, byte stuffing, checksums, request matching); incremental UTF-8
-  decoding; USB setup and descriptor parsing; MIDI messages and file import;
-  Bluetooth attribute layouts; throughput benchmarked on real devices; virtual
-  devices driven by recorded byte streams in tests.
-- **Other host APIs, lower priority**: binary WebSocket/WebTransport frames;
-  streaming files from the File System Access API; the browser's compression
-  streams; Web Crypto where the host is faster, rho where it is not; structured
-  clone conversion for IndexedDB.
+decoder, the port; rho owns the computation and the bytes. The landed
+beginnings: the graphics and media libraries (`@rho-libs/graphics` — PNG/PPM
+images and the RGBA toolkit, the 2D geometry, the 3D linear algebra, color,
+fonts, the SVG subset, the design compositor, hyphenation, the TeX typesetting
+kernel, the PDF writer; `@rho-libs/audio` — the DSP primitives, the host audio
+graph surface, WAVE and y4m) and the host bindings of `@rho-libs/web` — canvas
+2D (the `rho_canvas` extern group: the offscreen surface, ImageData in and out
+as `Bytes`, the deterministic software canvas `rho run` carries by default,
+`impl Drop` closing the host surface), WebAudio, the serial port, and the
+recorded WebGL, WebCodecs and WebGPU surfaces, each an extern group the host
+supplies and a replay contract the drivers pin byte for byte
+(`packages/rho-libs/web` is the code; `@play-rho/realhw` runs the same
+contract against real hardware). What remains open — the scenario libraries'
+remainder, the worklet-scope module surface, the protocol toolkit, the other
+host APIs — is [`todo.md`](../todo.md)'s.
 
 ### Stage 9 — Toolchain and packaging
 
 Landed: one command producing the wasm, glue, declarations and package skeleton
 (`rho build --web`/`--lib`/`--dts`); browser, worker, bundler, Node, WASI command
 and bare library targets; plain ES-module consumption without a bundler; the
-vite plugin with its dev server and end-to-end suite; `rho init`/`rho new`
+vite, esbuild and webpack plugins with their end-to-end suites, the Node
+register hook; `rho init`/`rho new`
 templates; the documentation generator feeding the site's std reference;
 the playground (multi-file projects, the library units, the exports panel, the
 module-size panel, the download); the language server across files (rename,
 references, go-to-definition into dependencies, extern completion, auto-imports,
-signature help, quick fixes, semantic highlighting, inlay hints); the publish
-shape — exports maps, the pack gate packing and auditing the nine public
-packages, tarball-install and two-library strict-tsc proofs.
-
-Remaining:
-
-- The Deno target.
-- Publishing to npm and consuming packages from npm end to end — the shape is
-  built and tested; the word to publish is the owner's (section 8).
-- Versioned registry and git dependencies, a lockfile, workspaces, offline
-  builds and a cache (vendored path dependencies with transitive manifests are
-  landed).
-- Precompiled dependencies: a package shipping checked intermediate code that
-  reachability still shakes.
-- Incremental and parallel builds: invalidation by file and function, a watch
-  mode, a build cache, scaling tests on large code bases.
-- API stability tooling that diffs a package's public API between releases and
-  classifies each change against semantic versioning (the versioning policy
-  itself is `spec/versions.md`).
-- The linter's remainder: unchecked-conversion warnings (discarded results,
-  float equality, naming lints with quick fixes, and the direct self-store cycle
-  check are landed; the allocation-in-loop hint was surveyed and deliberately
-  refused).
-- Command-line tool support: program arguments and environment (byte-exact
-  stdout, lazy stdin, `--extern`, machine-readable diagnostics and the
-  per-command manuals are landed).
-- The VS Code extension on the Marketplace (the extension itself is in
-  `packages/vscode`).
+signature help, quick fixes, semantic highlighting, inlay hints) with its
+degrade laws and the debug-adapter adapter; the build cache over the project
+compile (the same cache law the run path shares); the watch mode
+(`rho watch`, recompiling on every save, `--run` re-running the program);
+the API stability tool (`rho api diff`, classifying every public-surface
+change against `spec/versions.md`); the ABI spelling tool (`rho abi`);
+the publish
+shape — exports maps, the pack gate packing and auditing the public packages
+(`tools/publish.test.mjs` owns the list), tarball-install and two-library
+strict-tsc proofs. What remains open — the versioned registry and git
+dependencies, npm publication (the owner's word, section 8) — is
+[`todo.md`](../todo.md)'s.
 
 ### Stage 10 — Developer experience
 
 Landed: the kernel suite (mandel, fir, luma, fnv in three implementations with
-agreeing checksums); `pnpm bench` recording V8 and wasmtime with method and
+agreeing checksums); `pnpm bench`
+recording V8 and wasmtime with method and
 machine; memory-growth tracking per kernel; the linear-memory audit harness in
 `lab/mem` (page-exact probes through the real pipeline); the name section for
 profilers; the Chrome contract suite running the production glue in headless
-Chrome plus the opt-in Safari leg.
-
-Remaining:
-
-- More kernels in the three-way suite: FFT, image resize, a hash beyond FNV,
-  JSON parsing.
-- The performance lab on every engine: SpiderMonkey, JavaScriptCore start-up
-  splits, results recorded per commit with regressions flagged (V8, wasmtime,
-  WAMR, WABT and a first JavaScriptCore pass are in the lab record).
-- Source maps: breakpoints, stepping and stack traces in rho source in the
-  browser developer tools.
-- DWARF sections for the wasmtime and Node debuggers, evaluated as an optional
-  build output; rho structs and enums inspectable in the debugger where an
-  engine supports it; a profiling guide with allocation counting.
-- The interop round-trip tests in Firefox and Safari (the stage 2 legs).
-- Editor work: parameter-name hints at call sites (firing only where overload
-  resolution is certain, quiet on single-argument calls) — the inferred-type
-  inlay hints on unannotated `let`s answer from the resolved analysis's merged
-  tables today, imported types included.
-- Learning material: migration guides and the "why is my module slow or large"
-  walkthrough built on the analyzer and the lab (the bilingual guide with
-  runnable cards is landed).
+Chrome plus the opt-in Safari and Firefox legs; source maps —
+`rho build --sourcemap[=embedded|external]`, the `.wasm.map` side file or the
+embedded data URL, the browsers' DevTools reading the `.rho` sources for
+breakpoints and stack lines (`spec/abi.md`'s source-maps chapter carries the
+law); the allocation log (`[build] alloc-log`, implied by the debug build)
+beside the debug backtraces;
+the bilingual migration guide with runnable cards on the site. What remains
+open — DWARF sections for the native debuggers, the lab on every engine with
+per-commit regression flags, the "why is my module slow or large" walkthrough
+built on the why-analyzer and the lab — is [`todo.md`](../todo.md)'s.
 
 ### Stage 11 — Documentation, stability, release
 
@@ -496,21 +365,16 @@ version law and deprecation rules; soak tests ending at zero live objects;
 boundary fuzzing and the seeded compiler fuzz (grammar generation, mutation,
 stress, multi-file projects, the formatter invariants); reproducible builds;
 the compiler's zero runtime dependencies
-with every dependency named in the changelog.
-
-Remaining:
-
-- The engine matrix as a published, CI-tested grid of measured support.
-- The security review of the boundary, done and its findings closed (the
-  mechanical contracts it would check — the boundary fuzz, the validation laws,
-  the soak and leak oracles — are green).
-- Interop adoption: three projects outside the repository using the interop
-  path (a release-gate record, currently zero; the only lever is publishing,
-  which is the owner's).
-- Language editions: a mechanism for introducing corrections without breaking
-  existing code.
-- A security-report policy beside the changelog discipline and the per-release
-  checklist.
+with every dependency named in the changelog; the engine matrix as a
+published, CI-tested grid of measured support (`docs/engine-matrix.md`,
+`tools/enginematrix.test.mjs`); the boundary security review, done and its
+findings closed (`docs/security-review.md` — every probe run through the real
+pipeline, every fix and every accepted risk pinned in the default suite); the
+language editions mechanism (`spec/versions.md`'s edition rules); and the
+security-report policy (`SECURITY.md`). What remains open — interop adoption
+outside the repository (a release-gate record, currently zero; the only lever
+is publishing, which is the owner's) — is [`todo.md`](../todo.md)'s, and the
+owner's own steps stay in section 8.
 
 ## 5. Validation scenarios
 
@@ -547,29 +411,30 @@ proposal. Decisions already settled by shipped work are not listed: `i64`
 crosses as `bigint` (measured: the straight-through boundary adds no conversion,
 a number default pays one per call and loses exactness above 2^53); user types
 print through one `Show` trait returning `string`; small structs are inline
-value types; slices are move-based views over the existing move rules; and an
-unchecked access out of range is undefined inside the sandbox.
+value types; slices are move-based views over the existing move rules; an
+unchecked access out of range is undefined inside the sandbox; the boundary
+format is rho's own thin ABI, shipped and versioned (`rho_abi`,
+`spec/abi.md`); `Option`/`Result` keep the fixed boundary law; overflow wraps
+by default with the explicit forms and the debug builds' traps; threads forbid
+counted values across threads and place heaps in disjoint regions
+(`spec/reference/atomics.md`); closures cross out through funcref invoke sets
+and instances through held-pointer handles (`spec/abi.md` chapter 5); the
+cycle answer is discipline and tooling with the opt-in collector; Binaryen is
+the optional offline step; SIMD is the direct mapping with `std/simd` on top;
+source maps are the debug format (`spec/abi.md`'s chapter, DWARF's openness
+being `todo.md`'s); and the supported-engine minimums are section 8's call,
+the matrix legs having been measured.
 
 | Question | Options | Standing proposal |
 | --- | --- | --- |
-| Boundary format | rho's own thin ABI with generated glue; WIT and the component model with its JavaScript tooling | The own thin ABI, shipped and versioned (`rho_abi`); designed so a WIT layer can be added later |
-| `Option`/`Result` at the boundary | keep the fixed law (`T | null`; the Ok value or a thrown error); per-package configuration | The fixed law; configuration only if a real package needs the other shape |
-| Overflow | silent wrap (today); checked by default; checked in debug builds only | Wrap as the default, explicit forms (landed), trap in debug builds |
-| Threads and reference counting | forbid counted values across threads; per-thread heaps in shared memory; both | Both: forbid, and place heaps in disjoint regions |
 | Asynchronous calls | Promise Integration first; callback first | Callback first, Promise Integration where available |
-| JavaScript references in rho | core-wasm reference types; a table of integer handles | Reference types, with handles as the fallback |
-| Reference cycles | ownership discipline and tooling; a collector | Discipline and tooling first; a collector only if soak tests demand it |
-| Binaryen | optional offline step; never | Optional offline step |
-| SIMD surface | direct mapping to instructions; higher-level vector types | Direct mapping first (landed), library wrappers on top (`std/simd`) |
-| Debug format | source maps; DWARF; both | Source maps first, DWARF optional |
-| Supported engines | minimum versions of Chrome, Firefox, Safari, Node, Deno, wasmtime | Decide after the engine matrix legs are measured |
 | Self-hosting | before, after, or in parallel with the stages above | A long-term option, not the 0.2 goal: re-evaluated against the browser-compiler property (`spec/charter.md`) once the WebAssembly story meets the release gates; no stage depends on it |
 
 ## 8. The owner's release steps
 
 The release path itself — the runnable gates, the readiness records and the
 publishing steps — lives in `docs/release-gates.md`. The owner's calls it names:
-the word to publish the nine public packages to npm (everything mechanical is
+the word to publish the public packages to npm (everything mechanical is
 tested and green), the VS Code Marketplace publication, the supported-engine
-minimums once the matrix legs are measured, and the support window for old
+minimums now that the matrix legs are measured, and the support window for old
 versions that `spec/versions.md` proposes.
