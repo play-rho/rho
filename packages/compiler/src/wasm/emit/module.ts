@@ -1876,6 +1876,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the wrapped body.
   const exports = buildExportSurface({
     funcIndices,
+    ...(opts?.component === true ? { componentArms: true } : {}),
     hasRichBoundary,
     hasAnnotatedTypeFree,
     hasObjBoundary,

@@ -65,6 +65,13 @@ export interface ExportSurfaceInput {
   startIdx: number;
   /** The kept optional externs' count — their dispatch table exports when nonzero. */
   optionalExternCount: number;
+  /**
+   * The component face: the export table records the throw-face Results'
+   * arms (`-> Result[unit, E]` carries `{ok: unit, err: E}` where the
+   * JavaScript throw face records no row) — the rows the WIT world
+   * generator reads for its `result<_, E>` spellings.
+   */
+  componentArms?: boolean;
 }
 
 /** The wasm-width scalar name a boundary sig spells a valtype byte with. */
@@ -447,7 +454,9 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       // — the host packs a real array the callee owns.
       ...(boundary.variadicRest === true ? { variadicRest: true } : {}),
     };
-    if (boundary.wasmRet !== "none") sig.result = boundaryAbiValue(boundary.retType)!;
+    if (boundary.wasmRet !== "none") {
+      sig.result = boundaryAbiValue(boundary.retType, false, input.componentArms === true ? { componentArms: true } : undefined)!;
+    }
     // The entry-export naming law: an `#[export("jsName")]` rename names the
     // wasm export (the name the ABI section, the declarations and the glue
     // carry); the bare `#[export]` and the default mode's `pub fn` exports
