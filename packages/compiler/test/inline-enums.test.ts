@@ -226,7 +226,7 @@ describe("inline enums: the two-layout law", () => {
     // then the memory statistics' helpers and getters in the runtime this
     // module's push/get/new/eq bodies pull, riding the OOM-site landing the
     // comment above names.
-    // +166 on item 125 slice 2 chunk 1's `rho_trap`: the specification
+    // +166 on the `rho_trap` specification export: the specification
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
     // main and _start carry).
@@ -234,7 +234,7 @@ describe("inline enums: the two-layout law", () => {
     // string branch (the side-index slot's raw buffer release) rides the
     // disposal walk, and this module's charAt Option body consults the
     // slot beside it.
-    // −4 on item 96's temp-IR diet (5874 → 5870): find's compare/return
+    // −4 on the temp-IR diet (5874 → 5870): find's compare/return
     // and main's eq/br_if pairs each lose their `local.set T; local.get T`
     // to the adjacent stack ride (the while fold's straight-line twin) —
     // two bytes per pair on the two pairs this module spells. +13 on the
@@ -245,7 +245,7 @@ describe("inline enums: the two-layout law", () => {
     // closures-out landing (5996 → 6000): the entry-context law saves and
     // restores per entry depth, and the entry wrapper now clears the
     // boundary region's save-state store — four bytes in the `_start`
-    // body every module carries. Item 130's half-array disposal branch
+    // body every module carries. The half-array disposal branch
     // then added its +85 (the tag compare-and-push every walk-carrying
     // module carries, Array[f16]/Array[bf16] recycling at cap * 2). The
     // wide-array strand's heal added its +82 (the same compare-and-push
@@ -369,7 +369,7 @@ describe("inline enums: the two-layout law", () => {
     await runMain(src, 82);
   });
 
-  it("collection elements and closure captures ride the group law (the item-63 lift)", async () => {
+  it("collection elements and closure captures ride the group law", async () => {
     // The old E0223 refusals turned into acceptance: an inline enum element
     // rides the group array (one packed group per slot, no header, no RC
     // word), and a captured inline enum packs its member words into the env

@@ -129,7 +129,7 @@ export interface LocalVar {
   span: Span;
   /** Index of the scope map this binding lives in (0 = function parameters). */
   scopeIndex: number;
-  /** Unique id, used to key captures and once-only diagnostics per binding. */
+  /** Unique id, keying captures and once-only diagnostics per binding. */
   id: number;
   /**
    * True after a closure captured this struct/enum variable by move — or a
@@ -319,7 +319,7 @@ export class Checker {
   readonly patternInfo = new Map<Pattern, PatternInfo>();
   readonly methodCalls = new Map<CallExpr, string>();
   /**
-   * The extern handle declarations (item 80): the resolved `extern "ns"
+   * The extern handle declarations: the resolved `extern "ns"
    * class` surfaces, keyed by class name — the call sites and the property
    * reads/writes resolve their members through it. The bare `extern "ns"
    * type` form registers no row (no members to resolve).
@@ -1616,9 +1616,9 @@ export interface Checker {
   ): RhoType | undefined;
   collectParamSignatures(params: Param[]): FnSignature["params"];
   collectExternSignature(decl: ExternDecl, ordinal: number): void;
-  // The extern class member doors (item 80), declared for the mixin composition.
+  // The extern class member doors, declared for the mixin composition.
   collectExternTypeSignature(decl: ExternTypeDecl, nextOrdinal: (mangled: string) => number): void;
-  // The builtin dynamic surface (item 132), declared for the mixin composition.
+  // The builtin dynamic surface, declared for the mixin composition.
   checkDynamicMethodCall(expr: CallExpr, callee: FieldExpr, recvType: HandleType, expected: RhoType | undefined): RhoType;
   collectFnSignatures(module: Module): void;
   collectConsts(module: Module): void;
@@ -2004,7 +2004,7 @@ export interface Checker {
   ): RhoType;
   checkEnumCtorCallWithInfo(expr: CallExpr, info: EnumCtorInfo): RhoType;
   checkFieldExpr(expr: FieldExpr): RhoType;
-  // The extern class doors (item 80), declared for the mixin composition.
+  // The extern class doors, declared for the mixin composition.
   externClassOfType(type: RhoType): ExternClassInfo | undefined;
   checkHandleCompanionCall(expr: CallExpr, callee: FieldExpr, cls: ExternClassInfo, expected: RhoType | undefined): RhoType;
   checkHandleMethodCall(expr: CallExpr, callee: FieldExpr, cls: ExternClassInfo, recvType: RhoType, expected: RhoType | undefined): RhoType;

@@ -1,5 +1,5 @@
 /**
- * The trap law (item 128), end to end through the real pipeline: a trap
+ * The trap law, end to end through the real pipeline: a trap
  * stops the call, never the instance — every runtime kernel traps BEFORE it
  * mutates a memory structure, so after any trap the heap (free lists, RC
  * headers) is valid and the same instance answers further export calls

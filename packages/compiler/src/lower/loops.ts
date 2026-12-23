@@ -450,7 +450,7 @@ return class extends Base {
    * discipline.
    */
   /**
-   * `for v in d` over a dynamic (item 132): the host iterable streams. The
+   * `for v in d` over a dynamic: the host iterable streams. The
    * loop binds the bridge's iterator once (`dynamic.iter`), then per
    * iteration pulls one step (`dynamic.next` — the {value, done} wrapper as
    * a fresh dynamic), ends on `dynamic.doneOf`, and binds the loop variable

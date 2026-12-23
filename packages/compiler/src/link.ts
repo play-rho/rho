@@ -1,5 +1,5 @@
 /**
- * The link law (item 125's slice 3, spec/abi.md's link chapters): the
+ * The link law (spec/abi.md's link chapters): the
  * `$name` door surface a library build records, the structural content
  * hashes that key it, and the consumer's link-time pruning.
  *
@@ -136,7 +136,7 @@ export function structuralSpelling(value: RhoAbiValueType): string {
       return `extern-handle ${JSON.stringify(value.ns)}:${JSON.stringify(value.name)}`;
     case "dynamic":
       // The builtin dynamic's identity is its namespace alone — the type is
-      // the language's (one def per module, item 132), so `js` is the whole
+      // the language's (one def per module), so `js` is the whole
       // agreement (the module-local tag excluded, like every composite's).
       return `dynamic ${JSON.stringify(value.ns)}`;
     case "array-ref":

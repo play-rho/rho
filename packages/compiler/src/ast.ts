@@ -665,7 +665,7 @@ export interface ExternDecl {
 }
 
 /**
- * One member of an `extern "ns" class` body (item 80's third piece): the
+ * One member of an `extern "ns" class` body: the
  * host-side surface a declared opaque handle carries. A member lowers to
  * one wasm import the host binding implements — `rho_extern_<ns>` imports
  * whose field names the class and the member — with the receiver (for the
@@ -716,7 +716,7 @@ export type ExternTypeMember =
     };
 
 /**
- * An opaque host-object declaration (item 80's second and third pieces):
+ * An opaque host-object declaration:
  * `extern "ns" type Name;` — the bare handle, usable only as a value —
  * and `extern "ns" class Name { members }` — the same handle with its
  * host-side member surface spelled in rho. The declared type is a

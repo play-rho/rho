@@ -28,8 +28,8 @@
  * options) and a long loop polls the answer — one host call per poll, the
  * cadence the unit's documentation states. `onInterrupt`'s registration
  * handshake has no dispatcher on any current host — calling a rho handler
- * back requires the core handler slot (the panic-hook machinery, items 65
- * and 80) — so every host's `armInterrupt` binding refuses the call by
+ * back requires the core handler slot (the panic-hook machinery) —
+ * so every host's `armInterrupt` binding refuses the call by
  * name, naming the alternative (`cancelled()`, then `exit(code)`). The
  * refusal throws through the wasm call and surfaces as the module call's
  * failure; the instance stays usable and no trap record is written, the

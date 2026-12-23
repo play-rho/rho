@@ -322,9 +322,9 @@ fn main() -> i32 {
   it("a user-local write between the store and the counter step refuses (the dropped-write hole)", async () => {
     // The group rebuilds the counter step as `k += 4` and drops the region
     // between the store and it. A user-local update spelled there (`y += 1`)
-    // used to vanish from the group loop — a WRONG VALUE with a green RC
-    // balance verifier (this exact program summed 1916775509 against the
-    // 2106776099 model before the region law). Both halves pinned: the shape
+    // would vanish from the group loop — a WRONG VALUE with a green RC
+    // balance verifier (this exact program sums 1916775509 against the
+    // 2106776099 model without the region law). Both halves pinned: the shape
     // refuses, and the value is the model's.
     const src = `fn run(n: i32) -> i64 {
   let mut buf: Array[byte] = Array.new();

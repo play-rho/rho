@@ -196,13 +196,13 @@ describe("scan: real emitted bodies", () => {
   /**
    * Cov4's dead-code list named the scanner's `sub === 12` (v128.const) and
    * `sub === 13` (i8x16.shuffle) immediate-skip arms. Cov5 proved them
-   * unreachable ("listed not removed"); the arms were then removed outright
-   * (2026-12-18) with this sweep as the guard. Item 96's constant-splat
-   * fold moved 12 back INTO the emitter's vocabulary — a splat whose
+   * unreachable ("listed not removed"); the arms left the scanner's
+   * vocabulary, and this file is the guard. The constant-splat
+   * fold keeps 12 IN the emitter's vocabulary — a splat whose
    * operand the plan serves as a constant emits the whole vector as one
-   * `v128.const` literal — and the scanner regained its decode arm with it
+   * `v128.const` literal — and the scanner's decode arm answers it
    * (the immediate walk reads the sixteen raw little-endian payload bytes).
-   * The pin now holds both halves: the sweep drives the WHOLE SIMD surface
+   * The pin holds both halves: the sweep drives the WHOLE SIMD surface
    * through the real compiler, independently decodes every emitted body,
    * and asserts (a) the scanner's structural checksum holds on every body,
    * (b) the set of 0xFD sub-opcodes that actually occur is exactly within

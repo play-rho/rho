@@ -271,7 +271,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the lowered tail-call shapes emit return_call; every other build keeps
   // the plain call-then-return bytes.
   setTailCallEmit(opts?.features?.includes("tail-call") === true);
-  // The panic mode's codegen switch (item 129): an unwind build throws the
+  // The panic mode's codegen switch: an unwind build throws the
   // module's tags and wraps its cleanup in try_table landing pads. Abort
   // (the default, the floor decision's answer) keeps every byte today's.
   setUnwindEmit(opts?.panic === "unwind");
@@ -509,7 +509,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       }
     }
   };
-  // The landing pads are real call edges (item 129): the pad is a defer
+  // The landing pads are real call edges: the pad is a defer
   // callee's sole voucher once the inliner takes the natural-replay site.
   const drainReachWorklist = (): void => {
     while (reachWorklist.length > 0) {
@@ -986,7 +986,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     if (values.some((pv) => pv !== undefined && reachesTable(pv))) {
       hasTableBoundary = true;
     }
-    // The handle face (item 81): a method export whose receiver is the live
+    // The handle face: a method export whose receiver is the live
     // pointer, or any export whose signature spells the handle kind. The
     // face pulls `rho_release` in (the handle surface's one-release door)
     // beside the boundary free.
@@ -1001,7 +1001,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     hasHandleBoundary = true;
   }
   // The async face's release door: the host's dropped-Promise path releases
-  // the frame it no longer watches through the same one-reference drop the
+  // the frame the dropped Promise stopped watching, through the same one-reference drop the
   // handle surface spells (`rho_release` — `rho_drop` under the boundary
   // name), so a frame the machine never completes still frees whole (the
   // buffered answer's field drop rides the frame's own).
@@ -1024,7 +1024,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       hasRichExternResult = true;
     }
     // An IMPORT row carrying an object shape (a composite, or a handle —
-    // item 80's [RC][ns][id] record) has the host BUILD the value on the
+    // the [RC][ns][id] record) has the host BUILD the value on the
     // way in: the shell allocator exports beside the boundary, the same
     // law an export-side composite keeps (a throws extern's auto Result
     // result is itself a composite, and rides the same arm).
@@ -1328,7 +1328,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // own emitters (asyncrt.ts).
   pushAsyncDoneImports(imports, funcIndices, (params, results) => types.intern(params, results), module.asyncExports ?? []);
 
-  // The unwind build's tags and boundary facts (item 129): the kept
+  // The unwind build's tags and boundary facts: the kept
   // `std/process` exit extern's import index is the exit landing's host
   // handoff; the trap tag carries the six record words (the boundary's
   // typed catch writes the record from the payload), the exit tag the
@@ -1358,7 +1358,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   // A called optional extern's guard traps through `__rho_trap`.
   if (optionalExterns.some((fn) => called.has(fn.name))) called.add("__rho_trap");
-  // The handles' release import (item 80): one door, module `rho`, field
+  // The handles' release import: one door, module `rho`, field
   // `js_release` — the drop walk's handle branch answers it with the host
   // table's id (the entry's module-side count decrements; at zero the host
   // drops its strong reference and a later GC can collect). An import and
@@ -1643,7 +1643,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       }
     }
     funcTypeIndices.push(types.intern(params, results));
-    // The unwind build's wrapper block type (item 129): a cleanup-carrying
+    // The unwind build's wrapper block type: a cleanup-carrying
     // function's landing wrapper closes a block whose end hands the
     // function's own result stack to the function frame, so a multi-result
     // function (a value-struct return, a mut-self writeback) needs its
@@ -1691,7 +1691,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // escaping uncaught exception. No hook fire and no state restore here —
   // these boundaries are not instance entries.
   /**
-   * The exception-handling tier's mark (item 129): true once any kept
+   * The exception-handling tier's mark: true once any kept
    * function emitted inside a try_table wrapper or any wrapped plumbing
    * body went out — the per-byte recording `recordedWasmFeatures` reads.
    */
@@ -2234,7 +2234,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     out.section(SectionId.Memory, memPayload.bytes);
   }
   if (unwindEmit && tagTypes.length > 0) {
-    // The tag section (item 129): one entry per tag, attribute byte 0x00
+    // The tag section: one entry per tag, attribute byte 0x00
     // then the signature type index. The section sits between memory and
     // global in the specification's order; an abort build writes none.
     const payload = new ByteWriter();

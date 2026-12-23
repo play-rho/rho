@@ -395,7 +395,7 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
   });
 
   it("a payload-less inline enum rides the array slot (the element law's lift)", async () => {
-    // The item-63 element law: an inline enum rides the group array under
+    // The element boxing law: an inline enum rides the group array under
     // the same packed-element layout a value struct does (the tag word is
     // member 0 of the same flat list), so the old E0223
     // collection-element refusal turned into acceptance.
@@ -440,9 +440,9 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
   });
 });
 
-describe("inline enum element arrays: the item-63 acceptance pins", () => {
+describe("inline enum element arrays: the element-law acceptance pins", () => {
   it("Array[Option[i32]] of 100k entries allocates one object, correct through for, push and set, leak-free", async () => {
-    // The item-63 acceptance's alloc-log pin: the group array's own shell
+    // The element law's alloc-log pin: the group array's own shell
     // is the ONE rho_alloc the whole build makes (the element buffer is
     // the shell's raw second allocation, the packed groups carry no RC
     // word), so a 100 000-entry table of Options costs one object where

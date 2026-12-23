@@ -170,7 +170,7 @@ export function typedExternImports(
   };
 
   /**
-   * The host object table (item 80): one entry per crossing-in, the count
+   * The host object table: one entry per crossing-in, the count
    * mirroring the module-side references exactly — one keep per
    * materialization (a handle RESULT the host answers), one release per
    * module-side drop (the `rho.js_release` import this layer provides when

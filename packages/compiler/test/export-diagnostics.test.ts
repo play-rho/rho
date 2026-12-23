@@ -58,10 +58,9 @@ describe("export restrictions (E0201)", () => {
 
   it("accepts every rich boundary parameter and result (the interop layer compiles it)", () => {
     // The rich kinds cross as (ptr, len) pairs over the rho_abi_alloc/
-    // rho_abi_free contract; the accepting behavior replaces the old
-    // rejections (a string export used to be E0201) and is exercised
-    // end-to-end by the interop suite (interop.test.ts). `char` rides the
-    // scalar row: a wasm i32 carrying its Unicode scalar value, read back by
+    // rho_abi_free contract; the accepting behavior is the law here and is
+    // exercised end-to-end by the interop suite (interop.test.ts). `char` rides
+    // the scalar row: a wasm i32 carrying its Unicode scalar value, read back by
     // its own name like `byte` and `bool`.
     const result = compile(
       [

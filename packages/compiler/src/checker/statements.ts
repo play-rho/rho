@@ -1137,7 +1137,7 @@ return class extends Base {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
-    // An extern handle's property write (item 80): the class's declared
+    // An extern handle's property write: the class's declared
     // setters — resolved and recorded for the lowerer's extern path, the
     // write carrying the receiver borrowed and the value moved.
     if (objectType.kind === "handle") {
@@ -1437,7 +1437,7 @@ return class extends Base {
       return iterType.def.slice.elem;
     }
     if (iterType.kind === "handle" && iterType.def.dynamic === true) {
-      // `for v in d` over a dynamic (item 132): the streaming walk is the
+      // `for v in d` over a dynamic: the streaming walk is the
       // one surface piece not yet landed — the loop's iterator shape must
       // clear the disposal walk (the loop-carried dynamic slots are the
       // shape the RC pass has not proven) before the language admits it.

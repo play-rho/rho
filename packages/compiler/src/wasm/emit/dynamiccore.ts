@@ -55,7 +55,7 @@ export const CORE_REGISTRY_EXPORT = "__rho_core_register_type";
 /**
  * The registry's canonical ids start here — the same base a module's own
  * compile mints its ids from (chapter 4's id law), so a singleton chain's
- * canonical ids equal the module's local tags and a handle wave's consumer
+ * canonical ids equal the module's local tags and a handle face's consumer
  * can tell ids from failure reports (0 = none) at a glance.
  */
 export const CORE_TYPE_ID_BASE = 16;

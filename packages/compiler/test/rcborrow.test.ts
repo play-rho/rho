@@ -178,7 +178,7 @@ describe("borrow-sandwich elision: the IR shapes", () => {
     assert.ok((counts.dupReg ?? 0) >= 1, "the heap field copy must keep its bump");
   });
 
-  it("a call-argument copy of a promotable struct moves field-wise (the item-99 move)", () => {
+  it("a call-argument copy of a promotable struct moves field-wise (the whole-value move)", () => {
     const result = compile(`
       struct P { x: i32, y: i32 }
       fn give(p: P) -> i32 { p.x + p.y }
@@ -194,7 +194,7 @@ describe("borrow-sandwich elision: the IR shapes", () => {
       }
     `);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    // The item-99 whole-value move changed this shape's RC story: the
+    // The whole-value move's RC story here: the
     // inliner binds give's parameter from p's read temp, and that binding is
     // now a move between promoted locals — per-field slot copies, no dup at
     // all. The loop-carried `p` keeps its own slots either way; a heap
@@ -633,7 +633,7 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
     const on = compile(src, { borrowSandwichOpt: true });
     assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
     const onLoop = loopCounts(on.ir!, "main");
-    // The item-99 whole-value move changed the transfer's shape: give's
+    // The whole-value move shapes the transfer: give's
     // inlined parameter binds from p by a move between promoted locals —
     // per-field slot copies with no dup anywhere, on and off. The old law
     // (the escaping use keeps its dup pair) lives on for shapes the move

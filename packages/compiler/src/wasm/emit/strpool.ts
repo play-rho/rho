@@ -1,7 +1,7 @@
 // The string-literal pool's pruned data segments: the liveness walk over the
 // kept functions' pool mentions, kept out of module.ts beside constpool.ts
-// (the same split-layout ceiling, the same pruning shape — item 104's
-// string-pool reachability).
+// (the same split-layout ceiling, the same pruning shape — the string-pool
+// reachability).
 
 import { IrFunc, IrInstr, IrModule, StringPoolEntry } from "../../ir.js";
 import { STR_CAP, STR_DATA, STR_IDX } from "./layout.js";
@@ -96,7 +96,7 @@ export function planStringPoolSegments(input: {
   const totalEntries = pool.entries.size;
   const totalBytes = pool.bytes.length;
   if (totalEntries === 0) return undefined;
-  // The in-place marking the datasection pass used to run: the ASCII flag
+  // The in-place marking: the ASCII flag
   // (bit 31 of the capacity word) and the side-index slot's absolute address
   // — both idempotent, both inside the entry's own span, so a run copied
   // from the marked blob carries them.

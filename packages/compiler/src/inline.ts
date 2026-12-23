@@ -15,7 +15,7 @@
  *   them after mapping and remain correct. Running after tailrec also means a
  *   self-recursive callee is never re-inlined through its rewritten shape:
  *   tail-recursive functions are excluded by the call-graph cycle rule below
- *   anyway (their self-calls became `continue`s, so most no longer even have
+ *   anyway (their self-calls are `continue`s, so most have no
  *   call edges).
  * - BEFORE `elideBoundsChecks`: inlined loop bodies present the canonical
  *   counting-loop shape to the range analysis exactly like hand-written code,
@@ -1020,7 +1020,7 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     // Result-main Err epilogue's Show printer, called on the trap path —
     // see IrFunc.noInline).
     if (fn.noInline === true) continue;
-    // An unwind build's pad facts (item 129) live beside the body: the
+    // An unwind build's pad facts live beside the body: the
     // callee's landing pad replays ITS registrations behind ITS pad-flag
     // locals, and a splice remaps the body's stores to fresh caller slots
     // while the pad (never spliced) would still read the callee's — the

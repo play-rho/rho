@@ -241,7 +241,7 @@ export interface EmitOptions {
    */
   overflow?: "wrap" | "trap";
   /**
-   * The panic mode (item 129): `"abort"` — today's behavior, a trap writes
+   * The panic mode: `"abort"` — today's behavior, a trap writes
    * its record and stops the call with no cleanup (the default, and the
    * floor decision's answer until every target engine carries the
    * exception-handling proposal, `lab/results/exception-handling.json`) —
@@ -746,8 +746,8 @@ export interface EmitReport {
   stringPoolPruned?: { entries: number; bytes: number };
   /**
    * The data section's blocks, in section order, with the kept functions
-   * that root each — the size analyzer's per-data-block view (item 104's
-   * `rho build --report=why:<symbol>` follows a block's roots to the same
+   * that root each — the size analyzer's per-data-block view (`rho
+   * build --report=why:<symbol>` follows a block's roots to the same
    * keep chains the functions carry). Every build reports the list; a
    * module without a data section carries none.
    */

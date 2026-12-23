@@ -136,7 +136,7 @@ return class extends Base {
     if (type.kind === "prim") return type.name !== "unit" && type.name !== "v128";
     if (type.kind === "dyn") return type.traitName === "Show";
     if (type.kind === "weak" || type.kind === "fn" || type.kind === "error") return false;
-    // An opaque handle prints no tree (item 80): the id is the host's, not
+    // An opaque handle prints no tree: the id is the host's, not
     // the value's face — the print gates refuse and name Show.
     if (type.kind === "handle") return false;
     if (type.kind === "bytes") return true; // the hex printer needs no condition

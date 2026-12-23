@@ -28,7 +28,7 @@ import { parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js"
  * The narrow-result reduction (the byte masking law generalized): an
  * unsigned narrow masks its low bits (byte 0xFF, u16 0xFFFF); a signed
  * narrow sign-extends from its width — `i32.extend8_s`/`i32.extend16_s`,
- * one instruction in place of the shift pair the emitter used to spell
+ * one instruction in place of the shift pair
  * (the engines decode the extend pair on every tier; the values are the
  * same two's-complement readings the shifts produced). Runs on whatever
  * the operand stack holds, leaving the reduced value there.
@@ -1468,7 +1468,7 @@ return class extends Base {
         // pops — the shadow stack holds exactly the rho frames.
         const callee = this.allFuncs?.get(instr.func);
         const calleeHasRhoFrame = callee !== undefined && callee.extern === undefined;
-        // The unwind build's exit handoff (item 129): `std/process`'s
+        // The unwind build's exit handoff: `std/process`'s
         // procExitHost import never runs at the call site — its host shim
         // throws a JS exception, which no try_table can catch, so calling it
         // here would abandon every frame without cleanup. The call throws

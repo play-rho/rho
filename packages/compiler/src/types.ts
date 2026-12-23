@@ -339,8 +339,8 @@ export type RhoType =
 
 /**
  * An opaque host-object handle: the value of an `extern "ns" type Name;`
- * or `extern "ns" class Name { ... }` declaration (item 80's opaque
- * JavaScript references). A value is one reference-counted heap object —
+ * or `extern "ns" class Name { ... }` declaration (the opaque-handle
+ * law). A value is one reference-counted heap object —
  * strong/weak RC at +0/+4, the runtime type tag at +8, the namespace
  * index at +12, the host's object-table id at +16 (size 20) — holding an
  * id into the host's object table, so a host GC sees the JS object for
@@ -381,7 +381,7 @@ export interface HandleDef {
   /** The object's byte size: header 16 + namespace 4 + id 4 = 20. */
   size: number;
   /**
-   * True for the BUILTIN `dynamic` handle (item 132): a JavaScript value
+   * True for the BUILTIN `dynamic` handle: a JavaScript value
    * held opaque, no declaration written and no declared member surface —
    * the type is the language's (the checker resolves the name and marks
    * the def used at the first mention), its doors are the synthesized
@@ -940,8 +940,8 @@ export function isFormattable(type: RhoType): boolean {
 }
 
 /**
- * Whether the prim is one of the 16-bit float STORAGE types (f16/bf16,
- * item 130): storage and the conversion surface only — no arithmetic, no
+ * Whether the prim is one of the 16-bit float STORAGE types (f16/bf16),
+ * storage and the conversion surface only — no arithmetic, no
  * literals, no ordering, no formatting. Every numeric gate reads this (via
  * isNumeric/isFloatLike answering false) so the operator voices refuse
  * naming the conversion cure.
@@ -1054,7 +1054,7 @@ export const SET_HEAP_TYPE_TAG = 9;
  * true capacity, which the free-list law forbids.
  */
 export const ARRAY_BYTE_TYPE_TAG = 10;
-/** The half-packed scalar array (Array[f16]/Array[bf16], item 130): two bytes per element, the drop recycles cap * 2. */
+/** The half-packed scalar array (Array[f16]/Array[bf16]): two bytes per element, the drop recycles cap * 2. */
 export const ARRAY_HALF_TYPE_TAG = 11;
 /**
  * Wide-slot scalar arrays (`Array[i64]`/`Array[u64]`/`Array[f64]`): 8 bytes
@@ -1618,10 +1618,10 @@ export class TypeContext {
   private closureLayouts = new Map<string, ClosureDef>();
   /** Heap cell layouts for mutably captured variables, keyed by value type. */
   private cellLayouts = new Map<string, StructDef>();
-  /** The extern handle declarations, in registration order (the item-80 law). */
+  /** The extern handle declarations, in registration order. */
   private handles: HandleType[] = [];
   /**
-   * The builtin `dynamic` handle (item 132), minted on first mention: the
+   * The builtin `dynamic` handle, minted on first mention: the
    * def's type tag joins the tag sequence only when a program uses the
    * type, so a module that never writes `dynamic` keeps the tag order —
    * and the whole section — it always had.
@@ -1644,7 +1644,7 @@ export class TypeContext {
       ["u64", "i64", false],
       ["i8", "i32", false],
       ["i16", "i32", false],
-      // The 16-bit float STORAGE types (item 130): IEEE binary16 and
+      // The 16-bit float STORAGE types: IEEE binary16 and
       // bfloat16. No arithmetic, no literals, no ordering — storage and the
       // conversion surface only (`toF32` exact, `fromF32` round-to-nearest
       // even, `toBits`/`fromBits` the bit pattern). The value rides the
@@ -1910,7 +1910,7 @@ export class TypeContext {
   }
 
   /**
-   * The builtin `dynamic` handle type (item 132): one def, minted at the
+   * The builtin `dynamic` handle type: one def, minted at the
    * first call, ns `js` (the namespace the dynamic bridge's doors live in).
    * The caller marks the type USED through `markDynamicUsed` — only used
    * defs join the module's handle list, so the drop walk, the release

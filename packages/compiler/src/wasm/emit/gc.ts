@@ -741,7 +741,7 @@ function emitGcCollectBody(hookType: () => number): Uint8Array {
   w.byte(OP_IF).byte(BLOCK_VOID);
   // unlink: prev == 0 -> g_gc_head = next; else *prevT = next. The state
   // word goes UNLINKED so a later free-list reuse of the block links fresh
-  // instead of resuming an entry that no longer exists (the reuse law).
+  // instead of resuming a dead entry (the reuse law).
   w.byte(OP_LOCAL_GET).u32(L_T);
   w.byte(OP_I32_CONST).s32(GC_STATE_UNLINKED);
   w.byte(OP_I32_STORE).u32(2).u32(4);
@@ -976,7 +976,7 @@ export /**
  * (registry order, a deterministic function of the run's allocation and
  * reuse history), and EVERY walked entry's state word goes UNLINKED: the
  * head zeroes below, so a post-reset reuse of any block must link fresh —
- * never resume an entry that no longer exists. Then the allocator resets
+ * never resume a dead entry. Then the allocator resets
  * wholesale: the live counter and the registry head zero, the bump pointer
  * back to `heapStart`, both free-list head tables emptied (the reserved
  * object table, and the gc build's static raw table), and (when the build

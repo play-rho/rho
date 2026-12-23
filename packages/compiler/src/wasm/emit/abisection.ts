@@ -101,7 +101,7 @@ export interface AbiSectionInput {
   usedV128: boolean;
   /** Whether the emitted code carries return_call (the `tail-call` tier's body-inferred mark). */
   usedTailCall: boolean;
-  /** The exception-handling tier's per-byte mark (an unwind build, item 129). */
+  /** The exception-handling tier's per-byte mark (an unwind build). */
   usedEH: boolean;
   opts?: EmitOptions;
   /** The `#[export]`-annotated structs and enums, in the module's definition order. */
@@ -386,7 +386,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
       return { t: "extern-handle", size: value.size, tag: value.tag, ns: value.ns, name: value.name };
     }
     if (value.kind === "dynamic") {
-      // The builtin dynamic (item 132): the namespace joins the same rank
+      // The builtin dynamic: the namespace joins the same rank
       // table (writeEdge fills it) — the object's +12 word and the edge's
       // rank byte read the table like an extern-handle's.
       handleNamespaces.add(value.ns);
@@ -632,7 +632,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
     policies.push(EXTERN_HANDLES_POLICY);
   }
   // The dynamic kind states its own policy (the source spelled the type —
-  // no manifest knob): the boundary carries the dynamic kind (item 132),
+  // no manifest knob): the boundary carries the dynamic kind,
   // so the module imports the `dynamic.*` bridge doors and fires the same
   // `rho.js_release` drop (see DYNAMIC_POLICY).
   if (
@@ -699,7 +699,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // 5 exported types: the `#[export]`-annotated types as pool node ids — a
   // host constructs an annotated type through `rho_abi_alloc_obj` even when
   // no export's signature mentions it. Each row carries its FACE byte and,
-  // for the handle face (item 81), the method table: the `pub` inherent
+  // for the handle face, the method table: the `pub` inherent
   // methods the boundary exports, each naming the wasm export whose
   // signature row spells the method whole (`Decoder.decode`) — the class's
   // members, in declaration order.

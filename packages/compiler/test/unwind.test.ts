@@ -1,5 +1,5 @@
 /**
- * The unwinding traps' pins (item 129): under `panic = "unwind"` a trap and
+ * The unwinding traps' pins: under `panic = "unwind"` a trap and
  * a `std/process` exit unwind through the try_table landing pads, and every
  * `defer` and every RC `Drop` between the trap and the export boundary runs
  * in reverse order; under `abort` (the default) the bytes and the behavior

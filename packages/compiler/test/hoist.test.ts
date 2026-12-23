@@ -665,8 +665,8 @@ fn main() -> i32 {
     assert.equal(countHoistedInLoop(nest.body, 1), 0, "no hoist annotation under the nested mutation");
   });
 
-  it("stage B: an escaping allocation in the loop no longer refuses the other receivers", async () => {
-    // The item-99 stage-B widening: allocStruct/allocEnum/allocClosure/
+  it("stage B: an escaping allocation in the loop does not refuse the other receivers", async () => {
+    // The stage-B widening: allocStruct/allocEnum/allocClosure/
     // concatN/storeField/dropField are provably header-neutral (a fresh
     // object has no aliases; a field store touches a struct's own field
     // words; a drop writes only a +0 strong count), so the allocation-shaped
@@ -736,8 +736,8 @@ fn main() -> i32 {
     assert.ok(countHoistedInLoop(render.body, 0) >= 1, "the array sites hoist beside the string append");
   });
 
-  it("stage C: a scalar-only foreign call no longer refuses the receivers", async () => {
-    // The item-99 stage-C widening: a call whose every argument is a scalar
+  it("stage C: a scalar-only foreign call does not refuse the receivers", async () => {
+    // The stage-C widening: a call whose every argument is a scalar
     // cannot reach any heap object (rho locals escape only through call
     // arguments and closure captures), so the loop's array sites hoist. The
     // callee is past the inliner's budget (three loops of its own).

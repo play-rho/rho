@@ -243,7 +243,7 @@ describe("inline element access: the runtime stays out of the module", () => {
     // memory-statistics landing joined the six getters (always exported)
     // and the two counting helpers an allocating-and-dropping module pulls,
     // so the ceiling moves with the same delta law it pins — +1 more for
-    // the `rho_trap` specification export (item 125 slice 2 chunk 1).
+    // the `rho_trap` specification export.
     assert.ok(bodyCount(wasm) <= 23, `get/len module has ${bodyCount(wasm)} bodies`);
     // The same module through the pre-inline emitter carried the get_b and
     // len_b bodies too; two fewer bodies is the size win this feature sells.
@@ -268,8 +268,7 @@ describe("inline element access: the runtime stays out of the module", () => {
     ).wasm!;
     // The ceiling moved +1 for the trap law's `__rho_trap_leaked` body and
     // +7 more for the six statistics getters and the two counting helpers,
-    // +1 more for the `rho_trap` specification export (item 125 slice 2
-    // chunk 1).
+    // +1 more for the `rho_trap` specification export.
     assert.ok(bodyCount(wasm) <= 23, `bytes module has ${bodyCount(wasm)} bodies`);
   });
 

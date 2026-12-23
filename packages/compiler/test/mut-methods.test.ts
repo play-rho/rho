@@ -8,7 +8,7 @@ import type { IrModule } from "../src/ir.js";
 import { diskModuleResolver } from "./disk-module-resolver.js";
 
 /**
- * The mut-self lane's pins: a mut method (`fn bump(mut self)`) hands the
+ * The mut-self pins: a mut method (`fn bump(mut self)`) hands the
  * callee a BORROWED view of the caller's object — no retain at the site, no
  * drop in the callee, the caller's binding fully usable after the call — and
  * refuses every carrier the design reserves under E0218, one diagnostic per
@@ -297,7 +297,7 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
     `);
     assert.equal(checked.ok, true);
     // Pre-RC IR: the receiver read must be a borrowing loadLocal (`borrow`,
-    // the loadLocal flag's name since the slices lane's IR rename), not an
+    // the loadLocal flag's name), not an
     // ordinary one (which rc-insert would turn into a dup), and the call
     // carries borrowRecv with the borrowed temp as its first argument.
     const pre = lowerModule(checked);
