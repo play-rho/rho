@@ -33,7 +33,7 @@ commit that adds the raise site.
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0214` |
+| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic); append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0215` |
 
 ## The codes
 
@@ -2499,3 +2499,23 @@ fn main() -> i32 { RELEASE }
 ```text
 main.rho:1:1: warning[W0213]: build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override
 ```
+
+<a id="W0214"></a>
+
+### W0214 — document-too-large
+
+`W0214` · language server · oversized document
+
+an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result
+
+**Cause.** the open buffer's text exceeds `rho.analysis.maxDocumentBytes` (1 MiB by default) — analyzing it would dominate every keystroke, so the analysis is skipped whole: no hover tables, no project check, no lints for that text
+
+**Fix.** split the document into modules, or raise the budget (`rho.analysis.maxDocumentBytes`, 0 disables the skip) and let the server analyze it
+
+**Example message.**
+
+```text
+this document is too large to analyze (1572864 bytes; the limit is 1048576) — the language server skips it rather than serve a half-answer
+```
+
+**Reproducer.** none — W0214 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.

@@ -8,6 +8,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the language server's degrade laws** (item 120) — a document the
+  server cannot analyze degrades by law instead of half-serving. The
+  size law: a document above `rho.analysis.maxDocumentBytes` (default
+  1 MiB) skips analysis with the single W0214 too-large diagnostic (the
+  W02 block's next slot, the language server's phase, family
+  'oversized document'; docs/errors.md, the spec's Diagnostics section
+  and the site's spec page carry the row) and its imported-file
+  publishes go dark. The failure law: a failed analysis — an inline
+  throw, a worker's failed message, or a budget firing — publishes an
+  EMPTY panel for the current text (never the previous text's
+  diagnostics) and clears the imported publishers; the same clear rides
+  didClose. The budgets: `analysisTimeoutMs` (30 s default) arms per
+  worker post — a run hung past it terminates the worker thread, takes
+  the failure shape for that document and never re-runs inline;
+  `requestTimeoutMs` (10 s) answers a deferred request
+  `RequestCancelled` naming the timeout; `0` disables either. The
+  degraded latch: three consecutive analysis failures latch the mode,
+  `rho/degradedState` announces every transition (first at initialized,
+  beside the startup self-check's identity verdict — the build hashes
+  the compiler tree the artifact was built against, the server re-hashes
+  the compiler it resolved and a mismatch is a quiet warning naming both
+  hashes), and a completed fresh analysis recovers and says so; the
+  extension renders the notification in a second status-bar item
+  (priority 89, hidden while healthy, the click the restart command) and
+  the handshake forwards the `rho.analysis.*` budgets beside
+  `rho.inlay/lint/format` (the push sections carry the namespace). The
+  document's base text is the live layer — the exact text of the last
+  didOpen/didChange, what the client edited against — with the analyzed
+  state only the fallback, so an analysis that failed at didOpen still
+  serves the next didChange. The deterministic fault seam
+  (`failNextAnalysesFor`) drives the laws' suite, and the stdio wire
+  test carries the two initialized announcements and the single-skip
+  size law end to end.
+
 - **several entry points over one runtime module: two entries share one
   core instance** — the last tree-shaking slice closes the dynamic shape's
   build: the consuming build walks the dynamic region and stages each
