@@ -3347,9 +3347,10 @@ export function generateGlue(
     emit("          continue;");
     emit("        }");
     emit(`        if (s.k === "bytes" || s.k === "array-byte") {`);
-    emit(`          if (!(v instanceof Uint8Array)) fail("the callback", "argument " + i, "a Uint8Array");`);
-    emit(`          if (v.length > ${MAX_BYTES}) fail("the callback", "argument " + i, "a Uint8Array of at most ${MAX_BYTES} " + (s.k === "array-byte" ? "elements" : "bytes"));`);
-    emit(`          if (v.byteLength === 0 && isDetached(v)) fail("the callback", "argument " + i, "a live Uint8Array (one over a detached ArrayBuffer is refused)");`);
+    emit(`          const viewOk = v instanceof Uint8Array || v instanceof Uint8ClampedArray || v instanceof DataView;`);
+    emit(`          if (!viewOk) fail("the callback", "argument " + i, "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)");`);
+    emit(`          if (v.length > ${MAX_BYTES}) fail("the callback", "argument " + i, "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView) of at most ${MAX_BYTES} " + (s.k === "array-byte" ? "elements" : "bytes"));`);
+    emit(`          if (v.byteLength === 0 && isDetached(v)) fail("the callback", "argument " + i, "a live byte view (one over a detached ArrayBuffer is refused)");`);
     emit("          continue;");
     emit("        }");
     emit("        switch (s.s) {");

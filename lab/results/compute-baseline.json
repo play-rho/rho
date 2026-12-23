@@ -56,7 +56,7 @@
       "js_ms": 8.06,
       "wasmtime_ms": 16.23,
       "ratio_js": 1.41,
-      "bytes": 8873,
+      "bytes": 11122,
       "churn_guard": {
         "min": 11.379917000000034,
         "reMin": 8.987500000000068,
@@ -68,7 +68,8 @@
         "instantiate_ms": 0.19,
         "first_call_ms": 13.12
       },
-      "memory_growth_pages": 179
+      "memory_growth_pages": 179,
+      "bytes_movers": "re-captured at 11122 (the budget pin's 30-byte breach on the union): the growth rode master's landings after the 8873 capture, not this lane — a probe worktree of master's own tip compiles the same kernel to the same 11122 bytes (byte-identical but the abi minor's one byte, 1.5 there, 1.6 here). The movers are the frozen boundary specification surface the drop pins name: the rho_abi record grammar's reshaping, the trap-law composite and its rho_trap read side, the memory statistics' getters and counting helpers (the per-alloc counting calls riding an allocating kernel hardest), the [host] wasi recording's _start proc_exit wrapper, and the closures-out entry-context save-state — with the section walk's own additions (the exported-types face bytes, the type registry's law) beside them."
     },
     "json": {
       "description": "JSON parsing through std/json plus a tree walk",
