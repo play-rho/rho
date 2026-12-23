@@ -52,6 +52,7 @@ function manifestTarget(filePath: string): { target: string } | {} {
 }
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
+import { identityCheckMessage, selfCheckCompilerIdentity } from "./identity.js";
 import {
   runAnalysis,
   reviveAnalysisState,
@@ -307,18 +308,42 @@ export interface RhoFormatConfig {
   enabled: boolean;
 }
 
+/**
+ * The `rho.analysis.*` knobs: the degrade laws' budgets. Timeouts are
+ * milliseconds (0 disables a budget); `maxDocumentBytes` is the size above
+ * which a document is skipped with the single too-large diagnostic (0
+ * disables the skip).
+ */
+export interface RhoAnalysisConfig {
+  /** The analysis budget: a run outliving it is abandoned, publishing nothing. */
+  analysisTimeoutMs: number;
+  /** How long a request may wait behind an in-flight analysis before it answers cancelled. */
+  requestTimeoutMs: number;
+  /** The document size above which analysis is skipped (W0214) rather than served half-way. */
+  maxDocumentBytes: number;
+}
+
 /** The server's whole configuration, the `rho` section the client holds. */
 export interface RhoServerConfig {
   inlay: RhoInlayConfig;
   lint: RhoLintConfig;
   format: RhoFormatConfig;
+  analysis: RhoAnalysisConfig;
 }
+
+/** The degrade budgets a session starts with, before any client says otherwise. */
+export const DEFAULT_RHO_ANALYSIS_CONFIG: RhoAnalysisConfig = {
+  analysisTimeoutMs: 30_000,
+  requestTimeoutMs: 10_000,
+  maxDocumentBytes: 1_048_576,
+};
 
 /** The configuration a session starts with, before any client says otherwise. */
 export const DEFAULT_RHO_CONFIG: RhoServerConfig = {
   inlay: { typeHints: true, parameterHints: true },
   lint: { disabled: [] },
   format: { enabled: true },
+  analysis: { ...DEFAULT_RHO_ANALYSIS_CONFIG },
 };
 
 /**
@@ -332,6 +357,7 @@ export interface RhoConfigPartial {
   inlay?: Partial<RhoInlayConfig>;
   lint?: Partial<RhoLintConfig>;
   format?: Partial<RhoFormatConfig>;
+  analysis?: Partial<RhoAnalysisConfig>;
 }
 
 function readBool(value: unknown, fallback: boolean): boolean {
@@ -342,6 +368,11 @@ function readStringArray(value: unknown, fallback: string[]): string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string")
     ? (value as string[])
     : fallback;
+}
+
+/** A non-negative finite number, or the fallback (the wire is not to be trusted). */
+function readNonNegativeNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
 /**
@@ -357,6 +388,7 @@ export function mergeRhoConfig(base: RhoServerConfig, partial: RhoConfigPartial 
     inlay: { ...base.inlay },
     lint: { disabled: [...base.lint.disabled] },
     format: { ...base.format },
+    analysis: { ...base.analysis },
   };
   if (partial.inlay !== undefined && partial.inlay !== null && typeof partial.inlay === "object") {
     if ("typeHints" in partial.inlay) merged.inlay.typeHints = readBool(partial.inlay.typeHints, merged.inlay.typeHints);
@@ -369,6 +401,26 @@ export function mergeRhoConfig(base: RhoServerConfig, partial: RhoConfigPartial 
   }
   if (partial.format !== undefined && partial.format !== null && typeof partial.format === "object") {
     if ("enabled" in partial.format) merged.format.enabled = readBool(partial.format.enabled, merged.format.enabled);
+  }
+  if (partial.analysis !== undefined && partial.analysis !== null && typeof partial.analysis === "object") {
+    if ("analysisTimeoutMs" in partial.analysis) {
+      merged.analysis.analysisTimeoutMs = readNonNegativeNumber(
+        partial.analysis.analysisTimeoutMs,
+        merged.analysis.analysisTimeoutMs,
+      );
+    }
+    if ("requestTimeoutMs" in partial.analysis) {
+      merged.analysis.requestTimeoutMs = readNonNegativeNumber(
+        partial.analysis.requestTimeoutMs,
+        merged.analysis.requestTimeoutMs,
+      );
+    }
+    if ("maxDocumentBytes" in partial.analysis) {
+      merged.analysis.maxDocumentBytes = readNonNegativeNumber(
+        partial.analysis.maxDocumentBytes,
+        merged.analysis.maxDocumentBytes,
+      );
+    }
   }
   return merged;
 }
@@ -707,6 +759,8 @@ interface AnalysisJobHandle {
   dropReason: "superseded" | "request-cancel" | undefined;
   promise: Promise<void>;
   resolve: () => void;
+  /** The analysis budget's timer, armed while the job is on the worker. */
+  timeoutTimer: NodeJS.Timeout | undefined;
 }
 
 /** The file path behind a `file:` URI, or null for other schemes. */
@@ -1106,9 +1160,50 @@ function groupPublish(group: ImportedGroup): ImportedPublished {
 }
 
 // ---------------------------------------------------------------------------
-// LSP Server Implementation
+// The degrade laws (timeouts, failure publishes, the degraded latch, the size skip)
 // ---------------------------------------------------------------------------
 
+/**
+ * The diagnostic code (W0214, the W02 block's next slot) the server publishes
+ * — alone — for a document above the size budget: the analysis is skipped
+ * rather than served half-way. The registry row lives in the compiler's
+ * diagnostics table like every W02xx code; this is its only raise site.
+ */
+export const DOCUMENT_TOO_LARGE_CODE = "W0214";
+
+/**
+ * The server-to-client notification that carries the degraded latch's state:
+ * `{ degraded: false, failures: 0 }` once after `initialized`, then on every
+ * latch and recovery transition. The extension renders it in the status bar;
+ * every other host can listen for the same shape.
+ */
+export const DEGRADED_NOTIFICATION_METHOD = "rho/degradedState";
+
+/** The `rho/degradedState` params: the latch's state and its failure streak. */
+export interface DegradedStateParams {
+  degraded: boolean;
+  /** The consecutive analysis failures behind the state (0 when healthy). */
+  failures: number;
+}
+
+/**
+ * How many consecutive analysis failures latch the degraded mode. Three, not
+ * one: a single failed analysis is published as a cleared panel (the
+ * no-stale law) and the next keystroke retries; a streak is what says the
+ * analysis infrastructure itself is unwell. Any completed analysis — fresh
+ * or recovered — resets the streak and clears the latch.
+ */
+export const DEGRADED_AFTER_FAILURES = 3;
+
+/**
+ * The one failure shape every analysis failure takes, whichever mode ran it:
+ * the stale-diagnostics law. A failed (or abandoned) analysis publishes
+ * NOTHING for the new text — the client's panel is cleared for the document
+ * and for the imported files the document's last good analysis spoke for —
+ * because diagnostics that survive from the previous text are a lie about
+ * the text on screen. The document state keeps its last good tables (the
+ * requests degrade to the previous answer) and nothing is memoized.
+ */
 export interface LspServerOptions {
   sendNotification: (method: string, params?: unknown) => void;
   onExit?: (exitCode: number) => void;
@@ -1147,6 +1242,32 @@ export interface LspServerOptions {
    * `initializationOptions` and `workspace/didChangeConfiguration`.
    */
   sendRequest?: (request: JsonRpcRequest) => void;
+  /**
+   * The analysis budget the session starts with (ms): a worker run that
+   * outlives it is abandoned — the worker thread is terminated (a run hung
+   * inside a phase never reaches a checkpoint), the document publishes the
+   * failure shape (a cleared panel, never stale diagnostics), the failure
+   * joins the degraded streak, and every other queued job degrades to the
+   * inline analysis the way a lost worker's do. 0 disables the budget. The
+   * client's `rho.analysis.analysisTimeoutMs` (handshake or configuration
+   * change) overrides this for the session; the synchronous inline mode
+   * cannot interrupt a run, so the budget is the worker mode's law.
+   */
+  analysisTimeoutMs?: number;
+  /**
+   * How long a request may wait behind an in-flight analysis (ms) before it
+   * answers `RequestCancelled` naming the timeout — the client drops the
+   * answer instead of hanging its provider. 0 disables. The client's
+   * `rho.analysis.requestTimeoutMs` overrides this for the session.
+   */
+  requestTimeoutMs?: number;
+  /**
+   * The document size above which analysis is skipped (bytes, UTF-8): the
+   * document publishes the single W0214 too-large diagnostic instead of a
+   * half-served analysis. 0 disables. The client's
+   * `rho.analysis.maxDocumentBytes` overrides this for the session.
+   */
+  maxDocumentBytes?: number;
 }
 
 export class LspServer {
@@ -1224,6 +1345,28 @@ export class LspServer {
   private nextSemanticTokensId = 0;
   /** The server's configuration, seeded by initialize and updated live. */
   private config: RhoServerConfig = DEFAULT_RHO_CONFIG;
+  /**
+   * The degrade laws' budgets the session starts with: the host's explicit
+   * options, else the defaults. The client's `rho.analysis.*` section
+   * (handshake or a configuration change) overrides these per value — the
+   * handlers read the merged config, never these seeds directly.
+   */
+  private readonly budgetSeed: RhoAnalysisConfig;
+  /**
+   * The degraded latch: the consecutive analysis failures (the streak a
+   * completed analysis resets) and whether the threshold has latched the
+   * degraded mode. State changes ride `rho/degradedState` to the client;
+   * the extension renders them in the status bar.
+   */
+  private consecutiveAnalysisFailures = 0;
+  private degraded = false;
+  /**
+   * The deterministic failure seam's counters (see `failNextAnalysesFor`):
+   * per-document counts of upcoming dispatches that fail without running,
+   * the degrade laws' tests' way to drive the real failure path — worker
+   * and inline alike — without a sleep or a monkey patch.
+   */
+  private readonly faultDispatches = new Map<string, number>();
   /** The id counter for the server's own outgoing requests. */
   private nextServerRequestId = 0;
   /** Outgoing request id -> the callback its response resolves. */
@@ -1236,6 +1379,12 @@ export class LspServer {
     this.onProjectFileRead = options.onProjectFileRead;
     this.onFileRechecked = options.onFileRechecked;
     this.workerAnalysis = options.workerAnalysis === true;
+    this.budgetSeed = {
+      analysisTimeoutMs: readNonNegativeNumber(options.analysisTimeoutMs, DEFAULT_RHO_ANALYSIS_CONFIG.analysisTimeoutMs),
+      requestTimeoutMs: readNonNegativeNumber(options.requestTimeoutMs, DEFAULT_RHO_ANALYSIS_CONFIG.requestTimeoutMs),
+      maxDocumentBytes: readNonNegativeNumber(options.maxDocumentBytes, DEFAULT_RHO_ANALYSIS_CONFIG.maxDocumentBytes),
+    };
+    this.config = { ...DEFAULT_RHO_CONFIG, analysis: { ...this.budgetSeed } };
   }
 
   /** The configuration the server currently serves with. */
@@ -1358,12 +1507,42 @@ export class LspServer {
     }
     // Deferred: wait out the document's analysis — and any newer dispatch
     // that supersedes it while waiting — then run the handler against the
-    // settled state, unless the request was cancelled meanwhile.
+    // settled state, unless the request was cancelled or the wait outlived
+    // the request budget. The budget's answer is `RequestCancelled` naming
+    // the timeout: the client drops the provider call cleanly instead of
+    // hanging on a wedged analysis, while the analysis itself keeps
+    // running and its own law decides what publishes.
     const promise = (async (): Promise<JsonRpcResponse> => {
-      for (;;) {
-        const current = this.jobs.get(uri);
-        if (current === undefined) break;
-        await current.promise;
+      const budget = this.config.analysis.requestTimeoutMs;
+      let timer: NodeJS.Timeout | undefined;
+      let timedOut = false;
+      const wait = (async () => {
+        for (;;) {
+          const current = this.jobs.get(uri);
+          if (current === undefined) break;
+          await current.promise;
+        }
+      })();
+      const timeout = budget > 0
+        ? new Promise<void>((resolve) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, budget);
+            timer.unref?.();
+          })
+        : undefined;
+      await (timeout !== undefined ? Promise.race([wait, timeout]) : wait);
+      if (timer !== undefined) clearTimeout(timer);
+      if (timedOut) {
+        return {
+          jsonrpc: "2.0",
+          id: request.id,
+          error: {
+            code: JSON_RPC_ERROR_CODES.REQUEST_CANCELLED,
+            message: `timed out after ${budget}ms waiting for the document's analysis`,
+          },
+        };
       }
       if (this.cancelledIds.has(request.id)) {
         return cancelledResponse(request.id);
@@ -1664,6 +1843,14 @@ export class LspServer {
           // channels — initializationOptions and didChangeConfiguration —
           // work without this; a host with no request channel loses nothing.
           this.pullClientConfiguration();
+          // The startup self-check rides the initialized moment (the first
+          // moment the protocol allows server-to-client traffic): the
+          // artifact's recorded compiler hash against the compiler this
+          // process resolved, inert by law.
+          this.logStartupSelfCheck();
+          // The degraded latch's first announcement: the client learns the
+          // server's health state once, then hears every transition.
+          this.sendDegradedState();
           return;
         case "exit":
           this.disposeWorker();
@@ -1731,9 +1918,11 @@ export class LspServer {
   private onInitialize(params: unknown): InitializeResult {
     // The client's `rho` section rides `initializationOptions` — the push
     // half of the configuration story. The pull half (`workspace/
-    // configuration`) runs once the client confirms `initialized`.
+    // configuration`) runs once the client confirms `initialized`. The
+    // merge base carries the host's budget seed, so a client that says
+    // nothing about `rho.analysis` keeps the host's numbers.
     const options = (params as { initializationOptions?: unknown } | undefined)?.initializationOptions;
-    this.config = mergeRhoConfig(DEFAULT_RHO_CONFIG, this.rhoSectionOf(options));
+    this.config = mergeRhoConfig({ ...DEFAULT_RHO_CONFIG, analysis: { ...this.budgetSeed } }, this.rhoSectionOf(options));
     return {
       capabilities: {
         textDocumentSync: 1,
@@ -1799,11 +1988,161 @@ export class LspServer {
     // cancel landed) from publishing over the newer claim.
     const generation = (this.analysisGenerations.get(uri) ?? 0) + 1;
     this.analysisGenerations.set(uri, generation);
+    // The size law: a document above the budget is skipped, not served
+    // half-way — one W0214 diagnostic instead of an analysis that would
+    // dominate every keystroke. The live layer still tracks the text (the
+    // dependents' overlay law), and the document's previous imported-file
+    // publishes go dark: this document's project is no longer being
+    // analyzed. Not a failure — the analysis infrastructure is healthy —
+    // so the degraded streak does not move.
+    const limit = this.config.analysis.maxDocumentBytes;
+    if (limit > 0 && Buffer.byteLength(text, "utf8") > limit) {
+      this.publishTooLarge(uri, generation, text);
+      return;
+    }
     if (this.workerAnalysis) {
       this.enqueueAnalysis(uri, version, text, generation);
       return;
     }
     this.runInlineAnalysis(uri, version, text, generation);
+  }
+
+  /**
+   * The deterministic failure seam (the degrade laws' tests, a host's
+   * rehearsal): the next `count` analysis dispatches for `uri` take the
+   * real failure path — the worker posts the same `failed` answer a
+   * throwing analysis produces, the inline path returns the same
+   * `{ status: "failed" }` shape — without a sleep, a monkey patch or a
+   * genuinely wedged compiler. Counters are consumed by dispatch; a
+   * dispatch with no remaining count runs normally.
+   */
+  failNextAnalysesFor(uri: string, count: number): void {
+    const next = (this.faultDispatches.get(uri) ?? 0) + count;
+    this.faultDispatches.set(uri, next);
+  }
+
+  /** Consumes one fault dispatch for `uri`, when one is queued. */
+  private takeFaultDispatch(uri: string): boolean {
+    const remaining = this.faultDispatches.get(uri) ?? 0;
+    if (remaining <= 0) return false;
+    if (remaining === 1) this.faultDispatches.delete(uri);
+    else this.faultDispatches.set(uri, remaining - 1);
+    return true;
+  }
+
+  /** The degraded streak advanced by one analysis failure: always logged,
+   * latched (and announced) when the streak reaches the threshold. */
+  private noteAnalysisFailure(uri: string, detail: string): void {
+    this.consecutiveAnalysisFailures += 1;
+    this.sendNotification("window/logMessage", {
+      type: MessageType.Warning,
+      message: `rho-lsp analysis failed for ${uri} (${detail}); failure ${this.consecutiveAnalysisFailures} of ${DEGRADED_AFTER_FAILURES} before the degraded mode latches`,
+    } satisfies LogMessageParams);
+    if (this.degraded || this.consecutiveAnalysisFailures < DEGRADED_AFTER_FAILURES) return;
+    this.degraded = true;
+    this.sendDegradedState();
+  }
+
+  /** A completed analysis: the streak resets, a latched degraded mode
+   * recovers (and says so) on this first success. */
+  private noteAnalysisSuccess(): void {
+    this.consecutiveAnalysisFailures = 0;
+    if (!this.degraded) return;
+    this.degraded = false;
+    this.sendDegradedState();
+  }
+
+  /** The latch's state to the client — the first announcement rides
+   * `initialized`, the rest every transition. */
+  private sendDegradedState(): void {
+    this.sendNotification(DEGRADED_NOTIFICATION_METHOD, {
+      degraded: this.degraded,
+      failures: this.consecutiveAnalysisFailures,
+    } satisfies DegradedStateParams);
+  }
+
+  /**
+   * The startup self-check of the compiler's identity: the artifact's
+   * recorded hash against the compiler this process resolved. Inert on
+   * every path — the verdict only lands in the client's log (a warning on
+   * a mismatch, a quiet line otherwise) and the session always continues.
+   */
+  private logStartupSelfCheck(): void {
+    try {
+      const result = selfCheckCompilerIdentity();
+      this.sendNotification("window/logMessage", {
+        type: result.status === "mismatch" ? MessageType.Warning : MessageType.Log,
+        message: identityCheckMessage(result),
+      } satisfies LogMessageParams);
+    } catch {
+      // The check itself threw: inert means inert — no verdict, no failure.
+    }
+  }
+
+  /** The degraded latch's current state, for hosts and tests. */
+  get degradedState(): DegradedStateParams {
+    return { degraded: this.degraded, failures: this.consecutiveAnalysisFailures };
+  }
+
+  /**
+   * The failure publish: an empty diagnostic list for the document (the
+   * client's panel cannot keep the previous text's findings), the same
+   * darkness for the imported files this document's last good analysis
+   * spoke for, and the degraded streak advanced. Generation-guarded like
+   * every publish — a superseded failure never speaks over the newer
+   * dispatch's claim.
+   */
+  private publishAnalysisFailure(uri: string, generation: number, detail: string): void {
+    this.noteAnalysisFailure(uri, detail);
+    if (this.analysisGenerations.get(uri) !== generation) return;
+    this.sendNotification("textDocument/publishDiagnostics", {
+      uri,
+      diagnostics: [],
+    } satisfies PublishDiagnosticsParams);
+    this.clearImportedPublishers(uri);
+  }
+
+  /**
+   * The imported files the document `uri` last published diagnostics for go
+   * dark (their findings came from this document's project walk, which no
+   * longer holds). A file that is itself open keeps its own analysis's
+   * publish. Shared by the failure publish, the too-large skip and the
+   * document close.
+   */
+  private clearImportedPublishers(uri: string): void {
+    const importedUris = this.importedPublishers.get(uri);
+    if (importedUris === undefined) return;
+    this.importedPublishers.delete(uri);
+    for (const importedUri of importedUris) {
+      if (!this.documents.has(importedUri)) {
+        this.sendNotification("textDocument/publishDiagnostics", {
+          uri: importedUri,
+          diagnostics: [],
+        } satisfies PublishDiagnosticsParams);
+      }
+    }
+  }
+
+  /** The size law's publish: exactly one W0214 diagnostic spanning the
+   * document's first line, nothing else analyzed or served. */
+  private publishTooLarge(uri: string, generation: number, text: string): void {
+    if (this.analysisGenerations.get(uri) !== generation) return;
+    const bytes = Buffer.byteLength(text, "utf8");
+    const limit = this.config.analysis.maxDocumentBytes;
+    const newline = text.indexOf("\n");
+    const end = newline === -1 ? Math.min(text.length, 1) : Math.min(newline + 1, text.length);
+    const diagnostic: Diagnostic = {
+      severity: "warning",
+      message: `this document is too large to analyze (${bytes} bytes; the limit is ${limit}) — the language server skips it rather than serve a half-answer`,
+      start: 0,
+      end,
+      code: DOCUMENT_TOO_LARGE_CODE,
+    };
+    this.sendNotification("textDocument/publishDiagnostics", {
+      uri,
+      diagnostics: [diagnosticToLsp(text, diagnostic, uri)],
+    } satisfies PublishDiagnosticsParams);
+    this.clearImportedPublishers(uri);
   }
 
   /** The current text of an open buffer by resolved path, or undefined. */
@@ -1857,7 +2196,12 @@ export class LspServer {
     if (filePath === null) {
       // A document without a file path (an untitled buffer) has no project
       // to walk: the single-file analysis is the whole answer, its lints
-      // over the buffer text, and the empty snapshot trivially holds.
+      // over the buffer text, and the empty snapshot trivially holds. The
+      // fault seam fails it like any other dispatch.
+      if (this.takeFaultDispatch(uri)) {
+        this.publishAnalysisFailure(uri, generation, "injected fault");
+        return;
+      }
       const state: DocumentState = {
         uri,
         version,
@@ -1873,7 +2217,15 @@ export class LspServer {
         importedPublished: [],
         state,
       });
+      this.noteAnalysisSuccess();
       this.publishAnalyzed(uri, generation, text, published, [], state);
+      return;
+    }
+
+    // The fault seam: this dispatch fails without running, the exact shape
+    // a throwing analysis takes (nothing computed, nothing memoized).
+    if (this.takeFaultDispatch(uri)) {
+      this.publishAnalysisFailure(uri, generation, "injected fault");
       return;
     }
 
@@ -1903,12 +2255,11 @@ export class LspServer {
     );
     if (result.status === "failed") {
       // The analysis infrastructure threw outside the check (the single-file
-      // assembly): report like any internal error and publish nothing this
-      // round — the same posture the inline throw had before the job split.
-      this.sendNotification("window/logMessage", {
-        type: MessageType.Error,
-        message: `Internal error analyzing ${uri}`,
-      } satisfies LogMessageParams);
+      // assembly): the failure shape — the client's panel cleared for this
+      // text (never the previous text's diagnostics), the imported-file
+      // publishes gone dark, the degraded streak advanced — and nothing
+      // memoized, so the fresh path reruns on the next change.
+      this.publishAnalysisFailure(uri, generation, "the analysis threw");
       return;
     }
     const importedPublished = result.importedGroups.map(groupPublish);
@@ -1928,6 +2279,7 @@ export class LspServer {
       }
     }
     this.onFileRechecked?.(filePath);
+    this.noteAnalysisSuccess();
     this.publishAnalyzed(uri, generation, text, result.published, importedPublished, {
       uri,
       version,
@@ -2000,6 +2352,10 @@ export class LspServer {
         ...(scopes.length > 0 ? { scopes, dependencyUnits: dependencyUnitsFor(scopes) } : {}),
         ...(manifestTarget(filePath)),
         lintAll: false,
+        // The fault seam rides the spec across the worker boundary: the
+        // worker's runAnalysis returns the failed shape before running, and
+        // the failed message takes the same road a thrown analysis does.
+        ...(this.takeFaultDispatch(uri) ? { fault: "throw" as const } : {}),
       },
       universe: new Map(),
       dirs: new Map(),
@@ -2009,6 +2365,7 @@ export class LspServer {
       dropReason: undefined,
       promise,
       resolve: promiseResolve,
+      timeoutTimer: undefined,
     };
     this.jobs.set(uri, job);
     this.jobQueue.push(job);
@@ -2110,6 +2467,76 @@ export class LspServer {
       this.holdRequestedFor = undefined;
     }
     worker.postMessage({ type: "run", seq, spec: job.spec, files: job.universe, dirs: job.dirs });
+    this.armJobTimeout(job);
+  }
+
+  /**
+   * The analysis budget: a run on the worker must answer within the
+   * session's `analysisTimeoutMs`. The checkpoints bound an abandoned
+   * run's tail, but a run hung INSIDE a phase never reaches one — the only
+   * honest answer is to terminate the thread. Armed per post (a `need`
+   * round re-arms), cleared on every exit path; never holds the process.
+   */
+  private armJobTimeout(job: AnalysisJobHandle): void {
+    this.clearJobTimeout(job);
+    const budget = this.config.analysis.analysisTimeoutMs;
+    if (!(budget > 0)) return;
+    job.timeoutTimer = setTimeout(() => this.onAnalysisTimeout(job), budget);
+    job.timeoutTimer.unref?.();
+  }
+
+  private clearJobTimeout(job: AnalysisJobHandle): void {
+    if (job.timeoutTimer !== undefined) {
+      clearTimeout(job.timeoutTimer);
+      job.timeoutTimer = undefined;
+    }
+  }
+
+  /**
+   * The budget fired while the job is still the document's live claim: the
+   * run is presumed wedged. The job takes the failure shape (cleared panel,
+   * no stale diagnostics, the degraded streak advanced), the worker thread
+   * is terminated (stealing its state first, so the exit event does not
+   * double-report), and every other affected job degrades to the inline
+   * analysis exactly as a lost worker's do — except the timed-out
+   * document's, which must NOT run inline: a genuinely hung compiler would
+   * hang the server thread with it. The document recovers on its next
+   * dispatch.
+   */
+  private onAnalysisTimeout(job: AnalysisJobHandle): void {
+    job.timeoutTimer = undefined;
+    if (job.dropReason !== undefined || this.jobs.get(job.uri) !== job) return;
+    const seq = job.seq;
+    this.jobs.delete(job.uri);
+    if (seq !== undefined) this.workerJobs.delete(seq);
+    job.resolve();
+    const worker = this.workerThread;
+    if (worker === undefined) return;
+    // Steal the worker state synchronously: the exit event's guard sees a
+    // different (undefined) thread and stays quiet.
+    this.workerThread = undefined;
+    this.workerJobs.clear();
+    this.workerRunning = false;
+    void worker.worker.terminate();
+    this.sendNotification("window/logMessage", {
+      type: MessageType.Warning,
+      message: `rho-lsp analysis for ${job.uri} exceeded its budget (${this.config.analysis.analysisTimeoutMs}ms); the worker thread was terminated and will restart on demand`,
+    } satisfies LogMessageParams);
+    this.publishAnalysisFailure(job.uri, job.generation, `timed out after ${this.config.analysis.analysisTimeoutMs}ms`);
+    // The remaining jobs (queued or riding the terminated thread) re-run
+    // inline, minus the timed-out document — the onWorkerLost law.
+    const affected = [...this.jobQueue, ...this.jobs.values()];
+    this.jobQueue.length = 0;
+    const seen = new Set<string>();
+    for (const affectedJob of affected) {
+      if (seen.has(affectedJob.uri)) continue;
+      seen.add(affectedJob.uri);
+      this.clearJobTimeout(affectedJob);
+      this.jobs.delete(affectedJob.uri);
+      affectedJob.resolve();
+      const text = this.liveDocuments.get(affectedJob.uri)?.text ?? affectedJob.text;
+      this.runInlineAnalysis(affectedJob.uri, affectedJob.version, text, affectedJob.generation);
+    }
   }
 
   private onWorkerMessage(msg: WorkerOutbound): void {
@@ -2156,6 +2583,7 @@ export class LspServer {
           files: needJob.universe,
           dirs: needJob.dirs,
         });
+        this.armJobTimeout(needJob);
         return;
       }
       case "ok": {
@@ -2163,6 +2591,7 @@ export class LspServer {
         this.dropWorkerJob(okJob ?? undefined, "seq" in msg ? msg.seq : undefined);
         this.workerRunning = false;
         if (okJob === undefined) return;
+        this.clearJobTimeout(okJob);
         okJob.resolve();
         if (okJob.dropReason !== undefined || this.jobs.get(okJob.uri) !== okJob) {
           // A cancel that landed past the last checkpoint, or a supersede:
@@ -2198,6 +2627,7 @@ export class LspServer {
         }
         if (this.jobs.get(okJob.uri) === okJob) this.jobs.delete(okJob.uri);
         this.onFileRechecked?.(okJob.spec.rootPath);
+        this.noteAnalysisSuccess();
         this.publishAnalyzed(okJob.uri, okJob.generation, okJob.text, msg.published as Diagnostic[], importedPublished, {
           uri: okJob.uri,
           version: okJob.version,
@@ -2211,6 +2641,7 @@ export class LspServer {
         this.dropWorkerJob(cancelledJob, msg.seq);
         this.workerRunning = false;
         if (cancelledJob !== undefined) {
+          this.clearJobTimeout(cancelledJob);
           cancelledJob.resolve();
           if (this.jobs.get(cancelledJob.uri) === cancelledJob) this.jobs.delete(cancelledJob.uri);
         }
@@ -2218,12 +2649,20 @@ export class LspServer {
         return;
       }
       case "failed": {
+        // The analysis threw (or the fault seam fired): the failure shape —
+        // the document's panel cleared for its current text (never the
+        // previous text's diagnostics), its imported-file publishes gone
+        // dark, the degraded streak advanced — and nothing memoized, so
+        // the next dispatch runs the fresh path. The requests waiting on
+        // this job answer from the last good state.
         const failedJob = this.workerJobs.get("seq" in msg ? msg.seq : -1);
         this.dropWorkerJob(failedJob, "seq" in msg ? msg.seq : undefined);
         this.workerRunning = false;
         if (failedJob !== undefined) {
+          this.clearJobTimeout(failedJob);
           failedJob.resolve();
           if (this.jobs.get(failedJob.uri) === failedJob) this.jobs.delete(failedJob.uri);
+          this.publishAnalysisFailure(failedJob.uri, failedJob.generation, "the analysis threw");
         }
         this.pump();
         return;
@@ -2248,6 +2687,7 @@ export class LspServer {
     for (const job of affected) {
       if (seen.has(job.uri)) continue;
       seen.add(job.uri);
+      this.clearJobTimeout(job);
       this.jobs.delete(job.uri);
       job.resolve();
       const text = this.liveDocuments.get(job.uri)?.text ?? job.text;
@@ -2314,7 +2754,10 @@ export class LspServer {
     this.workerJobs.clear();
     this.workerRunning = false;
     this.jobQueue.length = 0;
-    for (const job of this.jobs.values()) job.resolve();
+    for (const job of this.jobs.values()) {
+      this.clearJobTimeout(job);
+      job.resolve();
+    }
     this.jobs.clear();
     void worker.terminate();
   }
@@ -2334,7 +2777,12 @@ export class LspServer {
   private rhoSectionOf(value: unknown): RhoConfigPartial | undefined {
     if (value === undefined || value === null || typeof value !== "object") return undefined;
     const record = value as Record<string, unknown>;
-    if (record.inlay !== undefined || record.lint !== undefined || record.format !== undefined) {
+    if (
+      record.inlay !== undefined ||
+      record.lint !== undefined ||
+      record.format !== undefined ||
+      record.analysis !== undefined
+    ) {
       return record as RhoConfigPartial;
     }
     if (record.rho !== undefined && record.rho !== null && typeof record.rho === "object") {
@@ -2473,7 +2921,8 @@ export class LspServer {
     if (params?.textDocument === undefined) return;
     const { uri, version } = params.textDocument;
     const existing = this.documents.get(uri);
-    if (existing === undefined) {
+    const live = this.liveDocuments.get(uri);
+    if (existing === undefined && live === undefined) {
       // A didChange for a never-opened document has no base text: applying
       // its ranged changes against "" would invent a document the client
       // never opened. Notifications cannot error, so the change is dropped
@@ -2481,21 +2930,24 @@ export class LspServer {
       // into the document store.
       return;
     }
+    // A failed analysis never replaced the analyzed state, so the base the
+    // edits apply against is the live layer — the exact text of the last
+    // didOpen/didChange, which is what the client edited against. The
+    // analyzed state is only the fallback for a document the live layer
+    // somehow lost.
+    const baseText = live?.text ?? existing!.text;
+    const baseVersion = live?.version ?? existing!.version;
     // A version below the stored one is an out-of-order or replayed
     // notification: its edits are stale, the stored state is already newer.
     // An equal-or-newer version is the document moving forward and is
     // analyzed. A client that omits the version (the interface types it as
     // required, but the wire is not to be trusted) keeps the old behavior:
     // every change is analyzed.
-    if (
-      typeof version === "number" &&
-      typeof existing.version === "number" &&
-      version < existing.version
-    ) {
+    if (typeof version === "number" && typeof baseVersion === "number" && version < baseVersion) {
       return;
     }
     const updatedText = applyContentChanges(
-      existing.text,
+      baseText,
       params.contentChanges ?? [],
     );
     this.trackLiveDocument(uri, updatedText, version);
@@ -2571,20 +3023,9 @@ export class LspServer {
     this.analysisMemo.delete(uri);
     // The imported files this document published diagnostics for go dark
     // with it: their findings came from this document's project walk, and
-    // no open analysis holds them anymore. A file that is itself open keeps
-    // its own publish.
-    const importedUris = this.importedPublishers.get(uri);
-    if (importedUris !== undefined) {
-      this.importedPublishers.delete(uri);
-      for (const importedUri of importedUris) {
-        if (!this.documents.has(importedUri)) {
-          this.sendNotification("textDocument/publishDiagnostics", {
-            uri: importedUri,
-            diagnostics: [],
-          } satisfies PublishDiagnosticsParams);
-        }
-      }
-    }
+    // no open analysis holds them anymore (the same law the failure
+    // publish and the too-large skip serve).
+    this.clearImportedPublishers(uri);
     const clearParams: PublishDiagnosticsParams = { uri, diagnostics: [] };
     this.sendNotification("textDocument/publishDiagnostics", clearParams);
   }

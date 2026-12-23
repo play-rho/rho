@@ -58,6 +58,15 @@ export interface AnalysisSpec {
   target?: string;
   /** The lint targets: the open buffer, exactly like `rho lint` names it. */
   lintAll?: boolean;
+  /**
+   * The deterministic failure seam: when set, the run fails without running
+   * — the exact `{ status: "failed" }` shape a throwing analysis produces,
+   * posted by the worker through its real failed path. The degrade laws'
+   * tests drive it (the way the checkpoint-hold seam is the deterministic
+   * hang), and a host may rehearse its degraded mode with it; production
+   * dispatches never set it.
+   */
+  fault?: "throw";
 }
 
 /** The I/O and interruption hooks one run runs with. */
@@ -133,6 +142,12 @@ export type AnalysisJobResult = AnalysisJobOk | AnalysisJobFailed;
 export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResult {
   try {
     io.checkpoint();
+    if (spec.fault === "throw") {
+      // The fault seam: the infrastructure-failure shape, exactly as a
+      // throwing analysis lands — nothing computed, nothing published,
+      // nothing memoized by the caller.
+      return { status: "failed" };
+    }
     let published: Diagnostic[] = [];
     let importedGroups: ImportedGroup[] = [];
     let project: ProjectTables | undefined;

@@ -212,7 +212,7 @@ describe("diagnostics code census", () => {
     assert.equal(failures.length, 0, `reproducers that raised nothing:\n${failures.join("\n")}`);
   });
 
-  it("the server's lint rows continue the warning block: W0200-W0202 checker, W0202-W0205 server, W0206-W0209 checker and rho lint", () => {
+  it("the server's rows continue the warning block: W0200-W0202 checker, W0202-W0205 server, W0206-W0209 checker and rho lint, W0214 the server's skip", () => {
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     );
@@ -222,8 +222,8 @@ describe("diagnostics code census", () => {
     for (const row of compilerWarnings) assert.ok(row.code.startsWith("W02"), row.code);
     assert.deepEqual(
       serverLints.map((row) => row.code),
-      ["W0202", "W0203", "W0204", "W0205"],
-      "the server's lint rows must continue the warning block append-only",
+      ["W0202", "W0203", "W0204", "W0205", "W0214"],
+      "the server's rows must continue the warning block append-only",
     );
   });
 
@@ -305,7 +305,7 @@ describe("diagnostics code census", () => {
     // family takes E0253.
     for (let n = 200; n <= 252; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
-    // The warning block is contiguous W0200..W0213: W0200 is the fallback
+    // The warning block is contiguous W0200..W0214: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held
     // W0202 left with the bare constructor builtins it warned on, and the
     // block renumbered), and the language server's lint voice
@@ -314,10 +314,11 @@ describe("diagnostics code census", () => {
     // reference cycles; W0206 the struct-reference-cycle lint, W0207-W0209
     // the lint command's documentation-coverage and manual-index-loop lints,
     // W0210 the driver's module-shadowing lint, W0211 the redundant-widening
-    // cast, W0212 the manual-unwrap-or style lint, and W0213 the checker's
-    // unknown-build-time-override warning (the build-define landing). The
-    // next lint family takes W0214.
-    for (let n = 200; n <= 213; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // cast, W0212 the manual-unwrap-or style lint, W0213 the checker's
+    // unknown-build-time-override warning (the build-define landing), and
+    // W0214 the language server's too-large-document skip (the degrade
+    // law's one diagnostic). The next lint family takes W0215.
+    for (let n = 200; n <= 214; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {

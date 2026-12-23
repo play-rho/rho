@@ -27,6 +27,16 @@ export interface StdioServerOptions {
    * exact output ordering) opts into explicitly. The default is the worker.
    */
   workerAnalysis?: boolean;
+  /**
+   * The degrade budgets the session starts with (the client's
+   * `rho.analysis.*` section overrides them per value at the handshake):
+   * the analysis budget in ms, the deferred-request wait in ms (0
+   * disables either), and the document size above which analysis is
+   * skipped (W0214). Defaults: 30s / 10s / 1 MiB.
+   */
+  analysisTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  maxDocumentBytes?: number;
 }
 
 /**
@@ -51,6 +61,13 @@ export function startStdioServer(
     sendNotification: (method, params) => {
       transport.sendNotification(method, params);
     },
+    ...(options.analysisTimeoutMs !== undefined || options.requestTimeoutMs !== undefined || options.maxDocumentBytes !== undefined
+      ? {
+          analysisTimeoutMs: options.analysisTimeoutMs,
+          requestTimeoutMs: options.requestTimeoutMs,
+          maxDocumentBytes: options.maxDocumentBytes,
+        }
+      : {}),
     // The server-to-client request channel: the configuration pull rides it
     // (and any future server-initiated request); the client's responses come
     // back through the same message stream and the server routes them by id.
@@ -107,6 +124,15 @@ if (isMainModule()) {
 }
 
 export { LspServer } from "./handlers.js";
+export {
+  DEGRADED_AFTER_FAILURES,
+  DEGRADED_NOTIFICATION_METHOD,
+  DEFAULT_RHO_ANALYSIS_CONFIG,
+  DOCUMENT_TOO_LARGE_CODE,
+  type DegradedStateParams,
+  type RhoAnalysisConfig,
+} from "./handlers.js";
+export { selfCheckCompilerIdentity, type IdentityCheckResult } from "./identity.js";
 export {
   ContentLengthParser,
   JSON_RPC_ERROR_CODES,

@@ -125,6 +125,7 @@ describe("rho configuration: the carriers and the knobs", () => {
       inlay: { typeHints: true, parameterHints: true },
       lint: { disabled: [] },
       format: { enabled: true },
+      analysis: { analysisTimeoutMs: 30000, requestTimeoutMs: 10000, maxDocumentBytes: 1048576 },
     });
     const seeded: RhoServerConfig = mergeRhoConfig(DEFAULT_RHO_CONFIG, {
       lint: { disabled: ["W0204"] },
@@ -133,6 +134,7 @@ describe("rho configuration: the carriers and the knobs", () => {
       inlay: { typeHints: true, parameterHints: true },
       lint: { disabled: ["W0204"] },
       format: { enabled: true },
+      analysis: { analysisTimeoutMs: 30000, requestTimeoutMs: 10000, maxDocumentBytes: 1048576 },
     }, "one namespace's value never resets the others");
     const narrowed = mergeRhoConfig(seeded, { lint: { disabled: [] } });
     assert.deepEqual(narrowed.lint.disabled, [], "a narrowed list is a replacement, not a union");
@@ -144,6 +146,23 @@ describe("rho configuration: the carriers and the knobs", () => {
     } as RhoConfigPartial);
     assert.equal(garbage.inlay.typeHints, true);
     assert.equal(mergeRhoConfig(DEFAULT_RHO_CONFIG, undefined), DEFAULT_RHO_CONFIG);
+  });
+
+  it("merges the analysis namespace per value, refusing wrongly-typed budgets", () => {
+    const changed = mergeRhoConfig(DEFAULT_RHO_CONFIG, {
+      analysis: { maxDocumentBytes: 2048 },
+    });
+    assert.deepEqual(changed.analysis, {
+      analysisTimeoutMs: 30000,
+      requestTimeoutMs: 10000,
+      maxDocumentBytes: 2048,
+    }, "one budget's change keeps the other two");
+    const refused = mergeRhoConfig(DEFAULT_RHO_CONFIG, {
+      analysis: { analysisTimeoutMs: "forever", requestTimeoutMs: -5 } as unknown as Partial<RhoServerConfig["analysis"]>,
+    });
+    assert.deepEqual(refused.analysis, DEFAULT_RHO_CONFIG.analysis, "a non-number and a negative are both ignored");
+    const zero = mergeRhoConfig(DEFAULT_RHO_CONFIG, { analysis: { analysisTimeoutMs: 0 } });
+    assert.equal(zero.analysis.analysisTimeoutMs, 0, "0 is a valid budget (the disable value)");
   });
 
   it("seeds the knobs from initializationOptions at initialize", () => {

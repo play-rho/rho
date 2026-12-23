@@ -627,9 +627,10 @@ describe("the lint codes' allocation law", () => {
     // W0207-W0209 (the two documentation-coverage lints and the
     // manual-index-loop lint), the project driver's module-shadowing
     // warning took W0210, the redundant-widening-cast lint took the next
-    // free code, W0211, the manual-unwrap-or style lint took W0212, and
-    // the build-define override's unknown-key warning took the next free
-    // code, W0213.
+    // free code, W0211, the manual-unwrap-or style lint took W0212, the
+    // build-define override's unknown-key warning took the next free
+    // code, W0213, and the server's too-large-document skip (the degrade
+    // law's one diagnostic) took the next free code, W0214.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
@@ -643,8 +644,8 @@ describe("the lint codes' allocation law", () => {
     );
     assert.deepEqual(
       serverLints,
-      [202, 203, 204, 205],
-      "the server's registered lint rows stay the contiguous W0202-W0205 run",
+      [202, 203, 204, 205, 214],
+      "the server's registered rows are the W0202-W0205 lint run and the degrade law's W0214 skip",
     );
     const expected = ["W0202", "W0203", "W0204", "W0205"].map((code) => Number(code.slice(1)));
     const actual = [

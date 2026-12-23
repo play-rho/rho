@@ -882,7 +882,7 @@ describe("VS Code extension against the real language server", () => {
       assert.ok(contributed.includes(id), `registered command '${id}' must be contributed in package.json`);
     }
     assert.equal(fake.taskProviders.length, 1, "the rho task provider is registered");
-    assert.equal(fake.statusBarItems.length, 1, "the status bar item is created");
+    assert.equal(fake.statusBarItems.length, 2, "the toolchain item and the degraded-latch item are created");
     // The probe runs against a command that cannot exist in this fake: the
     // failure state is the deterministic outcome here.
     await extensionApi.refreshToolchain();
@@ -1124,8 +1124,18 @@ describe("VS Code extension against the real language server", () => {
       inlay: { typeHints: true, parameterHints: true },
       lint: { disabled: [] },
       format: { enabled: true },
+      analysis: {
+        analysisTimeoutMs: 30000,
+        requestTimeoutMs: 10000,
+        maxDocumentBytes: 1048576,
+      },
     });
-    assert.deepEqual(handshake.configurationSections, ["rho.inlay", "rho.lint", "rho.format"]);
+    assert.deepEqual(handshake.configurationSections, [
+      "rho.inlay",
+      "rho.lint",
+      "rho.format",
+      "rho.analysis",
+    ]);
   });
 
   it("registers the semantic tokens legend the server numbers its data by", async () => {
@@ -1640,12 +1650,18 @@ describe("VS Code extension against the real language server", () => {
 
   it("forwards the rho section: initializationOptions at the handshake, a settings push on change", async () => {
     // The section the extension builds from the workspace configuration:
-    // the shape the server merges its rho.inlay/lint/format knobs from.
+    // the shape the server merges its rho.inlay/lint/format knobs and its
+    // rho.analysis degrade budgets from.
     const section = extension.rhoSection();
     assert.deepEqual(section, {
       inlay: { typeHints: true, parameterHints: true },
       lint: { disabled: [] },
       format: { enabled: true },
+      analysis: {
+        analysisTimeoutMs: 30000,
+        requestTimeoutMs: 10000,
+        maxDocumentBytes: 1048576,
+      },
     });
 
     // One document carrying both a lint warning and a multi-argument call:

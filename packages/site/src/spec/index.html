@@ -3302,6 +3302,12 @@ fn main() -&gt; i32 {
                   <td>unknown build-time overrides</td>
                   <td>a build-time constant override (<code>--set NAME=value</code>, <code>[build.define]</code>, a bundler plugin's <code>define</code>) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name)</td>
                 </tr>
+                <tr>
+                  <th scope="row"><code>W0214</code></th>
+                  <td>language server</td>
+                  <td>oversized document</td>
+                  <td>an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result; the budget is <code>rho.analysis.maxDocumentBytes</code> (1 MiB by default, 0 disables the skip)</td>
+                </tr>
               </tbody>
             </table>
           </div>
