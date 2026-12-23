@@ -667,8 +667,12 @@ of a containing object, and the parameter ABI — carries all of it. Grammar:
 `[T; N]` is legal in every type position (annotations, parameters, fields,
 generic arguments) — the `[` that leads an expression stays the array
 literal, so the two never collide — with `N` a plain positive integer
-literal; the parser enforces the literal shape, the checker refuses `N = 0`
-and refuses a heap-typed `T` (the eligibility law's twin: `i32`, `i64`,
+literal or a constant expression over one (a `const` item, a `const`
+parameter of the enclosing declaration, arithmetic over those — `[f64;
+SIZE * 2]`, `[f64; N]` under a const parameter; the const-generic
+arguments chapter holds the fold, and the projection `[f32; T.CAP]` keeps
+its own associated-const reading); the checker folds the expression and
+refuses `N = 0` and a heap-typed `T` (the eligibility law's twin: `i32`, `i64`,
 `f32`, `f64`, `bool`, `byte`, `char`, a value struct, or another fixed
 array, checked at every resolution site including each generic
 instantiation). Layout: `N` consecutive locals as a binding; nested arrays
@@ -718,8 +722,10 @@ carries: a value-semantic `v` is the everyday case, a mutable reference
 type refuses with the same aliasing diagnostic naming the constructor as
 the fix, and a heap-typed `v` (a string, an enum) refuses with the
 non-heap element law, since a fixed array has no heap object to share. The
-count is a plain positive integer literal — exactly the `[T; N]` type
-syntax's law, zero refused — and under a `[T; N]` expectation the counts
+count is a plain positive integer literal or the same constant expression
+the `[T; N]` type syntax takes (a `const` parameter folds per
+instantiation — `[0.0; M * 2]` under `M = 3` builds six), zero refused —
+and under a `[T; N]` expectation the counts
 must agree; without one, `v`'s own type decides the element type, and an
 expectation naming a heap `Array[T]` fails the later unify honestly.
 `arr.toArray()` is the one copying escape hatch to a heap
