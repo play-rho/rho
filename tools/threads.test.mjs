@@ -34,7 +34,9 @@ const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const proofsDir = join(rootDir, "tests", "threads");
 
 function runCli(args, opts = {}) {
-  return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", ...opts });
+  // The ceiling keeps a hung protocol (the proofs' own lost-wake failure
+  // mode) a failed leg with a named status instead of a stuck suite.
+  return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", timeout: 120000, ...opts });
 }
 
 /** Compile one source with the repo's shared resolver and builtin std scopes. */
@@ -327,16 +329,20 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
   });
 
   it("the handoff pattern carries both tokens with no lost wake, three rounds", () => {
-    // tests/threads/pattern-handoff.rho: main's single handoffI32 and
-    // handoffI64 either wake the parked workers or precede their parks —
-    // never both, never neither — so woken + fast-path totals exactly 2
-    // across the two widths, and each worker answers the exact token its
-    // handoff stored. The store-then-notify order is the law: a reversed
-    // order could sleep a worker through and the totals would say so.
+    // tests/threads/pattern-handoff.rho: each worker stores an
+    // at-the-door flag and parks before main hands off, so the run
+    // exercises the PARKED side of the law — a worker wakes with answer 0
+    // (the notify reached its park) or answers 1 (the wait-side load read
+    // the stored token; the one-instruction window between the flag store
+    // and the wait makes the fast path legal too). Both outcomes are the
+    // protocol working; a reversed store/notify order parks a worker the
+    // spent notify never reaches, main's done-flag spin hangs, and the
+    // watchdog fails the run. Each worker answers the exact token its
+    // handoff stored.
     for (let round = 0; round < 3; round++) {
       const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-handoff.rho")]);
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
-      assert.ok(run.stdout.includes("paths=2 narrow=4117 wide=123456789"), `round ${round} stdout: ${run.stdout}`);
+      assert.ok(run.stdout.includes("handoff=true tokens=4117,123456789"), `round ${round} stdout: ${run.stdout}`);
     }
   });
 

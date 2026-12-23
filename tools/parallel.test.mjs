@@ -27,7 +27,9 @@ const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const proofsDir = join(rootDir, "tests", "threads");
 
 function runCli(args, opts = {}) {
-  return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", ...opts });
+  // The ceiling keeps a hung protocol (the proofs' own lost-wake failure
+  // mode) a failed leg with a named status instead of a stuck suite.
+  return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", timeout: 120000, ...opts });
 }
 
 /** Compile one source with the repo's shared resolver and builtin std scopes. */
@@ -192,6 +194,23 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
         run.stdout.includes("spsc=true count=100000 sum=4999950000"),
         `round ${round} stdout: ${run.stdout}`,
       );
+    }
+  });
+});
+
+describe("std/parallel: the capacity-1 ring's two-worker proof", () => {
+  it("push blocks until pop on every item through a one-slot ring (rho run --workers 2)", () => {
+    // tests/threads/ring-spsc-cap1.rho: at capacity 1 the producer parks
+    // on EVERY push after the first and the consumer on every pop until a
+    // push lands — the blocking cycle is the loop's steady state, not an
+    // occasional path. 2000 items keep their FIFO order (any lost,
+    // doubled or reordered item breaks the out-of-order count) and the
+    // exact i64 sum. Three rounds: two thousand parks per round, so a
+    // flaky verdict says so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "ring-spsc-cap1.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("cap1=true count=2000 sum=1999000"), `round ${round} stdout: ${run.stdout}`);
     }
   });
 });
