@@ -352,8 +352,8 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // wasi recording (5590 → 5603 on this union): the capability list
     // records the tiers the import section carries, and this module's
     // status main carries the `_start` wrapper's `proc_exit` — one count
-    // byte plus the 12-char `wasi-streams` name.
-    assert.equal(wasm.length, 5603);
+    // byte plus the 12-char `wasi-streams` name. Item 130's half-array disposal branch then added its +85 (the tag compare-and-push every walk-carrying module carries, Array[f16]/Array[bf16] recycling at cap * 2).
+    assert.equal(wasm.length, 5688);
 
   });
 

@@ -566,7 +566,14 @@ describe("drop hooks: the byte-identity law", () => {
   // section carries, and each pin's status main carries the `_start`
   // wrapper's `proc_exit` — one count byte plus the 12-char
   // `wasi-streams` name — the same +13 on all four, hashes recomputed on
-  // the composite with that mover named.
+  // the composite with that mover named. Item 130's half-array disposal
+  // branch then extended the shared walk by one tag compare-and-push
+  // (Array[f16]/Array[bf16] recycling at cap * 2), +85 on every module
+  // that carries the walk (structs 6699 → 6784, weak 5291 → 5379, strings
+  // 8844 → 8929; trivial carries no disposal walk and holds), the object
+  // size recovery's tag-10 range check widening to cover 10..11 as part
+  // of the same mover, hashes recomputed on the composite with that
+  // mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "136f78785ad2e39c4a7c951549c9e3ac688d078155b24c15eddaf5a7ffe0d2d9" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -585,7 +592,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6699, sha256: "f246759f3dc2ac66941b19b0ce097236fb7c5d61b6e9aff950ae55954b02d78f" },
+`, bytes: 6784, sha256: "9dfbaa87af76cfa22611c99051ffb975ed79b547dfcf824df3a2221835b98b2c" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -595,7 +602,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5291, sha256: "d155b3aa99b83b5c81cda3197d6a01b2682bca0dbf0ce981e5911f198feac95e" },
+`, bytes: 5379, sha256: "370ec64c0425c9fe704e4abe0b762e6cac704873c9758d97f16d8babb738c23a" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -613,7 +620,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8844, sha256: "5b0b8994c973d3232b54dfa51c515eaafb01471ba358d195a76f8ae8a9df931b" },
+`, bytes: 8929, sha256: "989d9fe98090cb4e8610d6b18004669aa40b95f4824270dd7652b0aaa91ca3fb" },
   ];
 
   for (const pin of PINS) {

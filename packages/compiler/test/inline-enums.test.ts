@@ -241,8 +241,8 @@ describe("inline enums: the two-layout law", () => {
     // [host] wasi recording (5983 → 5996 on this union): the capability
     // list records the tiers the import section carries, and this
     // module's status main carries the `_start` wrapper's `proc_exit` —
-    // one count byte plus the 12-char `wasi-streams` name.
-    assert.equal(result.wasm!.length, 5996);
+    // one count byte plus the 12-char `wasi-streams` name. Item 130's half-array disposal branch then added its +85 (the tag compare-and-push every walk-carrying module carries, Array[f16]/Array[bf16] recycling at cap * 2).
+    assert.equal(result.wasm!.length, 6081);
 
     await runMain(src, 4);
   });

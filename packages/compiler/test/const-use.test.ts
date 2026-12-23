@@ -251,8 +251,8 @@ describe("const-at-use: the measured size pin", () => {
     // (5980 → 5993 on its union): the capability list records the tiers
     // the import section carries, and this module's status main carries
     // the `_start` wrapper's `proc_exit` — one count byte plus the
-    // 12-char `wasi-streams` name.
-    assert.equal(wasm.length, 5984);
+    // 12-char `wasi-streams` name. Item 130's half-array disposal branch then added its +85 (the tag compare-and-push every walk-carrying module carries, Array[f16]/Array[bf16] recycling at cap * 2).
+    assert.equal(wasm.length, 6069);
   });
 });
 
@@ -546,8 +546,8 @@ describe("set-value reposition: the measured size pin", () => {
     // (5656 → 5669 on its union): the capability list records the tiers
     // the import section carries, and this module's status main carries
     // the `_start` wrapper's `proc_exit` — one count byte plus the
-    // 12-char `wasi-streams` name.
-    assert.equal(wasm.length, 5663);
+    // 12-char `wasi-streams` name. Item 130's half-array disposal branch then added its +85 (the tag compare-and-push every walk-carrying module carries, Array[f16]/Array[bf16] recycling at cap * 2).
+    assert.equal(wasm.length, 5748);
   });
 });
 
