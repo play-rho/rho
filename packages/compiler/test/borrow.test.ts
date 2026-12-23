@@ -324,10 +324,14 @@ describe("borrow: string length", () => {
 
   it("a len call a refused hoist keeps stays borrowed", async () => {
     // The same shape with one foreign call in the loop (past the inliner's
-    // budget, three loops): the hoist refuses the whole loop — the call
-    // could reach any header — so the per-iteration len call survives,
-    // carrying the borrowed variant rc-insert picked, with no dup.
-    const source = `fn heavy(k: i32) -> i32 {
+    // budget, three loops) whose argument is a HEAP local of unknown root —
+    // a parameter that may alias the receiver — so the stage-C judge still
+    // refuses the receiver and the per-iteration len call survives,
+    // carrying the borrowed variant rc-insert picked, with no dup. (The
+    // item-99 stage-C widening took the scalar-argument twin of this shape:
+    // a call whose every argument is a scalar cannot reach the receiver,
+    // and its loop hoists — pinned in hoist.test.ts.)
+    const source = `fn heavy(ks: string, k: i32) -> i32 {
       let mut t = 0;
       let mut i = 0;
       while i < 8 {
@@ -349,7 +353,7 @@ describe("borrow: string length", () => {
       let mut n = 0;
       let mut i = 0;
       while i < 5 {
-        n += heavy(i) + s.len();
+        n += heavy(s, i) + s.len();
         i += 1;
       }
       return n;

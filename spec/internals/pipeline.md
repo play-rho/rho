@@ -241,6 +241,127 @@ into the condition, and the bounds-check elision's counting law still
 refuses the compound condition; both refusals are the constant/bounds
 passes' own laws, and the record carries the residual honestly.
 
+### The pass widenings
+
+*Landed 2026-12-23 (item 99; the record,
+`lab/results/widenings.json` — one block per widening on its kernel,
+the wasmtime engine leg beside the V8 one, the reference-parity control
+and the corpus compile time riding it. The compiler suite holds every
+pin: `hoist.test.ts`, `unroll.test.ts`, `vec.test.ts`,
+`escape.test.ts`, `strength.test.ts`.)*
+
+Each optimization pass qualified a shape it could take, and the lab
+notes recorded the refused counts. The widenings land one law at a
+time, each re-riding its pass's own soundness argument with the new
+shape named clause by clause — and every refusal that stays refused
+keeps its byte-identical pin, so no rewrite that fired before a
+widening moves by a byte.
+
+**Hoist stage B — the header-neutral allocations.** The loop scan's
+allow-list covered element accesses and plain scalar computation only;
+an `allocStruct`, `allocEnum`, `allocClosure`, `concatN`, `storeField`
+or `dropField` anywhere in the body rejected the whole loop. None of
+them can write +12/+20 of any existing object: a fresh object has no
+aliases, so constructing one (or concatenating a fresh string) touches
+only its own words; a `storeField` writes a field slot of a struct — a
+struct has no header words, and the type system keeps field stores off
+collections and strings; a `dropField` releases one reference (`rho_drop`
+writes the +0 strong count and nothing else) while any surviving
+reference pins the object. Every other allocation shape still rejects
+the loop.
+
+**Hoist stage C — the per-receiver scan.** A call outside the
+header-neutral set (a user function, a runtime mutator or consumer,
+`rho_str_concat` and friends) no longer rejects the loop wholesale: it
+rejects only the receivers it can actually reach. The reach proof is
+alias-identity — each argument's root chased through write-once copies
+(`loadLocal`, `declareLocal` init, `storeLocal` src) to a birth
+instruction; two roots name the same object when they are the same
+instruction, and a receiver is poisoned when some argument shares its
+root or either side's root is unknown and both locals are heap-typed.
+This is sound without an alias analysis because locals escape only
+through call arguments and closure captures; the wild unchecked sets
+and `callIndirect` still reject the whole loop, and `drop` stays an
+exact-local death (the receiver's own local still pins the object its
+hoisted words name). Per receiver the pass demands the local is never
+written or dropped inside the loop and every site on it is
+borrowed-receiver — the one-hop dup-temp resolution (the compound index
+form `a[i] += v`) rides the same law with the borrowed-site demand
+relaxed to exactly the unresolved receivers. Stage C is what lets
+push-bearing loops qualify, and that surface is exactly where the
+strength reducer needed its **frozen-value law**: a write-once copy
+whose chain never reaches the induction is a frozen scalar — the
+register reads the copy itself, never a re-derivation through its
+producer chain (descending used to cancel two reads taken at different
+program points into `i - i = 0` and drop a whole term off the register
+base); a copy that DOES reach the induction still descends, because the
+unroll's substituted index copies must resolve at the induction's own
+rate.
+
+**The unroll's init scan crosses the unswitch guard.** The
+counting-loop 2x unroll read its counter's constant init from the flat
+list before the loop, stopping at the first writer — so a loop the
+unswitching emitted inside one arm of its guard `if` never unrolled
+(the init sits before the guard, and the old same-list scan stopped at
+the arm boundary). The scan now crosses one `if` ancestor under the
+branch-exclusivity law: entering the loop's branch means the sibling
+branch never executes on this path, so the sibling's writes to the
+counter are ignored, and the parent list resumes at the guard's
+position under the same first-writer and container-hazard rules. A
+`while` ancestor never crosses — a loop nested in a loop's body
+re-enters per outer iteration, and an init written above the outer
+loop leaves the counter at its exit value on every re-entry, so the
+constant would be wrong from the second entry on.
+
+**Vec: the push-built buffer, the min-bound pair, the horizontal
+add.** Three widenings to the vectorizer's recognition:
+
+- *Push-built length tracking.* A buffer built with
+  `rho_array_new_cap` and `push` fired through presize's own rewrite —
+  its builder call, unchecked store loop and one post-loop length
+  write all sit inside the scanned stretch (a fresh builder is
+  length-neutral for every existing object), and the min-bound prelude
+  re-reads the builder's final length at the loop. A raw `push` left
+  in the stretch (a shape presize refuses) still keeps the scalar
+  loop, pinned.
+- *The min-bound pair.* A second receiver the build law cannot prove
+  used to refuse the candidate wholesale. Now each such receiver
+  hoists its own `len(Y)` read into a prelude immediately before the
+  main loop and adds one `i + step <= len(Y)` conjunct to the main
+  condition — every window the loop executes is in range for it by the
+  same argument the first receiver's bound gives, aliased receivers
+  included (same-index windows with loads before stores keep aliased
+  receivers' values equal). A build-proven receiver never gains the
+  prelude, so the pre-widening shapes keep their exact rewrites.
+- *The horizontal add.* A reduction body (`total += a[i]`) — one
+  accumulator, one final image whose lanes add onto it — rewrites the
+  horizontal add the lane vocabulary lacks into four lane extracts
+  chained in the exact scalar association: bit-identical for IEEE add
+  and wrapping i32 add. Bytes refuses (its lanes are packed 4-byte
+  groups), and the debug build's overflow-stamped add refuses with the
+  lane ops, as the step calls do.
+
+**Escape promotion's five shapes** — the boxed enum (tag slot plus
+per-(offset, heapness, width)-word payload slots, the partial-variant
+null seed), the mut receiver through a borrowed field read, the
+whole-value move into a qualifying target, the branch-select merge
+(slot stores out of the arms' allocations, the slots homed at the
+carrier's bare declare) and the dying-container move — carry their own
+section in the memory model (`spec/internals/memory.md`, escape
+promotion), which states the slot laws and the refusal fence that
+stays.
+
+The measured record: the unswitch/unroll guard loop runs ~22x faster
+compiled (the unroll now fires there), the escape kernels 2.4x–34x
+(the promoted shapes' allocations and drops disappear), the push-built
+vectorized read 1.5x, the hoist kernels and the min-bound pair within
+noise to slightly ahead, the reduction within noise; the
+reference-parity control (luma, fnv, mandel) stays byte-identical with
+its walls flat, fir — whose tap loop the reduction legitimately claims,
+association-preserving, output-identical — rides the measured leg with
+the mover named; the corpus compile-time median is 1.005x (the widened
+scans cost about half a percent), and the compile-scaling pins hold.
+
 ### Trait object representation
 
 A `dyn Trait` value reuses the closure object shape. The box is a heap object with the

@@ -122,10 +122,10 @@ describe("build --set and [build.define]", () => {
     await inScratch(async (dir) => {
       const project = makeProject(dir, "demo");
       const noEquals = rhoIn(project, "build", "--set", "GIT_HASH");
-      assert.equal(noEquals.status, 1);
+      assert.equal(noEquals.status, 2);
       assert.match(noEquals.stderr, /--set expects NAME=value/);
       const twice = rhoIn(project, "build", "--set", "GIT_HASH=a", "--set", "GIT_HASH=b");
-      assert.equal(twice.status, 1);
+      assert.equal(twice.status, 2);
       assert.match(twice.stderr, /names 'GIT_HASH' twice/);
     });
   });
@@ -233,10 +233,10 @@ describe("--build-id and --build-info", () => {
       const out = join(project, "demo.wasm");
       assert.equal(rhoIn(project, "build", "-o", out).status, 0);
       const setRun = rhoIn(project, "run", out, "--set", "SCALE=2");
-      assert.equal(setRun.status, 1);
+      assert.equal(setRun.status, 2);
       assert.match(setRun.stderr, /--set shapes compilation/);
       const idRun = rhoIn(project, "run", out, "--build-id=hash");
-      assert.equal(idRun.status, 1);
+      assert.equal(idRun.status, 2);
       assert.match(idRun.stderr, /--build-id shapes compilation/);
     });
   });
@@ -245,7 +245,7 @@ describe("--build-id and --build-info", () => {
     await inScratch(async (dir) => {
       const project = makeProject(dir, "demo");
       const run = rhoIn(project, "build", "--build-id=");
-      assert.equal(run.status, 1);
+      assert.equal(run.status, 2);
       assert.match(run.stderr, /--build-id expects none, content, hash, or a literal/);
     });
   });

@@ -302,9 +302,9 @@ return class extends Base {
         }
         if (arg.kind !== "ConstArgTypeExpr") {
           this.error(
-            `the slot fills '${params[i]}', a const parameter of '${baseName}', and takes a constant expression — a type names nothing there (E0239)`,
+            `the slot fills '${params[i]}', a const parameter of '${baseName}', and takes a constant expression — a type names nothing there (E0244)`,
             arg.span,
-            "E0239",
+            "E0244",
           );
           fixedConst.push(undefined);
           patternOk = false;
@@ -440,12 +440,12 @@ return class extends Base {
     // A method's own CONST parameter is not in this release: the method's
     // own parameters infer from the call's arguments (the generic-method
     // law), and a constant is a value no runtime argument can infer — the
-    // declaration refuses the form outright (E0239).
+    // declaration refuses the form outright (E0244).
     for (const c of method.constParams ?? []) {
       this.error(
         `method '${method.name}' cannot declare its own const parameter '${c.name}' — a method's own parameters infer from the call's arguments, and a constant is a value no runtime argument carries; put the const parameter on the type the impl (or the ext block) targets, or fix the constant at the call site`,
         c.nameSpan,
-        "E0239",
+        "E0244",
       );
     }
     if (method.typeParams === undefined || method.typeParams.length === 0) return;

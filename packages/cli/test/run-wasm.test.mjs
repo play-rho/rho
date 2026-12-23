@@ -152,7 +152,7 @@ describe("rho run on a compiled module", () => {
     await inScratch((dir) => {
       const out = build(dir, "oom", OOM_PROGRAM, "--oom-hook", "--max-pages", "1");
       const fromWasm = rho("run", out, "--wasmtime");
-      assert.equal(fromWasm.status, 1);
+      assert.equal(fromWasm.status, 2);
       assert.match(fromWasm.stderr, /needs the in-process engine/);
     });
   });
@@ -205,7 +205,7 @@ describe("rho run on a compiled module", () => {
       ]) {
         const args = value === undefined ? [flag] : [flag, value];
         const proc = rho("run", out, ...args);
-        assert.equal(proc.status, 1, `${flag} must refuse beside a module`);
+        assert.equal(proc.status, 2, `${flag} must refuse beside a module`);
         assert.match(proc.stderr, new RegExp(`^error: ${flag} shapes compilation`), `${flag} names itself`);
         assert.match(proc.stderr, /is already compiled/);
       }
@@ -215,12 +215,12 @@ describe("rho run on a compiled module", () => {
   it("reads the module raw: a missing file and a directory keep the named errors", async () => {
     await inScratch((dir) => {
       const missing = rho("run", join(dir, "nope.wasm"));
-      assert.equal(missing.status, 1);
+      assert.equal(missing.status, 2);
       assert.match(missing.stderr, /^error: '.*nope\.wasm' does not exist/);
       const module = join(dir, "folder.wasm");
       mkdirSync(module);
       const proc = rho("run", module);
-      assert.equal(proc.status, 1);
+      assert.equal(proc.status, 2);
       assert.match(proc.stderr, /is a directory, not a WebAssembly module/);
     });
   });

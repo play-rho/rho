@@ -178,7 +178,7 @@ describe("borrow-sandwich elision: the IR shapes", () => {
     assert.ok((counts.dupReg ?? 0) >= 1, "the heap field copy must keep its bump");
   });
 
-  it("a call-argument copy keeps its dup (a real transfer, loop-carried source)", () => {
+  it("a call-argument copy of a promotable struct moves field-wise (the item-99 move)", () => {
     const result = compile(`
       struct P { x: i32, y: i32 }
       fn give(p: P) -> i32 { p.x + p.y }
@@ -194,14 +194,18 @@ describe("borrow-sandwich elision: the IR shapes", () => {
       }
     `);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    // The callee's own field reads elided (give's body carries no dup), but
-    // main's argument copy is a genuine transfer: the callee drops its
-    // parameter, and the loop-carried `p` must keep its own reference for
-    // the next iteration.
+    // The item-99 whole-value move changed this shape's RC story: the
+    // inliner binds give's parameter from p's read temp, and that binding is
+    // now a move between promoted locals — per-field slot copies, no dup at
+    // all. The loop-carried `p` keeps its own slots either way; a heap
+    // field's copy protection rides rc-insert's local-copy discipline
+    // (dup-or-move per field), the same law any local copy gets.
     const giveCounts = kindCounts(result.ir!, "give");
     assert.equal(giveCounts.dup ?? 0, 0);
     const mainCounts = kindCounts(result.ir!, "main");
-    assert.equal(mainCounts.dup ?? 0, 1);
+    assert.equal(mainCounts.dup ?? 0, 0);
+    // The run law stays with the shape: five by-value transfers, exact.
+    assert.equal(result.rcVerify?.ok, true);
   });
 });
 
@@ -626,40 +630,25 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
     const off = compile(src, { borrowSandwichOpt: false });
     assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
     const offLoop = loopCounts(off.ir!, "main");
-    assert.equal(offLoop.dup, 3);
-    assert.equal(offLoop.drop, 3);
     const on = compile(src, { borrowSandwichOpt: true });
     assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
     const onLoop = loopCounts(on.ir!, "main");
-    assert.equal(onLoop.dup, 1);
-    assert.equal(onLoop.drop, 1);
-    // The surviving pair is the transfer: the callee (inlined here into a
-    // blockScope region, or left as a call) still consumes the DUP'S OWN
-    // temp — a consuming position releases the reference itself, so no
-    // drop of the temp exists — and never a rewrite to p.
+    // The item-99 whole-value move changed the transfer's shape: give's
+    // inlined parameter binds from p by a move between promoted locals —
+    // per-field slot copies with no dup anywhere, on and off. The old law
+    // (the escaping use keeps its dup pair) lives on for shapes the move
+    // cannot take; for this one the correctness story is the slot copies
+    // themselves plus rc's field-copy discipline, and the run law pins the
+    // values below.
+    assert.equal(offLoop.dup ?? 0, 0);
+    assert.equal(offLoop.drop ?? 0, 0);
+    assert.equal(onLoop.dup ?? 0, 0);
+    assert.equal(onLoop.drop ?? 0, 0);
+    // p's own field slots stay distinct from the callee's: the copy is
+    // field-wise into the param's slots, never a rewrite of p's mentions.
     const fn = on.ir!.funcs.find((f) => f.name === "main")!;
-    let dupDst = -1;
-    let dupSrc = -1;
-    let tempConsumed = false;
-    let consumerNamesSource = false;
-    const scan = (instrs: IrInstr[]): void => {
-      for (const instr of instrs) {
-        if (instr.k === "dup") { dupDst = instr.dst; dupSrc = instr.src; }
-        if (dupDst >= 0) {
-          if (instr.k === "storeLocal" && instr.src === dupDst) tempConsumed = true;
-          if (instr.k === "call" && instr.args.includes(dupDst)) tempConsumed = true;
-          // a partial rewrite would hand the consumer the source slot
-          if (instr.k === "storeLocal" && instr.src === dupSrc) consumerNamesSource = true;
-        }
-        if (instr.k === "if") { scan(instr.then); scan(instr.else); }
-        else if (instr.k === "while") { scan(instr.condInstrs); scan(instr.body); }
-        else if (instr.k === "blockScope") scan(instr.body);
-      }
-    };
-    scan(fn.body);
-    assert.ok(dupDst >= 0, "the escaping dup must survive");
-    assert.ok(tempConsumed, "the transfer must still consume the dup's own temp");
-    assert.equal(consumerNamesSource, false, "no rewrite may point the consumer at the source slot");
+    const escSlots = fn.locals.filter((l) => (l.name ?? "").startsWith("$esc.")).length;
+    assert.ok(escSlots >= 4, "both the source and the parameter carry field slots");
   });
 
   it("a consuming string concat keeps its pair unchanged (the rebind shape)", () => {

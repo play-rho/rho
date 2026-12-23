@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   compileProject,
+  format,
   instantiateRho,
   OfflineAudio,
   rhoCanvasGroupFor,
@@ -1344,7 +1345,8 @@ gatedDescribe("std/clock + std/bench", () => {
 // audio_fx_api.rho), the dsp extensions (the RBJ biquad family in full,
 // the FFT convolution, the STFT — dsp_filters_api.rho) and the streaming
 // block interface (the adapter, the stateful processors, the envelope —
-// audio_blocks_api.rho). Each suite judges its own laws by its exit
+// audio_blocks_api.rho), plus the item-103 SIMD twins' bit-exactness pins
+// (the FIR — dsp_simd_api.rho, the resampler — audio_simd_api.rho). Each suite judges its own laws by its exit
 // code; this leg is their wiring (rc 0, leak-free) and carries the JS
 // oracles the coefficients name — the same formulas in TypeScript, held
 // to the same doubles.
@@ -1355,6 +1357,15 @@ gatedDescribe("std/audio + std/dsp platform additions (std/tests drivers)", () =
       const { rc, live } = await suiteDriver(name);
       assert.equal(rc, 0, `${name}: test.exitCode must be 0 — a check failed`);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+    });
+  }
+
+  for (const name of ["dsp_simd_api.rho", "audio_simd_api.rho"]) {
+    it(`${name}: every check passes, leaks nothing, is formatter-clean`, async () => {
+      const { rc, live, source } = await suiteDriver(name);
+      assert.equal(rc, 0, `${name}: test.exitCode must be 0 — a check failed`);
+      assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+      assert.equal(format(source), source, `${name}: test suites must be in canonical format`);
     });
   }
 

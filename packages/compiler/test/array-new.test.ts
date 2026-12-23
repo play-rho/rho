@@ -477,14 +477,17 @@ describe("the fixed-array repeat literal [v; N]", () => {
     );
   });
 
-  it("the count must be a plain integer literal", () => {
+  it("the count must fold to a positive constant", () => {
     reject(
       `fn main() -> i32 { let a = [0; ]; return 0; }`,
-      "must be a plain positive integer literal",
+      "must be a plain positive integer literal, an associated-const projection 'T.CAP' over a bounded type parameter, or a constant expression",
     );
+    // The const-generic fold law the type slot applies: the count is a
+    // const-argument slot, and a negative fold names a width no layout
+    // carries (the const-generic-argument family's bound).
     reject(
       `fn main() -> i32 { let a = [0; -1]; return 0; }`,
-      "must be a plain positive integer literal",
+      "the repeat count folds to -1 — a fixed array holds at least one element (E0244)",
     );
   });
 });

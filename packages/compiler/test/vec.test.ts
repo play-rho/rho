@@ -5,28 +5,40 @@ import type { IrModule, IrInstr } from "../src/ir.js";
 
 /**
  * Element-wise loop vectorization (vec.ts): a counting loop whose bound is a
- * receiver's length and whose body is pure element-wise computation over
- * length-proven receivers rewrites into a 4-wide windowed main loop plus the
- * original scalar body as the tail. The laws pinned here:
+ * receiver's length and whose body is pure element-wise computation
+ * rewrites into a 4-wide windowed main loop plus the original scalar body as
+ * the tail. The laws pinned here:
  *
  * - the rewrite fires on the while and for-range spellings, the zip over
  *   same-sized local builds, the in-place single-array shape, and the
  *   parameter receiver whose body touches no other array — and the emitted
  *   main loop is the hand-spelled std/simd shape (unchecked window calls,
  *   v128 lane ops, step 4, condition `i + 4 <= end`);
- * - the refusals: two parameters (aliasing unknown), the accumulator (a
- *   cross-iteration reduction the lane vocabulary cannot express), a
- *   constant-bound loop (no length law), an offset index, integer division,
- *   a byte add (8-bit wrap is not the lane's 32-bit wrap), nested control or
- *   any non-recognized call in the body, a length-changing push or a user
- *   call in the scanned stretch, zip sizes that do not chase to one source,
- *   the debug build's overflow-stamped ops, and the off-tier build (which
- *   the tier law compiles untouched);
+ * - the item-99 widenings, each with its firing pin and its exactness leg:
+ *   the MIN-BOUND law (a receiver the build chase cannot prove — a
+ *   parameter, a differently-built sibling — hoists its own length read
+ *   into the prelude and conjuncts the main condition with
+ *   `i + step <= len(Y)`, so aliased and two-parameter zips fire), the
+ *   PUSH-BUILT buffer (presize's rewrite — the pre-sizing constructor, the
+ *   unchecked store loop and the one post-loop length write — sits in the
+ *   scanned stretch, and the min-bound prelude re-reads the builder's final
+ *   length), and the REDUCTION (the horizontal add the lane vocabulary
+ *   lacks: four lane extracts chained onto the accumulator in the exact
+ *   scalar order);
+ * - the refusals: a parameter bound (no len call, no length law), a
+ *   constant-bound loop, an offset index, integer division, a byte add
+ *   (8-bit wrap is not the lane's 32-bit wrap), nested control or any
+ *   non-recognized call in the body, a RAW push in the scanned stretch (a
+ *   shape presize refuses — a conditional fill keeps its pushes), a user
+ *   call in the scanned stretch, the debug build's overflow-stamped ops,
+ *   and the off-tier build (which the tier law compiles untouched);
  * - exactness: for every size 1..257 — every odd size exercises the masked
  *   epilogue's scalar tail — plus a big size, the vectorized spelling's
- *   every element equals the scalar twin's, in-program and across separate
- *   compilations, with zero leaks: the f32 add/wide bodies, the i32
- *   add/bitwise bodies, and the never-trapping float ops (min/abs/div).
+ *   every element (and the reduction's every accumulated bit) equals the
+ *   scalar twin's, in-program and across separate compilations, with zero
+ *   leaks: the f32 add/wide bodies, the i32 add/bitwise bodies, the
+ *   never-trapping float ops (min/abs/div), the min-bound zip, and the
+ *   reduction.
  */
 
 /** Every `while` instruction left in the compiled module's IR. */
@@ -285,7 +297,11 @@ fn main() -> i32 { 0 }`);
 // -- the refusals -------------------------------------------------------------
 
 describe("vec: the refusals", () => {
-  it("two parameters could alias: the zip over parameters stays scalar", () => {
+  it("a parameter bound has no length law: the zip over a plain count stays scalar", () => {
+    // The bound must be a receiver's len call — a parameter count proves no
+    // window in range, whatever proves the receivers. (The aliasing refusal
+    // this shape used to also ride is gone: with a len bound the same zip
+    // fires under the min-bound law below.)
     const r = compileOk(`fn add(mut a: Array[f32], mut b: Array[f32], mut c: Array[f32], n: i32) -> i32 {
   let mut j = 0;
   while j < n {
@@ -298,19 +314,29 @@ fn main() -> i32 { 0 }`);
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
-  it("the accumulator is a reduction the lane vocabulary cannot express", () => {
+  it("a conditional push keeps the scanned stretch's raw push (the staying refusal)", () => {
+    // The item-99 widening admits presize's rewritten fill (the pre-sizing
+    // constructor, the unchecked store loop, the one post-loop length
+    // write) — a fill whose pushes presize could not take keeps the raw
+    // push call, and the stretch refuses exactly as before.
     const r = compileOk(`fn main() -> i32 {
-  let mut a: Array[f32] = Array.new(1024, 0.0);
-  let mut total: f32 = 0.0;
+  let mut a: Array[f32] = Array.new(64, 0.0);
+  let mut grow: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < 64 {
+    if i % 2 == 1 { grow.push(1.0); }
+    i += 1;
+  }
   let n = a.len();
   let mut j = 0;
   while j < n {
-    total = total + a.get(j);
+    a.set(j, a.get(j) + 1.0);
     j += 1;
   }
   0
 }`);
     assert.equal(simdNames(r.ir!).length, 0);
+    assert.equal(whileCount(r.ir!), 2);
   });
 
   it("a constant-bound loop has no length law", () => {
@@ -435,8 +461,14 @@ fn main() -> i32 {
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
-  it("zip sizes that do not chase to one source refuse", () => {
-    const r = compileOk(`fn main() -> i32 {
+  it("a shorter sibling still traps at its own element (trap parity, the scalar tail's checks)", async () => {
+    // The min-bound law bounds the MAIN loop's windows by len(b); the
+    // elements past it execute in the tail — the original body with its
+    // original checks — so the first trap is the original program's own
+    // access, at the same element and span. The pre-widening refusal this
+    // shape used to pin is gone: the loop fires, and an ill-sized sibling
+    // traps exactly where the scalar program trapped.
+    const src = `fn main() -> i32 {
   let mut a: Array[f32] = Array.new(1024, 0.0);
   let mut b: Array[f32] = Array.new(512, 0.0);
   let mut c: Array[f32] = Array.new(1024, 0.0);
@@ -447,8 +479,18 @@ fn main() -> i32 {
     j += 1;
   }
   0
-}`);
-    assert.equal(simdNames(r.ir!).length, 0);
+}`;
+    const r = compileOk(src);
+    assert.equal(whileCount(r.ir!), 2, "the loop fires: windowed main plus the original tail");
+    assert.ok(simdNames(r.ir!).length > 0);
+    const instance = await instantiateRho(r.wasm!.slice(), () => {});
+    let trapped = false;
+    try {
+      (instance.exports["main"] as () => void)();
+    } catch {
+      trapped = true;
+    }
+    assert.ok(trapped, "the tail's checked access traps exactly as the scalar program's own");
   });
 
   it("the debug build's overflow-stamped ops refuse (the check stays per-iteration)", () => {
@@ -482,6 +524,136 @@ fn main() -> i32 {
 }`, { build: { features: [] } });
     assert.equal(simdNames(r.ir!).length, 0);
     assert.equal(whileCount(r.ir!), 1);
+  });
+});
+
+// -- the item-99 widenings ----------------------------------------------------
+
+describe("vec: the widenings fire", () => {
+  it("the two-parameter zip fires under the min-bound law (the conjuncts + the prelude)", () => {
+    // The zip the aliasing refusal used to turn away: a and b are
+    // parameters the build chase can never prove, so each rides a hoisted
+    // length read and a `j + 4 <= len` conjunct on the main condition. The
+    // same-window argument (same-index windows, gets before sets) keeps
+    // even aliased receivers' values equal; the conjuncts carry the bounds.
+    const r = compileOk(`fn add(mut a: Array[f32], mut b: Array[f32], mut c: Array[f32]) -> i32 {
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    c.set(j, a.get(j) + b.get(j));
+    j += 1;
+  }
+  0
+}
+fn main() -> i32 { 0 }`);
+    assert.equal(whileCount(r.ir!), 2);
+    const names = simdNames(r.ir!);
+    assert.ok(names.includes("rho_simd_load_f32x4_unchecked_b"));
+    assert.ok(names.includes("rho_simd_store_f32x4_unchecked_b"));
+    // The prelude: two extra len reads (a's own bound read predates them).
+    const lens = callNames(r.ir!).filter((n) => /^rho_array_len(_b)?$/.test(n)).length;
+    assert.ok(lens >= 2, `the min-bound prelude hoists len(b) and len(c): ${lens}`);
+    // The main condition carries the conjunct chain (two `and`s on top of
+    // the window bound).
+    let ands = 0;
+    const walk = (instrs: IrInstr[]): void => {
+      for (const ins of instrs) {
+        if (ins.k === "binop" && ins.op === "and" && ins.wasm === "i32") ands += 1;
+        if (ins.k === "while") {
+          walk(ins.condInstrs);
+          walk(ins.body);
+        } else if (ins.k === "if") {
+          walk(ins.then);
+          walk(ins.else);
+        } else if (ins.k === "blockScope") walk(ins.body);
+      }
+    };
+    for (const f of r.ir!.funcs) walk(f.body);
+    assert.ok(ands >= 2, `the conjunct chain: ${ands}`);
+  });
+
+  it("the push-built buffer fires through presize's rewrite (the builder in the stretch)", () => {
+    // The push fill presize rewrote sits in the scanned stretch: the
+    // pre-sizing constructor (a fresh object, length-neutral for every
+    // existing one), the unchecked store loop, the one post-loop length
+    // write. The reader loop's bound is the builder's final length read —
+    // and the sibling output array rides the min-bound law.
+    const r = compileOk(`fn main() -> i32 {
+  let count = 256;
+  let mut xs: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < count { xs.push(0.5 * (i as f32)); i += 1; }
+  let mut out: Array[f32] = Array.new(count, 0.0);
+  let n = xs.len();
+  let mut j = 0;
+  while j < n {
+    out.set(j, xs.get(j) * 2.0);
+    j += 1;
+  }
+  0
+}`);
+    assert.equal(whileCount(r.ir!), 3, "the push fill loop plus the windowed main plus the tail");
+    assert.ok(simdNames(r.ir!).includes("rho_simd_load_f32x4_unchecked_b"));
+  });
+
+  it("the accumulator fires as the reduction (four lane extracts in the scalar order)", () => {
+    // The horizontal add the lane vocabulary lacks: the main loop's window
+    // is extracted lane by lane onto the accumulator in the exact scalar
+    // association, so the accumulation is bit-identical.
+    const r = compileOk(`fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(1024, 0.0);
+  let mut total: f32 = 0.0;
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    total = total + a.get(j);
+    j += 1;
+  }
+  0
+}`);
+    assert.equal(whileCount(r.ir!), 2);
+    assert.ok(simdNames(r.ir!).includes("rho_simd_load_f32x4_unchecked_b"));
+    const extracts = callNames(r.ir!).filter((n) => n.startsWith("rho_simd_"));
+    let lanes = 0;
+    const walk = (instrs: IrInstr[]): void => {
+      for (const ins of instrs) {
+        if (ins.k === "simdExtractLane") lanes += 1;
+        if (ins.k === "while") {
+          walk(ins.condInstrs);
+          walk(ins.body);
+        } else if (ins.k === "if") {
+          walk(ins.then);
+          walk(ins.else);
+        } else if (ins.k === "blockScope") walk(ins.body);
+      }
+    };
+    for (const f of r.ir!.funcs) walk(f.body);
+    assert.equal(lanes, 4, "one extract per lane");
+    assert.ok(extracts.length > 0);
+  });
+
+  it("a bytes reduction refuses (the byte window's lanes are packed groups)", () => {
+    // A Bytes receiver takes the reduction nowhere: the window's lanes are
+    // packed 4-byte groups, not elements — and the byte add is refused at
+    // the lane-op map regardless (8-bit wrap is not the lane's 32-bit wrap).
+    // A parameter Bytes keeps the stretch empty, so this pin is the
+    // reduction/flavor law itself, not the stretch's.
+    const r = compileOk(`fn bytesSum(mut b: Bytes) -> i32 {
+  let mut total = 0;
+  let n = b.len();
+  let mut j = 0;
+  while j < n {
+    total = total + b.get(j);
+    j += 1;
+  }
+  total
+}
+fn main() -> i32 { 0 }`);
+    assert.equal(simdNames(r.ir!).length, 0);
+    // The accumulate loop's own shape is the LCG unroll's grouping (the
+    // two-elements-per-iteration form the fill loops take) — no windows
+    // enter anywhere, which is the law under pin here.
+    assert.equal(whileCount(r.ir!), 2);
   });
 });
 
@@ -620,6 +792,127 @@ describe("vec: exactness", () => {
       ),
     );
     assert.equal(divmin.at(-2), "bad=0");
+  });
+
+  it("the 1..257 sweep is exact when the sibling rides the min-bound law", async () => {
+    // The sibling's count rides its own multi-write local — a count source
+    // the build chase cannot equate with a's — so b proofs nothing and the
+    // min-bound conjunct carries its windows. Same lengths, so the sweep
+    // never traps; the vectorized spelling must answer the scalar twin's
+    // every element on every size, the masked tail's included.
+    const src = `fn main() -> i32 {
+  let mut bad = 0;
+  let mut n = 1;
+  while n <= 257 {
+    let mut a: Array[f32] = Array.new(n, 0.0);
+    let mut nb = n;
+    if nb < 0 { nb = 0; }
+    let mut b: Array[f32] = Array.new(nb, 0.0);
+    let mut c: Array[f32] = Array.new(n, 0.0);
+    let mut d: Array[f32] = Array.new(n, 0.0);
+    let mut i = 0;
+    while i < n {
+      a.set(i, ((i % 17) as f32) / 8.0 - 1.0);
+      b.set(i, ((i % 13) as f32) / 4.0);
+      c.set(i, 0.0);
+      d.set(i, 0.0);
+      i += 1;
+    }
+    let m = a.len();
+    let mut j = 0;
+    while j < m {
+      c.set(j, a.get(j) + b.get(j));
+      j += 1;
+    }
+    let mut k = 0;
+    while k < n {
+      d.set(k, a.get(k) + b.get(k));
+      k += 1;
+    }
+    let mut e = 0;
+    while e < n {
+      if c.get(e) != d.get(e) { bad += 1; }
+      e += 1;
+    }
+    n += 1;
+  }
+  println("bad=\${bad}");
+  0
+}`;
+    const lines = await runMain(src);
+    assert.equal(lines.at(-2), "bad=0");
+  });
+
+  it("the 1..257 reduction sweep accumulates bit-identically (f32 and i32)", async () => {
+    // The reduction's accumulation order is the scalar one — four extracts
+    // chained onto the accumulator per window, then the tail's own
+    // continuation — so the bits must equal the scalar twin's on every size,
+    // odd sizes included (the tail carries the last elements' adds).
+    const src = `fn main() -> i32 {
+  let mut bad = 0;
+  let mut n = 1;
+  while n <= 257 {
+    let mut a: Array[f32] = Array.new(n, 0.0);
+    let mut ai: Array[i32] = Array.new(n, 0);
+    let mut i = 0;
+    while i < n {
+      a.set(i, ((i % 17) as f32) / 8.0 - 1.0);
+      ai.set(i, i * 1664525);
+      i += 1;
+    }
+    let m = a.len();
+    let mut t1: f32 = 0.0;
+    let mut j = 0;
+    while j < m { t1 = t1 + a.get(j); j += 1; }
+    let mut t2: f32 = 0.0;
+    let mut k = 0;
+    while k < n { t2 = t2 + a.get(k); k += 1; }
+    if t1.toBits() != t2.toBits() { bad += 1; }
+    let m2 = ai.len();
+    let mut s1 = 0;
+    let mut j2 = 0;
+    while j2 < m2 { s1 = s1 + ai.get(j2); j2 += 1; }
+    let mut s2 = 0;
+    let mut k2 = 0;
+    while k2 < n { s2 = s2 + ai.get(k2); k2 += 1; }
+    if s1 != s2 { bad += 1; }
+    n += 1;
+  }
+  println("bad=\${bad}");
+  0
+}`;
+    const lines = await runMain(src);
+    assert.equal(lines.at(-2), "bad=0");
+  });
+
+  it("the push-built buffer's vectorized read answers the scalar twin exactly", async () => {
+    const vecSrc = (n: number) => `fn main() -> i32 {
+  let count = ${n};
+  let mut xs: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < count { xs.push(((i % 11) as f32) / 4.0); i += 1; }
+  let mut out: Array[f32] = Array.new(count, 0.0);
+  let m = xs.len();
+  let mut j = 0;
+  while j < m {
+    out.set(j, xs.get(j) * 2.0 - 1.0);
+    j += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut k = 0;
+  while k < ${n} {
+    sum += out.get(k).toBits() as i64;
+    k += 1;
+  }
+  println("\${sum}");
+  0
+}`;
+    const scalarSrc = (n: number) => vecSrc(n).replace("let m = xs.len();", `let m = ${n};`);
+    for (const n of [1, 2, 3, 4, 5, 7, 15, 16, 17, 255, 256, 257, 4096]) {
+      const vec = await runMain(vecSrc(n));
+      const scalar = await runMain(scalarSrc(n));
+      assert.equal(vec.at(-2), scalar.at(-2), `size ${n} diverged`);
+    }
   });
 
   it("separate compilations print identical checksums, odd sizes included", async () => {

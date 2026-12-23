@@ -104,12 +104,21 @@ function rewriteFunc(fn: IrFunc): void {
     if (dst !== undefined && counts[dst] === 1) producerOf.set(dst, { instr, list });
   });
 
-  /** Chase write-once copies to a local: does `local` hold `target`'s value? */
-  const tracesTo = (local: number, target: number): boolean => {
+  /** Chase write-once copies to a local: does `local` hold `target`'s value?
+   * The optional view overrides the function-wide producer tables (the
+   * widened step analysis reads the loop body's own write-once map). */
+  const tracesTo = (
+    local: number,
+    target: number,
+    viewCounts?: number[],
+    viewProducers?: Map<number, { instr: IrInstr; list: IrInstr[] }>,
+  ): boolean => {
+    const cnt = viewCounts ?? counts;
+    const prod = viewProducers ?? producerOf;
     let node = local;
-    for (let s = 0; s <= counts.length; s++) {
+    for (let s = 0; s <= cnt.length; s++) {
       if (node === target) return true;
-      const hit = counts[node] === 1 ? producerOf.get(node) : undefined;
+      const hit = cnt[node] === 1 ? prod.get(node) : undefined;
       if (hit === undefined) return false;
       const ins = hit.instr;
       if (ins.k === "loadLocal") node = ins.src;
@@ -120,11 +129,17 @@ function rewriteFunc(fn: IrFunc): void {
     return false;
   };
 
-  /** Chase write-once copies to an i32 constant. */
-  const constOf = (local: number): number | undefined => {
+  /** Chase write-once copies to an i32 constant (same view override). */
+  const constOf = (
+    local: number,
+    viewCounts?: number[],
+    viewProducers?: Map<number, { instr: IrInstr; list: IrInstr[] }>,
+  ): number | undefined => {
+    const cnt = viewCounts ?? counts;
+    const prod = viewProducers ?? producerOf;
     let node = local;
-    for (let s = 0; s <= counts.length; s++) {
-      const hit = counts[node] === 1 ? producerOf.get(node)?.instr : undefined;
+    for (let s = 0; s <= cnt.length; s++) {
+      const hit = cnt[node] === 1 ? prod.get(node)?.instr : undefined;
       if (hit?.k === "const" && hit.wasm === "i32") {
         const v = Number(hit.value);
         return Number.isInteger(v) ? v : undefined;
@@ -195,7 +210,12 @@ function rewriteFunc(fn: IrFunc): void {
   // ~6500 arms. Every `path.push` pairs with one restore sentinel pushed
   // after the container's child frames, so while a visit runs the path holds
   // exactly its ancestor chain and is restored afterward.
-  const visitLoop = (loop: Extract<IrInstr, { k: "while" }>, list: IrInstr[], loopPos: number) => {
+  const visitLoop = (
+    loop: Extract<IrInstr, { k: "while" }>,
+    list: IrInstr[],
+    loopPos: number,
+    path: { list: IrInstr[]; containerIndex: number }[],
+  ) => {
     if (unrolled >= MAX_UNROLLS_PER_FUNC) return;
 
     // -- condition shape: exactly `k < bound` over plain loads. The bound is
@@ -274,26 +294,61 @@ function rewriteFunc(fn: IrFunc): void {
     //    between the init and the loop is therefore unrolled by the recursive
     //    write collection and rejects the shape when it can touch `k` at any
     //    depth; the sound start is one written by the flat init alone.
+    //
+    //    The item-99 widening: when the loop's own list is exhausted, the
+    //    scan crosses an `if` ancestor with the branch-exclusivity law —
+    //    the shape the loop unswitching emits (each specialized copy is the
+    //    sole loop of its guard arm, its init sitting before the guard).
+    //    Entering the loop's branch means the sibling branch never executes
+    //    on this path, so the sibling's writes to `k` are ignored; the
+    //    parent list resumes at the guard's position, where the same
+    //    first-writer and container-hazard rules apply (a write before the
+    //    guard executes before the loop; a sibling container that can touch
+    //    `k` still refuses). `while` ancestors never cross: a loop nested in
+    //    a loop's body re-enters per outer iteration, and an init written
+    //    above the outer loop leaves the counter at its exit value on every
+    //    re-entry — the constant would be wrong from the second entry on.
     let start: number | undefined;
-    for (let p = loopPos - 1; p >= 0; p--) {
-      const ins = list[p]!;
-      if (ins.k === "if" || ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") {
-        const nested = new Set<number>();
-        collectWrites([ins], nested);
-        if (nested.has(k)) return;
-        continue;
+    {
+      let levelList = list;
+      let levelPos = loopPos;
+      for (let t = path.length - 1; ; t--) {
+        for (let p = levelPos - 1; p >= 0; p--) {
+          const ins = levelList[p]!;
+          if (ins.k === "if" || ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") {
+            const nested = new Set<number>();
+            collectWrites([ins], nested);
+            if (nested.has(k)) return;
+            continue;
+          }
+          if (writerOf(ins) !== k) continue;
+          if (ins.k === "const" && ins.wasm === "i32") {
+            const v = Number(ins.value);
+            if (Number.isInteger(v)) start = v;
+          } else {
+            const val = ins.k === "declareLocal" ? ins.init : ins.k === "storeLocal" ? ins.src : undefined;
+            if (val !== undefined) start = constOf(val);
+          }
+          break;
+        }
+        if (start !== undefined || t < 0) break;
+        const entry = path[t]!;
+        const container = entry.list[entry.containerIndex]!;
+        // Branch exclusivity is an `if` law only: the guard's arms are
+        // mutually exclusive and the loop sits in exactly one of them.
+        if (
+          container.k !== "if" ||
+          (levelList !== container.then && levelList !== container.else)
+        ) {
+          return;
+        }
+        levelList = entry.list;
+        levelPos = entry.containerIndex;
       }
-      if (writerOf(ins) !== k) continue;
-      if (ins.k === "const" && ins.wasm === "i32") {
-        const v = Number(ins.value);
-        if (Number.isInteger(v)) start = v;
-      } else {
-        const val = ins.k === "declareLocal" ? ins.init : ins.k === "storeLocal" ? ins.src : undefined;
-        if (val !== undefined) start = constOf(val);
-      }
-      break;
     }
-    if (start === undefined || Math.abs(start) >= NUM_LIMIT) return;
+    if (start === undefined || Math.abs(start) >= NUM_LIMIT) {
+      return;
+    }
 
     let kWrites = 0;
     let stepPos = -1;
@@ -306,57 +361,92 @@ function rewriteFunc(fn: IrFunc): void {
         return; // a declare of the counter inside the body: not the shape
       }
     }
-    if (kWrites !== 1 || stepPos !== body.length - 1) return;
-    const stepWrite = body[stepPos] as Extract<IrInstr, { k: "storeLocal" }>;
-    const stepBin = counts[stepWrite.src] === 1 ? producerOf.get(stepWrite.src)?.instr : undefined;
-    if (stepBin?.k !== "binop" || stepBin.op !== "add" || stepBin.wasm !== "i32") return;
-    const cl = constOf(stepBin.lhs);
-    const cr = constOf(stepBin.rhs);
-    const one = (v: number | undefined): boolean => v !== undefined && (v | 0) === 1;
-    if (!(one(cr) && tracesTo(stepBin.lhs, k)) && !(one(cl) && tracesTo(stepBin.rhs, k))) {
+    if (kWrites !== 1 || stepPos !== body.length - 1) {
       return;
     }
 
-    // The step's own producer chain: every write-once scalar temp feeding the
-    // step write. The copies drop it (the group advances the counter by 2
-    // once), so anything on the chain must belong to it — the chase stops at
-    // the counter and at multi-write locals, and a chain instruction is only
-    // kept if it is a removable scalar producer.
-    const chain = new Set<IrInstr>([stepWrite]);
-    const chase = new Set<number>([stepWrite.src]);
-    let ok = true;
-    while (chase.size > 0 && ok) {
-      const node = chase.values().next().value as number;
-      chase.delete(node);
-      if (node === k) continue;
-      const hit = counts[node] === 1 ? producerOf.get(node) : undefined;
-      if (hit === undefined) {
-        ok = false;
-        break;
+    /**
+     * The step's producer analysis against one write-once view. The default
+     * view is the function-wide counts/producerOf; the widened view is the
+     * loop BODY's own write-once map — the shape the loop unswitching emits
+     * (each specialized copy carries the original's step temp chain, so the
+     * chain temps are written once per COPY, twice per function, and the
+     * function-wide view refuses them). The body-local view is strictly a
+     * fallback: it only runs where the function-wide view already refused,
+     * so every shape that fires today keeps its exact rewrite.
+     */
+    const analyzeStep = (
+      useBodyView: boolean,
+    ): { chain: Set<IrInstr>; body1: IrInstr[] } | undefined => {
+      const cnt = useBodyView ? bodyCounts : counts;
+      const prod = useBodyView ? bodyProducerOf : producerOf;
+      const stepWrite = body[stepPos] as Extract<IrInstr, { k: "storeLocal" }>;
+      const stepBin = cnt[stepWrite.src] === 1 ? prod.get(stepWrite.src)?.instr : undefined;
+      if (stepBin?.k !== "binop" || stepBin.op !== "add" || stepBin.wasm !== "i32") {
+        return undefined;
       }
-      const ins = hit.instr;
-      const ty = fn.locals[node];
-      if (
-        ty === undefined ||
-        ty.heap ||
-        !ty.isTemp ||
-        ty.wasm !== "i32" ||
-        !(ins.k === "const" || ins.k === "loadLocal" || ins.k === "binop")
-      ) {
-        ok = false;
-        break;
+      const cl = constOf(stepBin.lhs, cnt, prod);
+      const cr = constOf(stepBin.rhs, cnt, prod);
+      const one = (v: number | undefined): boolean => v !== undefined && (v | 0) === 1;
+      if (!(one(cr) && tracesTo(stepBin.lhs, k, cnt, prod)) && !(one(cl) && tracesTo(stepBin.rhs, k, cnt, prod))) {
+        return undefined;
       }
-      chain.add(ins);
-      if (ins.k === "const") continue;
-      if (ins.k === "loadLocal") chase.add(ins.src);
-      else {
-        chase.add(ins.lhs);
-        chase.add(ins.rhs);
+      // The step's own producer chain: every write-once scalar temp feeding
+      // the step write. The copies drop it (the group advances the counter by
+      // 2 once), so anything on the chain must belong to it — the chase stops
+      // at the counter and at multi-write locals, and a chain instruction is
+      // only kept if it is a removable scalar producer.
+      const chain = new Set<IrInstr>([stepWrite]);
+      const chase = new Set<number>([stepWrite.src]);
+      while (chase.size > 0) {
+        const node = chase.values().next().value as number;
+        chase.delete(node);
+        if (node === k) continue;
+        const hit = cnt[node] === 1 ? prod.get(node) : undefined;
+        if (hit === undefined) return undefined;
+        const ins = hit.instr;
+        const ty = fn.locals[node];
+        if (
+          ty === undefined ||
+          ty.heap ||
+          !ty.isTemp ||
+          ty.wasm !== "i32" ||
+          !(ins.k === "const" || ins.k === "loadLocal" || ins.k === "binop")
+        ) {
+          return undefined;
+        }
+        chain.add(ins);
+        if (ins.k === "const") continue;
+        if (ins.k === "loadLocal") chase.add(ins.src);
+        else {
+          chase.add(ins.lhs);
+          chase.add(ins.rhs);
+        }
       }
+      const body1 = body.filter((ins) => !chain.has(ins));
+      if (body1.length < MIN_BODY) return undefined;
+      return { chain, body1 };
+    };
+
+    // The body's own write-once view (the widened fallback's lookup tables).
+    const bodyCounts: number[] = [];
+    const bodyProducerOf = new Map<number, { instr: IrInstr; list: IrInstr[] }>();
+    for (const ins of body) {
+      const w = writerOf(ins);
+      if (w === undefined) continue;
+      bodyCounts[w] = (bodyCounts[w] ?? 0) + 1;
+      if (!bodyProducerOf.has(w)) bodyProducerOf.set(w, { instr: ins, list: body });
     }
-    if (!ok) return;
-    const body1 = body.filter((ins) => !chain.has(ins));
-    if (body1.length < MIN_BODY) return;
+
+    let stepped = analyzeStep(false);
+    if (stepped === undefined) stepped = analyzeStep(true);
+    if (stepped === undefined) {
+      return;
+    }
+    const body1 = stepped.body1;
+    if (body1.length < MIN_BODY) {
+      return;
+    }
 
     // -- the full unroll: a compile-time-constant trip count replaces the ----
     //    loop with straight-line copies. The evidence (lab/firprofile, the
@@ -401,7 +491,9 @@ function rewriteFunc(fn: IrFunc): void {
     // The 2x rewrite needs the bound as a runtime local operand for its
     // grouped-bound prelude; an inline-const bound that the full unroll
     // refused (budget, trip shape) stays an ordinary loop.
-    if (boundLocal === undefined) return;
+    if (boundLocal === undefined) {
+      return;
+    }
 
     unrolled++;
     jobs.push({
@@ -429,7 +521,7 @@ function rewriteFunc(fn: IrFunc): void {
     fr.i++;
     const instr = fr.instrs[pos]!;
     if (instr.k === "while") {
-      visitLoop(instr, fr.instrs, pos);
+      visitLoop(instr, fr.instrs, pos, path);
       path.push({ list: fr.instrs, containerIndex: pos });
       // The restore sentinel goes UNDER the child frames: the stack pops the
       // last-pushed frame first, so a sentinel pushed last would fire before

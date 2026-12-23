@@ -90,16 +90,16 @@ const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 /**
  * The `RHO_WATCH_DEBOUNCE_MS` override: a nonnegative integer in milliseconds,
  * or undefined when unset. A set-but-invalid value is refused — the message is
- * printed and the process exits 1 before anything is watched — the same
- * strict law the command flags keep, never a silent fall-back to the default
- * window.
+ * printed and the process exits 2 before anything is watched (a usage
+ * refusal: the environment is part of the invocation) — the same strict law
+ * the command flags keep, never a silent fall-back to the default window.
  */
 function debounceOverride(): number | undefined {
   const raw = process.env.RHO_WATCH_DEBOUNCE_MS;
   if (raw === undefined) return undefined;
   if (!/^[0-9]+$/.test(raw)) {
     console.error(`error: RHO_WATCH_DEBOUNCE_MS must be a nonnegative integer (milliseconds), found '${raw}'`);
-    process.exit(1);
+    process.exit(2);
   }
   return Math.max(0, parseInt(raw, 10));
 }

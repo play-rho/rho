@@ -92,26 +92,26 @@ describe("rho --explain", () => {
 
   it("an unallocated code refuses, naming the code, a close match and the reserved blocks", () => {
     const r = rho("--explain", "E9999");
-    assert.equal(r.status, 1);
+    assert.equal(r.status, 2);
     assert.match(r.stderr, /error: unknown diagnostic code 'E9999'/);
     assert.match(r.stderr, /allocated codes: /);
     assert.match(r.stderr, /reserved blocks: E03xx, E04xx/);
     // A near miss suggests the real code.
     const near = rho("--explain", "E020");
-    assert.equal(near.status, 1);
+    assert.equal(near.status, 2);
     assert.match(near.stderr, /did you mean 'E0200'\?/);
   });
 
   it("a missing code argument refuses; --explain --help prints the manual paragraph", () => {
     const bare = rho("--explain");
-    assert.equal(bare.status, 1);
+    assert.equal(bare.status, 2);
     assert.match(bare.stderr, /needs a diagnostic code/);
     const help = rho("--explain", "--help");
     assert.equal(help.status, 0);
     assert.match(help.stdout, /rho --explain <CODE>/);
     // One code only.
     const extra = rho("--explain", "E0200", "E0201");
-    assert.equal(extra.status, 1);
+    assert.equal(extra.status, 2);
     assert.match(extra.stderr, /unexpected argument/);
   });
 });

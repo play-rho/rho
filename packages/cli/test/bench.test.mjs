@@ -112,7 +112,7 @@ describe("rho bench — discovery", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "only.test.rho"), "fn main() -> i32 { 0 }\n");
       const result = rhoIn(dir, null, "bench");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /no '\*\.bench\.rho' bench files found under/);
     }));
 
@@ -531,7 +531,7 @@ describe("rho bench — the record and the baseline", () => {
       assert.equal(result.status, 1);
       assert.match(result.stderr, /'broken\.json' is not valid JSON/);
       const missing = rhoIn(dir, mockGate(...HEALTHY), "bench", "--baseline", "nope.json");
-      assert.equal(missing.status, 1);
+      assert.equal(missing.status, 2);
       assert.match(missing.stderr, /'nope\.json' does not exist/);
     }));
 
@@ -551,7 +551,7 @@ describe("rho bench — the record and the baseline", () => {
     inScratch((dir) => {
       writeBenchFile(dir);
       const result = rhoIn(dir, mockGate(...HEALTHY), "bench", "--allow-loaded");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /--allow-loaded only means something beside --baseline/);
     }));
 });

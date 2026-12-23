@@ -128,7 +128,7 @@ describe("rho run: the built-in host serial ports", () => {
       writeFileSync(join(dir, "fixtures", "bad.json"), '{"path": "/dev/x", "baud": 9600}');
       writeFileSync(join(dir, "prog.rho"), ROUNDTRIP);
       const result = rho("run", "--serial-transcripts", join(dir, "fixtures"), join(dir, "prog.rho"));
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /error: .*bad\.json: 'exchanges' must be an array/);
       assert.equal(result.stdout, "");
     }));
@@ -137,7 +137,7 @@ describe("rho run: the built-in host serial ports", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), ROUNDTRIP);
       const result = rho("run", "--serial-transcripts", join(dir, "absent"), join(dir, "prog.rho"));
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /error: --serial-transcripts cannot read/);
     }));
 
@@ -239,7 +239,7 @@ describe("rho run: the built-in host serial ports", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), ROUNDTRIP);
       const result = rho("run", "--wasmtime", "--serial-transcripts", FIXTURES, join(dir, "prog.rho"));
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(
         result.stderr,
         /error: --serial-transcripts applies to the in-process engine only/,

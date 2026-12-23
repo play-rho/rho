@@ -1,0 +1,41 @@
+// title: Vec push-built — the const-bound push loop, then a vectorized reader
+//
+// A const-bound push loop builds the array through presize's rewrite
+// (the pre-sizing `rho_array_new_cap`, the unchecked store per push, the
+// one post-loop length write at offset 12), and the reader loop after it
+// is where the push-built widening bites: the window scan tolerates the
+// builder's shapes in the stretch (the fresh new_cap constructor is
+// length-neutral for every existing object; the offset-12 length write is
+// the builder's own), so the reader's element sites ride the unchecked
+// window. The final scalar sum is the checksum leg.
+//
+// Checksum: the f32 sum over the read-back array, its accumulation order
+// identical under both compilers.
+
+fn main() -> i32 {
+  let count = 2000000;
+  let mut xs: Array[f32] = Array.new();
+  let mut i = 0;
+  let mut state = 424242;
+  while i < count {
+    state = state * 1103515245 + 12345;
+    xs.push(((state >> 16) & 4095) as f32);
+    i += 1;
+  }
+  let mut out: Array[f32] = Array.new(count, 0.0);
+  let n = xs.len();
+  let mut j = 0;
+  while j < n {
+    out.set(j, xs.get(j) * 2.0);
+    j += 1;
+  }
+  let mut s = 0.0;
+  let mut k = 0;
+  let len = out.len();
+  while k < len {
+    s = s + out.get(k);
+    k += 1;
+  }
+  println("checksum ${s}");
+  0
+}

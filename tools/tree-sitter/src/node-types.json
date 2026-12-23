@@ -286,11 +286,11 @@
         "required": false,
         "types": [
           {
-            "type": "associated_length",
+            "type": "_expression",
             "named": true
           },
           {
-            "type": "integer_literal",
+            "type": "associated_length",
             "named": true
           }
         ]
@@ -2039,11 +2039,11 @@
         "required": true,
         "types": [
           {
-            "type": "associated_length",
+            "type": "_expression",
             "named": true
           },
           {
-            "type": "integer_literal",
+            "type": "associated_length",
             "named": true
           }
         ]
@@ -3713,6 +3713,10 @@
         "required": true,
         "types": [
           {
+            "type": "_expression",
+            "named": true
+          },
+          {
             "type": "_type_expression",
             "named": true
           }
@@ -3740,6 +3744,16 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_type_expression",
             "named": true
           }
         ]

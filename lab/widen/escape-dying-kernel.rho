@@ -1,0 +1,38 @@
+// title: Escape dying-container move — the enum payload's consuming read
+//
+// A hot churn loop whose boxed enum dies right after its string payload
+// feeds an owning call: the payload read is the consuming read the
+// dying-container move admits (the whole container as a consume still
+// refuses — the widening takes the field, not the object). Under the base
+// compiler each iteration allocates the enum and dup/drops its payload
+// through the dispatch; under the widened compiler the tag and payload
+// ride frame slots and rc-insert's last-use discipline moves the payload
+// into the call. The merge (the if-chosen variant) and the match dispatch
+// ride the boxed-enum widening's slots.
+//
+// Checksum: exact integer arithmetic over the consumed payloads.
+
+enum Named {
+  Point(i32),
+  Tagged(string, i32),
+}
+
+fn lenOf(s: string) -> i32 {
+  s.len()
+}
+
+fn main() -> i32 {
+  let n = 500000;
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    let m = if i % 3 == 0 { Named.Point(i) } else { Named.Tagged("xyz", i) };
+    match m {
+      Named.Point(v) => { acc += v as i64; }
+      Named.Tagged(s, v) => { acc += (lenOf(s) + v) as i64; }
+    }
+    i += 1;
+  }
+  println("checksum ${acc}");
+  0
+}
