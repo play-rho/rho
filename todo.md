@@ -559,33 +559,6 @@ the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
 
 
-### 99. The pass widenings
-
-**Why.** Each pass refuses shapes it could take, and the lab notes record
-the counts: hoist stage B (the header-neutral `allocStruct`/`allocEnum`/
-`allocClosure`/`concatN`/`storeField` calls, 1,256 pairs qualify) and
-stage C (per-receiver scans, 1,629 pairs — sound, "recorded, not landed");
-the counting-loop unrolls do not take unswitch's loops (the counter init
-sits outside the guard `if` and the init scan is same-list); the
-vectorizer refuses push-built buffers, two-receiver alias pairs and
-horizontal reductions; escape promotion refuses boxed enums, a borrowed
-field read as a mut receiver, whole-value moves between promoted locals,
-branch-select merges and the dying-container move.
-
-**Change.** Five widenings, each with its own proof, pins and A/B:
-hoist B then C; the unroll init scan across the unswitch guard; vec's
-push-built length tracking (through `rho_array_new_cap` + push), the
-alias-aware receiver pair and the horizontal add; escape's boxed-enum
-shape (a tag slot plus per-variant payload slots, with item 63's layout
-record), the field-read receiver, the whole-value move, the branch-select
-merge and the dying-container move.
-
-**Acceptance.** `lab/results/widenings.json` with one block per widening
-on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
-push-built kernel, the enum-churn kernel); every refusal that stays
-refused keeps its byte-identical pin; the compile-scaling pins hold.
-
-
 **Why.** Phases 2.5–3 landed (the lab note, `lab/notes/threads.md`, carries
 them: the futex patterns as documented library shapes in `std/atomic` —
 the handoff, the generation counter, the reusable sense-reversing barrier
@@ -1215,7 +1188,6 @@ Wave 3 — the language
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  99 widenings ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation

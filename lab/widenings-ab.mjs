@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * The pass-widenings A/B (item 99, lab/results/widenings.json): one block
+ * The pass-widenings A/B (lab/results/widenings.json): one block
  * per widening on its kernel, the era compilers per the strascii pattern —
- * one process loads the BASE compiler dist (master 7484f04f) and the POST
+ * one process loads the BASE compiler dist (master at the lane's merge;
+ * the --base path names the commit) and the POST
  * compiler dist (this lane), then alternates work between them so both
  * sides share the machine's load window.
  *

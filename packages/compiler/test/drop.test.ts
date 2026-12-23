@@ -620,7 +620,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8858, sha256: "ea361f47baff3d12a0a962c41faa54f05fd0880b840357fe8647de21abfa12c6" },
+`, bytes: 8858, sha256: "194baefa4c182b1495357189682176470e2c36d8c96a2d3dfe1a1dd42a4c29af" },
   ];
 
   for (const pin of PINS) {

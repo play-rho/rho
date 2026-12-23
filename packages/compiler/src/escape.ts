@@ -9,11 +9,13 @@
  * locals machinery already lays, so there is no header to initialize, no
  * `rho_alloc`/`rho_drop` cycle, no RC traffic on the container, and no
  * address for anything to observe. (Scalar tuples and inline enums were
- * already allocation-free group shapes before this pass; boxed enums are
- * not promoted — see the refusal list.)
+ * already allocation-free group shapes before this pass; boxed enums
+ * promote through the enum widening below.)
  *
  * The qualification law, per candidate local (a heap struct binding whose
- * value arrives from an `allocStruct`), clause by clause. A false refusal
+ * value arrives from an `allocStruct`, or — the enum widening — a boxed
+ * enum binding whose value arrives from an `allocEnum`), clause by clause.
+ * A false refusal
  * only leaves today's heap path in place; any false admission would hand a
  * dangling slot a read, so every clause refuses:
  *
