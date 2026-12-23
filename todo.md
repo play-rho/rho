@@ -86,24 +86,6 @@ column is the memory of the alternative, for the implementer only.
 | Source maps and DWARF | see Debugging | — |
 | The Deno target | not a target; the engines the matrix measures are Chrome, Firefox, Safari, Node, wasmtime (and JSC/SpiderMonkey in the lab) | a sixth host to shim, test and publish before five are measured |
 
-## 51. The site's pages for the libraries' modules
-
-**Why.** The site has no reference pages for `@rho-libs` modules — its
-unit pages cover the std tree — so a search for a sub-module name (`vec`,
-`png`, `histogram`) cannot land on a sub-module's page there, although
-`rho doc` already renders those pages (`rho doc graphics/linalg/vec`,
-`rho doc graphics/image/png`).
-
-**Change.** The site renders the libraries' module pages through the same
-module tree `rho doc` draws — naturally with item 55's site work, not as
-a stand-alone surface — and its search index carries the libraries'
-module names.
-
-**Acceptance.** A search for `vec`, `png` or `histogram` lands on that
-sub-module's page; the pages' signatures and doc comments are generated
-from the package's sources as the std pages' are; the site's test pins
-the libraries' pages and their search entries.
-
 ## 52. The ABI — phase 5
 
 **Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
@@ -157,30 +139,6 @@ bit-identical to the all-source build; an instantiation missing from a
 package's `[lib.instantiate]` list is refused by code with both fixes in
 the message; a type described by two separately compiled modules
 resolves to one id. The spec's *in flight* notes are gone.
-
-## 55. The std's packages — the placement remainder
-
-**Why.** The package catalog is in the tree (`spec/versions.md` states the
-law), and the three host bindings have moved: `webgl`, `webcodecs` and
-`webgpu` are units of `@rho-libs/web` beside canvas, webaudio and serial,
-so a std-only project installs no host binding's source. What the move
-left behind is the site: the std index still carries the three as std
-units (their taglines are `std.unit.*` keys), the web package has no page
-of its own, and the playground's std layer names no web unit.
-
-**Change.** The site follows the move: the three taglines leave the std
-index for a web package page, the site's per-package chunks gain the web
-package, the playground's std layer offers the web units as a dependency,
-and the libraries' module pages render through the same module tree `rho
-doc` already draws — the clause item 51 leaves open.
-
-**Acceptance.** A project depending on nothing but std installs no host
-binding's sources (the packages test's acceptance project); the web
-package's manifest names its units; the site has a web package page
-carrying the three units and the std index no longer lists them; the
-playground compiles a program importing `web/webgl`; a sub-module of a
-library has a page on the site; the capability page's host-group rows are
-unchanged.
 
 ## Runtime and system services
 
@@ -1090,6 +1048,26 @@ Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   (borrowRecv, three value pins), the A/B in
   lab/results/slice-window-ab.json.
 
+Landed — 55 and 51: the placement remainder, the site follows the
+  packages law. The std index lists no host binding: webgl, webcodecs
+  and webgpu are @rho-libs/web units beside canvas, webaudio and
+  serial, their taglines moved off the std copy layer, so a std-only
+  project installs no host binding's source (the packages test's
+  acceptance project, the web package's manifest naming its units).
+  The libraries have their own site surface: /libs/ indexes the
+  packages, /libs/<pkg>/ carries each package's modules, and every
+  module and sub-module renders a generated reference page through the
+  same rho doc pipeline the std pages run — the signatures, doc
+  sections and the full source panel generate from the package sources;
+  the search index carries every libs route plus one exact-title entry
+  per sub-module (vec, png, histogram land on their pages); a
+  sub-module page is a read-only namespace slice (no playground door,
+  no shipped composite). The playground's std layer offers the
+  @rho-libs modules as a dependency (a project importing web/webgl
+  compiles) and its ?std= door opens a lib route. The capability page's
+  host-group rows unchanged. The law in packages/site/README.md, the
+  pins in packages/site/test/site.test.mjs and tools/packages.test.mjs.
+
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code
 
@@ -1111,8 +1089,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
-  55 the site follows the placement ·
   112 LSP surface · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·
-  123's document pass · 51 the libraries' module pages
+  123's document pass
 ```

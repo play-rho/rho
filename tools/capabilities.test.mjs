@@ -600,7 +600,7 @@ describe("capabilities: the playground marking's content law", () => {
     // playground refuses at instantiate, and the badge names the group
     // the refusal names. `std/io` itself went pure with the trait seam:
     // its programs run here against the in-memory adapters. The serial
-    // unit moved to @rho-libs/web (item 55's catalog), whose modules the
+    // unit moved to @rho-libs/web (the catalog), whose modules the
     // playground serves none of — the cannot-resolve diagnostic names the
     // package instead. The simd rows run: the committed browser row
     // answers yes to the tier, so no unit is refused by tier today. The

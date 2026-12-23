@@ -38,6 +38,7 @@ import { CHEATSHEET_COPY } from "../src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
 import { STD_COPY } from "../src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "../src/assets/std-unit-copy.ts";
+import { LIBS_COPY } from "../src/assets/libs-copy.ts";
 import { SPEC_COPY } from "../src/assets/spec-copy.ts";
 import { STYLE_COPY } from "../src/assets/style-copy.ts";
 import { ABI_COPY } from "../src/assets/abi-copy.ts";
@@ -46,6 +47,14 @@ import { API_COPY } from "../src/assets/api-copy.ts";
 // The unit pages' per-unit layer is generated (prepare.mjs writes it next
 // to the pages' bodies); the tests read it like any hand-written layer.
 import { STD_UNIT_PAGES_COPY } from "../app/data/generated/std-unit-copy.ts";
+// The libraries' per-route layer (the package pages' and the modules'
+// generated titles and metas) and the route manifest, generated beside the
+// bodies they serve.
+import { LIBS_PKG_PAGES_COPY, LIB_UNIT_PAGES_COPY } from "../app/data/generated/libs-unit-copy.ts";
+import LIBS_MANIFEST from "../app/data/generated/libs-manifest.json" with { type: "json" };
+// The libraries' routes, the packages' pages and the modules' and
+// sub-modules' reference pages alike (route spells without the libs/ root).
+const LIBS_UNIT_ROUTES = LIBS_MANIFEST.routes;
 // The playground's embedded std sources: the bytes a ?std= link's arrival
 // resolves std imports through (std-embed.ts serves this module lazily).
 import { STD_SOURCES } from "../app/data/generated/std-sources.ts";
@@ -232,6 +241,22 @@ const PAGES = [
     path: `std/${unit}/index.html`,
     layers: [SHARED_COPY, STD_UNIT_COPY, STD_UNIT_PAGES_COPY],
   })),
+  // The extension libraries' pages: the packages index and one page per
+  // package (chrome + LIBS_COPY + the generated per-package layer), then
+  // the modules' and sub-modules' generated reference pages (the std
+  // unit pages' frame copy serves their section labels; LIBS_COPY carries
+  // the libs chrome and the taglines; the per-route layer the titles).
+  { path: "libs/index.html", layers: [SHARED_COPY, LIBS_COPY, STD_COPY] },
+  ...LIBS_MANIFEST.packages.map((pkg) => ({
+    path: `libs/${pkg}/index.html`,
+    layers: [SHARED_COPY, LIBS_COPY, STD_COPY, STD_UNIT_COPY, LIBS_PKG_PAGES_COPY],
+  })),
+  ...LIBS_UNIT_ROUTES.filter((route) => !LIBS_MANIFEST.packages.includes(route.slice("libs/".length))).map(
+    (route) => ({
+      path: `${route}/index.html`,
+      layers: [SHARED_COPY, STD_UNIT_COPY, LIBS_COPY, LIB_UNIT_PAGES_COPY],
+    }),
+  ),
   { path: "api/index.html", layers: [SHARED_COPY, API_COPY] },
   { path: "bench/index.html", layers: [SHARED_COPY, BENCH_COPY] },
   { path: "changelog/index.html", layers: [SHARED_COPY, CHANGELOG_COPY] },
@@ -684,10 +709,17 @@ describe("built website", () => {
     // carried the exact-op family's per-item examples onto the page.
     // unit page) — then 101 since the numeric-levers landing's std/math
     // per-item examples joined (this leg rides the Chrome-needing file and
-    // went unrun on that landing; the drift healed here naming the mover).
+    // went unrun on that landing; the drift healed here naming the mover),
+    // 102 since browseseam90's clock examples joined (item 90's sleep
+    // floor-law fence rides here per-item, its sibling the unit page;
+    // net's intro fence rides net's own page — the same unrun leg, healed
+    // together), and 110 since the real-time, atomics and cancellation
+    // landings' doc examples joined (std/atomic's orderings fences,
+    // std/parallel's chunk and cancellation fences — the same unrun leg,
+    // healed here naming the mover).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 101, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 110, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -814,9 +846,13 @@ describe("built website", () => {
       const files = new Map();
       const unit = query.get("std");
       if (unit !== null) {
+        // A std unit rides its bare stem (the door spells `import
+        // "std/<stem>";`); a library module rides its import route
+        // (`import "web/webgl";`) — the embedded record keys both.
         assert.ok(STD_SOURCES[unit] !== undefined, `a ?std= link names no shipped unit: '${unit}'`);
-        files.set("main.rho", `import "std/${unit}";\n\nfn main() -> i32 {\n  0\n}\n`);
-        files.set(`std/${unit}.rho`, STD_SOURCES[unit]);
+        const route = unit.includes("/") ? unit : `std/${unit}`;
+        files.set("main.rho", `import "${route}";\n\nfn main() -> i32 {\n  0\n}\n`);
+        files.set(`${route}.rho`, STD_SOURCES[unit]);
         return { files, std: true };
       }
       const code = query.get("code");
@@ -896,26 +932,30 @@ describe("built website", () => {
     }
     // The unique-payload totals: the landing's, guide's and spec's cards,
     // the gallery, the api fences, the bench kernels and the std fences'
-    // programs, plus one ?std= arrival per shipped std unit. The sweep
-    // compiled every payload clean above; these totals keep it from
-    // quietly asserting nothing. They move when a page's card set moves, a
-    // std unit joins or an example joins the gallery: the threads tier's
-    // two examples (90-parallel-filter.rho and 91-ring-pipeline.rho) joined
-    // the gallery with their own group's two card payloads, and the 394
-    // recording had already drifted to 398 on master's tip before
-    // them (the sweep's link set moved without the pin at the last two
-    // landings); the union's std/omap unit then joined the shipped set —
-    // 39 units, its ?std= arrival and its fences riding the same sweep —
-    // and the file seam's three tools (87-cat, 88-wc, 89-grep) joined the
-    // gallery with their own group's three card payloads (+3). The unionheal
-    // gate measures 421 unique payloads, 39 ?std= arrivals and 41
-    // multi-file arrivals (2 project cards + the 39 unit arrivals); 433
-    // since the numeric-levers landing's std/math doc examples joined (the
-    // sweep rides the Chrome-needing file and went unrun on that landing;
-    // the drift healed here naming the mover).
-    assert.equal(stdPayloads, 39, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 433, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 41, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // programs, plus one ?std= arrival per shipped std unit — and, since
+    // the libraries' pages landed, one ?std= arrival per
+    // importable library module. The sweep compiled every payload
+    // clean above; these totals keep it from quietly asserting nothing.
+    // They move when a page's card set moves, a std unit joins, a library
+    // page joins or an example joins the gallery: the recording stood at
+    // 433/39/41 when std/omap was the newest unit (the numeric-levers
+    // landing's math examples joined before that, the file seam's three
+    // tools before it); std/net's page (the browseseam90 lane) then moved
+    // the std arrivals to 40 — the pin rode the Chrome-needing file and
+    // went unrun on that landing, and the drift healed here naming the
+    // mover — this lane's libraries' pages moved the totals to 654/75/
+    // 77: 35 module source-panel arrivals (a sub-module is not an
+    // importable unit — the namespace law merges a directory module's
+    // sub-modules at the parent — so its page opens no door), the pages'
+    // doc fences' programs riding the same unique set, the multi-file
+    // count the arrivals' two-file shape (77 = 2 project cards + 75 ?std=
+    // projects) — and the real-time, atomics and cancellation landings'
+    // fences and cards joined on master after, on the pages' existing
+    // units (no new ?std= arrival): the sweep reads 670 here, the drift
+    // healed naming the mover.
+    assert.equal(stdPayloads, 75, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 670, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 77, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -1226,12 +1266,12 @@ describe("built website", () => {
     // first tagline-shaped line in the file's top region — the classic
     // `// <unit> — ...` header line, or the docverb module doc run's
     // `/// <unit> — ...` first line (a `// version:` line carries no
-    // em-dash and never matches).
-    const taglineOf = (unit) => {
-      // The unit's composite (a file module's own text, a directory
-      // module's files joined entry first): the embedded std sources
-      // carry it under the bare stem, the same text prepare.mjs parses.
-      const lines = STD_SOURCES[unit].split("\n");
+    // em-dash and never matches). The continuation joins the sentence's
+    // wrapped lines, then the tagline is cut at its FIRST sentence end —
+    // a tagline is one sentence, however many source lines it wraps
+    // across.
+    const taglineOf = (source, unit) => {
+      const lines = source.split("\n");
       let at = -1;
       let opener = "//";
       for (let i = 0; i < Math.min(lines.length, 8); i++) {
@@ -1249,25 +1289,50 @@ describe("built website", () => {
       let tagline = header[2];
       for (
         let j = at + 1;
-        j < at + 3 && j < lines.length && lines[j].startsWith(prefix) && !/[.!?]["']?$/.test(tagline);
+        j < at + 9 && j < lines.length && lines[j].startsWith(prefix) && !/[.!?]["']?$/.test(tagline);
         j++
       ) {
         tagline += ` ${lines[j].slice(prefix.length).trim()}`;
       }
-      if (!/[.!?]["']?$/.test(tagline)) {
-        const cut = tagline.search(/[.!?]["']?\s/);
-        if (cut > 0) tagline = tagline.slice(0, cut + 1);
-      }
+      const cut = tagline.search(/[.!?]["']?\s/);
+      if (cut > 0) tagline = tagline.slice(0, cut + 1);
       return tagline;
     };
     for (const unit of STD_UNITS) {
-      const parsed = taglineOf(unit);
+      const parsed = taglineOf(STD_SOURCES[unit], unit);
       assert.ok(parsed !== undefined, `std/${unit}.rho lost its '// <unit> — …' (or '/// <unit> — …') tagline header`);
       assert.equal(
         STD_COPY.en[`std.unit.${unit}`],
         parsed,
         `std.unit.${unit}'s English tagline drifted from std/${unit}.rho's header — ` +
           "sync the copy layer (and its Chinese) before the page flashes the old wording",
+      );
+    }
+    // The libraries' taglines pin the same way, against the modules' own
+    // headers: LIBS_COPY's `lib.tagline.<route>` keys must equal the parse
+    // (the package pages' cards and the module pages' ledes ship it; the
+    // generated per-route layer derives its zh from the same keys). A
+    // sub-module's key (`lib.tagline.<pkg>/<mod>/<sub>`) pins its own
+    // mod.rho's header the same way — the lede and the parent's sub-modules
+    // section show exactly that text.
+    const libSourceOf = (route) => {
+      const [pkg, mod, sub] = route.split("/");
+      const dir = join(SITE, "..", "..", "packages", "rho-libs", pkg, ...(sub === undefined ? [] : [mod]));
+      const stem = sub ?? mod;
+      const flat = join(dir, `${stem}.rho`);
+      if (existsSync(flat)) return readFileSync(flat, "utf8");
+      return readFileSync(join(dir, stem, "mod.rho"), "utf8");
+    };
+    for (const route of LIBS_UNIT_ROUTES) {
+      const bare = route.slice("libs/".length);
+      if (!bare.includes("/")) continue; // a package page names no module tagline
+      const parsed = taglineOf(libSourceOf(bare), bare.slice(bare.lastIndexOf("/") + 1));
+      assert.ok(parsed !== undefined, `${bare} lost its '// <name> — …' (or '/// <name> — …') tagline header`);
+      assert.equal(
+        LIBS_COPY.en[`lib.tagline.${bare}`],
+        parsed,
+        `lib.tagline.${bare}'s English tagline drifted from the module's own header — ` +
+          "sync LIBS_COPY (and its Chinese) before the page flashes the old wording",
       );
     }
   });
@@ -1343,6 +1408,21 @@ describe("built website", () => {
           typeof STD_SOURCES[`${pkg}/${mod}`] === "string",
           `the embedded sources must carry the library module ${pkg}/${mod}`,
         );
+        // A sub-module is not an importable unit (the namespace law merges
+        // a directory module's sub-modules at the parent), so the record
+        // and the shipped copies carry no sub route — a hand-typed sub
+        // import answers the planner's clean refusal.
+        for (const sub of LIBS_MANIFEST.subs[`${pkg}/${mod}`] ?? []) {
+          assert.equal(
+            STD_SOURCES[`${pkg}/${mod}/${sub}`],
+            undefined,
+            `the embedded sources must not carry the sub-module route ${pkg}/${mod}/${sub}`,
+          );
+          assert.ok(
+            !existsSync(join(DIST, "assets/std", pkg, mod, `${sub}.rho`)),
+            `a sub-module copy shipped under assets/std/${pkg}/${mod}/${sub}.rho`,
+          );
+        }
       }
     }
   });
@@ -1369,6 +1449,9 @@ describe("built website", () => {
       ["docs/interop/", "Interop"],
       ["docs/examples/", "Examples"],
       ["std/", "Std"],
+      ["libs/", "Libs"],
+      ["libs/web/", "Libs"],
+      ["libs/web/webgl/", "Libs"],
       ["api/", "API"],
       ["bench/", "Bench"],
       ["changelog/", "Changelog"],
@@ -1401,6 +1484,34 @@ describe("built website", () => {
     const iterImpls = entries.filter((entry) => entry.u.startsWith("std/iter/#impl-"));
     assert.ok(iterImpls.length > 0, "std/iter's impl blocks are not searchable");
     assert.match(iterImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
+    // The libraries' module tree is searchable: every
+    // module route carries a page entry whose title names it, and the
+    // sub-module names land on the SUB-MODULE'S page — the parent's
+    // submod-<name> entry redirects there, so the exact-title match for
+    // `vec`, `png` or `histogram` is the sub-module's own URL.
+    for (const [route, label] of [
+      ["libs/graphics/", "graphics"],
+      ["libs/graphics/image/", "image"],
+      ["libs/graphics/linalg/", "linalg"],
+      ["libs/web/", "web"],
+      ["libs/web/webgl/", "webgl"],
+    ]) {
+      const entry = byUrl.get(route);
+      assert.ok(entry !== undefined, `no search entry for the ${route} page`);
+      assert.ok(entry.t.includes(label.replace(/\/$/, "")), `the ${route} entry's title lost the module's name`);
+      assert.equal(entry.p, "Libs", `the ${route} entry carries the wrong page label`);
+    }
+    for (const [name, route] of [
+      ["vec", "libs/graphics/linalg/vec/"],
+      ["png", "libs/graphics/image/png/"],
+      ["histogram", "libs/graphics/image/histogram/"],
+    ]) {
+      const exact = entries.filter((entry) => entry.t.toLowerCase() === name);
+      assert.ok(
+        exact.some((entry) => entry.u === route),
+        `the exact-title match for '${name}' must land on ${route}, got: ${exact.map((entry) => entry.u).join(", ") || "(none)"}`,
+      );
+    }
     // An item entry leads with the item's signature: a query naming a
     // parameter or a return type matches the entry, and the exact-title
     // rule (the client ranks exact matches first) has exactly one entry to
@@ -1522,9 +1633,11 @@ describe("built website", () => {
     for (const source of ["pub fn scaled(n: i32) -> i32", 'import "geometry";', "pub fn triangle(base: i32, height: i32) -> i32"]) {
       assert.ok(interopPlain.includes(source), `the plugin section misses the project's own source line: ${source}`);
     }
-    // The generated declarations file, verbatim from the plugin.
+    // The generated declarations file, verbatim from the plugin (the
+    // declarations read Promise throughout — the loader awaits the
+    // instantiation, so every export is an async row).
     assert.ok(
-      interop.includes("export declare const scaled: (n: number) =&gt; number;"),
+      interop.includes("export declare const scaled: (n: number) =&gt; Promise&lt;number&gt;;"),
       "the plugin section does not carry the generated app.rho.d.ts",
     );
     assert.ok(
@@ -1544,10 +1657,10 @@ describe("built website", () => {
     // NAV2, re-pinned once for the rewrite plan's destinations: the nav
     // is one chrome-level structure (topbar.tsx's NAV_ITEMS) — two
     // disclosure groups (Docs: the hub section's ten pages; Lib: the
-    // reference's three) and three direct links (Playground, Changelog,
-    // Repo), identical on every page. The pins below read the prerendered
-    // markup, so a per-page divergence cannot come back. The playground is
-    // a full-app page with no nav.
+    // reference's four — std, the libraries' pages, api, bench) and three
+    // direct links (Playground, Changelog, Repo), identical on every page.
+    // The pins below read the prerendered markup, so a per-page divergence
+    // cannot come back. The playground is a full-app page with no nav.
     const GROUPS = [
       [
         "docs",
@@ -1564,7 +1677,7 @@ describe("built website", () => {
           "nav.examples",
         ],
       ],
-      ["lib", ["nav.std", "nav.api", "nav.bench"]],
+      ["lib", ["nav.std", "nav.libs", "nav.api", "nav.bench"]],
     ];
     const LINKS = ["nav.playground", "nav.changelog", "nav.github"];
     const GROUP_OF = Object.fromEntries(GROUPS.flatMap(([id, members]) => members.map((key) => [key, id])));
@@ -1582,6 +1695,8 @@ describe("built website", () => {
       "docs/examples/": "nav.examples",
       "std/": "nav.std",
       ...Object.fromEntries(STD_UNITS.map((unit) => [`std/${unit}/`, "nav.std"])), // a unit's page marks Std, as the spec/style route marks Style
+      "libs/": "nav.libs",
+      ...Object.fromEntries(LIBS_UNIT_ROUTES.map((route) => [`${route}/`, "nav.libs"])), // a package's or a module's page marks Libs
       "api/": "nav.api",
       "bench/": "nav.bench",
       "changelog/": "nav.changelog",
@@ -1615,6 +1730,7 @@ describe("built website", () => {
           "nav.playground",
           "nav.group.lib",
           "nav.std",
+          "nav.libs",
           "nav.api",
           "nav.bench",
           "nav.changelog",
@@ -2063,9 +2179,10 @@ describe("built website", () => {
 
   it("the api page exists, is in every doc nav, and is generated from the real sources", () => {
     const html = readFileSync(join(DIST, "api/index.html"), "utf8");
-    // Every doc page's nav carries the api page right after std inside the
-    // reference group (pinned member-for-member by the shared-navigation
-    // test above); this test re-states the adjacency on the flat key list.
+    // Every doc page's nav carries the reference group with std, then the
+    // libs index (siteplace55 placed it between std and the per-item api),
+    // then api (pinned member-for-member by the shared-navigation test
+    // above); this test re-states the adjacency on the flat key list.
     for (const { path } of PAGES) {
       if (path.startsWith("playground")) continue;
       const page = readFileSync(join(DIST, path), "utf8");
@@ -2074,20 +2191,24 @@ describe("built website", () => {
       const keys = [...topbar[1].matchAll(/data-i18n="(nav\.[a-z.]+)"/g)].map((m) => m[1]);
       assert.ok(keys.includes("nav.api"), `${path} does not link the api page`);
       const stdAt = keys.indexOf("nav.std");
+      const libsAt = keys.indexOf("nav.libs");
       const apiAt = keys.indexOf("nav.api");
-      assert.ok(stdAt !== -1 && apiAt === stdAt + 1, `${path}: the api entry must follow std`);
+      assert.ok(
+        stdAt !== -1 && libsAt === stdAt + 1 && apiAt === stdAt + 2,
+        `${path}: the nav must run std, libs, api`,
+      );
     }
     // One section per std unit plus the builtins section, and a toc chip
     // each. The list must equal the shipped @play-rho/std units member for
-    // member — it moves exactly when a std unit joins or leaves (stream
-    // and fs, the io90 split's fd and file seams, are the newest, with
-    // omap the ordered map before them), and
+    // member — it moves exactly when a std unit joins or leaves (net, the
+    // browseseam90 socket seam, is the newest, with stream and fs the io90
+    // split's fd and file seams and omap the ordered map before them), and
     // the std page's cards, the api switch's counts and the unit chunks
     // read the same generated manifest.
     const units = [
       "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "fs", "hash",
-      "hex", "io", "iter", "json", "log", "math", "memory", "omap", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-      "sort", "stream", "test", "text", "time", "toml", "unicode", "wasm",
+      "hex", "io", "iter", "json", "log", "math", "memory", "net", "omap", "parallel", "parse", "process", "props", "random", "regex",
+      "securerandom", "simd", "sort", "stream", "test", "text", "time", "toml", "unicode", "wasm",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2239,6 +2360,188 @@ describe("built website", () => {
     const labelCount = [...index.matchAll(/data-i18n="std\.group\./g)].length;
     assert.ok(groupCount === labelCount && groupCount >= 7, `the std index lost its unit groups (${groupCount})`);
     assert.ok(!index.includes("github.com"), "the std index links GitHub");
+  });
+
+  it("the libraries' pages exist, are generated from the package sources, and the std index no longer lists the host bindings", () => {
+    // Items 51 and 55: the module tree `rho doc` draws over the @rho-libs
+    // packages renders as real site pages — the packages index, one page
+    // per package (the web package page among them), one
+    // generated reference page per module and per sub-module, built from
+    // the package sources exactly as the std pages' are — and the search
+    // index carries the routes (the search test pins vec/png/histogram).
+    // The placement's other face: the std index lists no moved unit — the
+    // webgl, webcodecs and webgpu cards live on the web package page now —
+    // and no stale std page route survives for a moved unit.
+    const pkgDesc = new Map(
+      LIBS_MANIFEST.packages.map((pkg) => [
+        pkg,
+        JSON.parse(readFileSync(join(SITE, "..", "..", "packages", "rho-libs", pkg, "package.json"), "utf8"))
+          .description,
+      ]),
+    );
+    // The packages index: one card per package, its description the
+    // package.json's own, its link the package page.
+    const indexHtml = readFileSync(join(DIST, "libs/index.html"), "utf8");
+    const index = /<main[^>]*>([\s\S]*?)<\/main>/.exec(indexHtml)[1];
+    const cards = [...index.matchAll(/<a class="std-unit-card" href="([^"]+)">([\s\S]*?)<\/a>/g)];
+    assert.deepEqual(
+      cards.map(([, href]) => href),
+      LIBS_MANIFEST.packages.map((pkg) => `${pkg}/`),
+      "the /libs index's cards are not one per package in the catalog's order",
+    );
+    for (const pkg of LIBS_MANIFEST.packages) {
+      assert.ok(index.includes(pkgDesc.get(pkg)), `the /libs index lost @rho-libs/${pkg}'s description`);
+    }
+    // The web package page carries the six modules — the three moved
+    // bindings among them — with their taglines and links; every other
+    // package page carries its catalog modules; no page links GitHub.
+    const WEB_MODULES = ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"];
+    for (const pkg of LIBS_MANIFEST.packages) {
+      const html = readFileSync(join(DIST, "libs", pkg, "index.html"), "utf8");
+      const main = /<main[^>]*>([\s\S]*?)<\/main>/.exec(html)[1];
+      for (const mod of LIB_MODULES.find(([name]) => name === pkg)[1]) {
+        assert.ok(main.includes(`href="${mod}/"`), `libs/${pkg}'s page misses the ${mod} card's link`);
+        assert.ok(
+          main.includes(`data-lib-unit="${pkg}/${mod}"`),
+          `libs/${pkg}'s ${mod} card lost its tagline key`,
+        );
+        assert.ok(
+          LIBS_COPY.en[`lib.tagline.${pkg}/${mod}`] !== undefined,
+          `LIBS_COPY carries no lib.tagline.${pkg}/${mod} for the card's hydration`,
+        );
+      }
+      assert.ok(!main.includes("github.com"), `libs/${pkg}'s page links GitHub`);
+      assert.match(
+        html,
+        new RegExp(`<title>@rho-libs/${pkg} — the rho extension libraries</title>`),
+        `libs/${pkg}'s page has no package title`,
+      );
+    }
+    for (const mod of WEB_MODULES) {
+      const html = readFileSync(join(DIST, "libs/web", mod, "index.html"), "utf8");
+      assert.match(
+        html,
+        new RegExp(`<title>web/${mod} — the rho extension libraries</title>`),
+        `web/${mod}'s page has its own title`,
+      );
+    }
+    // The generated reference pages: every module route carries one
+    // anchored entry per pub fn its source declares, its source panel
+    // naming the module's path, and the playground door (?std=<route>).
+    // The sub-module pages (`graphics/linalg/vec`, `graphics/image/png`,
+    // `graphics/image/histogram`) are real pages of the same shape.
+    for (const route of LIBS_UNIT_ROUTES) {
+      const bare = route.slice("libs/".length);
+      if (LIBS_MANIFEST.packages.includes(bare)) continue; // package pages checked above
+      const html = readFileSync(join(DIST, route, "index.html"), "utf8");
+      const main = /<main[^>]*>([\s\S]*?)<\/main>/.exec(html)[1];
+      const [pkg, mod, sub] = bare.split("/");
+      const dir = join(SITE, "..", "..", "packages", "rho-libs", pkg, ...(sub === undefined ? [] : [mod]));
+      const stem = sub ?? mod;
+      const flat = join(dir, `${stem}.rho`);
+      const source = existsSync(flat) ? readFileSync(flat, "utf8") : readFileSync(join(dir, stem, "mod.rho"), "utf8");
+      let fnCount = 0;
+      for (const [, name] of source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=[[(])/gm)) {
+        fnCount += 1;
+        assert.ok(
+          html.includes(`id="fn-${name}"`) && html.includes(`href="#fn-${name}"`),
+          `libs/${bare}'s page misses pub fn ${name}'s anchored entry or toc link`,
+        );
+      }
+      assert.ok(html.includes('<details class="std-src">'), `libs/${bare}'s page has no source panel`);
+      const pathLabel = sub !== undefined || existsSync(join(dir, stem, "mod.rho")) ? `${bare}/` : `${bare}.rho`;
+      assert.ok(
+        html.includes(`<summary>${pathLabel} · `),
+        `libs/${bare}'s source panel does not name the module's path (${pathLabel})`,
+      );
+      // The playground door rides every MODULE page's source panel
+      // (?std=<route> — the embedded sources carry the module's composite);
+      // a sub-module is not an importable unit (the namespace law merges a
+      // directory module's sub-modules at the parent), so its panel opens
+      // no door — the parent module's page is the importable face. A sub
+      // page's doc fences keep their own ?code= links (they import the
+      // parent route).
+      if (sub === undefined) {
+        assert.ok(
+          html.includes(`?std=${encodeURIComponent(bare)}"`),
+          `libs/${bare}'s source panel lost the playground door`,
+        );
+      } else {
+        assert.ok(!html.includes("?std="), `libs/${bare}'s sub-module page carries a playground door it cannot honor`);
+      }
+      assert.ok(!main.includes("github.com"), `libs/${bare}'s generated body links GitHub`);
+      assert.ok(!main.includes('href="http'), `libs/${bare}'s generated body links off the site`);
+      // The breadcrumb: Lib (plain text) / Libs (the index) / the route —
+      // with the parent module linking between a sub-module and its parent.
+      const trail = /<nav class="breadcrumb"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
+      assert.ok(trail !== null, `libs/${bare}: no breadcrumb`);
+      const crumbs = [...trail[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1]);
+      assert.equal(crumbs.length, sub !== undefined ? 4 : 3, `libs/${bare}: the trail is not Lib / Libs / [module /] route`);
+      assert.ok(crumbs[0].includes('data-i18n="nav.group.lib"') && !crumbs[0].includes("href"), `libs/${bare}: the Lib crumb must be plain text`);
+      assert.ok(crumbs[1].includes('data-i18n="nav.libs"') && crumbs[1].includes("href"), `libs/${bare}: the Libs crumb must link the index`);
+      assert.ok(crumbs[crumbs.length - 1].includes('aria-current="location"'), `libs/${bare}: the route crumb is not the current page`);
+    }
+    // The named sub-modules the acceptance speaks of have pages of their
+    // own, and the parent's sub-modules section links them.
+    for (const route of ["libs/graphics/linalg/vec", "libs/graphics/image/png", "libs/graphics/image/histogram"]) {
+      assert.ok(existsSync(join(DIST, route, "index.html")), `the ${route} page does not exist`);
+    }
+    const linalg = readFileSync(join(DIST, "libs/graphics/linalg/index.html"), "utf8");
+    for (const sub of ["vec", "mat", "quat", "transform"]) {
+      assert.ok(
+        linalg.includes(`href="${sub}/"`) && linalg.includes(`id="submod-${sub}"`),
+        `libs/graphics/linalg's sub-modules section misses ${sub}'s link`,
+      );
+    }
+    // The placement remainder: the std index carries no card for
+    // a moved unit, and no std page route survives for one — the three
+    // live on libs/web now.
+    const stdIndex = /<main[^>]*>([\s\S]*?)<\/main>/.exec(
+      readFileSync(join(DIST, "std/index.html"), "utf8"),
+    )[1];
+    for (const moved of ["webgl", "webcodecs", "webgpu"]) {
+      assert.ok(
+        !stdIndex.includes(`data-std-unit="${moved}"`),
+        `the std index still lists ${moved}, which moved to @rho-libs/web`,
+      );
+      assert.ok(!existsSync(join(DIST, "std", moved, "index.html")), `a stale std/${moved} page route survived`);
+    }
+  });
+
+  it("the std page carries the deferred list with its reason, the items 107/108 records", () => {
+    // The first release's media cut ships what every program asks for
+    // first; what it defers shows on the std page with the reason each
+    // entry waits (the libs107108 landing's recorded list, restated in
+    // STD_COPY both languages). The pin holds the page's card set to the
+    // copy layer's key set — a card without a reason, or a reason without
+    // a card, fails here.
+    const stdIndex = /<main[^>]*>([\s\S]*?)<\/main>/.exec(
+      readFileSync(join(DIST, "std/index.html"), "utf8"),
+    )[1];
+    const section = /<section class="section" id="deferred">([\s\S]*?)<\/section>/.exec(stdIndex);
+    assert.ok(section !== null, "the std page lost its deferred section");
+    const deferredKeys = Object.keys(STD_COPY.en).filter((key) => /^std\.deferred\.[a-z]+\.t$/.test(key));
+    assert.equal(deferredKeys.length, 11, "STD_COPY's deferred list is not the eleven recorded entries");
+    for (const key of deferredKeys) {
+      const titleKey = key;
+      const reasonKey = key.replace(/\.t$/, ".d");
+      assert.ok(STD_COPY.en[reasonKey]?.trim(), `${reasonKey} carries no reason`);
+      const title = STD_COPY.en[titleKey];
+      assert.ok(
+        section[1].includes(`data-i18n="${titleKey}"`),
+        `the deferred section misses the ${titleKey} card`,
+      );
+      assert.ok(
+        section[1].includes(`data-i18n-html="${reasonKey}"`),
+        `the deferred section misses the ${reasonKey} reason`,
+      );
+      assert.ok(
+        section[1].includes(escapedForRegex(title)),
+        `the deferred section's ${titleKey} card lost its English title`,
+      );
+    }
+    const cardCount = [...section[1].matchAll(/class="deferred-card"/g)].length;
+    assert.equal(cardCount, deferredKeys.length, "the deferred section's card count drifted from the copy layer");
   });
 
   it("the landing lab table and the bench page render bench.json cell for cell", () => {
@@ -2689,22 +2992,28 @@ describe("built website", () => {
     // growth carried it there, and 608 records that composite). The
     // browser-seams lane's std/net joined after (its chunk at 5.83),
     // beside the regex unit's Slot/Cell re-spell and the iter growth the
-    // inline-collections landing rode in with — the union measures
-    // 613.46 over the batch's tree; 624 records it. The library modules'
+    // inline-collections landing rode in with — the union measured
+    // 613.46 over the batch's tree — and the real-time, atomics and
+    // cancellation landings' doc sections joined after (std/atomic's
+    // orderings and width-matrix chapters, std/parallel's MPMC queue and
+    // cancellation sections, beside this lane's std/net arrival): the
+    // union measures 643.24; 650 records it. The library modules'
     // sources ship in their own per-package chunks beside these. Raise
     // when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 624,
+      unitChunkTotal < 650,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
       // Per-unit ceilings for the reference's heaviest payloads (tripwires,
       // not goals — a unit's chunk is its generated body plus its full
       // highlighted source; raise when the unit's docs or source grow).
-      // parallel: the threads tier's data-parallel surface, now with the
+      // parallel: the threads tier's data-parallel surface, with the
       // bounded SPSC ring's documented surface and source in the chunk
-      // (measures 18.50 — the ring's section joined the unit; was 12.92).
-      ["parallel", 20],
+      // (was 18.50), then the MPMC queue's chapter and the chunk loop's
+      // cancellation sections joined (the real-time landing's rows; the
+      // union measures 23.74 — the drift healed naming the mover).
+      ["parallel", 26],
       // text: the string library's source, its law paragraphs and
       // boilerplate fns (measures 46.68 — the directory composite's full
       // source rides the chunk since the splits).
@@ -2739,6 +3048,58 @@ describe("built website", () => {
         `std/${unit}'s chunk grew past its budget (${unitChunks.get(unit)?.toFixed(2)})`,
       );
     }
+    // The libraries' generated reference pages: one route
+    // chunk per module and sub-module (lib-<pkg>-<module>-<hash>.js), each
+    // carrying that module's generated body — rho doc's API data plus the
+    // module's complete highlighted source — beside the per-package pages
+    // (pkg-<pkg>-<hash>.js) and the /libs index. The same tripwire shape as
+    // the std unit chunks: a union over all 43 (the packages' reference
+    // costs what publishing it costs), per-chunk ceilings for the
+    // heaviest, and the small frames' own pins. Measured on this lane's
+    // union: the modules total 789.53, image 65.63, linalg 49.46, the
+    // package pages 16.05 together, the index 2.10, the per-route copy
+    // layer 8.76 (LIB_UNIT_PAGES_COPY's title/meta pairs) and LIBS_COPY's
+    // own chunk 7.37. Raise when the libraries' docs or sources grow.
+    const libChunks = new Map();
+    let libChunkTotal = 0;
+    for (const name of readdirSync(assets)) {
+      const match = /^lib-([a-z0-9-]+)-[A-Za-z0-9_-]+\.js$/.exec(name);
+      if (match === null) continue;
+      const kb = gzipSync(readFileSync(join(assets, name))).length / 1024;
+      libChunks.set(match[1], kb);
+      libChunkTotal += kb;
+    }
+    assert.equal(libChunks.size, 43, "every library module carries its own route chunk");
+    assert.ok(
+      libChunkTotal < 830,
+      `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
+    );
+    for (const [module, ceiling] of [
+      // image: the media stack's reference — every resampling, tone and
+      // compositing signature with its law docs and the full composite
+      // source (measures 65.63).
+      ["graphics-image", 69],
+      // linalg: the 3D math surface with its four sub-modules' entries
+      // (measures 49.46).
+      ["graphics-linalg", 53],
+      // webcodecs: the frames-and-encoders surface (measures 36.48).
+      ["web-webcodecs", 40],
+    ]) {
+      assert.ok(
+        libChunks.get(module) < ceiling,
+        `libs/${module.replace("-", "/")}'s chunk grew past its budget (${libChunks.get(module)?.toFixed(2)})`,
+      );
+    }
+    let pkgChunkTotal = 0;
+    for (const name of readdirSync(assets)) {
+      if (/^pkg-[a-z]+-[A-Za-z0-9_-]+\.js$/.test(name)) {
+        pkgChunkTotal += gzipSync(readFileSync(join(assets, name))).length / 1024;
+      }
+    }
+    assert.ok(pkgChunkTotal < 17, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
+    assert.ok(gzipKb("libs") < 3, "the /libs index chunk grew past its budget");
+    assert.ok(gzipKb("libs-unit-copy") < 10, "libs-unit-copy grew past its budget");
+    assert.ok(gzipKb("libs-copy") < 8, "libs-copy grew past its budget");
     // The api page's route chunk: the generated reference body — every
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
@@ -2825,10 +3186,15 @@ describe("built website", () => {
     // memory, the 33rd unit, joined with the item-94 statistics landing,
     // the IO landing's stream and fs sources joined, the ordered-map
     // landing's std/omap joined (that union measured 619.65; 650
-    // recorded it), and the browser-seams lane's std/net joined after,
-    // beside the math lever family's and regex's source growth —
-    // measures 668.71 over the batch's tree; 690 records it.
-    assert.ok(gzipKb("std-sources") < 690, "std-sources grew past its budget");
+    // recorded it), the browser-seams lane's std/net joined after,
+    // beside the math lever family's and regex's source growth, the
+    // platform libraries' first-release surfaces joined beside them (the
+    // graphics tone, resampling and compositing additions, the full DSP
+    // rack, the WebCodecs pipeline, the mesh and color units), and the
+    // libs pages' sub-module composites (the eight graphics/image/* and
+    // graphics/linalg/* routes the libs pages' door opens) ride the same
+    // record — the union measures 708.46; 745 records it.
+    assert.ok(gzipKb("std-sources") < 745, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
@@ -2894,9 +3260,12 @@ describe("built website", () => {
     // four pieces join beside both (the supertrait resolution and
     // impl-law drain, the dyn-to-dyn upcast's compare-and-re-box plan,
     // the boxed-result object form and the default-body synthesis —
-    // 350.64 on its union). The composite over all the movers measures
-    // 369.45 on the batch's union tree; 380 records it.
-    assert.ok(gzipKb("compiler") < 380, "compiler.js grew past its budget");
+    // 350.64 on its union). The composite over all the movers measured
+    // 369.45 on the batch's union tree, and the merged tree lands the
+    // lane's fully un-shadowed trait-system and inline-collection bodies
+    // beside master's const-generic, devirtualization and real-time
+    // additions at once — measures 388.27; 392 records it.
+    assert.ok(gzipKb("compiler") < 392, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -2910,9 +3279,12 @@ describe("built website", () => {
     // and unit pages — bring the index to 95.80; webcodecs' documented
     // externs, webgl's 39 and parallel's docs joined after — re-measured
     // on the composite in this merge's gate. Raise when pages, sections
-    // or documented items grow.
+    // or documented items grow. The libraries' pages joined: every
+    // module's and sub-module's item entries — 43 routes'
+    // signatures, docs and submod redirects — carried the index from
+    // 102.65 to 130.4; 140 records it.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 108, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 140, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search
@@ -3357,12 +3729,13 @@ describe("website in a real browser", () => {
       // taglines on the cards. The 35-card recording covered 35 shipped
       // units with the hand list one behind (memory rode the page while
       // the list lacked it); the panichook65 landing added std/error, the
-      // io90 split added stream and fs, and the omap106 landing added
-      // omap — 39 units ship today.
+      // io90 split added stream and fs, the omap106 landing added omap,
+      // and browseseam90 added net — 40 units ship today (this leg rides
+      // the Chrome-needing file and went unrun on that landing).
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 39, "one card per std unit");
+      assert.equal(cards.length, 40, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3376,7 +3749,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 39, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 40, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3521,12 +3894,12 @@ describe("website in a real browser", () => {
       // tables. The 36-section recording covered 35 units, with the
       // shipped set one ahead of the hand list already (std/memory rode
       // the page while the list lacked it); the panichook65 landing added
-      // std/error, the io90 split added stream and fs, and the omap106
-      // landing added omap — 39 units today, so 40 sections render with
-      // builtins.
+      // std/error, the io90 split added stream and fs, the omap106
+      // landing added omap, and browseseam90 added net — 40 units
+      // today, so 41 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        40,
+        41,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3573,10 +3946,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 39 units,
-      // the same population the section-count pin above counts (builtins
-      // ships none).
-      assert.equal(sourceLinks.length, 39, "one unit-page link per unit section (builtins ships none)");
+      // One unit-page link per unit section — @play-rho/std's 40 units
+      // (browseseam90's net joined), the same population the section-count
+      // pin above counts (builtins ships none).
+      assert.equal(sourceLinks.length, 40, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -4019,8 +4392,9 @@ describe("website in a real browser", () => {
       );
       // The full nav: Docs' ten-page panel (the migration guides and the
       // cheat sheet joined the section with docs50, the ABI page with
-      // abi52), Lib's three, and the three direct links — one row each.
-      assert.equal(links.length, 16, "the drawer carries the full nav");
+      // abi52), Lib's four (siteplace55 added the libs index between std
+      // and api), and the three direct links — one row each.
+      assert.equal(links.length, 17, "the drawer carries the full nav");
       assert.ok(
         links.every(([, visible]) => visible),
         `every nav link is a visible row: ${JSON.stringify(links)}`,

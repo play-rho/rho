@@ -7,7 +7,7 @@ and `iter` are directories) — imported as `import "std/<unit>";`. The units
 beyond this set — the ordered containers, the byte-level kit, graphics,
 audio, the web bindings and the rest — live in their own packages under
 `packages/rho-libs/<name>/`
-(the packages law, todo 55's catalog, pinned by `tools/packages.test.mjs`);
+(the packages law, pinned by `tools/packages.test.mjs`);
 their working conventions are the ones below. The language and release laws live in
 `spec/style.md` (naming) and `spec/versions.md` (versioning, deprecation);
 this README records only what those pages do not spell out — the

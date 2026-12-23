@@ -1,5 +1,6 @@
 import type { Config } from "@react-router/dev/config";
 import { STD_UNIT_ROUTES } from "./app/data/generated/std-routes";
+import { LIBS_ROUTES } from "./app/data/generated/libs-routes";
 
 /**
  * React Router framework mode, in its static-site configuration:
@@ -42,6 +43,8 @@ export default {
     "/spec",
     "/std",
     ...STD_UNIT_ROUTES.map(([path]) => `/${path}`),
+    "/libs",
+    ...LIBS_ROUTES.map(([path]) => `/${path}`),
     "/api",
     "/bench",
     "/changelog",

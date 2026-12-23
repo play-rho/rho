@@ -4235,7 +4235,7 @@ const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"])
  * The directory roots a library-walking command (fmt, lint) covers when the
  * caller names the toolchain's std tree: the std root itself PLUS every
  * @rho-libs package beside it — the whole library surface the packages law
- * ships (item 55), whether the caller is inside this repo (std/ with
+ * ships, whether the caller is inside this repo (std/ with
  * packages/rho-libs/) or a shipped CLI (std/ with rho-libs/ beside it, the
  * layout scripts/copy-std.mjs lays down). Any other directory stands for
  * itself: the expansion recognizes a std tree by its name, its direct

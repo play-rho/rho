@@ -44,14 +44,19 @@
 /// import "audio/blocks";
 ///
 /// fn main() -> i32 {
-///   // Two frames in, chunks of three: the 4-frame block size pulls the
-///   // first whole block and keeps nothing — the leftover law in one walk.
+///   // Two chunks in — three frames, then two: the 4-frame block pulls
+///   // the first whole block and the leftover frame waits — the queue
+///   // law in one walk.
 ///   let mut s = blocks.newStream(4);
-///   let _ = s.push(1.0);
-///   let _ = s.push(2.0);
-///   let _ = s.push(3.0);
-///   let _ = s.push(4.0);
-///   let _ = s.push(5.0);
+///   let mut first: Array[f32] = Array.new();
+///   first.push(1.0);
+///   first.push(2.0);
+///   first.push(3.0);
+///   let _ = s.push(first);
+///   let mut second: Array[f32] = Array.new();
+///   second.push(4.0);
+///   second.push(5.0);
+///   let _ = s.push(second);
 ///   match s.pull() {
 ///     Some(b) => println("${b[0]} ${b[1]} ${b[2]} ${b[3]}"),
 ///     None => println("empty"),
@@ -61,7 +66,7 @@
 /// }
 /// ```
 ///
-/// Prints `1 2 3 4`, then `1` — the first whole block came out in order,
+/// Prints `1.0 2.0 3.0 4.0`, then `1` — the first whole block came out in order,
 /// and the fifth frame rides until its block completes.
 
 import "dsp";

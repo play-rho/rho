@@ -7,7 +7,7 @@
  * their imports spell — `collections/deque`, `binary/inflate`,
  * `graphics/image`).
  *
- * The catalog is the item 55 law in data form: every unit lives in exactly
+ * The catalog is the packages law in data form: every unit lives in exactly
  * one package of this table (tools/packages.test.mjs pins the disk against
  * it, set-equal both ways), std's set is what the toolchain bundles, and a
  * @rho-libs package's modules sit at its package root (the npm layout law)

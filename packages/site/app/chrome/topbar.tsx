@@ -7,8 +7,8 @@
  *
  * The nav is one chrome-level data structure (NAV_ITEMS): the rewrite
  * plan's five destinations + repo, identical on every page. Two of them
- * are disclosure groups (Docs: the hub section's five pages; Lib: the
- * reference's three), three are direct links (Playground, Changelog,
+ * are disclosure groups (Docs: the hub section's ten pages; Lib: the
+ * reference's four), three are direct links (Playground, Changelog,
  * the external Repo). Desktop, a group is a disclosure button whose
  * dropdown panel lists its pages (hover or click opens, one panel at a
  * time, Escape or an outside interaction closes); the group holding the
@@ -49,6 +49,8 @@ export type PageId =
   | "docs-examples"
   | "std"
   | "std-unit"
+  | "libs"
+  | "libs-unit"
   | "api"
   | "bench"
   | "changelog";
@@ -114,6 +116,7 @@ const NAV_ITEMS: NavItem[] = [
     labelKey: "nav.group.lib",
     entries: [
       { key: "nav.std", path: "std/" },
+      { key: "nav.libs", path: "libs/" },
       { key: "nav.api", path: "api/" },
       { key: "nav.bench", path: "bench/" },
     ],
@@ -148,6 +151,8 @@ const CURRENT_KEY: Record<PageId, string | undefined> = {
   "docs-examples": "nav.examples",
   std: "nav.std",
   "std-unit": "nav.std",
+  libs: "nav.libs",
+  "libs-unit": "nav.libs",
   api: "nav.api",
   bench: "nav.bench",
   changelog: "nav.changelog",

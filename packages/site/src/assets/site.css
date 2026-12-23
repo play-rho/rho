@@ -5664,6 +5664,16 @@ figure.api-doc-code .api-doc-copy:focus-visible {
   color: var(--text);
 }
 
+/* A member row's signature code may wrap: the generated rows are bare
+   <li><code>…</code><span>…</span></li>, and the global li-code nowrap
+   made a long signature one unbreakable line — web/webgl's
+   Result[unit, WebGLResult[unit]] chains spilled the reference column
+   at desktop width. Prose inline code keeps its nowrap. */
+.api-members li code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .api-mem-doc {
   margin-left: 10px;
   font-size: 0.85rem;

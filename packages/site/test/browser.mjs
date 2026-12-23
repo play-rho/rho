@@ -411,6 +411,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["std-json-phone", "/std/json/", 390, 844, "light", phoneTop],
     ["std-json-source", "/std/json/", 1280, 900, "light", undefined],
     ["std-nn-light", "/std/nn/", 1280, 900, "light", undefined],
+    // The libraries' pages: the index, the web package (the host bindings'
+    // home since siteplace55), a generated module reference (webgl, with
+    // its source panel) and a sub-module reference (vec — the namespace
+    // slice that imports only through its parent), light, dark and phone.
+    ["libs-light", "/libs/", 1280, 900, "light", undefined],
+    ["libs-dark", "/libs/", 1280, 900, "dark", undefined],
+    ["libs-phone", "/libs/", 390, 844, "light", phoneTop],
+    ["libs-web-light", "/libs/web/", 1280, 900, "light", undefined],
+    ["libs-web-phone", "/libs/web/", 390, 844, "light", phoneTop],
+    ["libs-webgl-light", "/libs/web/webgl/", 1280, 900, "light", undefined],
+    ["libs-webgl-dark", "/libs/web/webgl/", 1280, 900, "dark", undefined],
+    ["libs-vec-light", "/libs/graphics/linalg/vec/", 1280, 900, "light", undefined],
+    ["libs-vec-phone", "/libs/graphics/linalg/vec/", 390, 844, "light", phoneTop],
     ["api-light", "/api/", 1280, 900, "light", undefined],
     ["api-dark", "/api/", 1280, 900, "dark", undefined],
     ["api-phone", "/api/", 390, 844, "light", phoneTop],

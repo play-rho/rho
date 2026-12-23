@@ -4,7 +4,7 @@ Audit method: every catalog package's pub surface (the `pub fn` list of each
 `packages/rho-libs/*/<unit>.rho` plus std's own units) crossed against the
 drivers in `std/tests/*.rho` — first by NAME (a pub fn no driver compiles a
 call to), then by EDGE (the empty/zero/max/negative/bounds inputs a driver's
-existing checks do not feed). The packages law (item 55) keeps the unit api
+existing checks do not feed). The packages law keeps the unit api
 tests centralized in `std/tests`, so a driver line is the only coverage that
 compiles and runs through the real pipeline.
 

@@ -1,5 +1,5 @@
 /**
- * The `#[export]` attribute's law (todo item 51, phase b): the host boundary
+ * The `#[export]` attribute's law: the host boundary
  * gets its own marker. `#[export]` on a `pub fn` exports it under its rho
  * name; `#[export("name")]` renames the JS-facing export; `#[export]` on a
  * `pub` struct or enum exports the type so JavaScript can construct it; a

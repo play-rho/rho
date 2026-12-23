@@ -31,6 +31,14 @@ import { browserCanvasSurfaceMaker } from "./canvas.js";
 import { wasiFileRootImports, type FsSeedFiles } from "./fs.js";
 export type { FsSeedFiles };
 
+/**
+ * The `SharedArrayBuffer` binding read through `globalThis`: a browser page
+ * the COOP/COEP headers do not isolate has no such binding at all, and a
+ * bare `instanceof` would raise a ReferenceError there — the shared-buffer
+ * checks below sit on paths every run takes (the trap message's decode).
+ */
+const sharedTag = (globalThis as { SharedArrayBuffer?: typeof SharedArrayBuffer }).SharedArrayBuffer;
+
 /** A diagnostic with a 1-based line and column for display. */
 export interface LocatedDiagnostic {
   severity: "error" | "warning";
@@ -215,8 +223,10 @@ function describeTrap(
       const raw = new Uint8Array(memory.buffer, msgPtr, msgLen);
       const message = new TextDecoder().decode(
         // A shared memory's span (the threads build's) copies before the
-        // decode — TextDecoder refuses a shared-buffer view.
-        raw.buffer instanceof SharedArrayBuffer ? raw.slice() : raw,
+        // decode — TextDecoder refuses a shared-buffer view. The binding
+        // check rides the module-scope `sharedTag`: a non-isolated page
+        // has no `SharedArrayBuffer` binding to name bare.
+        sharedTag !== undefined && raw.buffer instanceof sharedTag ? raw.slice() : raw,
       );
       what = `assertion failed: ${message}`;
       break;

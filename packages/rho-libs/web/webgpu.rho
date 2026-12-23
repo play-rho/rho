@@ -213,7 +213,7 @@
 ///     },
 ///     Result.Ok(b) => b,
 ///   };
-///   let enc = match dev.createCommandEncoder() {
+///   let mut enc = match dev.createCommandEncoder() {
 ///     Result.Err(_) => {
 ///       println("encoder refused");
 ///       return 1;
