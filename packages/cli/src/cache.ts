@@ -367,12 +367,15 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
  * arms — an entry a run recorded under one selection must not answer a
  * differently selected run, and the entries the unkeyed runs wrote under
  * a selection poison the null key for the plain run, so every pre-v4
- * entry invalidates once.
+ * entry invalidates once. v5 rides the rho_abi section's record order fix
+ * (the docs record moving before the worker-exports record): the emitted
+ * section's bytes changed under the standing 1.7 pair, so a pre-fix
+ * entry must not answer a fixed build.
  */
 function cacheKey(options: RhoCachedCompileOptions): string {
   return sha256(
     stableStringify({
-      v: 4,
+      v: 5,
       toolchain: VERSION,
       abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
       dir: path.dirname(options.file).split(path.sep).join("/"),
