@@ -121,6 +121,7 @@ import {
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
 import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
+import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
 import { manifestTextOf, writeStandaloneDeclarations, type StandaloneDeclarationsOptions } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
 import { envBridgeWat, processBridgeWat } from "./envbridge.js";
@@ -8233,6 +8234,49 @@ async function runCommand(): Promise<void> {
       `unpack it anywhere and 'rho run' the project it becomes — or the shipped module as it stands: 'rho run ${manifest.name}.wasm'`,
     );
     process.exit(0);
+  }
+
+  if (cmd === "api") {
+    // `rho api diff <from.wasm> <to.wasm>` — the API stability tool
+    // spec/versions.md's "tooling tomorrow" names: two builds' public
+    // surfaces, every change classified against the versioning policy's
+    // classes. Exit 0 only additive/patch; exit 1 breaking (or a refusal).
+    if (args[1] !== "diff") {
+      console.error("error: 'rho api' spells one subcommand — rho api diff <from.wasm> <to.wasm>");
+      process.exit(1);
+    }
+    const from = args[2];
+    const to = args[3];
+    if (from === undefined || to === undefined) {
+      console.error("error: 'rho api diff' needs two modules — rho api diff <from.wasm> <to.wasm>");
+      process.exit(1);
+    }
+    const readSide = (input: string) => {
+      const wasmPath = resolve(process.cwd(), input);
+      let bytes: Uint8Array;
+      try {
+        bytes = readFileSync(wasmPath);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to read '${displayPath(wasmPath)}': ${msg}`);
+        process.exit(1);
+      }
+      let refusal: string | undefined;
+      const abi = readRhoAbi(bytes, { refuse: (reason) => (refusal = reason) });
+      if (abi === undefined) {
+        console.error(
+          `error: '${displayPath(wasmPath)}' carries no readable rho_abi section${refusal !== undefined ? ` (${refusal})` : ""} — both sides must be modules the rho compiler built`,
+        );
+        process.exit(1);
+      }
+      return abi;
+    };
+    const fromAbi = readSide(from);
+    const toAbi = readSide(to);
+    const changes = diffAbi(fromAbi, toAbi);
+    for (const change of changes) console.log(renderChange(change));
+    console.log(renderTally(changes));
+    process.exit(hasBreaking(changes) ? 1 : 0);
   }
 
   if (cmd === "abi") {
