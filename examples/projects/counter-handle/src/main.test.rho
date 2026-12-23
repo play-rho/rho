@@ -1,0 +1,47 @@
+// title: counter-handle — the tick sequence the JS host drives, checked in code
+
+import "std/test";
+
+// The project's own suite. The entry file cannot be imported (it owns
+// `main`), so the suite replicates its computation — the same fields, the
+// same methods, and the exact sequence the host driver in host/driver.mjs
+// runs against the live object — and holds it to the exact values the
+// driver asserts on the JavaScript side.
+struct Counter {
+  count: i32,
+  label: string,
+}
+
+impl Counter {
+  fn tick(mut self) -> i32 {
+    self.count = self.count + 1;
+    self.count
+  }
+
+  fn value(self) -> i32 {
+    self.count
+  }
+
+  fn greet(self) -> string {
+    self.label
+  }
+
+  fn reset(mut self) {
+    self.count = 0;
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let mut c = Counter { count: 10, label: "ticks" };
+  s.eqI32("tick answers the new count", 11, c.tick());
+  s.eqI32("tick answers again", 12, c.tick());
+  s.eqI32("the count reads through the value method", 12, c.value());
+  s.eqStr("the label reads through the greet method", "ticks", c.greet());
+  c.reset();
+  s.eqI32("reset clears the count", 0, c.value());
+
+  println(s.report());
+  s.exitCode()
+}

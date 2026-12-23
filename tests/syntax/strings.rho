@@ -122,6 +122,79 @@ fn main() -> i32 {
   let s = test.eqI32(s, "charsCount of the mixed string", 8, mixed.charsCount());
   let s = test.eqI32(s, "byteLen of the mixed string", 13, mixed.byteLen());
 
+  // The astral plane: one scalar riding four UTF-8 bytes. The char indexes
+  // count it once; the byte indexes count all four bytes (F0 9F 98 80);
+  // charIndexAt lands every interior offset on the one scalar it came from.
+  let s = test.eqI32(s, "an astral char is four bytes", 4, "😀".byteLen());
+  let s = test.eqI32(s, "an astral char is one character", 1, "😀".charsCount());
+  let s = test.eqBool(
+    s,
+    "charAt(0) names the astral scalar",
+    true,
+    "😀".charAt(0).unwrapOr(' ') == '😀',
+  );
+  let s = test.eqBool(s, "charAt(1) on the astral string is None", true, "😀".charAt(1).isNone());
+  let astralChars = "😀".chars();
+  let s = test.eqI32(s, "chars() carries the astral scalar once", 1, astralChars.len());
+  let s = test.eqI32(s, "the astral scalar's code point", 128512, astralChars.get(0) as i32);
+  let s = test.eqI32(s, "byteAt reads the astral lead byte", 0xF0, "😀".byteAt(0) as i32);
+  let s = test.eqI32(s, "byteAt reads the astral's last continuation", 0x80, "😀".byteAt(3) as i32);
+  let s = test.eqI32(s, "charIndexAt starts the astral scalar at 0", 0, "😀".charIndexAt(0));
+  let s = test.eqI32(s, "charIndexAt lands inside the astral scalar on it", 0, "😀".charIndexAt(3));
+  let s = test.eqI32(s, "charIndexAt past the astral scalar is the count", 1, "😀".charIndexAt(4));
+
+  // A string mixing widths: a, a four-byte scalar, b, a three-byte scalar.
+  let widths = "a😀b中";
+  let s = test.eqI32(s, "the width-mixed string's byteLen", 9, widths.byteLen());
+  let s = test.eqI32(s, "the width-mixed string's charsCount", 4, widths.charsCount());
+  let s = test.eqI32(s, "charIndexAt inside the astral scalar names it", 1, widths.charIndexAt(2));
+  let s = test.eqI32(s, "charIndexAt at its last byte still names it", 1, widths.charIndexAt(4));
+  let s = test.eqI32(s, "charIndexAt past it moves to the next scalar", 2, widths.charIndexAt(5));
+  let s = test.eqI32(s, "charIndexAt inside the CJK scalar names it", 3, widths.charIndexAt(7));
+  let s = test.eqI32(s, "charIndexAt at the end is the count", 4, widths.charIndexAt(9));
+
+  // sliceBytes over the astral scalar: the whole window is the character,
+  // a window cut through it is the byte-level API — the stray bytes are
+  // kept verbatim and the decode law reads each invalid byte as U+FFFD.
+  let s = test.eqBool(
+    s,
+    "sliceBytes takes the whole astral scalar",
+    true,
+    widths.sliceBytes(1, 5) == "😀",
+  );
+  let cut = widths.sliceBytes(2, 4); // the astral scalar's last two continuation bytes
+  let s = test.eqI32(s, "a cut-through window keeps its bytes", 2, cut.byteLen());
+  let s = test.eqI32(s, "each invalid byte decodes as one U+FFFD", 2, cut.charsCount());
+  let cutChars = cut.chars();
+  let s = test.eqI32(s, "the cut bytes carry U+FFFD", 0xFFFD, cutChars.get(0) as i32);
+  let s = test.eqI32(s, "the cut's second byte carries U+FFFD too", 0xFFFD, cutChars.get(1) as i32);
+
+  // The empty string: every surface answers its zero law.
+  let s = test.eqI32(s, "the empty string's len", 0, "".len());
+  let s = test.eqI32(s, "the empty string's charsCount", 0, "".charsCount());
+  let s = test.eqI32(s, "chars() on the empty string is empty", 0, "".chars().len());
+  let s = test.eqBool(s, "charAt(0) on the empty string is None", true, "".charAt(0).isNone());
+  let s = test.eqBool(
+    s,
+    "the empty byte window is the empty string",
+    true,
+    "".sliceBytes(0, 0) == "",
+  );
+  let s = test.eqI32(s, "charIndexAt(0) on the empty string is 0", 0, "".charIndexAt(0));
+  let s = test.eqBool(s, "the empty string equals itself", true, "" == "");
+
+  // Append chains: += accumulates across widths, an empty append changes
+  // nothing, and the chain's byte and char counts hold together.
+  let mut chain = "";
+  chain += "a";
+  chain += "😀";
+  chain += "";
+  chain += "中";
+  let s = test.eqStr(s, "an append chain across widths builds the text", "a😀中", chain);
+  let s = test.eqI32(s, "the chain's byteLen", 8, chain.byteLen());
+  let s = test.eqI32(s, "the chain's charsCount", 3, chain.charsCount());
+  let s = test.eqBool(s, "appending the empty string changes nothing", true, "x" + "" == "x");
+
   println(test.report(s));
   test.exitCode(s)
 }

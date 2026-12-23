@@ -36,6 +36,7 @@ import {
   defaultBinding,
   isBuiltinImport,
   wasmBridgeFunction,
+  bridgeValType,
   readSharedMemoryImport,
   spawnRhoWorkerPool,
   rhoPoolWorkerBody,
@@ -69,6 +70,22 @@ describe("the module-level error classes", () => {
     assert.ok(new RhoAbiMismatch("none", { major: 1, minor: 0 }) instanceof RhoAbiMismatch);
     assert.ok(new RhoFeatureUnsupported(["threads"]) instanceof RhoFeatureUnsupported);
     assert.deepEqual(new RhoFeatureUnsupported(["threads"]).missing, ["threads"]);
+    // The OOM's constructor facts: the bytes and the site the module's hook
+    // passes, plus the optionally resolved location — three message shapes.
+    assert.equal(new RhoOOM().message, "out of memory");
+    assert.equal(new RhoOOM().bytes, undefined);
+    assert.equal(new RhoOOM(4096).message, "out of memory (4096 bytes)");
+    assert.equal(new RhoOOM(4096).bytes, 4096);
+    assert.equal(new RhoOOM(4096).site, undefined);
+    const located = new RhoOOM(4096, 1204, "src/main.rho:3:12");
+    assert.equal(located.message, "out of memory (4096 bytes) at src/main.rho:3:12");
+    assert.equal(located.site, 1204);
+    // The feature refusal names the tier, singular and plural, in order.
+    assert.match(new RhoFeatureUnsupported(["threads"]).message, /needs the wasm feature 'threads', which this engine does not provide/);
+    assert.match(
+      new RhoFeatureUnsupported(["threads", "simd"]).message,
+      /needs the wasm features 'threads', 'simd', which this engine does not provide/,
+    );
     // The trap law's one carrier (declaration polish): every build flavor
     // answers RhoError — message, optional translated stack, optional at.
     assert.ok(new RhoError("boom", "at fn", "src/main.rho:3:12") instanceof RhoError);
@@ -738,6 +755,22 @@ describe("the host-function bridge (the optional externs' funcref crossing)", ()
     // The export's own signature type-checks the JS boundary argument; the
     // body then pushes its own 42, and the bridge answers a BigInt back.
     assert.equal(wideCaller.exports.m(7n), 43n);
+  });
+
+  it("bridgeValType spells the wasm width each boundary value rides", () => {
+    // The wide scalars ride their own widths; every other name is i32.
+    assert.equal(bridgeValType("i64", "scalar"), "i64");
+    assert.equal(bridgeValType("u64", "scalar"), "i64");
+    assert.equal(bridgeValType("f32", "scalar"), "f32");
+    assert.equal(bridgeValType("f64", "scalar"), "f64");
+    assert.equal(bridgeValType("i32", "scalar"), "i32");
+    assert.equal(bridgeValType("byte", "scalar"), "i32");
+    assert.equal(bridgeValType("char", "scalar"), "i32");
+    assert.equal(bridgeValType("bool", "scalar"), "i32");
+    // A non-scalar kind rides the i32 pointer, whatever its scalar slot says.
+    assert.equal(bridgeValType(undefined, "string"), "i32");
+    assert.equal(bridgeValType(undefined, "struct"), "i32");
+    assert.equal(bridgeValType(undefined, "bytes"), "i32");
   });
 
   it("caches the bridge module per signature", () => {

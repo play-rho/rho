@@ -1,0 +1,13 @@
+[package]
+name = "counter-handle"
+version = "0.1.0"
+
+# The handles face, the first of the JS-boundary showcases: a
+# `#[export(handle)]` struct whose instances cross to a JavaScript host as
+# live objects through the generated glue. The rho side is src/main.rho;
+# the host side is host/driver.mjs, and the boundary runner (the host
+# drivers section of tools/examples.test.mjs) builds this project with
+# `rho build --web` and runs the driver against the glue it generates.
+# The manifest carries no web table: the handle mark alone gives the
+# struct its live class, its `pub` methods, its `dispose` and its
+# use-after-dispose refusal.
