@@ -412,7 +412,7 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
       );
     }
     assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-    assert.equal(RHO_ABI_MINOR, 3, "abiMinor 3: the link and core records — the writers the link landing put behind every `rho build --lib` module (1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+    assert.equal(RHO_ABI_MINOR, 4, "abiMinor 4: the alphabet's second growth — the array-packed kind (edge 20), the packed-element array crossing OUT through (item 130; 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
   });
 
   it("the source-level inference matches the abi recording on the same source", () => {

@@ -65,10 +65,13 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * collections), 1.3 the link and core records — the writers slice 3's
  * landing put behind every `rho build --lib` module (the grammar had
  * reserved the numbers; the writers' landing is the addition that rides
- * the minor). The numbering law is frozen at spec/abi.md's chapter 1.
+ * the minor) — and 1.4 the alphabet's second growth, the `array-packed`
+ * kind (edge 20), the packed-element array an `Array[S]` over a
+ * `#[repr(packed)]` struct crosses OUT through (item 130). The numbering
+ * law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 3;
+export const RHO_ABI_MINOR = 4;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte

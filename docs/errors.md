@@ -2015,7 +2015,7 @@ a sizeOf, alignOf or offsetOf call whose shape the compile-time question cannot 
 **Example message.**
 
 ```text
-"'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here"
+'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:

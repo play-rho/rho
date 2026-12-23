@@ -582,9 +582,12 @@ describe("drop hooks: the byte-identity law", () => {
   // 8858 → 8943; trivial carries no disposal walk and holds), the object
   // size recovery's tag-10 range check widening to cover 10..11 as part
   // of the same mover, hashes recomputed on the composite with that
-  // mover named.
+  // mover named. The kind's landing rides the ABI pair's fourth addition
+  // (1.4): the prologue's trailing u16 carries the new minor value in the
+  // same two bytes, the byte lengths unchanged, the four hashes
+  // re-captured beside the abi-1.3 freeze's.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "74381af2863607b838cb9016a9d97bdac1e56105cb02c01493dee2d8647ed162" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "5bec10dd1ead2451c66205b6daa81e787d11c95584d3784d56d031470b386feb" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -601,7 +604,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6784, sha256: "7f849176ffc0e6005e6f50e48b645b504e1225aade497df754ce42e00e2dd6f7" },
+`, bytes: 6784, sha256: "a1512f84cb04084c1648a3afae8073dca0a55e496e54b2132d56e7701bdc66d4" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -611,7 +614,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5379, sha256: "c4c5d5449c0251e7b7a14745fcba320a2cc3cac3712d4126e6b48b863aff6afb" },
+`, bytes: 5379, sha256: "e75ccbcb6d4823961cc637e87fbc4bf03a9cd3680348d9de6670224b1523a747" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -629,7 +632,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8943, sha256: "efa712252544803b1a07df4aa1dba20f330cd8d4c35a6cc13cd9ad352fe5fc6b" },
+`, bytes: 8943, sha256: "2b2f86b7ed40ee667478f4385ce947e4495e7e370ce0b42087427450480260c8" },
   ];
 
   for (const pin of PINS) {

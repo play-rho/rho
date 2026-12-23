@@ -69,7 +69,14 @@ them is the package version.
   another rho module may call and the core surface it needs. Both carry
   the must-understand bit and are written only on a library build, so a
   program module's section is byte-identical to the shape that never knew
-  them, and a 1.2 host that never loads a library meets nothing new.
+  them, and a 1.2 host that never loads a library meets nothing new. The
+  fourth addition rides **1.4**: the VALUE-kind alphabet's second growth —
+  the `array-packed` kind (edge code 20, chapter 2's edge table), the
+  packed-element array an `Array[S]` over a `#[repr(packed)]` struct
+  crosses OUT through (item 130's GPU-upload path), written inline by
+  every build whose export signatures reach it. The same refusal law the
+  1.2 growth announced holds: a pre-1.4 reader meeting edge code 20
+  refuses naming the code, the gate the minor rise announces.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
@@ -283,6 +290,7 @@ An **EDGE** is one inline leaf or one pool reference:
 | 17 | array-ref | EDGE — the element type: a `type-ref` into the pool for a named struct, or an inline `tuple` |
 | 18 | map | EDGE EDGE — the key type, then the value type (the key law, chapter 5) |
 | 19 | set | EDGE — the element type (the map key law) |
+| 20 | array-packed | `u32 size` — the element's packed byte size, the stride: `Array[S]` over a `#[repr(packed)]` struct S (the 1.4 addition; the crossing direction is OUT only — chapter 5's collection law names it) |
 
 The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
 POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
@@ -296,9 +304,10 @@ a tuple interned once would deduplicate an anonymous shape the source
 spells fresh at every site, and the walking kinds' inner `type-ref`s
 still obey the pool's smaller-id law through the pool node whose body
 they ride in. The VALUE-kind alphabet is frozen at this ABI major:
-0..19 assigned (1.2 added 15..19), 20..127 reserved, 128..255 refused;
-a reader meeting a reserved or refused code in edge position refuses
-naming the number, because an unframed edge cannot be skipped.
+0..20 assigned (1.2 added 15..19, 1.4 added 20), 21..127 reserved,
+128..255 refused; a reader meeting a reserved or refused code in edge
+position refuses naming the number, because an unframed edge cannot be
+skipped.
 
 **The DAG law.** Node id = index in the pool. A by-value edge — a struct
 field, an enum payload slot, an option's inner, a result's ok or err, a
@@ -589,10 +598,12 @@ wasm boundary in its natural width (`byte`, `bool` and `char` ride an i32;
 `char` is its Unicode scalar value, never a surrogate). `i64`/`u64` ride
 one wasm i64.
 
-**Runtime type tags.** Tags 0..10 are reserved for the built-in heap
+**Runtime type tags.** Tags 0..11 are reserved for the built-in heap
 objects: 0 string, 1 the scalar array, 2 the heap-element array, 3 Bytes,
 4..7 the four Map key/value heap shapes, 8..9 the two Set shapes, 10 the
-byte-packed array. Every named type a module declares — structs, enums,
+byte-packed array, 11 the half-packed array (`Array[f16]`/`Array[bf16]` —
+two bytes per element, so the disposal walk recycles the buffer at
+cap * 2). Every named type a module declares — structs, enums,
 tuples, closure capture layouts — mints the next id from 16 in its own
 compile; the supply is capped at 65536 (the tag word's low half), and
 exceeding it is a compile-time crash, never silent corruption. IDs are
@@ -637,7 +648,22 @@ of its witness, so a dyn box shares its witness's layout and id.
 chapter 2's composite VALUE kinds record: fields in declaration order from
 +12, each at its natural alignment (an 8-byte scalar or an 8-byte-wide
 payload keeps it); an enum's variant rides the +8 word's high half and its
-payload slots begin at +12. `Option[T]` and `Result[T, E]` are the built-in
+payload slots begin at +12. **The packed law** is the layout law's
+declaration-selected twin: a struct marked `#[repr(packed)]` (item 130)
+lays its fields out in declaration order from byte 0 with NO alignment and
+NO rounding — `sizeOf` is the packed byte total, `alignOf` is 1 — and its
+record spells those byte offsets whole. A packed struct VALUE crossing the
+flat wire re-lays the record to the object form (the packed offsets
+rebased past the 12-byte header, the size grown and 8-rounded) while the
+wire itself stays the flat member expansion; the `array-packed` kind's
+payload names the packed stride so a host reads the raw region as the
+field-by-field encoding without re-deriving anything. The 16-bit float
+storage types (`f16`, `bf16`) are two-byte scalars in every placement:
+a packed struct's field rides two bytes at its packed offset, an
+`Array[f16]` slot two bytes at `data + 2*i` (the half-packed array's own
+tag above); neither crosses the boundary as a scalar — a packed struct
+crosses field by field like any struct, and the arrays cross as the
+`array-packed` byte region. `Option[T]` and `Result[T, E]` are the built-in
 enums they lower to: Some is variant 0, None variant 1 (`tag | (1 << 16)`
 in the +8 word), Ok variant 0, Err variant 1; the section records each
 payload slot's absolute offset so a host never re-derives the
@@ -675,6 +701,7 @@ round-trip-tested by the glue's suite:
 | Array[f32] / Array[f64] | number[] \| Float32Array/Float64Array in; copied or viewed (the exact class) | Float32Array / Float64Array |
 | Array[bool] | boolean[] both ways (no view: JS has no boolean typed array) | boolean[] |
 | Array[char] | number[] \| Uint32Array (code points) in; copied or viewed | Uint32Array |
+| Array[S] over a `#[repr(packed)]` struct | Uint8Array — the raw element region, `len * size` bytes at the packed stride, equal to the field-by-field encoding; OUT only (an export result or an extern parameter), never a parameter | Uint8Array |
 | (T0, T1, ...) — a tuple | fixed-length array `[t0, t1, ...]`, position j is element j; a wrong arity refuses naming the tuple | `[T0, T1, ...]` |
 | Array[string] | string[] in; copied out element by element (no view: the elements are heap objects) | string[] |
 | Array[S] over an exported struct or tuple | the element's own array (S[] / tuple arrays), converted element by element, a wrong element named at its index | S[] |
