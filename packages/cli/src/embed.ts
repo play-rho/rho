@@ -892,14 +892,19 @@ export function rhoModuleSurface(
  * allocation-failure report).
  *
  * Returns undefined when the module carries no readable `rho_abi` section.
- * The text is a pure function of the module bytes (and the two naming
- * options). `generator` names the integration in the header comment; the
- * default is this package's own.
+ * The text is a pure function of the module bytes (and the naming options).
+ * `generator` names the integration in the header comment; the default is
+ * this package's own. `lazy` spells the bundler-shakeable runtime's shape
+ * (the vite plugin's: the wasm loads on the first wrapper used, item 104) —
+ * every method result and the trap/leak reads answer a `Promise` of the
+ * plain shape; the default (the webpack and esbuild flavors) keeps the
+ * synchronous signatures their top-level-await loaders honor.
  */
 export function generateModuleDeclarations(
   wasm: Uint8Array,
-  opts?: { moduleName?: string; generator?: string },
+  opts?: { moduleName?: string; generator?: string; lazy?: boolean },
 ): string | undefined {
+  const lazy = opts?.lazy === true;
   const skipped: string[] = [];
   // `includeMain` opts the module's own `main` entry into the walk: the ABI
   // section records its signature (no parameters; status `number`, `bigint`
@@ -994,7 +999,9 @@ export function generateModuleDeclarations(
         return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${t}`;
       })
       .join(", ");
-    lines.push(`export declare const ${method.name}: (${params}) => ${method.result};`);
+    lines.push(
+      `export declare const ${method.name}: (${params}) => ${lazy ? `Promise<${method.result}>` : method.result};`,
+    );
   }
   lines.push(
     "/** The trap law's answer after a trapped call: the trap record's kind",
@@ -1002,9 +1009,11 @@ export function generateModuleDeclarations(
     " *  fresh main run clears it) and the trapped call's surviving",
     " *  allocations — exact when read right after the trap. */",
   );
-  lines.push("export declare const trapState: () => { kind: number; leaked: number };");
+  lines.push(
+    `export declare const trapState: () => ${lazy ? "Promise<" : ""}{ kind: number; leaked: number }${lazy ? ">" : ""};`,
+  );
   lines.push("/** Live heap objects — the module's leak counter. */");
-  lines.push("export declare const liveObjects: () => number;");
+  lines.push(`export declare const liveObjects: () => ${lazy ? "Promise<number>" : "number"};`);
   lines.push("/** Points the program's output (fd_write) somewhere else. */");
   lines.push("export declare function setWrite(write: (text: string, fd: number) => void): void;");
   return `${lines.map((line) => `${line}\n`).join("")}`;
@@ -1019,7 +1028,12 @@ export function generateModuleDeclarations(
  * tree everywhere. The file only appears when its text changes, so
  * watch-mode rebuilds stay quiet.
  */
-export function writeModuleDeclarations(file: string, wasm: Uint8Array, generator: string): void {
+export function writeModuleDeclarations(
+  file: string,
+  wasm: Uint8Array,
+  generator: string,
+  opts?: { lazy?: boolean },
+): void {
   const dir = path.dirname(file);
   const bundled = builtinStdRoot();
   const installed = installedStdRoot(dir);
@@ -1029,7 +1043,7 @@ export function writeModuleDeclarations(file: string, wasm: Uint8Array, generato
     if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) return;
   }
   const moduleName = path.basename(file, ".rho");
-  const dts = generateModuleDeclarations(wasm, { moduleName, generator });
+  const dts = generateModuleDeclarations(wasm, { moduleName, generator, ...(opts?.lazy === true ? { lazy: true } : {}) });
   if (dts === undefined) return;
   const dtsPath = `${file}.d.ts`;
   const existing = (() => {
@@ -1063,6 +1077,8 @@ export interface StandaloneDeclarationsOptions {
   define?: Record<string, string>;
   /** The generator name the written file's header carries. */
   generator: string;
+  /** The lazy runtime's shape (the vite plugin's: every export answers a promise). */
+  lazy?: boolean;
 }
 
 /**
@@ -1132,7 +1148,7 @@ export function writeStandaloneDeclarations(file: string, opts: StandaloneDeclar
     // pointed refusal when it serves the file.
     return;
   }
-  if (outcome.ok) writeModuleDeclarations(file, outcome.wasm, opts.generator);
+  if (outcome.ok) writeModuleDeclarations(file, outcome.wasm, opts.generator, { lazy: opts.lazy === true });
 }
 
 /** The manifest's text, read fresh for the cache key; null without one. */

@@ -7,12 +7,12 @@ setWrite((text) => {
   printed += text;
 });
 
-const status = main();
+const status = await main();
 
 export const results = {
   printed,
   status,
-  leaks: liveObjects(),
+  leaks: await liveObjects(),
 };
 
 // The app exposes the module's surface, as a host handing the boundary to

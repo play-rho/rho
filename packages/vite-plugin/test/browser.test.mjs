@@ -36,6 +36,7 @@ const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
 const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
+const SHAPE_FIXTURE = fileURLToPath(new URL("./fixture-shape", import.meta.url));
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 /**
@@ -200,11 +201,11 @@ describe("@play-rho/vite-plugin in a browser", () => {
         // directions, the string comes back through the rich-extern glue,
         // a fresh writer captures a second main() run, and the resource
         // timing records the wasm asset's HTTP fetch.
-        const report = await page.evaluate(`(() => {
+        const report = await page.evaluate(`(async () => {
           const mod = window.__mod;
           const captured = [];
           mod.setWrite((text) => { captured.push(text); });
-          const status = mod.main();
+          const status = await mod.main();
           const wasmUrls = performance.getEntriesByType("resource")
             .map((entry) => entry.name)
             .filter((name) => name.endsWith(".wasm"));
@@ -212,14 +213,14 @@ describe("@play-rho/vite-plugin in a browser", () => {
             surface: ["twice", "greet", "total", "half", "main", "liveObjects", "setWrite"].every(
               (name) => typeof mod[name] === "function",
             ),
-            i32: [mod.twice(21), mod.twice(-5)],
-            i64: mod.total(20n).toString(),
-            i64Type: typeof mod.total(1n),
-            f64: mod.half(2.5),
-            string: mod.greet("browser"),
+            i32: [await mod.twice(21), await mod.twice(-5)],
+            i64: (await mod.total(20n)).toString(),
+            i64Type: typeof await mod.total(1n),
+            f64: await mod.half(2.5),
+            string: await mod.greet("browser"),
             status,
             printed: captured.join(""),
-            leaks: mod.liveObjects(),
+            leaks: await mod.liveObjects(),
             wasmUrl: wasmUrls.length === 1 ? wasmUrls[0] : null,
           };
         })()`);
@@ -277,6 +278,37 @@ describe("@play-rho/vite-plugin in a browser", () => {
     }
   });
 
+  it("an app importing only a type from a .rho module ships no wasm fetch (item 104)", { skip }, async () => {
+    // The pin the lane's acceptance names: the type-only import erases at
+    // the bundler, the glue chunk shakes out with it, and the lazy glue —
+    // no top-level side effects — leaves nothing to keep it alive. The
+    // build carries no wasm asset and the page fetches none.
+    const outDir = await buildApp(SHAPE_FIXTURE, join(SHAPE_FIXTURE, "index.ts"), {});
+    try {
+      const assetsDir = join(outDir, "assets");
+      const assets = existsSync(assetsDir) ? readdirSync(assetsDir).filter((f) => f.endsWith(".wasm")) : [];
+      assert.deepEqual(assets, [], `no wasm asset ships for a type-only import, got: ${assets}`);
+      const loaded = await loadBuild(browser, outDir);
+      try {
+        const { page } = loaded;
+        const report = await page.evaluate(`(() => {
+          const wasmUrls = performance
+            .getEntriesByType("resource")
+            .map((entry) => entry.name)
+            .filter((name) => name.endsWith(".wasm"));
+          return { wasmUrls, answer: window.__mod.answer };
+        })()`);
+        assert.deepEqual(report.wasmUrls, [], "the page fetched no wasm");
+        assert.equal(report.answer, 42, "the app's own code ran");
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await closeBuild(loaded);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
   it("the std-importing fixture runs in the browser through the builtin std, its wasm fetched by the build URL", { skip }, async () => {
     // Default options: the std root is the builtin @play-rho/cli/std
     // resolution, registered exactly as for a Node build — proof the
@@ -286,18 +318,18 @@ describe("@play-rho/vite-plugin in a browser", () => {
       const loaded = await loadBuild(browser, outDir);
       try {
         const { page } = loaded;
-        const report = await page.evaluate(`(() => {
+        const report = await page.evaluate(`(async () => {
           const mod = window.__mod;
           const captured = [];
           mod.setWrite((text) => { captured.push(text); });
-          const status = mod.main();
+          const status = await mod.main();
           const wasmUrls = performance.getEntriesByType("resource")
             .map((entry) => entry.name)
             .filter((name) => name.endsWith(".wasm"));
           return {
             printed: captured.join(""),
             status,
-            leaks: mod.liveObjects(),
+            leaks: await mod.liveObjects(),
             wasmUrl: wasmUrls.length === 1 ? wasmUrls[0] : null,
           };
         })()`);
@@ -348,11 +380,11 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
       const loaded = await loadBuild(browser, outDir);
       try {
         const { page } = loaded;
-        const report = await page.evaluate(`(() => {
+        const report = await page.evaluate(`(async () => {
           const mod = window.__mod;
           let trap = "";
-          try { mod.boom(); } catch (err) { trap = String(err.message); }
-          const stranded = mod.strand();
+          try { await mod.boom(); } catch (err) { trap = String(err.message); }
+          const stranded = await mod.strand();
           // The dev build's page-unload leak report listens on pagehide;
           // dispatching it here runs the same handler the browser fires.
           window.dispatchEvent(new Event("pagehide"));
@@ -401,7 +433,8 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
           "  let big = 2147483647;",
           "  let mut s: i32 = 0;",
           "  s += big;",
-          "  s += 1",
+          "  s += 1;",
+          "  s",
           "}",
           "",
         ].join("\n"),
@@ -430,9 +463,9 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
       const loaded = await loadBuild(browser, outDir);
       try {
         const { page } = loaded;
-        const report = await page.evaluate(`(() => {
+        const report = await page.evaluate(`(async () => {
           let trap = "";
-          try { window.__mod.runMain(); } catch (err) { trap = String(err.message); }
+          try { await window.__mod.runMain(); } catch (err) { trap = String(err.message); }
           return { trap };
         })()`);
         assert.match(

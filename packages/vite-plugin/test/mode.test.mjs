@@ -82,7 +82,7 @@ function makeApp(dir, { manifest = "", debugOption, modeOption, stdOption, stric
     [
       `import { overflow, twice } from "./src/app.rho";`,
       ``,
-      `export const doubled = twice(21);`,
+      `export const doubled = await twice(21);`,
       ``,
       `export function boom() {`,
       `  return overflow(1);`,
@@ -165,7 +165,7 @@ async function serveBoom(root, pluginOptions) {
   try {
     const mod = await server.ssrLoadModule("/index.mjs");
     try {
-      mod.boom();
+      await mod.boom();
       return { trapped: false, message: "" };
     } catch (err) {
       return { trapped: true, message: err instanceof Error ? err.message : String(err) };
@@ -194,7 +194,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
       });
       try {
         const mod = await server.ssrLoadModule("/index.mjs");
-        assert.equal(mod.doubled, 42);
+        assert.equal(await mod.doubled, 42);
       } finally {
         await server.close();
       }
@@ -244,7 +244,11 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
       const outfile = join(dev.outDir, "index.js");
       const mod = await import(`${outfile}?dev-build`);
       assert.ok(mod.boom, "the built module exports the entry's surface");
-      assert.throws(() => mod.boom(), (err) => /integer overflow at src\/app\.rho:44:3/.test(err.message), "the built bundle traps with the debug carry");
+      await assert.rejects(
+        () => mod.boom(),
+        (err) => /integer overflow at src\/app\.rho:44:3/.test(err.message),
+        "the built bundle traps with the debug carry",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
       rmSync(plain, { recursive: true, force: true, maxRetries: 5 });
@@ -351,7 +355,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
       try {
         const mod = await server.ssrLoadModule("/index.mjs");
         const bytes = new Uint8Array([1, 2, 3, 4]);
-        const out = mod.k(bytes);
+        const out = await mod.k(bytes);
         assert.ok(out instanceof Uint8Array, `the viewable result crosses as a view (got ${out?.constructor?.name})`);
         assert.equal(out.length, 4);
         assert.deepEqual([...out], [1, 2, 3, 4]);

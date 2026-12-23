@@ -4,9 +4,9 @@
 // stack the release glue rethrew — lands on <html> for the test to read.
 import { go } from "./app.rho";
 
-(window as unknown as Record<string, unknown>)["__rhoRunTrap"] = () => {
+(window as unknown as Record<string, unknown>)["__rhoRunTrap"] = async () => {
   try {
-    go();
+    await go();
     return "no-trap";
   } catch (err) {
     const error = err as Error;

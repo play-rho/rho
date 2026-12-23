@@ -28,7 +28,7 @@ describe("generateModuleDeclarations: edge shapes", () => {
     const dts = declarationsOf("// nothing is declared in this module\n");
     assert.ok(!dts.includes("export declare const main"), "an empty module declares no main");
     assert.ok(!dts.includes("export interface"), "an empty module has no externs to declare");
-    assert.ok(dts.includes("export declare const liveObjects: () => number;"));
+    assert.ok(dts.includes("export declare const liveObjects: () => Promise<number>;"));
     assert.ok(dts.includes("export declare function setWrite(write: (text: string, fd: number) => void): void;"));
   });
 
@@ -45,14 +45,14 @@ describe("generateModuleDeclarations: edge shapes", () => {
 
   it("a module with only an unexported main still declares main", () => {
     const dts = declarationsOf("fn main() -> i32 {\n  7\n}\n");
-    assert.ok(dts.includes("export declare const main: () => number;"), "main is declared even without any pub fn");
+    assert.ok(dts.includes("export declare const main: () => Promise<number>;"), "main is declared even without any pub fn");
     assert.ok(!dts.includes("export interface"), "an extern-free module declares no imports interface");
   });
 
   it("an i64 parameter spells the safe-integer union and the result stays bigint; a unit export spells void", () => {
     const dts = declarationsOf("pub fn big(x: i64) -> i64 {\n  x\n}\npub fn noop() {\n}\nfn main() -> i32 {\n  1\n}\n");
-    assert.ok(dts.includes("export declare const big: (x: bigint | number) => bigint;"), `the i64 parameter takes bigint or a safe integer, the result stays bigint:\n${dts}`);
-    assert.ok(dts.includes("export declare const noop: () => void;"), "a unit result is void");
+    assert.ok(dts.includes("export declare const big: (x: bigint | number) => Promise<bigint>;"), `the i64 parameter takes bigint or a safe integer, the result stays bigint:\n${dts}`);
+    assert.ok(dts.includes("export declare const noop: () => Promise<void>;"), "a unit result is void");
   });
 
   it("reachable externs group per import module with the glue's natural spellings", () => {
