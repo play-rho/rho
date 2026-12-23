@@ -34,16 +34,13 @@ fn bigHay() -> string {
 }
 
 fn main() -> i32 {
-  let mut evil = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex.compile("(a+)+$") {
-    Result.Ok(r) => {
-      evil = r;
-    },
+  let evil = match regex.compile("(a+)+$") {
+    Result.Ok(r) => r,
     Result.Err(e) => {
       println("the evil pattern was refused: ${e.msg}");
       return -1;
     },
-  }
+  };
   // Correctness first: the killer (thirty a's then b) has no match, the
   // plain run of a's does.
   let killer = killerHay();
@@ -75,16 +72,13 @@ fn main() -> i32 {
   println("evil ns/op=${bench.nsPerOpMedian(rs)}");
   // The long-haystack findAll: the header's measured claim.
   let hay = bigHay();
-  let mut pairs = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex.compile("(\\w+)=(\\w+)") {
-    Result.Ok(r) => {
-      pairs = r;
-    },
+  let pairs = match regex.compile("(\\w+)=(\\w+)") {
+    Result.Ok(r) => r,
     Result.Err(e) => {
       println("the pairs pattern was refused: ${e.msg}");
       return -1;
     },
-  }
+  };
   let rf = bench.benchBatches("findall-10k", 3, 5, fn() -> unit {
     sinkN[0] = regex.findAll(pairs, hay).len();
   });
