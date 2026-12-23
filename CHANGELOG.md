@@ -8,6 +8,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **project features: the manifest's `[features]` table compiles a unit's
+  optional surface in or out** — the conditional-compilation vocabulary
+  widens beside the wasm feature tiers: each `name = true|false` row of the
+  manifest's `[features]` table declares one `#[cfg(name)]` selection key
+  with its default state, and `rho build/run/test/bench/package --features
+  a,b` adds to the defaults for that one build (additive — turning a
+  default-on feature off is the manifest's edit). A unit gates its optional
+  surface with the same attribute grammar the tier cfgs read
+  (`#[cfg(png)]`, the `#[cfg(not(png))]` twin, stacking conjuncts): an item
+  under a dropped feature never type-checks, and its code and literals
+  never reach the module — the tree-shaking law holds ahead of the walk
+  (the record: `lab/results/unit-features.json`, an app whose optional
+  codec surface carries 48 pub fns with their literals — 9,203 bytes with
+  the surface on, 1,414 without, and no compiled-out literal in the off
+  module). The vocabularies stay distinct: a `[features]` name is never a
+  wasm tier's name, `#[requires]` still states a tier alone (a contract is
+  an engine capability the module's wire records), and no project name
+  rides the module's recorded feature list — a project feature is a
+  source-selection switch no host probes for. A use of a dropped name is
+  the ordinary undefined-name error naming the variant, its flag note
+  pointing at the `[features]` route; a name the table does not declare is
+  the pointed parse error naming both vocabularies, and a manifest-less
+  build keeps the tiers alone (the table is the root project's; the loaders
+  honor the defaults the same way a CLI build does). Pinned: the compiler
+  suite's `unit-features.test.ts` (the vocabulary laws, the selection
+  through an import, the literal's absence read out of the data section,
+  the ABI's feature list untouched) and the CLI suite's `[features]` block
+  (the off build runs the plain arm, `--features png` the other, the built
+  bytes carry the right literals, `rho test` and the file-mode run ride the
+  same selection, the flag refuses an undeclared name, the table validates
+  keys and values).
+
 - **the LSP's expected surface** — the editor side grows the whole
   editor-grade surface one expects of a language: parameter-name inlay
   hints at call sites (the checker's pinned overload instance names the

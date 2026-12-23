@@ -3,6 +3,7 @@
 import { LetStmt, Module, StructDecl } from "../ast.js";
 import { builtinMethodsOf } from "../builtins-doc.js";
 import { DEFAULT_FEATURES, statedRequires, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
+import { isWasmFeatureName } from "../features.js";
 import { Span, closestName } from "../span.js";
 import { FnSignature, RhoType, isSlice, isV128 } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
@@ -134,13 +135,18 @@ return class extends Base {
     else if (variant.startsWith("cfg(not(")) flag = variant.slice("cfg(not(".length, -2);
     else if (variant.startsWith("cfg(")) flag = variant.slice("cfg(".length, -1);
     // The flag note names the build knob the arm reads: a feature variant
-    // points at the [build].features list, a target variant at the
-    // [host].target that names this build's target.
+    // points at the list that owns the name — a wasm tier at the
+    // [build].features list, a project feature at the manifest's [features]
+    // table (the CLI's --features spells the same set) — and a target
+    // variant at the [host].target that names this build's target.
     const isTargetVariant = variant.includes("target(");
+    const isProjectFeature = flag !== undefined && !isTargetVariant && !isWasmFeatureName(flag);
     const flagNote = flag !== undefined
       ? isTargetVariant
         ? ` (the build's target is '${flag}', the manifest's [host].target names it)`
-        : ` (the build's [build].features list omits '${flag}')`
+        : isProjectFeature
+          ? ` (a [features] name this build does not enable; --features '${flag}' turns it on)`
+          : ` (the build's [build].features list omits '${flag}')`
       : "";
     const attr = variant.startsWith("#!") ? variant : `#[${variant}]`;
     return ` — the name is declared only under ${attr}, which this build does not select${flagNote}`;

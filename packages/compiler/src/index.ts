@@ -210,14 +210,20 @@ function stemOf(path: string): string {
 
 export function check(source: string, opts?: ProjectOptions): CheckResult {
   if (opts?.resolve === undefined) {
-    const parsed = parse(source);
+    // The project features' declared names join the cfg vocabulary here
+    // exactly as the project driver's parse does (the same selection law,
+    // the single-file spelling of it).
+    const parsed = parse(source, opts?.unitFeatures?.declared);
     // The build's selection law rides the single-file path exactly as the
     // project driver applies it: a `#![requires(name)]` contract the build
     // does not provide refuses the file (E0213 at the attribute), and a
     // cfg'd-out item drops before anything type-checks, its name joining
     // the dropped table so a use is the ordinary undefined-name error
     // naming the variant.
-    const features = enabledFeatures(opts?.build);
+    // The selection set joins the enabled project features, exactly the
+    // project driver's law (a `requires` contract still spells a tier — the
+    // parser refused a project name there).
+    const features = [...enabledFeatures(opts?.build), ...(opts?.unitFeatures?.enabled ?? [])];
     const target = buildTarget(opts?.build);
     const cfgDropped = new Map<string, string>();
     let fileRefused = false;

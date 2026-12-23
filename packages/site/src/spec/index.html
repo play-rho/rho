@@ -2350,6 +2350,21 @@ fn main() -> i32 {
             </li>
           </ul>
 
+          <h3 id="unit-features">Project features: the optional surface</h3>
+          <p>
+            The manifest's <code>[features]</code> table declares the project's own selection
+            names beside the wasm tiers the <code>[build].features</code> list spells. Each row —
+            <code>png = false</code> — names one <code>#[cfg(png)]</code> key with its default
+            state, and a unit gates its optional surface with the same attribute grammar the tier
+            cfgs read (<code>#[cfg(png)]</code>, the <code>#[cfg(not(png))]</code> twin). The
+            enabled set is the table's default-on names plus the build's
+            <code>--features a,b</code> (additive), so an app that never asks for the optional
+            surface never compiles it: a compiled-out item's code and literals never reach the
+            module. The vocabularies stay distinct — a project name is never a tier's name, a
+            <code>#[requires]</code> contract still states a tier alone, and no project name rides
+            the module's recorded feature list (that wire is the engines').
+          </p>
+
           <h3 id="dependencies">Path dependencies</h3>
           <p>
             Inside a project — a directory with a <code>rho.toml</code> manifest, found by walking

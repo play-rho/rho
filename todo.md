@@ -443,41 +443,20 @@ emit tests pin the single instructions; `std/simd`'s reference lists
 the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
 
-### 104. Tree-shaking's Stage 3 remainder
+### 104. Tree-shaking's Stage 3 remainder — the last slices
 
-**Why.** A dropped function's string literals are still emitted and an
-unused import drags its unit's; there is no per-unit feature switch that
-trades size for capability; generic instantiations with identical layouts
-duplicate code; the size report has a code/data split and a per-unit view
-but no chain of reasons; the generated glue is not
-shaken end to end (every `.rho` entry instantiates its whole module on
-import; type-only exports ship runtime code); several entry points share
-no runtime module; and a small module is never inlined into the glue
-below a configurable size.
+**Why.** Several entry points still share no runtime module, and a small
+module is never inlined into the glue below a configurable size.
 
-**Change.** Eight sub-items, each landing whole and independently where
-it can: string-pool reachability (a data-segment walk from the live
-functions); `[unit.features]`-style switches (a unit's optional surface
-compiled in or out by feature); shared code for same-layout
-instantiations (the registry's content-keyed layout interning, landed);
-string-pool dedup; the
-size analyzer — per
-function, per unit, per data block, with the chain of reasons an item
-was kept (`rho build --report=why:<symbol>`); the bundler-shakeable
-glue (one wrapper per export, the wasm fetched by the first wrapper
-used, type-only and constant-only exports shipping no runtime code) and
-several entry points over one runtime module (both ride item 52's dynamic
-shape); and the base64-inline threshold (`--inline-max-bytes`) for the
-small-module case. The reachability walk here is the one that prunes a
-binary dependency at link time — item 52(5) lands that side, this item
-keeps the source side it shares.
+**Change.** Two sub-items remain, each landing whole and independently
+where it can: several entry points over one runtime module — this rides
+the dynamic shape's link (the core instance several entries instantiate
+against; the source-side reachability walk this family shares is landed,
+and the link-time pruning side is in flight on its own lane) — and the
+base64-inline threshold (`--inline-max-bytes`) for the small-module case.
 
-**Acceptance.** The size budgets in CI drop by the measured amounts
-(recorded once per sub-item); an unused import's literals are gone
-(pinned on a fixture); `--report=why:std/json.parse` prints the chain;
-an app importing only a type from a `.rho` module ships no wasm fetch
-(the Chrome leg); two entries share one core instance; the analyzer's
-output feeds the "why is my module large" walkthrough (item 123).
+**Acceptance.** Two entries share one core instance; a small module's
+glue ships one file under the threshold.
 
 ## The standard library and the platform libraries
 

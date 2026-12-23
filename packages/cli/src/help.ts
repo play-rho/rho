@@ -51,8 +51,8 @@ export interface CommandManual {
 const BUILD_OVERRIDES: HelpOption[] = [
   { flag: "--profile <name>", text: "layer a [profiles.<name>] table over [build]; flags win last" },
   { flag: "--opt <level>", text: "the optimization level: speed (default), size (growth passes down), none (for debugging the compiler); results are identical at every level" },
-  { flag: "--initial-pages <N>", text: "override [build] initial-pages (wasm pages)" },
-  { flag: "--max-pages <N>", text: "override [build] max-pages" },
+  { flag: "--features <a,b>", text: "add project features to this build (a [features] name; additive over the table's defaults — the names #[cfg(...)] selects beside the wasm tiers)" },
+  { flag: "--initial-pages <N>, --max-pages <N>", text: "override [build] initial-pages (wasm pages) / max-pages" },
   { flag: "--stack-budget <N>", text: "override [build] stack-budget (bytes; 0 disables)" },
   { flag: "--fixed-memory", text: "override [build] fixed-memory (memory never grows)" },
   { flag: "--oom-hook", text: "override [build] oom hook (in-process engines only)" },
@@ -113,7 +113,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "A --set (or [build.define]) value is checked against the const's declared type — an int, float, bool or string literal; a mismatch is a compile error (E0233) and an override naming no declared const is a warning (W0213). Two builds with the same inputs, overrides included, are byte-identical.",
       "wasm-opt = true (or --wasm-opt) runs the offline Binaryen pass over the built module — the artifact, the glue, the declarations and the package archive all carry the optimized bytes, and the pass is a run-performance lever (the -O1/-O2/-O3 speed ladder only, never a byte-size lever); a failed pass is a build error and nothing is written. --report describes the compile's own emission, before the pass.",
       'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process; panic = "abort" | "unwind" (abort the default) chooses what a trap — and a std/process exit — does to the frames it passes through: unwind lowers both to throws that run every defer and drop between the failure and the export boundary in reverse order before the host sees the trap or the exit status (the exception-handling tier recorded, so hosts probe before instantiate and refuse by name).',
-      `features lists the wasm features the build uses: "simd" is the default, and a program calling a SIMD builtin without it fails E0213; a reserved tier (${RESERVED_TIERS}) records a run target every host probes for.`,
+      `features lists the wasm features the build uses: "simd" is the default, and a program calling a SIMD builtin without it fails E0213; a reserved tier (${RESERVED_TIERS}) records a run target every host probes for. The [features] table is the project's own vocabulary beside it: each name = true|false row declares a #[cfg(name)] selection key with its default state, and --features a,b adds to the defaults for this build — a compiled-out item's code and literals never reach the module, and no project name records into the module's feature list (that is the wasm tiers' wire).`,
       "The project can be named, not just cd-ed into: a directory (or a rho.toml path) — 'rho build examples/app' — names the project the manifest at or above it describes; a directory with no manifest at or above it is refused, naming 'rho init' as the cure.",
     ],
     examples: [
