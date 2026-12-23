@@ -64,8 +64,7 @@ import {
   UnaryExpr,
   VariantPat,
   WhileStmt,
-  ConstParamDecl,
-} from "../ast.js";
+  ConstParamDecl, ExternTypeDecl } from "../ast.js";
 import { Diagnostic, DiagnosticExtra, MAX_DIAGNOSTICS, Span, makeError, makeWarning } from "../span.js";
 import {
   ArrayType,
@@ -1585,6 +1584,8 @@ export interface Checker {
   ): RhoType | undefined;
   collectParamSignatures(params: Param[]): FnSignature["params"];
   collectExternSignature(decl: ExternDecl, ordinal: number): void;
+  // The extern class member doors (item 80), declared for the mixin composition.
+  collectExternTypeSignature(decl: ExternTypeDecl, nextOrdinal: (mangled: string) => number): void;
   collectFnSignatures(module: Module): void;
   collectConsts(module: Module): void;
   runComptimeEvals(): void;

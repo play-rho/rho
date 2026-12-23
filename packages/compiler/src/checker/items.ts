@@ -17,8 +17,7 @@ import {
   StructDecl,
   TraitDecl,
   TypeExpr,
-  TypeParamBound,
-} from "../ast.js";
+  TypeParamBound, ExternTypeDecl } from "../ast.js";
 import { statedRequires } from "../capabilities.js";
 import { Span } from "../span.js";
 import {
@@ -44,6 +43,7 @@ import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
+import { registerExternTypeDecl } from "./extern-class.js";
 import { exportClosureWalk, exportedTypeClosureVoice } from "./signatures.js";
 import {
   OPERATOR_TRAIT_NAMES,
@@ -262,40 +262,7 @@ return class extends Base {
         const registered = this.ctx.defineEnum(item.name, item.nameSpan, []);
         if (exportMarked) registered.def.exported = true;
       } else if (item.kind === "ExternTypeDecl") {
-        // An opaque host handle (item 80): the nominal type registers here —
-        // every mention resolves to it regardless of declaration order — and
-        // its laws check at the declaration: `pub` has no meaning on an
-        // import-side type (an extern is an import, never an export), the
-        // namespace is spelled, and generics have nothing to instantiate
-        // (the host holds one concrete object table).
-        this.lintName(item.name, item.nameSpan, "type");
-        this.typeDecls.set(item.name, { isPub: true, kind: "extern type" });
-        if (item.attributes?.some((a) => a.attr === "export")) {
-          this.error(
-            `'${item.name}' carries #[export] — an extern declaration imports the host surface, it never exports this module's; drop the attribute`,
-            item.nameSpan,
-            "E0248",
-          );
-        }
-        if (item.ns === "") {
-          this.error(
-            `extern type '${item.name}' names an empty namespace — spell the host module the handle's doors live in (for example extern "dom" type ${item.name};)`,
-            item.nameSpan,
-            "E0248",
-          );
-        }
-        if (item.ns === "wasi_snapshot_preview1") {
-          this.error(
-            `extern type '${item.name}' declares the 'wasi_snapshot_preview1' namespace — the preview1 vocabulary is the fixed WASI seam the host tier gate serves, not a host-object namespace; pick the host's own namespace`,
-            item.nameSpan,
-            "E0248",
-          );
-        }
-        if (this.typeNameTaken(item.name)) {
-          this.error(`type '${item.name}' is already defined`, item.nameSpan);
-          continue;
-        }
-        this.ctx.defineHandle(item.ns, item.name, item.nameSpan);
+        registerExternTypeDecl(this, item);
       }
     }
 

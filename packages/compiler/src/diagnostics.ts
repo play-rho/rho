@@ -1173,7 +1173,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "pass the handle (an assignment copies the reference, one more module-side reference on the same host object), or clone the DATA you need out of the host object through its declared members instead of the handle itself; drop the `pub`/`#[export]` mark, spell a namespace of the host's own, and keep handles out of types a `toJson`/`show` synthesis must walk",
     example:
-      "cannot clone a value of type 'Element' — an extern handle is a capability: the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
+      "cannot clone a value of type 'Element' — an extern handle is a capability (E0248): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
     repro: {
       source:
         'extern "dom" class Element {\n  new();\n  get tag() -> string;\n}\nfn main() -> i32 {\n  let a = Element.new();\n  let b = a.clone();\n  return 0;\n}',
