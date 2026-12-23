@@ -103,6 +103,7 @@ describe("std/parallel: every function at its documented boundary", () => {
       "foldF32=true",
       "foldF64=true",
       "foldEmpty=true",
+      "capFloor=true",
       "publish=true",
       "arrived=true",
       "signaled=true",
@@ -213,6 +214,28 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(
         run.stdout.includes("mpmc=ok count=40000 sum=799980000 bad=0"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("two producers and two consumers share TWO queue slots, 4000 items exact (rho run --workers 4)", () => {
+    // tests/threads/queue-mpmc-cap2.rho: the extreme-contention twin of
+    // the 32-slot proof, at the queue's own minimum capacity (the init's
+    // floor — the API driver's capFloor pin). Two slots over four parties
+    // keep the blocking cycle in the steady state: a producer parks
+    // whenever both slots hold unconsumed items, a consumer parks
+    // whenever the queue is empty or its claim outran the publish, and
+    // both claims race the same tail cell while both consumers race the
+    // same head. The multiset law holds whatever the interleaving: count
+    // 4000, the i64 sums 7998000 together, bad 0. Three rounds:
+    // thousands of parks per round across four parties, so a flaky
+    // verdict says so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "4", join(proofsDir, "queue-mpmc-cap2.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("mpmc2=ok count=4000 sum=7998000 bad=0"),
         `round ${round} stdout: ${run.stdout}`,
       );
     }
