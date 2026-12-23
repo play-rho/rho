@@ -2,8 +2,9 @@
 
 ## Architecture & Scope
 
-- **Host Language (0.1.x)**: TypeScript (`pnpm` workspace under `@play-rho/*`). Self-hosting is a long-term option re-evaluated against the browser-compiler property, not a scheduled stage — see `spec/charter.md`.
-- **Compilation Target (0.1.x)**: Standard WebAssembly (linear memory). Input and output go over WASI preview1: `fd_write` for `print`/`println`/`eprint`/`eprintln`, `fd_read` for `readLine`. No native backends in 0.1.x.
+- **Positioning**: rho is a general-purpose, statically typed, WebAssembly-first language prioritizing deterministic behavior and performance. The first stage is JS/TS libraries with a first-class browser experience and painless Node use; wasmtime/component and other hosts use the same compiler through their own artifacts. Host support, file formats and codec libraries are not restricted by principle. See `spec/charter.md`.
+- **Host Language (0.1.x)**: TypeScript (`pnpm` workspace under `@play-rho/*`). Self-hosting is a long-term option re-evaluated when it is a clear win, not a scheduled stage — see `spec/charter.md`.
+- **Compilation Target (0.1.x)**: Standard WebAssembly (linear memory). Input and output go over WASI preview1: `fd_write` for `print`/`println`/`eprint`/`eprintln`, `fd_read` for `readLine`. Native backends are not part of 0.1.x; they remain an open future direction (possibly a separate `rho-native` project) and nothing in the design rules them out.
 - **Runtime**: Tests execute compiled modules in-process via `WebAssembly.instantiate` in Node.js; `lab/bench-run.mjs` and `rho run --wasmtime` also use an external `wasmtime` when it is on `PATH`.
 - **Memory Model**: Linear memory with deterministic RC inserted by a dedicated IR pass, verified by an IR balance checker. Heap object headers carry both the strong and the weak count.
 - **Browser Compatibility**: `@play-rho/compiler` must stay free of Node-only APIs (`fs`, `path`, `child_process`). The website bundles it with esbuild into one lazily loaded `assets/compiler.js`; `@play-rho/playground` is the framework-free library the website's pages are built from.

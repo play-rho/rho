@@ -44,11 +44,11 @@ Every entry is one of three classes, and the class decides what a red means:
 | `security-policy` | gate | `node --test tools/security-policy.test.mjs` | `SECURITY.md` exists beside the changelog and states the private reporting channel (the repository's own GitHub flow, public reporting refused), the supported-versions law (pre-0.1.0: `master` only), the response windows and the coordinated-disclosure law — and this checklist's row names the file. |
 | `bench-programs` | gate | `node lab/bench-run.mjs` | Every program in `lab/kernels/bench/` compiles, runs, computes its pinned result, and leaves zero live objects. |
 | `suite` | gate | `pnpm test:all` | The whole test corpus: every repo-level `tools/*.test.mjs` except the Chrome contract leg, every package's fast suite (each `test:fast` is the package's own suite minus the leg a slower script owns — the compiler's soak pins, the site's Chrome page test, the vite plugin's Chrome E2E), std drivers (happy and malformed paths), every `examples/*.rho`, every README `rho` block, the demo tools, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside. `pnpm test:all` composes the fast default suite (`pnpm test`) with the browser legs (`pnpm test:browser`, which skip cleanly without a Chrome), the Electron desktop-demo smoke (`pnpm test:electron`, which skips cleanly without an Electron binary) and the compile-scaling soak pins (`pnpm test:soak`). |
-| `pack` | gate | `node --test tools/publish.test.mjs` | Each of the nine public packages (`@play-rho/compiler`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`, `webpack-plugin`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
+| `pack` | gate | `node --test tools/publish.test.mjs` | Each of the eleven public packages (`@play-rho/compiler`, `runtime`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`, `webpack-plugin`, `prettier-plugin-rho`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
 | `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
 | `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
 | `fuzz` | gate | `node tools/fuzz.mjs --quiet` | The seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) and the formatter invariants: `fmt∘fmt` idempotence and the never-lose-a-comment law. |
-| `freeze` | gate | `node tools/freeze-check.mjs` | The freeze criterion of `spec/versions.md`, computed: the changelog's `[Unreleased]` section free of breaking entries (the `### Breaking` subsections) for 14 consecutive days — read from the changelog's own git history, so a shallow checkout cannot pass it — and the syntax index green (`node --test tools/syntax-index.test.mjs`). The criterion's third leg, `node tools/release-gate.mjs` green, is the run this gate rides in. A red freeze blocks the release call, not the day's development: the remedy is time or the removal of the entry, not a mechanics fix. |
+| `freeze` | gate | `node tools/freeze-check.mjs` | The legacy release-calm check the runner still executes: the changelog's `[Unreleased]` section free of breaking entries (the `### Breaking` subsections) for 14 consecutive days — read from the changelog's own git history, so a shallow checkout cannot pass it — and the syntax index green (`node --test tools/syntax-index.test.mjs`). Its third leg is `node tools/release-gate.mjs` green. This 14-day rule predates the current open release scope: it is not a committed 0.1.0 or 1.0 freeze policy, and the gate should be reviewed with the first real release decision rather than treated as a settled version law. |
 | `perf-record` | record | `node tools/release-gate.mjs --only perf-record` | The committed lab record (`lab/results/baseline.json`) judged against the perf law: every kernel within 1.5x of Rust on V8. The runner prints each kernel's current ratio; a red kernel is perf work owed (a roadmap item, tracked in `spec/roadmap.md`), not a release-mechanics failure. |
 
 CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
@@ -64,9 +64,9 @@ schemas promise hold, the declared counts agree with the elements) and
 uploads the JUnit and SARIF as artifacts for a consumer workflow to pick
 up. The slow
 gates (`suite` with long soaks, `pack`, `consumer`, `site`, `fuzz`) are the
-pre-release local pass the runner exists for, with the `freeze` gate beside
-them (it reads the changelog's local git history, so CI's shallow checkout
-does not carry it); `RHO_SOAK_LONG=1 node --test
+pre-release local pass the runner exists for, with the legacy `freeze` gate
+beside them (it reads the changelog's local git history, so CI's shallow
+checkout does not carry it); `RHO_SOAK_LONG=1 node --test
 tools/reliability.test.mjs` is the minutes-scale soak behind `suite` for a
 machine that wants it.
 
@@ -114,19 +114,19 @@ page are the sources of truth.
   glue in headless Chrome (`tools/security-corpus-chrome.mjs`, riding
   `pnpm test:browser`, which skips cleanly without a browser) and asserts
   the same refusals Node answers, call for call.
-- **The versioning policy.** Published as `spec/versions.md`: the package
-  semver policy, the ABI format-version law, the deprecation rules, and the
-  release policy — the dist-tags (`alpha` for prereleases, `latest`
-  reserved for 0.1.0), the freeze criterion (the `freeze` gate above
-  computes it) and the 0.1.0 stability statement. It is enforced
-  mechanically where it can be (`tools/versions.test.mjs`, the pack gate,
-  the ABI-mismatch tests, `tools/freeze-check.mjs`) — and the API-stability
-  tooling is in: `rho api diff <from.wasm> <to.wasm>` diffs two builds'
-  public surfaces (the `rho_abi` section's export, type and import tables)
-  and classifies every change against this policy's classes — breaking,
-  additive, patch — exiting 0 only additive/patch and 1 breaking
-  (`packages/cli/test/api-diff.test.mjs` pins the classification on real
-  modules).
+- **The versioning policy.** `spec/versions.md` keeps only the rules the
+  tree relies on: the one toolchain version, per-package semver meanings,
+  the ABI format-version law, the std package rules and deprecation. Release
+  cadence, dist-tags, supported-engine floors, the support window and any
+  1.0 line are open owner decisions there — the 0.1.0 scope is not fixed,
+  and the legacy `freeze` gate above is not a substitute for a policy. The
+  mechanical checks stay: version alignment (`tools/versions.test.mjs`), the
+  pack audit, the ABI-mismatch tests, and the API-stability tool
+  `rho api diff <from.wasm> <to.wasm>`, which diffs two builds' public
+  surfaces (the `rho_abi` section's export, type and import tables) and
+  classifies every change as breaking, additive or patch, exiting 0 only
+  for additive/patch (`packages/cli/test/api-diff.test.mjs` pins the
+  classification on real modules).
 
 ## The owner's steps
 
@@ -134,22 +134,27 @@ The runner stops at the border. What follows is the owner's alone, and the
 mechanized form already lives in `.github/workflows/release.yml` (whose
 header is the per-release checklist):
 
-1. The gate run above, green (`node tools/release-gate.mjs`). For the
-   release call itself, the freeze criterion (`spec/versions.md`) holds —
-   the `freeze` gate is its computed leg, the run's green is the rest.
-2. The changelog move and the version bump across the ten packages and
-   the compiler's `VERSION` (the release workflow verifies them against the
-   tag and stops on any mismatch).
-3. Tag and push; the Release workflow publishes the eight npm packages with
-   `pnpm publish` (which substitutes the `workspace:^` ranges — plain
-   `npm pack` does not, so release tarballs are always pnpm-built; that is
-   the law `tools/publish.test.mjs` pins), packages the VS Code extension
-   as a `.vsix`, and attaches the artifacts to the GitHub Release.
+1. The owner decides that a release is being cut and scopes it. The gate
+   run above should be green (`node tools/release-gate.mjs`); no 0.1.0/1.0
+   freeze date or 14-day calm rule is currently a committed policy — the
+   legacy `freeze` gate is only a checklist item pending review.
+2. The changelog move and the version bump across every public package and
+   the compiler's `VERSION` (the release workflow verifies the manifests it
+   knows against the tag and stops on any mismatch; aligning its list with
+   all public packages is tracked in `todo.md` item 136).
+3. Tag and push; the Release workflow currently publishes eight npm
+   packages with `pnpm publish` (which substitutes the `workspace:^` ranges —
+   plain `npm pack` does not, so release tarballs are always pnpm-built;
+   that is the law `tools/publish.test.mjs` pins). It must not be treated as
+   complete while `runtime`, `webpack-plugin` and `prettier-plugin-rho` are
+   missing from its publish/pack/version lists. The workflow also packages
+   the VS Code extension as a `.vsix` and attaches the artifacts to the
+   GitHub Release.
 4. The VS Code Marketplace publish of the `.vsix`.
-5. The decisions only the owner can make: the supported-engine
-   minimums once the matrix legs are measured, the support window for old
-   versions (`spec/versions.md` proposes), and the word to actually
-   publish.
+5. The decisions only the owner can make: the supported-engine minimums
+   once the matrix legs are measured, the support window for old versions,
+   whether/when a 1.0 line or editions exist (none is assumed), and the word
+   to actually publish.
 
 ## The publishing runbooks
 
@@ -187,7 +192,11 @@ intermediate form ships) is the library artifact set's runbook:
 the generated glue; the artifact set's proof is the `consumer` gate
 (`node --test tools/libpack.test.mjs`) — two sets packed and installed
 together, accepted by `tsc --strict`, run by Node with values crossing both
-boundaries.
+boundaries. Today `--lib` is the dynamic-core shape and its loader requires
+`options.core`; the self-contained default npm package, the published core
+runtime/shared shape, the isolated fresh-directory consumer gate and the
+third-party library publishing runbook are the planned work in `todo.md`
+items 133–137, not current guarantees.
 
 The *component* distribution is the third artifact set: `rho build
 --component` (or `[build] component = true`) writes the component pair —
@@ -206,47 +215,47 @@ facts are the security review's component section. Two builds of one
 module are byte-identical (the pair's pin,
 `packages/cli/test/component.test.mjs`).
 
-### Runbook 2 — the toolchain: the npm packages and the dist-tag law
+### Runbook 2 — the toolchain: the npm packages (workflow alignment pending)
 
 The npm publication is `.github/workflows/release.yml`, and it runs on the
-tag push. Its steps, in order — the runbook is the workflow's own
-checklist, kept in its header:
+tag push. This runbook describes what the workflow does today and where it
+still lags the public package list; release cadence and dist-tags are open
+owner decisions in `spec/versions.md`, not fixed law.
 
 1. The workflow builds and tests the tagged tree on the supported Node
    lines (`pnpm build`, `pnpm typecheck`, `pnpm test`,
-   `node tools/claimcheck.mjs`), then the publish job verifies **every
-   package.json version and the compiler's `VERSION` against the tag** and
-   stops on any mismatch (the one-version law,
-   `spec/versions.md`; `tools/versions.test.mjs` pins the alignment at
-   test time).
-2. **The dist-tag law** (`spec/versions.md`, "Publication and the
-   dist-tags"): the publish job derives the dist-tag from the version it
-   publishes — a version carrying a prerelease identifier (the hyphen,
-   `0.1.0-alpha.N`) publishes with `pnpm publish --tag alpha`; a plain
-   version publishes under npm's default `latest`. **`latest` is reserved
-   for 0.1.0**: no prerelease ever takes it. A consumer opts into the alpha
-   line with `@play-rho/<pkg>@alpha`; nothing installs a prerelease by
-   accident.
-3. The eight public packages publish with `pnpm publish --access public`
-   (`@play-rho/compiler`, `cli`, `std`, `lsp`, `playground`,
-   `vite-plugin`, `register`, `esbuild-plugin`). pnpm substitutes the
-   `workspace:^` ranges — plain `npm pack` does not, so release tarballs
-   are always pnpm-built; that is the `pack` gate's law
+   `node tools/claimcheck.mjs`), then the publish job verifies the
+   package.json versions it lists and the compiler's `VERSION` against the
+   tag. The version check currently misses several public packages and reads
+   a stale compiler source path — a known defect tracked in `todo.md` item
+   136, not a working guarantee.
+2. The workflow derives a dist-tag from the version: a prerelease version
+   publishes under `--tag alpha`, a plain version under npm's default
+   `latest`. That is an implementation choice in the workflow today, not a
+   committed policy; nothing is on npm yet.
+3. **Eight packages are currently wired to publish** (`@play-rho/compiler`,
+   `cli`, `std`, `lsp`, `playground`, `vite-plugin`, `register`,
+   `esbuild-plugin`). The authoritative public list is
+   `tools/publish.test.mjs`: it adds `runtime`, `webpack-plugin` and
+   `prettier-plugin-rho`. Because generated glue imports
+   `@play-rho/runtime`, publishing a rho library before the workflow
+   includes `runtime` produces a package its consumers cannot install
+   successfully. Aligning version check, publish and pack lists is required
+   before any real publication (todo item 136). pnpm substitutes the
+   `workspace:^` ranges — plain `npm pack` does not, so release tarballs are
+   always pnpm-built; that is the `pack` gate's law
    (`node --test tools/publish.test.mjs`): published semver, no
    `workspace:` surviving, resolvable `exports`/`bin`, README and LICENSE
    aboard, and a tarball install into a bare prefix serving the shipped
    std.
-4. The workflow collects the same eight tarballs with `pnpm pack`, packages
-   the editor extension (runbook 3), and creates the GitHub Release with
-   the `.vsix` and the tarballs attached.
+4. The workflow collects tarballs with `pnpm pack`, packages the editor
+   extension (runbook 3), and creates the GitHub Release with the `.vsix`
+   and the tarballs attached.
 
-Before the tag: the freeze criterion (`spec/versions.md`) holds — the
-`freeze` gate computes it — the changelog's `[Unreleased]` moves into the
-release's section, and `rho api diff <previous> <candidate>` reads clean:
-exit 0 (only additive/patch changes) unless the release is the minor (or,
-after 1.0, the major) that owns a breaking change, in which case the
-changelog's `### Breaking` entry with its migration note is the
-classification of record and the diff's output is its evidence.
+Before any tag: decide the release scope (open), move the changelog's
+`[Unreleased]` into the release's section, and run `rho api diff <previous>
+<candidate>` — exit 0 means only additive/patch changes; a breaking entry
+must carry its changelog note and the classification of record.
 
 ### Runbook 3 — the editor: the Marketplace package
 
