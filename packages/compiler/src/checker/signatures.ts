@@ -652,7 +652,7 @@ export function externSignatureDiagnostics(
     const ok =
       value === undefined
         ? returnType.kind === "prim" && returnType.name === "unit"
-        : value.kind === "handle" ||
+        : value.kind === "extern-handle" ||
           (!isObjectValue(value) && !isArrayValue(value) && !isCollectionValue(value));
     if (!ok) {
       checker.error(

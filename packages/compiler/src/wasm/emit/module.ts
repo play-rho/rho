@@ -909,10 +909,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     value.kind === "option" ||
     value.kind === "result" ||
     value.kind === "tuple" ||
-    // A handle materializes through the same shell allocator (item 80):
-    // the host builds the [RC][ns][id] object with rho_abi_alloc_obj and
-    // writes the two words, exactly like a host-built struct's shell.
-    value.kind === "handle";
+    // An extern handle materializes through the same shell allocator (item
+    // 80): the host builds the [RC][ns][id] object with rho_abi_alloc_obj
+    // and writes the two words, exactly like a host-built struct's shell.
+    // The handle face's kind (code 21) is NOT here — its instance pointer
+    // is forwarded live, never built.
+    value.kind === "extern-handle";
   /** True when a value or anything it reaches carries a table kind (map/set). */
   const reachesTable = (value: RhoAbiValueType): boolean => {
     switch (value.kind) {
@@ -1853,6 +1855,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       table.push(hookFn);
       gcShapeInfo.words[patch.wordIndex] = table.length - 1;
     }
+  }
+  // rho_invoke's dispatch reads table 0. A module whose surface carries no
+  // fn value creates no slots of its own — the CORE PROVIDER is exactly
+  // that shape — so the filler keeps the dispatch body valid: a dispatch
+  // into an empty table traps, the same filler law the gc hooks keep.
+  if (called.has("rho_invoke") && table.length === 0) {
+    table.push("__rho_live_objects");
   }
   // The table + element sections' payloads: the closures'/vtables' own
   // funcref table as table 0, the OPTIONAL externs' dispatch table as

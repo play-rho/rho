@@ -169,8 +169,7 @@ promoted by the escape pass rather than boxed at every use. (3)
 `new(self, …)` a constructor, `static fn` a static, a method with `self`
 a method, `get`/`set` accessors — lowered to `rho_extern_<ns>_<member>`
 calls with the host binding the object behind the handle; overloads
-resolve by arity (the language's law). TypeScript → rho declarations
-(item 85) generate these from `.d.ts` files.
+resolve by arity (the language's law).
 
 **Acceptance.** A rho closure passed to `addEventListener` fires on a
 recorded event and the environment stays alive across the call; an opaque
@@ -314,30 +313,11 @@ every error a consumer can catch is a named `RhoError` with a location;
 arguments pass the boundary tests, and the security review (item 88)
 rides the landing.
 
-### 85. TypeScript → rho extern declarations
-
-**Why.** Every host binding is written by hand today; a project that
-uses ten members of a typed host API declares ten externs and spells
-their types twice.
-
-**Change.** `rho externs from <pkg> [-- members …]` reads a package's
-`.d.ts` and emits `extern "ns" class …` declarations (item 80) for the
-members the project uses — functions, methods, accessors, constructors —
-mapping TS types to rho's boundary kinds (the landed table's kinds;
-unsupported members are
-skipped and named). The output is an ordinary `.rho` file the project
-edits and commits.
-
-**Acceptance.** Generating from a recorded `.d.ts` produces declarations
-that compile against item 80's test host and round-trip its members;
-an unsupported member is listed; the generated file is formatted; the
-generated kinds ride the boundary fuzz and the security review (item 88).
-
 ### 132. `dynamic`: JavaScript values without a declaration
 
 **Why.** Split from item 82. Code with no declaration to write against — a
 JSON-shaped host object, an untyped event payload — has no rho type:
-`extern "ns" class` (item 80) and item 85's generated declarations cover
+`extern "ns" class` (item 80) and the generated `.d.ts` declarations cover
 the typed host, not the untyped one.
 
 **Change.** First the cheaper answer: a JSON-shaped host value converted
@@ -934,7 +914,7 @@ Landed — 88: the boundary security review rides every new kind. The
   (the span law, the tag law) probed with hand-built modules under both
   modes and pinned in packages/cli/test/web-results.test.mjs. The record's
   dated section closes with no hole found and no new accepted risk, and
-  items 81, 83, 84 and 85 name their review extension in their own
+  items 81, 83 and 84 name their review extension in their own
   acceptance now.
 
 Landed — 117: packaging — incremental builds, API stability, publishing.
@@ -1101,13 +1081,13 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 Wave 2 — the boundary
   80 closures, handles, extern class · 81 handles in JavaScript ·
   84 declaration polish ·
-  83 async/await · 85 TS → rho · 88 the review ·
+  83 async/await · 88 the review ·
   126 the component face (the landed tuple and
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
   130 packed layout (after 63) · 131 const generics ·
-  132 dynamic (after 80 and 85)
+  132 dynamic (after 80)
 
 Wave 4 — performance
   104 tree-shaking

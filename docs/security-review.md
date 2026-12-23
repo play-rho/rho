@@ -708,6 +708,93 @@ E0246 refusal) and `packages/cli/test/web-results.test.mjs`'s original
 battery (the strict manifest configuration, the throw law on unnamed
 exports).
 
+## The extern-handle surface (2026-12-24)
+
+The extern-handle kind (rho_abi 1.6, wire code 22) is a new boundary
+surface, so this review extends over it before the piece lands: the
+`extern "ns" type/class` declarations' opaque host-object records (the
+`[RC header][namespace][id]` pointer), the generated import doors'
+materialization (`__externHandleOut`) and resolution (`__externHandleIn`),
+the `rho.js_release` import the drop walk fires, and the typed externs
+layer's host table (item 80's test host). One real gap was found and
+fixed; the rest of the surface held, with pins named below.
+
+**F10 — a materialization refusal did not name the door.** The generated
+import door's extern-handle result wrapper answered a non-reference-shaped
+binding return with a bare `TypeError` carrying only the expected-value
+phrase — no door name — while every other result kind's refusal names the
+import (`rho_extern_dom.Panel.label: the result must be a string…`). A
+consumer reading a refusal could not tell WHICH door answered off-law.
+Fixed: the wrapper checks the reference-shaped law itself and raises
+naming the door first (`packages/cli/src/glue.ts`, the extern-handle
+result arm), and the fuzz's message law now pins the full spelling
+(`rho_extern_dom.Panel.twin: the result must be a Panel host object (an
+opaque dom handle)`) on every seed.
+
+**The materialization check precedes the crossing.** A binding's answer
+that is not reference-shaped raises before the wrapper allocates the
+`[RC][ns][id]` record or touches the host table — nothing materializes,
+the raising call takes the module call's unwind on a fresh instance (the
+stranded-count law holds, and the stranded count is zero here because the
+refusal fires before the first allocation). Anything reference-shaped IS
+a legal answer — the object's face is the host's own, the module names no
+fields — so the objects/arrays/functions pool is the valid pool, pinned
+as accepting (the identity law: the door crossing a handle BACK hands the
+binding the same object twin answered, recorded in the fuzz's canonical
+pin). Pinned: `tools/boundary-fuzz.test.mjs` ("seeds 1..200: a
+non-reference-shaped twin answer raises TypeError naming the door" — the
+constructor law, the no-wasm-trap law, the full message, the recovery
+leak law; "pins the identity law and the valid pool before the fuzz").
+
+**The host table's id space is the instance's own monotonic counter.** A
+stale id can never alias a fresh row; `rho.js_release` with an unknown id
+answers the table's size unchanged (the release is idempotent, the same
+law the closure registrations' `rho_js_release` export keeps), and a
+module handing back an id the host never issued raises a named
+`Error` (the unknown-handle refusal in `__externHandleIn`). The count the
+release answers is the pin: the leak law reads the module's own
+`__rho_live_objects` after every drive and the host table's entries
+mirror the module-side references exactly (one per materialization, one
+per drop). The table's falsifiable failure mode is a leak or a premature
+drop — both show in the two counters the batteries read.
+
+**The opaque handle is a capability, and the checker holds the door.**
+`.clone()` over an extern handle type, an export-side `pub`/`#[export]`
+mark on the declaration, an empty or `wasi_snapshot_preview1` namespace,
+and the Json/Show synthesis over a member whose tree the host holds are
+refused at the declaration (E0251, the capability law) — the host object
+is reachable only through the declared member doors, each one import the
+host binding implements. The generated doors validate their own
+signatures (every other kind's argument law rides the same wrappers the
+existing batteries hammer); the extern-handle parameter crossing back
+resolves the id word at +16 through the table, so a module-side value the
+host never issued cannot name an object.
+
+**The leak law holds across the extern-handle kind.** Zero live objects
+after: the construct-twin-adopt-drive round trip (both handles die at
+scope end, two releases fire, the table empties), every fuzz seed's
+recovery call, the externs-from generator's recorded round trip (the
+item-80 test host's drive ends leak-free, the host table holding no live
+entries). Pinned: `packages/cli/test/externs-from.test.mjs` ("the
+generated declarations compile and the members round-trip against the
+item-80 test host, leak-free") and the fuzz leg's recovery law ("seeds
+1..200: ... the recovery leaves nothing live", pinned per seed).
+
+**The corpus rides the kind.** The security corpus grows 3,569 → 3,609
+calls: per seed, the twin door's seeded poison (the fresh-instance
+refusal, byte for byte) and the honest recovery drive —
+`tools/security-corpus-chrome.mjs` answers all 3,609 identically in
+Node and headless Chrome (2,148 refusals matched byte for byte; the
+Chrome leg ships the same `rho_extern_dom` binding through the
+production glue, so the page exercises the materialization path exactly
+as Node does).
+
+What would reopen it: a new boundary surface (a new shim, a new glue
+flavor, a new value kind), an ABI version bump, an engine-level change to
+how imports, traps or memory growth behave, or a change to the
+extern-handle record's layout (the id word's +16 offset or the namespace
+rank's +12).
+
 ## Accepted risks
 
 Each with the reason accepting it is the right call.

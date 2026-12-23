@@ -17,7 +17,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, EXTERN_HANDLES_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import { fnv1a64Hex, structuralSpelling } from "../../link.js";
 import { boundaryRegionEmit } from "./state.js";
@@ -279,7 +279,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
   type EdgeSpelling =
     | { readonly t: "ref"; readonly id: number }
     | { readonly t: "scalar"; readonly name: string }
-    | { readonly t: "handle"; readonly size: number; readonly tag: number; readonly ns: string; readonly name: string }
+    | { readonly t: "extern-handle"; readonly size: number; readonly tag: number; readonly ns: string; readonly name: string }
     | { readonly t: "plain"; readonly kind: keyof typeof ABI_VALUE_KIND_CODES }
     | {
         readonly t: "tuple";
@@ -316,11 +316,11 @@ export function emitAbiSection(input: AbiSectionInput): void {
         elems: value.elems.map((e) => ({ offset: e.offset, edge: internEdge(e.value) })),
       };
     }
-    if (value.kind === "handle") {
+    if (value.kind === "extern-handle") {
       // The nsIndex is not known until every edge has interned (the rank is
       // the sorted namespace table's); writeEdge fills it.
       handleNamespaces.add(value.ns);
-      return { t: "handle", size: value.size, tag: value.tag, ns: value.ns, name: value.name };
+      return { t: "extern-handle", size: value.size, tag: value.tag, ns: value.ns, name: value.name };
     }
     if (value.kind === "array-string") return { t: "plain", kind: "array-string" };
     if (value.kind === "array-ref") return { t: "single", kind: "array-ref", elem: internEdge(value.elem) };
@@ -356,8 +356,8 @@ export function emitAbiSection(input: AbiSectionInput): void {
         return `ref(${spelling.id})`;
       case "scalar":
         return `scalar:${spelling.name}`;
-      case "handle":
-        return `handle ${JSON.stringify(spelling.ns)}:${JSON.stringify(spelling.name)} @${spelling.tag}`;
+      case "extern-handle":
+        return `extern-handle ${JSON.stringify(spelling.ns)}:${JSON.stringify(spelling.name)} @${spelling.tag}`;
       case "plain":
         return spelling.kind;
       case "tuple":
@@ -413,11 +413,11 @@ export function emitAbiSection(input: AbiSectionInput): void {
         writeEdge(out, spelling.key);
         writeEdge(out, spelling.value);
         return;
-      case "handle":
+      case "extern-handle":
         // The reader's order (self-delimiting): tag, namespace rank, then
         // the two length-prefixed names (namespace, declared name) — the
         // object size is the kind's own constant (20), never spelled.
-        out.byte(ABI_VALUE_KIND_CODES.handle).u32(spelling.tag).u32(nsRank(spelling.ns)).name(spelling.ns).name(spelling.name);
+        out.byte(ABI_VALUE_KIND_CODES["extern-handle"]).u32(spelling.tag).u32(nsRank(spelling.ns)).name(spelling.ns).name(spelling.name);
         return;
       case "fn":
         out.byte(ABI_VALUE_KIND_CODES.fn).u32(spelling.area).u32(spelling.slots.length);
@@ -533,6 +533,14 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // exports the `rho_release` door and the method table rides the
   // exported-type rows (see HANDLES_POLICY).
   if (exportedTypes.some((t) => t.kind === "struct" && t.exportHandle === true)) policies.push(HANDLES_POLICY);
+  // The extern handles state their own policy (the source spelled it — no
+  // manifest knob): the boundary carries the extern-handle kind — the
+  // namespace table the edges filled covers the nested crossings too (a
+  // struct field riding one) — so the module imports the `rho.js_release`
+  // door its drop walk fires (see EXTERN_HANDLES_POLICY).
+  if (handleNamespaces.size > 0) {
+    policies.push(EXTERN_HANDLES_POLICY);
+  }
   // The spelled target states its own policy: the target the cfg(target(…))
   // arms were selected against, read off the section (`target-browser`). The
   // default target records nothing — a build that names no [host].target
