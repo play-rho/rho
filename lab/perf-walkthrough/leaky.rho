@@ -1,0 +1,13 @@
+// Two nodes pointing at each other: the reference counts never reach
+// zero, the objects outlive main, and the exit check names them.
+struct Node {
+  next: Option[Node],
+}
+
+fn main() -> i32 {
+  let mut a = Node { next: None };
+  let mut b = Node { next: None };
+  a.next = Some(b);
+  b.next = Some(a);
+  return 0;
+}

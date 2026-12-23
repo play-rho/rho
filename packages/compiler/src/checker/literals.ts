@@ -13,6 +13,7 @@ import {
   StructType,
   isFixArray,
   isHeap,
+  isPackedView,
   structFieldIndex,
   typeName,
   typesEqual,
@@ -47,8 +48,19 @@ return class extends Base {
       const elemType = this.checkExpr(expr.elems[i]!, expectedElem);
       // A slice element is a struct field of the tuple's anonymous def
       // (E0216): the tuple is a heap object no one scope protects, and the
-      // view holds no reference of its own.
+      // view holds no reference of its own. A packed-struct view is the
+      // same borrowed-address law (its two words address the Bytes's
+      // region, and the tuple object outlives one scope).
       if (elemType.kind !== "error" && !this.refuseSlicePlacement(elemType, expr.elems[i]!.span, "struct field")) {
+        elemTypes.push({ kind: "error" });
+        continue;
+      }
+      if (elemType.kind !== "error" && isPackedView(elemType)) {
+        this.error(
+          `tuples cannot hold '${typeName(elemType)}': the view's words are a borrowed address over the Bytes it was created from, and a tuple is a heap object no one scope protects — copy the fields out ('let x = view.field;') and store those`,
+          expr.elems[i]!.span,
+          "E0216",
+        );
         elemTypes.push({ kind: "error" });
         continue;
       }

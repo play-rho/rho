@@ -79,9 +79,18 @@ export function makeImportCodec(env: ImportCodecEnv): ImportCodec {
       if (row === undefined) {
         throw new TypeError(`${kind}: the section names no typed-array kind this codec maps`);
       }
-      const { view, bytes } = views();
+      const { view, bytes, size } = views();
+      // The span law, the same one readString/readBytes keep: the header and
+      // the data region it names are checked against the memory's size before
+      // the first byte moves — a corrupt length refuses naming the read and
+      // the span, never the engine's bare RangeError from the typed-array
+      // constructor (or from a DataView read past the end on the bool path).
+      const what = "the borrowed " + kind + " array at " + ptr;
+      checkSpan(size, ptr, 24, what);
       const len = view.getUint32(ptr + 12, true);
       const data = view.getUint32(ptr + 20, true);
+      const width = row.c === null ? 4 : row.e === "i64" || row.e === "f64" ? 8 : 4;
+      checkSpan(size, data, len * width, what);
       // No boolean typed array exists in JS: both modes answer the plain
       // array, reading the module's 0/1 word slots.
       if (row.c === null) {

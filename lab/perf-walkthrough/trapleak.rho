@@ -1,0 +1,15 @@
+// A run that both traps and leaks: the bounds check raises the trap, the
+// two nodes' cycle survives it, and the histogram renders under the line.
+struct Node {
+  next: Option[Node],
+}
+
+fn main() -> i32 {
+  let mut a = Node { next: None };
+  let mut b = Node { next: None };
+  a.next = Some(b);
+  b.next = Some(a);
+  let mut t: Array[i32] = Array.new();
+  t.push(1);
+  return t[5];
+}

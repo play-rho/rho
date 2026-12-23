@@ -734,13 +734,18 @@ return class extends Base {
       return out;
     }
     const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, `${hint}Heap`);
+    // A group element rides the get family's `_b` twin: the view's owner
+    // word is a kept reference, and the owned body's release freed the array
+    // under the live view (the audit's phantom-release finding).
+    const groupElem = groupArrayLayout(elem) !== undefined;
+    const funcName = `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`;
     const out = this.newTemp(elem, hint);
     if (out.wasm === "none") {
       this.emit({
         k: "call",
-        func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+        func: funcName,
         args: [owner.index, addr.index, heapFlag.index],
-        ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }),
+        borrowRecv: true,
         span,
       });
       return undefined;
@@ -748,9 +753,9 @@ return class extends Base {
     this.emit({
       k: "call",
       dst: out.index,
-      func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+      func: funcName,
       args: [owner.index, addr.index, heapFlag.index],
-      ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }),
+      borrowRecv: true,
       resultConv: this.f32ResultConv(elem),
       span,
     });

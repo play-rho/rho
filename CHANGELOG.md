@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`docs/perf-walkthrough.md` — "why is my module slow or large?" as a
+  walked path** — the two questions every rho programmer asks, each
+  answered with the CLI's own tools against real programs whose sources
+  ship beside the doc under `lab/perf-walkthrough/` (the allocation-churn
+  pair and its self-timed variant, the cyclic leak, the trapping call
+  chain, the trap-plus-leak run, the bench kernel, the
+  no/unused/used-import trio, the tiny inlined callee, and the
+  `bigscan` project the size report, `why:` chains, `--compare`, the web
+  inline threshold and the byte-identity checksums all quote). The doc's
+  law is the repository's first law applied to prose: every output it
+  quotes is one the shown command printed — the cache's
+  compiled-vs-served step lines, the run report's alloc/dup/drop rows,
+  the memory report, the bench quiet gate's refusal naming its load, the
+  walls ledger's mandel row, the trap line and the debug build's shadow
+  stack, the leak verdicts, the full build report, the four `why:`
+  answers, the tree-shaking trio's byte counts, the compare deltas, the
+  inline-threshold note, and the reported-vs-plain sha256 pair.
+
 - **`rho build --component`, the component-model face** (item 126) — an
   output target, not a second ABI: the same core module, its exports
   speaking the canonical ABI the component model embeds, wrapped by an
@@ -1526,6 +1544,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   start-up line under each file's kernel lines.
 
 ### Fixed
+
+- **the runtime import codec's typed-array read threw the engine's bare
+  `RangeError` on a corrupt array header** — `readArray` (the rich extern's
+  `Array[i32]`-family parameter decode in `@play-rho/runtime`) trusted the
+  length and data pointer it read out of module memory without the span
+  check its sibling reads (`readString`, `readBytes`) keep, so a module
+  writing a corrupt length into its own array header handed the host the
+  constructor's bare "Invalid typed array length" (or a bare DataView
+  `RangeError` on the `Array[bool]` path) instead of the boundary's named
+  refusal. The read now checks the 24-byte header and the
+  `len * element-width` data region against linear memory's size before the
+  first byte moves, and a corrupt header refuses with the same
+  "rho boundary read refused" phrase the other parameter decodes answer,
+  naming the import, the span and the memory's size.
+
+- **the negative/combination audit over the newest language surfaces
+  found and fixed four compiler bugs** (the slices, const generics, packed
+  layouts and the surfaces they ride; every row a real program through the
+  real pipeline, pinned under `packages/compiler/test/view-element-audit.test.ts`
+  and `packages/compiler/test/feature-edges-audit.test.ts`). (1) A fixed
+  array, a tuple and — for the packed-struct views — a heap `Array[T]`
+  accepted the two view families into their element positions, and every
+  downstream carrier (a fn return, a closure capture, a heap-struct
+  embedding) then carried a borrowed view past its owner's scope: the
+  probe shape returned a `[Slice[i32]; 1]` whose view rooted at a dropped
+  local and the caller's element read landed in freed memory. The E0216
+  family refuses the element positions now (the fixed-array element is
+  the family's new carrier; the packed views refuse the array and tuple
+  positions in their own borrowed-address voice). (2) The group-element
+  get family (`rho_array_getg…`/`…p…`, both widths) released the receiver
+  it was handed while three of its call shapes passed a reference the
+  caller kept — the view's owner word, the binding's own local, the
+  match-slice's borrowed read — so the first element read of an
+  `Array` whose element is a struct freed the array and every later read
+  answered the freed block's bytes (a use-after-free, leak-invisible:
+  the release balanced the missing dup). The family grew the `_b`
+  borrowed twins (`rho_array_get<sig>_b`, the scalar twins' law) and the
+  borrowed-owner sites name them under `borrowRecv`; the `loadLocal`-dup
+  sites keep the owned twins, balanced as before. (3) The packed byte
+  assembly for a wide member (an f64/i64 whose stride breaks its natural
+  alignment) emitted an INVALID module both ways — the load's high half
+  OR'd its first byte against the low half's i64, the store's first byte
+  skipped the i32 wrap — `rho_array_getpdi_b` refusing at
+  `WebAssembly.Module` with a raw engine message; both assembly loops
+  start and end their words correctly now. (4) A const-generic call
+  site's IR call carried no span, so the debug build's shadow-stack trace
+  named every generic call frame `line 1, offset 0` after a trap; the
+  site's span rides the call like a plain call's and the trap trace
+  points at the written spelling. The audit also reworded the SIMD
+  carrier diagnostic that spelled `Slice[byte] (and on Slice[byte], …)`
+  for the extended loads (one honest carrier now), and the slices spec's
+  refusal list names the fixed-array element carrier.
 
 - **binary/io's `overReader` leaked its whole source chain per
   construction** — `overReader(r)` over any std/io trait object left the
