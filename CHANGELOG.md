@@ -1253,6 +1253,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the incremental lowering's rebuild short-circuits fingerprinting by
+  file** (the compile-cache layer's own next lever, `ProjectOptions.reuse`):
+  before any per-function fingerprint walk, the session computes the dirty
+  file set — a file is dirty when its content hash moved (source text plus
+  the `place` string the fingerprints bind), when the compile-wide
+  name-keyed tables moved (the resolution index's `globalDigest`), or when a
+  file in its recorded external dependency set is dirty (the worklist
+  fixpoint over the recorded graph, cycles included). The recorded
+  dependencies are exactly the file-external inputs a fingerprint reads:
+  every callee's declaring file (externs included, attributed through the
+  callee signature's `nameSpan`) and the declaring file of every struct,
+  enum or constant whose content a resolved view or a signature embeds. A
+  clean file's functions admit their recorded fingerprints without the walk,
+  and a dirty walk mixes a clean callee's RECORDED fingerprint instead of
+  re-walking its subtree (a deterministic hash of proven-unchanged inputs is
+  the recorded value), so a hot caller costs one lookup per clean callee.
+  The rebuilt module stays pinned byte-identical to a from-scratch compile;
+  `RHO_INCREMENTAL_DIRTY=0` restores the every-function walk, and
+  `lab/incremental-dirty.mjs` records the A/B (`lab/results/
+  incremental-dirty.json` carries it: the leaf-edit rebuild's fingerprint
+  phase drops from all 22,002 functions to the touched files' 12; the pins
+  count them, load-immune, in `incremental.test.ts` and the scaling gate).
+  A panic-mode
+  flip between rebuilds now drops every cache entry: the unwind lowering's
+  pads ride the reuse options key, which they did not before (a flip used to
+  replay the abort-mode bodies).
+
 - **the complexity survey's second pass fixes two more quadratic compile
   paths** — the post-merge acquittal walk (the real-time proof, the
   atomics/MPMC/cancellation row, the SIMD twins, the pass widenings, the

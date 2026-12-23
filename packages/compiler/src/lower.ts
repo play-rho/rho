@@ -206,6 +206,7 @@ export function lowerModule(
           ...(opts?.sourcemap !== undefined ? { sourcemap: opts.sourcemap } : {}),
           ...(opts?.poolBase !== undefined ? { poolBase: opts.poolBase } : {}),
           ...(opts?.strengthDivRem !== undefined ? { strengthDivRem: opts.strengthDivRem } : {}),
+          ...(opts?.panic === true ? { panic: true } : {}),
         } satisfies ReuseLowerOptions)
       : null;
   const lowerer = new LowererFull(
@@ -274,6 +275,12 @@ export function lowerModule(
     );
   }
   funcs.push(...lowerer.hoistedFuncs);
+
+  // The build is complete: every unit has lowered or replayed, so the
+  // session's recorded file hashes, dependency graph and digest become the
+  // next build's dirty-law comparison state. A lowering that throws above
+  // this line never reaches it, leaving the cache at its previous state.
+  session?.finishBuild();
 
   // The debug build's shadow call stack names every frame: intern each
   // lowered function's name as a pool literal (deduplicated — same-string

@@ -1,0 +1,94 @@
+{
+  "recordedAt": "2026-12-23T19:54:31.264Z",
+  "machine": {
+    "platform": "darwin arm64",
+    "cores": 12,
+    "model": "Apple M4 Pro"
+  },
+  "load": {
+    "loadavg1m": 126.12,
+    "loadavg5m": 135.01,
+    "saturationBarPerCore": 10,
+    "note": "the wall numbers ride the load-gate law: a loaded machine inflates every reading uniformly; the A/B legs share one process and one machine, so the between-legs RATIO and the fingerprint phase share are the load-fair readings, and the absolute walls want a quiet re-measure"
+  },
+  "project": {
+    "files": 2000,
+    "funcsPerFile": 10,
+    "functionsLoweredCold": 22002,
+    "node": "v26.15.0"
+  },
+  "wallMs": {
+    "cold": 39408,
+    "dirtyOff": 51466.4,
+    "dirtyOn": 50265.7,
+    "noEditTick": 24672.7,
+    "fullRecompile": 38410.2
+  },
+  "wallLoad": {
+    "cold": {
+      "before": 126.88,
+      "after": 129.87
+    },
+    "dirtyOff": {
+      "before": 135.94,
+      "after": 145.14
+    },
+    "dirtyOn": {
+      "before": 145.14,
+      "after": 168.25
+    },
+    "noEditTick": {
+      "before": 168.25,
+      "after": 147.34
+    },
+    "fullRecompile": {
+      "before": 147.34,
+      "after": 126.12
+    }
+  },
+  "fingerprintPhase": {
+    "cold": {
+      "computed": 22002,
+      "ms": 4450.8
+    },
+    "dirtyOff": {
+      "computed": 22002,
+      "ms": 6880.2
+    },
+    "dirtyOn": {
+      "computed": 12,
+      "ms": 324.1
+    },
+    "noEditTick": {
+      "computed": 0,
+      "ms": 0
+    }
+  },
+  "noEditTick": {
+    "lowered": 0,
+    "reused": 22002,
+    "fellBack": 0
+  },
+  "dirtyOff": {
+    "lowered": 3,
+    "reused": 21999,
+    "fellBack": 0,
+    "loweredNames": [
+      "main",
+      "mod0.helper_0_9",
+      "mod0.entry_0"
+    ],
+    "byteIdenticalToFull": true
+  },
+  "dirtyOn": {
+    "lowered": 3,
+    "reused": 21999,
+    "fellBack": 0,
+    "loweredNames": [
+      "main",
+      "mod0.helper_0_9",
+      "mod0.entry_0"
+    ],
+    "byteIdenticalToFull": true
+  }
+}
