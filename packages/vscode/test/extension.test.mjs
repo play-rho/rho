@@ -58,8 +58,14 @@ function fakeVscode() {
     toString() {
       return this.value;
     }
+    get fsPath() {
+      return this.value.startsWith("file://") ? this.value.slice("file://".length) : this.value;
+    }
     static parse(value) {
       return new Uri(value);
+    }
+    static file(path) {
+      return new Uri(`file://${path}`);
     }
   }
   class Location {
@@ -203,6 +209,54 @@ function fakeVscode() {
       return { range, newText };
     }
   }
+  class TestMessage {
+    constructor(message) {
+      this.message = message;
+    }
+  }
+  // The Testing panel's run verdicts, recorded for the tests to pin: the
+  // output accumulates verbatim, the item id lists keep the order.
+  class FakeTestRun {
+    constructor(request) {
+      this.request = request;
+      this.output = "";
+      // The verdict lists are *Ids suffixed: the method names are the real
+      // API's and must not shadow the recordings.
+      this.enqueuedIds = [];
+      this.startedIds = [];
+      this.passedIds = [];
+      this.failedIds = [];
+      this.skippedIds = [];
+      this.ended = false;
+    }
+    appendOutput(text) {
+      this.output += text;
+    }
+    enqueued(item) {
+      this.enqueuedIds.push(item.id);
+    }
+    started(item) {
+      this.startedIds.push(item.id);
+    }
+    passed(item, duration) {
+      this.passedIds.push({ id: item.id, duration });
+    }
+    failed(item, messages) {
+      this.failedIds.push({ id: item.id, messages });
+    }
+    skipped(item) {
+      this.skippedIds.push(item.id);
+    }
+    end() {
+      this.ended = true;
+    }
+  }
+  class TestItemCollection extends Map {
+    add(item) {
+      this.set(item.id, item);
+      return item;
+    }
+  }
   const disposable = () => ({ dispose() {} });
   const emitter = () => {
     const listeners = [];
@@ -251,6 +305,8 @@ function fakeVscode() {
   const statusChoices = [];
   const progressCalls = [];
   const watchers = [];
+  const testControllers = [];
+  const debugStarts = [];
   const events = {
     open: emitter(),
     change: emitter(),
@@ -522,8 +578,48 @@ function fakeVscode() {
         return callback !== undefined ? callback(...args) : undefined;
       },
     },
+    TestRunProfileKind: { Run: 1, Debug: 2, Coverage: 3 },
+    TestMessage,
+    // The Testing panel's controller: items, profiles and runs recorded for
+    // the tests to drive (the panel's handlers run through the fake's
+    // profile.runHandler exactly as the editor would call them).
+    tests: {
+      createTestController: (id, label) => {
+        const items = new TestItemCollection();
+        const profiles = [];
+        const runs = [];
+        const controller = {
+          id,
+          label,
+          items,
+          profiles,
+          runs,
+          refreshHandler: undefined,
+          createTestItem: (itemId, itemLabel, uri) => ({ id: itemId, label: itemLabel, uri }),
+          createRunProfile: (profileLabel, kind, runHandler, isDefault) => {
+            const profile = { label: profileLabel, kind, runHandler, isDefault };
+            profiles.push(profile);
+            return { dispose() {} };
+          },
+          createTestRun: (request) => {
+            const run = new FakeTestRun(request);
+            runs.push(run);
+            return run;
+          },
+          dispose() {},
+        };
+        testControllers.push(controller);
+        return controller;
+      },
+    },
+    debug: {
+      startDebugging: async (folder, config) => {
+        debugStarts.push({ folder, config });
+        return true;
+      },
+    },
   };
-  return { vscode, diagnostics, output, providers, semanticLegends, commands, events, config, statusBarItems, taskProviders, statusChoices, progressCalls, watchers };
+  return { vscode, diagnostics, output, providers, semanticLegends, commands, events, config, statusBarItems, taskProviders, statusChoices, progressCalls, watchers, testControllers, debugStarts };
 }
 
 /** A text document the way the editor hands them to the extension. */
@@ -605,7 +701,7 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.inlayHints.length, 1, "inlay hints are registered");
     assert.equal(fake.providers.selectionRanges.length, 1);
     assert.equal(fake.providers.workspaceSymbols.length, 1);
-    assert.equal(fake.watchers.length, 1, "the .rho file watcher is created");
+    assert.equal(fake.watchers.length, 2, "the .rho file watcher is created (the server's watched files and the Testing panel's discovery)");
     assert.deepEqual(fake.providers.completionTriggers, [".", ":"]);
     assert.ok(fake.commands.has("rho.restartServer"));
     assert.ok(fake.commands.has("rho.build"));
@@ -2383,5 +2479,175 @@ describe("VS Code extension against the real language server", () => {
     assert.ok(Array.isArray(incoming) && incoming.length === 1, "main calls helper");
     assert.equal(incoming[0].item.name, "main");
     assert.equal(incoming[0].fromRanges.length, 1, "one call site");
+  });
+
+  // -------------------------------------------------------------------------
+  // The Testing panel: discovery over `rho test --list`, runs by exit
+  // status, debug through the rho launch (rho-dap). The CLI is a stub
+  // script the tests point rho.cli.path at.
+  // -------------------------------------------------------------------------
+
+  const panelScratch = mkdtempSync(join(tmpdir(), "rho-testpanel-"));
+  const panelFolder = { name: "panel", index: 0, uri: { fsPath: panelScratch, toString: () => `file://${panelScratch}` } };
+  /** The stub CLI: `test --list` names the files in $RHO_FAKE_LIST, `test
+   * <file>` passes except for the name in $RHO_FAKE_FAIL (whose output is
+   * the suite's ✘ verdict shape). */
+  const stubCli = join(panelScratch, "rho-stub");
+  writeFileSync(
+    stubCli,
+    [
+      "#!/usr/bin/env node",
+      "const args = process.argv.slice(2);",
+      'if (args[0] === "test" && args[1] === "--list") {',
+      '  const list = (process.env.RHO_FAKE_LIST ?? "a.test.rho b.test.rho").split(" ").filter((name) => name.length > 0);',
+      "  for (const name of list) console.log(name);",
+      "  process.exit(0);",
+      "}",
+      'if (args[0] === "test" && args.length === 2) {',
+      '  if (args[1] === process.env.RHO_FAKE_FAIL) {',
+      '    console.log(`✘ ${args[1]} — main() returned 1`);',
+      '    console.log("  the panel refusal: want true, got false");',
+      '    console.log("0 passed, 1 failed");',
+      "    process.exit(1);",
+      "  }",
+      "  console.log(`${args[1]}: ok`);",
+      "  process.exit(0);",
+      "}",
+      'console.error("unexpected arguments: " + args.join(" "));',
+      "process.exit(2);",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const panelController = () => fake.testControllers[0];
+  const runToken = () => ({ isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
+  /** Point the CLI at the stub for one test body, restoring afterwards. */
+  async function withPanelCli(body) {
+    fake.config["cli.path"] = stubCli;
+    fake.vscode.workspace.workspaceFolders = [panelFolder];
+    try {
+      await body();
+    } finally {
+      delete process.env.RHO_FAKE_LIST;
+      delete process.env.RHO_FAKE_FAIL;
+      fake.config["cli.path"] = "rho-missing-on-purpose";
+      fake.vscode.workspace.workspaceFolders = undefined;
+    }
+  }
+
+  it("the Testing panel lists the CLI's test files and tracks the folder", async () => {
+    await withPanelCli(async () => {
+      assert.ok(panelController(), "activation registered one test controller");
+      await extensionApi.refreshTests();
+      const items = [...panelController().items.values()];
+      assert.deepEqual(
+        items.map((item) => item.label).sort(),
+        ["a.test.rho", "b.test.rho"],
+        "one item per file the CLI names",
+      );
+      for (const item of items) {
+        assert.ok(item.uri.toString().startsWith(`file://${panelScratch}/`), `the item's uri is in the folder: ${item.uri.toString()}`);
+        assert.equal(item.uri.fsPath, join(panelScratch, item.label));
+      }
+      // A file the next listing drops leaves the panel.
+      process.env.RHO_FAKE_LIST = "a.test.rho";
+      await extensionApi.refreshTests();
+      assert.deepEqual(
+        [...panelController().items.values()].map((item) => item.label),
+        ["a.test.rho"],
+        "the vanished file is gone",
+      );
+      // And back.
+      process.env.RHO_FAKE_LIST = "a.test.rho b.test.rho";
+      await extensionApi.refreshTests();
+      assert.equal(panelController().items.size, 2);
+    });
+  });
+
+  it("the Testing panel runs the named files and reports the verdict by exit status", async () => {
+    await withPanelCli(async () => {
+      await extensionApi.refreshTests();
+      const a = panelController().items.get(`file://${panelScratch}/a.test.rho`);
+      const b = panelController().items.get(`file://${panelScratch}/b.test.rho`);
+      assert.ok(a && b, "both files listed");
+      process.env.RHO_FAKE_FAIL = "b.test.rho";
+      const runProfile = panelController().profiles.find((profile) => profile.kind === fake.vscode.TestRunProfileKind.Run);
+      assert.ok(runProfile, "a Run profile exists");
+      await runProfile.runHandler({ include: [a, b], exclude: undefined }, runToken());
+      assert.equal(panelController().runs.length, 1);
+      const run = panelController().runs[0];
+      assert.deepEqual(run.passedIds.map((entry) => entry.id), [a.id], "a passes");
+      assert.deepEqual(run.failedIds.map((entry) => entry.id), [b.id], "b fails");
+      assert.equal(run.failedIds[0].messages[0].message.includes("✘ b.test.rho — main() returned 1"), true, `the digest carries the verdict: ${run.failedIds[0].messages[0].message}`);
+      assert.equal(run.failedIds[0].messages[0].message.includes("exit 1"), true, "the exit status is named");
+      assert.equal(run.output.includes("b.test.rho: the panel refusal") || run.output.includes("the panel refusal"), true, "the output streams verbatim");
+      assert.deepEqual(run.enqueuedIds, [a.id, b.id]);
+      assert.deepEqual(run.startedIds, [a.id, b.id]);
+      assert.equal(run.ended, true, "the run ends when every file is done");
+    });
+  });
+
+  it("the Testing panel's Run All runs every listed file, and a cancelled request skips", async () => {
+    await withPanelCli(async () => {
+      await extensionApi.refreshTests();
+      const runProfile = panelController().profiles.find((profile) => profile.kind === fake.vscode.TestRunProfileKind.Run);
+      await runProfile.runHandler({ include: undefined, exclude: undefined }, runToken());
+      const run = panelController().runs.at(-1);
+      assert.deepEqual(
+        run.passedIds.map((entry) => entry.id).sort(),
+        [`file://${panelScratch}/a.test.rho`, `file://${panelScratch}/b.test.rho`],
+        "Run All plays both files",
+      );
+      assert.equal(run.ended, true);
+
+      const cancelled = { isCancellationRequested: true, onCancellationRequested: () => ({ dispose() {} }) };
+      await runProfile.runHandler({ include: undefined, exclude: undefined }, cancelled);
+      const skippedRun = panelController().runs.at(-1);
+      assert.equal(skippedRun.skippedIds.length, 2, "a cancelled request skips every file");
+      assert.equal(skippedRun.ended, true);
+    });
+  });
+
+  it("the Testing panel's Debug profile launches one test file through the rho launch", async () => {
+    await withPanelCli(async () => {
+      await extensionApi.refreshTests();
+      const a = panelController().items.get(`file://${panelScratch}/a.test.rho`);
+      const debugProfile = panelController().profiles.find((profile) => profile.kind === fake.vscode.TestRunProfileKind.Debug);
+      assert.ok(debugProfile, "a Debug profile exists");
+      const startsBefore = fake.debugStarts.length;
+      await debugProfile.runHandler({ include: [a], exclude: undefined }, runToken());
+      assert.equal(fake.debugStarts.length, startsBefore + 1, "one debug session starts");
+      const { config } = fake.debugStarts.at(-1);
+      assert.equal(config.type, "rho", "the launch is the extension's rho debugger (rho-dap)");
+      assert.equal(config.request, "launch");
+      assert.equal(config.program, join(panelScratch, "a.test.rho"), "the debugged program is the test file");
+      assert.equal(config.stopOnEntry, false);
+      // A request naming several files refuses instead of guessing.
+      const b = panelController().items.get(`file://${panelScratch}/b.test.rho`);
+      await debugProfile.runHandler({ include: [a, b], exclude: undefined }, runToken());
+      assert.equal(fake.debugStarts.length, startsBefore + 1, "no session for a multi-file request");
+      assert.ok(
+        fake.output.lines.some((line) => line.includes("debugging runs one test file at a time")),
+        "the refusal is explained",
+      );
+    });
+  });
+
+  it("the Testing panel names a discovery failure in its channel instead of throwing", async () => {
+    assert.ok(panelController(), "the controller exists");
+    // A folder whose `rho test --list` cannot run (the CLI is not probed):
+    // the refresh empties the panel and names the reason in the channel.
+    fake.vscode.workspace.workspaceFolders = [panelFolder];
+    fake.config["cli.path"] = "rho-missing-on-purpose";
+    try {
+      await extensionApi.refreshTests();
+      assert.equal(panelController().items.size, 0, "no items without a working CLI");
+      assert.ok(
+        fake.output.lines.some((line) => line.includes("rho test --list failed")),
+        "the discovery failure is named in the panel's channel",
+      );
+    } finally {
+      fake.vscode.workspace.workspaceFolders = undefined;
+    }
   });
 });

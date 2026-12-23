@@ -105,6 +105,11 @@ extension starts and talks to over stdio)
   way. Both are attached to the tasks the
   extension provides automatically; when you write your own tasks, add
   `"problemMatcher": ["$rho", "$rho-test"]`.
+- The **Testing panel** lists every `*.test.rho` the CLI names
+  (`rho test --list`, re-listed as test files come and go). Run plays each
+  file's `rho test <file>` with the output streamed into the run and the
+  exit status as the verdict; Debug launches the file under the `rho`
+  debugger (the instrumented build via rho-dap — see Debugging).
 - A status bar item shows the rho toolchain version; clicking it opens a
   quick pick over build, check, test, run, format and language-server
   commands. When the CLI is missing it turns into a `rho not found` warning

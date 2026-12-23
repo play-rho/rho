@@ -6,6 +6,7 @@ import { RhoTaskProvider, cliPathOf, runRhoTask } from "./taskProvider.js";
 import { showToolchainMenu, startStatusBar } from "./statusBar.js";
 import { showInstallHelp } from "./cliHelp.js";
 import { probeVersionCached } from "./toolchain.js";
+import { RhoTestPanel } from "./testing.js";
 
 export { resolveServerCommand, resolveDapCommand } from "./serverCommand.js";
 export type { ResolvedServerCommand } from "./serverCommand.js";
@@ -14,6 +15,7 @@ export { statusBarPresentation, showToolchainMenu } from "./statusBar.js";
 export { showInstallHelp } from "./cliHelp.js";
 export { parseVersionOutput, probeVersion, probeVersionCached, versionSpawn } from "./toolchain.js";
 export { RhoTaskProvider, makeTask, runRhoTask, cliPathOf } from "./taskProvider.js";
+export { RhoTestPanel, parseTestFileList, failureSummary } from "./testing.js";
 
 interface LspPosition {
   line: number;
@@ -2049,6 +2051,9 @@ export interface RhoExtensionApi {
   inlayHintsFor: (doc: vscode.TextDocument, range: vscode.Range) => Promise<vscode.InlayHint[] | undefined>;
   /** The didChange debounce window the live scheduler runs with (ms). */
   debounceWindowMs: () => number;
+  /** The Testing panel's discovery, for tests and the refresh pin: syncs
+   * the items with `rho test --list` and resolves when the sync lands. */
+  refreshTests: () => Promise<void>;
 }
 
 export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
@@ -2095,6 +2100,10 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
   });
 
   const taskProvider = vscode.tasks.registerTaskProvider("rho", new RhoTaskProvider());
+  // The Testing panel: every `*.test.rho` the CLI names, runnable and
+  // debuggable (through the `rho` launch, rho-dap) from the editor's test
+  // browser. Discovery runs once now and again on file create/delete.
+  const testPanel = new RhoTestPanel();
   const statusBar = startStatusBar(vscode, context, {
     appendLine: (line) => output.appendLine(line),
   });
@@ -2128,11 +2137,13 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
     installHelpCommand,
     dapCommand,
     taskProvider,
+    testPanel,
     {
       dispose: () => statusBar.dispose(),
     },
   );
   void client.start();
+  void testPanel.discover();
 
   return {
     refreshToolchain: async () => {
@@ -2142,6 +2153,7 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
     semanticTokensFor: (doc) => client.provideDocumentSemanticTokens(doc),
     inlayHintsFor: (doc, range) => client.provideInlayHints(doc, range),
     debounceWindowMs: () => client.debounceWindowMs(),
+    refreshTests: () => testPanel.discover(),
   };
 }
 
