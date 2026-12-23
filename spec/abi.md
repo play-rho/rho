@@ -636,21 +636,15 @@ width-dependent placement (an 8-byte inner keeps its natural alignment at
 
 A boundary value is one of the shapes this table maps; anything else (an
 array of non-boundary elements, a Map or Set keyed or elemented outside
-<<<<<<< HEAD
 the key law below, a function type, a trait object — `dyn Trait` crosses
 no host boundary in 0.1, so an exported `dyn` parameter refuses with the
-supported types named and its `.d.ts` is never produced — a value
-struct, a weak reference, a recursive composite) is outside the boundary set
-and the checker refuses a signature that carries one. One table, every cell
-=======
-the key law below, a function type, a weak reference, a recursive
-composite) is outside the boundary set
+supported types named and its `.d.ts` is never produced — a weak
+reference, a recursive composite) is outside the boundary set
 and the checker refuses a signature that carries one. A **value struct**
 and an **inline enum** are boundary values under the flat wire only (the
 flat boundary below — the default pointer wire refuses the signature,
 its wording naming the flat cure; a group whose members reach another
 group stays outside on both wires). One table, every cell
->>>>>>> lane-inlcoll63
 round-trip-tested by the glue's suite:
 
 | rho | JavaScript | Generated declaration |

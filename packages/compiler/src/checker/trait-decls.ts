@@ -319,6 +319,9 @@ export function makeIndexTraitDecl(): TraitDecl {
     methods: [getMethod, setMethod],
     span: zero,
   };
+}
+
+/**
  * Whether a method's return type keeps the object form: Self-free anywhere,
  * or the one PLAIN `Self` spelling (the boxed result). `Array[Self]` and
  * friends name a shape the vtable entry cannot spell (the box holds one
