@@ -2659,11 +2659,12 @@ describe("built website", () => {
     // (the toml landing's composite measured 526.28; the IO landing's
     // stream and fs units joined, the SPSC ring landing grew parallel's
     // chunk 12.92 to 18.50, and the ordered-map landing's std/omap chunk
-    // joined at 16.31 — the union measures 585.92). The library modules'
+    // joined at 16.31 — the union measures 585.92; the std/unicode unit's
+    // chunk joined at 55.60 — 603.69 on this union). The library modules'
     // sources ship in their own per-package chunks beside these. Raise
     // when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 592,
+      unitChunkTotal < 608,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2698,8 +2699,11 @@ describe("built website", () => {
       // plus divFloor's floor-division docs (measures 29.18 — the helper
       // census gave the floor division one home with its own example,
       // growing both the generated body and the highlighted source this
-      // chunk carries).
-      ["math", 31],
+      // chunk carries); the numeric-levers landing's exact-op family then
+      // grew the unit's source ~900 lines (RoundMode, the exact division
+      // and sqrt kernels) — 41.19 on this union, a master-tip drift this
+      // lane heals naming the mover.
+      ["math", 43],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,
@@ -2840,8 +2844,12 @@ describe("built website", () => {
     // beside them (checker/genmethods.ts, the probe-first method dispatch,
     // the partial-impl and ext collectors, the generic-fn-value
     // materialization — 343.00 on the generic-methods union); 348 records
-    // the composite with all four movers.
-    assert.ok(gzipKb("compiler") < 348, "compiler.js grew past its budget");
+    // the composite with all four movers. +4 more (348 -> 352): the
+    // trait-system landing joins — the supertrait resolution and impl-law
+    // drain, the dyn-to-dyn upcast's compare-and-re-box plan, the
+    // boxed-result object form and the default-body synthesis (350.64
+    // measured on this union).
+    assert.ok(gzipKb("compiler") < 352, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

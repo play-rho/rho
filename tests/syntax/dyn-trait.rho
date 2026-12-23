@@ -55,6 +55,22 @@ fn main() -> i32 {
     maybe.unwrap().area(),
   );
 
+  // The downcast match: a typed binding `name: Type` tests the box's
+  // concrete type; a type outside the trait's impls refuses at compile time.
+  let mut read = 0;
+  match boxed {
+    c: Circle => {
+      read = c.area();
+    },
+    sq: Square => {
+      read = sq.area() + 1;
+    },
+    _ => {
+      read = -1;
+    },
+  }
+  let s = test.eqI32(s, "the downcast match binds the concrete type", 37, read);
+
   println(test.report(s));
   test.exitCode(s)
 }

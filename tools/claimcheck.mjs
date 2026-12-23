@@ -3297,6 +3297,82 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// TRAIT61: the trait system's object forms — the downcast match binds the
+// box's concrete type (and refuses a non-impl type at compile time), the
+// dyn-to-dyn upcast re-boxes under the supertrait's vtable and keeps the
+// payload for a later downcast, a Self-returning method boxes its answer
+// into the trait's own object form, and a default method body is inherited
+// (static, dyn and override alike). Every run ends leak-free; the refusals
+// (unrelated-trait upcast, missing supertrait impl, operator trait as dyn,
+// non-impl downcast) are compile-time.
+{
+  const name = "trait61/upcast-downcast-self-default-super";
+  const why = [];
+  const shapes = [
+    "trait Described { fn describe(self) -> string; }",
+    "trait Shape: Described { fn area(self) -> i32; }",
+    "struct Circle { r: i32 }",
+    "struct Square { w: i32 }",
+    "impl Described for Circle { fn describe(self) -> string { return \"circle\"; } }",
+    "impl Described for Square { fn describe(self) -> string { return \"square\"; } }",
+    "impl Shape for Circle { fn area(self) -> i32 { return 3 * self.r; } }",
+    "impl Shape for Square { fn area(self) -> i32 { return self.w; } }",
+  ].join("\n");
+  const down = compile(shapes + "\nfn main() -> i32 {\n  let d: dyn Shape = Square { w: 5 };\n  let mut acc = 0;\n  match d {\n    c: Circle => { acc = c.area(); }\n    s: Square => { acc = s.area() + 1; }\n    _ => { acc = -1; }\n  }\n  return acc;\n}", { path: "probe-trait61-downcast.rho" });
+  if (!down.ok || down.rcVerify?.ok !== true) {
+    why.push("downcast compile: " + (down.diagnostics[0] ? down.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(down.wasm.slice(), () => {});
+    if (inst.exports.main() !== 6) why.push("downcast main()=" + inst.exports.main() + ", want 6");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("downcast ends live, want 0");
+  }
+  const up = compile(shapes + "\nfn main() -> i32 {\n  let s: dyn Shape = Circle { r: 2 };\n  let upc = s as dyn Described;\n  let mut acc = upc.describe().len();\n  match upc {\n    c: Circle => { acc = acc + c.area(); }\n    _ => { acc = acc + 1000; }\n  }\n  return acc;\n}", { path: "probe-trait61-upcast.rho" });
+  if (!up.ok || up.rcVerify?.ok !== true) {
+    why.push("upcast compile: " + (up.diagnostics[0] ? up.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(up.wasm.slice(), () => {});
+    if (inst.exports.main() !== 12) why.push("upcast main()=" + inst.exports.main() + ", want 12 (6 + 6)");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("upcast ends live, want 0");
+  }
+  const selfObj = compile("struct P { v: i32 }\nimpl Clone for P {\n  fn clone(self) -> Self {\n    return P { v: self.v + 1 };\n  }\n}\nfn main() -> i32 {\n  let d: dyn Clone = P { v: 1 };\n  let e = d.clone();\n  let f = e.clone();\n  let mut acc = 0;\n  match f {\n    p: P => { acc = p.v; }\n    _ => { acc = -1; }\n  }\n  match e {\n    p: P => { acc = acc * 10 + p.v; }\n    _ => { acc = -2; }\n  }\n  return acc;\n}", { path: "probe-trait61-self-object.rho" });
+  if (!selfObj.ok || selfObj.rcVerify?.ok !== true) {
+    why.push("self-object compile: " + (selfObj.diagnostics[0] ? selfObj.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(selfObj.wasm.slice(), () => {});
+    if (inst.exports.main() !== 32) why.push("self-object main()=" + inst.exports.main() + ", want 32");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("self-object ends live, want 0");
+  }
+  const defaults = compile("trait Garden {\n  fn seed(self) -> i32;\n  fn harvest(self) -> i32 {\n    return self.seed() * 2 + 1;\n  }\n  fn bundle(self) -> i32 {\n    return self.harvest() + self.seed();\n  }\n}\nstruct Plot { n: i32 }\nstruct Row { n: i32 }\nimpl Garden for Plot {\n  fn seed(self) -> i32 { return self.n; }\n}\nimpl Garden for Row {\n  fn seed(self) -> i32 { return self.n * 10; }\n  fn harvest(self) -> i32 { return self.seed() + 5; }\n}\nfn main() -> i32 {\n  let g: dyn Garden = Plot { n: 4 };\n  let h: dyn Garden = Row { n: 3 };\n  let mut acc = g.harvest() * 100 + g.bundle();\n  acc = acc * 100 + h.harvest();\n  acc = acc * 100 + h.bundle();\n  return acc;\n}", { path: "probe-trait61-defaults.rho" });
+  if (!defaults.ok || defaults.rcVerify?.ok !== true) {
+    why.push("defaults compile: " + (defaults.diagnostics[0] ? defaults.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(defaults.wasm.slice(), () => {});
+    if (inst.exports.main() !== 9133565) why.push("defaults main()=" + inst.exports.main() + ", want 9133565");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("defaults ends live, want 0");
+  }
+  const refusals = [
+    ["unrelated upcast", "trait A2 { fn a(self) -> i32; }\ntrait B2 { fn b(self) -> i32; }\nstruct S2 { x: i32 }\nimpl A2 for S2 { fn a(self) -> i32 { return self.x; } }\nimpl B2 for S2 { fn b(self) -> i32 { return self.x; } }\nfn main() -> i32 { let d: dyn A2 = S2 { x: 1 }; let e = d as dyn B2; return 0; }", "an object upcasts only to a trait its own trait requires"],
+    ["missing supertrait impl", "trait D3 { fn d(self) -> i32; }\ntrait T3: D3 { fn t(self) -> i32; }\nstruct C3 { x: i32 }\nimpl T3 for C3 { fn t(self) -> i32 { return self.x; } }\nfn main() -> i32 { return 0; }", "requires an impl of 'D3' for the same type"],
+    ["operator trait as dyn", "struct V4 { x: i32 }\nimpl Add for V4 { fn add(self, other: V4) -> V4 { return V4 { x: self.x + other.x }; } }\nfn main() -> i32 { let d: dyn Add = V4 { x: 1 }; return 0; }", "the operator traits declare their methods over 'Self'"],
+    ["non-impl downcast", shapes + "\nstruct Blob4 { x: i32 }\nfn main() -> i32 {\n  let d: dyn Shape = Circle { r: 1 };\n  match d {\n    b: Blob4 => { return b.x; }\n    _ => { return 0; }\n  }\n}", "does not implement 'Shape'"],
+  ];
+  for (const [label, src, needle] of refusals) {
+    const res = compile(src, { path: "probe-trait61-refuse.rho" });
+    if (res.ok) {
+      why.push(label + ": compiled, want a refusal naming '" + needle + "'");
+    } else if (!res.diagnostics.some((d) => d.severity === "error" && d.message.includes(needle))) {
+      why.push(label + ": refused with " + (res.diagnostics[0] ? res.diagnostics[0].message : "?") + ", want '" + needle + "'");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the downcast match binds the concrete type, the supertrait upcast re-boxes and keeps the payload downcastable, a Self-returning dyn call boxes its answer, defaults inherit static/dyn/override alike, and the four refusals (unrelated upcast, missing supertrait impl, operator trait as dyn, non-impl downcast) hold at compile time — every run leak-free");
+  }
+}
+
 // SLICES: the view's no-allocation and outlives law. A slice is three
 // scalar words (owner, start, len) copied out of the source binding — no
 // heap object, no RC traffic, nothing for the leak counter to see — and it

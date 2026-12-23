@@ -1,0 +1,110 @@
+// title: default method body — the implementation the impls inherit
+
+import "std/fmt";
+import "std/test";
+
+// A trait method may carry a default body. An impl that omits the method
+// inherits it: the body checks in the impl's context (`Self` is the impl's
+// target type) and sees the trait's other methods through `self`, the
+// inherited ones included. `Self` in a trait's result keeps the object form:
+// `dyn Wrap`'s vtable entry calls the impl method and boxes the answer into
+// a fresh `dyn Wrap`.
+trait Wrapped {
+  fn inner(self) -> i32;
+
+  fn doubled(self) -> i32 {
+    self.inner() * 2
+  }
+
+  fn total(self) -> i32 {
+    self.doubled() + self.inner()
+  }
+
+  fn wrap(self) -> Self;
+}
+
+struct Bead {
+  n: i32,
+}
+
+impl Wrapped for Bead {
+  fn inner(self) -> i32 {
+    self.n
+  }
+
+  fn wrap(self) -> Self {
+    Bead { n: self.n + 1 }
+  }
+}
+
+struct Strip {
+  n: i32,
+}
+
+impl Wrapped for Strip {
+  fn inner(self) -> i32 {
+    self.n * 10
+  }
+
+  fn wrap(self) -> Self {
+    Strip { n: self.n }
+  }
+
+  // The override wins over the default; the other defaults dispatch to it.
+  fn doubled(self) -> i32 {
+    self.inner() + 5
+  }
+}
+
+// The fmt-flavored default `toStr`: the trait pins a Spec and the default
+// builds the rendered form through `self`, so an impl pins the spec and
+// inherits the spelling.
+trait Specified {
+  fn spec(self) -> fmt.Spec;
+
+  fn toStr(self, v: i32) -> string {
+    fmt.i32(v, self.spec())
+  }
+}
+
+impl Specified for Bead {
+  fn spec(self) -> fmt.Spec {
+    fmt.Spec { zero: true, width: 5, ..fmt.spec() }
+  }
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let bead = Bead { n: 4 };
+  let s = test.eqI32(s, "an impl that omits the method inherits the default", 8, bead.doubled());
+  let s = test.eqI32(s, "a default calling another default composes both", 12, bead.total());
+
+  let strip = Strip { n: 3 };
+  let s = test.eqI32(s, "the override wins over the default", 35, strip.doubled());
+  let s = test.eqI32(s, "the other defaults dispatch to the override", 65, strip.total());
+
+  let w: dyn Wrapped = bead.wrap();
+  let s = test.eqI32(s, "a Self result boxes into the trait's own object form", 5, w.inner());
+  let mut unboxed = 0;
+  match w {
+    b: Bead => {
+      unboxed = b.n;
+    },
+    _ => {
+      unboxed = -1;
+    },
+  }
+  let s = test.eqI32(s, "the boxed Self answer keeps the concrete type", 5, unboxed);
+
+  let specd: dyn Specified = Bead { n: 7 };
+  let s = test.eqStr(
+    s,
+    "the fmt default toStr renders through the impl's spec",
+    "-0007",
+    specd.toStr(-7),
+  );
+
+  println(test.report(s));
+  test.exitCode(s)
+}

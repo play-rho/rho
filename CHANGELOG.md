@@ -8,6 +8,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the trait system: object upcasts and downcasts, `Self` in trait objects,
+  default method bodies, supertraits** — a `dyn Shape` downcasts to its
+  concrete type by `match` (`match s { c: Circle => ..., _ => ... }`: the
+  arm's typed binding tests the box's concrete type and binds the payload
+  statically; a type outside the trait's impls refuses at compile time —
+  E0206, the box only ever holds an impl receiver — and the typed form on a
+  non-`dyn` scrutinee refuses with the form named, E0204; the catch-all arm
+  stays required, a typed arm never proves coverage) and upcasts along the
+  supertrait chain (`d as dyn Super` re-boxes the payload under the
+  (supertrait, concrete type) vtable — the box's +12 slot names the concrete
+  type, the upcast compares it against the source trait's impls, every
+  compare arm a slot-identity const the emitter's table compaction keeps
+  and renumbers — so the fresh object dispatches and downcasts exactly like
+  a directly boxed one; unrelated traits refuse, and an implicit
+  dyn-to-dyn widening still refuses: the explicit form is the one that
+  visibly allocates). A trait using `Self` only in the receiver position or
+  as the result of a Self-free method (`fn wrap(self) -> Self`) keeps its
+  object form — the vtable entry calls the impl method and boxes the answer
+  into a fresh `dyn Trait` (the claim memoizes before the thunks build, the
+  boxed-result thunk re-claims its own vtable) — while a `Self` parameter or
+  a nested `Self` result (`Array[Self]`) keeps the trait out of `dyn`: the
+  operator traits all declare `other: Self`, which is what keeps them
+  static-only, stated. Trait methods carry default bodies: an impl that
+  omits the method inherits it (the checker synthesizes the impl-side
+  method from the trait's own signature and body — deep-cloned per impl,
+  the checker's node-identity-keyed answers demand it — so the body checks
+  exactly like a written impl method, `Self` the impl's target and
+  `self.other()` resolving through the impl's own set, the inherited
+  defaults included; overrides win, and the other defaults dispatch to
+  them; defaults ride static dispatch, bound dispatch and the dyn vtable
+  alike; a malformed default body answers with one diagnostic, the trait's
+  remaining members parse on). Supertraits: `trait Shape: Show` — an impl
+  of Shape requires an impl of Show for the same type (drained after every
+  impl registers, so the file's impl order never turns a later impl into a
+  false refusal; a generic template wants the matching template; a cycle
+  refuses at the declaration), and a `dyn Shape` upcasts to `dyn Show`.
+  Each law carries its tests/syntax fixture (the downcast match extends
+  dyn-trait.rho; trait-super.rho and trait-defaults.rho join — the
+  fmt-flavored default `toStr` renders through the impl's spec in the test
+  tree), its refusals, and its LSP hover (the downcast binding, the
+  supertrait name, the default's resolved signature); the spec's trait
+  chapters carry the law (generics.md's dyn chapter rewritten — the
+  downcast and upcast rows replacing the two unsupported lists — beside
+  the new Supertraits and Default method bodies sections and the site
+  port's twin). The `.d.ts` of an exported `dyn` parameter stays outside
+  the boundary table: a trait object crosses no host boundary in 0.1 (the
+  export refusal names the supported types), the law the ABI chapter
+  states.
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range

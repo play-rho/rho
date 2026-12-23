@@ -64,8 +64,11 @@ with `#[export]`, which replaces that rule for the whole module (below):
     absolute offset), so a cycle has no finite record to write, and the
     boundary walk refuses the type with the standard E0201/E0202 instead of
     recursing. A heap-element array (`Array[string]`), a `Map` or `Set`, a
-    fn type, a nested `Result` and an `Option[Option[T]]` stay outside, and
-    anything richer is rejected at the build, naming the parameter.
+    fn type, a trait object (`dyn Trait` crosses no host boundary in 0.1 —
+    the export refusal names the supported types, so the `.d.ts` of such an
+    export is never produced), a nested `Result` and an `Option[Option[T]]`
+    stay outside, and anything richer is rejected at the build, naming the
+    parameter.
 
   A `pub fn` in an imported file or a dependency stays internal: import it and
   reach it through the root's own exported API. The export role rides the root
