@@ -174,6 +174,10 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 | 97 | `__rho_panic_dispatch` | (i32, i32) -> () | — |
 | 98 | `rho_abi_table_new` | (i32, i32) -> i32 | `rho_map_new`, `__rho_trap` |
 | 99 | `rho_abi_table_insert` | (i32, i32, i32, i32, i32, i32) -> () | `__rho_trap` |
+| 100 | `__rho_closure_register` | (i32) -> () | `rho_dup`, `rho_raw_alloc` |
+| 101 | `rho_js_release` | (i32) -> i32 | `rho_drop` |
+| 102 | `rho_invoke` | (i32, i32) -> i32 | — |
+| 103 | `__rho_handle_drop` | (i32) -> () | — |
 
 ### The demand-included families
 
@@ -247,7 +251,7 @@ The `calls` columns are the declared edges that close each family's set.
 | `rho_str_into_bytes` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc`, `rho_drop` |
 | `__rho_assert_template` | (i32, i32) -> () | `__rho_trap` |
 
-#### Wide-slot collection widths (the `1`/`8`/`8f` suffixes; 56 helpers)
+#### Wide-slot collection widths (the `1`/`8`/`8f` suffixes; 61 helpers)
 
 | Function | Signature | Calls |
 | --- | --- | --- |
@@ -255,15 +259,20 @@ The `calls` columns are the declared edges that close each family's set.
 | `rho_array_push1` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc` |
 | `rho_array_pop1` | (i32) -> i32 | `rho_drop`, `__rho_trap` |
 | `rho_array_new8` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| `rho_array_new2` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| `rho_array_push2` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc` |
+| `rho_array_pop2` | (i32) -> i32 | `rho_drop`, `__rho_trap` |
 | `rho_array_push8` | (i32, i64) -> () | `rho_drop`, `rho_raw_alloc` |
 | `rho_array_pop8` | (i32) -> i64 | `rho_drop`, `__rho_trap` |
 | `rho_array_new8f` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_array_push8f` | (i32, f64) -> () | `rho_drop`, `rho_raw_alloc` |
 | `rho_array_pop8f` | (i32) -> f64 | `rho_drop`, `__rho_trap` |
 | `rho_array_new_cap1` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| `rho_array_new_cap2` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_array_new_cap8` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_array_new_cap8f` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_array_fill_val1` | (i32, i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| `rho_array_fill_val2` | (i32, i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_array_fill_val8` | (i32, i64, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_array_fill_val8f` | (i32, f64, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_map_set8` | (i32, i32, i32, i64, i32, i32, i32) -> () | `rho_drop`, `rho_hash`, `rho_raw_alloc`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |
