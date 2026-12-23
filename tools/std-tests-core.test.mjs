@@ -1097,6 +1097,13 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "v14=ERR bad \\u escape@3",
       "v15=ERR bad \\u escape@3",
       "v16=ERR bad \\u escape@3",
+      // \u0000 rides through the surrogate law's lowest arm: decoded to the
+      // NUL byte, re-escaped on output as \u0000. The surrogate pairs at
+      // the astral boundaries — U+10000, U+10FFFF — cross as one scalar
+      // (four UTF-8 bytes) each.
+      "v17=\"\\u0000\"",
+      "v18=\"\\xf0\\x90\\x80\\x80\"",
+      "v19=\"\\xf4\\x8f\\xbf\\xbf\"",
       "n1=0",
       "n2=-0",
       "n3=0.5",
@@ -1119,6 +1126,13 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "n20=ERR expected a digit in number@1",
       "n21=ERR unexpected character@0",
       "n22=ERR expected a digit in exponent@3",
+      // f64 boundary spellings: the largest finite double and the smallest
+      // normal double in their exact minimal decimals, and the
+      // integral-float spellings the minimal printer answers.
+      "n23=179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368",
+      "n24=0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000022250738585072014",
+      "n25=0",
+      "n26=10",
       "e1=ERR unterminated array@4",
       "e2=ERR trailing characters after value@5",
       "e3=ERR invalid literal@0",
@@ -1132,6 +1146,10 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "e11=ERR expected object key string@1",
       "e12=ERR unexpected end of input@0",
       "e13=ERR unexpected end of input@2",
+      // The object's comma arm (the negative-path audit): a completed
+      // member value followed by neither ',' nor '}' — the twin of e7's
+      // array arm, positioned at the offending token.
+      "e14=ERR expected ',' or '}' in object@7",
       "q1=true",
       "q2=false",
       "q3=false",
@@ -1273,6 +1291,18 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "j10={\"\":{\"k\":\"a;b#c\"}}\\n",
       "p11=ok",
       "p12=ok",
+      // The refusal ladder (2026 audit): one row per message the scanner
+      // raises — header, key and value laws alike — each with its
+      // 1-based line:col.
+      "n1=err 1:3: section header must end with ']'",
+      "n2=err 1:2: empty section name",
+      "n3=err 1:5: unexpected text after section header",
+      "n4=err 1:2: expected '='",
+      "n5=err 1:1: empty key",
+      "n6=err 1:3: unterminated quoted value",
+      "n7=err 1:3: unterminated quoted value",
+      "n8=err 1:7: unexpected text after value",
+      "n9=err 1:7: unexpected text after value",
       // access: keyBytes raw, valueBytes unescaped, the empty value, and
       // every out-of-range section or item (past either bound, either
       // negative) reading empty — never a trap.

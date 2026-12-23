@@ -151,5 +151,33 @@ fn main() -> i32 {
   // the unsigned view of i64's most negative value.
   println("e16=${hex.encodeI64(0 - 1i64, 16, false)} ${hex.encodeI64(0x1234, 1, true)} ${hex.encodeI64(0x1234, 8, false)}");
   println("e16neg=${hex.encodeI64(0 - 9223372036854775807i64 - 1i64, 1, false)} ${hex.encodeI64(0 - 1i64, 2, true)}");
+
+  // --- the alphabet and flavor edges: the standard alphabet's '+' and '/'
+  // data characters round trip byte-for-byte, whitespace INSIDE a
+  // legal-length group is an invalid character at its own index (an input
+  // whose length the space pushes off the multiple of four rides the
+  // length law instead, like the leading-space case above), the
+  // empty-string flavors encode to the empty string and decodeToStr
+  // answers it, hex's odd length names the count, and a non-ASCII
+  // character refuses at its own character index (an input whose length
+  // the character makes odd rides the length law first, like "é").
+  let mut plus = Bytes.new();
+  plus.push(0xFB);
+  plus.push(0xFF);
+  plus.push(0xBE);
+  let encodedPlus = base64.encode(plus);
+  println("bp=${encodedPlus}");
+  println("b21=${showB(base64.decode(encodedPlus))}");
+  println("b22=${showB(base64.decode("Zm v"))}");
+  println("b23=${showB(base64.decode("+/++"))}");
+  match base64.decodeToStr("") {
+    Result.Ok(t) => println("s5=[${t}]"),
+    Result.Err(e) => println("s5=err ${e.msg}@${e.pos}"),
+  }
+  println("ef=${base64.encodeStr("")}");
+  println("hf=${hex.encodeStr("", true)}");
+  println("d10=${showH(hex.decode("ABC"))}");
+  println("d11=${showH(hex.decode("é"))}");
+  println("d12=${showH(hex.decode("0é"))}");
   0
 }

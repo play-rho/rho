@@ -1722,15 +1722,24 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl | Use
  * what they mark — the canonical layout the grammar's own forms print back
  * as. `cfg(not(name))` keeps its negative spelling; everything else prints
  * `#[word(name)]` (the module-level form prints `#![requires(name)]`); the
- * export mark prints bare (`#[export]`) or with its quoted rename
- * (`#[export("jsName")]`); the real-time mark prints bare (`#[real_time]` —
- * one word, no predicate).
+ * export mark prints bare (`#[export]`) or with its parentheses whole: the
+ * quoted rename first (`#[export("jsName")]`), the face identifier
+ * (`#[export(handle)]`, `#[export(value)]`), the worker word
+ * (`#[export(worker)]`), and the comma form spells rename and worker
+ * together (`#[export("jsName", worker)]`) — every argument the parser
+ * carries, never dropped (a dropped argument changes the mark's meaning:
+ * a bare `#[export]` on a fn is the plain export, not the worker face);
+ * the real-time mark prints bare (`#[real_time]` — one word, no predicate).
  */
 function formatAttributes(attributes: Attribute[] | undefined, moduleLevel = false): string {
   if (attributes === undefined || attributes.length === 0) return "";
   const spell = (a: Attribute): string => {
     if (a.attr === "export") {
-      return a.rename !== undefined ? `#[export(${JSON.stringify(a.rename)})]` : "#[export]";
+      const parts: string[] = [];
+      if (a.rename !== undefined) parts.push(JSON.stringify(a.rename));
+      if (a.mode !== undefined) parts.push(a.mode);
+      if (a.worker === true) parts.push("worker");
+      return parts.length === 0 ? "#[export]" : `#[export(${parts.join(", ")})]`;
     }
     // The real-time mark is one bare word — the whole law rides the word.
     if (a.attr === "real_time") {

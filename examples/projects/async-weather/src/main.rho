@@ -1,0 +1,78 @@
+// title: The exported Promise face — a forecast the host awaits
+
+// A worker-marked export (`#[export(worker)]`) answers the host a
+// `Promise`: the generated glue runs the call on a worker instance of the
+// same module, validates the arguments before anything crosses, and the
+// result arrives by value — here an array of plain structs. The two
+// marked functions below are the exports; the plain helpers they call
+// stay internal to the module. The host story lives in host/driver.mjs:
+// one dependent chain (forecast, then an advisory keyed by the forecast's
+// own answer) spelled twice — awaited, and hand-written callbacks — with
+// the equality pinned. src/main.test.rho holds the same table and
+// advisory answers in rho.
+pub struct Day {
+  high: i32,
+  low: i32,
+  sky: string,
+}
+
+// The table: day d is warmer by a sawtooth, and the sky walks a
+// sun-cloud-rain cycle. Deterministic by construction — the host's
+// awaited rows and the rho suite's rows are this exact table.
+fn dayAt(d: i32) -> Day {
+  let high = 12 + d * 7 % 15;
+  let step = d * 5 % 4;
+  let mut sky = "sun";
+  if step == 1 {
+    sky = "cloud";
+  }
+  if step == 2 {
+    sky = "rain";
+  }
+  Day { high: high, low: high - 6, sky: sky }
+}
+
+fn forecast(days: i32) -> Array[Day] {
+  let mut out: Array[Day] = Array.new();
+  let mut d = 0;
+  while d < days {
+    out.push(dayAt(d));
+    d += 1;
+  }
+  out
+}
+
+fn advisory(high: i32) -> string {
+  if high < 12 {
+    "coat"
+  } else if high > 25 {
+    "shade"
+  } else {
+    "none"
+  }
+}
+
+// The exports: the only marked surface, so the glue's rows spell
+// `Promise<Day[]>` and `Promise<string>` — the host awaits these.
+#[export(worker)]
+pub fn forecastTable(days: i32) -> Array[Day] {
+  forecast(days)
+}
+
+#[export(worker)]
+pub fn advisoryFor(high: i32) -> string {
+  advisory(high)
+}
+
+// The rho-side story: the same table the host awaits, printed.
+fn main() -> i32 {
+  let rows = forecast(4);
+  let mut i = 0;
+  while i < rows.len() {
+    let d = rows.get(i);
+    println("day ${i}: high ${d.high} low ${d.low} ${d.sky}");
+    i += 1;
+  }
+  println("advisory keyed by the rain day's high: ${advisory(rows.get(2).high)}");
+  0
+}

@@ -170,6 +170,17 @@ fn main() -> i32 {
   }
   println("p11=${verdict(bom)}");
   println("p12=${verdict(doc("[s]\nk=v"))}");
+  // --- the refusal ladder (2026 audit): one row per message the
+  // scanner raises, the 1-based line:col asserted in each verdict ---
+  println("n1=${verdict(doc("[s\n"))}");
+  println("n2=${verdict(doc("[]\n"))}");
+  println("n3=${verdict(doc("[s] x\n"))}");
+  println("n4=${verdict(doc("k\n"))}");
+  println("n5=${verdict(doc("=v\n"))}");
+  println("n6=${verdict(doc("k=\"v\n"))}");
+  println("n7=${verdict(doc("k='v\n"))}");
+  println("n8=${verdict(doc("k=\"v\" x\n"))}");
+  println("n9=${verdict(doc("k='v' x\n"))}");
 
   // --- access: keyBytes and valueBytes at their bounds ---
   let srcA = doc("[a]\nx = \"one\\ntwo\"\ny = 'r\\n'\nz=\n");

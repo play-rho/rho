@@ -1339,6 +1339,20 @@ gatedDescribe("std/base64 and std/hex", () => {
       // of i64's most negative value and of -1 under a two-digit floor.
       "e16=ffffffffffffffff 1234 00001234",
       "e16neg=8000000000000000 FFFFFFFFFFFFFFFF",
+      // The alphabet and flavor edges: '+' and '/' data characters round
+      // trip, interior whitespace inside a legal-length group is an
+      // invalid character at its own index, the empty-string flavors, and
+      // hex's odd-length and non-ASCII refusals at the character index.
+      "bp=+/++",
+      "b21=ok fbffbe",
+      "b22=err invalid character@2",
+      "b23=ok fbffbe",
+      "s5=[]",
+      "ef=",
+      "hf=",
+      "d10=err odd length@3",
+      "d11=err odd length@1",
+      "d12=err invalid hex digit@1",
       "",
     ]);
     // The base64 b-cases, recomputed from the RFC 4648 rules by an
@@ -1409,12 +1423,14 @@ gatedDescribe("std/base64 and std/hex", () => {
       ["Zg==", "ok 66"],
       ["Zh==", "err non-canonical trailing bits@1"],
       ["Zm8=", "ok 666f"],
+      ["+/++", "ok fbffbe"],
+      ["Zm v", "err invalid character@2"],
     ]) {
       assert.equal(b64Ref(input), want, `JS base64 reference disagrees on ${JSON.stringify(input)}`);
     }
     // Cross-check the b-lines the driver printed against the reference.
     const bLines = out.split("\n").filter((l) => /^b\d+=/.test(l));
-    const bInputs = ["Z", "Zg", "Zg=", "Z===", "Zm9", "Zm9h", "Zm9hZg", "Zg==Zg==", "Zm=9", "Z=99", "Zm9!", "Zm9-", "Zm9_", " Zm9v", "AB==", "AB8=", "ABC=", "Zg==", "Zh==", "Zm8="];
+    const bInputs = ["Z", "Zg", "Zg=", "Z===", "Zm9", "Zm9h", "Zm9hZg", "Zg==Zg==", "Zm=9", "Z=99", "Zm9!", "Zm9-", "Zm9_", " Zm9v", "AB==", "AB8=", "ABC=", "Zg==", "Zh==", "Zm8=", "+/++", "Zm v", "+/++"];
     assert.equal(bLines.length, bInputs.length, "one b-line per input");
     for (let i = 0; i < bInputs.length; i++) {
       assert.equal(bLines[i], `b${i + 1}=${b64Ref(bInputs[i])}`, `b-case ${i + 1} (${bInputs[i]})`);
