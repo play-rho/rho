@@ -92,7 +92,7 @@ export function emitRhoDropChildBody(hasDropHooks: boolean): Uint8Array {
  * A module without hooks emits none of this, byte-identical to the plain
  * walk.
  */
-export function emitRhoDropBody(module: IrModule): Uint8Array {
+export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: string) => number = () => 0): Uint8Array {
   // param: 0 = ptr
   // locals: 1 = rc, 2 = typeTag, 3 = variantTag, 4 = i / push / class idx,
   //         5 = cap, 6 = dataPtr, 7 = slotAddr / slotSize, 8 = objSize,
@@ -369,6 +369,27 @@ export function emitRhoDropBody(module: IrModule): Uint8Array {
       w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
       w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
     }
+    w.byte(OP_END);
+  }
+
+  // The handle defs (item 80): one branch per declaration — the dying
+  // object's id word crosses back through the module's `rho.js_release`
+  // import (the host decrements the entry's module-side count, drops its
+  // strong reference at zero). No slots to walk: the object holds no
+  // module references, only the host's id. The release helper's index
+  // resolves lazily, exactly like the trap body's fire function — the
+  // import's absolute index exists once the import section assembles.
+  for (const h of module.handles ?? []) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(h.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(h.size).byte(OP_LOCAL_SET).u32(8);
+    w.byte(OP_LOCAL_GET).u32(10);
+    // The helper (no result) hands the id to the release import and drops
+    // its live-count answer — the walk's stack stays empty, the branch's
+    // fallthrough keeps its 0-element law.
+    w.byte(OP_CALL).u32(handleReleaseIndex("__rho_handle_drop"));
     w.byte(OP_END);
   }
 

@@ -231,6 +231,7 @@ export const BUILD_POLICY_NAMES = [
   "canonical-flat",
   "fn-values",
   "handles",
+  "extern-handles",
   "target-wasm",
   "target-browser",
   "target-node",
@@ -298,6 +299,20 @@ export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
  * copied.
  */
 export const HANDLES_POLICY: BuildPolicyName = "handles";
+
+/**
+ * The build-policy name a build whose boundary carries an EXTERN HANDLE
+ * records (item 80's opaque references): an `extern "ns" type/class`
+ * declaration's value crosses a signature — the module holds the host's
+ * object as a `[RC header][namespace][id]` record, its member calls go
+ * through the `rho_extern_<ns>` doors the host binding implements, and the
+ * record's last drop fires the `rho.js_release(id)` import — the one
+ * release per object death that keeps the host's table bounded (the count
+ * `rho.js_release` answers is the table's live entries). A host reading
+ * the list knows the module expects its extern-handle parameters answered
+ * with its own objects and binds the release door.
+ */
+export const EXTERN_HANDLES_POLICY: BuildPolicyName = "extern-handles";
 
 /**
  * The build-policy name a build whose manifest names a target records (`[host]
@@ -626,6 +641,15 @@ export function inferSourceCapabilities(
           features.add("handles");
         }
       }
+      continue;
+    }
+    if (item.kind === "ExternTypeDecl") {
+      // The extern handles (item 80): the declaration itself states the
+      // policy — its values cross as the opaque host-object records and the
+      // module imports the `rho.js_release` door (see
+      // EXTERN_HANDLES_POLICY). The textual walk answers here: the
+      // inference reads the declarations, not resolutions.
+      features.add("extern-handles");
       continue;
     }
     if (item.kind === "FnDecl") {

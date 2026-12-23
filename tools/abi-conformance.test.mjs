@@ -1015,7 +1015,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // and no capability, and the core pair is the core counter's own
     // (core 1.1 is the type registry's addition — the intern and the
     // provider reserve's registry region).
-    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 7 }, "the numbering restarted at 1.0 with the record grammar; 1.7 is the docs and worker-exports records (1.6 the array-packed kind — edge 22, item 130; 1.5 the handle kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 7 }, "the numbering restarted at 1.0 with the record grammar; 1.7 is the docs and worker-exports records beside the extern-handle kind (code 23 — the externs lane's opaque host-object references; 1.6 the array-packed kind — edge 22, item 130; 1.5 the handle kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 1 }, "the core counter restarts at 1.0 beside it; 1.1 is the type registry");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");

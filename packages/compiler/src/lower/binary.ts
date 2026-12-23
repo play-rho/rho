@@ -44,6 +44,15 @@ import {
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
+
+/**
+ * The handle object's id word (item 80): the host object-table id sits at
+ * +16 (header 16, then the namespace word at +12, the id at +16). Equality
+ * reads exactly this word — one declaration is one namespace, so the pair
+ * compares by the id alone.
+ */
+export const HANDLE_ID_OFFSET = 16;
+
 export function WithBinary<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
 
@@ -260,6 +269,24 @@ return class extends Base {
       } else {
         const eqTemp = this.newTemp(BOOL_TYPE, "strEq");
         this.emit({ k: "call", dst: eqTemp.index, func: "rho_str_eq", args: [lhsTemp.index, rhsTemp.index] });
+        this.emit({ k: "unop", dst: dst.index, op: "not", wasm: "i32", src: eqTemp.index });
+      }
+      return;
+    }
+    // A handle pair compares by the host id (item 80): two bindings are the
+    // same host object exactly when their objects carry one id word (the
+    // namespace is the declaration's own — the checker refuses a cross-type
+    // compare). Two loads and one i32 eq, no helper: the ids are scalars.
+    if (leftType.kind === "handle" && (expr.op === "==" || expr.op === "!=")) {
+      const lId = this.newTemp(I32_TYPE, "handleIdL");
+      const rId = this.newTemp(I32_TYPE, "handleIdR");
+      this.emit({ k: "loadField", dst: lId.index, local: lhsTemp.index, offset: HANDLE_ID_OFFSET, wasm: "i32", heap: false });
+      this.emit({ k: "loadField", dst: rId.index, local: rhsTemp.index, offset: HANDLE_ID_OFFSET, wasm: "i32", heap: false });
+      if (expr.op === "==") {
+        this.emit({ k: "binop", dst: dst.index, op: "eq", wasm: "i32", lhs: lId.index, rhs: rId.index });
+      } else {
+        const eqTemp = this.newTemp(BOOL_TYPE, "handleEq");
+        this.emit({ k: "binop", dst: eqTemp.index, op: "eq", wasm: "i32", lhs: lId.index, rhs: rId.index });
         this.emit({ k: "unop", dst: dst.index, op: "not", wasm: "i32", src: eqTemp.index });
       }
       return;

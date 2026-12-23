@@ -546,6 +546,52 @@ describe("extern: the throws mark (the boundary catch law)", () => {
 });
 
 describe("extern: compile and run against a real host", () => {
+  it("an extern-class module records the extern-handles policy and the extern-handle import rows; a module without one records neither", () => {
+    const result = compile(
+      [
+        'extern "dom" class Panel {',
+        "  new(label: string);",
+        "  fn adopt(self, other: Panel);",
+        "  fn twin(self) -> Panel;",
+        "  fn label(self) -> string;",
+        "}",
+        "fn main() -> i32 {",
+        "  let p = Panel.new(\"x\");",
+        "  p.label().len()",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const abi = readRhoAbi(result.wasm!);
+    assert.ok(abi !== undefined);
+    // The policy rides the declaration: the module imports the release
+    // door its drop walk fires. (A declaration no call reaches is pruned
+    // whole — the import-section tree-shaking law — so the drive calls
+    // one door to keep the surface.)
+    assert.ok(abi.capabilities.includes("extern-handles"), `capabilities: ${abi.capabilities.join(", ")}`);
+    // The member doors are the import table's extern rows, and the
+    // handle-carrying signatures spell the extern-handle kind (the drive
+    // reaches the constructor and the label door; the constructor's result
+    // is the materialized handle).
+    const newDoor = abi.imports.find((i) => i.name === "Panel.new");
+    assert.ok(newDoor !== undefined, `imports: ${abi.imports.map((i) => i.name).join(", ")}`);
+    assert.equal(newDoor.result?.kind, "extern-handle");
+    assert.equal(newDoor.result?.ns, "dom");
+    assert.equal(newDoor.result?.name, "Panel");
+    const labelDoor = abi.imports.find((i) => i.name === "Panel.label");
+    assert.ok(labelDoor !== undefined);
+    assert.equal(labelDoor.result?.kind, "string");
+    // A module whose surface carries no extern class records neither the
+    // policy nor the kind.
+    const plain = compile('extern "env" fn add(a: i32, b: i32) -> i32;\nfn main() -> i32 { add(1, 2) }\n');
+    assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+    const plainAbi = readRhoAbi(plain.wasm!);
+    assert.ok(plainAbi !== undefined);
+    assert.equal(plainAbi.capabilities.includes("extern-handles"), false);
+    assert.equal(plainAbi.imports.some((i) => i.params.some((p) => p.kind === "extern-handle") || i.result?.kind === "extern-handle"), false);
+  });
+
   it("calls a JS-provided add and keeps the leak count at zero", async () => {
     const run = await runWithEnv(
       'extern "env" fn add(a: i32, b: i32) -> i32;\nfn main() -> i32 { add(20, 22) }',

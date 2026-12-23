@@ -215,6 +215,14 @@ the host groups. Eight exist today:
   `[Symbol.dispose]()` and the finalizer fallback drive. A handle
   parameter is answered with the class's own live instance and checked
   against it; a handle result wraps, never copies.
+- `extern-handles` — an `extern "ns" type/class` declaration's value
+  crosses a signature (item 80's opaque references, spec/abi.md chapter
+  5): the module holds the host's object as a
+  `[RC header][namespace][id]` record, its member calls go through the
+  `rho_extern_<ns>` doors the host binding implements, and the record's
+  last drop fires the `rho.js_release(id)` import — one release per
+  object death, so the host's table stays bounded (the count the release
+  answers is the table's live entries).
 - `target-wasm` / `target-browser` / `target-node` — the manifest named
   the build target (`[host] target = "browser"`), and the
   conditional-compilation grammar's `#[cfg(target(…))]` arms were
