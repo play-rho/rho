@@ -202,6 +202,11 @@ return class extends Base {
       return this.ctx.unit;
     }
 
+    // The await position law: the initializer's whole expression (optionally
+    // under '?') may be an await in an async fn's body. The pre-approval
+    // lands before the initializer checks, so checkAwait sees the recorded
+    // position when it walks the await node.
+    this.noteAwaitStatementShape(stmt.init);
     const initType = this.checkExpr(stmt.init, annotated);
     const bindingType = annotated ?? initType;
     if (annotated !== undefined) {
@@ -220,6 +225,10 @@ return class extends Base {
     }
     this.localTypes.set(stmt, bindingType);
     this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
+    // The async census: the binding's id maps to its node, so the body-end
+    // plan knows which slots the save must skip (moved by a capture or an
+    // await) and which futures this body bound.
+    this.noteAsyncLetBinding(stmt, this.scope[this.scope.length - 1]!.get(stmt.name)!);
     // A slice binding inherits the view's owner scope, so every later
     // re-slice or copy through it compares against the ROOT owner's scope
     // (the outlives law holds through the whole view chain, not just one
@@ -728,8 +737,13 @@ return class extends Base {
 
   checkAssignStmt(stmt: AssignStmt): RhoType {
     // The await position law: the whole right side (optionally under '?')
-    // may be an await in an async fn's body.
-    this.noteAwaitStatementShape(stmt.value);
+    // may be an await in an async fn's body — a plain binding target only
+    // (a field or index target has no async write shape in the first cut).
+    if (stmt.target.kind === "VarTarget") {
+      this.noteAwaitStatementShape(stmt.value);
+    } else {
+      this.noteAwaitStatementShape({ kind: "ErrorExpr", span: stmt.value.span });
+    }
     // A compound assignment READS the current value: on an unassigned
     // deferred binding that is a use before the first assignment — checked
     // before the mutability law, whose immutable message would point at the

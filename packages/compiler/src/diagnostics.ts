@@ -1213,6 +1213,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         'struct Point { x: i32, y: i32 }\nextern "env" fn fire(cb: (Point) -> i32);\nfn main() -> i32 { 0 }',
+    },
   },
   {
     code: "E0251",
@@ -1226,7 +1227,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "follow the message's named fix: mark the enclosing function 'async fn' and keep awaits in statement position, await bindings or calls (not field or index reads), keep async fns concrete and unexported, drop the conflicting mark, return a value the boundary can spell, or move the effect out of the defer",
     example:
-      "'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' or deliver through the callback form",
+      "'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells",
     repro: {
       source:
         'extern "host" async fn fetch(url: string) -> string;\nfn helper() -> i32 {\n  let n = await fetch("x").len;\n  0\n}\nfn main() -> i32 { 0 }',
@@ -1471,6 +1472,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "W0213",
+    name: "unknown-build-define",
+    phase: "type checker",
+    family: "unknown build-time overrides",
+    summary:
+      "a build-time constant override — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` — naming a constant the program does not declare: the value compiles nowhere, so the build silently misses what it asked for",
+    cause:
+      "the build's override table carries a key no `const` in the compiled program answers — a typo in the name, a constant that moved or was renamed, or a constant of another module spelled without its qualified name (the merged program's key is the constant's name as the program sees it: plain in the root file, `module.Name` for an imported unit's items)",
+    fix:
+      "check the spelling against the constant's declaration — another module's constant is spelled qualified (`vector.SCALE`) — or drop the override; the warning names the key once and the compile succeeds with every declared constant at its own value",
+    example:
+      "build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override",
+    repro: {
+      source: "const RELEASE: i32 = 0;\nfn main() -> i32 { RELEASE }",
+      define: { GIT_HASH: "abc1234" },
+    },
+  },
+  {
     code: "W0214",
     name: "document-too-large",
     phase: "language server",
@@ -1498,26 +1517,8 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead",
     repro: {
       source:
-        'extern "host" async fn fetch(url: string) -> string;\nasync fn load() -> string {\n  let fut = fetch("x");\n  "done"\n}\nfn main() -> i32 { 0 }',
+        'async fn source() -> string {\n  "x"\n}\nasync fn load() -> string {\n  let fut = source();\n  "done"\n}\nfn main() -> i32 { 0 }',
       lint: true,
-    },
-  },
-  {
-    code: "W0213",
-    name: "unknown-build-define",
-    phase: "type checker",
-    family: "unknown build-time overrides",
-    summary:
-      "a build-time constant override — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` — naming a constant the program does not declare: the value compiles nowhere, so the build silently misses what it asked for",
-    cause:
-      "the build's override table carries a key no `const` in the compiled program answers — a typo in the name, a constant that moved or was renamed, or a constant of another module spelled without its qualified name (the merged program's key is the constant's name as the program sees it: plain in the root file, `module.Name` for an imported unit's items)",
-    fix:
-      "check the spelling against the constant's declaration — another module's constant is spelled qualified (`vector.SCALE`) — or drop the override; the warning names the key once and the compile succeeds with every declared constant at its own value",
-    example:
-      "build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override",
-    repro: {
-      source: "const RELEASE: i32 = 0;\nfn main() -> i32 { RELEASE }",
-      define: { GIT_HASH: "abc1234" },
     },
   },
 ];

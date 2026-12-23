@@ -381,6 +381,13 @@ return class extends Base {
         this.lowerTry(expr, dst);
         return;
 
+      case "AwaitExpr":
+        // The position law keeps awaits in statement shapes the async walk
+        // lowers; this case exists so an error-recovery walk evaluates the
+        // operand as the ordinary expression it types as.
+        this.evalExpr((expr as { expr: Expr }).expr, dst);
+        return;
+
       case "CastExpr":
         this.lowerCast(expr, dst);
         return;

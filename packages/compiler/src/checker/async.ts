@@ -34,6 +34,13 @@ export interface AwaitSitePlan {
   kind: "future" | "extern";
   /** The type the await answers (the delivered value's type). */
   delivered: RhoType;
+  /**
+   * For a future await: the child frame's struct type — the delivery
+   * closure's second capture (the reference keeping the pending child alive
+   * to its completion). Undefined for an extern delivery (the closure
+   * captures the awaiting frame alone).
+   */
+  childFrameType?: RhoType;
 }
 
 /** The lowerer's plan for one async fn's state machine frame. */
@@ -51,13 +58,38 @@ export interface AsyncFramePlan {
    * frame carries one field per entry; the suspension saves the in-scope
    * entries and the resume loads them back.
    */
-  spills: { name: string; type: RhoType }[];
-  /** One i32 frame field per await-carrying `for` loop (its hidden cursor). */
-  cursorFields: { node: ForStmt; field: string }[];
+  /**
+   * Every binding whose value must survive a suspension, in walk order: the
+   * parameters first, then each `let` binding and `for` variable. The frame
+   * carries one field per entry; the suspension saves the in-scope entries
+   * and the resume loads them back. `field` is the frame field's unique
+   * name; `name` is the source binding the lowerer's scopes bind.
+   */
+  spills: { name: string; field: string; type: RhoType }[];
   /** One i32 frame field per await-carrying `if` (its dispatch memo). */
   condFields: { node: IfExpr; field: string }[];
   /** One frame field per await-carrying `match` (its scrutinee memo). */
   scrutFields: { node: MatchExpr; field: string; type: RhoType }[];
+  /**
+   * One aux triple per await-carrying `for` loop: the fields the loop's
+   * header keeps across suspensions — the cursor (the loop's own counter or
+   * index), aux0 (an array/Bytes source: the sequence object; a range: the
+   * end value) and aux1 (an array/Bytes source: the cached length; a range:
+   * unused). The other iterable shapes refuse awaits outright.
+   */
+  loopFields: {
+    node: ForStmt;
+    cursor: string;
+    aux0: string;
+    aux0Type: RhoType;
+    aux1: string;
+  }[];
+  /**
+   * The `let` nodes whose bindings this body MOVED (a closure capture or an
+   * await consumption): the suspension's save skips their slots — the slot
+   * is dead, and storing it again would consume twice.
+   */
+  movedSpillNodes: Set<LetStmt>;
 }
 
 /** What one await resolves from, recorded for the lowerer. */
@@ -164,13 +196,29 @@ export function subtreeHasAwait(node: Stmt | Expr, legal: Set<AwaitExpr>): boole
         break;
     }
   };
-  if (node.kind === "LetStmt" || node.kind === "AssignStmt" || node.kind === "ExprStmt") {
-    visitStmt(node);
+  // Every statement kind dispatches through visitStmt (the walk's own
+  // statement switch covers the await-bearing shapes); only an expression
+  // root goes through visitExpr.
+  if (STMT_KINDS.has(node.kind)) {
+    visitStmt(node as Stmt);
   } else {
     visitExpr(node as Expr);
   }
   return found;
 }
+
+/** The AST's statement kinds — the visitStmt dispatch's root test. */
+const STMT_KINDS: ReadonlySet<string> = new Set([
+  "LetStmt",
+  "AssignStmt",
+  "WhileStmt",
+  "ForStmt",
+  "ReturnStmt",
+  "BreakStmt",
+  "ContinueStmt",
+  "DeferStmt",
+  "ExprStmt",
+]);
 
 /** The statement/expr subtrees' legal await sites, walk order, closures excluded. */
 export function awaitSitesOfBody(block: BlockExpr, legal: Set<AwaitExpr>): AwaitExpr[] {
@@ -300,6 +348,12 @@ return class extends Base {
   futureBindings: { id: number; name: string; span: Span }[] = [];
   /** The future binding ids an await consumed. */
   awaitedBindingIds = new Set<number>();
+  /** Binding id -> the LocalVar, so the census can see which slots moved. */
+  movedBindingsById = new Map<number, { moved: boolean }>();
+  /** Binding id -> its `let` node, per body (cleared at the body end). */
+  letBindingsById = new Map<number, LetStmt>();
+  /** `let` node -> its binding id, recorded at declare time (the census reads it after the scopes pop). */
+  letIdsByNode = new Map<LetStmt, number>();
 
   /** Whether the type names one of the async fn futures. */
   isFutureType(t: RhoType | undefined): boolean {
@@ -512,8 +566,11 @@ return class extends Base {
 
   /**
    * The end-of-body pass for one async fn: the frame plan (the spill census,
-   * the await sites in walk order, the per-construct memo fields) and the
-   * W0214 scan over the future bindings the body never awaited.
+   * the await sites in walk order, the per-construct memo fields), the
+   * position-law refusals the await forms have no machinery for yet (match
+   * arms, `loop` bodies, `while let`, the non-indexable iterable shapes, a
+   * destructuring `let`, a closure-captured mutable binding), and the W0214
+   * scan over the future bindings the body never awaited.
    */
   finishAsyncBody(decl: FnDecl, sig: import("../types.js").FnSignature): void {
     const valueStruct = this.futureStructs.get(sig.name);
@@ -523,9 +580,20 @@ return class extends Base {
     const awaits: AwaitSitePlan[] = [];
     for (const awaitExpr of awaitExprs) {
       const info = this.awaitInfos.get(awaitExpr);
-      if (info !== undefined) {
-        awaits.push({ expr: awaitExpr, kind: info.kind, delivered: info.delivered });
+      if (info === undefined) continue;
+      let childFrameType: RhoType | undefined;
+      if (info.kind === "future") {
+        const operand = awaitExpr.expr;
+        if (operand.kind === "CallExpr") {
+          const callee = operand.callee as { kind: string; name?: string; segments?: string[] };
+          const name = callee.kind === "IdentExpr" ? callee.name : callee.segments?.join(".");
+          childFrameType = name !== undefined ? this.futureStructs.get(name) : undefined;
+        } else {
+          const t = this.typeOf.get(operand);
+          childFrameType = t !== undefined && t.kind === "struct" ? t : undefined;
+        }
       }
+      awaits.push({ expr: awaitExpr, kind: info.kind, delivered: info.delivered, ...(childFrameType !== undefined ? { childFrameType } : {}) });
     }
 
     // The spill census: every named binding and `for` variable, walk order.
@@ -533,112 +601,195 @@ return class extends Base {
     // a field, and the suspension's save/resume pair covers exactly the
     // in-scope entries at each site. Parameters carry their entry values in
     // (the entry stores them into the frame before the step runs).
-    const spills: { name: string; type: RhoType }[] = [];
-    const seenNames = new Set<string>();
-    const uniqueName = (base: string): string => {
-      let name = base;
+    const spills: { name: string; field: string; type: RhoType }[] = [];
+    const seenFields = new Set<string>();
+    const uniqueField = (base: string): string => {
+      let field = base;
       let n = 2;
-      while (seenNames.has(name)) name = `${base}$${n++}`;
-      seenNames.add(name);
-      return name;
+      while (seenFields.has(field)) field = `${base}$${n++}`;
+      seenFields.add(field);
+      return field;
     };
-    for (const param of sig.params) {
-      spills.push({ name: uniqueName(`__p_${param.name}`), type: param.type });
-    }
+    const letBindings: { node: LetStmt; id: number }[] = [];
+    const movedSpillNodes = new Set<LetStmt>();
     const forNodes: ForStmt[] = [];
     const ifNodes: IfExpr[] = [];
     const matchNodes: MatchExpr[] = [];
-    const walkBlock = (block: BlockExpr): void => {
-      for (const stmt of block.stmts) walkStmt(stmt);
-      if (block.tail !== undefined) walkExpr(block.tail);
+    const refuseForm = (span: import("../span.js").Span, what: string, fix: string): void => {
+      this.error(
+        `${what} has no form inside an async fn yet — the state machine splits the body at each await, and ${what} splits it in ways the first cut does not lower; ${fix}`,
+        span,
+        "E0249",
+      );
     };
-    const walkStmt = (stmt: Stmt): void => {
+    const walkBlock = (block: BlockExpr, inMatchArm: boolean, inLoopExpr: boolean): void => {
+      for (const stmt of block.stmts) walkStmt(stmt, inMatchArm, inLoopExpr);
+      if (block.tail !== undefined) walkExpr(block.tail, inMatchArm, inLoopExpr);
+    };
+    const walkStmt = (stmt: Stmt, inMatchArm: boolean, inLoopExpr: boolean): void => {
       switch (stmt.kind) {
         case "LetStmt": {
+          if (stmt.destructure !== undefined) {
+            if (subtreeHasAwait(stmt, legal) || inMatchArm || inLoopExpr) {
+              refuseForm(
+                stmt.span,
+                "a destructuring 'let'",
+                "bind the tuple to one name and read its elements ('let pair = ...; let a = pair.0;')",
+              );
+            }
+            break;
+          }
+          if (this.boxedLocals.has(stmt)) {
+            refuseForm(
+              stmt.nameSpan,
+              "a closure-captured mutable binding",
+              "the capture moves the value instead: make the binding immutable ('let x = ...' without 'mut') and let the closure take its value, or drop the capture",
+            );
+          }
           const t = this.localTypes.get(stmt);
           if (t !== undefined) {
-            spills.push({ name: uniqueName(`__l_${stmt.name}`), type: t });
-            if (this.isFutureType(t)) {
-              const binding = this.lookupLocalInCurrentFn(stmt.name);
-              if (binding !== undefined) {
-                this.futureBindings.push({ id: binding.id, name: stmt.name, span: stmt.nameSpan });
+            spills.push({ name: stmt.name, field: uniqueField(`__l_${stmt.name}`), type: t });
+            // The binding's id was recorded at declare time; the scope stack
+            // has popped by the body end, so the live lookup would miss.
+            const bindingId = this.letIdsByNode.get(stmt);
+            if (bindingId !== undefined) {
+              letBindings.push({ node: stmt, id: bindingId });
+              if (this.isFutureType(t)) {
+                this.futureBindings.push({ id: bindingId, name: stmt.name, span: stmt.nameSpan });
               }
             }
           }
-          walkExpr(stmt.init);
+          walkExpr(stmt.init, inMatchArm, inLoopExpr);
           break;
         }
         case "AssignStmt":
-          walkExpr(stmt.value);
+          walkExpr(stmt.value, inMatchArm, inLoopExpr);
           break;
         case "ExprStmt":
-          walkExpr(stmt.expr);
+          walkExpr(stmt.expr, inMatchArm, inLoopExpr);
           break;
         case "ReturnStmt":
-          if (stmt.value !== undefined) walkExpr(stmt.value);
+          if (stmt.value !== undefined) walkExpr(stmt.value, inMatchArm, inLoopExpr);
           break;
         case "WhileStmt":
-          walkExpr(stmt.cond);
-          walkBlock(stmt.body);
+          if (stmt.letPattern !== undefined && subtreeHasAwait(stmt, legal)) {
+            refuseForm(
+              stmt.span,
+              "'while let'",
+              "spell the loop over an 'Option'/'Result' binding instead ('while i < xs.len() { let o = xs[i]; ... }')",
+            );
+          }
+          walkExpr(stmt.cond, inMatchArm, inLoopExpr);
+          walkBlock(stmt.body, inMatchArm, inLoopExpr);
           break;
         case "ForStmt": {
           const t = this.forVarTypes.get(stmt);
-          if (t !== undefined) spills.push({ name: uniqueName(`__f_${stmt.name}`), type: t });
-          walkBlock(stmt.body);
-          if (subtreeHasAwait(stmt, legal)) forNodes.push(stmt);
+          if (t !== undefined) {
+            if (stmt.destructure !== undefined && subtreeHasAwait(stmt, legal)) {
+              refuseForm(
+                stmt.nameSpan,
+                "a destructuring 'for' binding",
+                "loop the whole element and read its fields inside the body",
+              );
+            }
+            if (stmt.indexName !== undefined && subtreeHasAwait(stmt, legal)) {
+              refuseForm(
+                stmt.nameSpan,
+                "the 'for i, v in' index binding",
+                "keep one counter yourself ('let mut i = 0; for v in items { ...; i += 1; }')",
+              );
+            }
+            spills.push({ name: stmt.name, field: uniqueField(`__f_${stmt.name}`), type: t });
+          }
+          if (stmt.second !== undefined && subtreeHasAwait(stmt, legal)) {
+            refuseForm(stmt.span, "the zip 'for' (two sequences)", "loop one sequence and index the other");
+          }
+          walkBlock(stmt.body, inMatchArm, inLoopExpr);
+          if (subtreeHasAwait(stmt, legal)) {
+            const iterable = stmt.iterable;
+            if (iterable.kind === "range") {
+              forNodes.push(stmt);
+            } else {
+              const srcType = this.typeOf.get(iterable.expr);
+              const shape =
+                srcType !== undefined && (srcType.kind === "array" || srcType.kind === "bytes") ? srcType : undefined;
+              if (shape === undefined) {
+                refuseForm(
+                  stmt.span,
+                  "this 'for' iterable (a set, map, string, slice or fixed array)",
+                  "loop an Array or Bytes source ('for v in items'), or a range ('for i in 0..n')",
+                );
+              } else {
+                forNodes.push(stmt);
+              }
+            }
+          }
           break;
         }
         default:
           break;
       }
     };
-    const walkExpr = (expr: Expr): void => {
+    const walkExpr = (expr: Expr, inMatchArm: boolean, inLoopExpr: boolean): void => {
       switch (expr.kind) {
         case "TryExpr":
-          walkExpr(expr.expr);
+          walkExpr(expr.expr, inMatchArm, inLoopExpr);
           break;
         case "BlockExpr":
-          walkBlock(expr);
+          walkBlock(expr, inMatchArm, inLoopExpr);
           break;
         case "IfExpr":
-          walkExpr(expr.cond);
-          walkBlock(expr.thenBranch);
+          walkExpr(expr.cond, inMatchArm, inLoopExpr);
+          walkBlock(expr.thenBranch, inMatchArm, inLoopExpr);
           if (expr.elseBranch !== undefined) {
-            if (expr.elseBranch.kind === "BlockExpr") walkBlock(expr.elseBranch);
-            else walkExpr(expr.elseBranch);
+            if (expr.elseBranch.kind === "BlockExpr") walkBlock(expr.elseBranch, inMatchArm, inLoopExpr);
+            else walkExpr(expr.elseBranch, inMatchArm, inLoopExpr);
           }
           if (subtreeHasAwaitInBranches(expr, legal)) ifNodes.push(expr);
           break;
         case "MatchExpr": {
-          walkExpr(expr.scrutinee);
           for (const arm of expr.arms) {
-            if (arm.guard !== undefined) walkExpr(arm.guard);
-            if (arm.body.kind === "BlockExpr") walkBlock(arm.body);
-            else walkExpr(arm.body);
+            if (arm.body.kind === "BlockExpr") walkBlock(arm.body, true, inLoopExpr);
+            else walkExpr(arm.body, true, inLoopExpr);
           }
-          if (subtreeHasAwaitInArms(expr, legal)) matchNodes.push(expr);
+          if (subtreeHasAwaitInArms(expr, legal)) {
+            refuseForm(
+              expr.span,
+              "an 'await' under a match arm",
+              "bind the scrutinee, spell the dispatch as 'if'/'else' over the tag, and await in the branches",
+            );
+          } else {
+            matchNodes.push(expr);
+          }
           break;
         }
         case "LoopExpr":
-          walkBlock(expr.body);
+          walkBlock(expr.body, inMatchArm, true);
+          if (subtreeHasAwait(expr.body, legal)) {
+            refuseForm(
+              expr.span,
+              "an 'await' under a 'loop' expression",
+              "spell the loop as 'while' (the state machine re-enters its condition each resume, and a break-value loop has no resume shape)",
+            );
+          }
           break;
         case "CallExpr":
-          walkExpr(expr.callee);
-          for (const arg of expr.args) walkExpr(arg);
+          walkExpr(expr.callee, inMatchArm, inLoopExpr);
+          for (const arg of expr.args) walkExpr(arg, inMatchArm, inLoopExpr);
           break;
         case "UnaryExpr":
-          walkExpr(expr.operand);
+          walkExpr(expr.operand, inMatchArm, inLoopExpr);
           break;
         case "BinaryExpr":
-          walkExpr(expr.left);
-          walkExpr(expr.right);
+          walkExpr(expr.left, inMatchArm, inLoopExpr);
+          walkExpr(expr.right, inMatchArm, inLoopExpr);
           break;
         case "FieldExpr":
-          walkExpr(expr.object);
+          walkExpr(expr.object, inMatchArm, inLoopExpr);
           break;
         case "IndexExpr":
-          walkExpr(expr.object);
-          walkExpr(expr.index);
+          walkExpr(expr.object, inMatchArm, inLoopExpr);
+          walkExpr(expr.index, inMatchArm, inLoopExpr);
           break;
         case "ClosureExpr":
           break;
@@ -646,22 +797,54 @@ return class extends Base {
           break;
       }
     };
-    walkBlock(decl.body);
+    walkBlock(decl.body, false, false);
 
-    const cursorFields = forNodes.map((node, i) => ({ node, field: `__cursor$${i}` }));
-    const condFields = ifNodes.map((node, i) => ({ node, field: `__cond$${i}` }));
+    for (const { node, id } of letBindings) {
+      if (this.awaitedBindingIds.has(id)) {
+        movedSpillNodes.add(node);
+        continue;
+      }
+      // A binding a closure captured by MOVE is as dead as an awaited one:
+      // the save must skip its slot either way.
+      const binding = this.movedBindingsById.get(id);
+      if (binding !== undefined && binding.moved === true) movedSpillNodes.add(node);
+    }
+
+    const condFields = ifNodes.map((node, i) => ({ node, field: uniqueField(`__cond$${i}`) }));
     const scrutFields = matchNodes.map((node, i) => ({
       node,
-      field: `__scrut$${i}`,
+      field: uniqueField(`__scrut$${i}`),
       type: this.typeOf.get(node.scrutinee) ?? this.ctx.unit,
     }));
+    const loopFields = forNodes.map((node) => {
+      const iterable = node.iterable;
+      if (iterable.kind === "range") {
+        const varType = this.forVarTypes.get(node) ?? this.ctx.i32;
+        return {
+          node,
+          cursor: uniqueField(`__for$ctr`),
+          aux0: uniqueField(`__for$end`),
+          aux0Type: varType,
+          aux1: uniqueField(`__for$len`),
+        };
+      }
+      const srcType = this.typeOf.get(iterable.expr) ?? this.ctx.unit;
+      return {
+        node,
+        cursor: uniqueField(`__for$idx`),
+        aux0: uniqueField(`__for$seq`),
+        aux0Type: srcType,
+        aux1: uniqueField(`__for$len`),
+      };
+    });
 
-    // The full frame def: the three state fields, the spills, the memo
-    // fields, and one delivery field per await site — laid out by the
-    // ordinary struct law, so the drop dispatch releases every heap field
-    // and the RC pass sees ordinary field stores. The SAME typeId keeps the
+    // The full frame def: the three state fields, the spills, the per-`if`
+    // memos, the per-`match` scrutinee memos, the per-`for` header fields,
+    // and one delivery field per await site — laid out by the ordinary
+    // struct law, so the drop dispatch releases every heap field and the RC
+    // pass sees ordinary field stores. The SAME typeId keeps the
     // registration-minted type identity; only the def's field list grows.
-    const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [
+    const fieldTypes: { name: string; type: RhoType; nameSpan: import("../span.js").Span }[] = [
       { name: "__state", type: this.ctx.i32, nameSpan: decl.nameSpan },
       {
         name: "__parent",
@@ -670,15 +853,17 @@ return class extends Base {
       },
       { name: "__result", type: sig.returnType, nameSpan: decl.nameSpan },
     ];
-    for (const spill of spills) fieldTypes.push({ name: spill.name, type: spill.type, nameSpan: decl.nameSpan });
-    for (const cursor of cursorFields) {
-      fieldTypes.push({ name: cursor.field, type: this.ctx.i32, nameSpan: decl.nameSpan });
-    }
+    for (const spill of spills) fieldTypes.push({ name: spill.field, type: spill.type, nameSpan: decl.nameSpan });
     for (const cond of condFields) {
       fieldTypes.push({ name: cond.field, type: this.ctx.i32, nameSpan: decl.nameSpan });
     }
     for (const scrut of scrutFields) {
       fieldTypes.push({ name: scrut.field, type: scrut.type, nameSpan: decl.nameSpan });
+    }
+    for (const loop of loopFields) {
+      fieldTypes.push({ name: loop.cursor, type: this.ctx.i32, nameSpan: decl.nameSpan });
+      fieldTypes.push({ name: loop.aux0, type: loop.aux0Type, nameSpan: decl.nameSpan });
+      fieldTypes.push({ name: loop.aux1, type: this.ctx.i32, nameSpan: decl.nameSpan });
     }
     awaits.forEach((site, i) => {
       fieldTypes.push({ name: `__res$${i + 1}`, type: site.delivered, nameSpan: decl.nameSpan });
@@ -694,9 +879,10 @@ return class extends Base {
       valueStruct,
       awaits,
       spills,
-      cursorFields,
       condFields,
       scrutFields,
+      loopFields,
+      movedSpillNodes,
     });
 
     // The W0214 scan: a future binding this body never awaited keeps its
@@ -713,6 +899,8 @@ return class extends Base {
     }
     this.futureBindings = [];
     this.awaitedBindingIds = new Set();
+    this.letBindingsById = new Map();
+    this.letIdsByNode = new Map();
   }
 
   /**
@@ -733,6 +921,17 @@ return class extends Base {
   /** Look a local up in the CURRENT function's scope stack (no closure crossing). */
   lookupLocalInCurrentFn(name: string): import("./core.js").LocalVar | undefined {
     return this.lookupLocal(name);
+  }
+
+  /**
+   * The per-let census hook (checkLetStmt calls it after the binding
+   * declares): the binding's id maps to its node for the moved-slot census.
+   */
+  noteAsyncLetBinding(stmt: LetStmt, binding: import("./core.js").LocalVar): void {
+    if (this.fnCtx?.sig?.async !== true) return;
+    this.letBindingsById.set(binding.id, stmt);
+    this.movedBindingsById.set(binding.id, binding);
+    this.letIdsByNode.set(stmt, binding.id);
   }
 };
 }

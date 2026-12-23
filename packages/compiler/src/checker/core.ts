@@ -1668,6 +1668,7 @@ export interface Checker {
   checkAsyncFnCall(expr: CallExpr, name: string, sig: FnSignature): RhoType;
   finishAsyncBody(decl: FnDecl, sig: FnSignature): void;
   noteAwaitStatementShape(expr: Expr): void;
+  noteAsyncLetBinding(stmt: LetStmt, binding: LocalVar): void;
   isFutureType(t: RhoType | undefined): boolean;
   futureDeliveredType(frameType: RhoType): RhoType;
   checkCastExpr(expr: CastExpr): RhoType;

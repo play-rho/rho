@@ -1,0 +1,1849 @@
+// The lowering pass's async piece: the async extern's completion-form call
+// and its per-signature resolve export, the async fn's entry (the future
+// allocation) and its state-machine step, the per-await delivery closures,
+// and the guarded body walk that splits the step at each await.
+//
+// One law holds the design together: an async fn's frame is an ordinary
+// heap struct under the balance checker and the leak check — the entry
+// allocates it, the step runs the body between awaits, a suspension stores
+// the in-scope locals into their frame fields and returns, and the delivery
+// closure (the awaiting site's, or the async extern's registered one)
+// stores the delivered value, advances the state word, and re-enters the
+// step. Every RC operation is an ordinary field store/load, dup or drop the
+// RC pass sees anywhere else.
+//
+// THE STATE WORD. 0 = a fresh pass (no suspension outstanding); 1..K = the
+// ordinal of the await whose resumption this pass continues (the delivery
+// already stored the value in the site's `__res$k` field); K+1 = the fn
+// completed (its answer buffered in `__result`, or delivered through the
+// parent cell). A resume pass descends the body from the top: every
+// construct re-walks cheaply (its dispatch guard skips the work the
+// suspension pass already did), the statements before the resume point skip
+// behind `state > pathMax` guards, and the await site whose ordinal matches
+// consumes the delivered value and continues. `pathMax` is the highest
+// ordinal on the CURRENT path's prefix — the resume point lies after a
+// statement exactly when the state exceeds that statement's prefix.
+//
+// THE LOOP LAW. An await-carrying loop re-enters its header each resume:
+// the resume pass skips the condition (its answer already chose this
+// iteration — re-evaluating it would double its side effects), the body's
+// guards skip to the resume point, the iteration finishes, and the bottom
+// resets the state word to 0 so the next iteration is a fresh one. Every
+// back-edge path carries the reset (the natural body end and each
+// `continue`).
+
+import {
+  AwaitExpr,
+  BlockExpr,
+  CallExpr,
+  Expr,
+  ForStmt,
+  FnDecl,
+  IfExpr,
+  LetStmt,
+  Stmt,
+  TryExpr,
+  WhileStmt,
+} from "../ast.js";
+import { RhoType, StructType, WasmVal, isHeap, wasmOf } from "../types.js";
+import type { IrFunc, IrInstr, IrLocal } from "../ir.js";
+import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix } from "./shared.js";
+import { CLOSURE_FN_SLOT_OFFSET as CLOSURE_SLOT_OFFSET } from "../wasm/emit/ops.js";
+import { subtreeHasAwait } from "../checker/async.js";
+import type { AsyncFramePlan, AwaitSitePlan } from "../checker/async.js";
+import type { LowererCtor } from "./core.js";
+
+interface SpillEntry {
+  local: IrLocal;
+  field: string;
+  type: RhoType;
+}
+
+export function WithAsyncLower<TBase extends LowererCtor>(Base: TBase) {
+return class extends Base {
+  /** The per-site delivery-closure slots, cached per (fn, ordinal). */
+  delivSlotCache = new Map<string, { slot: number; name: string }>();
+
+  // The active step's walker state (saved/restored per synthesized body).
+  asyncPlan: AsyncFramePlan | undefined;
+  asyncFrame: IrLocal | undefined;
+  asyncSpills = new Map<string, SpillEntry>();
+  asyncSiteCounter = 0;
+  asyncPathMax = 0;
+  asyncSkipSave = new Set<string>();
+  asyncLoopDepth = 0;
+
+  /**
+   * The bindings whose values EXIST as of the walk's current position (the
+   * parameters, plus each `let`/`for` binding after its initializing emit).
+   * The suspension's save-all reads this, not the scope map: the scope's
+   * membership is fixed at lowering time (the delivery arm of an earlier
+   * await declares its binding before a later site's start arm emits), while
+   * a slot the walk has not initialized yet holds nothing at run time —
+   * storing it would both read an unbound local and clobber the field.
+   */
+  asyncBound = new Set<string>();
+  plainCalleeNameOf(expr: CallExpr): string | undefined {
+    const c = expr.callee as { kind: string; name?: string; segments?: string[] };
+    if (c.kind === "IdentExpr") return c.name;
+    if (c.kind === "PathExpr" && c.segments !== undefined) return c.segments.join(".");
+    return undefined;
+  }
+
+  /** A frame field's byte offset by name (the plan's def spells them). */
+  asyncFieldOffset(plan: AsyncFramePlan, field: string): number {
+    const f = plan.valueStruct.def.fields.find((x) => x.name === field);
+    if (f === undefined) throw new Error(`internal: async frame field '${field}' missing`);
+    return f.offset;
+  }
+
+  // ------------------------------------------------------------------
+  // Slice 1: the async extern's completion-form call
+  // ------------------------------------------------------------------
+
+  /**
+   * `fetch(url, completion)` — the async extern outside any await: evaluate
+   * the declared arguments, claim a ticket over the completion closure, and
+   * call the wasm import (its trailing i32 ticket parameter the stub
+   * carries). The call answers unit: the resolve delivers the Result to the
+   * completion on a later host turn.
+   */
+  lowerAsyncExternCallSite(expr: CallExpr, dst: IrLocal | undefined): void {
+    const name = this.plainCalleeNameOf(expr);
+    const sig = name !== undefined ? this.check.functions.get(name) : undefined;
+    if (sig === undefined || sig.extern?.async !== true) return;
+    const argCount = Math.min(expr.args.length, sig.params.length);
+    const args: number[] = [];
+    for (let i = 0; i < argCount; i++) {
+      const argTemp = this.newTemp(sig.params[i]!.type, `asyncArg${i}`);
+      this.evalExpr(expr.args[i]!, argTemp);
+      args.push(argTemp.index);
+    }
+    // The completion argument sits exactly at `sig.params.length` and is
+    // evaluated once, below, into the completion slot — the checker holds
+    // the arity to declared-params-plus-one, so no other tail positions
+    // exist to discard.
+    const delivered = this.check.ctx.getOrCreateResult(sig.returnType, this.check.ctx.getOrCreateJsError());
+    const completion = this.newTemp(this.check.ctx.internFn([delivered], this.check.ctx.unit), "asyncCompletion");
+    const completionExpr = expr.args[sig.params.length];
+    if (completionExpr !== undefined) {
+      this.evalExpr(completionExpr, completion);
+    }
+    const ticket = this.newTemp(I32_TYPE, "asyncTicket");
+    this.emit({ k: "call", dst: ticket.index, func: "__rho_async_push", args: [completion.index], span: expr.span });
+    args.push(ticket.index);
+    const target = dst ?? this.newTemp(sig.returnType, "asyncDiscard");
+    void target;
+    this.emit({ k: "call", func: sig.name, args, borrowArgs: true, span: expr.span });
+  }
+
+  /** Route the ordinary call path's async-extern shape here. */
+  lowerCallMaybeAsync(expr: CallExpr, dst: IrLocal | undefined): boolean {
+    const name = this.plainCalleeNameOf(expr);
+    const sig = name !== undefined ? this.check.functions.get(name) : undefined;
+    if (sig === undefined) return false;
+    if (sig.extern?.async === true) {
+      this.lowerAsyncExternCallSite(expr, dst);
+      return true;
+    }
+    return false;
+  }
+
+  // ------------------------------------------------------------------
+  // The resolve export (one per async extern)
+  // ------------------------------------------------------------------
+
+  /**
+   * `rho_async_resolve$<ordinal>(ticket, ok, ...T's words, errName, errMsg)
+   * -> unit`: the take claims the registered delivery closure (0 answers a
+   * stale resolve and the export no-ops), the boundary words build the
+   * extern's own `Result[T, JsError]`, and the fn-value dispatch hands the
+   * Result to the closure. The export entry zeroes the frame budget: the
+   * resolve runs on the host's turn, a fresh entry.
+   */
+  buildResolveExport(sig: import("../types.js").FnSignature): IrFunc {
+    const ordinal = sig.extern!.ordinal;
+    const name = `rho_async_resolve$${ordinal}`;
+    const okType = sig.returnType;
+    const jsErr = this.check.ctx.getOrCreateJsError();
+    const delivered = this.check.ctx.getOrCreateResult(okType, jsErr);
+    const saved = this.saveAsyncState(name);
+    this.beginSynthesizedBody(name, this.check.ctx.unit);
+
+    // The boundary order the spec spells: the ticket, the Ok flag, the Ok
+    // word, then the rejection's two string facts. The locals mint in the
+    // same order — an IrLocal's index IS its parameter position, and every
+    // instruction's local reference reads through it.
+    const ticket = this.makeLocal(I32_TYPE, "__ticket", true, false);
+    const okFlag = this.makeLocal(I32_TYPE, "__ok", true, false);
+    const okLocal = this.makeLocal(okType, "__okValue", true, false);
+    const errName = this.makeLocal(jsErr.def.fields[0]!.type, "__errName", true, false);
+    const errMsg = this.makeLocal(jsErr.def.fields[1]!.type, "__errMsg", true, false);
+    const params: IrLocal[] = [ticket, okFlag, okLocal, errName, errMsg];
+
+    const deliv = this.newTemp(this.check.ctx.internFn([delivered], this.check.ctx.unit), "deliv");
+    this.emit({ k: "call", dst: deliv.index, func: "__rho_async_take", args: [ticket.index] });
+    const zero = this.newTemp(I32_TYPE, "zero");
+    this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+    // The null check reads a borrowed copy: an owning read of a heap local
+    // dups (a reference the compare would never release — the object's count
+    // would stay high forever). A borrowed read is a raw word copy.
+    const delivWord = this.newTemp(I32_TYPE, "delivWord");
+    this.emit({ k: "loadLocal", dst: delivWord.index, src: deliv.index, wasm: "i32", borrow: true });
+    const hasDeliv = this.newTemp(BOOL_TYPE, "hasDeliv");
+    this.emit({ k: "binop", dst: hasDeliv.index, op: "ne", wasm: "i32", lhs: delivWord.index, rhs: zero.index });
+    const result = this.newTemp(delivered, "result");
+    // The carrier homes in the function frame: the bare declare is the same
+    // law the match prologue lives by — the arms only WRITE it, and a slot
+    // first heap-written inside a branch homes there and dies at the branch
+    // end, one store before the dispatch reads it.
+    this.emit({ k: "declareLocal", local: result.index });
+
+    const thenList: IrInstr[] = [];
+    this.intoList(thenList, () => {
+      const isOk = this.newTemp(BOOL_TYPE, "isOk");
+      this.emit({ k: "binop", dst: isOk.index, op: "ne", wasm: "i32", lhs: okFlag.index, rhs: zero.index });
+      const okBody: IrInstr[] = [];
+      this.intoList(okBody, () => {
+        this.emitAllocEnum({ def: delivered.def, variantIndex: 0, payloadTypes: [okType] }, result, [okLocal]);
+      });
+      const errBody: IrInstr[] = [];
+      this.intoList(errBody, () => {
+        const jsErrType: RhoType = { kind: "struct", def: jsErr.def };
+        const jsErrT = this.newTemp(jsErrType, "jsErr");
+        const fields = jsErr.def.fields.map((f, i) => ({
+          offset: f.offset,
+          src: i === 0 ? errName.index : errMsg.index,
+          wasm: wasmOf(f.type) as WasmVal,
+        }));
+        this.emit({
+          k: "allocStruct",
+          dst: jsErrT.index,
+          typeId: jsErr.def.typeId,
+          size: jsErr.def.size,
+          fields,
+        });
+        this.emitAllocEnum({ def: delivered.def, variantIndex: 1, payloadTypes: [jsErrType] }, result, [jsErrT]);
+      });
+      this.emit({ k: "if", cond: isOk.index, then: okBody, else: errBody });
+      // The fn-value dispatch: the delivery closure's funcref slot at +12,
+      // the Result moving into the callee's parameter. The dispatch is the
+      // borrowed-env convention (the same law every hoisted closure body
+      // lives by — the body's `$env` never releases it), because ONE resolve
+      // serves both completion kinds: the callback form's user closure and
+      // the await form's state-machine delivery closure. The dispatcher owns
+      // the release either way — the take handed this frame the registry's
+      // reference, and the frame-end drop below frees the closure (walking
+      // its captures) exactly once.
+      const slot = this.newTemp(I32_TYPE, "delivSlot");
+      this.emit({
+        k: "loadField",
+        dst: slot.index,
+        local: deliv.index,
+        offset: CLOSURE_SLOT_OFFSET,
+        wasm: "i32",
+        heap: false,
+      });
+      // The dispatch reads a borrowed copy of the claim (the emitter's
+      // call_indirect moves the env word unconditionally — a borrowed copy's
+      // move is harmless); the owned claim local keeps its reference and the
+      // exit drop frees the closure exactly once.
+      const delivBorrowed = this.newTemp(this.check.ctx.internFn([delivered], this.check.ctx.unit), "delivB");
+      this.emit({ k: "loadLocal", dst: delivBorrowed.index, src: deliv.index, wasm: "i32", borrow: true });
+      this.emit({
+        k: "callIndirect",
+        callee: delivBorrowed.index,
+        slot: slot.index,
+        args: [result.index],
+        paramWasm: [wasmOf(delivered) as WasmVal],
+        retWasm: "none",
+        borrowRecv: true,
+      });
+    });
+    this.emit({ k: "if", cond: hasDeliv.index, then: thenList, else: [] });
+    // The dispatcher's release rides the frame-end pass: the take handed
+    // this frame the registry's reference (a 0 on the stale path — rho_drop
+    // is null-safe), the borrowed dispatch kept the slot owned on both arms,
+    // and the function's exit drop frees the closure and walks its captures
+    // exactly once.
+    this.emit({ k: "return" });
+
+    // The `exported` flag roots the resolve at the dead-code walk (nothing
+    // else references it) and stamps the instance-entry prologue — the
+    // resolve IS a re-entrancy boundary: the host's turn, a fresh entry, the
+    // budget reset the stamp performs. The export row's boundary signature
+    // comes from the same walk (the params' boundary values: the ticket and
+    // flag words, the declared Ok type's edge, the rejection's two string
+    // facts), and the `$` name never joins the JS declaration walks.
+    return this.restoreAsyncState(saved, {
+      name,
+      params,
+      retType: this.check.ctx.unit,
+      wasmRet: "none",
+      exported: true,
+      exportName: name,
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Slices 2-3: the entry, the step, the delivery closures
+  // ------------------------------------------------------------------
+
+  /**
+   * The async fn's ENTRY: the function's own name and signature stay (call
+   * sites compile to an ordinary call), the body allocates the frame, moves
+   * the arguments into their fields, runs the step once, and answers the
+   * frame — the future value.
+   */
+  lowerAsyncFunction(decl: FnDecl, sig: import("../types.js").FnSignature): IrFunc {
+    const plan = this.check.asyncFrames.get(sig.name)!;
+    const frameType: RhoType = { kind: "struct", def: plan.valueStruct.def };
+    const stepName = `asyncStep$${sig.name}`;
+    const saved = this.saveAsyncState(sig.name);
+    // The entry keeps the fn's own name and signature: call sites compile to
+    // an ordinary call of it.
+    this.beginSynthesizedBody(sig.name, frameType);
+    this.currentSig = sig;
+
+    const params: IrLocal[] = [];
+    for (const param of sig.params) {
+      params.push(this.makeLocal(param.type, param.name, true, false));
+    }
+    const frame = this.newTemp(frameType, "future");
+    this.emit({
+      k: "allocStruct",
+      dst: frame.index,
+      typeId: plan.valueStruct.def.typeId,
+      size: plan.valueStruct.def.size,
+      fields: [],
+      site: decl.span.start,
+    });
+    // The arguments move into their spill fields (the first `spills` entries
+    // are the parameters, in order); the fresh allocation zeroed the state,
+    // parent and result fields already.
+    plan.spills.forEach((spill, i) => {
+      const param = params[i];
+      if (param === undefined) return;
+      this.emit({
+        k: "storeField",
+        local: frame.index,
+        offset: this.asyncFieldOffset(plan, spill.field),
+        wasm: wasmOf(param.type) as WasmVal,
+        src: param.index,
+      });
+    });
+    // One reference stays the future's answer; the step's parameter takes
+    // the other (the call consumes it).
+    const dup = this.newTemp(frameType, "futureStep");
+    this.emit({ k: "dup", dst: dup.index, src: frame.index });
+    this.emit({ k: "call", func: stepName, args: [dup.index], span: decl.span });
+    this.emit({ k: "return", src: frame.index });
+
+    const entry = this.restoreAsyncState(saved, {
+      name: sig.name,
+      params,
+      retType: frameType,
+      wasmRet: wasmOf(frameType) as WasmVal,
+    });
+
+    // The step and the per-site delivery closures hoist beside the user
+    // functions.
+    this.hoistedFuncs.push(this.buildAsyncStep(decl, sig, plan, stepName));
+    plan.awaits.forEach((site, i) => {
+      this.buildDeliveryClosure(sig.name, i + 1, site, plan);
+    });
+    return entry;
+  }
+
+  /**
+   * The state-machine step: `(frame) -> unit`. The parameters restore from
+   * their fields unconditionally (the entry stored them; every pass needs
+   * them), then the guarded walk runs — every path exits through the async
+   * completion.
+   */
+  buildAsyncStep(decl: FnDecl, sig: import("../types.js").FnSignature, plan: AsyncFramePlan, name: string): IrFunc {
+    const frameType: RhoType = { kind: "struct", def: plan.valueStruct.def };
+    const saved = this.saveAsyncState(name);
+    this.beginSynthesizedBody(name, this.check.ctx.unit);
+
+    const frame = this.makeLocal(frameType, "$frame", true, false);
+    const params: IrLocal[] = [frame];
+    this.asyncPlan = plan;
+    this.asyncFrame = frame;
+    this.asyncSpills = new Map();
+    this.asyncSiteCounter = 0;
+    this.asyncPathMax = 0;
+    this.asyncSkipSave = new Set();
+    this.asyncLoopDepth = 0;
+    // The parameters are bound from the start (the entry stored them; the
+    // prologue restored them); every other binding joins when its walk point
+    // initializes it.
+    this.asyncBound = new Set<string>();
+    for (let i = 0; i < sig.params.length; i++) {
+      this.asyncBound.add(plan.spills[i]!.name);
+    }
+
+    for (const spill of plan.spills) {
+      const local = this.makeLocal(spill.type, spill.name, false, false);
+      this.asyncSpills.set(spill.name, { local, field: spill.field, type: spill.type });
+    }
+    // Every spill slots its home at the STEP's root frame before anything
+    // restores: a value homed inside an if-arm's frame dies at the arm's pop
+    // (the frame-end pass drops the frame's own slots), and the restored
+    // value must live exactly as long as the step. The bare declare marks
+    // the slot uninitialized-but-homed — no drop, no value.
+    for (const spill of plan.spills) {
+      const entry = this.asyncSpills.get(spill.name)!;
+      this.emit({ k: "declareLocal", local: entry.local.index });
+    }
+    // EVERY spill restores here, not just the parameters: a resume pass's
+    // guarded walk skips the statements before its resume point, so their
+    // slots would hold garbage exactly when a later suspension's save needs
+    // them. Restoring the whole set up front makes the save-all uniform
+    // (every in-scope slot holds a real value), and the suspension's own
+    // save stays the only writer of pre-resume fields. A heap field the
+    // program has not bound yet reads 0 — the guard skips it (the slot stays
+    // uninitialized; the binding's own lowering initializes it) — and a
+    // bound field loads through the ordinary heap read (the dup the RC pass
+    // inserts; the field keeps its reference, the suspension's storeField
+    // drops it before the next overwrite).
+    for (const spill of plan.spills) {
+      const entry = this.asyncSpills.get(spill.name)!;
+      const offset = this.asyncFieldOffset(plan, spill.field);
+      if (isHeap(spill.type)) {
+        const word = this.newTemp(I32_TYPE, "spillWord");
+        this.emit({ k: "loadField", dst: word.index, local: frame.index, offset, wasm: "i32", heap: false });
+        const zero = this.newTemp(I32_TYPE, "spillZero");
+        this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+        const nonNull = this.newTemp(BOOL_TYPE, "spillBound");
+        this.emit({ k: "binop", dst: nonNull.index, op: "ne", wasm: "i32", lhs: word.index, rhs: zero.index });
+        const arm: IrInstr[] = [];
+        this.intoList(arm, () => {
+          // The bare heap read only: the loadField's own RC treatment marks
+          // the slot owned (the dup it inserts pairs with the field's
+          // reference, released by the suspension's next storeField). A
+          // trailing declareLocal would mean "the slot becomes uninitialized"
+          // — a defensive drop of the value just restored.
+          this.emit({
+            k: "loadField",
+            dst: entry.local.index,
+            local: frame.index,
+            offset,
+            wasm: wasmOf(spill.type) as WasmVal,
+            heap: true,
+          });
+        });
+        this.emit({ k: "if", cond: nonNull.index, then: arm, else: [] });
+      } else {
+        this.emit({
+          k: "loadField",
+          dst: entry.local.index,
+          local: frame.index,
+          offset,
+          wasm: wasmOf(spill.type) as WasmVal,
+          heap: false,
+        });
+      }
+    }
+
+    // The body's walk. The fn-level block keeps the step's own scope (the
+    // parameters' scope); nested blocks push their own.
+    for (const stmt of decl.body.stmts) this.walkAsyncStmt(stmt);
+    if (decl.body.tail !== undefined) {
+      // The tail expression is the fn's answer: the completion exit takes it.
+      this.walkAsyncTail(decl.body.tail);
+    }
+
+    const last = this.emitList[this.emitList.length - 1];
+    if (last?.k !== "return" && last?.k !== "unreachable") {
+      this.emit({ k: "unreachable" });
+    }
+    const out = this.restoreAsyncState(saved, {
+      name,
+      params,
+      retType: this.check.ctx.unit,
+      wasmRet: "none",
+    });
+    this.asyncPlan = undefined;
+    this.asyncFrame = undefined;
+    return out;
+  }
+
+  /**
+   * The per-site delivery closure: `(env, delivered) -> unit` — store the
+   * value into the site's field, advance the state word to this site's
+   * ordinal, re-enter the step. The env carries the awaiting frame (plus,
+   * for a future delivery, the child whose pending state the capture keeps
+   * alive to its completion).
+   */
+  buildDeliveryClosure(
+    fnName: string,
+    ordinal: number,
+    site: AwaitSitePlan,
+    plan: AsyncFramePlan,
+  ): { slot: number; name: string } {
+    const frameType: RhoType = { kind: "struct", def: plan.valueStruct.def };
+    const childType = site.childFrameType;
+    const captureTypes = childType !== undefined ? [frameType, childType] : [frameType];
+    const key = `${fnName}#${ordinal}`;
+    const existing = this.delivSlotCache.get(key);
+    if (existing !== undefined) return existing;
+    const layout = this.check.ctx.closureLayout(captureTypes);
+    const captureOffset = layout.captures[0]!.offset;
+    const name = `asyncDeliv$${fnName}$${ordinal}`;
+    const slot = this.table.length;
+    this.table.push(name);
+    const delivered = site.delivered;
+    const saved = this.saveAsyncState(name);
+    this.beginSynthesizedBody(name, this.check.ctx.unit);
+    // The borrowed-env convention (the resolve and the completion exit both
+    // dispatch borrowed, and the dispatcher owns the release): the body's
+    // $env is a read — it loads the captures and re-enters the step, never
+    // releasing the closure object itself.
+    const env = this.makeLocal(this.check.ctx.internFn([delivered], this.check.ctx.unit), "$env", true, false);
+    env.borrowedRecv = true;
+    const value = this.makeLocal(delivered, "__delivered", true, false);
+    const frame = this.newTemp(frameType, "frame");
+    this.emit({
+      k: "loadField",
+      dst: frame.index,
+      local: env.index,
+      offset: captureOffset,
+      wasm: "i32",
+      heap: true,
+    });
+    this.emit({
+      k: "storeField",
+      local: frame.index,
+      offset: this.asyncFieldOffset(plan, `__res$${ordinal}`),
+      wasm: wasmOf(delivered) as WasmVal,
+      src: value.index,
+    });
+    const stateT = this.newTemp(I32_TYPE, "state");
+    this.emit({ k: "const", dst: stateT.index, wasm: "i32", value: ordinal });
+    this.emit({
+      k: "storeField",
+      local: frame.index,
+      offset: this.asyncFieldOffset(plan, "__state"),
+      wasm: "i32",
+      src: stateT.index,
+    });
+    this.emit({ k: "call", func: `asyncStep$${fnName}`, args: [frame.index] });
+    this.emit({ k: "return" });
+    this.hoistedFuncs.push(
+      this.restoreAsyncState(saved, {
+        name,
+        params: [env, value],
+        retType: this.check.ctx.unit,
+        wasmRet: "none",
+      }),
+    );
+    const entry = { slot, name };
+    this.delivSlotCache.set(key, entry);
+    return entry;
+  }
+
+  // ------------------------------------------------------------------
+  // The walker state helpers
+  // ------------------------------------------------------------------
+
+  saveAsyncState(name: string): {
+    locals: IrLocal[];
+    emitList: IrInstr[];
+    scopes: Map<string, unknown>[];
+    tempCount: number;
+    loopStack: LoopCtx[];
+    sig: import("../types.js").FnSignature | undefined;
+    fnName: string;
+    env: IrLocal | undefined;
+    resultMain: { okType: RhoType; errType: RhoType; fnType: RhoType } | undefined;
+    devirtFacts: Map<number, string>;
+    labelFlags: Map<string, unknown>;
+    closureProvenance: Map<number, string>;
+    curStepFrame: unknown;
+  } {
+    return {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      fnName: this.currentFnName,
+      env: this.currentEnvLocal,
+      resultMain: this.resultMain,
+      devirtFacts: this.devirtFacts,
+      labelFlags: this.labelFlags,
+      closureProvenance: this.closureProvenance,
+      curStepFrame: this.curStepFrame,
+    };
+  }
+
+  restoreAsyncState(
+    saved: {
+      locals: IrLocal[];
+      emitList: IrInstr[];
+      scopes: Map<string, unknown>[];
+      tempCount: number;
+      loopStack: LoopCtx[];
+      sig: import("../types.js").FnSignature | undefined;
+      fnName: string;
+      env: IrLocal | undefined;
+      resultMain: { okType: RhoType; errType: RhoType; fnType: RhoType } | undefined;
+      devirtFacts: Map<number, string>;
+      labelFlags: Map<string, unknown>;
+      closureProvenance: Map<number, string>;
+      curStepFrame: unknown;
+    },
+    partial: { name: string; params: IrLocal[]; retType: RhoType; wasmRet: WasmVal | "none"; exported?: boolean; exportName?: string },
+  ): IrFunc {
+    const out: IrFunc = {
+      name: partial.name,
+      params: partial.params,
+      locals: this.locals,
+      retType: partial.retType,
+      wasmRet: partial.wasmRet,
+      body: this.emitList,
+      ...(partial.exported ? { exported: true } : {}),
+      ...(partial.exportName ? { exportName: partial.exportName } : {}),
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes as typeof this.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentFnName = saved.fnName;
+    this.currentEnvLocal = saved.env;
+    this.resultMain = saved.resultMain;
+    this.devirtFacts.clear();
+    for (const [k, v] of saved.devirtFacts) this.devirtFacts.set(k, v);
+    this.labelFlags.clear();
+    for (const [k, v] of saved.labelFlags) this.labelFlags.set(k, v as never);
+    this.closureProvenance.clear();
+    for (const [k, v] of saved.closureProvenance) this.closureProvenance.set(k, v);
+    this.curStepFrame = saved.curStepFrame as never;
+    return out;
+  }
+
+  /** The synthesized body's fresh per-function state: the same reset lowerClosureBody lives by. */
+  beginSynthesizedBody(name: string, retType: RhoType): void {
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.curStepFrame = undefined;
+    this.currentFnName = name;
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: retType,
+      declSpan: { start: 0, end: 0 },
+    };
+    // A synthesized body is never the program's main: the Result-main
+    // epilogue must not leak in from whatever function was lowered last.
+    this.resultMain = undefined;
+    this.devirtFacts.clear();
+    this.labelFlags.clear();
+    this.closureProvenance.clear();
+  }
+
+  // ------------------------------------------------------------------
+  // The guarded body walk (methods on the mixin, one step's worth of state)
+  // ------------------------------------------------------------------
+
+  awOffset(field: string): number {
+    return this.asyncFieldOffset(this.asyncPlan!, field);
+  }
+
+  awLoadState(): IrLocal {
+    const t = this.newTemp(I32_TYPE, "state");
+    this.emit({
+      k: "loadField",
+      dst: t.index,
+      local: this.asyncFrame!.index,
+      offset: this.awOffset("__state"),
+      wasm: "i32",
+      heap: false,
+    });
+    return t;
+  }
+
+  awConst(value: number): IrLocal {
+    const t = this.newTemp(I32_TYPE, "k");
+    this.emit({ k: "const", dst: t.index, wasm: "i32", value });
+    return t;
+  }
+
+  awStoreState(value: number): void {
+    const t = this.awConst(value);
+    this.emit({
+      k: "storeField",
+      local: this.asyncFrame!.index,
+      offset: this.awOffset("__state"),
+      wasm: "i32",
+      src: t.index,
+    });
+  }
+
+  awSpill(name: string): SpillEntry | undefined {
+    const entry = this.asyncSpills.get(name);
+    if (entry === undefined) return undefined;
+    const scopeEntry = this.lookupEntry(name);
+    if (scopeEntry !== entry.local) return undefined;
+    return entry;
+  }
+
+  /** The savable spill of `name`: spilled, in scope, and already bound. */
+  awSavable(name: string): SpillEntry | undefined {
+    if (!this.asyncBound.has(name)) return undefined;
+    return this.awSpill(name);
+  }
+
+  /** The `if (state > pathMax) skip else body` guard every non-await statement lowers behind. */
+  awGuarded(body: () => void): void {
+    if (this.asyncPlan === undefined) {
+      body();
+      return;
+    }
+    const state = this.awLoadState();
+    const bound = this.awConst(this.asyncPathMax);
+    const past = this.newTemp(BOOL_TYPE, "past");
+    this.emit({ k: "binop", dst: past.index, op: "gt", wasm: "i32", lhs: state.index, rhs: bound.index });
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, body);
+    this.emit({ k: "if", cond: past.index, then: [], else: bodyInstrs });
+  }
+
+  /**
+   * The suspension's save: every in-scope spilled binding stores into its
+   * frame field (the store consumes each slot — the return follows, and the
+   * slot is dead from here to the step's end). Moved slots (a capture or an
+   * await took the value) skip: storing them again would consume twice.
+   */
+  awSaveAll(): void {
+    for (const scope of this.scopes) {
+      for (const [name] of scope) {
+        if (this.asyncSkipSave.has(name)) continue;
+        const spill = this.awSavable(name);
+        if (spill === undefined) continue;
+        this.emit({
+          k: "storeField",
+          local: this.asyncFrame!.index,
+          offset: this.awOffset(spill.field),
+          wasm: wasmOf(spill.type) as WasmVal,
+          src: spill.local.index,
+        });
+      }
+    }
+  }
+
+  walkAsyncStmt(stmt: Stmt): void {
+    switch (stmt.kind) {
+      case "LetStmt": {
+        const letStmt = stmt as LetStmt;
+        if (subtreeHasAwait(stmt, this.check.legalAwaits)) {
+          this.walkLetWithAwait(letStmt);
+          return;
+        }
+        this.awGuarded(() => this.lowerPlainLet(letStmt));
+        return;
+      }
+      case "AssignStmt": {
+        const assign = stmt as import("../ast.js").AssignStmt;
+        if (assign.value.kind === "AwaitExpr" || (assign.value.kind === "TryExpr" && (assign.value as TryExpr).expr.kind === "AwaitExpr")) {
+          this.walkAssignWithAwait(assign);
+          return;
+        }
+        this.awGuarded(() => this.lowerStmt(stmt));
+        return;
+      }
+      case "ExprStmt": {
+        const expr = (stmt as import("../ast.js").ExprStmt).expr;
+        if (expr.kind === "IfExpr" && subtreeHasAwait(stmt, this.check.legalAwaits)) {
+          this.walkIfStatement(expr as IfExpr);
+          return;
+        }
+        if (subtreeHasAwait(stmt, this.check.legalAwaits)) {
+          this.walkAwaitStatement(expr);
+          return;
+        }
+        this.awGuarded(() => this.lowerStmt(stmt));
+        return;
+      }
+      case "ReturnStmt":
+        // The position law keeps awaits out of return values; the plain
+        // return completes the state machine through the async exit.
+        this.awGuarded(() => this.walkAsyncReturn(stmt as import("../ast.js").ReturnStmt));
+        return;
+      case "WhileStmt":
+        if (subtreeHasAwait(stmt, this.check.legalAwaits)) {
+          this.walkWhile(stmt as WhileStmt);
+          return;
+        }
+        this.awGuarded(() => this.lowerStmt(stmt));
+        return;
+      case "ForStmt":
+        if (subtreeHasAwait(stmt, this.check.legalAwaits)) {
+          this.walkFor(stmt as ForStmt);
+          return;
+        }
+        this.awGuarded(() => this.lowerStmt(stmt));
+        return;
+      case "BreakStmt":
+        this.awGuarded(() => this.lowerStmt(stmt));
+        return;
+      case "ContinueStmt":
+        if (this.asyncLoopDepth > 0) {
+          // The reset rides every back-edge path; a continue is one.
+          this.awStoreState(0);
+        }
+        this.lowerStmt(stmt);
+        return;
+      default:
+        this.awGuarded(() => this.lowerStmt(stmt));
+        return;
+    }
+  }
+
+  /**
+   * A `let` without an await in its initializer: the slot already holds the
+   * prologue's restored value, so the guarded body only re-runs the
+   * initializer on a pass that reaches this statement — the fresh pass and
+   * every resume pass whose resume point is at or after it. A pass that
+   * skips (state above this statement's prefix) keeps the restored field
+   * value in the slot, exactly what its later reads and the next
+   * suspension's save want.
+   */
+  lowerPlainLet(stmt: LetStmt): void {
+    const declared = this.asyncSpills.get(stmt.name);
+    const inScope = this.lookupEntry(stmt.name) !== undefined;
+    if (declared === undefined || inScope) {
+      // Not spilled (recovery) or already bound (a shadow in another scope
+      // lowering plain): the ordinary path.
+      this.lowerStmt(stmt as Stmt);
+      return;
+    }
+    this.declareInScope(stmt.name, declared.local as never);
+    this.awGuarded(() => {
+      if (stmt.deferred === true) {
+        this.emit({ k: "declareLocal", local: declared.local.index });
+      } else {
+        const temp = this.newTemp(declared.type, `init.${stmt.name}`);
+        this.evalExpr(stmt.init, temp);
+        this.emit({ k: "declareLocal", local: declared.local.index, init: temp.index });
+      }
+      // The value exists from here on: the next suspension saves the slot.
+      this.asyncBound.add(stmt.name);
+    });
+    // The moved-slot census: a binding a capture or an await consumed never
+    // saves (its slot is dead).
+    if (this.asyncPlan!.movedSpillNodes.has(stmt)) this.asyncSkipSave.add(stmt.name);
+    else this.asyncSkipSave.delete(stmt.name);
+  }
+
+  /** `let x = await e;` / `let x = await e?;` — the await fills the initializer. */
+  walkLetWithAwait(stmt: LetStmt): void {
+    const declared = this.asyncSpills.get(stmt.name)!;
+    const init = stmt.init;
+    const underTry = init.kind === "TryExpr";
+    const awaitExpr = init.kind === "AwaitExpr" ? (init as AwaitExpr) : ((init as TryExpr).expr as AwaitExpr);
+    this.lowerAwaitSite(awaitExpr, (value) => {
+      // The scope bind rides the delivery: on the fresh pass the binding has
+      // no value yet (the suspension returns before it exists), so the
+      // suspension's save-all must not see the slot — the bound-set is what
+      // the save-all reads.
+      this.declareInScope(stmt.name, declared.local as never);
+      if (underTry) {
+        this.lowerAsyncTry(init as TryExpr, value, (unwrapped) => {
+          this.emit({ k: "declareLocal", local: declared.local.index, init: unwrapped.index });
+        });
+      } else {
+        this.emit({ k: "declareLocal", local: declared.local.index, init: value.index });
+      }
+      this.asyncBound.add(stmt.name);
+    });
+    if (this.asyncPlan!.movedSpillNodes.has(stmt)) this.asyncSkipSave.add(stmt.name);
+  }
+
+  /** `x = await e;` — the delivered value moves into the binding. */
+  walkAssignWithAwait(assign: import("../ast.js").AssignStmt): void {
+    const target = assign.target as { kind: string; name?: string };
+    const declared = target.kind === "VarTarget" && target.name !== undefined ? this.awSpill(target.name) : undefined;
+    const value = assign.value;
+    const underTry = value.kind === "TryExpr";
+    const awaitExpr = value.kind === "AwaitExpr" ? (value as AwaitExpr) : ((value as TryExpr).expr as AwaitExpr);
+    this.lowerAwaitSite(awaitExpr, (delivered) => {
+      if (underTry) {
+        this.lowerAsyncTry(value as TryExpr, delivered, (unwrapped) => {
+          this.writeAwaitTarget(declared, unwrapped);
+        });
+      } else {
+        this.writeAwaitTarget(declared, delivered);
+      }
+    });
+  }
+
+  writeAwaitTarget(declared: SpillEntry | undefined, value: IrLocal): void {
+    if (declared === undefined) return;
+    // The move: the delivered value's slot becomes the binding's.
+    this.emit({ k: "declareLocal", local: declared.local.index });
+    this.emit({
+      k: "storeLocal",
+      dst: declared.local.index,
+      src: value.index,
+      wasm: wasmOf(declared.type) as WasmVal,
+    });
+  }
+
+  /** `await e;` / `await e?;` as a statement — the answer (or its Ok value) discards. */
+  walkAwaitStatement(expr: Expr): void {
+    const underTry = expr.kind === "TryExpr";
+    const awaitExpr = expr.kind === "AwaitExpr" ? (expr as AwaitExpr) : ((expr as TryExpr).expr as AwaitExpr);
+    this.lowerAwaitSite(awaitExpr, (value) => {
+      if (underTry) {
+        this.lowerAsyncTry(expr as TryExpr, value, (unwrapped) => {
+          this.discardTemp(unwrapped);
+        });
+      } else {
+        this.discardTemp(value);
+      }
+    });
+  }
+
+  /** The body's tail expression: the fn's answer, taken by the completion exit. */
+  walkAsyncTail(tail: Expr): void {
+    const retType = this.asyncPlan!.resultType;
+    if (wasmOf(retType) === "none") {
+      this.evalExpr(tail, undefined);
+      this.awComplete(undefined);
+      return;
+    }
+    const value = this.newTemp(retType, "tailValue");
+    this.evalExpr(tail, value);
+    this.awComplete(value);
+  }
+
+  /** The async fn's `return expr` (or bare return): the completion exit with the value. */
+  walkAsyncReturn(stmt: import("../ast.js").ReturnStmt): void {
+    const retType = this.asyncPlan!.resultType;
+    if (stmt.value === undefined || wasmOf(retType) === "none") {
+      if (stmt.value !== undefined) this.evalExpr(stmt.value, undefined);
+      this.awComplete(undefined);
+      return;
+    }
+    const value = this.newTemp(retType, "retValue");
+    this.evalExpr(stmt.value, value);
+    this.awComplete(value);
+  }
+
+  discardTemp(value: IrLocal): void {
+    if (value.wasm === "none" || !value.heap) return;
+    this.emit({ k: "drop", local: value.index });
+  }
+
+  /**
+   * One await site: the three-way dispatch (state == k resume / state < k
+   * start / state > k skip), the START machinery per operand kind, and the
+   * delivered value's consumer.
+   */
+  lowerAwaitSite(awaitExpr: AwaitExpr, consume: (value: IrLocal) => void): void {
+    const ordinal = ++this.asyncSiteCounter;
+    const beforeMax = this.asyncPathMax;
+    this.asyncPathMax = ordinal;
+    const info = this.check.awaitInfos.get(awaitExpr);
+    if (info === undefined) {
+      // Checking failed here; the recovery walk still evaluates the operand.
+      this.evalExpr(awaitExpr.expr, undefined);
+      this.asyncPathMax = beforeMax;
+      return;
+    }
+    const resOffset = this.awOffset(`__res$${ordinal}`);
+    const state = this.awLoadState();
+    const kT = this.awConst(ordinal);
+    const isResume = this.newTemp(BOOL_TYPE, "isResume");
+    this.emit({ k: "binop", dst: isResume.index, op: "eq", wasm: "i32", lhs: state.index, rhs: kT.index });
+
+    const resume: IrInstr[] = [];
+    this.intoList(resume, () => {
+      const value = this.newTemp(info.delivered, "delivered");
+      this.emit({
+        k: "loadField",
+        dst: value.index,
+        local: this.asyncFrame!.index,
+        offset: resOffset,
+        wasm: wasmOf(info.delivered) as WasmVal,
+        heap: isHeap(info.delivered),
+      });
+      // Move the delivery out of its field: the cleared word reads 0, and
+      // the frame's end-of-life drop of the field is a no-op.
+      const zero = this.awConst(0);
+      this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: resOffset, wasm: "i32", src: zero.index });
+      consume(value);
+    });
+
+    const notResume: IrInstr[] = [];
+    this.intoList(notResume, () => {
+      const smaller = this.newTemp(BOOL_TYPE, "isStart");
+      this.emit({ k: "binop", dst: smaller.index, op: "lt", wasm: "i32", lhs: state.index, rhs: kT.index });
+      const start: IrInstr[] = [];
+      this.intoList(start, () => {
+        this.startAwait(awaitExpr, info, ordinal, consume);
+      });
+      this.emit({ k: "if", cond: smaller.index, then: start, else: [] });
+    });
+    this.emit({ k: "if", cond: isResume.index, then: resume, else: notResume });
+    this.asyncPathMax = Math.max(beforeMax, ordinal);
+  }
+
+  /** The START arm: begin the awaited operation, then suspend or continue. */
+  startAwait(
+    awaitExpr: AwaitExpr,
+    info: { kind: "future" | "extern"; delivered: RhoType },
+    ordinal: number,
+    consume: (value: IrLocal) => void,
+  ): void {
+    const operand = awaitExpr.expr;
+    if (info.kind === "extern") {
+      const call = operand as CallExpr;
+      const name = this.plainCalleeNameOf(call);
+      const sig = name !== undefined ? this.check.functions.get(name) : undefined;
+      const args: number[] = [];
+      if (sig !== undefined) {
+        for (let i = 0; i < Math.min(call.args.length, sig.params.length); i++) {
+          const argTemp = this.newTemp(sig.params[i]!.type, `awaitArg${i}`);
+          this.evalExpr(call.args[i]!, argTemp);
+          args.push(argTemp.index);
+        }
+      }
+      const deliv = this.allocSiteDelivery(ordinal, info, undefined, undefined);
+      const ticket = this.newTemp(I32_TYPE, "ticket");
+      this.emit({ k: "call", dst: ticket.index, func: "__rho_async_push", args: [deliv.index] });
+      if (sig !== undefined) {
+        args.push(ticket.index);
+        this.emit({ k: "call", func: sig.name, args, borrowArgs: true });
+      }
+      this.awSaveAll();
+      this.awStoreState(ordinal);
+      this.emit({ k: "return" });
+      return;
+    }
+    // A future: an async fn call (the fresh frame) or a moved binding.
+    if (operand.kind === "CallExpr") {
+      const call = operand as CallExpr;
+      const name = this.plainCalleeNameOf(call);
+      const sig = name !== undefined ? this.check.functions.get(name) : undefined;
+      const childPlan = name !== undefined ? this.check.asyncFrames.get(name) : undefined;
+      if (sig === undefined || childPlan === undefined) {
+        this.evalExpr(operand, undefined);
+        return;
+      }
+      const args: number[] = [];
+      for (let i = 0; i < Math.min(call.args.length, sig.params.length); i++) {
+        const argTemp = this.newTemp(sig.params[i]!.type, `awaitArg${i}`);
+        this.evalExpr(call.args[i]!, argTemp);
+        args.push(argTemp.index);
+      }
+      const frameType: RhoType = { kind: "struct", def: childPlan.valueStruct.def };
+      const fut = this.newTemp(frameType, "child");
+      this.emit({ k: "call", dst: fut.index, func: sig.name, args });
+      this.continueFutureAwait(fut, childPlan, ordinal, consume);
+      return;
+    }
+    // A moved binding read: the store moves the slot's ownership. The
+    // operand's type names the child frame (`Future$<fn>` → its plan).
+    const name = (operand as import("../ast.js").IdentExpr).name;
+    const binding = this.lookupEntry(name) as IrLocal | undefined;
+    const bindingType = binding !== undefined ? binding.type : undefined;
+    const childPlan = bindingType !== undefined ? this.planOfFrameType(bindingType) : undefined;
+    if (binding === undefined || childPlan === undefined) return;
+    const frameType: RhoType = { kind: "struct", def: childPlan.valueStruct.def };
+    const fut = this.newTemp(frameType, "child");
+    this.emit({ k: "storeLocal", dst: fut.index, src: binding.index, wasm: "i32" });
+    this.continueFutureAwait(fut, childPlan, ordinal, consume);
+  }
+
+  /** The child plan a `Future$<fn>`-typed value carries. */
+  planOfFrameType(t: RhoType): AsyncFramePlan | undefined {
+    if (t.kind !== "struct") return undefined;
+    const name = t.def.name;
+    if (!name.startsWith("Future$")) return undefined;
+    for (const plan of this.check.asyncFrames.values()) {
+      if (plan.valueStruct.def.typeId === t.def.typeId) return plan;
+    }
+    void name;
+    return undefined;
+  }
+
+  /** A started future: synchronous completion continues, a pending one registers and suspends. */
+  continueFutureAwait(
+    fut: IrLocal,
+    childPlan: AsyncFramePlan,
+    ordinal: number,
+    consume: (value: IrLocal) => void,
+  ): void {
+    const childStateOff = this.asyncFieldOffset(childPlan, "__state");
+    const childResultOff = this.asyncFieldOffset(childPlan, "__result");
+    const childParentOff = this.asyncFieldOffset(childPlan, "__parent");
+    const done = this.awConst(DONE_OF(childPlan));
+    const state = this.newTemp(I32_TYPE, "childState");
+    this.emit({ k: "loadField", dst: state.index, local: fut.index, offset: childStateOff, wasm: "i32", heap: false });
+    const isDone = this.newTemp(BOOL_TYPE, "isDone");
+    this.emit({ k: "binop", dst: isDone.index, op: "eq", wasm: "i32", lhs: state.index, rhs: done.index });
+
+    const sync: IrInstr[] = [];
+    this.intoList(sync, () => {
+      const value = this.newTemp(childPlan.resultType, "childResult");
+      this.emit({
+        k: "loadField",
+        dst: value.index,
+        local: fut.index,
+        offset: childResultOff,
+        wasm: wasmOf(childPlan.resultType) as WasmVal,
+        heap: isHeap(childPlan.resultType),
+      });
+      const zero = this.awConst(0);
+      this.emit({ k: "storeField", local: fut.index, offset: childResultOff, wasm: "i32", src: zero.index });
+      // The await consumed the future: this frame's reference is its last.
+      this.emit({ k: "drop", local: fut.index });
+      consume(value);
+    });
+    const pending: IrInstr[] = [];
+    this.intoList(pending, () => {
+      const frameType: RhoType = { kind: "struct", def: this.asyncPlan!.valueStruct.def };
+      const childType: RhoType = { kind: "struct", def: childPlan.valueStruct.def };
+      // The child's capture dups this arm's own frame local — the reference
+      // that keeps the pending child alive to its completion.
+      this.pendingFutLocal = fut;
+      const deliv = this.allocSiteDelivery(ordinal, { kind: "future", delivered: childPlan.resultType }, frameType, childType);
+      this.pendingFutLocal = undefined;
+      // The parent cell takes the delivery closure's ownership (the store
+      // moves it); the closure's captures hold this frame and the child.
+      this.emit({ k: "storeField", local: fut.index, offset: childParentOff, wasm: "i32", src: deliv.index });
+      this.awSaveAll();
+      this.awStoreState(ordinal);
+      this.emit({ k: "return" });
+    });
+    this.emit({ k: "if", cond: isDone.index, then: sync, else: pending });
+  }
+
+  /**
+   * The site's delivery closure object: the funcref slot (the hoisted body
+   * the resolver dispatches) and the captures — the awaiting frame alone for
+   * an extern delivery; the frame and the child for a future delivery (the
+   * child's capture is the reference that keeps the pending frame alive to
+   * its completion, released when the completion exit drops the parent
+   * cell's loaded closure).
+   */
+  allocSiteDelivery(
+    ordinal: number,
+    info: { kind: "future" | "extern"; delivered: RhoType },
+    frameTypeOverride: RhoType | undefined,
+    childType: RhoType | undefined,
+  ): IrLocal {
+    const frameType = frameTypeOverride ?? { kind: "struct", def: this.asyncPlan!.valueStruct.def };
+    const captureTypes = childType !== undefined ? [frameType, childType] : [frameType];
+    const layout = this.check.ctx.closureLayout(captureTypes);
+    const built = this.buildDeliverySlotFor(this.currentAsyncFnName(), ordinal, info, childType);
+    const fnType = this.check.ctx.internFn([info.delivered], this.check.ctx.unit);
+    const deliv = this.newTemp(fnType, "deliv");
+    const frameCap = this.newTemp(frameType, "delivFrame");
+    this.emit({ k: "dup", dst: frameCap.index, src: this.asyncFrame!.index });
+    const captures: { offset: number; src: number; wasm: WasmVal }[] = [
+      { offset: layout.captures[0]!.offset, src: frameCap.index, wasm: "i32" },
+    ];
+    if (childType !== undefined) {
+      const childCap = this.newTemp(childType, "delivChild");
+      // The child's reference dups off the fut local the pending arm holds.
+      this.emit({ k: "dup", dst: childCap.index, src: this.pendingFutLocal!.index });
+      captures.push({ offset: layout.captures[1]!.offset, src: childCap.index, wasm: "i32" });
+    }
+    this.emit({
+      k: "allocClosure",
+      dst: deliv.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: built.slot,
+      captures,
+    });
+    return deliv;
+  }
+
+  pendingFutLocal: IrLocal | undefined;
+
+  currentAsyncFnName(): string {
+    return this.currentFnName.replace(/^asyncStep\$/, "");
+  }
+
+  buildDeliverySlotFor(
+    fnName: string,
+    ordinal: number,
+    info: { kind: "future" | "extern"; delivered: RhoType },
+    childType: RhoType | undefined,
+  ): { slot: number; name: string } {
+    const plan = this.check.asyncFrames.get(fnName);
+    if (plan === undefined) throw new Error(`internal: no async plan for '${fnName}'`);
+    const planSite: { expr: AwaitExpr; kind: "future" | "extern"; delivered: RhoType; childFrameType?: RhoType } = {
+      expr: undefined as unknown as AwaitExpr,
+      kind: info.kind,
+      delivered: info.delivered,
+    };
+    if (childType !== undefined) planSite.childFrameType = childType;
+    return this.buildDeliveryClosure(fnName, ordinal, planSite, plan);
+  }
+
+  /**
+   * The completion exit: the fn's answer delivers through the parent cell
+   * when one awaits, buffers into `__result` otherwise, and the step
+   * returns either way. The parent's delivery closure carries the frame's
+   * last surviving reference on the delivered path (its captures release
+   * when the exit drops the cell's loaded closure), so the exit itself
+   * performs no release there.
+   */
+  awComplete(value: IrLocal | undefined): void {
+    const plan = this.asyncPlan!;
+    this.awStoreState(plan.awaits.length + 1);
+    const parentOff = this.awOffset("__parent");
+    const parent = this.newTemp(this.check.ctx.internFn([plan.resultType], this.check.ctx.unit), "parent");
+    this.emit({
+      k: "loadField",
+      dst: parent.index,
+      local: this.asyncFrame!.index,
+      offset: parentOff,
+      wasm: "i32",
+      heap: true,
+    });
+    const zero = this.awConst(0);
+    // The null check reads a borrowed copy (the same law the resolve's
+    // claim check keeps: an owning read would dup the closure's reference
+    // into a compare nothing releases).
+    const parentWord = this.newTemp(I32_TYPE, "parentWord");
+    this.emit({ k: "loadLocal", dst: parentWord.index, src: parent.index, wasm: "i32", borrow: true });
+    const hasParent = this.newTemp(BOOL_TYPE, "hasParent");
+    this.emit({ k: "binop", dst: hasParent.index, op: "ne", wasm: "i32", lhs: parentWord.index, rhs: zero.index });
+    const deliver: IrInstr[] = [];
+    this.intoList(deliver, () => {
+      const clear = this.awConst(0);
+      // The cell clears first: the storeField's heap-field law drops the
+      // field's own reference, the loaded word's dup stays in `parent`.
+      this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: parentOff, wasm: "i32", src: clear.index });
+      const args = value !== undefined && value.wasm !== "none" ? [value.index] : [];
+      // The borrowed-env dispatch: the delivery body's `$env` never
+      // releases, the dispatch reads a borrowed copy (the emitter's
+      // call_indirect moves the env word unconditionally — a borrowed
+      // copy's move is harmless), and the owned loaded word's drop below is
+      // what frees the closure — walking its captures, the child reference
+      // that kept the pending frame alive among them.
+      const parentBorrowed = this.newTemp(parent.type, "parentB");
+      this.emit({ k: "loadLocal", dst: parentBorrowed.index, src: parent.index, wasm: "i32", borrow: true });
+      this.emitCallIndirect(
+        parentBorrowed,
+        args,
+        value !== undefined && value.wasm !== "none" ? [value.type] : [],
+        this.check.ctx.unit,
+        undefined,
+        0,
+        undefined,
+        true,
+      );
+      this.emit({ k: "drop", local: parent.index });
+    });
+    const buffer: IrInstr[] = [];
+    this.intoList(buffer, () => {
+      if (value !== undefined && value.wasm !== "none") {
+        this.emit({
+          k: "storeField",
+          local: this.asyncFrame!.index,
+          offset: this.awOffset("__result"),
+          wasm: wasmOf(value.type) as WasmVal,
+          src: value.index,
+        });
+      }
+      // The buffer arm releases the loaded cell word explicitly (a null —
+      // the cell was empty): BOTH arms end consumed, so no join-time
+      // defensive drop can run, and each path releases exactly its own
+      // reference.
+      this.emit({ k: "drop", local: parent.index });
+    });
+    this.emit({ k: "if", cond: hasParent.index, then: deliver, else: buffer });
+    this.emit({ k: "return" });
+  }
+
+  /**
+   * `await e?` — the delivered Result unwraps on Ok; the Err arm completes
+   * the fn with its own Err (the early exit the sync `?` spells, in the
+   * async completion's shape). A None-ride `?` (an Option-answering future)
+   * completes with the fn's None.
+   */
+  lowerAsyncTry(expr: TryExpr, delivered: IrLocal, withOk: (value: IrLocal) => void): void {
+    const info = this.check.tryInfos.get(expr);
+    if (info === undefined) {
+      this.discardTemp(delivered);
+      return;
+    }
+    const plan = this.asyncPlan!;
+    const tag = this.newTemp(I32_TYPE, "tryTag");
+    this.emit({ k: "enumTag", dst: tag.index, local: delivered.index });
+    const zero = this.awConst(0);
+    const isOk = this.newTemp(BOOL_TYPE, "isOk");
+    this.emit({ k: "binop", dst: isOk.index, op: "eq", wasm: "i32", lhs: tag.index, rhs: zero.index });
+    const resultDef = (info.resultType as unknown as { def: import("../types.js").EnumDef }).def;
+    const okSlot = resultDef.variants[0]!.slots[0]!;
+    const errSlot = resultDef.variants[1]!.slots[0]!;
+    const isOptionRide = resultDef.genericBase === "Option";
+
+    const okType = info.okType;
+    const okBody: IrInstr[] = [];
+    this.intoList(okBody, () => {
+      const okValue = this.newTemp(okType, "okValue");
+      this.emit({
+        k: "loadPayload",
+        dst: okValue.index,
+        local: delivered.index,
+        slot: 0,
+        offset: okSlot.offset,
+        wasm: wasmOf(okType) as WasmVal,
+        heap: isHeap(okType),
+      });
+      this.emit({ k: "drop", local: delivered.index });
+      withOk(okValue);
+    });
+    const errBody: IrInstr[] = [];
+    this.intoList(errBody, () => {
+      const fnRetDef = (info.fnRetType as unknown as { def: import("../types.js").EnumDef }).def;
+      if (isOptionRide) {
+        // None propagates: the completion delivers the fn's own None.
+        const retEnum = this.newTemp(info.fnRetType as RhoType, "fnNone");
+        this.emitAllocEnum({ def: fnRetDef, variantIndex: 1, payloadTypes: [] }, retEnum, []);
+        this.emit({ k: "drop", local: delivered.index });
+        this.awComplete(retEnum);
+        return;
+      }
+      const errType = info.errType;
+      const errValue = this.newTemp(errType, "errValue");
+      this.emit({
+        k: "loadPayload",
+        dst: errValue.index,
+        local: delivered.index,
+        slot: 0,
+        offset: errSlot.offset,
+        wasm: wasmOf(errType) as WasmVal,
+        heap: isHeap(errType),
+      });
+      this.emit({ k: "drop", local: delivered.index });
+      // The fn's own Err variant carries the payload to the completion.
+      const errTemp = this.newTemp(info.fnRetType as RhoType, "fnErr");
+      this.emitAllocEnum({ def: fnRetDef, variantIndex: 1, payloadTypes: [errType] }, errTemp, [errValue]);
+      this.awComplete(errTemp);
+      void plan;
+    });
+    this.emit({ k: "if", cond: isOk.index, then: okBody, else: errBody });
+  }
+
+  // ------------------------------------------------------------------
+  // The constructs
+  // ------------------------------------------------------------------
+
+  /**
+   * An `if` whose branches carry awaits: the dispatch memo field replays
+   * the suspension pass's branch choice on the resume pass (the condition
+   * does not re-run — its side effects ran once), and each branch walks
+   * behind its own guards.
+   */
+  walkIfStatement(expr: IfExpr): void {
+    const memo = this.asyncPlan!.condFields.find((c) => c.node === expr);
+    const before = this.asyncPathMax;
+    if (memo === undefined) {
+      this.awGuarded(() => this.evalExpr(expr, undefined));
+      return;
+    }
+    const memoOff = this.awOffset(memo.field);
+    const endOrd = this.countSubtreeAwaits(expr);
+    const state = this.awLoadState();
+    const low = this.awConst(before);
+    const high = this.awConst(endOrd);
+    const above = this.newTemp(BOOL_TYPE, "above");
+    this.emit({ k: "binop", dst: above.index, op: "gt", wasm: "i32", lhs: state.index, rhs: low.index });
+    const below = this.newTemp(BOOL_TYPE, "below");
+    this.emit({ k: "binop", dst: below.index, op: "le", wasm: "i32", lhs: state.index, rhs: high.index });
+    const inside = this.newTemp(BOOL_TYPE, "inside");
+    this.emit({ k: "binop", dst: inside.index, op: "and", wasm: "i32", lhs: above.index, rhs: below.index });
+
+    const dispatch: IrInstr[] = [];
+    this.intoList(dispatch, () => {
+      const memoV = this.newTemp(I32_TYPE, "memo");
+      this.emit({ k: "loadField", dst: memoV.index, local: this.asyncFrame!.index, offset: memoOff, wasm: "i32", heap: false });
+      const zero = this.awConst(0);
+      const chosen = this.newTemp(BOOL_TYPE, "then");
+      this.emit({ k: "binop", dst: chosen.index, op: "ne", wasm: "i32", lhs: memoV.index, rhs: zero.index });
+      const thenBody: IrInstr[] = [];
+      this.intoList(thenBody, () => {
+        this.asyncPathMax = before;
+        this.walkNestedBlock(expr.thenBranch);
+      });
+      const elseBody: IrInstr[] = [];
+      this.intoList(elseBody, () => {
+        this.asyncPathMax = before;
+        if (expr.elseBranch !== undefined) {
+          if (expr.elseBranch.kind === "BlockExpr") this.walkNestedBlock(expr.elseBranch);
+          else this.walkNestedBlockExpr(expr.elseBranch);
+        }
+      });
+      this.emit({ k: "if", cond: chosen.index, then: thenBody, else: elseBody });
+    });
+    const fresh: IrInstr[] = [];
+    this.intoList(fresh, () => {
+      const condT = this.newTemp(BOOL_TYPE, "cond");
+      this.evalExpr(expr.cond, condT);
+      this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: memoOff, wasm: "i32", src: condT.index });
+      const thenBody: IrInstr[] = [];
+      this.intoList(thenBody, () => {
+        this.asyncPathMax = before;
+        this.walkNestedBlock(expr.thenBranch);
+      });
+      const elseBody: IrInstr[] = [];
+      this.intoList(elseBody, () => {
+        this.asyncPathMax = before;
+        if (expr.elseBranch !== undefined) {
+          if (expr.elseBranch.kind === "BlockExpr") this.walkNestedBlock(expr.elseBranch);
+          else this.walkNestedBlockExpr(expr.elseBranch);
+        }
+      });
+      this.emit({ k: "if", cond: condT.index, then: thenBody, else: elseBody });
+    });
+    this.emit({ k: "if", cond: inside.index, then: dispatch, else: fresh });
+    this.asyncPathMax = Math.max(before, endOrd);
+  }
+
+  walkNestedBlock(block: BlockExpr): void {
+    this.pushScope();
+    for (const stmt of block.stmts) this.walkAsyncStmt(stmt);
+    if (block.tail !== undefined) this.walkNestedBlockExpr(block.tail);
+    this.popScope();
+  }
+
+  /** A nested block's tail (or an if-expression statement body) as an expression. */
+  walkNestedBlockExpr(expr: Expr): void {
+    if (expr.kind === "AwaitExpr" || (expr.kind === "TryExpr" && (expr as TryExpr).expr.kind === "AwaitExpr")) {
+      this.walkAwaitStatement(expr);
+      return;
+    }
+    if (expr.kind === "IfExpr" && this.countSubtreeAwaits(expr) > this.asyncPathMax - this.asyncPathMax) {
+      // An await-bearing nested if (statement-shaped) walks through the memo
+      // dispatch; a value-shaped one (a block tail with a value) lowers
+      // plain — the position law keeps awaits out of value positions.
+      if ((expr as IfExpr).thenBranch.tail === undefined) {
+        this.walkIfStatement(expr as IfExpr);
+        return;
+      }
+    }
+    this.evalExpr(expr, undefined);
+  }
+
+  /** The legal await sites an expression subtree carries. */
+  countSubtreeAwaits(root: Expr | Stmt): number {
+    let count = 0;
+    const countIn = (node: Stmt | Expr): void => {
+      if (node.kind === "AwaitExpr") {
+        if (this.check.legalAwaits.has(node as AwaitExpr)) count += 1;
+        return;
+      }
+      switch (node.kind) {
+        case "BlockExpr": {
+          const b = node as BlockExpr;
+          for (const s of b.stmts) countIn(s);
+          if (b.tail !== undefined) countIn(b.tail);
+          break;
+        }
+        case "IfExpr": {
+          const e = node as IfExpr;
+          countIn(e.thenBranch);
+          if (e.elseBranch !== undefined) countIn(e.elseBranch);
+          break;
+        }
+        case "TryExpr":
+          countIn((node as TryExpr).expr);
+          break;
+        case "WhileStmt":
+          countIn((node as WhileStmt).body);
+          break;
+        case "ForStmt":
+          countIn((node as ForStmt).body);
+          break;
+        case "LetStmt":
+          countIn((node as LetStmt).init);
+          break;
+        case "AssignStmt":
+          countIn((node as import("../ast.js").AssignStmt).value);
+          break;
+        case "ExprStmt":
+          countIn((node as import("../ast.js").ExprStmt).expr);
+          break;
+        default:
+          break;
+      }
+    };
+    countIn(root);
+    return count;
+  }
+
+  /**
+   * An await-carrying `while`: the resume entry skips the condition (its
+   * answer already chose this iteration), the body walks behind its guards,
+   * and the bottom resets the state so the next iteration is fresh.
+   */
+  walkWhile(stmt: WhileStmt): void {
+    const plan = this.asyncPlan!;
+    this.killFactsAssignedIn(stmt.body);
+    const low = this.asyncSiteCounter + 1;
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    const high = low + this.countSubtreeAwaits(stmt.body) - 1;
+    const condT = this.newTemp(BOOL_TYPE, "cond");
+    const ctx: LoopCtx = { kind: "while", node: stmt };
+    this.asyncLoopDepth += 1;
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      const state = this.awLoadState();
+      const above = this.newTemp(BOOL_TYPE, "r1");
+      this.emit({ k: "binop", dst: above.index, op: "ge", wasm: "i32", lhs: state.index, rhs: this.awConst(low).index });
+      const below = this.newTemp(BOOL_TYPE, "r2");
+      this.emit({ k: "binop", dst: below.index, op: "le", wasm: "i32", lhs: state.index, rhs: this.awConst(high).index });
+      const resume = this.newTemp(BOOL_TYPE, "resume");
+      this.emit({ k: "binop", dst: resume.index, op: "and", wasm: "i32", lhs: above.index, rhs: below.index });
+      const freshArm: IrInstr[] = [];
+      this.intoList(freshArm, () => {
+        this.evalExpr(stmt.cond, condT);
+        const go = this.newTemp(BOOL_TYPE, "go");
+        this.emit({ k: "binop", dst: go.index, op: "eq", wasm: "i32", lhs: condT.index, rhs: this.awConst(1).index });
+        const exitBrk: IrInstr[] = [{ k: "brk" }];
+        this.emit({ k: "if", cond: go.index, then: [], else: exitBrk });
+      });
+      this.emit({ k: "if", cond: resume.index, then: [], else: freshArm });
+
+      this.pushScope();
+      this.loopStack.push(ctx);
+      const savedMax = this.asyncPathMax;
+      this.asyncPathMax = 0; // a fresh iteration re-walks every region
+      for (const inner of stmt.body.stmts) this.walkAsyncStmt(inner);
+      if (stmt.body.tail !== undefined) this.walkNestedBlockExpr(stmt.body.tail);
+      this.asyncPathMax = savedMax;
+      this.loopStack.pop();
+      this.popScope();
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      // The bottom reset: every back-edge path that reaches here is fresh.
+      this.awStoreState(0);
+    });
+    this.unregisterLabelFlags(stmt);
+    this.asyncLoopDepth -= 1;
+    // The re-entry is unconditional: the condition's real test lives in the
+    // body's fresh header (whose false arm breaks), and every pass — the
+    // first, a fresh iteration, a resume re-entering the header — comes
+    // back around the always-true back-edge. A suspension leaves the whole
+    // step; the delivery's re-entry starts from the top and the state
+    // dispatch lands inside the loop again.
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.emit({ k: "const", dst: condT.index, wasm: "i32", value: 1 });
+    });
+    this.emit({ k: "while", condInstrs, cond: condT.index, body: bodyInstrs });
+    void plan;
+  }
+
+  /**
+   * An await-carrying `for`: the header's sequence/length/cursor live in
+   * the frame fields (a suspension preserves them), the resume entry skips
+   * the whole header, and the body entry binds the loop variable — a fresh
+   * element read on a fresh pass, the field's saved value on a resume pass.
+   */
+  walkFor(stmt: ForStmt): void {
+    const plan = this.asyncPlan!;
+    const loop = plan.loopFields.find((f) => f.node === stmt)!;
+    const spill = this.asyncSpills.get(stmt.name)!;
+    const iterable = stmt.iterable;
+    const isRange = iterable.kind === "range";
+    const range = isRange ? (iterable as { kind: "range"; start: Expr; end: Expr; inclusive: boolean }) : undefined;
+    const seqType = loop.aux0Type;
+    const elemType = spill.type;
+    const cursorOff = this.awOffset(loop.cursor);
+    const aux0Off = this.awOffset(loop.aux0);
+    const aux1Off = this.awOffset(loop.aux1);
+
+    this.killFactsAssignedIn(stmt.body);
+    const low = this.asyncSiteCounter + 1;
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    const high = low + this.countSubtreeAwaits(stmt.body) - 1;
+    const condT = this.newTemp(BOOL_TYPE, "cond");
+    // The header's one-shot flag: the iterable's evaluation (a range's end
+    // and start, a sequence object and its length) runs once per step
+    // invocation — on a fresh pass's first reach of this loop. It is a
+    // LOCAL, not the state word: the bottom resets the state to 0 every
+    // iteration, and the second iteration must re-run only the condition,
+    // never the iterable's side effects.
+    const firstHeader = this.newTemp(BOOL_TYPE, "firstHeader");
+    this.emit({ k: "const", dst: firstHeader.index, wasm: "i32", value: 1 });
+    const ctx: LoopCtx = { kind: "while", node: stmt };
+    this.asyncLoopDepth += 1;
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      const state = this.awLoadState();
+      const above = this.newTemp(BOOL_TYPE, "r1");
+      this.emit({ k: "binop", dst: above.index, op: "ge", wasm: "i32", lhs: state.index, rhs: this.awConst(low).index });
+      const below = this.newTemp(BOOL_TYPE, "r2");
+      this.emit({ k: "binop", dst: below.index, op: "le", wasm: "i32", lhs: state.index, rhs: this.awConst(high).index });
+      const resume = this.newTemp(BOOL_TYPE, "resume");
+      this.emit({ k: "binop", dst: resume.index, op: "and", wasm: "i32", lhs: above.index, rhs: below.index });
+      const notResume: IrInstr[] = [];
+      this.intoList(notResume, () => {
+        // The one-shot setup: only on a pass that entered the loop fresh
+        // (state below this loop's ordinals — a resume pass's state sits in
+        // [low, high]) and only on the invocation's first reach (the flag
+        // clears at the bottom, so the second and later iterations of the
+        // same invocation skip straight to the condition).
+        const setupOk = this.newTemp(BOOL_TYPE, "headerOk");
+        this.emit({ k: "binop", dst: setupOk.index, op: "and", wasm: "i32", lhs: firstHeader.index, rhs: this.awConst(1).index });
+        const header: IrInstr[] = [];
+        this.intoList(header, () => {
+          if (range !== undefined) {
+            const endT = this.newTemp(elemType, "forEnd");
+            this.evalExpr(range.end, endT);
+            this.emit({
+              k: "storeField",
+              local: this.asyncFrame!.index,
+              offset: aux0Off,
+              wasm: wasmOf(elemType) as WasmVal,
+              src: endT.index,
+            });
+            const startT = this.newTemp(elemType, "forStart");
+            this.evalExpr(range.start, startT);
+            this.emit({
+              k: "storeField",
+              local: this.asyncFrame!.index,
+              offset: cursorOff,
+              wasm: wasmOf(elemType) as WasmVal,
+              src: startT.index,
+            });
+          } else {
+            const seqT = this.newTemp(seqType, "forSeq");
+            this.evalExpr((iterable as { kind: "expr"; expr: Expr }).expr, seqT);
+            this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: aux0Off, wasm: "i32", src: seqT.index });
+            const lenArg = this.newTemp(seqType, "forLenArg");
+            this.emit({
+              k: "loadField",
+              dst: lenArg.index,
+              local: this.asyncFrame!.index,
+              offset: aux0Off,
+              wasm: "i32",
+              heap: false,
+            });
+            const len = this.newTemp(I32_TYPE, "forLen");
+            this.emit({
+              k: "call",
+              dst: len.index,
+              func: seqType.kind === "bytes" ? "rho_bytes_len" : "rho_array_len",
+              args: [lenArg.index],
+            });
+            this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: aux1Off, wasm: "i32", src: len.index });
+            const zero = this.awConst(0);
+            this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: cursorOff, wasm: "i32", src: zero.index });
+          }
+        });
+        this.emit({ k: "if", cond: setupOk.index, then: header, else: [] });
+        // The entry condition: cursor vs the bound — every iteration.
+        this.emitForCondition(stmt, loop, range !== undefined, condT);
+        const go = this.newTemp(BOOL_TYPE, "go");
+        this.emit({ k: "binop", dst: go.index, op: "eq", wasm: "i32", lhs: condT.index, rhs: this.awConst(1).index });
+        const exitBrk: IrInstr[] = [{ k: "brk" }];
+        this.emit({ k: "if", cond: go.index, then: [], else: exitBrk });
+      });
+      this.emit({ k: "if", cond: resume.index, then: [], else: notResume });
+
+      // The loop variable: a fresh element read (or the cursor itself) on a
+      // fresh pass; the field's saved value on a resume pass.
+      const bindResume: IrInstr[] = [];
+      this.intoList(bindResume, () => {
+        const restored = this.newTemp(elemType, "forVar");
+        this.emit({
+          k: "loadField",
+          dst: restored.index,
+          local: this.asyncFrame!.index,
+          offset: this.awOffset(spill.field),
+          wasm: wasmOf(elemType) as WasmVal,
+          heap: isHeap(elemType),
+        });
+        this.emit({ k: "declareLocal", local: spill.local.index, init: restored.index });
+      });
+      const bindFresh: IrInstr[] = [];
+      this.intoList(bindFresh, () => {
+        if (range !== undefined) {
+          const cursorV = this.newTemp(elemType, "forVar");
+          this.emit({
+            k: "loadField",
+            dst: cursorV.index,
+            local: this.asyncFrame!.index,
+            offset: cursorOff,
+            wasm: wasmOf(elemType) as WasmVal,
+            heap: false,
+          });
+          this.emit({ k: "declareLocal", local: spill.local.index, init: cursorV.index });
+        } else {
+          this.emitElementRead(loop, seqType, elemType, spill.local);
+        }
+      });
+      this.emit({ k: "if", cond: resume.index, then: bindResume, else: bindFresh });
+      // The loop variable's value exists from the bind on: the next
+      // suspension saves its slot.
+      this.asyncBound.add(stmt.name);
+
+      this.pushScope();
+      this.declareInScope(stmt.name, spill.local as never);
+      this.loopStack.push(ctx);
+      const savedMax = this.asyncPathMax;
+      this.asyncPathMax = 0;
+      for (const inner of stmt.body.stmts) this.walkAsyncStmt(inner);
+      if (stmt.body.tail !== undefined) this.walkNestedBlockExpr(stmt.body.tail);
+      this.asyncPathMax = savedMax;
+      this.loopStack.pop();
+      this.popScope();
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      // The bottom reset, then the cursor step — the back-edge order. The
+      // header's one-shot flag clears with the state word: the next
+      // back-edge runs only the condition.
+      this.awStoreState(0);
+      {
+        const clear = this.awConst(0);
+        this.emit({ k: "storeLocal", dst: firstHeader.index, src: clear.index, wasm: "i32" });
+      }
+      this.emitForStepField(loop);
+    });
+    this.unregisterLabelFlags(stmt);
+    this.asyncLoopDepth -= 1;
+    // The always-true back edge, for the same reason walkWhile's is: the
+    // range/sequence condition's real test lives in the fresh header, whose
+    // false arm breaks, and every pass re-enters through the top.
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.emit({ k: "const", dst: condT.index, wasm: "i32", value: 1 });
+    });
+    this.emit({ k: "while", condInstrs, cond: condT.index, body: bodyInstrs });
+  }
+
+  emitForCondition(stmt: ForStmt, loop: { cursor: string; aux0: string; aux1: string }, isRange: boolean, condT: IrLocal): void {
+    if (isRange) {
+      const range = stmt.iterable as { kind: "range"; inclusive: boolean };
+      const varType = this.asyncSpills.get(stmt.name)!.type;
+      const cursor = this.newTemp(varType, "cur");
+      this.emit({
+        k: "loadField",
+        dst: cursor.index,
+        local: this.asyncFrame!.index,
+        offset: this.awOffset(loop.cursor),
+        wasm: wasmOf(varType) as WasmVal,
+        heap: false,
+      });
+      const end = this.newTemp(varType, "end");
+      this.emit({
+        k: "loadField",
+        dst: end.index,
+        local: this.asyncFrame!.index,
+        offset: this.awOffset(loop.aux0),
+        wasm: wasmOf(varType) as WasmVal,
+        heap: false,
+      });
+      this.emit({
+        k: "binop",
+        dst: condT.index,
+        op: range.inclusive ? "le" : "lt",
+        wasm: cursor.wasm === "none" ? "i32" : cursor.wasm,
+        lhs: cursor.index,
+        rhs: end.index,
+      });
+      return;
+    }
+    const cursor = this.newTemp(I32_TYPE, "cur");
+    this.emit({
+      k: "loadField",
+      dst: cursor.index,
+      local: this.asyncFrame!.index,
+      offset: this.awOffset(loop.cursor),
+      wasm: "i32",
+      heap: false,
+    });
+    const len = this.newTemp(I32_TYPE, "len");
+    this.emit({
+      k: "loadField",
+      dst: len.index,
+      local: this.asyncFrame!.index,
+      offset: this.awOffset(loop.aux1),
+      wasm: "i32",
+      heap: false,
+    });
+    this.emit({ k: "binop", dst: condT.index, op: "lt", wasm: "i32", lhs: cursor.index, rhs: len.index });
+  }
+
+  /** `let v = seq[cursor]` (or the byte read), written into the loop variable's slot. */
+  emitElementRead(loop: { cursor: string; aux0: string }, seqType: RhoType, elemType: RhoType, dst: IrLocal): void {
+    const recv = this.newTemp(seqType, "seqRecv");
+    this.emit({
+      k: "loadField",
+      dst: recv.index,
+      local: this.asyncFrame!.index,
+      offset: this.awOffset(loop.aux0),
+      wasm: "i32",
+      heap: false,
+    });
+    const cursorT = this.newTemp(I32_TYPE, "cur");
+    this.emit({
+      k: "loadField",
+      dst: cursorT.index,
+      local: this.asyncFrame!.index,
+      offset: this.awOffset(loop.cursor),
+      wasm: "i32",
+      heap: false,
+    });
+    if (seqType.kind === "bytes") {
+      const elem = this.newTemp(elemType, "elem");
+      this.emit({ k: "call", dst: elem.index, func: "rho_bytes_get", args: [recv.index, cursorT.index] });
+      this.emit({ k: "declareLocal", local: dst.index, init: elem.index });
+      return;
+    }
+    const suffix = arrayElemSuffix(elemType);
+    const heapFlag = this.newTemp(BOOL_TYPE, "heapFlag");
+    this.emit({ k: "const", dst: heapFlag.index, wasm: "i32", value: isHeap(elemType) ? 1 : 0 });
+    if (dst.wasm === "none") {
+      this.emit({ k: "call", func: `rho_array_get${suffix}`, args: [recv.index, cursorT.index, heapFlag.index] });
+      this.emit({ k: "declareLocal", local: dst.index });
+    } else {
+      const elem = this.newTemp(elemType, "elem");
+      this.emit({
+        k: "call",
+        dst: elem.index,
+        func: `rho_array_get${suffix}`,
+        args: [recv.index, cursorT.index, heapFlag.index],
+      });
+      this.emit({ k: "declareLocal", local: dst.index, init: elem.index });
+    }
+  }
+
+  emitForStepField(loop: { cursor: string }): void {
+    const one = this.awConst(1);
+    const cur = this.newTemp(I32_TYPE, "cur");
+    this.emit({
+      k: "loadField",
+      dst: cur.index,
+      local: this.asyncFrame!.index,
+      offset: this.awOffset(loop.cursor),
+      wasm: "i32",
+      heap: false,
+    });
+    const next = this.newTemp(I32_TYPE, "next");
+    this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: cur.index, rhs: one.index });
+    this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: this.awOffset(loop.cursor), wasm: "i32", src: next.index });
+  }
+};
+}
+
+const DONE_OF = (plan: AsyncFramePlan): number => plan.awaits.length + 1;

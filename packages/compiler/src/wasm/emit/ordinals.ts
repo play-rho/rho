@@ -237,6 +237,11 @@ export const FN_RHO_PANIC_DISPATCH = 97;
  */
 export const FN_RHO_ABI_TABLE_NEW = 98;
 export const FN_RHO_ABI_TABLE_INSERT = 99;
+// The async completion registry (ordinals 103/104, appended after the
+// closures-out lane's 100-102 so the existing ordinals never move): the
+// delivery-closure push and the resolve's claim.
+export const FN_RHO_ASYNC_PUSH = 103;
+export const FN_RHO_ASYNC_TAKE = 104;
 
 /**
  * Imported functions come first in the function index space: up to the four

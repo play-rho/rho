@@ -2,6 +2,7 @@
 
 import { BYTE_SLOT, F64_SLOT, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitRhoArrayPopBody, emitRhoArrayPushBody, emitRhoBytesCopyBody, emitRhoBytesFillBody, emitRhoFillNewBody, emitRhoFillValBody, emitRhoFillValHeapBody } from "./collections.js";
 import { FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH } from "./ordinals.js";
+import { emitAsyncPushBody, emitAsyncTakeBody } from "./asyncrt.js";
 import { IrModule } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
 import { ValType } from "../encoder.js";
@@ -265,6 +266,15 @@ export function buildRuntimeDefs() {
     ["__rho_closure_register", [I], [], false],
     ["rho_js_release", [I], [I], true],
     ["rho_invoke", [I, I], [I], true],
+    // The async completion registry (ordinals 103/104, appended so the
+    // existing ordinals never move): the push registers a delivery closure
+    // and answers its ticket (the slot index); the take claims it back when
+    // the host resolves — the claim clears the slot, so a stale or doubled
+    // resolve answers 0 and the caller no-ops. Included exactly when a
+    // module's reachable code awaits (the resolve bodies the lowerer
+    // synthesizes call both).
+    ["__rho_async_push", [I], [I], true],
+    ["__rho_async_take", [I], [I], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -923,6 +933,10 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     () => emitClosureRegisterBody((name) => funcIndices.get(name)!),
     () => emitJsReleaseBody((name) => funcIndices.get(name)!),
     () => emitRhoInvokeBody((params, results) => types.intern(params, results)),
+    // The async completion registry (ordinals 103/104, order-matched with
+    // the runtimeDefs entries above).
+    emitAsyncPushBody,
+    emitAsyncTakeBody,
   ];
   return fixedBodyEmitters;
 }
@@ -1056,6 +1070,8 @@ export const RUNTIME_DEPS: number[][] = [
   /* 100 __rho_closure_register */ [1, 5], // rho_dup (the table's reference) + rho_raw_alloc (the block's growth)
   /* 101 rho_js_release */ [2], // rho_drop: the released row's reference dies through the ordinary walk
   /* 102 rho_invoke */ [], // one call_indirect: the thunk's own body serves every dependency
+  /* 103 __rho_async_push */ [5], // the first push reserves the registry block (rho_raw_alloc), each doubling reserves the next
+  /* 104 __rho_async_take */ [], // two cell loads, one slot read/clear; calls nothing
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

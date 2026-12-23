@@ -1131,6 +1131,16 @@ export interface IrFunc {
      * exception propagates uncaptured.
      */
     throws?: boolean;
+    /**
+     * Declared `async` (the import stub of an async extern): the wasm import
+     * carries the declared parameters plus the trailing i32 ticket and
+     * answers nothing; the section's import row records the mark with this
+     * ordinal (the `rho_async_resolve$<ordinal>` export's name) and the
+     * declared Ok type's edge (the delivered value's type the glue types the
+     * Promise with). The lowerer synthesizes the resolve export beside the
+     * stub.
+     */
+    asyncResolve?: { ordinal: number; declaredResult: RhoType };
   };
   /**
    * Source span of the declaration's name, when this function was lowered
@@ -1403,6 +1413,11 @@ export interface IrModule {
  *               only by a module built with the allocation log on
  *               (`debug = true` or `[build] alloc-log = true`; see
  *               ALLOC_LOG_STATE_ADDR below)
+ *      2128..2140 async completion registry state: the delivery-closure
+ *               table's base pointer (0 = never reserved — the first push
+ *               reserves), live top and capacity in slots, three u32 words
+ *               written only by the two fixed helpers (`__rho_async_push` /
+ *               `__rho_async_take`; see ASYNC_TABLE_BASE below)
  *      2560..2568 stdin queue state: the count of bytes readLine has not
  *               consumed yet (2560) and the end-of-input flag (2564)
  *    2688..3712 stdin queue byte buffer, 1024 bytes (see wasm/emit.ts)
@@ -1756,6 +1771,22 @@ export const TRACE_STACK_CAPACITY = 3884;
  */
 export const PANIC_HOOK_FN = 2096;
 export const PANIC_HOOK_IN = 2100;
+/**
+ * The async completion registry's state cells (the scratch window's free
+ * stretch at 2128, between the alloc-log's block and the free-list heads at
+ * 3712 — the low-region law the panic hook's cells state): the registry's
+ * base pointer (0 = never reserved — a module whose program never awaits
+ * spells zero memory, and the first push reserves), the live top (the next
+ * slot's index, and the take's range bound) and the current capacity in
+ * slots. The registry is a growable word vector in the immortal bump
+ * region, one slot per in-flight completion: the push appends the delivery
+ * closure pointer and answers the slot index as the ticket; the take clears
+ * the word and moves the ownership to the resolve. Written only by the two
+ * fixed helpers (asyncrt.ts); nothing else reads the cells.
+ */
+export const ASYNC_TABLE_BASE = 2128;
+export const ASYNC_TABLE_TOP = 2132;
+export const ASYNC_TABLE_CAP = 2136;
 /** One shadow-stack entry's bytes: the caller's name pointer, length and the call-site offset. */
 export const TRACE_ENTRY_BYTES = 12;
 /**

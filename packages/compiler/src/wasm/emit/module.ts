@@ -688,25 +688,23 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       throw new Error(`internal: reachable function calls dropped function '${name}'`);
     }
   }
-  // A kept `call_indirect` implies closure envs can exist at runtime, which
-  // implies a kept `allocClosure` — so the compacted table can never be empty
-  // while an indirect call survives.
-  if (keptTable !== undefined) {
-    let keptIndirect = 0;
-    for (const fn of keptFuncs) {
-      const stack: IrInstr[][] = [fn.body];
-      while (stack.length > 0) {
-        for (const instr of stack.pop()!) {
-          if (instr.k === "callIndirect") keptIndirect += 1;
-          else if (instr.k === "if") stack.push(instr.else, instr.then);
-          else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
-          else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
-          else if (instr.k === "blockScope") stack.push(instr.body);
-        }
+  // A kept `call_indirect` whose funcref slots all dropped still validates:
+  // the dispatch is dynamically unreachable (the async resolve kept for a
+  // never-live call site — the registry answers 0 before any dispatch), and
+  // the table assembly below fills slot 0 with a kept function so the
+  // instruction has its table. The old law threw here; the async boundary
+  // retired it.
+  let keptIndirect = 0;
+  for (const fn of keptFuncs) {
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        if (instr.k === "callIndirect") keptIndirect += 1;
+        else if (instr.k === "if") stack.push(instr.else, instr.then);
+        else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
+        else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+        else if (instr.k === "blockScope") stack.push(instr.body);
       }
-    }
-    if (keptIndirect > 0 && keptTable.length === 0) {
-      throw new Error("internal: indirect calls survived but every funcref table slot was dropped");
     }
   }
 
@@ -1809,6 +1807,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // TABLE SLOTS (the record-driven `call_indirect` needs the function in the
   // table), patched into the shape words before the data segment assembles.
   const table: string[] = keptTable ?? rawTable;
+  if (table.length === 0 && keptIndirect > 0 && keptFuncs.length > 0) {
+    // A kept `call_indirect` with no surviving funcref slot: the dispatch is
+    // dynamically unreachable (see the walk above the compaction — an async
+    // resolve whose registry can only answer 0), and table 0 exists for the
+    // instruction's validation alone. Any kept function fills slot 0; the
+    // dispatch never names it.
+    table.push(keptFuncs[0]!.name);
+  }
   if (gcEmit && gcShapeInfo !== undefined) {
     // Slot 0 is reserved: a record's hook word of 0 spells "no hook", so no
     // hook may live there. The filler (any kept function — the dispatch
