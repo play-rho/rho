@@ -230,6 +230,7 @@ export const BUILD_POLICY_NAMES = [
   "optional-externs",
   "canonical-flat",
   "fn-values",
+  "handles",
   "target-wasm",
   "target-browser",
   "target-node",
@@ -281,6 +282,22 @@ export const CANONICAL_FLAT_POLICY: BuildPolicyName = "canonical-flat";
  * live entries.
  */
 export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
+
+/**
+ * The build-policy name a build whose boundary carries a HANDLE records
+ * (item 81's handle wave): an exported struct's handle face is present —
+ * the type's instances cross as live pointers the host class holds across
+ * calls, the type's `pub` inherent methods are the boundary's method
+ * exports (`Type.method`, the section's method table beside the
+ * exported-type rows), and the module carries the `rho_release(ptr)`
+ * specification export, the one-release door the class's `dispose()` /
+ * `[Symbol.dispose]()` / finalizer calls (the same drop `rho_abi_free`
+ * serves the value face, under the handle surface's name). A host reading
+ * the list knows the module expects its handle-kind parameters answered
+ * with the class's own live instances and its results wrapped, never
+ * copied.
+ */
+export const HANDLES_POLICY: BuildPolicyName = "handles";
 
 /**
  * The build-policy name a build whose manifest names a target records (`[host]

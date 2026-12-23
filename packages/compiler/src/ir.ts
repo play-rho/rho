@@ -1007,6 +1007,15 @@ export interface IrFunc {
    */
   exportName?: string;
   /**
+   * True on a handle-exported struct's method export (item 81's handle face):
+   * parameter 0 crosses as the boundary's HANDLE kind — the live pointer the
+   * host class holds across calls, forwarded by the glue's own instance
+   * check, never built from a plain object or copied. The export surface
+   * spells the section row's first edge from this mark, and the handle
+   * policy's presence reads it.
+   */
+  handleSelf?: boolean;
+  /**
    * The canonical-flat thunk's back-reference (canonical.ts): the name of
    * the heap-signature body whose surface this thunk carries. The export
    * section points its wasm entry at the thunk (the flat wire form), while

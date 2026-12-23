@@ -951,6 +951,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // and with them the borrowed insert family the door dispatches to (the
   // door's runtime dispatch can meet any of the three variants, so the seed
   // pulls the family whole).
+  let hasHandleBoundary = false;
   for (const fn of keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
     const value =
@@ -961,6 +962,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
     if (values.some((pv) => pv !== undefined && reachesTable(pv))) {
       hasTableBoundary = true;
+    }
+    // The handle face (item 81): a method export whose receiver is the live
+    // pointer, or any export whose signature spells the handle kind. The
+    // face pulls `rho_release` in (the handle surface's one-release door)
+    // beside the boundary free.
+    if (fn.handleSelf === true) {
+      hasHandleBoundary = true;
     }
   }
   for (const fn of keptExterns) {
@@ -1766,6 +1774,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     hasObjBoundary,
     hasTableBoundary,
     hasFnBoundary,
+    hasHandleBoundary,
     gcCollectEmit,
     heapReset: opts?.heapReset === true,
     coreProvider,

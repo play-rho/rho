@@ -567,7 +567,11 @@ describe("drop hooks: the byte-identity law", () => {
   // wrapper's `proc_exit` — one count byte plus the 12-char
   // `wasi-streams` name — the same +13 on all four, hashes recomputed on
   // the composite with that mover named.
- // +4 on the closures-out landing (1374 → 1378 and its three twins):
+ // +4 on the closures-out landing (1374 → 1378 and its three twins),
+ // then each hash moves once more with no length change: the handle
+ // wave's minor byte (1.4 → 1.5 in the prologue — the handle kind, the
+ // method-table face rows and the rho_release door) is a value, not a
+ // size:
  // the entry-context law saves and restores per entry depth, and the
  // entry wrapper now clears the boundary region's save-state store —
  // one global.get/const/store/global.set quartet folded to a const+store
@@ -575,7 +579,7 @@ describe("drop hooks: the byte-identity law", () => {
  // module carries. Hashes recomputed on the composite with that mover
  // named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "0bf0c82ced68be00d9f5a2c2d2e81b21c5ba8938e9e9774736827f67bdf1a050" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "da263256550058f07baa8a0a5b9ace9dbbe75bee0c5023d70c59a05a146ade72" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -592,7 +596,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6703, sha256: "84a6fc61916b19ddd371239355ceaea27fc5a3a34d5c2bb72f8aaca65c286398" },
+`, bytes: 6703, sha256: "db2d8488fd3a6b58ae02c4a4686de630160a348000667042c81142edbfbed52f" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -602,7 +606,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5295, sha256: "cb0fabbc3f58753fc7eb020123f565987c1b10cf3d1f7065ba02f33fbaf413dc" },
+`, bytes: 5295, sha256: "50eda3b8af698134a626c51582e082ccf75674cddff1f58cae644caab32275b4" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -620,7 +624,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8848, sha256: "19d2b5b3c0c02fe33b2dcbc35d0f136e6f25815d16fa694958429fc7b23e354b" },
+`, bytes: 8848, sha256: "a78ecbc7e117cea0b65bea35fbceec040859d91ea5bed972f21edc9168c9138c" },
   ];
 
   for (const pin of PINS) {

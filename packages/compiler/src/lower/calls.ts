@@ -67,14 +67,18 @@ return class extends Base {
           this.lowerValueStructMutCall(expr, sig, recvExpr, dst);
           return;
         }
-        // A mut call (`sig.mutSelf`, receiver approved by the place law):
-        // the receiver rides the borrowed ABI — read as a borrowed place
-        // (one plain load per step, no dup), the call flagged `borrowRecv`,
-        // so the site performs zero RC operations and the callee never
-        // drops the receiver. The caller's binding stays fully usable.
-        const recvArg = this.check.mutMethodCalls.has(expr)
-          ? this.evalBorrowedReceiver(recvExpr)
-          : undefined;
+        // A mut call (`sig.mutSelf`, receiver approved by the place law) or
+        // a handle face's method (`sig.boundarySelf` — the module's
+        // live-handle side holds the strong reference, so every call site
+        // borrows): the receiver rides the borrowed ABI — read as a borrowed
+        // place (one plain load per step, no dup), the call flagged
+        // `borrowRecv`, so the site performs zero RC operations and the
+        // callee never drops the receiver. The caller's binding stays fully
+        // usable.
+        const recvArg =
+          this.check.mutMethodCalls.has(expr) || sig.boundarySelf === true
+            ? this.evalBorrowedReceiver(recvExpr)
+            : undefined;
         if (recvArg !== undefined) {
           const args: number[] = [recvArg];
           // Trailing defaults lower like a plain call's (see the regular-call
@@ -141,14 +145,22 @@ return class extends Base {
           this.evalExpr(arg, undefined);
         }
         // The owning receiver is parameter 0: a returned view rooted at it
-        // borrows the receiver argument like any other owner argument.
+        // borrows the receiver argument like any other owner argument. A
+        // handle face's method whose receiver was no borrowable place (a
+        // temporary — `mk().decode(x)`) keeps its owned temp and flags the
+        // call `borrowRecv` anyway: the callee reads the receiver without
+        // dropping it, and the temp's own release stays with the caller (its
+        // last mention) — the transfer would leak the reference the callee
+        // no longer owns.
         const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
+        const handleRecv = sig.boundarySelf === true;
         if (dst !== undefined && dst.wasm !== "none") {
           this.emit({
             k: "call",
             dst: dst.index,
             func: sig.name,
             args,
+            ...(handleRecv ? { borrowRecv: true as const } : {}),
             ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
             span: expr.span,
           });
@@ -157,6 +169,7 @@ return class extends Base {
             k: "call",
             func: sig.name,
             args,
+            ...(handleRecv ? { borrowRecv: true as const } : {}),
             ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
             span: expr.span,
           });

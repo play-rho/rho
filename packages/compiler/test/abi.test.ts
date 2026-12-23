@@ -272,7 +272,12 @@ function abiPayload(parts: {
     poolPayload.push(kindByte, ...node.body);
   }
   records.push(record(ABI_RECORD.types, poolPayload));
-  records.push(record(ABI_RECORD.exportedTypes, [...u32(exportedTypeIds.length), ...exportedTypeIds.flatMap(u32)]));
+  // The face byte rides every row (ABI 1.5): the hand-built sections are all
+  // value-face rows.
+  records.push(record(ABI_RECORD.exportedTypes, [
+    ...u32(exportedTypeIds.length),
+    ...exportedTypeIds.flatMap((id) => [...u32(id), 0]),
+  ]));
   const exportsPayload: number[] = u32(parts.exports.length);
   for (const exp of parts.exports) {
     exportsPayload.push(...nameBytes(exp.name), exp.kind, ...sig(exp.params, exp.paramNames, exp.result, true));
@@ -579,6 +584,7 @@ describe("abi: absent and synthetic sections", () => {
       ],
       imports: [],
       types: [],
+      handles: [],
       coreVersion: { major: 1, minor: 0 },
       hookPath: false,
       variadicExports: [],
