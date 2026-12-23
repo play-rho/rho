@@ -8,6 +8,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the type registry: cross-module type identity resolves at
+  instantiation** (item 52 phase 5's slice, over the link item 125's
+  slices landed) — a core provider build exports
+  `__rho_core_register_type(hash: i64) -> i32` beside its identity
+  export: the intern whose key is a type's structural content hash (the
+  link record's registry rows — every pool node's tag-free hash — never
+  a compiler's mangled name, never a module-local tag). A linked
+  program's loader walks every linked module's rows against the one core
+  instance before the application instantiates
+  (`registerLinkTypes`, exported beside the link's prune and door
+  verification): the first presentation of a hash mints the next
+  canonical id (ids start at 16, the compile-side base), every later
+  presentation answers the same id — so a type two separately compiled
+  modules describe resolves to ONE canonical id even when the two
+  compiles minted it different module-local tags — and the registry's
+  state is the provider reserve's fixed region (the count cell at 40956,
+  2048 twelve-byte entries from 40960, below the dynamic window),
+  allocator-free and zero-initialized; the intern answers 0 past the
+  capacity and the loader refuses naming the count. The core pair rides
+  1.0 → 1.1 (the additive law). The acceptance legs: the compiler suite
+  instantiates a real provider and pins the one-id resolution and the
+  refusal voices; the CLI suite's consumer reaching two of a
+  forty-export binary dependency pins the other thirty-eight export
+  bodies three-byte `unreachable`, the const pool's segment (its only
+  readers pruned) gone whole beside the string pool's kept, and the
+  linked run bit-identical to the all-source build. The law lives in
+  `spec/abi.md` (chapter 6's registry paragraph, chapter 4's tags, the
+  frozen list's new name, the chain step and the conformance legs) and
+  the site's spec page renders it; with this slice item 52 phase 5
+  closes — the doors, the instantiation lists, `[link] separate`, the
+  shared memory and the pruning having landed with item 125's slices.
+
 - **unwinding traps: `defer` and `Drop` run on the trap and exit paths**
   (item 129) — `[build] panic = "abort" | "unwind"` joins the manifest
   and the profiles (`abort` the default). Under `unwind` a trap — and a
