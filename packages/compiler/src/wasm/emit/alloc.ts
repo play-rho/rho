@@ -87,13 +87,20 @@ export function emitOomAbort(w: ByteWriter, sizeL: number, siteL?: number): void
 // Raw buffers (`rho_raw_alloc`) share the same table. Their sizes ride the
 // call sites: the realloc sites (array/bytes push growth, hash-table growth)
 // push the old buffer with its exact byte size; the drop walk pushes array
-// and hash-table buffers from the object's cap field. Array buffers whose
-// slot width the drop walk cannot know (wide scalar arrays carry no width
-// tag) are pushed understated at cap*4 — safe, because a block is only ever
-// placed in a class at or below its true capacity, never above. Byte-packed
-// arrays cannot share that tag (cap*4 would OVERstate cap*1, a class above
-// the block's true capacity), so they carry ARRAY_BYTE_TYPE_TAG and the walk
-// pushes their buffers at cap*1. Buffers under the 16-byte minimum class (the
+// and hash-table buffers from the object's cap field, at the width the
+// object's tag names — the tag IS the element width the allocation used
+// (`arrayElemTag` in lower/shared.ts decides both sides' widths from the one
+// static element type). Wide scalar arrays (i64/u64/f64 slots) carry
+// ARRAY_WIDE_TYPE_TAG and the walk pushes their buffers at cap*8: the shared
+// scalar tag's cap*4 would state one class BELOW the block's bump
+// reservation — sound (never above the true capacity) but leak-shaped, since
+// the exact-class free lists never split and a mis-listed block can never
+// serve its own class again (the measured 818-page strand). Byte-packed and
+// half-packed arrays carry their own tags for the same law in the other
+// direction (a stated cap*4 would be a class ABOVE their cap*1/cap*2 truth).
+// Group-typed elements (value structs, fixed arrays, inline enums) share the
+// scalar tag: their stride is never below one word, so cap*4 stays at or
+// below the true capacity. Buffers under the 16-byte minimum class (the
 // initial Bytes and byte-array starters) are abandoned.
 //
 // `__rho_live_objects` stays the count of allocated-but-not-yet-recycled

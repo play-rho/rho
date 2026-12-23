@@ -86,8 +86,6 @@ column is the memory of the alternative, for the implementer only.
 | Source maps and DWARF | see Debugging | — |
 | The Deno target | not a target; the engines the matrix measures are Chrome, Firefox, Safari, Node, wasmtime (and JSC/SpiderMonkey in the lab) | a sixth host to shim, test and publish before five are measured |
 
-## Runtime and system services
-
 ## Language
 
 
@@ -158,29 +156,6 @@ management) releases it; the boundary fuzz and the security review
 (item 88) cover the handle kind; the
 `.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
 
-### 82. JS exceptions as `Result`, `Result` as a value
-
-**Why.** A host function that throws ends the rho call with a bare JS
-exception the rho side cannot see; on the other side a `Result`'s `Err`
-always throws a `RhoError`, so an expected failure in a hot loop (a parse
-miss) pays an exception and a `try/catch` that cannot tell a `TypeError`
-(argument wrong) from a business error. (The `dynamic` value type this
-item once carried is item 132.)
-
-**Change.** (1) A declared extern's group may be `throws`-marked
-(`extern "dom" throws fn …`): a host exception is caught at the boundary
-and surfaces as the extern's `Result[T, JsError]`, with `JsError {
-name, message }` and a trap mode for groups that should not catch.
-(2) `[web.results] name = "value"` per export: `Err` answers
-`{ ok: true, value } | { ok: false, error }` instead of throwing; the
-default stays `"throw"`. The `dynamic` value type this item once carried
-is item 132, split out so this item lands whole.
-
-**Acceptance.** A throwing extern is caught into `Result` with the name
-and message; a `"value"`-mode export answers both arms and its `.d.ts`
-carries the union; a host `TypeError` and a business `Err` are
-distinguishable on the JS side without parsing a message.
-
 ### 83. Asynchronous calls
 
 **Why.** No host call can be asynchronous: a Promise-returning extern has
@@ -234,38 +209,6 @@ its next `await`; a future awaited twice is refused by name; the engine
 matrix row records Promise Integration's floors (item 118); the security
 review (item 88) covers the future kind and the resume boundary.
 
-### 84. Declaration polish
-
-**Why.** `///` documentation stops at the `.d.ts`'s door (the declarations
-carry the law comments, not the author's); a long-running export blocks
-the calling thread with no worker variant; a rho function cannot be an
-event listener without item 80; the error a host receives is a
-`RhoRuntimeError` in debug and a bare `WebAssembly.RuntimeError` in
-release (the source-map glue carries the release stack); array parameters are typed
-`number[] | Int32Array` but a `readonly` array is refused, and
-`ArrayBuffer`/`DataView`/`Uint8ClampedArray` are refused where only the
-per-type typed array is taken.
-
-**Change.** (1) `///` docs ride the ABI's identity and reach the `.d.ts`
-as JSDoc. (2) `#[export(worker)]` on a long export: the runtime package
-answers a `Promise` from a worker instance of the same module, the result
-crossing by value. (3) A rho function (item 80) is attachable as an
-event listener with a typed `Event` from the `extern class`. (4) One
-typed error per host: the runtime package's `RhoError` family carries the
-rho source location in every build (release through the source map's
-offset table) and is the only error a consumer catches. (5) The `.d.ts` types
-array parameters as `readonly number[] | Int32Array` (and the per-type
-equivalents) and the glue accepts every `ArrayBufferView` over the right
-element type — `Uint8ClampedArray`, `DataView`, a view over a larger
-buffer.
-
-**Acceptance.** A documented export's `.d.ts` carries the doc; a worker
-export answers a `Promise` in the Chrome leg; an event listener fires;
-every error a consumer can catch is a named `RhoError` with a location;
-`readonly` arrays, `Int32Array`, `Uint8ClampedArray` and `DataView`
-arguments pass the boundary tests, and the security review (item 88)
-rides the landing.
-
 ### 132. `dynamic`: JavaScript values without a declaration
 
 **Why.** Split from item 82. Code with no declaration to write against — a
@@ -291,67 +234,7 @@ answer; a `dynamic` reads a nested host object, calls a method and
 iterates an array in a recorded-host test; the fuzz covers the kind's
 type tests; the security review names the kind.
 
-## Performance
-
-### 96. Instruction coverage — the SIMD families remainder
-
-**Why.** `std/simd` wraps 24 of the fixed-width proposal's 236
-instructions — no `f64x2`, no `i16x8`/`i8x16` (saturating ops,
-narrow/extend, shuffles, shifts), no `i64x2`, no vector compares, no
-`bitselect`, no conversions or rounding, no extended loads, no
-`i32x4.dot_i16x8_s` — and the auto-vectorizer only ever picks the two
-lane families the surface has. The emitter-side sub-items this item
-once carried are landed (the signed narrow reductions, the
-identity-pair folds, the constant splat's `v128.const`, the IR
-`switch` dispatch to `br_table`, the temp-IR diet's stack ride, the
-atomic rmw family and `wait64` — `lab/notes/opcode-coverage.md` names
-each family's state and the A/B sits in `lab/results/opcodes.json`);
-what the tree still lacks is the library breadth and the widened
-vectorizer.
-
-**Change.** The SIMD families through `std/simd`: `f64x2`, `i16x8`,
-`i8x16`, `i64x2`, vector compares and `bitselect`, the
-convert/trunc_sat/rounding families, the extended loads, the dot
-product — each as a `std/simd` surface over the existing window
-machinery, the auto-vectorizer widened to use them where the loop's
-types say so. Wide arithmetic (`i64.mul_wide_s`) has no landing path
-yet: the reserved tier it would ride does not exist in the tree, so
-its measure-against-`i64.div_s` question stays closed until that tier
-lands. Relaxed SIMD stays out (the settled question at the end of this
-file). Every family lands with a lab A/B, bit-identical results where
-the law says so, and the off-tier build byte-identical.
-
-**Acceptance.** `lab/results/opcodes.json` records each new family's
-delta on its kernel (the f64 kernel for `f64x2`, an audio kernel for
-`i16x8`, a Bytes codec for `i8x16`, the nn dot for `dot_i16x8_s`); the
-emit tests pin the single instructions; `std/simd`'s reference lists
-the new families with their determinism notes; the engine matrix's
-SIMD row states the floors.
-
 ## The standard library and the platform libraries
-
-### 107. The platform libraries' remainder — the measured scenarios
-
-**Why.** The libraries landed (the CHANGELOG's Unreleased entry names
-every surface and its driver): the graphics tone and resampling and
-compositing and color-space additions with the canvas bridge, the full
-DSP rack with the streaming block path and the envelope, the WebCodecs
-timestamps and YUV views and pipeline, the CPU side of WebGL/WebGPU
-(bounding volumes, frustum culling, content generation, the half-float
-bulk storage, the division of labour on the mesh unit's page). The
-deferred list is on the site's std page with its reason. What remains of
-the acceptance is the one-time measurement: the three scenarios' budgets.
-
-**Change.** Measure the three scenarios once through the real hosts and
-record the budgets beside the libraries: a minute of audio callbacks
-with zero overruns (the offline engine and the worklet path); the
-target frame rate at 1080p over the recorded WebGL/WebGPU draw; a
-stable frame rate at a stated particle count on the CPU-side cull path.
-The scenarios ride the browser leg (`pnpm test:browser`); the budgets
-live in `lab/results/` with the load named beside every number.
-
-**Acceptance.** The three scenario runs exist, their budgets are
-recorded, and a red budget names the regression.
 
 ### 108. The protocol toolkit's first cut, Web MIDI, and the other host APIs
 
@@ -405,31 +288,6 @@ for compile failures (bench's gate keeps its own code); `--quiet` and
 workflow consumes the JUnit and SARIF outputs; the exit-code law is in
 the CLI suite and every manual's *Exit* row.
 
-### 117. Packaging: incremental builds, API stability, publishing
-
-**Why.** Builds are whole-project (a watch mode landed, no invalidation by
-file or function, no cache, no scaling test on a large code base); no
-tool diffs a package's public API between releases against semver; and
-the publish shape is built and tested but the flow — npm, the VS Code
-Marketplace — is unwritten (the word to publish is the owner's, section
-"Owner decisions"). Installing dependencies is npm's job and stays
-there: `rho.toml` carries no registry resolution, no git resolution and
-no lockfile (`manifest.ts` says so), and a binary package is a `*.wasm`
-and its section (the decisions table) — no intermediate form is shipped.
-
-**Change.** Incremental and parallel builds over the compile cache (item
-114) with invalidation by file and function and a scaling test on a
-synthetic 2,000-file project; `rho api diff <from> <to>` classifying each
-public-API change against `spec/versions.md`; the publishing runbooks
-(`rho package`'s tarball, the npm dist-tag law of `spec/versions.md`, the
-Marketplace package) in `docs/release-gates.md`.
-
-**Acceptance.** The scaling test's compile time is recorded and the
-regression gate watches it; an incremental rebuild after a one-function
-edit re-emits that function and its callers only; `rho api diff`
-classifies a sample of breaking, additive and patch changes correctly;
-the runbooks' steps are the ones the release workflow runs.
-
 ### 118. The engine matrix's first green composite run
 
 **Why.** The repository's GitHub Actions has never run a workflow — no
@@ -455,26 +313,6 @@ per-commit artifact, and the Firefox cells land in
 `jsc-bench` — with the bench record uploaded as the
 `engine-startup-<commit>` artifact and the Firefox row's cells published
 into `docs/engine-matrix.md`.
-
-### 120. The LSP's degrade laws
-
-**Why.** The server's correctness under failure is not stated: a hung
-compiler, a crashing analysis and a document too large to analyze in
-time each have one behaviour today — the request fails or waits — and
-nothing promises that a failure never publishes stale diagnostics.
-
-**Change.** Five laws with tests: a per-request timeout and an analysis
-timeout; a failed analysis publishes nothing for that text (never stale
-diagnostics for new text); repeated failures latch a degraded mode that
-says so in the status bar and recovers on the next success; a startup
-self-check of the compiler's identity against the artifact's recorded
-hash, inert on mismatch; and a document above a size threshold is
-skipped with a single "too large to analyze" diagnostic rather than
-served half-way.
-
-**Acceptance.** Each law has a test in the LSP suite (a mocked hanging
-analysis, a throwing one, an oversized document); the extension shows
-the degraded state.
 
 ### 123. The documentation sync
 

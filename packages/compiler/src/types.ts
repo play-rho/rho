@@ -1046,6 +1046,18 @@ export const SET_HEAP_TYPE_TAG = 9;
 export const ARRAY_BYTE_TYPE_TAG = 10;
 /** The half-packed scalar array (Array[f16]/Array[bf16], item 130): two bytes per element, the drop recycles cap * 2. */
 export const ARRAY_HALF_TYPE_TAG = 11;
+/**
+ * Wide-slot scalar arrays (`Array[i64]`/`Array[u64]`/`Array[f64]`): 8 bytes
+ * per element, so the disposal walk recycles the element buffer at cap * 8 —
+ * the shared scalar-array tag would state cap * 4, one class below the block's
+ * bump reservation. Sound (never above the true capacity) but leak-shaped
+ * under churn: the exact-class free lists never split, so a block listed one
+ * class below its reservation can never serve its own class again and every
+ * create-then-drop of a grown wide array strands its buffer (measured: a 20k
+ * create+fill+drop loop grew 818 pages the i32 twin held flat). User type ids
+ * start at 16, so the builtin band holds 12.
+ */
+export const ARRAY_WIDE_TYPE_TAG = 12;
 
 export function alignTo(offset: number, align: number): number {
   return Math.ceil(offset / align) * align;

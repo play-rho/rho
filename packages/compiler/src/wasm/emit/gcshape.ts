@@ -1,6 +1,6 @@
 // The gc build's shape table builder and the module weak-slot/drop-hook scans, moved verbatim from wasm/emit.ts.
 
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG } from "../../types.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG } from "../../types.js";
 import { GC_KIND_BUILTIN, GC_KIND_ENUM, GC_KIND_PLAIN } from "./layout.js";
 import { IrModule } from "../../ir.js";
 
@@ -56,6 +56,8 @@ export const GC_BUILTIN_SIZE_ALIGNED: Record<number, number> = {
   [SET_TYPE_TAG]: 40,
   [SET_HEAP_TYPE_TAG]: 40,
   [ARRAY_BYTE_TYPE_TAG]: 24,
+  [ARRAY_HALF_TYPE_TAG]: 24,
+  [ARRAY_WIDE_TYPE_TAG]: 24,
 };
 
 export interface GcShapeTable {
@@ -81,7 +83,7 @@ export function buildGcShapeTable(module: IrModule): GcShapeTable {
   const hookPatches: { wordIndex: number; typeId: number }[] = [];
 
   // Directory first: one word per tag up to the module's highest.
-  let maxTag = ARRAY_BYTE_TYPE_TAG; // the builtin band 0..10 always records
+  let maxTag = ARRAY_WIDE_TYPE_TAG; // the builtin band 0..12 always records
   for (const s of module.structs) maxTag = Math.max(maxTag, s.typeId);
   for (const s of module.cells ?? []) maxTag = Math.max(maxTag, s.typeId);
   for (const e of module.enums) maxTag = Math.max(maxTag, e.typeId);

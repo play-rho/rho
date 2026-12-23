@@ -4,10 +4,6 @@ import { CallExpr, Expr, FieldExpr, IdentExpr, SpreadExpr } from "../ast.js";
 import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB } from "../ir.js";
 import { groupArrayLayout } from "../grouparray.js";
 import {
-  ARRAY_BYTE_TYPE_TAG,
-  ARRAY_HALF_TYPE_TAG,
-  ARRAY_HEAP_TYPE_TAG,
-  ARRAY_TYPE_TAG,
   FnSignature,
   RhoType,
   WasmVal,
@@ -25,6 +21,7 @@ import {
   BOOL_TYPE,
   I32_TYPE,
   arrayElemSuffix,
+  arrayElemTag,
   isByteType,
   richExternResult,
 } from "./shared.js";
@@ -231,6 +228,18 @@ return class extends Base {
       if (recvTemp === undefined) {
         recvTemp = this.newTemp(this.typeOf(object), "dynRecv");
         this.evalExpr(object, recvTemp);
+        // A mut dispatch is ALWAYS the borrowed shape, even when the receiver
+        // is not a borrowable place (a closure-env capture read, a field hop
+        // the borrowed walk refuses): the mut thunk's `$box` is built
+        // borrowedRecv — it never releases the box — so a consumed dispatch
+        // here would hand the thunk a reference nobody drops, and the box
+        // (with its payload chain) would outlive every owner. The temp this
+        // fallback materialized is the caller's own reference (the dup/drop
+        // pair evalBorrowedReceiver's doc promises): the call reads it, and
+        // the frame-end drop releases it after the thunk has finished.
+        if (dynCall.mutDispatch === true) {
+          borrowed = true;
+        }
       }
       const args: number[] = [];
       const count = Math.min(expr.args.length, dynCall.paramTypes.length);
@@ -904,7 +913,7 @@ return class extends Base {
   emitRestArrayBuild(tail: Expr[], spreadPos: number, elem: RhoType, span: { start: number; end: number }): IrLocal {
     const arrType: RhoType = { kind: "array", elem };
     const tag = this.emitConstI32(
-      isHeap(elem) ? ARRAY_HEAP_TYPE_TAG : isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+      arrayElemTag(elem, isHeap(elem)),
       "restTag",
     );
     let countT: IrLocal;
