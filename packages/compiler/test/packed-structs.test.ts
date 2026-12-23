@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho, formatResult } from "../src/index.js";
+import { check, compile, instantiateRho, formatResult, readRhoAbi } from "../src/index.js";
 
 function errorsOf(source: string): { code: string; message: string }[] {
   return check(source)
@@ -356,5 +356,182 @@ describe("packed structs: the refusals", () => {
     `;
     const { stdout } = await run(src);
     assert.equal(stdout, "42\n");
+  });
+});
+
+describe("packed structs: the host boundary (the packed bytes cross whole)", () => {
+  /** Field-by-field encoding of one Vertex, the law the bytes must equal. */
+  const encodeVertex = (dv: DataView, at: number, x: number, y: number, u: number, v: number): void => {
+    dv.setFloat32(at, x, true);
+    dv.setFloat32(at + 4, y, true);
+    dv.setUint16(at + 8, u, true);
+    dv.setUint16(at + 10, v, true);
+  };
+
+  it("an Array[Vertex] of 1,000 entries hands the host one Uint8Array of 12,000 bytes equal to the field-by-field encoding", async () => {
+    const src = `
+      #[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }
+      #[export]
+      pub fn verts() -> Array[Vertex] {
+        let mut xs: Array[Vertex] = Array.new();
+        for k in 0..1000 {
+          let fk = k as f32;
+          xs.push(Vertex { x: fk, y: fk * 2.0, u: k as u16, v: (k * 3) as u16 });
+        }
+        xs
+      }
+      fn main() -> i32 { 0 }
+    `;
+    const compiled = compile(src);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    // The section names the kind and the element's packed byte size.
+    const abi = readRhoAbi(compiled.wasm!);
+    assert.ok(abi !== undefined);
+    const verts = [...abi.exports.values()].find((x) => x.name === "verts");
+    assert.ok(verts?.result !== undefined);
+    assert.deepEqual(
+      { kind: verts.result.kind, size: (verts.result as { size?: number }).size },
+      { kind: "array-packed", size: 12 },
+    );
+    // The run: the pointer crosses, the host reads the 12,000-byte region.
+    const instance = await instantiateRho(compiled.wasm!.slice(), () => {});
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const ptr = (instance.exports["verts"] as () => number)();
+    assert.notEqual(ptr, 0);
+    const view = new DataView(memory.buffer);
+    const len = view.getUint32(ptr + 12, true);
+    assert.equal(len, 1000);
+    const data = view.getUint32(ptr + 20, true);
+    assert.equal(data % 8, 0, "the element buffer is an 8-aligned raw allocation");
+    const bytes = new Uint8Array(memory.buffer, data, len * 12);
+    // Contents equal the field-by-field encoding, element by element.
+    const expected = new Uint8Array(len * 12);
+    const edv = new DataView(expected.buffer);
+    for (let k = 0; k < 1000; k++) {
+      encodeVertex(edv, k * 12, k, k * 2, k & 0xffff, (k * 3) & 0xffff);
+    }
+    assert.deepEqual(Buffer.from(bytes).equals(Buffer.from(expected)), true);
+    // The host releases the result through rho_abi_free; the leak counter answers 0.
+    (instance.exports["rho_abi_free"] as (p: number) => void)(ptr);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("an array-packed field inside a result composite reads as one Uint8Array beside its siblings", async () => {
+    const src = `
+      #[repr(packed)] struct V { a: byte, b: u16 }
+      pub struct Holder { n: i32, xs: Array[V] }
+      #[export]
+      pub fn holder() -> Holder {
+        let mut xs: Array[V] = Array.new();
+        xs.push(V { a: 1, b: 513 });
+        xs.push(V { a: 2, b: 1026 });
+        Holder { n: 2, xs }
+      }
+      fn main() -> i32 { 0 }
+    `;
+    const compiled = compile(src);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    const abi = readRhoAbi(compiled.wasm!);
+    assert.ok(abi !== undefined);
+    const holder = [...abi.exports.values()].find((x) => x.name === "holder");
+    assert.ok(holder?.result !== undefined && holder.result.kind === "struct");
+    const xs = holder.result.fields.find((f) => f.name === "xs");
+    assert.ok(xs !== undefined);
+    assert.deepEqual({ kind: xs.value.kind, size: (xs.value as { size?: number }).size }, { kind: "array-packed", size: 3 });
+    // The composite walk's read leg: { n, xs: Uint8Array } — 2 elements * 3 bytes.
+    const instance = await instantiateRho(compiled.wasm!.slice(), () => {});
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const dv = new DataView(memory.buffer);
+    const ptr = (instance.exports["holder"] as () => number)();
+    const outN = dv.getUint32(ptr + 12, true);
+    assert.equal(outN, 2);
+    const xsPtr = dv.getUint32(ptr + 16, true);
+    const xsLen = dv.getUint32(xsPtr + 12, true);
+    assert.equal(xsLen, 2);
+    const xsData = dv.getUint32(xsPtr + 20, true);
+    const raw = new Uint8Array(memory.buffer, xsData, xsLen * 3);
+    assert.deepEqual([...raw], [1, 1, 2, 2, 2, 4]); // (1, 513=0x0201 LE), (2, 1026=0x0402 LE)
+    (instance.exports["rho_abi_free"] as (p: number) => void)(ptr);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a parameter position refuses the out-only kind, naming the cure", () => {
+    const errs = errorsOf(
+      "#[repr(packed)] struct V { a: byte, b: u16 }\n#[export]\npub fn take(vs: Array[V]) -> i32 { vs.len() as i32 }\nfn main() -> i32 { 0 }",
+    );
+    assert.ok(
+      errs.some((e) => e.code === "E0201" && e.message.includes("crosses OUT only") && e.message.includes("Bytes")),
+      JSON.stringify(errs),
+    );
+    // A struct field carrying the array refuses on the parameter side too
+    // (the host would have to build it): the direction scan reaches through
+    // the composite.
+    const errs2 = errorsOf(
+      "#[repr(packed)] struct V { a: byte, b: u16 }\nstruct Holder { xs: Array[V] }\n#[export]\npub fn take(h: Holder) -> i32 { h.n }\nfn main() -> i32 { 0 }",
+    );
+    assert.ok(
+      errs2.some((e) => e.code === "E0201" && e.message.includes("crosses OUT only")),
+      JSON.stringify(errs2),
+    );
+  });
+
+  it("an extern result refuses the kind; an extern parameter (the module hands bytes out) records it", () => {
+    const errs = errorsOf(
+      "#[repr(packed)] struct V { a: byte, b: u16 }\nextern \"env\" fn give() -> Array[V];\nfn main() -> i32 { 0 }",
+    );
+    assert.ok(
+      errs.some((e) => e.code === "E0202" && e.message.includes("crosses OUT of a module only")),
+      JSON.stringify(errs),
+    );
+    // The module -> host direction (an extern parameter) is a read: the
+    // signature compiles and the import row names the kind.
+    const src = `
+      #[repr(packed)] struct V { a: byte, b: u16 }
+      extern "env" fn consume(vs: Array[V]);
+      fn main() -> i32 { consume(Array.new()); 0 }
+    `;
+    const compiled = compile(src);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    const abi = readRhoAbi(compiled.wasm!);
+    assert.ok(abi !== undefined);
+    const imp = abi.imports.find((i) => i.name === "consume");
+    assert.ok(imp !== undefined && imp.params[0] !== undefined);
+    assert.equal(imp.params[0].kind, "array-packed");
+    assert.equal((imp.params[0] as { size?: number }).size, 3);
+  });
+
+  it("a packed struct value rides the flat wire with the record rebased to the object form", async () => {
+    const src = `
+      #[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }
+      #[export]
+      pub fn giveV(k: i32) -> Vertex {
+        let fk = k as f32;
+        Vertex { x: fk, y: fk * 2.0, u: k as u16, v: (k * 3) as u16 }
+      }
+      fn main() -> i32 { 0 }
+    `;
+    const compiled = compile(src, { build: { canonical: "flat" as const } });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    const abi = readRhoAbi(compiled.wasm!);
+    assert.ok(abi !== undefined);
+    const giveV = [...abi.exports.values()].find((x) => x.name === "giveV");
+    assert.ok(giveV?.result !== undefined && giveV.result.kind === "struct");
+    // The heap-form record: every packed offset rebased past the 12-byte
+    // object header, the size grown the same way and 8-rounded.
+    assert.equal(giveV.result.size, 24);
+    assert.deepEqual(
+      giveV.result.fields.map((f) => [f.name, f.offset]),
+      [
+        ["x", 12],
+        ["y", 16],
+        ["u", 20],
+        ["v", 22],
+      ],
+    );
+    // The wire itself is the flat member expansion: four wasm values.
+    const instance = await instantiateRho(compiled.wasm!.slice(), () => {});
+    const got = (instance.exports["giveV"] as (k: number) => unknown)(7);
+    assert.deepEqual(got, [7.0, 14.0, 7, 21]);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });

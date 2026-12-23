@@ -543,6 +543,10 @@ interface ArrayElemInfo {
 const VIEW_RESULT_CTORS: Record<string, string> = {
   bytes: "Uint8Array",
   "array-byte": "Uint8Array",
+  // The packed-element array views as a Uint8Array over its raw element
+  // region: the stride is the descriptor's element size (dynamic, unlike
+  // the fixed rows — the emission reads it from the result's own record).
+  "array-packed": "Uint8Array",
   "array-i32": "Int32Array",
   "array-i64": "BigInt64Array",
   "array-f32": "Float32Array",
@@ -566,7 +570,7 @@ const VIEW_SLOT_WIDTH: Record<string, number> = {
 };
 
 /** The result kinds a view mode can spell (everything but `array-bool`). */
-type ViewResultKind = "bytes" | "array-byte" | Exclude<RhoAbiArrayKind, "array-bool">;
+type ViewResultKind = "bytes" | "array-byte" | "array-packed" | Exclude<RhoAbiArrayKind, "array-bool">;
 
 /** The canonical class order of the generated `release(view)` signature. */
 const VIEW_CLASS_ORDER = [
@@ -630,6 +634,9 @@ function descExpected(value: RhoAbiValueType): string {
   }
   if (value.kind === "array-string") {
     return "a string[] (an array of strings)";
+  }
+  if (value.kind === "array-packed") {
+    return `a Uint8Array of len * ${value.size} bytes (the packed-element encoding; the kind crosses out only)`;
   }
   if (value.kind === "array-ref") {
     return `an array whose elements are each ${descExpected(value.elem)}`;
@@ -725,6 +732,11 @@ function descNode(value: RhoAbiValueType): unknown {
   if (value.kind === "array-string") {
     return { k: "array-string", x: descExpected(value) };
   }
+  if (value.kind === "array-packed") {
+    // s carries the element's packed byte size — the stride every read
+    // multiplies the length by.
+    return { k: "array-packed", s: value.size, x: descExpected(value) };
+  }
   if (value.kind === "array-ref") {
     return { k: "array-ref", x: descExpected(value), e: descNode(value.elem) };
   }
@@ -809,6 +821,7 @@ function descLiteral(value: RhoAbiValueType): string {
  */
 function containsArrayValue(value: RhoAbiValueType): boolean {
   if (isArrayValue(value)) return true;
+  if (value.kind === "array-packed") return true;
   if (value.kind === "struct") return value.fields.some((f) => containsArrayValue(f.value));
   if (value.kind === "tuple") return value.elems.some((e) => containsArrayValue(e.value));
   if (value.kind === "enum") return value.variants.some((v) => v.payloads.some((p) => containsArrayValue(p.value)));
@@ -1133,6 +1146,8 @@ class CompositeTsTypes {
     }
     if (value.kind === "string") return "string";
     if (value.kind === "bytes" || value.kind === "array-byte") return "Uint8Array";
+    // The packed-element array: the raw bytes cross, whatever the element.
+    if (value.kind === "array-packed") return "Uint8Array";
     // A typed scalar-array field or payload spells the parameter union —
     // the host may hand the plain array or the exact typed-array class
     // (an Array[i64]'s plain leg may carry safe integer numbers).
@@ -1328,6 +1343,10 @@ export function generateGlueDeclarations(
       // class the glue builds (a fresh JS-owned copy, never a view over
       // module memory) — or the plain boolean[] for Array[bool].
       result = RHO_ARRAY_TS_TYPES[method.rawResult.kind].result;
+    } else if (method.rawResult !== undefined && method.rawResult.kind === "array-packed") {
+      // The packed-element array's bytes: a Uint8Array both modes (the
+      // copy-mode slice and the view over module memory share the class).
+      result = "Uint8Array";
     } else {
       result =
         viewInfo !== undefined && viewInfo.result && viewInfo.resultKind === "array-byte"
@@ -3337,15 +3356,19 @@ export function generateGlue(
         // Float32Array, Float64Array, and Uint32Array for the char code
         // points (the allocator's data buffers are 8-byte aligned, so every
         // slot width views legal); Array[bool] cannot view and the config
-        // refuses it, so this branch never sees one.
+        // refuses it, so this branch never sees one. A packed-element array
+        // views as a Uint8Array of len * size bytes — the stride is the
+        // element's packed size the result's own record carries.
         const viewCtor = VIEW_RESULT_CTORS[exp.result!.kind]!;
-        const unit = VIEW_SLOT_WIDTH[exp.result!.kind]!;
+        const packedView = exp.result!.kind === "array-packed";
+        const unit = packedView ? (exp.result! as { size: number }).size : VIEW_SLOT_WIDTH[exp.result!.kind]!;
+        const viewLen = packedView ? `len * ${unit}` : "len";
         emit("    const { view: rv, size: rs } = V();");
         emit(`    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind} object at `)} + r);`);
         emit("    const len = rv.getUint32(r + 12, true);");
         emit("    const data = rv.getUint32(r + 20, true);");
         emit(`    checkSpan(rs, data, len * ${unit}, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind}'s payload`)});`);
-        emit(`    const out = new ${viewCtor}(MEM.buffer, data, len);`);
+        emit(`    const out = new ${viewCtor}(MEM.buffer, data, ${viewLen});`);
         emit("    VIEWS.set(out, r);");
         emit("    return out;");
       } else if (exp.result !== undefined && isArrayValue(exp.result)) {
@@ -3369,6 +3392,21 @@ export function generateGlue(
           emit("    const out = new Array(len);");
           emit("    for (let j = 0; j < len; j++) out[j] = rv.getUint32(data + 4 * j, true) !== 0;");
         }
+        emit("    FREE(r);");
+        emit("    return out;");
+      } else if (exp.result !== undefined && exp.result.kind === "array-packed") {
+        // Copy mode for a packed-element array, the default: the whole
+        // element region — len elements at the element's packed byte size,
+        // the raw field-by-field encoding — slices out as one fresh
+        // Uint8Array the host owns (the [web.views] opt-in hands the
+        // region itself instead, above); then the object is released.
+        const elemSize = exp.result.size;
+        emit("    const { view: rv, bytes: rb, size: rs } = V();");
+        emit(`    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned array object at `)} + r);`);
+        emit("    const len = rv.getUint32(r + 12, true);");
+        emit("    const data = rv.getUint32(r + 20, true);");
+        emit(`    checkSpan(rs, data, len * ${elemSize}, ${JSON.stringify(`${exp.name}: the returned array's elements`)});`);
+        emit("    const out = rb.slice(data, data + len * " + elemSize + ");");
         emit("    FREE(r);");
         emit("    return out;");
       } else {

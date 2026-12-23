@@ -269,6 +269,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
     | { readonly t: "ref"; readonly id: number }
     | { readonly t: "scalar"; readonly name: string }
     | { readonly t: "plain"; readonly kind: keyof typeof ABI_VALUE_KIND_CODES }
+    | { readonly t: "packed"; readonly size: number }
     | {
         readonly t: "tuple";
         readonly name: string;
@@ -297,6 +298,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
       };
     }
     if (value.kind === "array-string") return { t: "plain", kind: "array-string" };
+    if (value.kind === "array-packed") return { t: "packed", size: value.size };
     if (value.kind === "array-ref") return { t: "single", kind: "array-ref", elem: internEdge(value.elem) };
     if (value.kind === "map") return { t: "pair", key: internEdge(value.key), value: internEdge(value.value) };
     if (value.kind === "set") return { t: "single", kind: "set", elem: internEdge(value.elem) };
@@ -312,6 +314,8 @@ export function emitAbiSection(input: AbiSectionInput): void {
         return `scalar:${spelling.name}`;
       case "plain":
         return spelling.kind;
+      case "packed":
+        return `array-packed ${spelling.size}`;
       case "tuple":
         return (
           `tuple ${JSON.stringify(spelling.name)} ${spelling.size} ${spelling.tag} [` +
@@ -336,6 +340,9 @@ export function emitAbiSection(input: AbiSectionInput): void {
         return;
       case "plain":
         out.byte(ABI_VALUE_KIND_CODES[spelling.kind]);
+        return;
+      case "packed":
+        out.byte(ABI_VALUE_KIND_CODES["array-packed"]).u32(spelling.size);
         return;
       case "tuple":
         out.byte(ABI_VALUE_KIND_CODES.tuple).name(spelling.name).u32(spelling.size).u32(spelling.tag).u32(spelling.elems.length);
