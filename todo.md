@@ -1601,7 +1601,7 @@ Wave 3 — the language
   62 Index and
   conversion (its `Index` names its element through the landed associated
   types) · 61 the trait system · 63 inline
-  collections · 69 aliases and cfg(target) · 73 variadics ·
+  collections · 69 aliases and cfg(target) ·
   129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)
