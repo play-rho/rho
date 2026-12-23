@@ -83,6 +83,28 @@
  * rewritten in module order and in body order, budgets included, so identical
  * input produces byte-identical output.
  *
+ * The LOCALS ceiling is the product-law budget the instruction budgets cannot
+ * express: every splice moves the callee's whole frame into the caller — one
+ * fresh caller local per callee local — and the engine ceiling counts LOCAL
+ * SLOTS, not instructions. A small callee spliced at many sites (the shape
+ * the specialization pass gathers when it redirects many proven sites to one
+ * shared instance, and the plain hot-callee shape beside it) was admitted
+ * site by site under the instruction budgets while its frame slots silently
+ * accumulated, and a program in the wild compiled to a `main` with 69,496
+ * declared locals — past V8's 50,000-local function ceiling, the module
+ * refused whole (`Compiling function "main" failed: local count too large`).
+ * The gate below refuses a splice whose caller would cross
+ * `INLINE_LOCALS_CEILING` declared slots and keeps the call — the same
+ * graceful degradation every other over-budget site takes. The ceiling sits
+ * under the engine limit by the named post-inline headroom, so the bounded
+ * local additions of the later passes (unroll, vectorize, strength-reduction
+ * — their own instruction-budgeted rewrites) and the group-typed locals'
+ * member flattening can never bridge the gap. What the gate does not cover
+ * is the frame the LOWERER hands it from the source's own spelling: a
+ * program whose own fan-out needs more than the engine's slots per function
+ * built them one temp at a time, and no graceful cure exists there — every
+ * temp is load-bearing.
+ *
  * Dead callees: the pass never removes functions. A callee whose every caller
  * was inlined loses its last reference and the emitter's existing
  * reachability walk (roots: `main` and the exports) drops it from the module;
@@ -92,7 +114,7 @@
  */
 
 import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
-import { WasmVal } from "./types.js";
+import { groupTypeMembers, WasmVal } from "./types.js";
 
 /**
  * Maximum mapped body size of an inlinable callee (instructions, counted
@@ -121,6 +143,70 @@ const MAX_CALLER_GROWTH = 2;
  * many sites inlines while this holds).
  */
 const GLOBAL_INSTR_BUDGET = 25_000;
+
+/**
+ * The engines' function-local ceiling, measured: V8 instantiates a function
+ * with exactly 50,000 declared locals and refuses 50,001 with `local count
+ * too large` — the product bug this gate cures compiled a 69,496-local
+ * `main`, a module no real engine accepts.
+ */
+export const ENGINE_MAX_FUNCTION_LOCALS = 50_000;
+
+/**
+ * The declared-local slots the passes after the inliner may still add to one
+ * function. Their additions are bounded rewrites (unroll, vectorize,
+ * strength-reduction, the bulk rewrites — their own instruction budgets cap
+ * the fresh locals each lands at a few hundred, a few thousand worst case),
+ * so this headroom under the engine ceiling is what they can never spend
+ * past.
+ */
+const POST_INLINE_LOCALS_HEADROOM = 5_000;
+
+/**
+ * The declared-locals ceiling a spliced caller may reach: the engine limit
+ * minus the post-inline headroom. Below it, wide-but-legal frames the
+ * source legitimately spells (a `[f64; 4096]` program's main declares
+ * ~33,000 slots through its array temps) still splice; at it, the splice is
+ * refused and the call kept — the graceful degradation every other
+ * over-budget site takes.
+ */
+export const INLINE_LOCALS_CEILING =
+  ENGINE_MAX_FUNCTION_LOCALS - POST_INLINE_LOCALS_HEADROOM;
+
+/** One local's declared slot count as the emitter's locals section counts it:
+ * zero for a `none` local, one per scalar member for a group (a value struct
+ * or an inline enum flattens into consecutive slots), one otherwise. */
+function localSlotWidth(local: IrLocal): number {
+  if (local.wasm === "none") return 0;
+  const members = groupTypeMembers(local.type);
+  return members !== undefined ? members.length : 1;
+}
+
+/**
+ * The frame a splice moves: every callee local becomes a declared caller
+ * local (the mapped param copies included — they lose their param flag), so
+ * the splice cost counts the callee's whole locals list.
+ */
+function spliceLocalSlots(callee: IrFunc): number {
+  let slots = 0;
+  for (const local of callee.locals) slots += localSlotWidth(local);
+  return slots;
+}
+
+/**
+ * The declared locals of one function's emitted locals section: the
+ * non-param locals only — a parameter rides the signature (a group-typed
+ * parameter flattens there, not in the locals section). The count the
+ * ceiling gates on and the emitter's `localTypes` build mirrors.
+ */
+export function declaredLocalSlots(fn: IrFunc): number {
+  let slots = 0;
+  for (const local of fn.locals) {
+    if (local.isParam) continue;
+    slots += localSlotWidth(local);
+  }
+  return slots;
+}
 
 export interface InlineResult {
   /** Call sites rewritten, summed over all iterations. */
@@ -626,6 +712,10 @@ interface RewriteCtx {
   caps: Map<string, number>;
   /** Per-caller running size, updated as sites land. */
   currentSizes: Map<string, number>;
+  /** Per-callee splice cost in declared local slots (one per iteration). */
+  spliceSlots: Map<string, number>;
+  /** Per-caller running declared-local slot count, updated as sites land. */
+  declaredSlots: Map<string, number>;
   /** Global remaining mapped-instruction budget. */
   budget: { remaining: number };
   /** Sites applied during this iteration. */
@@ -784,6 +874,16 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
     if (instr.k === "call") {
       const callee = ctx.eligible.get(instr.func);
       if (callee !== undefined && siteEligible(instr, callee)) {
+        // The locals ceiling first: the splice's frame cost is known from the
+        // callee alone, so the refused site never appends the mapped copy's
+        // locals at all. The instruction-budget path below keeps its own
+        // append-then-truncate shape.
+        const spliceCost = ctx.spliceSlots.get(instr.func) ?? 0;
+        const slotsNow = ctx.declaredSlots.get(caller.name) ?? declaredLocalSlots(caller);
+        if (slotsNow + spliceCost > INLINE_LOCALS_CEILING) {
+          out.push(instr);
+          continue;
+        }
         const early = ctx.earlyBy.get(instr.func)!;
         const localsMark = caller.locals.length;
         const site = buildSiteBody(caller, instr, callee, early);
@@ -792,6 +892,7 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
         if (ctx.budget.remaining >= size && (ctx.currentSizes.get(caller.name) ?? 0) + size <= cap) {
           ctx.budget.remaining -= size;
           ctx.currentSizes.set(caller.name, (ctx.currentSizes.get(caller.name) ?? 0) + size);
+          ctx.declaredSlots.set(caller.name, slotsNow + spliceCost);
           ctx.sites.count++;
           out.push(...site);
           continue;
@@ -950,6 +1051,10 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
   }
   ctx.eligible = eligible;
   ctx.earlyBy = earlyBy;
+  // The splice costs: one frame measurement per eligible callee per
+  // iteration, beside the shape scan above.
+  ctx.spliceSlots = new Map();
+  for (const [name, fn] of eligible) ctx.spliceSlots.set(name, spliceLocalSlots(fn));
 
   // Per-caller caps for this iteration: the caller's own code may double from
   // its pass-entry size; its own eligible call sites' mechanical replacement
@@ -996,10 +1101,16 @@ export function inlineFunctions(module: IrModule, budgetScale = 1): InlineResult
     earlyBy: new Map(),
     caps,
     currentSizes,
+    spliceSlots: new Map(),
+    declaredSlots: new Map(),
     budget: { remaining: globalBudget },
     sites: { count: 0 },
     stepStamped: new Set(module.funcs.filter((fn) => carriesStepSites(fn.body)).map((fn) => fn.name)),
   };
+  // The declared-slot counts the ceiling gates: computed once at pass entry
+  // and advanced by every accepted splice (no function joins the module mid
+  // fixpoint, so the map stays complete).
+  for (const fn of module.funcs) ctx.declaredSlots.set(fn.name, declaredLocalSlots(fn));
   let iterations = 0;
   while (iterations < MAX_ITERATIONS) {
     const before = ctx.sites.count;
