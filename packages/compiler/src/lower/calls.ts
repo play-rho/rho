@@ -307,12 +307,18 @@ return class extends Base {
           this.evalExpr(arg, undefined);
         }
         const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
+        // The site's span rides the call like a plain call's: the debug
+        // build's shadow-stack entry reads it (`pushTraceEntry(instr.span?.
+        // start ?? 0)`), and without it every generic call site's trace
+        // frame was locationless (offset 0, line 1) — found by the audit's
+        // instrumented-build row over a const-generic call.
         if (dst !== undefined && dst.wasm !== "none") {
           this.emit({
             k: "call",
             dst: dst.index,
             func: sig.name,
             args,
+            span: expr.span,
             ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
           });
         } else {
@@ -320,6 +326,7 @@ return class extends Base {
             k: "call",
             func: sig.name,
             args,
+            span: expr.span,
             ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
           });
         }

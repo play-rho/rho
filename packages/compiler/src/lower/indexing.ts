@@ -261,6 +261,7 @@ return class extends Base {
       extra: number[],
       argConv?: (IrArgConv | undefined)[],
       resultConv?: IrArgConv,
+      borrowRecv?: boolean,
     ): void => {
       const instr: IrInstr =
         dst !== undefined && dst.wasm !== "none"
@@ -272,6 +273,9 @@ return class extends Base {
       if (resultConv !== undefined) {
         (instr as Extract<IrInstr, { k: "call" }>).resultConv = resultConv;
       }
+      if (borrowRecv === true) {
+        (instr as Extract<IrInstr, { k: "call" }>).borrowRecv = true;
+      }
       (instr as Extract<IrInstr, { k: "call" }>).span = expr.span;
       this.emit(instr);
     };
@@ -282,7 +286,20 @@ return class extends Base {
     if (info.kind === "array_get" && loweredKind === "array_get") {
       const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap").index;
-      call(`rho_array_get${arrayElemSuffix(elem)}`, [heapFlag], undefined, this.f32ResultConv(elem));
+      // A group element rides the get family's `_b` twin under borrowRecv:
+      // the receiver here is the BINDING's own reference (no loadLocal dup
+      // feeds it), and the owned body's release moved the array into the
+      // callee — the first read freed it and every later read answered the
+      // freed block's bytes (the audit's use-after-free). Scalars keep the
+      // owned name (their sites always inline-expand, `drop: owned`).
+      const groupElem = groupArrayLayout(elem) !== undefined;
+      call(
+        `rho_array_get${arrayElemSuffix(elem)}${groupElem ? "_b" : ""}`,
+        [heapFlag],
+        undefined,
+        this.f32ResultConv(elem),
+        groupElem,
+      );
       return;
     }
     if (info.kind === "bytes_get") {
@@ -311,10 +328,18 @@ return class extends Base {
         return;
       }
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      // A group element rides the get family's `_b` twin under borrowRecv:
+      // the view's owner word is a kept reference (the binding's own), and
+      // the owned body's release would free the array under the live view
+      // (the audit found every second element read of an Array[struct]
+      // reading freed memory). Scalars keep the inline-expanded owned name
+      // (the expansion's `drop: owned` answers borrowRecv without a drop).
+      const groupElem = groupArrayLayout(elem) !== undefined;
+      const funcName = `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`;
       const readCall: IrInstr =
         dst !== undefined && dst.wasm !== "none"
-          ? { k: "call", dst: dst.index, func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: expr.span }
-          : { k: "call", func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), span: expr.span };
+          ? { k: "call", dst: dst.index, func: funcName, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: expr.span }
+          : { k: "call", func: funcName, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, span: expr.span };
       this.emit(readCall);
       return;
     }
