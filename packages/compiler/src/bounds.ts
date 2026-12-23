@@ -105,7 +105,7 @@ const ELIDABLE: ReadonlySet<string> = new Set([
  */
 const SIMD_WINDOWS: ReadonlySet<string> = new Set(
   [
-    ...["f32x4", "i32x4", "f64x2", "i64x2"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+    ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
     ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
       `rho_simd_bytes_load_${l}`,
       `rho_simd_bytes_store_${l}`,
@@ -119,10 +119,12 @@ function simdWindowWidth(func: string): number | undefined {
   const base = baseNameSuffix(func);
   if (!SIMD_WINDOWS.has(base)) return undefined;
   // The extended loads cover 8 bytes; the byte-indexed windows 16; the
-  // element windows their family's own count (4 f32/i32 elements, 2 f64/i64).
+  // element windows their family's own count (4 f32/i32 elements, 2 f64/i64,
+  // 8 f16/bf16 half-slots — item 130's i16x8 array window).
   if (base.includes("_ext")) return 8;
   if (base.includes("bytes_")) return 16;
-  return base.includes("f64x2") || base.includes("i64x2") ? 2 : 4;
+  if (base.includes("f64x2") || base.includes("i64x2")) return 2;
+  return base.includes("i16x8") ? 8 : 4;
 }
 
 /** Strip the rc/bounds twins' suffixes (`_b`, then `_unchecked`). */

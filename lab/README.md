@@ -130,7 +130,7 @@ time divided by the JavaScript twin's; wasmtime is the CLI spawn column
 | Kernel | DEFAULT params | rho (V8) | JavaScript | wasmtime | rho ÷ JS | rho bytes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | fft | 65536 points, forward in place | 2.83 ms | 2.68 ms | 8.34 ms | 1.06 | 10,718 |
-| resize | 1024×1024 → 256×256 | 12.53 ms | 7.65 ms | 16.54 ms | 1.64 | 8,873 |
+| resize | 1024×1024 → 256×256 | 12.53 ms | 7.65 ms | 16.54 ms | 1.64 | 11,207 |
 | json | ~1 MiB document through std/json | 66.44 ms | 18.55 ms | 129.83 ms | 3.58 | 54,863 |
 
 Startup on V8 (compile / instantiate / first call): fft 11.56 / 0.36 /

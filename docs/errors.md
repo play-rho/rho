@@ -29,11 +29,11 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0250 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families (allocated on master — the double wrap, the optional dispatch and the unit return; the rows land here with the merge), E0249 the fn-value position family, E0250 the fn invoke set family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0251` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0251 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families (allocated on master — the double wrap, the optional dispatch and the unit return; the rows land here with the merge), E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law (allocated on master — the packed-structs family; the row lands here with the merge), E0252 the async marks' laws) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0253` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic); append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0215` |
+| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the checker's unawaited-future warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0216` |
 
 ## The codes
 
@@ -2062,6 +2062,68 @@ fn main() -> i32 { 0 }
 main.rho:2:22: error[E0250]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
 ```
 
+<a id="E0251"></a>
+
+### E0251 — layout-constant-shape
+
+`E0251` · type checker · the layout constants (sizeOf / alignOf / offsetOf)
+
+a sizeOf, alignOf or offsetOf call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an offsetOf whose field name is not a string literal
+
+**Cause.** the layout constants are compile-time questions about a TYPE's byte layout: the argument is a type name written in type position (sizeOf(Vertex), alignOf(u16)), and offsetOf names the field with a string literal (offsetOf(Vertex, "u")) so the answer can fold to a constant. A value argument has no type for the question to read, and a computed field name has no constant to answer
+
+**Fix.** write the type name in the argument (sizeOf(Vertex)), keep the arity the law spells, and spell the field name as a string literal (offsetOf(Vertex, "u"))
+
+**Example message.**
+
+```text
+'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct V { x: i32 }
+fn main() -> i32 { println(offsetOf(V, x)); 0 }
+```
+
+```text
+main.rho:2:28: error[E0251]: 'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
+```
+
+<a id="E0252"></a>
+
+### E0252 — async-mark-law
+
+`E0252` · type checker · the async marks' laws
+
+an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async` fn that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn`
+
+**Cause.** `async fn` compiles a state machine: the call allocates the fn's frame (a heap object carrying the state word, the parent delivery closure, the buffered answer and one field per local that crosses an await), and every `await` suspends the step by returning from it — the frame's parent cell and the async extern's ticket table carry the resumption. Each refusal names the law that shape breaks: an await outside an async fn has no frame to suspend; an await inside a larger expression has no statement boundary to split the machine at; a future read out of a field or index cannot prove single delivery (a second delivery would silently drop the first awaiter); a generic async fn has no single frame layout; an unexported async fn keeps the host boundary on the callback form until the exported-Promise machinery answers; an optional extern's dispatch bridge answers synchronously, so no boundary can drive a Promise to resolve the completion; the async delivery already answers Result[T, JsError], so a throws wrap would wrap twice; a unit Ok arm has no boundary spelling; and a defer registers per wasm frame — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its operands
+
+**Fix.** follow the message's named fix: mark the enclosing function 'async fn' and keep awaits in statement position, await bindings or calls (not field or index reads), keep async fns concrete and unexported, drop the conflicting mark, return a value the boundary can spell, or move the effect out of the defer
+
+**Example message.**
+
+```text
+'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "host" async fn fetch(url: string) -> string;
+fn helper() -> i32 {
+  let n = await fetch("x").len;
+  0
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:3:11: error[E0252]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
+```
+
 <a id="E0900"></a>
 
 ### E0900 — rc-balance-tripwire
@@ -2519,3 +2581,38 @@ this document is too large to analyze (1572864 bytes; the limit is 1048576) — 
 ```
 
 **Reproducer.** none — W0214 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+
+<a id="W0215"></a>
+
+### W0215 — future-never-awaited
+
+`W0215` · type checker · unawaited futures
+
+a future value — an `async fn` call's answer — bound to a name the body never `await`s: the state machine frame stays alive to the run's end and the leak check reports it
+
+**Cause.** calling an `async fn` starts its state machine: the frame allocates at the call and stays referenced by the binding until the await consumes it (the await is the move that hands the frame its resumption). A future bound and never awaited keeps the frame — its suspended state, its spilled locals, whatever the pending extern holds — alive for the whole run, which the leak check counts as a live object at exit and a run that leaks fails by default
+
+**Fix.** await the binding (`await fut`), or drop the binding and drive the chain through the callback form instead (the completion closure an async extern's call spells); a deliberately-buffered future that a later branch awaits conditionally is fine — the await's move marks it consumed on every path that names it
+
+**Example message.**
+
+```text
+future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+async fn source() -> string {
+  "x"
+}
+async fn load() -> string {
+  let fut = source();
+  "done"
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:5:7: warning[W0215]: future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead
+```

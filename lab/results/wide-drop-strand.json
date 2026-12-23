@@ -1,0 +1,33 @@
+{
+ "probe": "the wide-array drop-walk strand (optsurvey 2026-12-24)",
+ "channel": "page-delta (deterministic, load-independent; no wall numbers)",
+ "law": "the drop walk states cap*4 for every scalar array's buffer; a wide-slot (i64/f64) buffer was bumped at cap*8's class, so the class delta is stranded per create-then-drop — the exact-class free lists never split a block",
+ "site": "packages/compiler/src/wasm/emit/drop.ts (the ARRAY_TYPE_TAG buffer push: emitDropBufferPush cap*4)",
+ "control": "the i32 twin states cap*4 against a cap*4 truth and must stay flat",
+ "wide": {
+  "case": "wide-f64",
+  "element": "f64",
+  "iterations": 20000,
+  "elemsPerArray": 256,
+  "answer": 5120256,
+  "stdout": "",
+  "pagesBefore": 1,
+  "pagesAfter": 819,
+  "pagesGrown": 818,
+  "liveObjects": 0
+ },
+ "word": {
+  "case": "word-i32",
+  "element": "i32",
+  "iterations": 20000,
+  "elemsPerArray": 256,
+  "answer": 5120256,
+  "stdout": "",
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "pagesGrown": 0,
+  "liveObjects": 0
+ },
+ "verdict": "STRAND CONFIRMED: the f64 churn grows 818 pages (~2680.4 B/iteration stranded) while the i32 twin stays flat; live_objects 0 both sides — a free-list mis-listing, not an RC leak",
+ "note": "main runs churn(1) warm first so the growth reallocs' one-time recycle effects cannot mask the churn shape; the two cases compile and run as separate instances"
+}

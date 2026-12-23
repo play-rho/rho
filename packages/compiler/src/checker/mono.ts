@@ -286,6 +286,14 @@ return class extends Base {
       structType.def.typeArgs = args;
       if (constBindings.size > 0) structType.def.constArgs = decl.typeParams!.map((p) => constBindings.get(p));
       if (decl.isValue === true) structType.def.value = true;
+      // `#[repr(packed)]`: the mark carries to every instantiation — the
+      // packed law rides the declaration, the eligibility re-check below
+      // runs the tightened field law, and the instantiation's layout uses
+      // the packed offsets.
+      if (decl.isPacked === true) {
+        structType.def.packed = true;
+        structType.def.value = true;
+      }
       this.fillStructInstantiation(decl, structType, bindings, constBindings);
       this.instanceDepth--;
       return structType;
@@ -311,6 +319,7 @@ return class extends Base {
       const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
       const seen = new Set<string>();
       const isValue = decl.isValue === true;
+      const isPacked = decl.isPacked === true;
       for (const field of decl.fields) {
         if (seen.has(field.name)) {
           this.error(`duplicate field '${field.name}' in struct '${decl.name}'`, field.nameSpan);
@@ -320,8 +329,11 @@ return class extends Base {
         const ft = this.resolveTypeExpr(field.type);
         // The eligibility law runs again at every instantiation: a generic
         // value struct instantiated at a heap type argument is refused HERE,
-        // naming the field, not at the declaration.
-        if (isValue) {
+        // naming the field, not at the declaration. A packed instantiation
+        // runs the tightened packed field law the same way.
+        if (isPacked) {
+          this.checkPackedStructFieldType(field, ft, target.def.name);
+        } else if (isValue) {
           this.checkValueStructFieldType(field, ft, target.def.name);
         } else {
           this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of '${target.def.name}'`);
@@ -332,7 +344,7 @@ return class extends Base {
           nameSpan: field.nameSpan,
         });
       }
-      const updated = layoutStructFields(fieldTypes, target.def.typeId);
+      const updated = layoutStructFields(fieldTypes, target.def.typeId, { packed: isPacked });
       target.def.fields = updated.fields;
       target.def.size = updated.size;
     } finally {
@@ -1634,7 +1646,7 @@ return class extends Base {
             "cannot be both 'optional' and 'async' — an optional extern dispatches through the module's exported rho_optional table inside the module, and the dispatch's bridge answers synchronously: no boundary drives a Promise to resolve the completion; drop one of the two marks",
           ),
           decl.nameSpan,
-          "E0251",
+          "E0252",
         );
         return;
       }
@@ -1645,7 +1657,7 @@ return class extends Base {
             "cannot be both 'throws' and 'async' — the async delivery already answers Result[T, JsError] to the completion (the host's resolve builds the Ok arm, its rejection the Err arm), so a throws wrap would wrap twice; the async mark alone spells the boundary's catch law",
           ),
           decl.nameSpan,
-          "E0251",
+          "E0252",
         );
         return;
       }
@@ -1656,7 +1668,7 @@ return class extends Base {
             "returns unit — an async extern's delivery carries the declared Ok type to the completion closure, and a unit Ok arm has no boundary spelling for the section's import row; declare a value return (-> bool, answering true) or drop the mark",
           ),
           decl.returnType?.span ?? decl.nameSpan,
-          "E0251",
+          "E0252",
         );
         return;
       }
@@ -1904,7 +1916,7 @@ return class extends Base {
           this.error(
             `async fn '${decl.name}' must not be generic — the state machine's frame is one per-source-function shape, and a generic async fn has no single frame layout to lower; spell the generic work in a plain generic fn and keep the async fn concrete`,
             decl.nameSpan,
-            "E0251",
+            "E0252",
           );
           continue;
         }
@@ -2181,7 +2193,7 @@ return class extends Base {
           this.error(
             "'main' cannot be 'async' — the entry point has no driver for a future answer: keep 'main' synchronous and start the chain through the callback form (the completion closure the async extern's call spells)",
             decl.nameSpan,
-            "E0251",
+            "E0252",
           );
           continue;
         }
@@ -2204,7 +2216,7 @@ return class extends Base {
             this.error(
               `async fn '${decl.name}' cannot carry the export mark with this answer type — the Promise face carries the scalars, string and unit, and '${typeName(returnType)}' has no single face word; spell the answer as a scalar, or keep the fn unexported and drive it through an exported synchronous starter (the callback form)`,
               decl.nameSpan,
-              "E0251",
+              "E0252",
             );
             continue;
           }

@@ -246,6 +246,7 @@ function replayDriver(hex, abi, poolSize) {
     add(`    s.eqI32("replay: type ${i} shape", ${shapeCount}, ${shapeWord});`);
   }
   add(`    s.eqI32("replay: pool size", ${poolSize}, abi.values.len());`);
+  add(`    s.eqI32("replay: handle faces", ${abi.handles.length}, abi.handles.len());`);
   add(`  },`);
   add(`  Option.None => {`);
   add(`    s.eqI32("replay: the artifact's section must read", 0, 1);`);

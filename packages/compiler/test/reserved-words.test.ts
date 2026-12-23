@@ -115,7 +115,7 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
     assert.equal(outside.ok, false);
     assert.deepEqual(
       outside.diagnostics.map((d) => d.code),
-      ["E0251"],
+      ["E0252"],
       JSON.stringify(outside.diagnostics),
     );
     assert.ok(outside.diagnostics[0]!.message.includes("'main' is not async"), JSON.stringify(outside.diagnostics));

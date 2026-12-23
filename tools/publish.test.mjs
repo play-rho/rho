@@ -210,6 +210,12 @@ describe("publish gate", () => {
             assert.match(file, /^package\/[a-z0-9/]+\.rho$/, `unexpected module file: ${file}`);
             continue;
           }
+          // The lsp artifact's recorded compiler identity (the startup
+          // self-check's record, written into dist/src by
+          // packages/lsp/tools/record-compiler-identity.mjs after tsc —
+          // the LSP degrade laws' landing): deliberate payload, the one
+          // non-.js file a tarball carries.
+          if (pkg === "lsp" && file === "package/dist/src/compiler-identity.json") continue;
           assert.match(
             file,
             /(\.js|\.d\.ts|\.js\.map|\.d\.ts\.map)$/,

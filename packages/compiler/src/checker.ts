@@ -29,6 +29,7 @@ import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
 import { WithEqCmp } from "./checker/eqcmp.js";
+import { WithPacked } from "./checker/packed.js";
 import { WithClone } from "./checker/clone.js";
 import { WithKeys } from "./checker/keys.js";
 import { WithJson } from "./checker/json.js";
@@ -94,8 +95,8 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
-  WithComptime(
   WithConstArgs(
+  WithComptime(
   WithGenMethods(
   WithVariadics(
   WithDefaults(
@@ -105,6 +106,7 @@ const CheckerFull =
   WithExpressions(
   WithShow(
   WithEqCmp(
+  WithPacked(
   WithClone(
   WithKeys(
   WithJson(
@@ -125,6 +127,7 @@ const CheckerFull =
   WithAsync(
   WithRealtime(
     Checker,
+  )
   )
   )
   )
@@ -327,6 +330,7 @@ export function checkModule(
     assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
+    viewCreations: checker.viewCreations,
     indexSites: checker.indexSites,
     userIndexCalls: checker.userIndexCalls,
     userIndexAssignCalls: checker.userIndexAssignCalls,

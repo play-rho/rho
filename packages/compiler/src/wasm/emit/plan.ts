@@ -1,6 +1,6 @@
 // The function plan: the inline-access decisions, const-use, ride and fold sets planFunc computes before emission, moved verbatim from wasm/emit.ts.
 
-import { BYTE_SLOT, F64_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT } from "./collections.js";
+import { BYTE_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT } from "./collections.js";
 import { IrBinOp, IrFunc, IrInstr, isOverflowCheckedBinop } from "../../ir.js";
 import { SimdLanes, WasmVal, groupTypeMembers, isGroupType } from "../../types.js";
 import { chainSpanNeutral, INVERT_CMP, instrReadLocals, instrReadsLocal, isSaturatedByteCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
@@ -33,7 +33,7 @@ import { isPlainIntegerDivision } from "./traps.js";
 // ---------------------------------------------------------------------------
 
 /** Which slot layout the accessed collection uses (see the slot law above). */
-export type AccessSlot = "word" | "i64" | "f64" | "byte";
+export type AccessSlot = "word" | "i64" | "f64" | "byte" | "half";
 
 export type ElementAccessShape =
   | { kind: "get"; slot: AccessSlot }
@@ -103,11 +103,12 @@ const ARRAY_STRIDE_OF: Record<SimdLanes, number> = {
   i32x4: 4,
   f64x2: 8,
   i64x2: 8,
-  // No Array spelling exists for the narrow families (an Array[i16]/Array[i8]
-  // element rides a 4-byte slot, so its lanes are not contiguous): the
-  // stride entry exists only to keep the record total — the window surface
-  // never hands one out over an array.
-  i16x8: 4,
+  // The i16x8 window acts on Array[f16]/Array[bf16] (item 130): the element
+  // slot is 2 bytes, eight lanes contiguous — the proposal has no f16x8, so
+  // the patterns move as i16x8. No Array spelling exists for i8x16 (an
+  // Array[i8] element rides a 4-byte slot, so its lanes are not contiguous):
+  // that stride entry exists only to keep the record total.
+  i16x8: 2,
   i8x16: 4,
 };
 
@@ -123,6 +124,7 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       ["rho_array_get8", "i64"],
       ["rho_array_get8f", "f64"],
       ["rho_array_get1", "byte"],
+      ["rho_array_get2", "half"],
     ] as [string, AccessSlot][]) {
       entries.push([base, { kind: "get", slot }], [`${base}_b`, { kind: "get", slot }]);
       entries.push([`${base}_unchecked`, { kind: "get", slot }], [`${base}_unchecked_b`, { kind: "get", slot }]);
@@ -132,6 +134,7 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       ["rho_array_set8", "i64"],
       ["rho_array_set8f", "f64"],
       ["rho_array_set1", "byte"],
+      ["rho_array_set2", "half"],
     ] as [string, AccessSlot][]) {
       entries.push([base, { kind: "set", slot }], [`${base}_b`, { kind: "set", slot }]);
       entries.push([`${base}_unchecked`, { kind: "set", slot }], [`${base}_unchecked_b`, { kind: "set", slot }]);
@@ -150,10 +153,11 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
     // The SIMD window loads/stores (std/simd): same four-spelling law per
     // helper (checked, borrowed, unchecked, unchecked-borrowed). Array
     // windows index elements of the array families (f32/i32 at stride 4,
-    // f64/i64 at stride 8); the bytes twins index bytes of a Bytes object
-    // in every lane family's reinterpret. The extended loads ride Bytes
-    // only (8-byte window, loads only).
-    for (const lanes of ["f32x4", "i32x4", "f64x2", "i64x2"] as const) {
+    // f64/i64 at stride 8, the half-slots at 2 — item 130's i16x8 window
+    // over Array[f16]/Array[bf16]); the bytes twins index bytes of a Bytes
+    // object in every lane family's reinterpret. The extended loads ride
+    // Bytes only (8-byte window, loads only).
+    for (const lanes of ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"] as const) {
       const stride = ARRAY_STRIDE_OF[lanes];
       const window = SIMD_WINDOW_OF[lanes].array;
       const simdEntries: [string, ElementAccessShape][] = [
@@ -233,6 +237,7 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
 export const PUSH_INLINE: ReadonlyMap<string, AccessSlot> = new Map([
   ["rho_array_push_b", "word"],
   ["rho_array_push1_b", "byte"],
+  ["rho_array_push2_b", "half"],
   ["rho_array_push8_b", "i64"],
   ["rho_array_push8f_b", "f64"],
 ]);
@@ -276,7 +281,7 @@ export interface InlineAccess {
 }
 
 /** Slot width per access-slot name; getBytes and len read no slot width. */
-export const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT, f64: F64_SLOT, byte: BYTE_SLOT };
+export const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT, f64: F64_SLOT, byte: BYTE_SLOT, half: HALF_SLOT };
 
 /**
  * Checked access helpers whose bodies can trap without knowing their call
@@ -289,7 +294,7 @@ export const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WI
  * (`byteAt`, `sliceBytes`, `charIndexAt`) trap through the same law.
  */
 export const TRAP_STAGE_FUNCS: ReadonlySet<string> = new Set(
-  ["rho_bytes_get", "rho_bytes_set", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f", "rho_array_pop1", "rho_str_byte_at", "rho_str_slice_bytes", "rho_str_char_index_at"].flatMap((base) => [base, `${base}_b`]),
+  ["rho_bytes_get", "rho_bytes_set", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f", "rho_array_pop1", "rho_array_pop2", "rho_str_byte_at", "rho_str_slice_bytes", "rho_str_char_index_at"].flatMap((base) => [base, `${base}_b`]),
 );
 
 /**

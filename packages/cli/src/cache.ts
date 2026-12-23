@@ -88,6 +88,20 @@ interface CacheUnit {
   source?: string;
 }
 
+/**
+ * One row of a compile's leak-report naming tables: a runtime type tag, the
+ * IR kind it came from, the name the compile's IR answers for it, and — for
+ * a struct — whether the type carries a drop hook. The run's leak report
+ * reads exactly this off the compile result — a hit has no compile to read,
+ * so the record carries the rows.
+ */
+export interface TypeTagRecord {
+  kind: "struct" | "enum" | "closure";
+  tag: number;
+  name: string;
+  drop?: boolean;
+}
+
 /** The on-disk entry record beside the wasm bytes. */
 interface CacheEntry {
   key: string;
@@ -101,6 +115,12 @@ interface CacheEntry {
    * map would write an artifact whose section points at nothing).
    */
   map?: boolean;
+  /**
+   * The leak report's naming rows (the compile's own struct, enum and
+   * closure tags), when the compile answered an IR. A hit hands them back
+   * so a cached run's leak report names types exactly as a fresh one does.
+   */
+  tags?: TypeTagRecord[];
 }
 
 /**
@@ -128,6 +148,21 @@ export interface RhoCacheCompile {
   ok: boolean;
   wasm?: Uint8Array | undefined;
   modules: ProjectModuleInfo[];
+  /**
+   * The compile's leak-report naming rows (see TypeTagRecord), when the
+   * compile answered an IR — recorded beside the bytes and served back on
+   * a hit, so a cached run's leak report names types like a fresh one.
+   */
+  typeTags?: TypeTagRecord[] | undefined;
+  /**
+   * True when the caller refuses to have this compile recorded: the served
+   * shape would differ from what a fresh compile answers (the CLI's run
+   * prints a successful compile's diagnostics — warnings — on every
+   * invocation, and a hit carries none, so a diagnostics-bearing success
+   * must always recompile). The compile's bytes still answer this lookup;
+   * only the memoization is skipped.
+   */
+  noStore?: boolean | undefined;
   /**
    * The build's source map JSON (`build.sourcemap`), when the compile
    * produced one: stored beside the wasm and served back on a hit, so a
@@ -165,6 +200,13 @@ export type RhoCacheResult =
        * on a miss. Present only when the build carries a map.
        */
       sourceMap?: string;
+      /**
+       * The leak report's naming rows — the compile's on a miss, the
+       * stored record's on a hit — present when the compile answered an
+       * IR (an empty array is a real answer: a program with no user
+       * types).
+       */
+      typeTags?: TypeTagRecord[];
     }
   | {
       /** The compile failed; its diagnostics stay the caller's to report. */
@@ -193,6 +235,23 @@ export interface RhoCachedCompileOptions {
    * is part of the manifest's hash, the chosen name is not).
    */
   mode: string;
+  /**
+   * The module identity path the compile records in the module's trap
+   * source-name region (`ProjectOptions.modulePath`, falling back to
+   * `ProjectOptions.path`) — passed when it is NOT derivable from the
+   * already-keyed inputs: a manifest-relative entry spelling, or a path the
+   * caller typed (two spellings of one file compile to different bytes and
+   * must not share an entry). Absent means the host names the module by the
+   * absolute `file` itself, which `dir` and `source` already imply.
+   */
+  modulePath?: string | undefined;
+  /**
+   * The optimization level the compile runs at (`ProjectOptions.opt` — the
+   * CLI's `--opt none|size|speed`). It decides which IR passes run and so
+   * which bytes come out, and it rides OUTSIDE the resolved emit options —
+   * the host passes it here so two levels never share one key.
+   */
+  opt?: "none" | "size" | "speed" | undefined;
   /** The resolved emit options the compile runs with (functions ignored). */
   build?: EmitOptions | undefined;
   /** True when the builtin std was removed for this compile (the resolver's identity). */
@@ -240,6 +299,16 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
     return { ok: false };
   }
   rhoCacheStats.compiles++;
+  if (project.noStore === true) {
+    return {
+      ok: true,
+      wasm: project.wasm,
+      units: unitsWithBases(project.modules.map((m) => ({ path: m.path, source: m.source }))),
+      hit: false,
+      wasmPath: path.join(dir, `${key}.wasm`),
+      ...(project.typeTags !== undefined ? { typeTags: project.typeTags } : {}),
+    };
+  }
   writeEntry(
     dir,
     key,
@@ -255,6 +324,7 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
           : { path: module.path, sha: sha256(module.source) },
       ),
       ...(project.sourceMap !== undefined ? { map: true } : {}),
+      ...(project.typeTags !== undefined ? { tags: project.typeTags } : {}),
     },
     project.wasm,
     project.sourceMap,
@@ -266,6 +336,7 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
     hit: false,
     wasmPath: path.join(dir, `${key}.wasm`),
     ...(project.sourceMap !== undefined ? { sourceMap: project.sourceMap } : {}),
+    ...(project.typeTags !== undefined ? { typeTags: project.typeTags } : {}),
   };
 }
 
@@ -274,24 +345,29 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
  * version and the compiler's ABI pair (an output-dialect change — the
  * section's grammar moved — must invalidate every entry even while the npm
  * version stands still), the root source's hash, the manifest's hash, the
- * mode string, the resolved emit options and the std setting, hashed over
- * their stable JSON. The root file's own directory rides the key — two
+ * mode string, the module identity path when the host passes one, the
+ * optimization level, the resolved emit options and the std setting, hashed
+ * over their stable JSON. The root file's own directory rides the key — two
  * same-named files in different directories resolving imports differently
  * must not thrash one shared entry. `v` is the key's own bump: an output
  * change that moves neither the toolchain version nor the ABI pair — the
  * object-layout moves do exactly that — invalidates every entry once, the
- * way v2 rode the string header's +24 move.
+ * way v2 rode the string header's +24 move. v3 added the module identity
+ * path and the optimization level to the keyed inputs (both change the
+ * emitted bytes without moving anything else the key spelled).
  */
 function cacheKey(options: RhoCachedCompileOptions): string {
   return sha256(
     stableStringify({
-      v: 2,
+      v: 3,
       toolchain: VERSION,
       abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
       dir: path.dirname(options.file).split(path.sep).join("/"),
       source: sha256(options.source),
       manifest: options.manifestPath === null || options.manifestText === null ? null : sha256(options.manifestText),
       mode: options.mode,
+      modulePath: options.modulePath ?? null,
+      opt: options.opt ?? null,
       build: options.build ?? null,
       std: options.stdDisabled === true,
     }),
@@ -361,6 +437,7 @@ function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }
     hit: true,
     wasmPath: wasmFile,
     ...(sourceMap !== undefined ? { sourceMap } : {}),
+    ...(entry.tags !== undefined ? { typeTags: entry.tags } : {}),
   };
 }
 

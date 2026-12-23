@@ -106,18 +106,21 @@ The allocation policy:
   through the `rho_optional` table, where no JavaScript boundary exists to
   catch a host exception at), E0248 the throws extern's unit-return family
   (a unit-returning `throws` extern — the wrap's Ok arm has no boundary
-  spelling on the section's edge alphabet), and the
-  refusal sits at the first allocating call and names the callee), E0249
+  spelling on the section's edge alphabet), E0249
   the fn-value boundary family (an `fn` value at an export's parameter or
   result — the closures-out door serves the extern side only), E0250 the fn
   invoke set family (a callback's signature member outside the invoke set,
-  or a packed signature past the invoke area's 512 bytes), E0251 the async
-  marks' laws family (an `await` outside an `async fn` or outside a
-  statement's own shape, an await operand that cannot prove single
-  delivery, an `async fn` that is generic, exported, `main` or
-  value-struct-returning, an `async` extern paired with `optional` or
-  `throws` or returning unit, an `async` method, a `defer` inside an
-  `async fn`), and the
+  or a packed signature past the invoke area's 512 bytes), E0251 the layout
+  constants' shape family (a sizeOf, alignOf or offsetOf call whose shape
+  the compile-time question cannot take — a type argument that is not a
+  type name, an arity off the law, or an offsetOf whose field name is not
+  a string literal; allocated on master — the packed-structs family; the
+  row lands here with the merge), E0252 the async marks' laws family (an
+  `await` outside an `async fn` or outside a statement's own shape, an
+  await operand that cannot prove single delivery, an `async fn` that is
+  generic, exported, `main` or value-struct-returning, an `async` extern
+  paired with `optional` or `throws` or returning unit, an `async`
+  method, a `defer` inside an `async fn`), and the
   next checker family takes the next number after the highest allocated one
   (the designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -204,7 +207,8 @@ The allocation policy:
 | `E0248` | type checker | the throws extern (the unit return) | a unit-returning `throws` extern — the wrap's Ok arm has no boundary spelling on the section's edge alphabet (nothing crosses for `()`), so the wrapped shape could not be recorded; declare a value return (`-> bool`, answering true), or drop the mark |
 | `E0249` | type checker | the fn-value boundary | an `fn` value at an export's parameter or result — the closures-out door (the registration table and `rho_invoke`) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind |
 | `E0250` | type checker | the fn invoke set | a member of an `fn` parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — `rho_invoke` reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape |
-| `E0251` | type checker | the async marks' laws | an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async fn` that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn` — each refusal names the law that shape breaks; follow the message's named fix |
+| `E0251` | type checker | the layout constants (sizeOf / alignOf / offsetOf) | a sizeOf, alignOf or offsetOf call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an `offsetOf` whose field name is not a string literal; write the type name in the argument and spell the field name as a literal (`offsetOf(Vertex, "u")`) |
+| `E0252` | type checker | the async marks' laws | an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async fn` that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn` — each refusal names the law that shape breaks; follow the message's named fix |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `E0901` | emit | unwind landing pad verification | internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |

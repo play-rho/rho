@@ -1,20 +1,24 @@
 // The lowering pass, user function and method calls — Lowerer members moved verbatim from lower.ts.
 
 import { CallExpr, Expr, FieldExpr, IdentExpr, SpreadExpr } from "../ast.js";
-import { IrInstr, IrLocal } from "../ir.js";
+import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB } from "../ir.js";
 import { groupArrayLayout } from "../grouparray.js";
 import {
   ARRAY_BYTE_TYPE_TAG,
+  ARRAY_HALF_TYPE_TAG,
   ARRAY_HEAP_TYPE_TAG,
   ARRAY_TYPE_TAG,
   FnSignature,
   RhoType,
   WasmVal,
   groupTypeMembers,
+  isHalfFloat,
   isHeap,
   isInlineEnum,
+  isPackedView,
   isSlice,
   isValueStruct,
+  sizeOfType,
   wasmOf,
 } from "../types.js";
 import {
@@ -38,6 +42,16 @@ return class extends Base {
     const variadic = this.check.variadicCalls?.get(expr);
     if (variadic !== undefined) {
       this.lowerVariadicCall(expr, variadic, dst);
+      return;
+    }
+
+    // The packed-struct view creation (`Vertex.view(bytes, off)`): the
+    // checker recorded the answer; the lowering reads the borrowed bytes'
+    // data pointer, checks the offset against the region (runtime — the
+    // offset may be computed), and answers the two-word View group.
+    const viewCreated = this.check.viewCreations.get(expr);
+    if (viewCreated !== undefined) {
+      this.lowerPackedViewCreation(expr, viewCreated, dst);
       return;
     }
 
@@ -459,6 +473,87 @@ return class extends Base {
   }
 
   /**
+   * The packed-struct view creation (`Vertex.view(bytes, off)`): the words
+   * are the borrowed region's data pointer (the bytes object's +20 word,
+   * loaded plain — a raw pointer, no RC traffic) and the view's byte
+   * offset. The bounds check runs HERE, at creation, per the item's law:
+   * `off` must name a full `sizeOf(S)` window inside the region — the
+   * unsigned pair of compares stays exact at every boundary (`len < size`
+   * traps always; otherwise `off >u len - size` traps). The failure stages
+   * the index-ob trap record (the offset as the index, the region's length
+   * as the length, the site's span), the same record an element access
+   * stages. The answer is the two-word View group in `dst`'s own members.
+   */
+  lowerPackedViewCreation(expr: CallExpr, viewType: RhoType, dst: IrLocal | undefined): void {
+    const elem = viewType.kind === "struct" && viewType.def.view !== undefined ? viewType.def.view.elem : undefined;
+    if (elem === undefined || elem.kind !== "struct") {
+      // Checker refused; evaluate for effect.
+      this.evalExpr(expr.args[0]!, undefined);
+      this.evalExpr(expr.args[1]!, undefined);
+      return;
+    }
+    const size = sizeOfType(elem);
+    const src = expr.args[0]!;
+    const bytesPtr = this.newTemp(I32_TYPE, "viewBytesPtr");
+    const len = this.newTemp(I32_TYPE, "viewLen");
+    if (src.kind === "IdentExpr") {
+      const srcLocal = this.lookupLocal(src.name);
+      if (srcLocal === undefined) {
+        this.evalExpr(src, undefined);
+        this.evalExpr(expr.args[1]!, undefined);
+        return;
+      }
+      // The object word: the binding's reference borrowed (no dup — the
+      // view rides the binding's own ownership to its scope end; the
+      // checker's move keeps the name silent while the view lives). The
+      // object gives both words the creation needs: the length at +12 for
+      // the bounds check, the data pointer at +20 for the view.
+      const objT = this.newTemp(I32_TYPE, "viewBytesObj");
+      this.emit({ k: "loadLocal", dst: objT.index, src: srcLocal.index, wasm: "i32", borrow: true });
+      this.emit({ k: "loadField", dst: len.index, local: objT.index, offset: 12, wasm: "i32", heap: false });
+      this.emit({ k: "loadField", dst: bytesPtr.index, local: objT.index, offset: 20, wasm: "i32", heap: false });
+    } else {
+      // Unreachable (the checker refuses every non-binding source);
+      // evaluate for effect and stop.
+      this.evalExpr(src, undefined);
+      this.evalExpr(expr.args[1]!, undefined);
+      return;
+    }
+    const off = this.evalToTemp(expr.args[1]!, "viewOff");
+    if (off === undefined) return;
+    // The window bounds: `len < size` (no full window fits) OR
+    // `off >u len - size` (the window's tail would run past the end) —
+    // the same unsigned pair the SIMD window checks spell.
+    const tooShort = this.newTemp(I32_TYPE, "viewShort");
+    this.emit({ k: "binop", dst: tooShort.index, op: "lt", wasm: "i32", lhs: len.index, rhs: this.emitConstI32(size, "viewSize").index });
+    const room = this.newTemp(I32_TYPE, "viewRoom");
+    this.emit({ k: "binop", dst: room.index, op: "sub", wasm: "i32", lhs: len.index, rhs: this.emitConstI32(size, "viewSize2").index });
+    // `off >u room` — the unsigned compare the window law speaks
+    // (a negative off wraps huge and traps here too, so the signed
+    // shortness leg only guards the no-window case).
+    const over = this.newTemp(I32_TYPE, "viewOver");
+    this.emit({ k: "binop", dst: over.index, op: "lt_u", wasm: "i32", lhs: room.index, rhs: off.index });
+    const failed = this.newTemp(I32_TYPE, "viewFail");
+    this.emit({ k: "binop", dst: failed.index, op: "or", wasm: "i32", lhs: tooShort.index, rhs: over.index });
+    const thenList: IrInstr[] = [];
+    this.intoList(thenList, () => {
+      const kind = this.emitConstI32(TRAP_KIND_INDEX_OOB, "viewTrapKind");
+      const spanOff = this.emitConstI32(expr.span.start, "viewTrapSpan");
+      const zero = this.emitConstI32(0, "viewTrapZero");
+      this.emit({
+        k: "call",
+        func: "__rho_trap",
+        args: [kind.index, off.index, len.index, spanOff.index, zero.index, zero.index],
+      });
+    });
+    this.emit({ k: "if", cond: failed.index, then: thenList, else: [] });
+    if (dst === undefined || dst.wasm === "none") return;
+    // The answer: data pointer in member 0, offset in member 1.
+    this.emit({ k: "groupSet", dst: dst.index, member: 0, src: bytesPtr.index, wasm: "i32" });
+    this.emit({ k: "groupSet", dst: dst.index, member: 1, src: off.index, wasm: "i32" });
+  }
+
+  /**
    * A mut call on a VALUE-STRUCT receiver (`v.bump()` over `value struct V`):
    * the receiver rides the group ABI field-wise, with no pointer anywhere —
    *
@@ -726,7 +821,7 @@ return class extends Base {
   emitRestArrayBuild(tail: Expr[], spreadPos: number, elem: RhoType, span: { start: number; end: number }): IrLocal {
     const arrType: RhoType = { kind: "array", elem };
     const tag = this.emitConstI32(
-      isHeap(elem) ? ARRAY_HEAP_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+      isHeap(elem) ? ARRAY_HEAP_TYPE_TAG : isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
       "restTag",
     );
     let countT: IrLocal;

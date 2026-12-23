@@ -702,7 +702,31 @@ gatedDescribe("std/io", () => {
       "fzero=0 asks=",
     ]);
     assert.equal(lines[26], "held=2 w3=2");
-    assert.equal(lines[27], "");
+    // writeBytes: the bulk append lands byte for byte, twice around,
+    // with the single byte between — 3 + 1 + 3 bytes, the length read
+    // tracking the same order.
+    assert.equal(lines[27], "wb=7 01020304010203");
+    assert.equal(lines[28], "");
+  });
+
+  it("stages BufWriter's law table: nothing moves until the cap or a flush, the no-progress sink refuses positioned", async () => {
+    const out = await driverLines("io_buf.rho");
+    // The ramp the driver stages: 4095 bytes of i % 251 — the auto-drain
+    // carries the two staged bytes ahead of it, so the sink reads x, y,
+    // the ramp, then the post-flush z.
+    assert.deepEqual(out.split("\n"), [
+      "staged=0",
+      "flush1=ok 5",
+      "flush2=ok 5",
+      "staged2=5",
+      "flushed2=6 616263646566",
+      "cap=4097",
+      "post=4097",
+      `tail=4098 b0=${"x".charCodeAt(0)} b1=${"y".charCodeAt(0)} bk=${4094 % 251} bend=${"z".charCodeAt(0)}`,
+      "dead=io error@0",
+      "dead2=io error@0",
+      "",
+    ]);
   });
 
   it("serves the trait seam: the adapters' chunk laws over bytesReader, and the standard doors through the host's own preview1 shim", async () => {
@@ -992,7 +1016,15 @@ gatedDescribe("std/codec", () => {
     const ramp = Uint8Array.from({ length: 100 }, (_, i) => i % 256);
     assert.equal(lines[29], "crc=true wire=" + jsFrameCrc32(ramp).length + " frame=" + jsFrameCrc32(ramp).length);
     assert.equal(lines[30], "flip=ERR(checksum mismatch@100)");
-    assert.equal(lines[31], "");
+    // The raw fixed words: the DataView encoding of the same writes —
+    // rawFixed32(-1) + rawFixed64(-2) + rawFixed32(0x12345678), least
+    // significant first, and the raw fixed reads answer them in order.
+    const rf = new DataView(new ArrayBuffer(16));
+    rf.setUint32(0, -1 & 0xffffffff, true);
+    rf.setBigInt64(4, -2n, true);
+    rf.setUint32(12, 305419896, true);
+    assert.equal(lines[31], "rf=" + hexOf([new Uint8Array(rf.buffer)]));
+    assert.deepEqual(lines.slice(32, 35), ["rf32=-1 rf64=-2 rf32b=305419896", ""]);
   });
 
   it("refuses every truncation and every single-byte corruption, positioned, never trapping", async () => {

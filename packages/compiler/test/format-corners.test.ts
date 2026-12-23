@@ -116,4 +116,19 @@ describe("formatter: printer corners", () => {
       assert.equal(format(result.text), result.text, "idempotent");
     }
   });
+
+  it("keeps the parentheses around a negative literal before a postfix suffix", () => {
+    // The parser folds `-` into a bare int literal only when no postfix
+    // suffix follows (the prefix site's own fold law), so `(-26).abs()`
+    // and `-26.abs()` are different programs. Printing the folded
+    // negative literal bare before a `.field`/`[index]`/`as` suffix
+    // changed that program on re-parse (fuzz gen seeds 1613, 2215, 2416:
+    // the stripped spelling refused to compile — the V128 chain answering
+    // "cannot negate value of type 'V128'" — or answered a different
+    // value).
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let x = (-26).i32x4Splat();\n  let y = (-26)[0];\n  let z = (-26) as i64;\n  0\n}\n",
+      "fn main() -> i32 {\n  let x = (-26).i32x4Splat();\n  let y = (-26)[0];\n  let z = (-26) as i64;\n  0\n}\n",
+    );
+  });
 });

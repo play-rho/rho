@@ -1,0 +1,109 @@
+// title: packed structs — #[repr(packed)], the zero-copy views, and the f16/bf16 storage types
+
+import "std/test";
+
+#[repr(packed)]
+struct Vertex {
+  x: f32,
+  y: f32,
+  u: u16,
+  v: u16,
+}
+
+#[repr(packed)]
+struct Hdr {
+  a: byte,
+  b: u16,
+  c: u32,
+}
+
+#[repr(packed)]
+struct Rec {
+  tag: byte,
+  half: f16,
+  other: bf16,
+}
+
+const VERTEX_SIZE: i32 = sizeOf(Vertex);
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // The layout is the compiler's promise: the fields in declaration order,
+  // byte-packed, no padding, align 1.
+  let s = test.eqI32(s, "sizeOf answers the packed byte total", 12, sizeOf(Vertex));
+  let s = test.eqI32(s, "alignOf answers 1", 1, alignOf(Vertex));
+  let s = test.eqI32(s, "offsetOf answers the packed offsets", 8, offsetOf(Vertex, "u"));
+  let s = test.eqI32(s, "offsetOf reads the last field", 10, offsetOf(Vertex, "v"));
+  let s = test.eqI32(s, "the constants fold inside a const initializer", 12, VERTEX_SIZE);
+
+  // A packed value stores, copies and writes like the value struct chapter
+  // spells — only the memory placement packs.
+  let a = Vertex { x: 1.5, y: -2.0, u: 40000, v: 7 };
+  let mut b = a;
+  b.u = 3;
+  b.x = 0.25;
+  let s = test.eqBool(s, "a copy is field-wise and independent", true, a.u == 40000 && a.x == 1.5);
+  let s = test.eqBool(
+    s,
+    "the copy carries its own fields",
+    true,
+    b.u == 3 && b.x == 0.25 && b.v == 7,
+  );
+
+  // A fixed array over a packed element stores at the packed stride.
+  let mut pair: [Vertex; 2] = [a, a];
+  pair[1].v = 9;
+  let s = test.eqBool(
+    s,
+    "a fixed array's elements sit at the packed stride",
+    true,
+    pair[0].v == 7 && pair[1].v == 9 && pair[1].u == 40000,
+  );
+
+  // The zero-copy view: field access reads and writes the packed bytes at
+  // the compile-time offsets; creation moves the Bytes binding, the
+  // observing reads stay legal.
+  let mut hdr = b"\x02\x01\x02\x64\x00\x00\x00\xFF\xAB\xCD";
+  let v = Hdr.view(hdr, 0);
+  let s = test.eqI32(s, "a view reads its fields at the packed offsets", 2, v.a);
+  let s = test.eqI32(s, "an unaligned u16 loads byte-exact", 513, v.b as i32);
+  let s = test.eqI32(s, "an unaligned u32 loads byte-exact", 100, v.c as i32);
+  let mut v = v;
+  v.b = 513;
+  v.c = 100000;
+  let s = test.eqI32(s, "a view's write reads back through the view", 100000, v.c as i32);
+  let s = test.eqI32(s, "the write lands in the bytes little-endian", 160, hdr.get(3));
+  let s = test.eqI32(s, "the written word's high byte rides too", 134, hdr.get(4));
+  let s = test.eqI32(s, "the untouched neighbor keeps its byte", 171, hdr.get(8));
+
+  // f16 and bf16: storage-only scalars riding the two-byte slots.
+  let s = test.eqI32(s, "fromF32 rounds to the 16-bit pattern", 0x3800, f16.fromF32(0.5).toBits());
+  let s = test.eqBool(s, "toF32 widens exactly", true, f16.fromBits(0x3C00).toF32() == 1.0);
+  let s = test.eqI32(
+    s,
+    "bf16 carries the f32 word's high half",
+    0x3F00,
+    bf16.fromF32(0.5).toBits(),
+  );
+  let mut xs: Array[f16] = [];
+  xs.push(f16.fromBits(0x0400));
+  xs.push(f16.fromF32(-0.5));
+  let s = test.eqI32(s, "the half slots hold their patterns", 0xB800, xs[1].toBits());
+  let s = test.eqI32(s, "the array answers its length", 2, xs.len());
+
+  // A packed struct's f16/bf16 fields are two-byte members at their packed
+  // offsets — size 5, align 1, no padding.
+  let s = test.eqI32(s, "the half members pack tight", 5, sizeOf(Rec));
+  let s = test.eqI32(s, "the half member sits one byte in", 1, offsetOf(Rec, "half"));
+  let mut r = Rec { tag: 7, half: f16.fromF32(1.5), other: bf16.fromBits(0xC000) };
+  let s = test.eqBool(s, "a half field reads back through toF32", true, r.half.toF32() == 1.5);
+  let s = test.eqI32(s, "a bf16 field keeps its pattern", 0xC000, r.other.toBits());
+  r.half = f16.fromF32(-0.5);
+  r.other = bf16.fromF32(2.0);
+  let s = test.eqI32(s, "the half fields write through", 0x4000, r.other.toBits());
+  let s = test.eqI32(s, "the byte neighbor keeps its value", 7, r.tag);
+
+  println(test.report(s));
+  test.exitCode(s)
+}

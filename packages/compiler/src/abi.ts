@@ -49,7 +49,7 @@
  */
 
 import type { ParamDefault, RhoType } from "./types.js";
-import { valueStructMembers } from "./types.js";
+import { alignTo, TYPE_TAG_OFFSET, valueStructMembers } from "./types.js";
 import { FLAT_SLOT_BUDGET } from "./canonical.js";
 
 /**
@@ -68,11 +68,14 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * the minor), 1.4 the `fn` VALUE kind — a closure crossing out to the
  * host as its registration pair (the boundary thunk's table slot plus the
  * environment pointer), with the `rho_invoke` / `rho_js_release`
- * specification exports beside it. The numbering law is frozen at
- * spec/abi.md's chapter 1.
+ * specification exports beside it, 1.5 the `handle` VALUE kind (the
+ * handle face's receiver edge), and 1.6 the alphabet's next growth, the
+ * `array-packed` kind (edge 22), the packed-element array an
+ * `Array[S]` over a `#[repr(packed)]` struct crosses OUT through
+ * (item 130). The numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 5;
+export const RHO_ABI_MINOR = 7;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -253,6 +256,7 @@ export const ABI_VALUE_KIND_CODES = {
    */
   set: 19,
   /**
+  /**
    * An `fn` value — a closure crossing OUT to the host. The wasm wire rides
    * TWO i32 slots at the signature position: the boundary thunk's funcref
    *-table slot (the uniform `(env, args) -> i32` trampoline one per fn
@@ -288,6 +292,25 @@ export const ABI_VALUE_KIND_CODES = {
    * reader.
    */
   handle: 21,
+  /**
+   * `Array[T]` over a `#[repr(packed)]` struct — the item-130 storage law:
+   * the module's own inline group array whose elements sit at the PACKED
+   * byte stride (element i at `data + i * size`, bytes little-endian, no
+   * padding — exactly the field-by-field encoding). The payload is ONE
+   * u32, the element's packed byte size (the array's element stride —
+   * `sizeOf(T)`; a 1,000-entry `Array[Vertex]` at 12 bytes each is a
+   * 12,000-byte buffer). JavaScript maps it to a `Uint8Array` of
+   * `len * size` bytes, copied out — the buffer the GPU upload path hands
+   * to a host with no serialization. The kind crosses OUT only (a result,
+   * or an extern parameter riding the same direction): the boundary has no
+   * door that builds the module's packed-element array shape, so a
+   * parameter position refuses naming the cure (`Bytes` in, elements
+   * written through the module's own calls). 1.6's addition (the minor
+   * rides from 1.5 — master's `fn` and `handle` kinds took edges 20 and
+   * 21 while this lane was in flight), refused by name on an older
+   * reader.
+   */
+  "array-packed": 22,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -404,6 +427,17 @@ export type RhoAbiValueType =
     }
   | { kind: "array-string" }
   | {
+      /**
+       * `Array[T]` over a `#[repr(packed)]` struct — the packed-element
+       * group array, element i at `data + i * size` bytes. `size` is the
+       * element's packed byte size (the stride, `sizeOf(T)`); the bytes
+       * are the field-by-field packed encoding, little-endian.
+       */
+      kind: "array-packed";
+      /** The element's packed byte size — the array's element stride in bytes. */
+      size: number;
+    }
+  | {
       /** `Array[T]` over an exported composite element (a struct or tuple). */
       kind: "array-ref";
       /** The element type: a pool `type-ref`, or an inline `tuple`. */
@@ -492,7 +526,7 @@ export type RhoAbiArrayKind = "array-i32" | "array-i64" | "array-f32" | "array-f
 export type RhoAbiCollectionKind = "array-string" | "array-ref" | "map" | "set";
 
 /** True when the value is one of the object-shaped composite kinds. */
-export function isObjectValue(value: RhoAbiValueType): value is Extract<RhoAbiValueType, { size: number }> {
+export function isObjectValue(value: RhoAbiValueType): value is Extract<RhoAbiValueType, { kind: RhoAbiObjectKind }> {
   return (
     value.kind === "struct" ||
     value.kind === "enum" ||
@@ -517,6 +551,40 @@ export function isArrayValue(value: RhoAbiValueType): value is Extract<RhoAbiVal
     value.kind === "array-bool" ||
     value.kind === "array-char"
   );
+}
+
+/**
+ * Whether the resolved boundary value reaches an `array-packed` kind
+ * anywhere (a signature position, a composite field, a payload slot): the
+ * direction law's scan. The packed-element array crosses OUT only — the
+ * boundary has no door that builds the module's packed-element array shape
+ * — so a position the host must BUILD (an export's parameter tree, an
+ * extern's result) refuses naming the cure; a position the host only reads
+ * (an export's result tree, an extern's parameter tree) carries it.
+ */
+export function valueReachesPackedArray(value: RhoAbiValueType): boolean {
+  switch (value.kind) {
+    case "array-packed":
+      return true;
+    case "struct":
+      return value.fields.some((f) => valueReachesPackedArray(f.value));
+    case "tuple":
+      return value.elems.some((e) => valueReachesPackedArray(e.value));
+    case "enum":
+      return value.variants.some((v) => v.payloads.some((p) => valueReachesPackedArray(p.value)));
+    case "option":
+      return valueReachesPackedArray(value.inner);
+    case "result":
+      return valueReachesPackedArray(value.ok) || valueReachesPackedArray(value.err);
+    case "array-ref":
+      return valueReachesPackedArray(value.elem);
+    case "map":
+      return valueReachesPackedArray(value.key) || valueReachesPackedArray(value.value);
+    case "set":
+      return valueReachesPackedArray(value.elem);
+    default:
+      return false;
+  }
 }
 
 /** One export the `rho_abi` section records, with its boundary signature. */
@@ -1089,6 +1157,14 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
       if (elemValue === undefined) return undefined;
       return { kind: "array-ref", elem: elemValue };
     }
+    // Array[T] over a PACKED struct: the packed-element group array —
+    // element i at `data + i * packedSize` bytes, no padding, little-endian,
+    // so the raw data region IS the field-by-field encoding. The kind
+    // records the element's packed byte size (the stride) alone; the
+    // direction law (out only) is the signature walk's, not the kind's.
+    if (elem.kind === "struct" && elem.def.packed === true) {
+      return { kind: "array-packed", size: elem.def.size };
+    }
     return undefined;
   }
   if (nested) {
@@ -1199,13 +1275,22 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
       if (type.def.slice !== undefined) return undefined;
       const members = valueStructMembers(type.def);
       if (members.length === 0 || members.length > FLAT_SLOT_BUDGET) return undefined;
+      // A PACKED def lays its field offsets out from 0 (the packed law — no
+      // header, no padding); the flat record is the heap FORM like every
+      // value struct's, so the packed offsets rebase to the object form's
+      // +12 and the size grows by the same header, 8-rounded — the record
+      // names where the fields sit if the value ever takes the object form,
+      // while the wire itself speaks the flat locals either way.
+      const packed = type.def.packed === true;
+      const rebase = (offset: number): number => (packed ? offset + TYPE_TAG_OFFSET + 4 : offset);
       const fields: RhoAbiStructField[] = [];
       for (const field of type.def.fields) {
         const value = boundaryAbiValueWalk(field.type, true, active);
         if (value === undefined) return undefined;
-        fields.push({ name: field.name, offset: field.offset, value });
+        fields.push({ name: field.name, offset: rebase(field.offset), value });
       }
-      return { kind: "struct", name: type.def.name, size: type.def.size, tag: type.def.typeId, fields };
+      const size = packed ? alignTo(type.def.size + TYPE_TAG_OFFSET + 4, 8) : type.def.size;
+      return { kind: "struct", name: type.def.name, size, tag: type.def.typeId, fields };
     }
     const value = boundaryAbiValueWalk(type, true, active);
     return value !== undefined && (value.kind === "struct" || value.kind === "tuple") ? value : undefined;
@@ -1888,6 +1973,11 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       ) {
         return { kind: name };
       }
+      if (name === "array-packed") {
+        const size = readU32();
+        if (size === 0) refuse("an array-packed edge names the element's packed byte size, and 0 is not a size");
+        return { kind: "array-packed", size };
+      }
       if (name === "tuple") {
         const tupleName = readName();
         const size = readU32();
@@ -2127,6 +2217,11 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     ) {
       return { kind: name };
     }
+    if (name === "array-packed") {
+      const size = readU32();
+      if (size === 0) refuse("an array-packed edge names the element's packed byte size, and 0 is not a size");
+      return { kind: "array-packed", size };
+    }
     if (name === "tuple") {
       const tupleName = readName();
       const size = readU32();
@@ -2182,7 +2277,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     }
     if (name === undefined) {
       if (code >= 128) refuse(`boundary value kind ${code} is in the refused range (128..255)`);
-      refuse(`reserved boundary value kind ${code} (22..127 is reserved)`);
+      refuse(`reserved boundary value kind ${code} (23..127 is reserved)`);
     }
     refuse(`boundary value kind ${code} is a pool node kind — a signature carries it through 'type-ref'`);
   }

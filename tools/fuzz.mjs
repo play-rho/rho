@@ -2593,10 +2593,14 @@ function specInt(v, spec) {
 function specF64(v, spec) {
   // With a .prec knob the fixed form is toFixed's twin (plus the snap); with
   // NO precision knob the piece goes through the shortest round-trip string
-  // form (1.0 prints as "1", 9.999 as "9.999") — the generator's grid keeps
-  // every value inside the plain-decimal range both spellings agree on.
-  let s = spec.prec !== undefined ? v.toFixed(spec.prec) : String(v);
-  if (/^-0(?:\.0+)?$/.test(s)) s = s.slice(1); // the snap: rounded zero drops the minus
+  // form in the Rust-Debug-like layout — an integral value carries its
+  // trailing .0 (2.0, -0.0; 3.5 keeps its fraction, spec/reference/
+  // statements.md's float layout law; String(1.0) is "1", which is not that
+  // layout). The generator's grid keeps every value inside the
+  // plain-decimal range both spellings agree on.
+  let s = spec.prec !== undefined ? v.toFixed(spec.prec) : Object.is(v, -0) ? "-0.0" : String(v);
+  if (spec.prec === undefined && /^-?\d+$/.test(s)) s += ".0";
+  if (spec.prec !== undefined && /^-0(?:\.0+)?$/.test(s)) s = s.slice(1); // the snap: a .prec-rounded zero drops the minus (the shortest form keeps it: -0.0)
   const neg = s.startsWith("-");
   return specPadNum((neg ? "" : spec.plus ? "+" : "") + s, spec);
 }
