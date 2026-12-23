@@ -282,10 +282,13 @@ describe("the alloc log counts the copies", () => {
       }
     `);
     assert.equal(ret, 4);
-    // Exactly four blocks live and die here: P and its three clones. The
-    // string is retained at every copy (immutable, so sharing IS the deep
-    // copy) — a copied string would show as seven.
-    assert.equal(tombs, 4);
+    // Three blocks live and die here: the three clones. The source P itself
+    // dissolves into frame slots (the escape promotion's whole-value move
+    // widening: its value only feeds field reads and the clone calls' arg
+    // copies), so its block never exists — before the widening this was
+    // four. The string is retained at every copy (immutable, so sharing IS
+    // the deep copy) — a copied string would still show as seven.
+    assert.equal(tombs, 3);
   });
 
   it("the copy owns a fresh element buffer: two structs, two buffers", async () => {
@@ -298,9 +301,11 @@ describe("the alloc log counts the copies", () => {
       }
     `);
     assert.equal(ret, 20);
-    // Four blocks: the two structs and TWO element buffers — a shallow copy
-    // of the array field would tomb three.
-    assert.equal(tombs, 4);
+    // Three blocks: the clone's struct, the ORIGINAL element buffer, and the
+    // clone's OWN fresh buffer — a shallow copy of the array field would
+    // tomb two. The source struct h dissolves into frame slots (the escape
+    // promotion's whole-value move widening; before it this was four).
+    assert.equal(tombs, 3);
   });
 
   it("the copy's Map answers after the original's death, its elements its own", async () => {

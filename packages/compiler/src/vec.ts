@@ -593,11 +593,12 @@ function recognize(
   let accStore: Extract<IrInstr, { k: "storeLocal" }> | undefined;
   for (let p = stepPos - 1; p >= 0; p--) {
     const ins = body[p]!;
+    const w = writerOf(ins);
     if (ins.k === "storeLocal" && ins.dst !== k) {
       accStore = ins;
       break;
     }
-    if (ins.dst !== undefined && stepChain.has(ins.dst)) continue;
+    if (w !== undefined && stepChain.has(w)) continue;
     break; // an instruction outside the step's chain: the shape is not a
     // pure accumulate-then-step body
   }

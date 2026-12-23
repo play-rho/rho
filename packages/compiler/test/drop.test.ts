@@ -565,7 +565,14 @@ describe("drop hooks: the byte-identity law", () => {
   // section carries, and each pin's status main carries the `_start`
   // wrapper's `proc_exit` — one count byte plus the 12-char
   // `wasi-streams` name — the same +13 on all four, hashes recomputed on
-  // the composite with that mover named.
+  // the composite with that mover named. The item-99 hoist widenings
+  // (stage B's header-neutral kinds and stage C's per-receiver alias
+  // judge, commit 5fe19633) then moved only the strings pin
+  // (8844 → 8858, +14): the keys-loop body's map reads now carry the
+  // widened hoist's header/receiver claims, a few hoisted-load setup
+  // pairs around an otherwise unchanged walk; trivial, structs and weak
+  // hold (no qualifying loop shape). Hash recomputed on the composite
+  // with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "d954f7d27aeb8a750fa049a715ae2c801ab7fe851fb359acb39662af2ca42000" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -612,7 +619,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8844, sha256: "d8306a7d82f07b002ffe515bdbe83a1a278bf8ea8d94f11dab6e45bf18015ef9" },
+`, bytes: 8858, sha256: "ea361f47baff3d12a0a962c41faa54f05fd0880b840357fe8647de21abfa12c6" },
   ];
 
   for (const pin of PINS) {
