@@ -21,6 +21,11 @@ import {
   NarrowLaw,
 } from "../ir.js";
 import {
+  ARRAY_BYTE_TYPE_TAG,
+  ARRAY_HALF_TYPE_TAG,
+  ARRAY_HEAP_TYPE_TAG,
+  ARRAY_TYPE_TAG,
+  ARRAY_WIDE_TYPE_TAG,
   ClosureDef,
   FnType,
   RhoType,
@@ -286,6 +291,38 @@ export function arrayElemSuffix(type: RhoType | undefined): string {
     if (layout !== undefined) return layout.suffix;
   }
   return slotSuffix(type);
+}
+
+/**
+ * The runtime type tag an `Array[T]` object carries in its header word: the
+ * tag IS the disposal walk's element width (the walk recycles the element
+ * buffer at cap * the width the tag names), so the decision lives in this one
+ * function beside `arrayElemSuffix` — the same single-sourcing law — and a
+ * call site cannot name an allocation width the walk cannot see. Heap elements
+ * ride the heap-array tag (word-pointer slots, the walk drops each); wide
+ * i64/u64/f64 elements ride their own tag (cap * 8 recycling — the shared
+ * scalar tag would state cap * 4, one class below the block's bump
+ * reservation, stranding it under churn); the half-packed and byte-packed
+ * storage types carry theirs (cap * 2 / cap * 1); everything else is the
+ * plain scalar tag's word slots. Group-typed elements (value structs, fixed
+ * arrays, inline enums) share the plain tag: their stride is never below one
+ * word, so the walk's cap * 4 statement stays at or below the true capacity
+ * (see grouparray.ts).
+ */
+export function arrayElemTag(elem: RhoType | undefined, elemHeap: boolean): number {
+  if (elem !== undefined && elemHeap) return ARRAY_HEAP_TYPE_TAG;
+  if (elem !== undefined) {
+    if (isWideSlotElem(elem)) return ARRAY_WIDE_TYPE_TAG;
+    if (isHalfFloat(elem)) return ARRAY_HALF_TYPE_TAG;
+    if (isByteType(elem)) return ARRAY_BYTE_TYPE_TAG;
+  }
+  return ARRAY_TYPE_TAG;
+}
+
+/** Whether the type's Wasm representation is one of the 8-byte slots (i64, u64, f64). */
+function isWideSlotElem(type: RhoType): boolean {
+  const wasm = wasmOf(type);
+  return wasm === "i64" || wasm === "f64";
 }
 
 /**
