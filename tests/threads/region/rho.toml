@@ -1,0 +1,11 @@
+# The shared-region knob's proof program: this directory's manifest spells
+# the tier AND the region size — `shared-region-bytes = 8192` doubles the
+# phase-1 default, and the program's cells live past 4096 to prove the
+# reservation is real. The parent directory's proofs stay at the default.
+[package]
+name = "threads-region-bytes"
+version = "0.1.0"
+
+[build]
+features = ["threads"]
+shared-region-bytes = 8192

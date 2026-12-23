@@ -162,6 +162,31 @@ frame. Boxed enums and tuples: tuples already ride the zero-heap group
 shapes; boxed `allocEnum` values are the widening path, not this pass's
 shape.
 
+## The threads build's shared region
+
+A threads build (`[build].features = ["threads"]`) reserves one more
+region between the static data and the bump heap: the **shared region**,
+a fixed-size, zero-initialized, immortal block whose first address
+`std/atomic`'s `regionBase()` answers. THE THREADS DESIGN LAW puts it
+there: rho heap objects — strings, structs, closures — are single-threaded
+forever (their RC headers are plain words no second thread may touch), so
+the only bytes that ever cross threads are the RAW scalars a program
+places in this region through std/atomic's primitives and the patterns
+built on them (the handoff, the generation counter, the barrier).
+Nothing the allocator hands out can overlap it and nothing frees it, so
+an address taken once stays valid for the module's whole life on every
+instance sharing the memory. The default size is 4096 bytes — an address
+space the deterministic proofs and std/parallel's coordination cells fit
+in with room to spare — and `shared-region-bytes` in `[build]` (the
+compiler API's `EmitOptions.sharedRegionBytes`) spells a larger one: an
+8-aligned integer of at least 16 bytes (16 keeps std/parallel's
+coordination block addressable), reserved as static data, so the initial
+memory auto-fits over it and a region the memory limits cannot hold
+refuses through the ordinary layout error naming the page count. The key
+without the `threads` feature refuses too — a region exists only where a
+shared memory does. A threads build without the key is byte-identical to
+the unspelled shape.
+
 ## Static closures: the immortal closure pool
 
 A non-capturing closure is the one heap shape whose object carries no

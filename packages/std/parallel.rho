@@ -11,9 +11,10 @@
 /// its data into the shared region as plain words, the workers map their
 /// own disjoint part of each chunk, main copies the chunk back out, and
 /// per-worker partials ride cells main folds in worker-id order. The lane
-/// is chunked: the region is 4 KiB (the emitter's constant — see the
-/// capacity note at the bottom), so an array bigger than the data area
-/// moves through it chunk by chunk under one protocol.
+/// is chunked: the region is 4 KiB by default (the emitter constant —
+/// see the capacity note at the bottom; `[build] shared-region-bytes`
+/// spells a larger one), so an array bigger than the data area moves
+/// through it chunk by chunk under one protocol.
 ///
 /// THE LAWS (why the answer is deterministic). The split is a pure
 /// function of (len, workers): worker id w always owns exactly the same
@@ -101,9 +102,12 @@
 /// `#![requires(threads)]` refuses cleanly on a threads-off build with
 /// E0213 at the attribute.
 ///
-/// CAPACITY AND THE MEASURED CROSSOVER. The region is 4 KiB; the
-/// coordination block below `dataBase()` leaves 4080 bytes — 1020 i32/f32
-/// slots or 508 i64/f64 slots per chunk. The lab record
+/// CAPACITY AND THE MEASURED CROSSOVER. The region is 4 KiB by default;
+/// the coordination block below `dataBase()` leaves 4080 bytes — 1020
+/// i32/f32 slots or 508 i64/f64 slots per chunk — and a workload that
+/// wants more per chunk spells `[build] shared-region-bytes` (an 8-aligned
+/// byte count of at least 16; the emitter reserves the region as static
+/// data, so the memory auto-fits over it). The lab record
 /// (lab/results/threads2-parallel.json, the probe behind this unit)
 /// measures the chunked lane against the serial loop: at a trivial
 /// per-element kernel the copy protocol dominates (the pooled run is
@@ -232,8 +236,9 @@ pub fn chunkLen(len: i32, cap: i32, chunk: i32) -> i32 {
 /// The first address of the program's data area in the shared region: the
 /// sixteen bytes below it are this unit's coordination block (the chunk
 /// sequence, the arrival count, the done flag, the published count), so a
-/// program's own cells and chunk payload start here. The region holds 4096
-/// bytes in all, leaving 4080 per program; an address taken once is valid
+/// program's own cells and chunk payload start here. The region holds
+/// 4096 bytes by default (`[build] shared-region-bytes` spells more),
+/// leaving 4080 per program at the default; an address taken once is valid
 /// for the module's whole life (the region is immortal, std/atomic's law).
 #[cfg(threads)]
 pub fn dataBase() -> i32 {

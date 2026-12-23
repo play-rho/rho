@@ -1,0 +1,39 @@
+// The shared-region knob's run proof: this program's manifest spells
+// `shared-region-bytes = 8192`, and every cell it uses sits PAST the
+// phase-1 default's 4096 bytes — the workers add their shares into
+// cells at +6000 and +6144, and main totals and checks them exactly.
+// Under the default region the addresses would be the heap's own (the
+// region's addresses are the program's discipline — no bounds check
+// names the region), so an exact total here is the reservation being
+// real: eight kilobytes of immortal shared memory, the pool working in
+// its far half.
+import "std/atomic";
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let mut i = 0;
+  while i < 1000 {
+    atomic.addI32(base + 6000, 1);
+    atomic.addI64(base + 6144, 3i64);
+    i += 1;
+  }
+  atomic.storeI32(base + 6208 + workerId * 4, 1);
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  while atomic.loadI32(base + 6208) == 0 {}
+  while atomic.loadI32(base + 6212) == 0 {}
+  let adds = atomic.loadI32(base + 6000);
+  let threes = atomic.loadI64(base + 6144);
+  print("adds=${adds} threes=${threes}");
+  if adds != 2000 {
+    return 1;
+  }
+  if threes != 6000i64 {
+    return 1;
+  }
+  0
+}

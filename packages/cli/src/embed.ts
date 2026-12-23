@@ -101,6 +101,7 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     oom: build.oom,
     ...(build.initialPages !== undefined ? { initialPages: build.initialPages } : {}),
     ...(build.maxPages !== undefined ? { maxPages: build.maxPages } : {}),
+    ...(build.sharedRegionBytes !== undefined ? { sharedRegionBytes: build.sharedRegionBytes } : {}),
     ...(build.fixedMemory ? { fixedMemory: true } : {}),
     ...(build.stackBudget !== undefined
       ? { stackBudget: build.stackBudget === 0 ? false : build.stackBudget }
@@ -898,7 +899,7 @@ export function rhoModuleSurface(
  */
 export function generateModuleDeclarations(
   wasm: Uint8Array,
-  opts?: { moduleName?: string; generator?: string },
+  opts?: { moduleName?: string; generator?: string; asyncMain?: boolean },
 ): string | undefined {
   const skipped: string[] = [];
   // `includeMain` opts the module's own `main` entry into the walk: the ABI
@@ -980,6 +981,17 @@ export function generateModuleDeclarations(
   // `main` rides the walk itself (`includeMain`): the section declares it
   // like any other export, in the section's own order.
 
+  if (opts?.asyncMain === true) {
+    // The worker pool's main: the host's wrapper (the bundler plugin's
+    // `workers` option) joins the pool after a successful run and
+    // terminates it on a failed one, so main's runtime shape is async —
+    // the declared type says so.
+    lines.push("/**");
+    lines.push(" * Runs the program body and returns its status — ASYNC: the worker");
+    lines.push(" * pool joins after a successful run (0) and terminates on a failed");
+    lines.push(" * or thrown one, so the promise settles after the workers' verdicts.");
+    lines.push(" */");
+  }
   if (methods.length > 0) lines.push("");
   for (const method of methods) {
     const paramTaken = new Set<string>();
@@ -994,7 +1006,8 @@ export function generateModuleDeclarations(
         return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${t}`;
       })
       .join(", ");
-    lines.push(`export declare const ${method.name}: (${params}) => ${method.result};`);
+    const result = opts?.asyncMain === true && method.name === "main" ? `Promise<${method.result}>` : method.result;
+    lines.push(`export declare const ${method.name}: (${params}) => ${result};`);
   }
   lines.push(
     "/** The trap law's answer after a trapped call: the trap record's kind",
@@ -1019,7 +1032,12 @@ export function generateModuleDeclarations(
  * tree everywhere. The file only appears when its text changes, so
  * watch-mode rebuilds stay quiet.
  */
-export function writeModuleDeclarations(file: string, wasm: Uint8Array, generator: string): void {
+export function writeModuleDeclarations(
+  file: string,
+  wasm: Uint8Array,
+  generator: string,
+  asyncMain = false,
+): void {
   const dir = path.dirname(file);
   const bundled = builtinStdRoot();
   const installed = installedStdRoot(dir);
@@ -1029,7 +1047,7 @@ export function writeModuleDeclarations(file: string, wasm: Uint8Array, generato
     if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) return;
   }
   const moduleName = path.basename(file, ".rho");
-  const dts = generateModuleDeclarations(wasm, { moduleName, generator });
+  const dts = generateModuleDeclarations(wasm, { moduleName, generator, ...(asyncMain ? { asyncMain: true } : {}) });
   if (dts === undefined) return;
   const dtsPath = `${file}.d.ts`;
   const existing = (() => {

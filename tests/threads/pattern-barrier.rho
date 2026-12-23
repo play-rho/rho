@@ -1,0 +1,67 @@
+// The barrier pattern's two-worker proof: a reusable, sense-reversing
+// barrier over three rounds, with a DATA DEPENDENCE that makes an early
+// release visible. Each worker adds 1 to the round-1 counter before the
+// round-1 barrier; after it releases, each reads that counter and adds
+// ten times the value to the round-2 counter; after round 2, each adds
+// a hundred times ITS round-2 read to the round-3 counter. The barrier's
+// law — nobody passes a round before every party arrived — forces every
+// read to see the completed counter: r1 = 2, r2 = 20 + 20 = 40, and
+// r3 = 4000 + 4000 = 8000, exactly, whatever the interleaving. A barrier
+// that released round 1 early would let one worker read r1 = 1 and the
+// later counters would say 30 or 10 instead of 40. Three rounds through
+// the SAME laid-out barrier pin the reuse: the callers carry each
+// round's answered sense into the next, the sense flips 0 -> 1 -> 0 -> 1,
+// and both workers finish carrying the same fresh sense (1) — a barrier
+// that could not be re-entered would deadlock round 2 and the run would
+// hang, not merely answer wrong.
+import "std/atomic";
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let barrier = base + 0;
+  let mut sense = 0;
+  let mut round = 0;
+  while round < 3 {
+    if round == 0 {
+      atomic.addI32(base + 12, 1);
+    } else {
+      if round == 1 {
+        let r1 = atomic.loadI32(base + 12);
+        atomic.addI32(base + 16, r1 * 10);
+      } else {
+        let r2 = atomic.loadI32(base + 16);
+        atomic.addI32(base + 20, r2 * 100);
+      }
+    }
+    sense = atomic.barrierWait(barrier, sense);
+    round += 1;
+  }
+  atomic.storeI32(base + 24 + workerId * 4, sense);
+  atomic.storeI32(base + 32 + workerId * 4, 1);
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  // The layout lands after the pool spawned: a worker reaching the
+  // barrier first parks on the fresh parties cell until this store
+  // wakes it — the pattern's own init law.
+  atomic.barrierInit(base + 0, 2);
+  while atomic.loadI32(base + 32) == 0 {}
+  while atomic.loadI32(base + 36) == 0 {}
+  let r1 = atomic.loadI32(base + 12);
+  let r2 = atomic.loadI32(base + 16);
+  let r3 = atomic.loadI32(base + 20);
+  let s0 = atomic.loadI32(base + 24);
+  let s1 = atomic.loadI32(base + 28);
+  let sense = atomic.loadI32(base + 4);
+  print("r=${r1},${r2},${r3} senses=${s0},${s1} sense=${sense}");
+  if r1 != 2 || r2 != 40 || r3 != 8000 {
+    return 1;
+  }
+  if s0 != 1 || s1 != 1 || sense != 1 {
+    return 1;
+  }
+  0
+}

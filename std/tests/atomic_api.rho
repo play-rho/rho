@@ -4,7 +4,9 @@
 // (sub, and, or, xor, xchg), the cas hit and miss answers, the i64
 // family wide, and the poll/notify pairs answered on the caller's own
 // thread (poll's not-equal fast path in both widths, notify's zero
-// waiters).
+// waiters). The pattern library rides the same driver: the handoff's
+// woken count, the generation wait's fast path in both widths, and the
+// barrier's single-party rounds flipping the sense each time.
 //
 // The dual-arm shape: the real driver is the #[cfg(threads)] arm (run by
 // tools/threads.test.mjs under the tier's declaration); a default build
@@ -51,5 +53,20 @@ fn main() -> i32 {
   println("poll=${notEqual} woke=${woke} pollW=${notEqualW}");
   let rawHandle = atomic.rawI32(base + 0);
   println("raw=${rawHandle.address() == base} load=${rawHandle.load()}");
+  // The pattern library's single-threaded laws: the handoff answers its
+  // woken count (zero waiters here), the generation wait answers through
+  // the fast path in both widths, and the barrier releases a single party
+  // every round (the one arriver is always the last).
+  let handed = atomic.handoffI32(base + 64, 41, 1);
+  let handedW = atomic.handoffI64(base + 72, 4242i64, 1);
+  let fresh = atomic.waitPastI32(base + 64, 0);
+  let freshW = atomic.waitPastI64(base + 72, 0i64);
+  let missed = atomic.waitPastI32(base + 64, 999);
+  println("hand=${handed} handW=${handedW} gen=${fresh} genW=${freshW} missed=${missed}");
+  atomic.barrierInit(base + 80, 1);
+  let s1 = atomic.barrierWait(base + 80, 0);
+  let s2 = atomic.barrierWait(base + 80, s1);
+  let s3 = atomic.barrierWait(base + 80, s2);
+  println("barrier=${s1},${s2},${s3} parties=${atomic.loadI32(base + 88)}");
   0
 }

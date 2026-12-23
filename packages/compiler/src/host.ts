@@ -258,6 +258,15 @@ export function wasiImports(
 } {
   let memory: WebAssembly.Memory | undefined;
   let decoder = new TextDecoder();
+  /**
+   * One span of the module's linear memory, in a shape TextDecoder
+   * accepts: a view over a SHARED buffer — the threads build's memory,
+   * whose buffer reads back as a SharedArrayBuffer — is refused by
+   * decode's own law ("must not be shared"), so a span over one copies
+   * before the decode. A plain memory's spans stay zero-copy subarrays.
+   */
+  const decodable = (bytes: Uint8Array<ArrayBufferLike>, start: number, end: number): Uint8Array<ArrayBuffer> =>
+    bytes.buffer instanceof SharedArrayBuffer ? bytes.slice(start, end) : bytes.subarray(start, end) as Uint8Array<ArrayBuffer>;
   // Views over the module's linear memory, cached across calls and refreshed
   // only when growing the memory replaces the buffer behind `memory.buffer`.
   let cachedBuffer: ArrayBuffer | undefined;
@@ -325,7 +334,7 @@ export function wasiImports(
         const len = view.getUint32(iovs + i * 8 + 4, true);
         if (ptr + len > size) return EBADF;
         // A character cut in two by an iovec boundary is finished by the next one.
-        text += decoder.decode(bytes.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });
+        text += decoder.decode(decodable(bytes, ptr, ptr + len), { stream: i < iovsLen - 1 });
         total += len;
       }
       view.setUint32(nwritten, total, true);
@@ -820,7 +829,7 @@ export async function instantiateRho(
   wasm: BufferSource | Uint8Array<ArrayBufferLike>,
   write: WasiWrite = () => {},
   read: WasiRead = () => null,
-  opts?: { oomHook?: boolean } & HostImports,
+  opts?: { oomHook?: boolean; memory?: WebAssembly.Memory } & HostImports,
 ): Promise<WebAssembly.Instance> {
   // `bytes` must stay an ArrayBuffer-backed view for `WebAssembly.instantiate`
   // (a `BufferSource`); see the widening note above for the one cast's reason.
@@ -921,8 +930,23 @@ export async function instantiateRho(
   const sharedLimits = readSharedMemoryImport(bytes);
   let importsForInstantiate = host.imports;
   if (sharedLimits !== undefined) {
-    const shared = new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true });
-    importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: shared } };
+    // The host may hand its OWN shared memory (the worker pool's — the
+    // object its workers already hold) instead of letting this loader
+    // create one; a mismatch with the import's limits is a refused
+    // instantiation the engine's validation names anyway. No shared
+    // import and a memory given is a refused option — the memory would
+    // never be bound, and a knob that silently did nothing would be a
+    // typo wearing a name.
+    if (opts?.memory !== undefined) {
+      importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: opts.memory } };
+    } else {
+      const shared = new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true });
+      importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: shared } };
+    }
+  } else if (opts?.memory !== undefined) {
+    throw new Error(
+      "instantiateRho: opts.memory names a memory this module does not import — the module was not built with the threads feature (a shared memory to bind), so there is no rho.memory to hand",
+    );
   }
   const { instance } = await WebAssembly.instantiate(bytes, importsForInstantiate);
   host.attach(instance);

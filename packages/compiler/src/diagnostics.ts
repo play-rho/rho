@@ -1088,6 +1088,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source: "struct S { a: i32 }\nfn make[T](v: T) -> T { v }\nfn main() -> i32 { 0 }",
       libInstantiate: ["make[S]"],
+    },
+  },
+  {
+    code: "E0244",
     name: "const-generic-argument",
     phase: "type checker",
     family: "const generic arguments",

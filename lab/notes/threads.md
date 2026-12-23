@@ -284,26 +284,195 @@ the walls ledger row carries the quiet re-take plan.
 ## The phase plan (what the follow-up lanes build)
 
 - **Phase 2 — landed** (the section above).
-- **Phase 2.5 — the futex patterns.** `pollI32`/`notifyI32` work end to
-  end (the probe matrix's last rows); the patterns worth writing down
-  are the handoff (store-then-notify), the generation counter, and the
-  barrier — all library shapes over the same two primitives, and the
-  landed lane already leans on the handoff and the barrier shapes. A
-  `wait64` twin is a small emitter addition if a wide cell ever needs
-  to park directly.
-- **Phase 3 — the playground's worker story.** The browser embedding of
-  the same protocol: the site's runner spawns workers from the same
-  module bytes with `new Worker` + a shared `WebAssembly.Memory`
-  posted alongside; the glue's probe already refuses by name on an
-  engine without shared memory, and the page needs the COOP/COEP
-  headers story answered (SharedArrayBuffer requires cross-origin
-  isolation) before any UI ships the flag.
-- **Phase 4 — if the numbers ask: worker heaps.** Partitioning the
-  bump heap per worker (a per-instance heap base global the host seeds
-  differently per worker) would lift the no-allocation worker law; it
-  changes the allocator's startup and the free-list ownership model,
-  so it waits for a workload that needs it — the measurement rule
-  (probe first) applies.
+- **Phase 2.5 — landed** (the section below).
+- **Phase 3 — landed** (the section below).
+- **Phase 4 — closed by the probe: the numbers did not ask for worker
+  heaps** (the section below — `lab/threads4/` and
+  `lab/results/threads4-heaps.json`).
+
+## Phase 2.5 — the futex patterns (landed)
+
+The three coordination shapes the lane's protocols kept re-deriving are
+documented library shapes in std/atomic now, each a few primitives wide,
+allocation-free, worker-safe:
+
+- **The handoff** — `handoffI32(addr, v, waiters) -> woken` and the wide
+  twin: store FIRST, then notify, answering the wake count. The order is
+  the pattern's whole law (a wake before the value it announces exists is
+  the lost-wake bug); the waiting half is `pollI32`/`pollI64` itself.
+- **The generation counter** — `waitPastI32(addr, seen) -> fresh` and the
+  wide twin: park past the value the blocking decision read, never a
+  fresh load (parking on a value read after the decision can wait out the
+  very event that answered it — the deadlock the ring's first draft
+  documented). `wait64` itself rode in earlier with the rmw family
+  (item 96's change (4): `pollI64`/`AtomicI64.poll`, the wide cell
+  parking on the i64 word itself), so the wide park predates this phase.
+- **The barrier** — `barrierInit(base, parties)` + `barrierWait(base,
+  sense) -> fresh`: the reusable SENSE-REVERSING shape over three laid-out
+  cells (count, sense, parties). The caller carries each round's answered
+  sense back in — that is what makes the barrier REUSABLE: an arrival is
+  counted for exactly the round its caller is passing through, so a fast
+  party's next-round arrival can never be absorbed by the previous
+  round's reset. The first draft of this note's plain generation-count
+  barrier had exactly that absorption bug (a stale-gen reader's increment
+  eaten by the reset starves the next round — deadlock); the carried
+  sense is the fix, and the classic texts' thread-local sense is the same
+  law spelled per thread.
+
+The proofs (tools/threads.test.mjs, three rounds each through the real
+pool): the handoff's no-lost-wake law is exact — woken + fast-path
+totals exactly one per handoff, whatever the interleaving, and both
+tokens land exact; the generation counter's handshake answers every
+round exactly once per worker (the sums 10+20+30, the last epochs 30,
+the wide round 7 in both cells); the barrier's three rounds through one
+laid-out barrier hold a DATA DEPENDENCE that makes an early release
+visible (r1 = 2, r2 = 40, r3 = 8000 — a worker passing round 1 early
+would read r1 = 1 and the dependent counters would say so). One proof's
+first draft walked into the region's own layout trap — a ready flag at
++12 sat inside the wide cell at +8..16, and the wide waits answered 2^32
+deterministically; the layout law (no i32 flag inside an i64 cell's
+bytes) is the same one workers-claim's 2^32 totals taught, now written
+into the proof's header.
+
+## Phase 3 — the browser embedding (landed)
+
+The same protocol, page-side:
+
+- **The runtime package's worker pool** (`spawnRhoWorkerPool`): the
+  `--workers` law mirrored in browser vocabulary — N in 1..64 over ONE
+  compiled module and ONE shared `WebAssembly.Memory` (the limits read
+  back out of the import section with the compiler host's walk, twin
+  kept in the runtime), workers spawned before the caller runs main,
+  `pool.joined` settling with each worker's verdict, `terminate()` for
+  the failed-main path. The worker script is an inline Blob (no extra
+  asset, no bundler assumptions), its import table deliberately minimal
+  (rho.memory + the WASI trio), and a module importing anything else
+  refuses BY NAME — a JS function cannot cross postMessage, so a module
+  with externs runs its pool from a host that can bind them (the CLI's).
+  The refusals all carry the CLI's texts. The runtime suite pins the
+  laws in-process (the body seam, `rhoPoolWorkerBody`, runs the same
+  task shape on a test double port); the browser legs pin the real
+  spawn.
+- **The playground's threads mode**: a toggle beside the debugger's.
+  On, Run compiles the threads build and the pool runs `workerMain`
+  beside main — the run worker binds the pool's memory
+  (`instantiateRho` gained the option: a host may hand ITS shared
+  memory instead of letting the loader create one), and the pool
+  terminates on every exit path. A page without cross-origin isolation
+  (no `SharedArrayBuffer` — the COOP/COEP response-header law) refuses
+  the toggle with the reason, naming what GitHub Pages cannot send;
+  the local preview already sends the headers on the playground route.
+  The acceptance leg is the site's browser suite: the workers-add proof
+  runs on the page and reads `counter=2000` exactly.
+- **The vite plugin's `workers` option**: `rhoPlugin({ workers: N })`
+  mirrors the CLI's law at the bundler — the same refusals (non-threads
+  module, missing entry, the 1..64 bound), the glue binding
+  `rho.memory` itself (the limits baked from the import's own numbers;
+  a host-provided memory wins), the pool spawned before any export
+  runs, and `main()` wrapped to the lifecycle (join after a successful
+  run, terminate on a failed or thrown one). The served module's
+  declarations say `main(): Promise<...>` — the wrapper's shape. SSR
+  environments load the module without the pool (workers are a browser
+  law). The threads fixture's browser leg runs the whole chain in
+  Chrome and reads `counter=2000`.
+- **One shared-memory decode law fell out of the sharing**: every
+  TextDecoder site over the module's linear memory (the compiler host's
+  WASI shim, the runtime's, the playground's fs shim and panic
+  renderer) copies a span before decoding when the buffer is shared —
+  `decode` refuses a shared-buffer view by its own spec law, and the
+  first threads program that printed died on it. Plain memories keep
+  the zero-copy subarrays.
+
+**The trap record's per-worker half.** A worker that traps filled the
+SHARED record (phase 1's shape), but its verdict carried only the
+engine's bare text ("unreachable"). Now the worker reads its own record
+at trap time and posts it with the verdict, and `rho run` renders the
+per-worker failure the way main's render — located against the compile's
+sources (`worker 1: integer division fault (divisor 0) at
+tests/threads/worker-trap.rho:27:5`). A per-worker COPY of the record
+(the emitter reserving a region per worker id) stays undone on purpose:
+the emitter does not know worker ids, the shared record plus the
+worker-side read gives the diagnosis everything it needs, and a record
+copy would pay bytes for a shape no diagnosis has asked for.
+
+**The pool's readiness signal.** The vite plugin's browser E2E (the
+threads fixture's `counter=2000`) exposed a livelock the site's own leg
+never could: the generated epilogue ran the module's `main` on the PAGE
+thread immediately after `spawnRhoWorkerPool`, and a main that spins on
+worker-produced flags (`while atomic.loadI32(flag) == 0 {}`) never
+yields — while a worker's bootstrap, the Blob URL's script fetch, is the
+main thread's own task. Main starved the fetch; the workers never
+booted; the run hung forever. The playground's threads mode never hit it
+because its main runs on a dedicated execution worker (the page thread
+stays free to service the fetch), and the CLI's `worker_threads` boot
+independently of a busy parent. The fix is a `ready` signal on the pool:
+each worker posts one readiness message after its instantiation (before
+its entry runs), `pool.ready` settles when all are up and rejects with
+the named failure when a worker cannot start, and the epilogue's `main()`
+awaits `ready` before its first call. "Workers are up before main runs"
+is one law for every host now; a worker-thread main has no starvation
+and awaiting there is harmless.
+
+## Phase 4 — closed by the probe: the numbers did not ask for worker heaps
+
+The gated phase's question: does any real data-parallel workload pay
+against the no-allocation worker law? The probe (`lab/threads4/`, record
+`lab/results/threads4-heaps.json`) built the workload whose SHAPE needs
+allocation — per element, the phase-2 kernel's 128-step f32 chain
+truncated and rendered as its decimal digit bytes: the natural spelling
+is a fresh heap string per element (`fmt.i32`), lengths varying 1..7
+with the value — the object-per-element map a worker body cannot run,
+serial by construction (pooling it hands two threads one bump heap).
+
+The answer's legs, all through the real pipeline (calibration healthy at
+1.005, load 26.45 — the record's only claims are its within-record
+ratios, the house method):
+
+- **The workload spells allocation-free, exactly.** Two words per
+  element (the digit count, the value) ride the region; the digit bytes
+  the fold walks are derived by division — and all four variants (the
+  natural serial, the encoded serial, the encoded pool at 2 and at 4
+  workers) print the JS replica's checksum bit for bit
+  (`427509492578251936`). The no-allocation spelling is not a contortion:
+  the digit fold's two-pass division is the same shape the futex
+  patterns' proofs run.
+- **The no-allocation spelling is FASTER than the natural one on one
+  thread**: `enc:serial` 4341.8ms best against `natural:serial` 7328.8ms
+  — the natural shape pays 1.688x for its per-element string churn. The
+  allocation-free law is not the tax here; the allocation is.
+- **The pooled encoded lane still wins at the phase-2 crossover's
+  winning kernel point.** At four workers the encoded workload lands
+  0.906x against its own serial twin (phase 2's pure-f32 map won
+  0.670x there) — the two-word payload's wider copy narrows the win and
+  does not flip it. At two workers it flips (1.186x): the copy-and-
+  handshake tax dominates the smaller pool, the same crossover phase 2
+  drew.
+- **The end-to-end number is the decisive one**: the pooled encoded lane
+  beats the natural allocating program 1.86x (0.537x) at four workers.
+  A workload whose natural shape is allocation-shaped runs FASTER under
+  the no-allocation law in the pool than it does naturally on one
+  thread.
+
+So the partition question closes on the shape as much as the numbers:
+the tax the record names (the two-worker 1.186x) is REGION traffic —
+main's copy-in, the handshake, main's copy-out — and a per-worker heap
+cannot remove it, because the results still have to cross to main as raw
+bytes (RC never crosses a thread is a law that survives any partition).
+What a partition would buy is intra-worker SCRATCH, and no shape in this
+family needs it: the encoded body is locals plus region words. The item
+closes; the probe's numbers are the reason.
+
+**One discovered law rides the probe's record** (its `probe` note): a
+pool program's declared memory maximum must cover BOTH its working set
+and the allocator's geometric grow overshoot. A shared memory carries a
+REQUIRED maximum (the threads proposal's law), the importing host caps
+the memory there, and the grow delta carries half the current size —
+this workload's 8 MiB array request at page 356 asks +307 pages, and
+`memory.grow` refuses the whole delta (356 + 307 > 512), where a serial
+build's defined memory (no maximum) can never be refused. The probe
+spells `[build].max-pages = 1024` (the default 256-page ceiling fails on
+the ~24 MiB working set alone, 512 on the overshoot); the phase-2
+record's max-pages leg is the ceiling path this rides.
 
 ## What phase 1 deliberately does not do
 

@@ -36,6 +36,7 @@ const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
 const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
+const THREADS_FIXTURE = fileURLToPath(new URL("./fixture-threads", import.meta.url));
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 /**
@@ -166,6 +167,62 @@ async function loadBuild(browser, outDir) {
 async function closeBuild({ server, page }) {
   await page.close().catch(() => undefined);
   await server.close();
+}
+
+/**
+ * The workers leg's static server: the same file server with the
+ * cross-origin-isolation headers on every response — `SharedArrayBuffer`
+ * exists only in an isolated page, and the pool's memory is one. Same-origin
+ * subresources only, so `require-corp` costs the page nothing.
+ */
+async function startIsolatedServer(root) {
+  const server = createServer((request, response) => {
+    const file = resolveFile(root, request.url ?? "/");
+    if (file === null) {
+      response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      response.end("Not found");
+      return;
+    }
+    response.writeHead(200, {
+      "Content-Type": MIME[extname(file)] ?? "application/octet-stream",
+      "Cache-Control": "no-store",
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+    });
+    createReadStream(file).pipe(response);
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      }),
+  };
+}
+
+/** loadBuild over the isolated server: the workers leg's page holds a
+ * SharedArrayBuffer-backed memory, the pool's whole mechanism. */
+async function loadBuildIsolated(browser, outDir) {
+  writeLoaderPage(outDir);
+  const server = await startIsolatedServer(outDir);
+  let page;
+  try {
+    page = await browser.open({ url: `${server.origin}/` });
+    await page.waitFor("document.documentElement.dataset.ready === 'true'", 30000);
+    await page.waitFor("window.crossOriginIsolated === true", 30000);
+    const failure = await page.evaluate("window.__error ?? null");
+    assert.equal(failure, null, `the built module failed to instantiate in the page:\n${failure}`);
+    return { server, page };
+  } catch (error) {
+    await page?.close().catch(() => undefined);
+    await server.close();
+    throw error;
+  }
 }
 
 /** The emitted `app` wasm asset's file name in a build output. */
@@ -306,6 +363,36 @@ describe("@play-rho/vite-plugin in a browser", () => {
         assert.equal(report.leaks, 0, "liveObjects() === 0 after main");
         assert.ok(report.wasmUrl !== null, "the wasm asset was fetched by its build URL");
         assert.equal(report.wasmUrl.endsWith(wasmAssetName(outDir)), true, report.wasmUrl);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await closeBuild(loaded);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the workers option spawns the pool in the page and main joins after exactly 2N", { skip }, async () => {
+    // The `--workers` law's browser leg, end to end: the threads fixture
+    // builds with rhoPlugin({ workers: 2 }), the page's module spawns the
+    // runtime package's pool over its own shared memory at import (before
+    // any export runs), and the fixture's top-level main() joins it — the
+    // printed total reads EXACTLY 2000, the two workers' thousand atomic
+    // adds each, whatever the interleaving. The page is cross-origin
+    // isolated (the server sends COOP/COEP): the SharedArrayBuffer the
+    // pool shares is a response-header law, the same one GitHub Pages
+    // cannot satisfy.
+    const outDir = await buildApp(THREADS_FIXTURE, join(THREADS_FIXTURE, "index.ts"), { workers: 2 });
+    try {
+      const loaded = await loadBuildIsolated(browser, outDir);
+      try {
+        const { page } = loaded;
+        // The fixture's index.ts awaited main() at import: the pool's
+        // verdicts are in, the totals exact, before this read.
+        const report = await page.evaluate("window.__mod.results");
+        assert.equal(report.printed, "counter=2000\n", `printed: ${JSON.stringify(report.printed)}`);
+        assert.equal(report.status, 0, "main() answered 0");
+        assert.equal(report.leaks, 0, "liveObjects() === 0 after the joined run");
         assert.deepEqual(page.problems, []);
       } finally {
         await closeBuild(loaded);

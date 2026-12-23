@@ -496,6 +496,90 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the boundary table: a trait object crosses no host boundary in 0.1 (the
   export refusal names the supported types), the law the ABI chapter
   states.
+- **threads phases 2.5–4: the futex patterns as a documented library, the
+  browser worker pool, the region knob, the per-worker trap record, and
+  the phase-4 probe that closes the worker-heap question**
+  (todo item 102; phase 4's per-worker heaps do not land — the probe's
+  numbers closed the item: the allocation-shaped workload (a decimal
+  digit string per element, the object-per-element map a worker body
+  cannot run) spells allocation-free bit-exactly, the encoded spelling
+  is 1.688x faster than the natural one on one thread, the pooled
+  encoded lane wins 0.906x at four workers at the phase-2 crossover's
+  winning kernel point and 1.86x end to end, and the tax the numbers
+  name is region traffic no heap partition removes — see
+  `lab/results/threads4-heaps.json` and the lab note's phase-4
+  section). std/atomic grows the pattern library
+  over the existing poll/notify primitives: `handoffI32`/`handoffI64`
+  (store first, then notify, answering the wake count — the publish half
+  of every wait/notify exchange), `waitPastI32`/`waitPastI64` (the
+  generation counter's wait: park past the value the blocking decision
+  read, answer the fresh one — parking on a fresh load is the
+  lost-wake/deadlock bug), and the reusable sense-reversing barrier
+  `barrierInit(base, parties)` + `barrierWait(base, sense) -> fresh` —
+  the caller carries each round's answered sense back in, which is what
+  makes the barrier reusable (an arrival counts for exactly the round
+  its caller is passing through, so a fast party's next-round arrival
+  can never be absorbed by the previous round's reset). The two-worker
+  proofs pin each pattern deterministic across three rounds through the
+  real pool: the handoff's woken + fast-path totals exactly one per
+  exchange with both tokens exact; the generation handshake answers
+  every round exactly once per worker; the barrier's three rounds hold a
+  data dependence that makes an early release visible (r1 = 2, r2 = 40,
+  r3 = 8000). The browser embedding lands: `@play-rho/runtime` grows
+  `spawnRhoWorkerPool` (the `--workers` law in browser vocabulary — N in
+  1..64 over one compiled module and one shared `WebAssembly.Memory`,
+  the limits read from the import section by the compiler host's walk's
+  twin, refusals carrying the CLI's texts, a Blob-inline worker whose
+  import table is rho.memory plus the WASI trio, and a module importing
+  anything else refusing by name since a JS function cannot cross
+  postMessage) and `readSharedMemoryImport`; the playground gains a
+  threads toggle (compiles the threads build, spawns the pool, runs main
+  against the pool's memory through `instantiateRho`'s new
+  `opts.memory` — a host may hand ITS shared memory instead of letting
+  the loader create one — and terminates the pool on every exit path;
+  the page needs cross-origin isolation, which the local preview sends
+  and GitHub Pages cannot, and the toggle states that law where it
+  holds), with the site's browser suite running the workers-add proof
+  on the page and reading `counter=2000` exactly; and the vite plugin
+  grows `workers` (the same law at the bundler: the same refusals, the
+  glue binding `rho.memory` itself from the import's own baked limits
+  with a host-provided memory winning and the instance's memory exposed
+  as `module.memory`, the pool spawned before any export runs, `main()`
+  wrapped to join after a successful run and terminate on a failed one,
+  the declarations spelling `main(): Promise<...>`, SSR environments
+  loading without the pool) with a Chrome E2E over the threads fixture.
+  `[build] shared-region-bytes` spells the shared region's size (the
+  compiler API's `EmitOptions.sharedRegionBytes`; an 8-aligned integer
+  of at least 16 bytes, reserved as static data so the memory auto-fits,
+  refused without the threads feature, byte-identical when unspelled) —
+  pinned by the emit report's heapStart delta, the refusals, and a pool
+  proof whose cells live past 4096. A worker that traps now reads its
+  own record at trap time and posts it with the verdict, and
+  `rho run --workers` renders the per-worker failure located like
+  main's traps (`worker 1: integer division fault (divisor 0) at
+  tests/threads/worker-trap.rho:27:5` — the per-worker COPY of the
+  record stays undone: the worker-side read gives the diagnosis
+  everything it needs without moving a fixed emitter constant). One
+  shared-memory law fell out of the sharing: every TextDecoder site
+  over the module's linear memory (the compiler host's WASI shim, the
+  runtime's, the playground's fs shim and panic renderer) copies a span
+  before decoding when the buffer is shared — `decode` refuses a
+  shared-buffer view by its own law, and plain memories keep the
+  zero-copy subarrays. The pool gains `ready` (the blob-fetch law the
+  vite plugin's browser E2E exposed: a worker's bootstrap — the Blob
+  URL's script fetch — is the main thread's own task, so a page-thread
+  main that spins on worker-produced flags right after the spawn
+  starves it forever; each worker now posts a readiness message after
+  its instantiation, `pool.ready` settles when all are up and rejects
+  with the named failure when one cannot start, and the generated
+  `main()` awaits it before its first call — the playground's
+  worker-thread main has no such starvation, and awaiting there is
+  harmless). Docs: lab/notes/threads.md carries the landed phases, the
+  phase-4 probe's numbers and their verdict, spec/internals/memory.md
+  the region's paragraph and the knob, spec/abi.md the glue's binding
+  and the plugin's option, docs/engine-matrix.md the threads row's
+  browser answer with the floors named.
+
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range
