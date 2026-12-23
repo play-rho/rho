@@ -8,6 +8,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the site's typed lesson blocks, the interactive stdin lesson and the
+  three named time caps** (item 121) — the guide page's body becomes a
+  typed block model (`packages/site/src/assets/guide-blocks.ts`): eight
+  block kinds (`h`, `p`, `list`, `code`, `table`, `note`, `rho`, `quiz`)
+  rendered at build by one renderer (`guide-render.ts`), every
+  translatable key riding the guide's copy layer in both languages as
+  before. The corpus test (`packages/site/test/guide-corpus.test.mjs`)
+  holds the page honest in the `tests/examples` manner — expectations
+  live in code, never in comments and never read back from the rendered
+  HTML: every `rho` card compiles and runs through the real compiler
+  against the model's stated result (and stdout, where a card states
+  it), leak-free; the example cards must name real showcased example
+  files; every number the prose quotes is recomputed against the
+  model's fact table; the rendered card markers must carry exactly the
+  source the suite compiles; the three quizzes each carry exactly one
+  keyed answer, keyed in the model, graded by the page's engine from the
+  same table — the shipped markup carries no trace of which choice is
+  right (an attribute, class or marker that names it fails the corpus
+  test). The io lesson's stdin gains its interactive door: the `fd_read`
+  shim suspends through the JSPI pair (`WebAssembly.Suspending` on the
+  import, `WebAssembly.promising` on the export — the engine detection
+  `jspiAvailable()` gates the offer), the worker asks the page for each
+  line the buffered stdin cannot serve and the lesson opens a terminal
+  line while the run waits; the pre-filled stdin form is the fallback
+  where the engine carries no JSPI, and the same lesson runs both ways —
+  the Chrome leg pins the door the engine chose against the markup's own
+  offer. Bytes already handed over serve synchronously (a program
+  reading a full buffer never suspends), the cap covers the run's
+  compute and not the visitor's typing (the timer retires while a line
+  request is open, restarts on the reply), and the visitor program
+  never runs on the page thread — no in-place fallback. The runner's
+  one limit becomes three named caps, each with its own copy (the
+  `card.cap.*` keys, both languages): `DOWNLOAD_LIMIT_MS` (15 s) races
+  a hung engine download and refuses with the download-cap message —
+  the one ceiling a network can breach on an otherwise fine machine;
+  `COMPILE_LIMIT_MS` (10 s) is the page-thread compile's checked
+  ceiling, its breach reporting the compile-cap line with the run never
+  started (a compile that never returns freezes the page as it always
+  has — the honest limit of a synchronous compile, and the compile
+  hang's message is its own); `RUN_LIMIT_MS` (5 s) is the worker
+  termination the old default covered, now named for what it covers and
+  covering only the run. Each cap's message is pinned in both languages
+  (`packages/site/test/runner.test.mjs`, the download cap raced against
+  a hung fetch on a manual clock), and the budgets the page chunks live
+  under are re-recorded with their movers named (the guide's io lesson
+  doors and the quizzes' copy moved it past the 86 recording).
+
 - **the LSP's expected surface** — the editor side grows the whole
   editor-grade surface one expects of a language: parameter-name inlay
   hints at call sites (the checker's pinned overload instance names the
@@ -42,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   nested position, `callHierarchy/*` and `typeHierarchy/*` drop the bogus
   `textDocument` prefix, and document highlights number their kinds by
   the protocol (the client library converts).
+
 
 - **unwinding traps: `defer` and `Drop` run on the trap and exit paths**
   (item 129) — `[build] panic = "abort" | "unwind"` joins the manifest
@@ -215,8 +263,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   packages through `pnpm publish` because workspace:^ substitution is why
   release tarballs are always pnpm-built, the tarball collection and the
   GitHub Release; the freeze criterion and a clean `rho api diff` as the
-  pre-tag gates, the diff's output the evidence the changelog's
-  ### Breaking entry is the classification of record), and the editor's
+  pre-tag gates, the diff's output the evidence, the classification of
+  record in the changelog's Breaking section), and the editor's
   package (the workflow's `vsce package` step landing the .vsix on the
   GitHub Release; the Marketplace publish the owner's manual step at the
   tag's version — nothing is uploaded by the flow itself).

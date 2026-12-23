@@ -99,7 +99,7 @@
               <tr>
                 <th scope="row"><code>struct</code> <code>enum</code> <code>Option</code> <code>Result</code></th>
                 <td><code>plain object</code> <code>tagged object</code> <code>T | null</code> <code>throws RhoError</code></td>
-                <td data-i18n-html="boundary.note.composite">A struct crosses as a plain object, field by field, nested included; an enum as a variant-name string or a tagged <code>{ tag, f0, ... }</code> object; <code>Option[T]</code> as <code>T | null</code>; <code>Result[T, E]</code> as the Ok value or a thrown <code>RhoError</code> carrying the converted payload.</td>
+                <td data-i18n-html="boundary.note.composite">A struct crosses as a plain object, field by field, nested included; an enum as a variant-name string or a tagged <code>{ tag, f0, ... }</code> object; <code>Option[T]</code> as <code>T | null</code>; <code>Result[T, E]</code> as the Ok value or a thrown <code>RhoError</code> carrying the converted payload — or, under the export's <code>[web.results]</code> <code>"value"</code> row, the union <code>{ ok: true, value } | { ok: false, error }</code>, the error the same <code>RhoError</code> carrier (a business failure never throws; a caller mistake stays a <code>TypeError</code>).</td>
               </tr>
               <tr>
                 <th scope="row"><code>Array[string]</code>, <code>Map</code>, <code>Set</code>, fn types</th>

@@ -7,6 +7,7 @@ import { parse, ParseResult } from "./parser.js";
 import type { FnDecl, Item } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
+import { incrementalDebugLevel } from "./incremental.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { devirtualizeCalls } from "./devirt.js";
@@ -550,7 +551,7 @@ function compileChecked(
       : {}),
   };
   const ir = lowerModule(checked, lowerOpts);
-  if (process.env.RHO_INCREMENTAL_DEBUG) {
+  if (incrementalDebugLevel()) {
     // The incremental layer's own trace: the session's counters, one line
     // per compile (the reuse decisions themselves trace under the same env
     // in incremental.ts; a cache the host asked to collect names prints
