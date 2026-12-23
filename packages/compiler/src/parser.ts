@@ -331,10 +331,22 @@ class Parser {
    */
   private afterLexerTruncation = false;
 
-  constructor(tokens: Token[], initialDiagnostics: Diagnostic[], startDepth = 0) {
+  /**
+   * The project feature names the manifest's `[features]` table declares,
+   * beside the wasm feature tiers in the `#[cfg(...)]` name vocabulary
+   * (`undefined`: no manifest context — a `#[cfg]` name outside the tier
+   * table is the pointed unknown-name error, exactly as before). A
+   * `#[requires(...)]` name reads the tier table alone: a contract states an
+   * engine capability the module's `rho_abi` section records, and a project
+   * feature is a source-selection switch no host probes.
+   */
+  private readonly knownFeatures: readonly string[] | undefined;
+
+  constructor(tokens: Token[], initialDiagnostics: Diagnostic[], startDepth = 0, knownFeatures?: readonly string[]) {
     this.tokens = tokens;
     this.diagnostics = [...initialDiagnostics];
     this.depth = startDepth;
+    this.knownFeatures = knownFeatures;
     this.afterLexerTruncation = initialDiagnostics.some(
       (d) => d.code === "E0001" || d.code === "E0006",
     );
@@ -815,7 +827,10 @@ class Parser {
     // capability name here (an identifier cannot carry '-' elsewhere). A
     // target name never carries one, so a hyphen there fails the same
     // validation every other unknown name does.
-    while (this.at("Minus") && this.peek(1).kind === "Ident") {
+    // The continuation is any word-shaped token: identifier or keyword
+    // (the lexer answers `ext` of `no-simd-ext` with its Ext keyword, the
+    // same shape a tier spelling never met).
+    while (this.at("Minus") && /^[A-Za-z0-9_]+$/.test(this.peek(1).text)) {
       this.advance(); // '-'
       const part = this.advance();
       name = `${name}-${part.text}`;
@@ -828,9 +843,24 @@ class Parser {
           mergeSpans(nameTok.span, nameEnd),
         );
       }
-    } else if (!(WASM_FEATURES as readonly string[]).includes(name)) {
+    } else if (word === "cfg" && !(WASM_FEATURES as readonly string[]).includes(name) && !(this.knownFeatures ?? []).includes(name)) {
+      // The cfg vocabulary is the tiers plus the project features the
+      // manifest's [features] table declares; without a manifest context
+      // (`knownFeatures` undefined) the message stays the tier table alone —
+      // the single-file build's law, unchanged.
+      const declared =
+        this.knownFeatures !== undefined
+          ? this.knownFeatures.length > 0
+            ? ` — or a project feature the manifest's [features] table declares: ${this.knownFeatures.join(", ")}`
+            : " — or a project feature declared in rho.toml's [features] table (the table names none yet)"
+          : "";
       this.error(
-        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}`,
+        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}${declared}`,
+        mergeSpans(nameTok.span, nameEnd),
+      );
+    } else if (word === "requires" && !(WASM_FEATURES as readonly string[]).includes(name)) {
+      this.error(
+        `unknown capability name '${name}' — requires states a wasm tier contract: ${WASM_FEATURES.join(", ")}`,
         mergeSpans(nameTok.span, nameEnd),
       );
     }
@@ -5382,9 +5412,15 @@ class Parser {
 
 /**
  * Lex and parse rho source code into an AST Module plus all collected diagnostics.
+ * `knownFeatures` names the project features the manifest's `[features]`
+ * table declares: `#[cfg(name)]` accepts them beside the wasm feature tiers
+ * (undefined — the single-file, no-manifest spelling — keeps the tier table
+ * alone as the vocabulary). A `#[requires(...)]` name reads the tier table
+ * under every caller: a contract states an engine capability, not a
+ * selection switch.
  */
-export function parse(source: string): ParseResult {
+export function parse(source: string, knownFeatures?: readonly string[]): ParseResult {
   const lex = tokenize(source);
-  const parser = new Parser(lex.tokens, lex.diagnostics);
+  const parser = new Parser(lex.tokens, lex.diagnostics, 0, knownFeatures);
   return parser.parseModule();
 }

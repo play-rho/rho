@@ -160,7 +160,11 @@ pool.
 
 A library built with `rho build --lib` is consumed by bare specifier, with no
 compile step: the plugin recognizes an installed rho package by the `rho`
+<<<<<<< HEAD
 field its `package.json` carries (`{ "abi": "1.6", "module": "./geomlib.wasm", "core": { "major": 1, "minor": 0 } }`,
+=======
+field its `package.json` carries (`{ "abi": "1.6", "module": "./geomlib.wasm", "core": { "major": 1, "minor": 0 } }`,
+>>>>>>> master
 the artifact set's own marker), reads that prebuilt wasm, and serves it
 through the same glue — so the import keeps its package shape and the
 TypeScript types come from the package's shipped `.d.ts` (the `exports.types`

@@ -143,7 +143,8 @@ describe("rho build --web: the [web] section end to end", () => {
       // The path is spelled through realpath (macOS /var -> /private/var).
       assert.match(
         result.stderr,
-        /error: .*rho\.toml: unknown '\[web\]' key 'decoy' — known keys: views, chars, results\n$/,
+        // the known-keys list grew with the inline-max-bytes threshold
+        /error: .*rho\.toml: unknown '\[web\]' key 'decoy' — known keys: views, chars, results, inline-max-bytes\n$/,
       );
     }));
 

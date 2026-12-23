@@ -257,6 +257,14 @@ export interface RhoCachedCompileOptions {
   /** True when the builtin std was removed for this compile (the resolver's identity). */
   stdDisabled?: boolean;
   /**
+   * The enabled project-feature names (the manifest's `[features]` defaults
+   * plus the host's `--features` additions), when the build carries one.
+   * The manifest text hash already covers a table edit; this names what the
+   * FLAG moved — a spelled addition the manifest does not carry, hashed as
+   * the sorted set so the same selection hashes the same key.
+   */
+  features?: string[];
+  /**
    * The cache directory, when the host pins it; the default is
    * `.rho-cache` beside the manifest (or beside the root file without
    * one). Different hosts compiling one project share the directory.
@@ -370,6 +378,7 @@ function cacheKey(options: RhoCachedCompileOptions): string {
       opt: options.opt ?? null,
       build: options.build ?? null,
       std: options.stdDisabled === true,
+      ...(options.features !== undefined ? { features: [...options.features].sort() } : { features: null }),
     }),
   );
 }

@@ -366,6 +366,16 @@ export interface WebConfig {
    * Err value), so the arm's shape does not depend on the mode.
    */
   results?: Record<string, string>;
+  /**
+   * The `--inline-max-bytes` threshold (`web.inline-max-bytes`): a `--web`
+   * glue whose built module is at or below this many bytes embeds the
+   * module as one base64 constant and instantiates from it — one
+   * self-contained file, no sibling `.wasm` fetch at load. The default is
+   * 0: never inline, the sibling-file shape. The module artifact still
+   * lands beside the glue either way; the threshold names only what the
+   * GLUE reads. `rho build --inline-max-bytes <N>` overrides the key.
+   */
+  inlineMaxBytes?: number;
 }
 
 /**
@@ -451,6 +461,39 @@ export interface Manifest {
    * Empty when the table is absent.
    */
   linkSeparate: string[];
+  /**
+   * The `[features]` table's entries, in manifest order: the project's own
+   * feature switches — each name one `#[cfg(name)]` selection key beside the
+   * wasm feature tiers, its boolean the default state a build without
+   * `--features` compiles with. Empty when the table is absent.
+   */
+  features: ManifestFeature[];
+}
+
+/** One `[features]` entry: the name and the default state its table value spells. */
+export interface ManifestFeature {
+  /** The name as the table's key spells it (validated: identifier-shaped, hyphens allowed). */
+  name: string;
+  /** The table value: true compiles the feature's `#[cfg]` items in by default. */
+  on: boolean;
+}
+
+/**
+ * The `[features]` selection a host that honors the table's defaults
+ * compiles with: `{ declared, enabled }` when the manifest declares at
+ * least one feature, undefined otherwise — the compile option stays unset
+ * and the cfg vocabulary stays the wasm tiers alone. A host that spells its
+ * own additions layers them over `enabled` (the CLI's `--features` shape).
+ */
+export function enabledUnitFeaturesOf(manifest: Manifest): {
+  declared: string[];
+  enabled: string[];
+} | undefined {
+  if (manifest.features.length === 0) return undefined;
+  return {
+    declared: manifest.features.map((feature) => feature.name),
+    enabled: manifest.features.filter((feature) => feature.on).map((feature) => feature.name),
+  };
 }
 
 /**
@@ -474,6 +517,12 @@ function disp(filePath: string): string {
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/**
+ * A `[features]` name: identifier-shaped, hyphens allowed (the `#[cfg]`
+ * attribute's own name reader folds `a-b` ident runs into one name, so a
+ * hyphenated feature selects the same way a hyphenated tier does).
+ */
+const FEATURE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 /** An npm package's scoped spelling: `@scope/name`, both segments non-empty. */
 const SCOPED_NAME_PATTERN = /^@[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -533,9 +582,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "abi" && key !== "host" && key !== "lib" && key !== "link" && key !== "web" && key !== "dependencies" && key !== "profiles") {
+    if (key !== "package" && key !== "build" && key !== "abi" && key !== "host" && key !== "lib" && key !== "link" && key !== "web" && key !== "dependencies" && key !== "profiles" && key !== "features") {
       throw new ManifestError(
-        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[lib]', '[link]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[lib]', '[link]', '[web]', '[dependencies]', '[features]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -765,6 +814,52 @@ export function loadManifest(filePath: string): Manifest {
     stdDisabled = parsed.stdDisabled;
   }
 
+  // The `[features]` table: the project's own feature switches — each key
+  // one `#[cfg(name)]` selection name beside the wasm feature tiers, its
+  // boolean the default state. The vocabulary law: a name is
+  // identifier-shaped (hyphens allowed, the same spellings the tier names
+  // read as one word in `#[cfg]`), never a tier's own name (the two
+  // vocabularies stay distinguishable — a contract still spells a tier, the
+  // ABI records tiers alone) and never `target` (the target selection's
+  // predicate word). The defaults apply to every host that compiles the
+  // project; `rho build --features a,b` spells this build's enabled set.
+  const features: ManifestFeature[] = [];
+  if (root["features"] !== undefined) {
+    const featureTable = root["features"];
+    if (typeof featureTable !== "object" || featureTable === null || Array.isArray(featureTable)) {
+      throw new ManifestError(`${disp(filePath)}: '[features]' must be a table of name = true|false entries`);
+    }
+    const seen = new Set<string>();
+    for (const key of Object.keys(featureTable as Record<string, TomlValue | undefined>)) {
+      const value = (featureTable as Record<string, TomlValue | undefined>)[key];
+      if (!FEATURE_NAME_PATTERN.test(key)) {
+        throw new ManifestError(
+          `${disp(filePath)}: invalid [features] name '${key}' — use letters, digits, '_' or '-', starting with a letter or underscore`,
+        );
+      }
+      if (isWasmFeatureName(key)) {
+        throw new ManifestError(
+          `${disp(filePath)}: '[features] ${key}' is the wasm feature tier's name — the [features] table spells project features, a different vocabulary (the tier's build switch is [build].features)`,
+        );
+      }
+      if (key === "target") {
+        throw new ManifestError(
+          `${disp(filePath)}: '[features] target' is reserved — 'target' is the #[cfg(target(...))] selection's predicate word`,
+        );
+      }
+      if (seen.has(key)) {
+        throw new ManifestError(`${disp(filePath)}: '[features]' names '${key}' twice`);
+      }
+      seen.add(key);
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: '[features] ${key}' must be true or false (the default state), found ${typeName(value)}`,
+        );
+      }
+      features.push({ name: key, on: value });
+    }
+  }
+
   if (!NAME_PATTERN.test(name)) {
     throw new ManifestError(
       `${disp(filePath)}: invalid package name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
@@ -781,7 +876,7 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled, libInstantiate, linkSeparate };
+  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled, libInstantiate, linkSeparate, features };
 }
 
 /**
@@ -1343,9 +1438,16 @@ function parseWebSection(filePath: string, table: Record<string, TomlValue | und
         results[name] = mode;
       }
       web.results = results;
+    } else if (key === "inline-max-bytes") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+        throw new ManifestError(
+          `${disp(filePath)}: 'web.inline-max-bytes' must be a non-negative integer (the byte threshold a --web glue embeds the module at), found ${typeName(value)}`,
+        );
+      }
+      web.inlineMaxBytes = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars, results`,
+        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars, results, inline-max-bytes`,
       );
     }
   }
