@@ -189,6 +189,23 @@ the generated glue; the artifact set's proof is the `consumer` gate
 together, accepted by `tsc --strict`, run by Node with values crossing both
 boundaries.
 
+The *component* distribution is the third artifact set: `rho build
+--component` (or `[build] component = true`) writes the component pair —
+the binary component at the output path and its world beside it (one
+`.wit` file on a library build, the `deps/` layout on a
+`wasi:cli/command` build) — the artifact the rest of the component-model
+world (wasmtime, Spin, wasmCloud, hosts and components in any
+component-model language) loads. The embed is an offline tool step like
+`--wasm-opt`: it resolves `wasm-tools` (`RHO_WASM_TOOLS`, `$PATH`, the
+Homebrew locations) and refuses with the install hint when absent — the
+component IS the artifact, there is no plain shape to fall back to. The
+world's namespace is a producer convention the manifest owns
+(`[package] namespace`, default `rho`); the carried set and the refusal
+laws are the capability page's `component` row, and the adapters' trust
+facts are the security review's component section. Two builds of one
+module are byte-identical (the pair's pin,
+`packages/cli/test/component.test.mjs`).
+
 ### Runbook 2 — the toolchain: the npm packages and the dist-tag law
 
 The npm publication is `.github/workflows/release.yml`, and it runs on the

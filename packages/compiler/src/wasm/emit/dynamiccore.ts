@@ -109,6 +109,7 @@ const MODULE_SHAPED_FIXED_ORDS = new Set<number>([
   101, // rho_js_release — the release door drops ONE row of that same module-side table (the core has none to drop)
   102, // rho_invoke — the dispatch call_indirects through the module's own funcref table: the boundary thunks are the CONSUMER's hoisted bodies, so a core-provided body would read a table the core does not carry (and a core exporting one compiles a body whose table 0 does not exist)
   103, // __rho_handle_drop — the drop walk's per-tag branch hands the dying handle's id to the module's OWN `rho.js_release` import (the core carries none: it has no host objects to release, so a core-provided body would compile a call to an import the core does not declare)
+  ...range(104, 111), // the component face's canonical-ABI runtime (rho_cabi_realloc, the raw memcpy, the from-raw builders) — the component face refuses the --lib shape outright (its artifact set is the component pair), so a dynamic module never carries the face, and a core provider shipping the canonical wire's internals it never calls would be dead weight
 ]);
 
 function range(from: number, to: number): number[] {

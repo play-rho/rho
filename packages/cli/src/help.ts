@@ -90,6 +90,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--report[=file]",
         text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report; --report=why:<symbol> prints only the chain of reasons the build kept that one item — a kept function's IR name (the unit/leaf spelling works: why:std/json.parse), a tree-shaken one, or a data block through its roots",
       },
+      {
+        flag: "--component",
+        text: "build the component-model face: the core module carries the canonical adapters and cabi_realloc, the WIT world beside the artifact spells the #[export] surface, and the offline wasm-tools embed wraps the pair — <out>.wasm + <out>.wit (RHO_WASM_TOOLS names a path; [build] component spells it, [package] namespace names the namespace)",
+      },
       { flag: "--diagnostics json", text: "on failure print the diagnostics as a JSON array on stdout" },
       { flag: "--debug", text: "the debug build for this one command (the overflow traps and the shadow call stack), over the manifest and every profile" },
       {
@@ -123,7 +127,6 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho build", comment: "build the enclosing project" },
       { line: "rho build src/main.rho -o app.wasm", comment: "one file, explicit output" },
       { line: "rho build --lib --out dist", comment: "the library artifact set" },
-      { line: "rho build --report --compare prev.txt", comment: "per-function byte deltas over a previous report" },
       { line: "rho build --report=why:std/json.parse", comment: "the keep chain of one item — function or data block" },
     ],
     exit: "Exit status: 0 the module emitted; 1 a compile failure, an unreadable file, or a module-content refusal; 2 a usage refusal — an unknown flag, a bad flag value, an input or project that does not resolve.",

@@ -123,9 +123,11 @@ import {
   registryEntry,
   EmitReport,
   generateAbiJson,
+  generateWit,
   DYNAMIC_POOL_BASE,
   compile as compilerCompile,
 } from "@play-rho/compiler";
+import { ComponentError, buildComponentFromDir, componentIdentity, embedComponent, resolveWasmToolsBinary } from "./component.js";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
 import { rhoCachedProjectCompile, rhoSourcesUnderRoot, type TypeTagRecord } from "./cache.js";
@@ -1131,6 +1133,19 @@ function withWasmOptErrors<T>(body: () => T): T {
     return body();
   } catch (err) {
     if (err instanceof WasmOptError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
+}
+
+/** Run a component-embed step, turning its `ComponentError` into one clean exit-1 line. */
+function withComponentErrors<T>(body: () => T): T {
+  try {
+    return body();
+  } catch (err) {
+    if (err instanceof ComponentError) {
       console.error(`error: ${err.message}`);
       process.exit(1);
     }
@@ -5717,6 +5732,7 @@ async function runCommand(): Promise<void> {
       "--diagnostics",
       "--dts",
       "--web",
+      "--component",
       "--report",
       "--compare",
       "--profile",
@@ -5735,7 +5751,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -5757,6 +5773,37 @@ async function runCommand(): Promise<void> {
     );
     const json = diagnosticsMode("build", values);
     const overrides = buildFlagOverrides(flags, values, multiValues);
+    // The component face: the flag's composition walls refuse up front (the
+    // artifact set is the component pair — no glue, no declarations, no map
+    // beside it, and the dynamic-core library shape imports rho.core, which
+    // this item's self-contained world cannot spell), and the WIT identity
+    // resolves once the manifest is known (the core export names carry the
+    // package id, so the compile itself needs it).
+    const componentMode = flags.has("--component");
+    let identity: ReturnType<typeof componentIdentity> | undefined;
+    // The tail's component step fires when either spelling raised the face
+    // (the flag, or the active build configuration's key).
+    let componentBuild = false;
+    // The component pair's walls, spelled once: the flag's own walls here,
+    // and the manifest-aware ones in each path (where the active build
+    // configuration is known) — the manifest's `[build] component = true`
+    // raises the same walls as the flag.
+    const componentWalls = (extra: (string | undefined)[]): void => {
+      const walls = [
+        libMode ? "--lib" : undefined,
+        flags.has("--web") ? "--web" : undefined,
+        flags.has("--dts") ? "--dts" : undefined,
+        values.has("--sourcemap") ? "--sourcemap" : undefined,
+        ...extra,
+      ].filter((flag) => flag !== undefined);
+      if (walls.length > 0) {
+        console.error(
+          `error: the component face writes the component pair (<out>.wasm, <out>.wit); ${walls.join(", ")} cannot combine with it`,
+        );
+        process.exit(USAGE_EXIT);
+      }
+    };
+    if (componentMode) componentWalls([]);
     // The `--features` spellings, validated against the manifest's
     // `[features]` table when the manifest is in hand (project and
     // file-under-a-manifest mode alike); the file mode with no manifest
@@ -5834,6 +5881,32 @@ async function runCommand(): Promise<void> {
       // profile's (--profile). Flags still override either layer below.
       const base = activeBuildBase(manifest, values, flags, { name: "build" });
       buildOpts = resolveBuildOptions(base, overrides, manifest?.host.target);
+      // The manifest's `[build] component = true` (the selected profile's
+      // keys over [build] carried it) raises the same face as the flag.
+      const componentWanted = componentMode || base.component === true;
+      if (componentWanted) {
+        componentWalls([
+          flags.has("--dts") || base.dts === true ? (flags.has("--dts") ? "--dts" : "[build] dts") : undefined,
+        ]);
+        identity = withComponentErrors(() =>
+          componentIdentity({
+            name: manifest.name,
+            version: manifest.version,
+            ...(manifest.namespace !== undefined ? { namespace: manifest.namespace } : {}),
+          }),
+        );
+        buildOpts = {
+          ...buildOpts,
+          component: true,
+          componentPackageId: identity.packageId,
+          componentInterface: identity.interfaceName,
+          // The command door: a program's main lifts as the world's `run`
+          // (zero status Ok, nonzero Err); a library has no main and the
+          // door's absence is the name's.
+          componentMainName: "run",
+        };
+        componentBuild = true;
+      }
       // The output spelling, decided BEFORE the compile: the source map's
       // section URL is baked into the module (the map file's name beside
       // the artifact), and the artifact pair's identity must not depend on
@@ -6023,8 +6096,10 @@ async function runCommand(): Promise<void> {
       const fileManifest = fileManifestPath !== null ? withManifestErrors(() => loadManifest(fileManifestPath)) : undefined;
       let buildScopes: ProjectScope[];
       // The file's manifest's `wasm-opt` key, when one sits above the file:
-      // the pass reads it the same way the project build does.
+      // the pass reads it the same way the project build does. The
+      // component key rides the same shape.
       let fileManifestWasmOpt: boolean | undefined;
+      let fileComponentWanted = componentMode;
       // The file's manifest's `[features]` selection, the same law the
       // project build applies (`--features` spells the additions; a spelled
       // name with no manifest above is a usage refusal — there is no table
@@ -6034,6 +6109,7 @@ async function runCommand(): Promise<void> {
         const base = activeBuildBase(fileManifest, values, flags, { name: "build", fileMode: resolve(process.cwd(), input) });
         buildOpts = resolveBuildOptions(base, overrides, fileManifest?.host.target);
         fileManifestWasmOpt = base.wasmOpt;
+        if (base.component === true) fileComponentWanted = true;
         buildScopes = compilerScopes(fileManifest);
         fileUnitFeatures = enabledUnitFeatures(fileManifest, featureOverride);
       } else {
@@ -6045,6 +6121,27 @@ async function runCommand(): Promise<void> {
         // concept and says so, exactly like the other manifest-only settings.
         buildOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "build" }), overrides);
         buildScopes = singleFileScopes(resolve(process.cwd(), input).split(sep).join("/"));
+      }
+      // The file's identity when the face is on: the stem is the package
+      // name, the version defaults (`0.1.0`), and a manifest above the file
+      // donates its namespace the same way it donates its build keys.
+      if (fileComponentWanted) {
+        componentWalls([]);
+        identity = withComponentErrors(() =>
+          componentIdentity({
+            name: stemOf(input),
+            version: "0.1.0",
+            ...(fileManifest?.namespace !== undefined ? { namespace: fileManifest.namespace } : {}),
+          }),
+        );
+        buildOpts = {
+          ...buildOpts,
+          component: true,
+          componentPackageId: identity.packageId,
+          componentInterface: identity.interfaceName,
+          componentMainName: "run",
+        };
+        componentBuild = true;
       }
       if (buildOpts.sourcemap !== undefined) {
         buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
@@ -6175,6 +6272,99 @@ async function runCommand(): Promise<void> {
         });
         process.exit(0);
       }
+    }
+    if (componentBuild) {
+      // The component face's post-compile steps, in order: the import check
+      // (this item's world is self-contained — the WASI import face is the
+      // backlog's own item), the world generation (the omissions print as
+      // notes, the build still lands), the offline embed, then the pair
+      // write — the component at the output path, the world beside it.
+      // The module's REAL import list (the wasm import section — the ABI
+      // section's own record does not carry the wasi plumbing), the law the
+      // embed enforces one step later anyway: this refusal names the import
+      // and the item law instead of the tool's report.
+      // The static introspection reads the module's real import list (the
+      // lib's typing omits it; the cast names the standard shape).
+      const wasmModule = new WebAssembly.Module(wasm.buffer as ArrayBuffer);
+      const neededImports = (WebAssembly.Module as unknown as {
+        imports(m: WebAssembly.Module): { module: string; name: string; kind: string }[];
+      }).imports(wasmModule);
+      if (neededImports.length > 0) {
+        const names = neededImports
+          .slice(0, 4)
+          .map((imp) => `${imp.module}/${imp.name}`)
+          .join(", ");
+        console.error(
+          `error: the component face carries no imports — the module needs ${neededImports.length}` +
+            ` (${names}${neededImports.length > 4 ? ", ..." : ""});` +
+            ` the WASI import face is the backlog's own item — drop the import from the module, or build it as a plain module`,
+        );
+        process.exit(1);
+      }
+      const wit = generateWit(wasm, {
+        packageId: identity!.packageId,
+        worldName: identity!.worldName,
+        interfaceName: identity!.interfaceName,
+      });
+      if (wit === undefined) {
+        console.error("error: the compiled module carries no rho_abi section — the component face cannot spell a world for it");
+        process.exit(1);
+      }
+      for (const omission of wit.omitted) {
+        console.error(`note: component face omitted '${omission.name}': ${omission.kind}`);
+      }
+      // The embed reads the world from a directory when the command face's
+      // foreign package rides along (one package per WIT file — the
+      // resolver's layout law), or the single file on a library build.
+      const commandFace = wit.depsText !== undefined;
+      const witTexts: { rel: string; text: string }[] = commandFace
+        ? [
+            { rel: "world.wit", text: wit.text },
+            { rel: "deps/wasi-cli/wasi.wit", text: wit.depsText! },
+          ]
+        : [{ rel: "", text: wit.text }];
+      const witPath = /\.wasm$/i.test(output) ? output.replace(/\.wasm$/i, ".wit") : `${output}.wit`;
+      // The embed: a library build rides the resolution inside
+      // embedComponent (its line names the resolution); the command face's
+      // directory embed needs the resolved binary beside it, so the same
+      // resolution runs here and the line carries it either way.
+      const embedOutcome = withComponentErrors(() => {
+        if (!commandFace) return embedComponent(wasm, wit.text);
+        const resolution = resolveWasmToolsBinary();
+        if (resolution.kind === "broken") throw new ComponentError(resolution.why);
+        if (resolution.kind === "absent") throw new ComponentError("--component needs the wasm-tools binary to embed the component (no wasm-tools resolved; probed $PATH and the Homebrew locations; RHO_WASM_TOOLS unset) — install it ('cargo install wasm-tools' or 'brew install wasm-tools') or set RHO_WASM_TOOLS to the binary's path");
+        const component = buildComponentFromDir(wasm, witTexts, resolution.bin);
+        return { component, line: `component: embedded via ${resolution.bin.via} (${resolution.bin.version})` };
+      });
+      const component = embedOutcome.component;
+      const line = embedOutcome.line;
+      try {
+        mkdirSync(dirname(output), { recursive: true });
+        writeFileSync(output, component);
+        // The pair's world side may have been the other shape on an earlier
+        // build (a file on a library build, a directory on a command build)
+        // — the stale shape goes before the new one lands.
+        rmSync(witPath, { recursive: true, force: true });
+        if (commandFace) {
+          mkdirSync(witPath, { recursive: true });
+          for (const f of witTexts) {
+            const p = join(witPath, f.rel);
+            mkdirSync(dirname(p), { recursive: true });
+            writeFileSync(p, f.text, "utf8");
+          }
+        } else {
+          writeFileSync(witPath, wit.text, "utf8");
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to write the component pair ('${displayPath(output)}', '${displayPath(witPath)}'): ${msg}`);
+        process.exit(1);
+      }
+      console.log(`wrote ${displayPath(output)} (${component.length} bytes)`);
+      console.log(`wrote ${displayPath(witPath)} (${commandFace ? "world" : Buffer.byteLength(wit.text, "utf8") + " bytes"})`);
+      console.log(line);
+      logStep(`built ${displayPath(output)} (${component.length} bytes)`);
+      process.exit(0);
     }
     try {
       mkdirSync(dirname(output), { recursive: true });

@@ -35,6 +35,7 @@ import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { injectCanonicalThunks } from "./canonical.js";
+import { injectComponentThunks } from "./componentthunks.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
 import {
   IrModule,
@@ -594,6 +595,21 @@ function compileChecked(
     const declOffsets = new Map<string, number>();
     for (const [name, decl] of checked.fnDecls) declOffsets.set(name, decl.span.start);
     injectCanonicalThunks(ir, "flat", declOffsets);
+  }
+  // The component face's core exports (componentthunks.ts): the canonical
+  // lift/lower adapters, injected at the same pre-pass position the flat
+  // wire's thunks take — the whole pass chain and the RC balance check see
+  // ordinary IR. The kind-13 records name the boundary declarations; the
+  // core export names spell the build's WIT identity.
+  if (opts?.build?.component === true && opts.build.componentPackageId !== undefined && opts.build.componentInterface !== undefined) {
+    const declOffsets = new Map<string, number>();
+    for (const [name, decl] of checked.fnDecls) declOffsets.set(name, decl.span.start);
+    injectComponentThunks(ir, {
+      packageId: opts.build.componentPackageId,
+      interfaceName: opts.build.componentInterface,
+      ...(opts.build.componentMainName !== undefined ? { mainExportName: opts.build.componentMainName } : {}),
+      declOffsets,
+    });
   }
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
@@ -1627,6 +1643,12 @@ export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
 export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, CORE_REGISTRY_EXPORT, CORE_TYPE_ID_BASE, CORE_REGISTRY_MAX_ENTRIES, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_COUNT_ADDR, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix, jsDocComment } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
+export { generateWit, toWitName, isWitName, WIT_KEYWORDS } from "./wit.js";
+export type { WitOptions, WitGeneration } from "./wit.js";
+export { injectComponentThunks } from "./componentthunks.js";
+export type { ComponentThunkOptions, ComponentInjection } from "./componentthunks.js";
+export { planSignature, memLayout, variantLayout, flattenType, discriminantSize, componentRefusal, MAX_FLAT_PARAMS } from "./componentabi.js";
+export type { CoreSig, CVal, ComponentRefusal } from "./componentabi.js";
 export {
   emitMinimalModule,
   encodeU32,

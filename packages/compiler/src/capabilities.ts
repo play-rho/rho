@@ -233,6 +233,7 @@ export const BUILD_POLICY_NAMES = [
   "canonical-flat",
   "fn-values",
   "handles",
+  "component",
   "extern-handles",
   "target-wasm",
   "target-browser",
@@ -301,6 +302,9 @@ export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
  * copied.
  */
 export const HANDLES_POLICY: BuildPolicyName = "handles";
+
+/** The component face (item 126): the canonical wire speaks the component model. */
+export const COMPONENT_POLICY: BuildPolicyName = "component";
 
 /**
  * The build-policy name a build whose boundary carries an EXTERN HANDLE

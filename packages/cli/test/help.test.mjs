@@ -87,6 +87,7 @@ const FLAGS = [
   "--diagnostics",
   "--dts",
   "--web",
+  "--component",
   "--lib",
   "--out",
   "--ns",

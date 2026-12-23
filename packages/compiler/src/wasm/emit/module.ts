@@ -15,6 +15,8 @@ import { CORE_GLOBAL_NAMES, CORE_PROVIDER_DATA_LIMIT, CORE_REGISTRY_COUNT_ADDR, 
 import { RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { rootHookFamilies } from "./hooksroot.js";
 import { AbiExportEntry, ExportSig, LinkPlan, emitAbiSection } from "./abisection.js";
+import { COMPONENT_RUNTIME_SEEDS } from "./componentruntime.js";
+import { HANDLE_RUNTIME_SEEDS } from "./boundaryfns.js";
 import { buildLinkPlan } from "./linkplan.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
@@ -1051,14 +1053,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.add("rho_js_release");
     called.add("rho_invoke");
   }
-  if ((module.handles?.length ?? 0) > 0) {
-    // The handles' release path (item 80): the drop walk's per-tag branch
-    // calls the one release helper, which hands the host table's id back
-    // through the module's `rho.js_release` import — the host entry's
-    // lifetime mirrors the module-side references exactly.
-    called.add("__rho_handle_drop");
-    called.add("rho_drop");
-  }
+  // The face runtimes seed whole when the face is on (each list's own header carries the law).
+  if (opts?.component === true) for (const name of COMPONENT_RUNTIME_SEEDS) called.add(name);
+  if ((module.handles?.length ?? 0) > 0) for (const name of HANDLE_RUNTIME_SEEDS) called.add(name);
   if (hasTableBoundary) {
     // The table doors (see wasm/abiwrappers.ts): the fresh-table door and
     // the insert door, plus the borrowed insert family the insert door's
@@ -1248,8 +1245,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.has("rho_print_char");
   const wantsRead = called.has("rho_read_line");
   // A library build has no `_start` wrapper, so a `main` defined in the
-  // source is inert: no proc_exit import may ride on it.
-  const mainFunc = libraryBuild ? undefined : module.funcs.find((fn) => fn.name === "main");
+  // source is inert: no proc_exit import may ride on it. The component face
+  // is the same shape one door over: the injection's run door replaces the
+  // WASI-command face — main's wrapper and its proc_exit import stay off.
+  const mainFunc = libraryBuild || opts?.component === true ? undefined : module.funcs.find((fn) => fn.name === "main");
   // proc_exit is only called by the `_start` wrapper of a status-returning
   // main (i32 or i64); a unit main's wrapper returns to the engine, so a
   // quiet unit-main program imports nothing at all.
@@ -1913,6 +1912,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the wrapped body.
   const exports = buildExportSurface({
     funcIndices,
+    ...(opts?.component === true ? { componentArms: true } : {}),
+    ...(opts?.component === true ? { componentFace: true } : {}),
     hasRichBoundary,
     hasAnnotatedTypeFree,
     hasObjBoundary,
