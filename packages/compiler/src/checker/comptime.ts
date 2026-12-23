@@ -659,7 +659,12 @@ class ComptimeEngine {
             }
             for (const e of s.elems) elems.push(this.owned(this.evalExpr(e, env)));
           }
-          return arrayValue({ kind: "array", elem: elemType }, elems);
+          // The value carries the checker's own fixed-array type (the
+          // anonymous struct def whose `fixArray` marks it) — the mark
+          // `owned` reads to copy the array member-wise, the runtime's
+          // value law for this family. A heap array keeps the plain array
+          // type and shares, exactly what its reference semantics make it.
+          return arrayValue(type as unknown as ArrayType, elems);
         }
         throw new ComptimeAbort("built an array literal whose type the evaluator cannot read", s.span);
       }
@@ -1412,6 +1417,10 @@ class ComptimeEngine {
       if (def.value === true || def.fixArray !== undefined || def.isTuple === true) return cloneValue(v);
       return v;
     }
+    // A FIXED array copies member-wise at every binding (the runtime's
+    // value law); its value carries the checker's struct type as the mark.
+    // A heap array keeps sharing — its type is the plain array type.
+    if (v.k === "array" && (v.type as RhoType).kind === "struct") return cloneValue(v);
     if (v.k === "enum" && v.type.def.inline === true) return cloneValue(v);
     return v;
   }
@@ -1647,6 +1656,11 @@ function cloneValue(v: ConstValue): ConstValue {
   }
   if (v.k === "enum") {
     return { k: "enum", type: v.type, variantIndex: v.variantIndex, payloads: v.payloads.map(cloneValue) };
+  }
+  if (v.k === "array") {
+    // A fixed array's elements are value types by the element law, so the
+    // member-wise copy recurses through the whole nest.
+    return { k: "array", type: v.type, elems: v.elems.map(cloneValue) };
   }
   return v;
 }
