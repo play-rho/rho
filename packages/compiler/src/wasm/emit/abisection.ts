@@ -17,7 +17,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, DYNAMIC_POLICY, EXTERN_HANDLES_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, COMPONENT_POLICY, DYNAMIC_POLICY, EXTERN_HANDLES_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import { fnv1a64Hex, structuralSpelling } from "../../link.js";
 import { boundaryRegionEmit } from "./state.js";
@@ -130,6 +130,25 @@ export interface AbiSectionInput {
    * its section ends at the optional records.
    */
   link?: LinkPlan;
+  /**
+   * The exported async fns' Promise-face rows, in declaration order: the
+   * JS-facing export name and the ordinal keying its
+   * `rho_async_done$<ordinal>` import and its `rho_async_watch$<ordinal>`
+   * plumbing export. The async-exports record (13) rides the rows —
+   * written only when the list is non-empty, with a CLEAR must-understand
+   * bit (the variadic record's forward-compatibility law: a reader that
+   * does not know it skips by the record's own length), so a module that
+   * exports no async fn is byte-identical to a build that knows none.
+   */
+  asyncExports?: { export: string; ordinal: number }[];
+  /**
+   * The async externs' resolve-ordinal rows, in declaration order: the
+   * (module, field) pair and the ordinal keying the module's
+   * `rho_async_resolve$<ordinal>` export. The async-imports record (14)
+   * rides the rows — the async-exports record's forward-compatibility law
+   * exactly: a clear must-understand bit, an empty list writes NO record.
+   */
+  asyncImports?: { module: string; name: string; ordinal: number }[];
 }
 
 /**
@@ -583,6 +602,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // CANONICAL_FLAT_POLICY). A reader without the name refuses the module —
   // calling the flat wire with the heap convention corrupts the crossing.
   if (opts?.canonical === "flat") policies.push(CANONICAL_FLAT_POLICY);
+  // The component face states its own policy (EmitOptions.component): the
+  // module's exports speak the canonical ABI — flattened parameters, one
+  // flat word or an area pointer per result, the `cabi_realloc` export
+  // beside the API, the `cabi_post_return_*` doors — and a host binds them
+  // through the component model's own embed (see COMPONENT_POLICY).
+  if (opts?.component === true) policies.push(COMPONENT_POLICY);
   // An `optional` extern in the kept set states the policy itself (the
   // source spelled it — no manifest knob): the module declares host
   // functions the loader MAY bind through the `rho_optional` table, and a
@@ -862,18 +887,13 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // writes NO record at all: a module with no documented export is
   // byte-identical to a build that knows none. Emitted inline, not through
   // emitRecord: that one sets the bit, and this record must not.
-  const workerExports = exports
-    .filter((exp) => exp.sig?.worker === true)
-    .map((exp) => exp.name);
-  if (workerExports.length > 0) {
-    const workerRecord = new ByteWriter();
-    workerRecord.u32(workerExports.length);
-    for (const name of workerExports) workerRecord.name(name);
-    abiPayload.byte(ABI_RECORD.workerExports)
-      .rawU32(workerRecord.bytes.length)
-      .raw(workerRecord.bytes);
-  }
-
+  // Written BEFORE the worker-exports record below: the reader's order law
+  // is strictly increasing record kinds, and a documented worker export
+  // (`/// doc` above `#[export(worker)]` — the corpus-real shape) carries
+  // both records, so 13 must land before 14. (The declpol84 merge left the
+  // two blocks crossed; every such module's section refused whole —
+  // "record 13 appears out of the fixed order" — and `rho build --web`
+  // silently wrote no glue at all.)
   const docRows = exports
     .filter((exp) => exp.sig?.doc !== undefined)
     .map((exp) => [exp.name, exp.sig!.doc!] as const);
@@ -886,6 +906,61 @@ export function emitAbiSection(input: AbiSectionInput): void {
     abiPayload.byte(ABI_RECORD.docs)
       .rawU32(docsRecord.bytes.length)
       .raw(docsRecord.bytes);
+  }
+
+  // 14 worker-exports, optional: a u32 count, then that many export names —
+  // the exports marked `#[export(worker)]` (the long-export law: the glue
+  // answers the call with a Promise running on a worker instance). Clear
+  // must-understand bit, written only when the list is non-empty, after the
+  // docs record (the kinds must increase).
+  const workerExports = exports
+    .filter((exp) => exp.sig?.worker === true)
+    .map((exp) => exp.name);
+  if (workerExports.length > 0) {
+    const workerRecord = new ByteWriter();
+    workerRecord.u32(workerExports.length);
+    for (const name of workerExports) workerRecord.name(name);
+    abiPayload.byte(ABI_RECORD.workerExports)
+      .rawU32(workerRecord.bytes.length)
+      .raw(workerRecord.bytes);
+  }
+
+  // 15 async exports, optional: a u32 count, then per row the JS-facing
+  // export name and the u32 ordinal — the ordinal keys the module's
+  // `rho_async_done$<ordinal>` import (the done closure's completion
+  // handoff) and its `rho_async_watch$<ordinal>` plumbing export (the
+  // frame-and-ticket call that names the host's Promise). The answer's
+  // boundary word is not recorded: the entry export's own boundary
+  // signature spells the result type, and the done import's signature
+  // follows it. Written with a CLEAR must-understand bit — a reader that
+  // does not know it skips the payload by the record's own length, the
+  // forward-compatibility law the grammar's walk runs on — and an empty
+  // list writes NO record at all: a module that exports no async fn is
+  // byte-identical to a build that knows none. Emitted inline, not through
+  // emitRecord: that one sets the bit, and this record must not.
+  const asyncExports = input.asyncExports ?? [];
+  if (asyncExports.length > 0) {
+    const asyncRecord = new ByteWriter();
+    asyncRecord.u32(asyncExports.length);
+    for (const row of asyncExports) asyncRecord.name(row.export).u32(row.ordinal);
+    abiPayload.byte(ABI_RECORD.asyncExports)
+      .rawU32(asyncRecord.bytes.length)
+      .raw(asyncRecord.bytes);
+  }
+
+  // 16 async imports, optional: a u32 count, then per row the (module,
+  // field) pair the import table spells and the u32 ordinal — the ordinal
+  // names the module's `rho_async_resolve$<ordinal>` export, the resolve a
+  // host driver calls to deliver the extern's Result on its own turn. The
+  // same clear-bit law record 15 keeps.
+  const asyncImports = input.asyncImports ?? [];
+  if (asyncImports.length > 0) {
+    const asyncImportRecord = new ByteWriter();
+    asyncImportRecord.u32(asyncImports.length);
+    for (const row of asyncImports) asyncImportRecord.name(row.module).name(row.name).u32(row.ordinal);
+    abiPayload.byte(ABI_RECORD.asyncImports)
+      .rawU32(asyncImportRecord.bytes.length)
+      .raw(asyncImportRecord.bytes);
   }
 
   const abiSection = new ByteWriter();

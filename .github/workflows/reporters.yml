@@ -3,7 +3,7 @@
 # documents parse, the shapes the reporters' schemas promise are the ones
 # on disk — and upload both as artifacts.
 #
-# Scope note (todo 116): this workflow is the writers' side — it proves the
+# Scope note: this workflow is the writers' side — it proves the
 # documents a runner will consume come out well-formed on a clean machine.
 # The runner-side verification (a GitHub Actions test-reporter action on
 # the JUnit document, code scanning on the SARIF document, the browser and

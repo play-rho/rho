@@ -54,11 +54,13 @@ import {
   RHO_DEBUG_NAMESPACE,
   RHO_ENV_NAMESPACE,
   RHO_PROCESS_NAMESPACE,
+  RHO_MIDI_NAMESPACE,
   RHO_SERIAL_NAMESPACE,
   RHO_WEBAUDIO_NAMESPACE,
   RHO_WEBCODECS_NAMESPACE,
   RHO_WEBGL_NAMESPACE,
   RHO_WEBGPU_NAMESPACE,
+  parseMidiTranscript,
   parseSerialTranscript,
   parseWebcodecsTranscript,
   parseWebglTranscript,
@@ -70,16 +72,19 @@ import {
   rhoClockImports,
   rhoEnvGroupFor,
   rhoProcessGroupFor,
+  rhoMidiGroupFor,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
   rhoWebglGroupFor,
   rhoWebgpuGroupFor,
   replayDeviceMaker,
+  replayDeviceMakerForMidi,
   replayDeviceMakerForWebgpu,
   replayEncoderMaker,
   replayContextMaker,
   type EncoderTranscript,
+  type MidiTranscript,
   type RhoEnvSnapshot,
   type SerialTranscript,
   type WebglTranscript,
@@ -89,6 +94,7 @@ import {
   rhoTsNames,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_EXTERN_BOUND,
   TRAP_KIND_STACK,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NEG_LEN,
@@ -117,9 +123,11 @@ import {
   registryEntry,
   EmitReport,
   generateAbiJson,
+  generateWit,
   DYNAMIC_POOL_BASE,
   compile as compilerCompile,
 } from "@play-rho/compiler";
+import { ComponentError, buildComponentFromDir, componentIdentity, embedComponent, resolveWasmToolsBinary } from "./component.js";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
 import { rhoCachedProjectCompile, rhoSourcesUnderRoot, type TypeTagRecord } from "./cache.js";
@@ -1132,6 +1140,19 @@ function withWasmOptErrors<T>(body: () => T): T {
   }
 }
 
+/** Run a component-embed step, turning its `ComponentError` into one clean exit-1 line. */
+function withComponentErrors<T>(body: () => T): T {
+  try {
+    return body();
+  } catch (err) {
+    if (err instanceof ComponentError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
+}
+
 /** The `[build]` defaults, for commands running outside any manifest. */
 const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 
@@ -1995,6 +2016,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
           imp.module === RHO_WEBCODECS_NAMESPACE ||
           imp.module === RHO_WEBGL_NAMESPACE ||
           imp.module === RHO_WEBGPU_NAMESPACE ||
+          imp.module === RHO_MIDI_NAMESPACE ||
           imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
@@ -2020,6 +2042,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
   const webcodecsWanted = wanted.some((name) => name.startsWith(`${RHO_WEBCODECS_NAMESPACE}.`));
   const webglWanted = wanted.some((name) => name.startsWith(`${RHO_WEBGL_NAMESPACE}.`));
   const webgpuWanted = wanted.some((name) => name.startsWith(`${RHO_WEBGPU_NAMESPACE}.`));
+  const midiWanted = wanted.some((name) => name.startsWith(`${RHO_MIDI_NAMESPACE}.`));
   const group = clockWanted
     ? "clock"
     : audioWanted
@@ -2034,7 +2057,9 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
               ? "replay contexts"
               : webgpuWanted
                 ? "WebGPU devices"
-                : "canvas";
+                : midiWanted
+                  ? "MIDI devices"
+                  : "canvas";
   console.error(
     `error: module '${label}' imports the host ${group} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${group === "step hook" ? "engine (the hook binds as a no-op unless a debugger drives it)" : group}`,
   );
@@ -2816,7 +2841,7 @@ function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined 
   const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
   let msg: string | undefined;
   if (
-    (kind === TRAP_KIND_ASSERT || kind === TRAP_KIND_OPTION_NONE) &&
+    (kind === TRAP_KIND_ASSERT || kind === TRAP_KIND_OPTION_NONE || kind === TRAP_KIND_EXTERN_BOUND) &&
     msgLen > 0 &&
     msgPtr + msgLen <= memory.buffer.byteLength
   ) {
@@ -2874,6 +2899,11 @@ function trapWhat(trap: TrapRecord): string {
       // A Result main's Err: the module printed the diagnostic line itself,
       // so a host that reaches the generic path still names the family.
       return "main returned Err";
+    case TRAP_KIND_EXTERN_BOUND:
+      // An optional extern's unbound-call guard: the record's message words
+      // carry the declaration's own pool literal ("unbound optional extern
+      // 'ns.name'") — the run names the extern, never a bare kind.
+      return trap.msg ?? "unbound optional extern";
     default:
       return `runtime failure (kind ${trap.kind})`;
   }
@@ -3461,6 +3491,10 @@ function processEnvVars(): [string, string][] {
  * transcripts `rho test --webgpu-transcripts` loaded — the replay devices
  * the rho_webgpu group answers creates with (an absent set is the empty
  * recorded farm: every create refuses with the no-such-adapter condition).
+ * `midi` carries the recorded MIDI transcripts `rho test
+ * --midi-transcripts` loaded — the replay devices the rho_midi group
+ * answers opens with (an absent set is the empty recorded farm: every
+ * open refuses with the no-such-device condition).
  */
 /** The lossy UTF-8 decode the text-mode host paths keep (one U+FFFD per
  * maximal malformed subpart — the same law the compiler's own text shim). */
@@ -3479,6 +3513,7 @@ async function runMainText(
   webcodecs?: EncoderTranscript[],
   webgl?: WebglTranscript[],
   webgpu?: WebgpuTranscript[],
+  midi?: MidiTranscript[],
   root?: string,
   env?: RhoEnvSnapshot,
   timings?: RunTimings,
@@ -3532,6 +3567,7 @@ async function runMainText(
   const webcodecsGroup = rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? []));
   const webglGroup = rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? []));
   const webgpuGroup = rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(webgpu ?? []));
+  const midiGroup = rhoMidiGroupFor(wasm, replayDeviceMakerForMidi(midi ?? []));
   const envGroup = env !== undefined ? rhoEnvGroupFor(wasm, env) : undefined;
   // The built-in process surface (std/process's group) binds under the
   // same law: exit ends the run (the caller reads the relayed status off
@@ -3548,6 +3584,7 @@ async function runMainText(
     webcodecsGroup !== undefined ||
     webglGroup !== undefined ||
     webgpuGroup !== undefined ||
+    midiGroup !== undefined ||
     envGroup !== undefined ||
     procGroup !== undefined ||
     stepImports !== undefined
@@ -3560,6 +3597,7 @@ async function runMainText(
             ...(webcodecsGroup?.imports ?? {}),
             ...(webglGroup?.imports ?? {}),
             ...(webgpuGroup?.imports ?? {}),
+            ...(midiGroup?.imports ?? {}),
             ...(envGroup ?? {}),
             ...(procGroup ?? {}),
             ...(stepImports ?? {}),
@@ -3608,6 +3646,7 @@ async function runMainText(
     webcodecsGroup?.attach(instance);
     webglGroup?.attach(instance);
     webgpuGroup?.attach(instance);
+    midiGroup?.attach(instance);
     // The fs host's own attach: its byte shim reads the instance's memory
     // through views it binds here — without it every fd_write answers
     // EBADF and the run's own prints trap.
@@ -3633,15 +3672,16 @@ async function runMainText(
  * every plain run (merged by the caller), the
  * built-in `rho_canvas` canvas, `rho_webaudio` audio graph, `rho_serial`
  * replay ports, `rho_webcodecs` frames-and-encoders, `rho_webgl` replay
- * contexts and `rho_webgpu` WebGPU devices bound HERE for exactly the
- * modules that declare them (their surfaces and engines are per-run state
- * the binding attaches to the instance; `serial` carries the recorded
- * transcripts `--serial-transcripts` loaded, the empty recorded farm
- * without it; `webcodecs` carries the recorded encoder transcripts
- * `--webcodecs-transcripts` loaded — frames and pools need no recordings;
- * `webgl` and `webgpu` carry the recorded transcripts `--webgl-transcripts`
- * and `--webgpu-transcripts` loaded — the empty recorded farm without
- * either), plus one group per
+ * contexts, `rho_webgpu` WebGPU devices and `rho_midi` MIDI devices bound
+ * HERE for exactly the modules that declare them (their surfaces and
+ * engines are per-run state the binding attaches to the instance;
+ * `serial` carries the recorded transcripts `--serial-transcripts` loaded,
+ * the empty recorded farm without it; `webcodecs` carries the recorded
+ * encoder transcripts `--webcodecs-transcripts` loaded — frames and pools
+ * need no recordings; `webgl`, `webgpu` and `midi` carry the recorded
+ * transcripts `--webgl-transcripts`, `--webgpu-transcripts` and
+ * `--midi-transcripts` loaded — the empty recorded farm without any),
+ * plus one group per
  * `--extern` spec (see `externShims`); a caller-provided namespace
  * replaces the built-in group wholesale, the same law the clock keeps.
  * `externed` says whether the user named any
@@ -3659,6 +3699,7 @@ async function runMainBytes(
   webcodecs?: EncoderTranscript[],
   webgl?: WebglTranscript[],
   webgpu?: WebgpuTranscript[],
+  midi?: MidiTranscript[],
   workers = 0,
   root?: string,
   /** The chain's own printed flag: a linked app's prints flow through the CORE instance's fd_write (rho_print is the core's helper), so the quiet-status law reads this too. */
@@ -3703,13 +3744,17 @@ async function runMainBytes(
   const userProvidesWebgpu = externs?.[RHO_WEBGPU_NAMESPACE] !== undefined;
   const webgpuAttach =
     webgpuBinding !== undefined && !userProvidesWebgpu ? webgpuBinding.attach : undefined;
+  const midiBinding = rhoMidiGroupFor(wasm, replayDeviceMakerForMidi(midi ?? []));
+  const userProvidesMidi = externs?.[RHO_MIDI_NAMESPACE] !== undefined;
+  const midiAttach = midiBinding !== undefined && !userProvidesMidi ? midiBinding.attach : undefined;
   const builtInHost =
     canvasAttach === undefined &&
     audioAttach === undefined &&
     serialAttach === undefined &&
     webcodecsAttach === undefined &&
     webglAttach === undefined &&
-    webgpuAttach === undefined
+    webgpuAttach === undefined &&
+    midiAttach === undefined
       ? undefined
       : {
           imports: {
@@ -3719,6 +3764,7 @@ async function runMainBytes(
             ...(webcodecsAttach !== undefined ? webcodecsBinding!.imports : {}),
             ...(webglAttach !== undefined ? webglBinding!.imports : {}),
             ...(webgpuAttach !== undefined ? webgpuBinding!.imports : {}),
+            ...(midiAttach !== undefined ? midiBinding!.imports : {}),
           },
         };
   const effectiveExterns =
@@ -3801,6 +3847,7 @@ async function runMainBytes(
   webcodecsAttach?.(instance);
   webglAttach?.(instance);
   webgpuAttach?.(instance);
+  midiAttach?.(instance);
   // The threads tier's worker pool (the host glue — never rho source):
   // N worker threads, each instantiating the SAME module against the SAME
   // shared memory and running the designated `workerMain(workerId: i32)`
@@ -4097,7 +4144,7 @@ function externGroupsFor(
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_env program environment, the built-in rho_process surface (exit, the cancellation poll) and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_midi replay devices, the built-in rho_env program environment, the built-in rho_process surface (exit, the cancellation poll) and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }
@@ -4111,6 +4158,28 @@ function externShortfallMessage(missing: string[], externed: boolean): string {
  * (the group answers every open with the no-such-device condition), and a
  * path that is not a directory is the same clean error.
  */
+function loadMidiTranscripts(dir: string): MidiTranscript[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    console.error(`error: --midi-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(USAGE_EXIT);
+  }
+  const transcripts: MidiTranscript[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    const file = join(dir, entry.name);
+    const parsed = parseMidiTranscript(readFileSync(file, "utf8"));
+    if (!parsed.ok) {
+      console.error(`error: ${displayPath(file)}: ${parsed.error}`);
+      process.exit(USAGE_EXIT);
+    }
+    transcripts.push(parsed.transcript);
+  }
+  return transcripts;
+}
+
 function loadSerialTranscripts(dir: string): SerialTranscript[] {
   let entries;
   try {
@@ -4673,9 +4742,11 @@ export async function runOneTest(
     webglTranscripts?: WebglTranscript[];
     /** The recorded WebGPU transcripts `--webgpu-transcripts` loaded. */
     webgpuTranscripts?: WebgpuTranscript[];
+    /** The recorded MIDI transcripts `--midi-transcripts` loaded. */
+    midiTranscripts?: MidiTranscript[];
   },
 ): Promise<TestOutcome> {
-  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, resolve, unitFeatures } = options ?? {};
+  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, midiTranscripts, resolve, unitFeatures } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -4829,6 +4900,7 @@ export async function runOneTest(
       webcodecsTranscripts,
       webglTranscripts,
       webgpuTranscripts,
+      midiTranscripts,
       fileRoot,
       // The suite's own program environment: its path as argv[0] — the
       // program's own name, the convention every host keeps (the file, never
@@ -5035,6 +5107,8 @@ interface TestTask {
   webglTranscripts?: WebglTranscript[];
   /** The recorded WebGPU transcripts `--webgpu-transcripts` loaded, shared by every task. */
   webgpuTranscripts?: WebgpuTranscript[];
+  /** The recorded MIDI transcripts `--midi-transcripts` loaded, shared by every task. */
+  midiTranscripts?: MidiTranscript[];
 }
 
 /** The per-file `--timeout` default, in seconds: one minute, then it fails. */
@@ -5133,6 +5207,7 @@ async function runTestInWorker(worker: Worker, task: TestTask): Promise<{ outcom
         webcodecsTranscripts: task.webcodecsTranscripts,
         webglTranscripts: task.webglTranscripts,
         webgpuTranscripts: task.webgpuTranscripts,
+        midiTranscripts: task.midiTranscripts,
       },
     });
   });
@@ -5657,6 +5732,7 @@ async function runCommand(): Promise<void> {
       "--diagnostics",
       "--dts",
       "--web",
+      "--component",
       "--report",
       "--compare",
       "--profile",
@@ -5675,7 +5751,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -5697,6 +5773,37 @@ async function runCommand(): Promise<void> {
     );
     const json = diagnosticsMode("build", values);
     const overrides = buildFlagOverrides(flags, values, multiValues);
+    // The component face: the flag's composition walls refuse up front (the
+    // artifact set is the component pair — no glue, no declarations, no map
+    // beside it, and the dynamic-core library shape imports rho.core, which
+    // this item's self-contained world cannot spell), and the WIT identity
+    // resolves once the manifest is known (the core export names carry the
+    // package id, so the compile itself needs it).
+    const componentMode = flags.has("--component");
+    let identity: ReturnType<typeof componentIdentity> | undefined;
+    // The tail's component step fires when either spelling raised the face
+    // (the flag, or the active build configuration's key).
+    let componentBuild = false;
+    // The component pair's walls, spelled once: the flag's own walls here,
+    // and the manifest-aware ones in each path (where the active build
+    // configuration is known) — the manifest's `[build] component = true`
+    // raises the same walls as the flag.
+    const componentWalls = (extra: (string | undefined)[]): void => {
+      const walls = [
+        libMode ? "--lib" : undefined,
+        flags.has("--web") ? "--web" : undefined,
+        flags.has("--dts") ? "--dts" : undefined,
+        values.has("--sourcemap") ? "--sourcemap" : undefined,
+        ...extra,
+      ].filter((flag) => flag !== undefined);
+      if (walls.length > 0) {
+        console.error(
+          `error: the component face writes the component pair (<out>.wasm, <out>.wit); ${walls.join(", ")} cannot combine with it`,
+        );
+        process.exit(USAGE_EXIT);
+      }
+    };
+    if (componentMode) componentWalls([]);
     // The `--features` spellings, validated against the manifest's
     // `[features]` table when the manifest is in hand (project and
     // file-under-a-manifest mode alike); the file mode with no manifest
@@ -5774,6 +5881,32 @@ async function runCommand(): Promise<void> {
       // profile's (--profile). Flags still override either layer below.
       const base = activeBuildBase(manifest, values, flags, { name: "build" });
       buildOpts = resolveBuildOptions(base, overrides, manifest?.host.target);
+      // The manifest's `[build] component = true` (the selected profile's
+      // keys over [build] carried it) raises the same face as the flag.
+      const componentWanted = componentMode || base.component === true;
+      if (componentWanted) {
+        componentWalls([
+          flags.has("--dts") || base.dts === true ? (flags.has("--dts") ? "--dts" : "[build] dts") : undefined,
+        ]);
+        identity = withComponentErrors(() =>
+          componentIdentity({
+            name: manifest.name,
+            version: manifest.version,
+            ...(manifest.namespace !== undefined ? { namespace: manifest.namespace } : {}),
+          }),
+        );
+        buildOpts = {
+          ...buildOpts,
+          component: true,
+          componentPackageId: identity.packageId,
+          componentInterface: identity.interfaceName,
+          // The command door: a program's main lifts as the world's `run`
+          // (zero status Ok, nonzero Err); a library has no main and the
+          // door's absence is the name's.
+          componentMainName: "run",
+        };
+        componentBuild = true;
+      }
       // The output spelling, decided BEFORE the compile: the source map's
       // section URL is baked into the module (the map file's name beside
       // the artifact), and the artifact pair's identity must not depend on
@@ -5963,8 +6096,10 @@ async function runCommand(): Promise<void> {
       const fileManifest = fileManifestPath !== null ? withManifestErrors(() => loadManifest(fileManifestPath)) : undefined;
       let buildScopes: ProjectScope[];
       // The file's manifest's `wasm-opt` key, when one sits above the file:
-      // the pass reads it the same way the project build does.
+      // the pass reads it the same way the project build does. The
+      // component key rides the same shape.
       let fileManifestWasmOpt: boolean | undefined;
+      let fileComponentWanted = componentMode;
       // The file's manifest's `[features]` selection, the same law the
       // project build applies (`--features` spells the additions; a spelled
       // name with no manifest above is a usage refusal — there is no table
@@ -5974,6 +6109,7 @@ async function runCommand(): Promise<void> {
         const base = activeBuildBase(fileManifest, values, flags, { name: "build", fileMode: resolve(process.cwd(), input) });
         buildOpts = resolveBuildOptions(base, overrides, fileManifest?.host.target);
         fileManifestWasmOpt = base.wasmOpt;
+        if (base.component === true) fileComponentWanted = true;
         buildScopes = compilerScopes(fileManifest);
         fileUnitFeatures = enabledUnitFeatures(fileManifest, featureOverride);
       } else {
@@ -5985,6 +6121,27 @@ async function runCommand(): Promise<void> {
         // concept and says so, exactly like the other manifest-only settings.
         buildOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "build" }), overrides);
         buildScopes = singleFileScopes(resolve(process.cwd(), input).split(sep).join("/"));
+      }
+      // The file's identity when the face is on: the stem is the package
+      // name, the version defaults (`0.1.0`), and a manifest above the file
+      // donates its namespace the same way it donates its build keys.
+      if (fileComponentWanted) {
+        componentWalls([]);
+        identity = withComponentErrors(() =>
+          componentIdentity({
+            name: stemOf(input),
+            version: "0.1.0",
+            ...(fileManifest?.namespace !== undefined ? { namespace: fileManifest.namespace } : {}),
+          }),
+        );
+        buildOpts = {
+          ...buildOpts,
+          component: true,
+          componentPackageId: identity.packageId,
+          componentInterface: identity.interfaceName,
+          componentMainName: "run",
+        };
+        componentBuild = true;
       }
       if (buildOpts.sourcemap !== undefined) {
         buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
@@ -6115,6 +6272,99 @@ async function runCommand(): Promise<void> {
         });
         process.exit(0);
       }
+    }
+    if (componentBuild) {
+      // The component face's post-compile steps, in order: the import check
+      // (this item's world is self-contained — the WASI import face is the
+      // backlog's own item), the world generation (the omissions print as
+      // notes, the build still lands), the offline embed, then the pair
+      // write — the component at the output path, the world beside it.
+      // The module's REAL import list (the wasm import section — the ABI
+      // section's own record does not carry the wasi plumbing), the law the
+      // embed enforces one step later anyway: this refusal names the import
+      // and the item law instead of the tool's report.
+      // The static introspection reads the module's real import list (the
+      // lib's typing omits it; the cast names the standard shape).
+      const wasmModule = new WebAssembly.Module(wasm.buffer as ArrayBuffer);
+      const neededImports = (WebAssembly.Module as unknown as {
+        imports(m: WebAssembly.Module): { module: string; name: string; kind: string }[];
+      }).imports(wasmModule);
+      if (neededImports.length > 0) {
+        const names = neededImports
+          .slice(0, 4)
+          .map((imp) => `${imp.module}/${imp.name}`)
+          .join(", ");
+        console.error(
+          `error: the component face carries no imports — the module needs ${neededImports.length}` +
+            ` (${names}${neededImports.length > 4 ? ", ..." : ""});` +
+            ` the WASI import face is the backlog's own item — drop the import from the module, or build it as a plain module`,
+        );
+        process.exit(1);
+      }
+      const wit = generateWit(wasm, {
+        packageId: identity!.packageId,
+        worldName: identity!.worldName,
+        interfaceName: identity!.interfaceName,
+      });
+      if (wit === undefined) {
+        console.error("error: the compiled module carries no rho_abi section — the component face cannot spell a world for it");
+        process.exit(1);
+      }
+      for (const omission of wit.omitted) {
+        console.error(`note: component face omitted '${omission.name}': ${omission.kind}`);
+      }
+      // The embed reads the world from a directory when the command face's
+      // foreign package rides along (one package per WIT file — the
+      // resolver's layout law), or the single file on a library build.
+      const commandFace = wit.depsText !== undefined;
+      const witTexts: { rel: string; text: string }[] = commandFace
+        ? [
+            { rel: "world.wit", text: wit.text },
+            { rel: "deps/wasi-cli/wasi.wit", text: wit.depsText! },
+          ]
+        : [{ rel: "", text: wit.text }];
+      const witPath = /\.wasm$/i.test(output) ? output.replace(/\.wasm$/i, ".wit") : `${output}.wit`;
+      // The embed: a library build rides the resolution inside
+      // embedComponent (its line names the resolution); the command face's
+      // directory embed needs the resolved binary beside it, so the same
+      // resolution runs here and the line carries it either way.
+      const embedOutcome = withComponentErrors(() => {
+        if (!commandFace) return embedComponent(wasm, wit.text);
+        const resolution = resolveWasmToolsBinary();
+        if (resolution.kind === "broken") throw new ComponentError(resolution.why);
+        if (resolution.kind === "absent") throw new ComponentError("--component needs the wasm-tools binary to embed the component (no wasm-tools resolved; probed $PATH and the Homebrew locations; RHO_WASM_TOOLS unset) — install it ('cargo install wasm-tools' or 'brew install wasm-tools') or set RHO_WASM_TOOLS to the binary's path");
+        const component = buildComponentFromDir(wasm, witTexts, resolution.bin);
+        return { component, line: `component: embedded via ${resolution.bin.via} (${resolution.bin.version})` };
+      });
+      const component = embedOutcome.component;
+      const line = embedOutcome.line;
+      try {
+        mkdirSync(dirname(output), { recursive: true });
+        writeFileSync(output, component);
+        // The pair's world side may have been the other shape on an earlier
+        // build (a file on a library build, a directory on a command build)
+        // — the stale shape goes before the new one lands.
+        rmSync(witPath, { recursive: true, force: true });
+        if (commandFace) {
+          mkdirSync(witPath, { recursive: true });
+          for (const f of witTexts) {
+            const p = join(witPath, f.rel);
+            mkdirSync(dirname(p), { recursive: true });
+            writeFileSync(p, f.text, "utf8");
+          }
+        } else {
+          writeFileSync(witPath, wit.text, "utf8");
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to write the component pair ('${displayPath(output)}', '${displayPath(witPath)}'): ${msg}`);
+        process.exit(1);
+      }
+      console.log(`wrote ${displayPath(output)} (${component.length} bytes)`);
+      console.log(`wrote ${displayPath(witPath)} (${commandFace ? "world" : Buffer.byteLength(wit.text, "utf8") + " bytes"})`);
+      console.log(line);
+      logStep(`built ${displayPath(output)} (${component.length} bytes)`);
+      process.exit(0);
     }
     try {
       mkdirSync(dirname(output), { recursive: true });
@@ -6253,9 +6503,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", "--no-cache", "--features", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --no-cache, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
-      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", "--features", ...COMPILE_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--midi-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", "--no-cache", "--features", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --midi-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --no-cache, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--midi-transcripts", "--profile", "--workers", "--set", "--build-id", "--features", ...COMPILE_VALUE_FLAGS],
       false,
       true,
       ["--extern", "--set"],
@@ -6361,6 +6611,19 @@ async function runCommand(): Promise<void> {
       process.exit(USAGE_EXIT);
     }
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
+    // The recorded MIDI devices the rho_midi group replays — the same law
+    // the serial ports keep: a directory of JSON transcripts, loaded up
+    // front so a bad fixture is a clean error before any build; without
+    // the flag the group replays the empty recorded farm, and a midi
+    // module still runs.
+    const midiFlag = values.get("--midi-transcripts");
+    if (useWasmtime && midiFlag !== undefined) {
+      console.error(
+        "error: --midi-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
+      );
+      process.exit(USAGE_EXIT);
+    }
+    const midiTranscripts = midiFlag !== undefined ? loadMidiTranscripts(midiFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
     const featureOverride = featuresFlagValue(values);
     // The shared compile cache serves a plain run's compile (the same law
@@ -6461,6 +6724,12 @@ async function runCommand(): Promise<void> {
           modulePath: manifest.entry,
           opt: overrides.opt,
           build: buildOpts,
+          // The feature selection moves the emitted bytes exactly as the
+          // build arm's key keeps it: a run compiled under one selection
+          // must never answer a differently selected run.
+          ...(enabledUnitFeatures(manifest, featureOverride) !== undefined
+            ? { features: enabledUnitFeatures(manifest, featureOverride)!.enabled }
+            : {}),
           compile: () => {
             const fresh = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
             freshProject = fresh;
@@ -6643,6 +6912,10 @@ async function runCommand(): Promise<void> {
           modulePath: resolve(process.cwd(), input).split(sep).join("/"),
           opt: overrides.opt,
           build: runBuildOpts,
+          // The feature selection moves the emitted bytes exactly as the
+          // build arm's key keeps it: a run compiled under one selection
+          // must never answer a differently selected run.
+          ...(runFileUnitFeatures !== undefined ? { features: runFileUnitFeatures.enabled } : {}),
           compile: () => {
             const fresh = runFileCompile();
             const result = fresh.result;
@@ -6853,6 +7126,7 @@ async function runCommand(): Promise<void> {
       webcodecsTranscripts,
       webglTranscripts,
       webgpuTranscripts,
+      midiTranscripts,
       workers,
       // The fs tier's root is the process's working directory: the paths a
       // std/fs program names resolve from where the run was launched.
@@ -7048,9 +7322,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "--reporter", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", "--features", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, --reporter <human|junit|json>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --features <a,b>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--reporter", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", "--features", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "--reporter", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--midi-transcripts", "--profile", "--debug", "--set", "--features", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, --reporter <human|junit|json>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --midi-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --features <a,b>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--reporter", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--midi-transcripts", "--profile", "--set", "--features", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter", "--set"],
@@ -7157,6 +7431,18 @@ async function runCommand(): Promise<void> {
     }
     const webgpuFlag = values.get("--webgpu-transcripts");
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
+    // The recorded MIDI devices the rho_midi group replays — the same
+    // law, one namespace over: a directory of JSON transcripts, loaded up
+    // front and shared by every task; without the flag the group replays
+    // the empty recorded farm, and a midi module still runs.
+    if (useWasmtime && values.get("--midi-transcripts") !== undefined) {
+      console.error(
+        "error: --midi-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
+      );
+      process.exit(USAGE_EXIT);
+    }
+    const midiFlag = values.get("--midi-transcripts");
+    const midiTranscripts = midiFlag !== undefined ? loadMidiTranscripts(midiFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
     const featureOverride = featuresFlagValue(values);
 
@@ -7344,6 +7630,7 @@ async function runCommand(): Promise<void> {
           ...(webcodecsTranscripts !== undefined ? { webcodecsTranscripts } : {}),
           ...(webglTranscripts !== undefined ? { webglTranscripts } : {}),
           ...(webgpuTranscripts !== undefined ? { webgpuTranscripts } : {}),
+          ...(midiTranscripts !== undefined ? { midiTranscripts } : {}),
         });
       }
     }
@@ -7715,6 +8002,7 @@ async function runCommand(): Promise<void> {
             },
             () => null,
             oomHook,
+            undefined,
             undefined,
             undefined,
             undefined,

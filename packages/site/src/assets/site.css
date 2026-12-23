@@ -5473,6 +5473,11 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
   text-decoration: none;
 }
 
+/* The deferred list's static card: no link under it, so no hover accent. */
+.std-unit-card-static:hover {
+  border-color: var(--border);
+}
+
 .std-unit-card-name {
   font-family: var(--mono);
   font-size: 1.05rem;

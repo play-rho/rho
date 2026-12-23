@@ -768,6 +768,16 @@ export interface Lowerer {
   emitMethodElemWrite(arr: IrLocal, idx: IrLocal, value: IrLocal | undefined, elem: RhoType | undefined, hint: string): void;
   emitSearchLoop(a: IrLocal, v: IrLocal, elem: RhoType | undefined, result: IrLocal, hint: string, answerBool: boolean): void;
   lowerTry(expr: TryExpr, dst: IrLocal | undefined): void;
+  // The async lowering (lower/async.ts): the async extern's call shape and
+  // resolve export, the async fn's entry/step/delivery machinery, and the
+  // guarded walk's completion exit the sync `?` shares.
+  lowerCallMaybeAsync(expr: CallExpr, dst: IrLocal | undefined): boolean;
+  lowerAsyncExternCallSite(expr: CallExpr, dst: IrLocal | undefined): void;
+  lowerAsyncFunction(decl: FnDecl, sig: FnSignature): IrFunc;
+  buildResolveExport(sig: FnSignature): IrFunc;
+  buildAsyncWatchExport(sig: FnSignature, ordinal: number): IrFunc;
+  asyncPlan: import("../checker/async.js").AsyncFramePlan | undefined;
+  awComplete(value: IrLocal | undefined): void;
   lowerCast(expr: CastExpr, dst: IrLocal | undefined): void;
   emitConstI32(value: number, label: string): IrLocal;
   emitVtableSlotConst(slot: number, label: string): IrLocal;

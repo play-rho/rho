@@ -729,4 +729,24 @@ describe("dts: the attached doc run reaches the declarations as JSDoc (abi 1.4's
     const abi = readRhoAbi(compileOk("/// dangling prose\n\npub fn far(x: i32) -> i32 {\n  x\n}\n"))!;
     assert.equal(abi.exports.find((e) => e.name === "far")?.doc, undefined);
   });
+
+  it("a documented worker export's section reads whole — docs (13) written before worker-exports (14)", () => {
+    // The corpus-real shape: `/// doc` attached above `#[export(worker)]`
+    // carries BOTH optional records, and the reader's order law is strictly
+    // increasing kinds. The emitter once wrote them crossed (the declpol84
+    // merge left 14 before 13), so every such module's section refused
+    // whole — "record 13 appears out of the fixed order" — and `rho build
+    // --web` silently wrote no glue at all. The order is the pin: the rows
+    // and the flag both answer, and the walk carries them together.
+    const wasm = compileOk("/// The long crunch.\n#[export(worker)]\npub fn crunch(n: i32) -> i32 { n }\n\nfn main() { }\n");
+    const abi = readRhoAbi(wasm)!;
+    const crunch = abi.exports.find((e) => e.name === "crunch")!;
+    assert.equal(crunch.doc, "The long crunch.");
+    assert.equal(crunch.worker, true);
+    const walked = walkDeclarableMethods(wasm, [])!;
+    assert.deepEqual(
+      walked.methods.map((m) => ({ name: m.name, doc: m.doc, worker: m.worker })),
+      [{ name: "crunch", doc: "The long crunch.", worker: true }],
+    );
+  });
 });

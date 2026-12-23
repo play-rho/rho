@@ -49,6 +49,7 @@ import { WithClosures } from "./checker/closures.js";
 import { WithBlocks } from "./checker/blocks.js";
 import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
+import { WithAsync } from "./checker/async.js";
 import { WithRealtime } from "./checker/realtime.js";
 
 export type {
@@ -127,8 +128,10 @@ const CheckerFull =
   WithBlocks(
   WithPatterns(
   WithStatements(
+  WithAsync(
   WithRealtime(
     Checker,
+  )
   )
   )
   )
@@ -360,6 +363,10 @@ export function checkModule(
     methodValues: checker.methodValues,
     variantCtorValues: checker.variantCtorValues,
     boxedLocals: checker.boxedLocals,
+    asyncFrames: checker.asyncFrames,
+    futureStructs: checker.futureStructs,
+    legalAwaits: checker.legalAwaits,
+    awaitInfos: checker.awaitInfos,
     dynUpcasts: checker.dynUpcasts,
     dynReboxes: checker.dynReboxes,
     dynMethodCalls: checker.dynMethodCalls,

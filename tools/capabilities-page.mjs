@@ -293,6 +293,15 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  `[Symbol.dispose]()` and the finalizer fallback drive. A handle");
   lines.push("  parameter is answered with the class's own live instance and checked");
   lines.push("  against it; a handle result wraps, never copies.");
+  lines.push('- `component` — the component face is on (`rho build --component`, or');
+  lines.push("  `[build] component = true`): the module's exports speak the canonical");
+  lines.push("  ABI the component model embeds — flattened parameters, one flat word");
+  lines.push("  or a layout-area pointer per result — with `cabi_realloc` exported");
+  lines.push("  beside the API and a `cabi_post_return_<name>` door per area result.");
+  lines.push("  The build's WIT world (the `#[export]` surface as interface");
+  lines.push("  functions) is what a wasmtime-class host binds; the JS glue's door");
+  lines.push("  names are absent from this build, and a host speaking the heap");
+  lines.push("  convention to these exports corrupts the crossings.");
   lines.push("- `extern-handles` — an `extern \"ns\" type/class` declaration's value");
   lines.push("  crosses a signature (item 80's opaque references, spec/abi.md chapter");
   lines.push("  5): the module holds the host's object as a");

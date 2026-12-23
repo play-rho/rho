@@ -159,7 +159,11 @@ export function emitPackedLoadInto(w: ByteWriter, pushAddr: () => void, slot: Sl
     for (let k = 4; k < 8; k++) {
       pushAddr();
       w.byte(OP_I32_LOAD8_U).u32(0).u32((base + k) >>> 0);
-      w.byte(OP_I32_CONST).s32((k - 4) * 8).byte(OP_I32_SHL).byte(OP_I32_OR);
+      // The first byte of the high half STARTS the word's assembly — an
+      // unconditional OR here would pair the lone i32 against the i64 the
+      // low half's extend left below it (the invalid module the audit's
+      // f64-member probe surfaced).
+      if (k > 4) w.byte(OP_I32_CONST).s32((k - 4) * 8).byte(OP_I32_SHL).byte(OP_I32_OR);
     }
     w.byte(OP_I64_EXTEND_I32_U).byte(OP_I64_CONST).s64(32n).byte(OP_I64_SHL).byte(OP_I64_OR);
     if (slot.wasm === "f64") w.byte(OP_F64_REINTERPRET_I64);
@@ -204,7 +208,10 @@ export function emitPackedStoreFrom(w: ByteWriter, pushAddr: () => void, pushVal
     if (intWasm === "i64") {
       if (slot.wasm === "f64") w.byte(OP_I64_REINTERPRET_F64);
       if (k > 0) w.byte(OP_I64_CONST).s64(BigInt(k * 8)).byte(OP_I64_SHR_U);
-      if (k > 0) w.byte(OP_I32_WRAP_I64);
+      // The wrap fires EVERY byte: the 8-bit store consumes an i32, and at
+      // k = 0 the unshifted value is still the i64 the reinterpret left —
+      // the invalid module the audit's f64-member push surfaced.
+      w.byte(OP_I32_WRAP_I64);
     } else {
       if (slot.wasm === "f32") w.byte(OP_I32_REINTERPRET_F32);
       if (k > 0) w.byte(OP_I32_CONST).s32(k * 8).byte(OP_I32_SHR_U);

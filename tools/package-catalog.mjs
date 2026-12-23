@@ -37,7 +37,7 @@ export function libRoot(pkg) {
  */
 export const LIBRARIES = [
   { pkg: "collections", modules: ["deque", "pqueue", "bitset", "lru"], depends: [] },
-  { pkg: "binary", modules: ["io", "codec", "inflate"], depends: [] },
+  { pkg: "binary", modules: ["io", "codec", "protocol", "inflate"], depends: [] },
   { pkg: "crypto", modules: ["crypto"], depends: [] },
   { pkg: "decimal", modules: ["decimal"], depends: [] },
   { pkg: "csv", modules: ["csv"], depends: [] },
@@ -45,7 +45,7 @@ export const LIBRARIES = [
   { pkg: "xml", modules: ["xml"], depends: [] },
   { pkg: "graphics", modules: ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"], depends: ["binary"] },
   { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: [] },
-  { pkg: "web", modules: ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"], depends: [] },
+  { pkg: "web", modules: ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"], depends: [] },
   { pkg: "nn", modules: ["nn"], depends: [] },
 ];
 

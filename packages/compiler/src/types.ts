@@ -2424,6 +2424,16 @@ export interface FnSignature {
    */
   isImplMethod?: boolean;
   /**
+   * Declared `async` (an `async fn`): the function is a state machine. Its
+   * call answers the fn's FUTURE — a compiler-provided heap frame object
+   * (the `Future$<name>` struct: the state word, the parent delivery
+   * closure cell, the buffered result, one field per local that crosses an
+   * await) — and the body's `await`s suspend by returning from the step,
+   * resuming from the delivery closures the awaited sites register. The
+   * lowerer reads this mark to lower the entry and the step.
+   */
+  async?: boolean;
+  /**
    * Present for an `extern` declaration: the wasm import the compiled module
    * binds (module and field name as declared), plus the extern's declaration
    * ordinal — the extern's index among the module's externs, which makes the
@@ -2449,6 +2459,18 @@ export interface FnSignature {
      * default law: the host exception propagates uncaptured.
      */
     throws?: boolean;
+    /**
+     * Declared `async` (`extern "ns" async fn fetch(url: string) -> string;`):
+     * the group is the asynchronous kind. The wasm import carries the
+     * declared parameters plus one trailing i32 ticket and answers nothing;
+     * the call site registers the completion closure under the ticket and
+     * the boundary's glue resolves it through the module's
+     * `rho_async_resolve$<n>` export when the host's Promise settles. The
+     * section's import row records the mark with the resolve ordinal (chapter
+     * 8) so a generated glue types the host function as returning a Promise
+     * of the declared Ok type.
+     */
+    async?: boolean;
   };
   /**
    * The wasm tiers the declaration's own `#[requires(...)]` contract states

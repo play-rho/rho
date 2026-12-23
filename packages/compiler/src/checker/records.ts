@@ -1,6 +1,7 @@
 // The checker's result records: diagnostics container state, per-site info payloads and value-flow types read by the lowerer and the project driver — moved verbatim from checker.ts.
 
 import {
+  AwaitExpr,
   ImplDecl,
   AssignStmt,
   BinaryExpr,
@@ -300,6 +301,7 @@ export interface BuiltinCallInfo {
   | "rho_dup"
   | "rho_drop"
     | "print"
+  | "cancelled"
   | "read_line"
   | "assert"
   | "debug_assert"
@@ -867,6 +869,14 @@ export interface CheckResult {
    * law in `noteLocalUse`).
    */
   boxedLocals: Map<LetStmt, StructDef>;
+  /** The async fn frame plans (the lowerer's state machines), keyed by fn name. */
+  asyncFrames: Map<string, import("./async.js").AsyncFramePlan>;
+  /** The `Future$<name>` struct per async fn (the call sites' value type). */
+  futureStructs: Map<string, import("../types.js").StructType>;
+  /** The await sites the statement walk pre-approved (the position law). */
+  legalAwaits: Set<AwaitExpr>;
+  /** Per-await resolution for the lowerer. */
+  awaitInfos: Map<AwaitExpr, import("./async.js").AwaitInfo>;
   /** Upcast sites (`expr as dyn Trait` and implicit flows into dyn positions). */
   dynUpcasts: Map<Expr, DynUpcastInfo>;
   /** Dyn-to-dyn upcast sites (`d as dyn Super` over a supertrait chain). */
@@ -1177,9 +1187,12 @@ export type ValueStructCarrier =
 /**
  * The carriers of the E0216 refusal set — every law a slice view cannot
  * satisfy (see `refuseSlicePlacement` for the messages). The value-struct
- * list plus three slice-only rows: struct fields (a value struct embeds
- * inline, a slice must not outlive one scope), slice elements (a slice of
- * slices has no creator) and construction (no literal, no `Slice.new()`).
+ * list plus four slice-only rows: struct fields (a value struct embeds
+ * inline, a slice must not outlive one scope), fixed array elements (the
+ * same outlives law one hop deeper — the array is an inline group whose
+ * every downstream carrier is a box, a capture or a return), slice
+ * elements (a slice of slices has no creator) and construction (no
+ * literal, no `Slice.new()`).
  * Function parameters are absent — they are the one allowed crossing. The
  * return splits in two: "function return" for the ordinary fn and inherent
  * methods (the phase-2 parameter law, enforced by the body), "trait method"
@@ -1196,6 +1209,7 @@ export type SliceCarrier =
   | "enum payload"
   | "weak"
   | "struct field"
+  | "fixed array element"
   | "slice element"
   | "export boundary"
   | "extern boundary"

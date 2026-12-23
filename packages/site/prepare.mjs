@@ -44,23 +44,53 @@
  */
 
 import { build as viteBuild } from "vite";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as compiler from "@play-rho/compiler";
-import { docFieldsOf, docRefOf, isDocFieldSection, parseDocSections, splitDocFences } from "@play-rho/compiler/doc-text";
-import { buildDocLinkTable, docFieldsHtml, docInlineHtml, resolveDocRefHref } from "./src/assets/doc-links.ts";
+import {
+  docFieldsOf,
+  docRefOf,
+  isDocFieldSection,
+  parseDocSections,
+  splitDocFences,
+} from "@play-rho/compiler/doc-text";
+import {
+  buildDocLinkTable,
+  docFieldsHtml,
+  docInlineHtml,
+  resolveDocRefHref,
+} from "./src/assets/doc-links.ts";
 import { generateGlue } from "@play-rho/cli/glue";
 import { generateApiDoc, generateBuiltinsDoc } from "@play-rho/cli/doc";
-import { entryPath, loadDependencyScopes, loadManifest } from "@play-rho/cli/manifest";
+import {
+  entryPath,
+  loadDependencyScopes,
+  loadManifest,
+} from "@play-rho/cli/manifest";
 import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { BOUND_HOST_GROUPS } from "@play-rho/playground/core";
 import { listExamples } from "../../tools/examples.mjs";
 import { diskResolver } from "../../tools/import-resolver.mjs";
 import { repoDependencyTable } from "../../tools/package-catalog.mjs";
-import { ENGINE_GRID, playgroundMarking, unitCapabilities } from "../../tools/capabilities-page.mjs";
-import { KERNELS as LAB_KERNELS, applySmallSizes, readRhoKernel } from "../../lab/common.mjs";
+import {
+  ENGINE_GRID,
+  playgroundMarking,
+  unitCapabilities,
+} from "../../tools/capabilities-page.mjs";
+import {
+  KERNELS as LAB_KERNELS,
+  applySmallSizes,
+  readRhoKernel,
+} from "../../lab/common.mjs";
 import {
   assertBenchCopyAgreement,
   benchCopyLookup,
@@ -83,7 +113,10 @@ import { renderGuideSections } from "./src/assets/guide-render.ts";
 import { MIGRATION_COPY } from "./src/assets/migration-copy.ts";
 import { CHEATSHEET_COPY } from "./src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "./src/assets/examples-copy.ts";
-import { SYNTAX_GROUPS, SYNTAX_INVENTORY } from "../../tools/syntax-inventory.mjs";
+import {
+  SYNTAX_GROUPS,
+  SYNTAX_INVENTORY,
+} from "../../tools/syntax-inventory.mjs";
 import { SPEC_COPY } from "./src/assets/spec-copy.ts";
 import { STYLE_COPY } from "./src/assets/style-copy.ts";
 import { CHANGELOG_COPY } from "./src/assets/changelog-copy.ts";
@@ -98,9 +131,47 @@ const STD = join(REPO, "std");
 
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
-  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "fs", "hash",
-  "hex", "io", "iter", "json", "log", "math", "memory", "net", "omap", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-  "sort", "stream", "test", "text", "time", "toml", "unicode", "wasm",
+  "arrays",
+  "atomic",
+  "base64",
+  "bench",
+  "bigint",
+  "bits",
+  "bytesio",
+  "case",
+  "checked",
+  "clock",
+  "env",
+  "error",
+  "fmt",
+  "fs",
+  "hash",
+  "future",
+  "hex",
+  "io",
+  "iter",
+  "json",
+  "log",
+  "math",
+  "memory",
+  "net",
+  "omap",
+  "parallel",
+  "parse",
+  "process",
+  "props",
+  "random",
+  "regex",
+  "securerandom",
+  "simd",
+  "sort",
+  "stream",
+  "test",
+  "text",
+  "time",
+  "toml",
+  "unicode",
+  "wasm",
 ];
 
 /**
@@ -114,17 +185,48 @@ const STD_UNITS = [
  */
 const LIB_PKG = new Map([
   ["collections", ["deque", "pqueue", "bitset", "lru"]],
-  ["binary", ["io", "codec", "inflate"]],
+  ["binary", ["io", "codec", "protocol", "inflate"]],
   ["crypto", ["crypto"]],
   ["decimal", ["decimal"]],
   ["csv", ["csv"]],
   ["ini", ["ini"]],
   ["xml", ["xml"]],
-  ["graphics", ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"]],
+  [
+    "graphics",
+    [
+      "image",
+      "geom",
+      "linalg",
+      "color",
+      "font",
+      "svg",
+      "design",
+      "hyphen",
+      "tex",
+      "pdf",
+      "mesh",
+    ],
+  ],
   ["audio", ["audio", "dsp", "wav", "video", "blocks"]],
-  ["web", ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"]],
+  ["web", ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
 ]);
+// Item 108's deferred list: the host APIs and codec shapes the first
+// release did not take, recorded on the library pages with the reason —
+// each returns as its own item when a program asks for it. The slugs
+// name the LIBS_COPY reason keys (`libs.deferred.reason.<slug>`, en and
+// zh); the names are API names and stay literal.
+const LIBS_DEFERRED = [
+  { name: "Schema-first codecs", pkg: "binary", slug: "schema-codecs" },
+  { name: "Web Bluetooth", pkg: "web", slug: "web-hosts" },
+  { name: "WebHID", pkg: "web", slug: "web-hosts" },
+  { name: "Binary WebSocket/WebTransport frames", pkg: "web", slug: "binary-hosts" },
+  { name: "The File System Access API", pkg: "web", slug: "fs-access" },
+  { name: "The compression streams", pkg: "web", slug: "compression" },
+  { name: "Web Crypto (the host seam)", pkg: "web", slug: "web-crypto" },
+  { name: "Structured clone", pkg: "web", slug: "structured-clone" },
+];
+
 const LIB_UNITS = new Map();
 for (const [pkg, mods] of LIB_PKG) {
   for (const mod of mods) LIB_UNITS.set(mod, pkg);
@@ -150,11 +252,20 @@ function unitFileNames(dir, unit) {
   // the resolver answers a compile.
   const names = ["mod.rho"];
   const walk = (base, prefix) => {
-    for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+    for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      if (
+        item.isFile() &&
+        item.name.endsWith(".rho") &&
+        !item.name.endsWith(".test.rho")
+      ) {
         if (item.name === "mod.rho" && prefix === "") continue;
         names.push(`${prefix}${item.name}`);
-      } else if (item.isDirectory() && existsSync(join(base, item.name, "mod.rho"))) {
+      } else if (
+        item.isDirectory() &&
+        existsSync(join(base, item.name, "mod.rho"))
+      ) {
         walk(join(base, item.name), `${prefix}${item.name}/`);
       }
     }
@@ -175,7 +286,10 @@ function libUnitFiles(pkg, mod) {
 
 /** True when the unit is a directory module (more than the bare file). */
 function isDirectoryUnit(unit, dir = STD) {
-  return !existsSync(join(dir, `${unit}.rho`)) && existsSync(join(dir, unit, "mod.rho"));
+  return (
+    !existsSync(join(dir, `${unit}.rho`)) &&
+    existsSync(join(dir, unit, "mod.rho"))
+  );
 }
 
 /**
@@ -190,7 +304,9 @@ function unitCompositeText(dir, unit) {
   // files sit inside it, a sub-module's inside its own folder (the name
   // carries the path from the unit root).
   const pathOf = (name) =>
-    names.length === 1 && name === `${unit}.rho` ? join(dir, name) : join(dir, unit, name);
+    names.length === 1 && name === `${unit}.rho`
+      ? join(dir, name)
+      : join(dir, unit, name);
   return names.map((name) => readFileSync(pathOf(name), "utf8")).join("\n");
 }
 
@@ -231,20 +347,25 @@ function libUnitPath(imported) {
 /** The import paths a rho source declares, in order — aliased spellings
  * (`import "std/io" as traits;`) carry the same path. */
 function importsOf(source) {
-  return [...source.matchAll(/^\s*import\s+"([^"]+)"(?:\s+as\s+[\w.]+)?;\s*$/gm)].map((match) => match[1]);
+  return [
+    ...source.matchAll(/^\s*import\s+"([^"]+)"(?:\s+as\s+[\w.]+)?;\s*$/gm),
+  ].map((match) => match[1]);
 }
 
 const examples = new Map(
-  [...listExamples(join(REPO, "examples")), ...listExamples(join(REPO, "lab", "kernels", "bench"))].map(
-    (example) => [example.file, example],
-  ),
+  [
+    ...listExamples(join(REPO, "examples")),
+    ...listExamples(join(REPO, "lab", "kernels", "bench")),
+  ].map((example) => [example.file, example]),
 );
 
 /** Highlighted program of the example named in a `data-example` attribute. */
 function codeOf(file) {
   const example = examples.get(file);
   if (example === undefined) {
-    throw new Error(`the website refers to '${file}', which is not a program in examples/`);
+    throw new Error(
+      `the website refers to '${file}', which is not a program in examples/`,
+    );
   }
   return highlightToHtml(compiler, example.program);
 }
@@ -264,7 +385,13 @@ const esc = (text) =>
  * compile, run and render in the repository.
  */
 async function renderMathCards() {
-  const driver = join(REPO, "showcase", "mathpaper", "tests", "site_formulas.rho");
+  const driver = join(
+    REPO,
+    "showcase",
+    "mathpaper",
+    "tests",
+    "site_formulas.rho",
+  );
   const project = compiler.compileProject(readFileSync(driver, "utf8"), {
     path: driver,
     scopes: [
@@ -285,26 +412,40 @@ async function renderMathCards() {
         .join("\n")}`,
     );
   }
-  if (!project.result.rcVerify?.ok) throw new Error("the mathpaper site driver fails RC balance verification");
+  if (!project.result.rcVerify?.ok)
+    throw new Error("the mathpaper site driver fails RC balance verification");
   const out = { text: "" };
-  const instance = await compiler.instantiateRho(project.result.wasm.slice(), (chunk) => {
-    out.text += chunk;
-  });
+  const instance = await compiler.instantiateRho(
+    project.result.wasm.slice(),
+    (chunk) => {
+      out.text += chunk;
+    },
+  );
   const ret = instance.exports.main();
   const live = instance.exports.__rho_live_objects();
   if (ret !== 0) throw new Error(`the mathpaper site driver exited ${ret}`);
-  if (live !== 0) throw new Error(`the mathpaper site driver leaked ${live} objects`);
+  if (live !== 0)
+    throw new Error(`the mathpaper site driver leaked ${live} objects`);
   const lines = out.text.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
   const cards = [];
   for (let i = 0; i + 1 < lines.length; i += 2) {
     const marker = lines[i];
     const svg = lines[i + 1];
-    if (!marker.startsWith("@@")) throw new Error(`the mathpaper driver's line ${i + 1} is not a @@ marker: ${marker.slice(0, 40)}`);
-    if (!svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"') || !svg.endsWith("</svg>")) {
-      throw new Error(`the mathpaper driver's line ${i + 2} is not a standalone svg snippet`);
+    if (!marker.startsWith("@@"))
+      throw new Error(
+        `the mathpaper driver's line ${i + 1} is not a @@ marker: ${marker.slice(0, 40)}`,
+      );
+    if (
+      !svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"') ||
+      !svg.endsWith("</svg>")
+    ) {
+      throw new Error(
+        `the mathpaper driver's line ${i + 2} is not a standalone svg snippet`,
+      );
     }
-    if (svg.includes("<text")) throw new Error("the mathpaper typesetter must never emit <text>");
+    if (svg.includes("<text"))
+      throw new Error("the mathpaper typesetter must never emit <text>");
     cards.push(
       `      <figure class="math-card">\n` +
         `        <div class="math-card-svg">${svg}</div>\n` +
@@ -312,7 +453,10 @@ async function renderMathCards() {
         `      </figure>`,
     );
   }
-  if (cards.length !== 6) throw new Error(`the mathpaper driver rendered ${cards.length} formulas, want 6`);
+  if (cards.length !== 6)
+    throw new Error(
+      `the mathpaper driver rendered ${cards.length} formulas, want 6`,
+    );
   return cards.join("\n");
 }
 
@@ -347,15 +491,20 @@ async function renderImgkitCards() {
         .join("\n")}`,
     );
   }
-  if (!project.result.rcVerify?.ok) throw new Error("the imgkit site driver fails RC balance verification");
+  if (!project.result.rcVerify?.ok)
+    throw new Error("the imgkit site driver fails RC balance verification");
   const out = { text: "" };
-  const instance = await compiler.instantiateRho(project.result.wasm.slice(), (chunk) => {
-    out.text += chunk;
-  });
+  const instance = await compiler.instantiateRho(
+    project.result.wasm.slice(),
+    (chunk) => {
+      out.text += chunk;
+    },
+  );
   const ret = instance.exports.main();
   const live = instance.exports.__rho_live_objects();
   if (ret !== 0) throw new Error(`the imgkit site driver exited ${ret}`);
-  if (live !== 0) throw new Error(`the imgkit site driver leaked ${live} objects`);
+  if (live !== 0)
+    throw new Error(`the imgkit site driver leaked ${live} objects`);
   const lines = out.text.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
   const cards = [];
@@ -363,7 +512,10 @@ async function renderImgkitCards() {
     const marker = lines[i];
     const b64 = lines[i + 1];
     const m = /^@@([a-z]+) (\d+)x(\d+)$/.exec(marker);
-    if (m === null) throw new Error(`the imgkit driver's line ${i + 1} is not a @@name WxH marker: ${marker.slice(0, 40)}`);
+    if (m === null)
+      throw new Error(
+        `the imgkit driver's line ${i + 1} is not a @@name WxH marker: ${marker.slice(0, 40)}`,
+      );
     const bytes = Buffer.from(b64, "base64");
     // The PNG's own header must agree with the marker: the signature,
     // the IHDR length, 'IHDR', and the declared width and height.
@@ -374,7 +526,9 @@ async function renderImgkitCards() {
     const w = bytes.readUInt32BE(16);
     const h = bytes.readUInt32BE(20);
     if (String(w) !== m[2] || String(h) !== m[3]) {
-      throw new Error(`the imgkit driver's ${m[1]} PNG is ${w}x${h}, its marker says ${m[2]}x${m[3]}`);
+      throw new Error(
+        `the imgkit driver's ${m[1]} PNG is ${w}x${h}, its marker says ${m[2]}x${m[3]}`,
+      );
     }
     cards.push(
       `      <figure class="design-card">\n` +
@@ -383,7 +537,10 @@ async function renderImgkitCards() {
         `      </figure>`,
     );
   }
-  if (cards.length !== 4) throw new Error(`the imgkit driver rendered ${cards.length} designs, want 4`);
+  if (cards.length !== 4)
+    throw new Error(
+      `the imgkit driver rendered ${cards.length} designs, want 4`,
+    );
   return cards.join("\n");
 }
 
@@ -453,39 +610,55 @@ function playgroundStdAnchorHtml(base, unit) {
  * build — a link that opens something the card does not show is a lie.
  */
 function addPlaygroundLinks(html, base) {
-  return html.replace(/<figure class="code-card[^"]*"[\s\S]*?<\/figure>/g, (figure) => {
-    if (!figure.includes("btn-run") && !figure.includes("data-open-after")) return figure;
-    if (figure.includes("btn-card-pg")) return figure;
-    const panes = [...figure.matchAll(
-      /<pre class="code"(?: data-file="([^"]*)")?><code>([\s\S]*?)<\/code><\/pre>/g,
-    )].map((match) => ({
-      name: match[1],
-      code: decodeEntities(match[2].replace(/<\/?span[^>]*>/g, "")),
-    }));
-    if (panes.length === 0) return figure;
-    const after = /data-open-after="([^"]*)"/.exec(figure);
-    if (after !== null) {
-      if (panes.length !== 1) {
-        throw new Error("a data-open-after card must be a single-pane figure");
+  return html.replace(
+    /<figure class="code-card[^"]*"[\s\S]*?<\/figure>/g,
+    (figure) => {
+      if (!figure.includes("btn-run") && !figure.includes("data-open-after"))
+        return figure;
+      if (figure.includes("btn-card-pg")) return figure;
+      const panes = [
+        ...figure.matchAll(
+          /<pre class="code"(?: data-file="([^"]*)")?><code>([\s\S]*?)<\/code><\/pre>/g,
+        ),
+      ].map((match) => ({
+        name: match[1],
+        code: decodeEntities(match[2].replace(/<\/?span[^>]*>/g, "")),
+      }));
+      if (panes.length === 0) return figure;
+      const after = /data-open-after="([^"]*)"/.exec(figure);
+      if (after !== null) {
+        if (panes.length !== 1) {
+          throw new Error(
+            "a data-open-after card must be a single-pane figure",
+          );
+        }
+        const marker = decodeEntities(after[1]);
+        const lines = panes[0].code.split("\n");
+        const at = lines.findIndex((line) => line.startsWith(marker));
+        if (at === -1) {
+          throw new Error(
+            `a data-open-after card's marker '${marker}' matches no line`,
+          );
+        }
+        panes[0].code = lines
+          .slice(at + 1)
+          .join("\n")
+          .replace(/^\n+/, "");
       }
-      const marker = decodeEntities(after[1]);
-      const lines = panes[0].code.split("\n");
-      const at = lines.findIndex((line) => line.startsWith(marker));
-      if (at === -1) {
-        throw new Error(`a data-open-after card's marker '${marker}' matches no line`);
-      }
-      panes[0].code = lines.slice(at + 1).join("\n").replace(/^\n+/, "");
-    }
-    const anchor = playgroundAnchorHtml(base, panes);
-    // A runnable card's anchor sits beside its Run button; a static-but-rho
-    // card (no Run button) gets it at the end of the bar. The replacer
-    // function keeps the anchor's payload literal — a replacement string
-    // would give its `$` sequences special meaning.
-    const [needle, placement] = figure.includes("btn-run")
-      ? ['<button class="btn btn-small btn-run"', `${anchor}\n              <button class="btn btn-small btn-run"`]
-      : ["</figcaption>", `${anchor}\n            </figcaption>`];
-    return figure.replace(needle, () => placement);
-  });
+      const anchor = playgroundAnchorHtml(base, panes);
+      // A runnable card's anchor sits beside its Run button; a static-but-rho
+      // card (no Run button) gets it at the end of the bar. The replacer
+      // function keeps the anchor's payload literal — a replacement string
+      // would give its `$` sequences special meaning.
+      const [needle, placement] = figure.includes("btn-run")
+        ? [
+            '<button class="btn btn-small btn-run"',
+            `${anchor}\n              <button class="btn btn-small btn-run"`,
+          ]
+        : ["</figcaption>", `${anchor}\n            </figcaption>`];
+      return figure.replace(needle, () => placement);
+    },
+  );
 }
 
 /**
@@ -504,7 +677,9 @@ function decorate(html, inlineSources, base) {
     /data-example="([^"]+)"([^>]*)>([\s\S]*?)<!-- @code -->/g,
     (_match, file, attrs, between) => {
       if (between.includes("data-example=")) {
-        throw new Error(`the code card for '${file}' has no <!-- @code --> marker`);
+        throw new Error(
+          `the code card for '${file}' has no <!-- @code --> marker`,
+        );
       }
       return `data-example="${file}"${attrs}>${between}${codeOf(file)}`;
     },
@@ -513,19 +688,27 @@ function decorate(html, inlineSources, base) {
     throw new Error("a <!-- @code --> marker sits outside a code card");
   }
 
-  html = html.replace(/<figure class="code-card[^"]*"([\s\S]*?)<\/figure>/g, (figure, head) => {
-    if (!head.includes("data-badge") && !figure.includes('class="card-expect" data-badge')) {
-      return figure;
-    }
-    const expect = head.match(/data-expect="([^"]+)"/)?.[1];
-    if (expect === undefined) {
-      throw new Error(`a badge card documents no result:\n${figure.slice(0, 200)}`);
-    }
-    return figure.replace(
-      '<span class="card-expect" data-badge></span>',
-      () => `<span class="card-expect">→ ${expect}</span>`,
-    );
-  });
+  html = html.replace(
+    /<figure class="code-card[^"]*"([\s\S]*?)<\/figure>/g,
+    (figure, head) => {
+      if (
+        !head.includes("data-badge") &&
+        !figure.includes('class="card-expect" data-badge')
+      ) {
+        return figure;
+      }
+      const expect = head.match(/data-expect="([^"]+)"/)?.[1];
+      if (expect === undefined) {
+        throw new Error(
+          `a badge card documents no result:\n${figure.slice(0, 200)}`,
+        );
+      }
+      return figure.replace(
+        '<span class="card-expect" data-badge></span>',
+        () => `<span class="card-expect">→ ${expect}</span>`,
+      );
+    },
+  );
   if (html.includes('class="card-expect" data-badge')) {
     throw new Error("a result badge sits outside a code card");
   }
@@ -533,7 +716,9 @@ function decorate(html, inlineSources, base) {
   html = html.replace(
     /<code><!-- @rho\n([\s\S]*?)\n--><\/code>/g,
     (match, source, offset) => {
-      const name = /data-name="([^"]+)"/.exec(html.slice(Math.max(0, offset - 800), offset))?.[1];
+      const name = /data-name="([^"]+)"/.exec(
+        html.slice(Math.max(0, offset - 800), offset),
+      )?.[1];
       if (name !== undefined && inlineSources !== undefined) {
         inlineSources.set(name, source);
       }
@@ -557,7 +742,9 @@ function decorate(html, inlineSources, base) {
  * unit would ride the pages' payload for nothing.
  */
 function checkStdCards(html, pageLabel) {
-  for (const match of html.matchAll(/<figure class="code-card[^"]*"([^>]*)>/g)) {
+  for (const match of html.matchAll(
+    /<figure class="code-card[^"]*"([^>]*)>/g,
+  )) {
     const attrs = match[1];
     const file = attrs.match(/data-example="([^"]+)"/)?.[1];
     if (file === undefined) continue;
@@ -576,39 +763,59 @@ function checkStdCards(html, pageLabel) {
     // the directory module `x/mod.rho`. A unit's imports are read off its
     // composite — a file module's own text, a directory module's files
     // joined the way the compiler joins them.
-    const isStdUnit = (unit) => unit !== undefined && (existsSync(join(STD, `${unit}.rho`)) || existsSync(join(STD, unit, "mod.rho")));
+    const isStdUnit = (unit) =>
+      unit !== undefined &&
+      (existsSync(join(STD, `${unit}.rho`)) ||
+        existsSync(join(STD, unit, "mod.rho")));
     const unitSource = (dir, path) => {
       const stem = path.endsWith(".rho") ? path.slice(0, -".rho".length) : path;
       if (dir === "std") return unitCompositeText(STD, stem);
       const libDir = join(REPO, dir);
-      if (existsSync(join(libDir, `${stem}.rho`))) return readFileSync(join(libDir, `${stem}.rho`), "utf8");
+      if (existsSync(join(libDir, `${stem}.rho`)))
+        return readFileSync(join(libDir, `${stem}.rho`), "utf8");
       return unitCompositeText(libDir, stem);
     };
     while (queue.length > 0) {
       const { path, dir } = queue.shift();
-      const source = dir === "examples" ? readFileSync(join(REPO, dir, path), "utf8") : unitSource(dir, path);
+      const source =
+        dir === "examples"
+          ? readFileSync(join(REPO, dir, path), "utf8")
+          : unitSource(dir, path);
       const nextDir = dirname(join(dir, path));
-      const ownLib = /packages\/rho-libs\/([\w-]+)/.exec(dir.split(sep).join("/"))?.[1];
+      const ownLib = /packages\/rho-libs\/([\w-]+)/.exec(
+        dir.split(sep).join("/"),
+      )?.[1];
       for (const imported of importsOf(source)) {
         const unit = stdUnitName(imported);
         const isStd = isStdUnit(unit);
         const lib = libUnitPath(imported);
         // A bare import inside a library package names that package's own
         // sibling — `io` in binary is the cursor module, not std's adapter.
-        const ownSibling = ownLib !== undefined && !imported.includes("/") &&
+        const ownSibling =
+          ownLib !== undefined &&
+          !imported.includes("/") &&
           LIB_PKG.get(ownLib)?.includes(imported) === true;
-        const key = ownSibling ? `${ownLib}/${imported}` : isStd ? `std:${unit}` : imported;
+        const key = ownSibling
+          ? `${ownLib}/${imported}`
+          : isStd
+            ? `std:${unit}`
+            : imported;
         if (required.has(key)) continue;
         required.add(key);
-        if (isStd && !ownSibling) queue.push({ path: `${unit}.rho`, dir: "std" });
+        if (isStd && !ownSibling)
+          queue.push({ path: `${unit}.rho`, dir: "std" });
         else if (ownSibling) queue.push({ path: `${imported}.rho`, dir });
         else if (lib !== undefined) {
-          queue.push({ path: lib[1], dir: join("packages", "rho-libs", lib[0]) });
+          queue.push({
+            path: lib[1],
+            dir: join("packages", "rho-libs", lib[0]),
+          });
         } else queue.push({ path: imported, dir: nextDir });
       }
     }
     const missing = [...required].filter((key) => {
-      if (key.startsWith("std:")) return !needs.some((need) => stdUnitName(need) === key.slice(4));
+      if (key.startsWith("std:"))
+        return !needs.some((need) => stdUnitName(need) === key.slice(4));
       return !needs.includes(key);
     });
     if (missing.length > 0) {
@@ -618,7 +825,10 @@ function checkStdCards(html, pageLabel) {
     }
     const stale = needs.filter((need) => {
       const unit = stdUnitName(need);
-      const isStd = unit !== undefined && (existsSync(join(STD, `${unit}.rho`)) || existsSync(join(STD, unit, "mod.rho")));
+      const isStd =
+        unit !== undefined &&
+        (existsSync(join(STD, `${unit}.rho`)) ||
+          existsSync(join(STD, unit, "mod.rho")));
       return isStd ? !required.has(`std:${unit}`) : !required.has(need);
     });
     if (stale.length > 0) {
@@ -631,7 +841,8 @@ function checkStdCards(html, pageLabel) {
 
 /** Every page fragment: the `<main>` element and its class. */
 function readMain(page) {
-  const file = page === "index" ? join(SRC, "index.html") : join(SRC, page, "index.html");
+  const file =
+    page === "index" ? join(SRC, "index.html") : join(SRC, page, "index.html");
   const html = readFileSync(file, "utf8");
   // Strip the leading explainer comment first: its prose names `<main>`,
   // and a match against it would slice the fragment open.
@@ -661,18 +872,23 @@ function renderReleases(releases) {
     return `<li>${inlineMdLine(entry.text)}${children}</li>`;
   };
 
-  const slugOf = (r) => (r.version === "Unreleased" ? "unreleased" : `v${r.version}-${r.date}`);
+  const slugOf = (r) =>
+    r.version === "Unreleased" ? "unreleased" : `v${r.version}-${r.date}`;
   const body = releases
     .map((r) => {
       const parts = [
         `<section class="release" id="${slugOf(r)}">`,
         `  <header class="release-head">`,
         `    <h2><span class="release-version">${esc(r.version)}</span></h2>`,
-        r.date === "" ? "" : `    <span class="release-date">${esc(r.date)}</span>`,
+        r.date === ""
+          ? ""
+          : `    <span class="release-date">${esc(r.date)}</span>`,
         `  </header>`,
       ];
       if (r.intro.length > 0) {
-        parts.push(`  <p class="release-intro">${inlineMdLine(r.intro.join(" "))}</p>`);
+        parts.push(
+          `  <p class="release-intro">${inlineMdLine(r.intro.join(" "))}</p>`,
+        );
       }
       for (const s of r.sections) {
         parts.push(`  <h3 class="release-kind">${esc(s.name)}</h3>`);
@@ -719,7 +935,10 @@ function mdInlineCodeHtml(text) {
       spans.push(body);
       return `\u0000${spans.length - 1}\u0000`;
     });
-  return stashed.replace(/\u0000(\d+)\u0000/g, (_match, at) => `<code>${spans[Number(at)]}</code>`);
+  return stashed.replace(
+    /\u0000(\d+)\u0000/g,
+    (_match, at) => `<code>${spans[Number(at)]}</code>`,
+  );
 }
 
 /** The one-line markdown subset the changelog's prose uses. */
@@ -756,12 +975,19 @@ function parseChangelog(markdown) {
     if (line.trim() === "") continue;
     let match;
     if ((match = /^## \[(.+?)\](?: - (.+))?$/.exec(line.trim())) !== null) {
-      release = { version: match[1], date: match[2] ?? "", sections: [], intro: [] };
+      release = {
+        version: match[1],
+        date: match[2] ?? "",
+        sections: [],
+        intro: [],
+      };
       releases.push(release);
       endSection();
     } else if ((match = /^### (.+)$/.exec(line.trim())) !== null) {
       if (release === null) {
-        throw new Error(`CHANGELOG.md has a section heading outside a release: ${line}`);
+        throw new Error(
+          `CHANGELOG.md has a section heading outside a release: ${line}`,
+        );
       }
       section = { name: match[1], items: [], paragraphs: [] };
       release.sections.push(section);
@@ -797,10 +1023,14 @@ function parseChangelog(markdown) {
       }
     }
   }
-  if (releases.length === 0) throw new Error("CHANGELOG.md declares no release");
+  if (releases.length === 0)
+    throw new Error("CHANGELOG.md declares no release");
   return {
     releases,
-    introHtml: intro.length > 0 ? `<p class="release-intro">${inline(intro.join(" "))}</p>` : "",
+    introHtml:
+      intro.length > 0
+        ? `<p class="release-intro">${inline(intro.join(" "))}</p>`
+        : "",
   };
 }
 
@@ -858,7 +1088,8 @@ function renderStyleMd(markdown) {
       endList();
       const explicit = /^(.*?)\s*\{#([a-z0-9-]+)\}$/.exec(match[1]);
       const name = explicit === null ? match[1] : explicit[1];
-      const id = explicit === null ? `s-${slugOf(match[1])}` : `s-${explicit[2]}`;
+      const id =
+        explicit === null ? `s-${slugOf(match[1])}` : `s-${explicit[2]}`;
       section = { name, id };
       blocks.push({ section });
       continue;
@@ -973,7 +1204,9 @@ function renderAbiMd(markdown) {
       out.push(`              </thead>`);
       out.push(`              <tbody>`);
       for (const row of table.rows) {
-        out.push(`                <tr>${row.map((cell) => `<td>${inlineMd(cell)}</td>`).join("")}</tr>`);
+        out.push(
+          `                <tr>${row.map((cell) => `<td>${inlineMd(cell)}</td>`).join("")}</tr>`,
+        );
       }
       out.push(`              </tbody>`);
       out.push(`            </table>`);
@@ -983,7 +1216,9 @@ function renderAbiMd(markdown) {
   };
   const endFence = () => {
     if (fence !== null) {
-      out.push(`    <pre class="spec-pre"><code>${esc(fence.lines.join("\n"))}</code></pre>`);
+      out.push(
+        `    <pre class="spec-pre"><code>${esc(fence.lines.join("\n"))}</code></pre>`,
+      );
       fence = null;
     }
   };
@@ -1011,7 +1246,9 @@ function renderAbiMd(markdown) {
       endParagraph();
       endList();
       if (trimmed !== "```text") {
-        throw new Error(`spec/abi.md carries a fence the ABI renderer does not implement: '${trimmed}'`);
+        throw new Error(
+          `spec/abi.md carries a fence the ABI renderer does not implement: '${trimmed}'`,
+        );
       }
       fence = { lines: [] };
       continue;
@@ -1022,7 +1259,10 @@ function renderAbiMd(markdown) {
       const cells = cellsOf(trimmed);
       if (table === null) {
         table = { header: cells, rows: [] };
-      } else if (table.rows.length === 0 && cells.every((cell) => /^-{3,}$/.test(cell))) {
+      } else if (
+        table.rows.length === 0 &&
+        cells.every((cell) => /^-{3,}$/.test(cell))
+      ) {
         // The header separator row: consumed, never rendered.
       } else {
         if (cells.length !== table.header.length) {
@@ -1040,7 +1280,11 @@ function renderAbiMd(markdown) {
       const name = explicit === null ? match[1] : explicit[1];
       const id =
         explicit === null
-          ? `s-${name.toLowerCase().replaceAll(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-")}`
+          ? `s-${name
+              .toLowerCase()
+              .replaceAll(/[^a-z0-9\s-]/g, "")
+              .trim()
+              .replace(/\s+/g, "-")}`
           : `s-${explicit[2]}`;
       out.push(`<section class="spec-section" id="${id}">`);
       out.push(`  <h2>${inlineMd(name)}</h2>`);
@@ -1051,7 +1295,9 @@ function renderAbiMd(markdown) {
       continue; // the document title: the page head names it bilingually
     }
     if (trimmed.startsWith("#")) {
-      throw new Error(`spec/abi.md carries a heading the ABI renderer does not implement: '${trimmed}'`);
+      throw new Error(
+        `spec/abi.md carries a heading the ABI renderer does not implement: '${trimmed}'`,
+      );
     }
     if ((match = /^- (.+)$/.exec(trimmed)) !== null) {
       endTable();
@@ -1069,7 +1315,10 @@ function renderAbiMd(markdown) {
     endTable();
     const last = out[out.length - 1];
     if (inList && last !== undefined && last.startsWith(`    <li>`)) {
-      out[out.length - 1] = last.replace(/<\/li>$/, ` ${inlineMd(trimmed)}</li>`);
+      out[out.length - 1] = last.replace(
+        /<\/li>$/,
+        ` ${inlineMd(trimmed)}</li>`,
+      );
     } else if (paragraph !== null) {
       paragraph.text += ` ${trimmed}`;
     } else {
@@ -1111,11 +1360,15 @@ function unitTaglineOf(unit, text) {
     }
   }
   if (at === -1) {
-    throw new Error(`std/${unit} does not open with a '${opener} ${unit} — ...' tagline`);
+    throw new Error(
+      `std/${unit} does not open with a '${opener} ${unit} — ...' tagline`,
+    );
   }
   const headerLine = /^\/\/\/? (.+?) — (.+)$/.exec(lines[at]);
   if (headerLine === null || headerLine[1] !== unit) {
-    throw new Error(`std/${unit} does not open with a '${opener} ${unit} — ...' tagline`);
+    throw new Error(
+      `std/${unit} does not open with a '${opener} ${unit} — ...' tagline`,
+    );
   }
   let tagline = headerLine[2];
   const prefix = `${opener} `;
@@ -1123,7 +1376,14 @@ function unitTaglineOf(unit, text) {
   // several comment lines), then the tagline is cut at its FIRST sentence
   // end — a tagline is one sentence, however many source lines it wraps
   // across. The site test mirrors this exact walk.
-  for (let j = at + 1; j < at + 9 && j < lines.length && lines[j].startsWith(prefix) && !/[.!?]["']?$/.test(tagline); j++) {
+  for (
+    let j = at + 1;
+    j < at + 9 &&
+    j < lines.length &&
+    lines[j].startsWith(prefix) &&
+    !/[.!?]["']?$/.test(tagline);
+    j++
+  ) {
     tagline += ` ${lines[j].slice(prefix.length).trim()}`;
   }
   const cut = tagline.search(/[.!?]["']?\s/);
@@ -1140,7 +1400,9 @@ function versionOf() {
   // A module's version is its package's version (spec/versions.md): the
   // sources carry no version lines, so every std unit's card shows the
   // @play-rho/std package version — the one version the toolchain releases.
-  return JSON.parse(readFileSync(join(REPO, "packages", "std", "package.json"), "utf8")).version;
+  return JSON.parse(
+    readFileSync(join(REPO, "packages", "std", "package.json"), "utf8"),
+  ).version;
 }
 
 /**
@@ -1163,13 +1425,26 @@ function stdUnitDocs() {
     // section the unit page renders and the search index indexes.
     const submodules = directory
       ? readdirSync(join(STD, unit), { withFileTypes: true })
-          .filter((e) => e.isDirectory() && existsSync(join(STD, unit, e.name, "mod.rho")))
+          .filter(
+            (e) =>
+              e.isDirectory() && existsSync(join(STD, unit, e.name, "mod.rho")),
+          )
           .map((e) => e.name)
           .sort()
           .map((name) => {
-            const first = readFileSync(join(STD, unit, name, "mod.rho"), "utf8").split("\n")[0] ?? "";
-            const line = first.startsWith("///") ? first.replace(/^\/\/\/\s*/, "") : name;
-            return { name, summary: line.startsWith(`${name} — `) ? line.slice(`${name} — `.length) : line };
+            const first =
+              readFileSync(join(STD, unit, name, "mod.rho"), "utf8").split(
+                "\n",
+              )[0] ?? "";
+            const line = first.startsWith("///")
+              ? first.replace(/^\/\/\/\s*/, "")
+              : name;
+            return {
+              name,
+              summary: line.startsWith(`${name} — `)
+                ? line.slice(`${name} — `.length)
+                : line,
+            };
           })
       : [];
     const doc = generateApiDoc(source, { name: unit, path: pathLabel });
@@ -1210,7 +1485,10 @@ function stdUnitDocs() {
  * a version and a full reference page — before anyone touches this table.
  */
 const STD_UNIT_GROUPS = [
-  ["std.group.numbers", ["bigint", "checked", "math", "parse", "random", "simd"]],
+  [
+    "std.group.numbers",
+    ["bigint", "checked", "math", "parse", "random", "simd"],
+  ],
   ["std.group.text", ["case", "fmt", "json", "text"]],
   ["std.group.codecs", ["base64", "hash", "hex", "toml"]],
   ["std.group.data", ["arrays", "bits", "bytesio", "iter", "omap", "sort"]],
@@ -1224,7 +1502,8 @@ function stdIndexHtml(unitDocs) {
   const fnsWord = STD_COPY.en["std.index.fns"];
   const typesWord = STD_COPY.en["std.index.types"];
   const cardOf = (unit) => {
-    const { tagline, version, fnCount, typeCount, pathLabel } = unitDocs.get(unit);
+    const { tagline, version, fnCount, typeCount, pathLabel } =
+      unitDocs.get(unit);
     return (
       `<a class="std-unit-card" href="${unit}/">\n` +
       `      <span class="std-unit-card-name">${unit}</span>\n` +
@@ -1249,7 +1528,9 @@ function stdIndexHtml(unitDocs) {
   const unknown = STD_UNITS.filter((unit) => !grouped.has(unit));
   const groups = [
     ...STD_UNIT_GROUPS.map(([labelKey, units]) => ({ labelKey, units })),
-    ...(unknown.length > 0 ? [{ labelKey: "std.group.more", units: unknown }] : []),
+    ...(unknown.length > 0
+      ? [{ labelKey: "std.group.more", units: unknown }]
+      : []),
   ];
   return groups
     .map(
@@ -1285,7 +1566,9 @@ function apiInlineHtml(text, hrefOf = undefined) {
 function makeDocHrefOf(table, fromUnit, unitBase) {
   return (span) => {
     const ref = docRefOf(span);
-    return ref !== undefined ? resolveDocRefHref(ref, table, fromUnit, unitBase) : undefined;
+    return ref !== undefined
+      ? resolveDocRefHref(ref, table, fromUnit, unitBase)
+      : undefined;
   };
 }
 
@@ -1329,7 +1612,9 @@ function apiDocHtml(docText, headingTag, pgBase, hrefOf = undefined) {
   const pushBody = (body) => {
     for (const part of splitDocFences(body)) {
       if (part.kind === "text") {
-        parts.push(`<p class="api-doc">${apiInlineHtml(part.body, hrefOf)}</p>`);
+        parts.push(
+          `<p class="api-doc">${apiInlineHtml(part.body, hrefOf)}</p>`,
+        );
       } else {
         parts.push(apiCodeBlockHtml(part.code, pgBase));
       }
@@ -1337,8 +1622,12 @@ function apiDocHtml(docText, headingTag, pgBase, hrefOf = undefined) {
   };
   pushBody(parsed.summary);
   for (const section of parsed.sections) {
-    parts.push(`<${headingTag} class="api-doc-sec">${esc(section.title)}</${headingTag}>`);
-    const fields = isDocFieldSection(section.title) ? docFieldsOf(section.body) : undefined;
+    parts.push(
+      `<${headingTag} class="api-doc-sec">${esc(section.title)}</${headingTag}>`,
+    );
+    const fields = isDocFieldSection(section.title)
+      ? docFieldsOf(section.body)
+      : undefined;
     if (fields !== undefined) {
       parts.push(docFieldsHtml(fields, esc));
     } else {
@@ -1356,7 +1645,14 @@ function apiDocHtml(docText, headingTag, pgBase, hrefOf = undefined) {
  * each with its own signature line and doc comment. The item's id is the
  * deep link target; the `#` beside the signature is its affordance.
  */
-function apiItemHtml(id, signature, docText, members = [], pgBase, hrefOf = undefined) {
+function apiItemHtml(
+  id,
+  signature,
+  docText,
+  members = [],
+  pgBase,
+  hrefOf = undefined,
+) {
   const parts = [
     `<div class="api-head">\n` +
       `    <pre class="api-sign"><code>${highlightToHtml(compiler, signature)}</code></pre>\n` +
@@ -1373,7 +1669,8 @@ function apiItemHtml(id, signature, docText, members = [], pgBase, hrefOf = unde
         : "";
     return `<li><code>${highlightToHtml(compiler, member.signature)}</code>${memberDoc}</li>`;
   });
-  if (memberLines.length > 0) parts.push(`<ul class="api-members">\n${memberLines.join("\n")}\n</ul>`);
+  if (memberLines.length > 0)
+    parts.push(`<ul class="api-members">\n${memberLines.join("\n")}\n</ul>`);
   return `<article class="api-item" id="${id}">\n${parts.join("\n")}\n</article>`;
 }
 
@@ -1393,7 +1690,10 @@ function apiSectionHtml(id, labelKey, itemsHtml) {
  * numbering), unique per page (a repeated heading gets `-2`).
  */
 function implAnchorId(name, used) {
-  let base = name.replace(/^impl\s+/, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  let base = name
+    .replace(/^impl\s+/, "")
+    .replace(/[^A-Za-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
   if (base === "") base = "impl";
   let id = base;
   let n = 2;
@@ -1458,7 +1758,10 @@ function stdUnitBodyHtml(unit, info, linkTable) {
       id: "submodules",
       labelKey: "std-unit.submodules",
       count: info.submodules.length,
-      items: info.submodules.map((sub) => ({ id: `submod-${sub.name}`, label: sub.name })),
+      items: info.submodules.map((sub) => ({
+        id: `submod-${sub.name}`,
+        label: sub.name,
+      })),
       html: info.submodules
         .map(
           (sub) =>
@@ -1475,9 +1778,21 @@ function stdUnitBodyHtml(unit, info, linkTable) {
       id: "functions",
       labelKey: "std-unit.functions",
       count: fnCount,
-      items: doc.functions.map((fn) => ({ id: `fn-${fn.name}`, label: fn.name })),
+      items: doc.functions.map((fn) => ({
+        id: `fn-${fn.name}`,
+        label: fn.name,
+      })),
       html: doc.functions
-        .map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc, [], pgBase, hrefOf))
+        .map((fn) =>
+          apiItemHtml(
+            `fn-${fn.name}`,
+            fn.signature,
+            fn.doc,
+            [],
+            pgBase,
+            hrefOf,
+          ),
+        )
         .join("\n"),
     });
   }
@@ -1498,20 +1813,38 @@ function stdUnitBodyHtml(unit, info, linkTable) {
         item.signature,
         item.doc,
         item.variants.map((v) => ({
-          signature: v.payload.length > 0 ? `${v.name}(${v.payload.join(", ")})` : v.name,
+          signature:
+            v.payload.length > 0
+              ? `${v.name}(${v.payload.join(", ")})`
+              : v.name,
         })),
         pgBase,
         hrefOf,
       ),
     ),
-    ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods, pgBase, hrefOf)),
+    ...doc.traits.map((item) =>
+      apiItemHtml(
+        `type-${item.name}`,
+        item.signature,
+        item.doc,
+        item.methods,
+        pgBase,
+        hrefOf,
+      ),
+    ),
   ];
   if (typeItems.length > 0) {
     const names = [...doc.structs, ...doc.enums, ...doc.traits].map((item) => ({
       id: `type-${item.name}`,
       label: item.name,
     }));
-    sections.push({ id: "types", labelKey: "std-unit.types", count: typeCount, items: names, html: typeItems.join("\n") });
+    sections.push({
+      id: "types",
+      labelKey: "std-unit.types",
+      count: typeCount,
+      items: names,
+      html: typeItems.join("\n"),
+    });
   }
   if (implCount > 0) {
     const used = new Set();
@@ -1520,9 +1853,21 @@ function stdUnitBodyHtml(unit, info, linkTable) {
       id: "impls",
       labelKey: "std-unit.impls",
       count: implCount,
-      items: doc.impls.map((item, at) => ({ id: `impl-${implIds[at]}`, label: item.name.replace(/^impl\s+/, "") })),
+      items: doc.impls.map((item, at) => ({
+        id: `impl-${implIds[at]}`,
+        label: item.name.replace(/^impl\s+/, ""),
+      })),
       html: doc.impls
-        .map((item, at) => apiItemHtml(`impl-${implIds[at]}`, item.name, item.doc, item.methods, pgBase, hrefOf))
+        .map((item, at) =>
+          apiItemHtml(
+            `impl-${implIds[at]}`,
+            item.name,
+            item.doc,
+            item.methods,
+            pgBase,
+            hrefOf,
+          ),
+        )
         .join("\n"),
     });
   }
@@ -1551,7 +1896,9 @@ function stdUnitBodyHtml(unit, info, linkTable) {
   });
 
   const sectionsHtml = sections
-    .map((section) => apiSectionHtml(section.id, section.labelKey, section.html))
+    .map((section) =>
+      apiSectionHtml(section.id, section.labelKey, section.html),
+    )
     .join("\n");
   const toc = sections
     .map(
@@ -1597,7 +1944,11 @@ function stdUnitBodyHtml(unit, info, linkTable) {
     // section root is a nav destination without a page of its own, so its
     // crumb is plain text; Std links the index, and the unit — the page
     // the reader is on — carries aria-current="location".
-    breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.std", href: "../" }, { text: unit }]) +
+    breadcrumbHtml([
+      { key: "nav.group.lib" },
+      { key: "nav.std", href: "../" },
+      { text: unit },
+    ]) +
     `\n` +
     `<section class="page-head">\n` +
     `      <div class="wrap">\n` +
@@ -1645,7 +1996,9 @@ function writeStdUnitPages(unitDocs, linkTable) {
     const zhTitle = `std/${unit} — rho 标准库`;
     const zhTagline = STD_COPY.zh[`std.unit.${unit}`];
     if (zhTagline === undefined || zhTagline.trim() === "") {
-      throw new Error(`STD_COPY's zh dictionary lost the std.unit.${unit} tagline`);
+      throw new Error(
+        `STD_COPY's zh dictionary lost the std.unit.${unit} tagline`,
+      );
     }
     const zhMeta = `${zhTagline} 本页是该单元自动生成的参考页：每个 pub 函数连同签名与文档注释、类型与实现、声明的版本（v${info.version}），以及单元的完整源码。`;
     copyEn[`std-unit.title.${unit}`] = title;
@@ -1697,7 +2050,10 @@ function writeStdUnitPages(unitDocs, linkTable) {
       `}`,
       ``,
     ].join("\n");
-    writeFileSync(join(SITE, "app", "pages", "std-units", `unit-${unit}.tsx`), pageModule);
+    writeFileSync(
+      join(SITE, "app", "pages", "std-units", `unit-${unit}.tsx`),
+      pageModule,
+    );
   }
 
   writeFileSync(
@@ -1748,21 +2104,31 @@ function apiSectionsHtml(unitDocs, linkTable) {
   // Doc cross-references resolve from here: another unit's page is one
   // std/ hop away; no unit is "enclosing", so bare names link only when
   // they name a unit.
-  const hrefOf = makeDocHrefOf(linkTable, undefined, (linked) => `../std/${linked}/`);
+  const hrefOf = makeDocHrefOf(
+    linkTable,
+    undefined,
+    (linked) => `../std/${linked}/`,
+  );
   const rowHtml = (signature, docText, members = []) => {
     // The doc cell: summary paragraphs, `# Named` sections as styled spans
     // (never heading tags — a reference table must not pollute the page's
     // heading outline), fenced rho blocks as highlighted code. Members keep
     // their one-per-line `<code>` rows.
     const docPart = apiDocHtml(docText, "span", pgBase, hrefOf);
-    const memberPart = members.map((m) => `<br><code>${esc(m)}</code>`).join("");
+    const memberPart = members
+      .map((m) => `<br><code>${esc(m)}</code>`)
+      .join("");
     return `<tr><td><code>${esc(signature)}</code></td><td class="std-doc">${docPart}${memberPart}</td></tr>`;
   };
   const membersOf = (item) => {
-    if (item.kind === "struct") return item.fields.map((f) => `${f.name}: ${f.type}`);
+    if (item.kind === "struct")
+      return item.fields.map((f) => `${f.name}: ${f.type}`);
     if (item.kind === "enum")
-      return item.variants.map((v) => (v.payload.length > 0 ? `${v.name}(${v.payload.join(", ")})` : v.name));
-    if (item.kind === "trait" || item.kind === "impl") return item.methods.map((m) => m.signature);
+      return item.variants.map((v) =>
+        v.payload.length > 0 ? `${v.name}(${v.payload.join(", ")})` : v.name,
+      );
+    if (item.kind === "trait" || item.kind === "impl")
+      return item.methods.map((m) => m.signature);
     return [];
   };
   // Every reference table names its two columns in a real header row: a
@@ -1779,7 +2145,10 @@ function apiSectionsHtml(unitDocs, linkTable) {
   const builtinsRows = [
     ...builtins.functions.map((fn) => rowHtml(fn.signature, fn.doc)),
     ...builtins.types.map((type) =>
-      rowHtml(type.name, `${type.category === "builtin" ? "builtin type" : "primitive type"}. ${type.doc}`),
+      rowHtml(
+        type.name,
+        `${type.category === "builtin" ? "builtin type" : "primitive type"}. ${type.doc}`,
+      ),
     ),
   ];
   const methodGroups = builtins.types
@@ -1787,7 +2156,9 @@ function apiSectionsHtml(unitDocs, linkTable) {
     .map(
       (type) =>
         `  <h3 class="api-methods">${esc(type.name)} <span data-i18n="api.methods">methods</span></h3>\n` +
-        tableHtml(type.methods.map((method) => rowHtml(method.signature, method.doc))).trimEnd(),
+        tableHtml(
+          type.methods.map((method) => rowHtml(method.signature, method.doc)),
+        ).trimEnd(),
     );
   const builtinsHtml =
     `<section class="std-unit" id="u-builtins">\n` +
@@ -1807,7 +2178,9 @@ function apiSectionsHtml(unitDocs, linkTable) {
       ...doc.enums,
       ...doc.traits,
       ...doc.impls,
-    ].flatMap((item) => rowHtml(item.signature ?? item.name, item.doc, membersOf(item)));
+    ].flatMap((item) =>
+      rowHtml(item.signature ?? item.name, item.doc, membersOf(item)),
+    );
     unitSections.push(
       `<section class="std-unit" id="u-${unit}">\n` +
         `  <h2><span class="std-name">${unit}</span><span class="std-path">${unitDocs.get(unit).pathLabel}</span>` +
@@ -1819,7 +2192,11 @@ function apiSectionsHtml(unitDocs, linkTable) {
     );
     toc.push(`<a href="#u-${unit}">${unit}</a>`);
   }
-  return { toc: toc.join(""), builtinsHtml, unitSections: unitSections.join("\n") };
+  return {
+    toc: toc.join(""),
+    builtinsHtml,
+    unitSections: unitSections.join("\n"),
+  };
 }
 
 /** The module's own import section, enumerated the way the CLI does. */
@@ -1857,7 +2234,9 @@ async function buildVitePluginProbe() {
 
   const assetsDir = join(root, "out", "assets");
   const chunkName = readdirSync(assetsDir).find((file) => file.endsWith(".js"));
-  const wasmName = readdirSync(assetsDir).find((file) => file.endsWith(".wasm"));
+  const wasmName = readdirSync(assetsDir).find((file) =>
+    file.endsWith(".wasm"),
+  );
   if (chunkName === undefined || wasmName === undefined) {
     throw new Error("the vite-plugin probe emitted no js chunk or wasm asset");
   }
@@ -1897,7 +2276,12 @@ async function buildVitePluginProbe() {
  * own depth (see the alias rewrite table below).
  */
 const DOCS_ORDER = [
-  { page: "guide", key: "nav.guide", prev: undefined, next: { key: "nav.migration", href: "../migration/" } },
+  {
+    page: "guide",
+    key: "nav.guide",
+    prev: undefined,
+    next: { key: "nav.migration", href: "../migration/" },
+  },
   {
     page: "migration",
     key: "nav.migration",
@@ -1952,7 +2336,12 @@ const DOCS_ORDER = [
     prev: { key: "nav.abi", href: "../spec/abi/" },
     next: { key: "nav.examples", href: "../examples/" },
   },
-  { page: "examples", key: "nav.examples", prev: { key: "nav.interop", href: "../interop/" }, next: undefined },
+  {
+    page: "examples",
+    key: "nav.examples",
+    prev: { key: "nav.interop", href: "../interop/" },
+    next: undefined,
+  },
 ];
 
 /**
@@ -1963,7 +2352,11 @@ const DOCS_ORDER = [
  * dictionary — a TOC entry cannot drift from its section's name).
  */
 function tocEntriesFromSections(html, sectionClass, { keyed = true } = {}) {
-  const sections = [...html.matchAll(new RegExp(`<section class="${sectionClass}" id="([a-z0-9-]+)"`, "g"))];
+  const sections = [
+    ...html.matchAll(
+      new RegExp(`<section class="${sectionClass}" id="([a-z0-9-]+)"`, "g"),
+    ),
+  ];
   const entries = [];
   for (const [at, match] of sections.entries()) {
     const end = sections[at + 1]?.index ?? html.length;
@@ -1977,14 +2370,18 @@ function tocEntriesFromSections(html, sectionClass, { keyed = true } = {}) {
       ? new RegExp(`<h2 data-i18n="([a-z0-9.-]+)">([\\s\\S]*?)</h2>`).exec(body)
       : /<h2>([\s\S]*?)<\/h2>/.exec(body);
     if (heading === null) {
-      throw new Error(`a '${sectionClass}' section (id ${match[1]}) carries no h2 for the docs TOC`);
+      throw new Error(
+        `a '${sectionClass}' section (id ${match[1]}) carries no h2 for the docs TOC`,
+      );
     }
     if (keyed) {
       entries.push(
         `<a href="#${match[1]}" data-i18n="${heading[1]}">${heading[2].replace(/<[^>]+>/g, "").trim()}</a>`,
       );
     } else {
-      entries.push(`<a href="#${match[1]}">${heading[1].replace(/<[^>]+>/g, "").trim()}</a>`);
+      entries.push(
+        `<a href="#${match[1]}">${heading[1].replace(/<[^>]+>/g, "").trim()}</a>`,
+      );
     }
   }
   if (entries.length === 0) {
@@ -2005,7 +2402,9 @@ function tocEntriesFromSections(html, sectionClass, { keyed = true } = {}) {
  */
 function breadcrumbHtml(crumbs) {
   if (crumbs.length < 2) {
-    throw new Error("a breadcrumb names at least a section and the current page");
+    throw new Error(
+      "a breadcrumb names at least a section and the current page",
+    );
   }
   const renderCrumb = (crumb) =>
     "key" in crumb
@@ -2060,12 +2459,16 @@ function applyDocsChrome(body, { crumbs, pager, toc } = {}) {
   if (toc !== undefined) {
     const marker = `<!-- @toc:${toc.page} -->`;
     if (!withChrome.includes(marker)) {
-      throw new Error(`the ${toc.page} page's TOC shell lost its ${marker} marker`);
+      throw new Error(
+        `the ${toc.page} page's TOC shell lost its ${marker} marker`,
+      );
     }
     withChrome = withChrome.replace(marker, () => toc.entries);
   }
-  if (crumbs !== undefined) withChrome = `${breadcrumbHtml(crumbs)}\n${withChrome}`;
-  if (pager !== undefined) withChrome = `${withChrome}\n${docsPagerHtml(pager.prev, pager.next)}`;
+  if (crumbs !== undefined)
+    withChrome = `${breadcrumbHtml(crumbs)}\n${withChrome}`;
+  if (pager !== undefined)
+    withChrome = `${withChrome}\n${docsPagerHtml(pager.prev, pager.next)}`;
   return withChrome;
 }
 
@@ -2091,12 +2494,16 @@ function cheatSyntaxTable() {
   for (const group of SYNTAX_GROUPS) {
     const entries = byGroup.get(group.id);
     if (entries === undefined) {
-      throw new Error(`the cheat sheet's syntax table has no entries for group '${group.id}'`);
+      throw new Error(
+        `the cheat sheet's syntax table has no entries for group '${group.id}'`,
+      );
     }
     const labelEn = CHEATSHEET_COPY.en[group.key];
     const labelZh = CHEATSHEET_COPY.zh[group.key];
     if (labelEn === undefined || labelZh === undefined) {
-      throw new Error(`the cheat sheet's copy layer lacks the group key '${group.key}' (en and zh)`);
+      throw new Error(
+        `the cheat sheet's copy layer lacks the group key '${group.key}' (en and zh)`,
+      );
     }
     const rows = entries.map(
       (entry) =>
@@ -2136,12 +2543,17 @@ function cheatMethodTables() {
     ["Option", "Option[T]"],
     ["Result", "Result[T, E]"],
   ]) {
-    const type = builtins.types.find((candidate) => candidate.name === typeName);
+    const type = builtins.types.find(
+      (candidate) => candidate.name === typeName,
+    );
     if (type === undefined) {
-      throw new Error(`the builtin tables carry no '${typeName}' — the cheat sheet's method table lost its source`);
+      throw new Error(
+        `the builtin tables carry no '${typeName}' — the cheat sheet's method table lost its source`,
+      );
     }
     const methodRows = type.methods.map(
-      (method) => `              <tr><td class="cheat-code"><code>${esc(method.signature)}</code></td></tr>`,
+      (method) =>
+        `              <tr><td class="cheat-code"><code>${esc(method.signature)}</code></td></tr>`,
     );
     rows.push(
       `            <tbody>\n` +
@@ -2185,10 +2597,14 @@ const inlineSources = new Map();
    fails the build, like every other @ marker. */
 {
   const data = pages.get("cheatsheet");
-  let body = data.body.replace("<!-- @cheat-syntax -->", () => cheatSyntaxTable());
+  let body = data.body.replace("<!-- @cheat-syntax -->", () =>
+    cheatSyntaxTable(),
+  );
   body = body.replace("<!-- @cheat-methods -->", () => cheatMethodTables());
   if (body.includes("<!-- @cheat-")) {
-    throw new Error("the cheat sheet still carries an unexpanded @cheat marker");
+    throw new Error(
+      "the cheat sheet still carries an unexpanded @cheat marker",
+    );
   }
   pages.set("cheatsheet", { ...data, body });
 }
@@ -2200,9 +2616,13 @@ const inlineSources = new Map();
    model and holds every rho block and prose-quoted number honest. */
 {
   const data = pages.get("guide");
-  const body = data.body.replace("<!-- @guide-blocks -->", () => renderGuideSections(GUIDE_SECTIONS, GUIDE_COPY.en));
+  const body = data.body.replace("<!-- @guide-blocks -->", () =>
+    renderGuideSections(GUIDE_SECTIONS, GUIDE_COPY.en),
+  );
   if (body.includes("<!-- @guide-blocks")) {
-    throw new Error("the guide still carries an unexpanded @guide-blocks marker");
+    throw new Error(
+      "the guide still carries an unexpanded @guide-blocks marker",
+    );
   }
   pages.set("guide", { ...data, body });
 }
@@ -2210,15 +2630,32 @@ const inlineSources = new Map();
 // (/docs/<page>/), so their affordances reach the playground through
 // ../../. (The hub carries no cards; the depth is uniform across the
 // section, the way the std pages' pgBase is.)
-const DOCS_PAGES = new Set(["docs", "guide", "migration", "cookbook", "faq", "cheatsheet", "spec", "interop", "examples"]);
+const DOCS_PAGES = new Set([
+  "docs",
+  "guide",
+  "migration",
+  "cookbook",
+  "faq",
+  "cheatsheet",
+  "spec",
+  "interop",
+  "examples",
+]);
 for (const [page, data] of pages) {
   checkStdCards(data.body, page);
   // The page's relative depth to /playground/: the landing lives at the
   // root, every other page one or two directories under it. (The site's
   // relative-URL law: the href ships exactly as written here.)
   const playgroundBase =
-    page === "index" ? "playground/" : DOCS_PAGES.has(page) ? "../../playground/" : "../playground/";
-  pages.set(page, { ...data, body: decorate(data.body, inlineSources, playgroundBase) });
+    page === "index"
+      ? "playground/"
+      : DOCS_PAGES.has(page)
+        ? "../../playground/"
+        : "../playground/";
+  pages.set(page, {
+    ...data,
+    body: decorate(data.body, inlineSources, playgroundBase),
+  });
 }
 
 /* The docs pages' TOC entries, from their own sections; the fragments
@@ -2243,7 +2680,10 @@ for (const [page, sectionClass] of [
 ]) {
   const data = pages.get(page);
   const order = DOCS_ORDER.find((entry) => entry.page === page);
-  if (order === undefined) throw new Error(`${page} renders in the docs section but has no DOCS_ORDER row`);
+  if (order === undefined)
+    throw new Error(
+      `${page} renders in the docs section but has no DOCS_ORDER row`,
+    );
   pages.set(page, {
     ...data,
     body: applyDocsChrome(data.body, {
@@ -2273,7 +2713,9 @@ for (const [page, sectionClass] of [
    bench examples, whose sources ride the page data. (The old interop
    teaser went back to the interop page, which carries the same story
    live — the landing keeps no `data-inline` card of its own.) */
-const benchExamples = [...listExamples(join(REPO, "lab", "kernels", "bench"))].map((example) => ({
+const benchExamples = [
+  ...listExamples(join(REPO, "lab", "kernels", "bench")),
+].map((example) => ({
   file: example.file,
   program: example.program,
 }));
@@ -2361,7 +2803,8 @@ function benchLivePayload(baseline) {
  * two decimals, then to one, half away from zero — the same convention the
  * lab's own table prints, and the one tools/site-docs.test.mjs pins.
  */
-const benchMs = (value) => (Math.round(Number(value.toFixed(2)) * 10) / 10).toFixed(1);
+const benchMs = (value) =>
+  (Math.round(Number(value.toFixed(2)) * 10) / 10).toFixed(1);
 
 /** The landing page's five-column lab table body, generated cell for cell. */
 function landingLabRows(baseline) {
@@ -2385,7 +2828,8 @@ function landingLabRows(baseline) {
 
 /** The /bench page's kernel-suite row: the numbers as recorded, unrounded. */
 function benchKernelRow(kernel, entry) {
-  const num = (value) => `<td class="num">${value === null ? "n/a" : String(value)}</td>`;
+  const num = (value) =>
+    `<td class="num">${value === null ? "n/a" : String(value)}</td>`;
   return (
     `<tr data-bench-kernel="${kernel.name}">` +
     `<th scope="row">${kernel.name}</th>` +
@@ -2437,7 +2881,9 @@ function benchKernelSourceCards() {
   return LAB_KERNELS.flatMap((kernel) => {
     const cards = [card(`${kernel.name}.rho`, readRhoKernel(kernel.name))];
     if (simdKernels.has(kernel.name)) {
-      cards.push(card(`${kernel.name}-simd.rho`, readRhoKernel(`${kernel.name}-simd`)));
+      cards.push(
+        card(`${kernel.name}-simd.rho`, readRhoKernel(`${kernel.name}-simd`)),
+      );
     }
     return cards;
   }).join("\n");
@@ -2469,7 +2915,9 @@ function benchLiveRows(baseline) {
     `<td class="live-status" data-field="status" data-i18n="live.status.idle">${esc(BENCH_COPY.en["live.status.idle"])}</td>` +
     `</tr>`;
   return LAB_KERNELS.flatMap((kernel) =>
-    simdKernels.has(kernel.name) ? [row(kernel, "scalar"), row(kernel, "simd")] : [row(kernel, "scalar")],
+    simdKernels.has(kernel.name)
+      ? [row(kernel, "scalar"), row(kernel, "simd")]
+      : [row(kernel, "scalar")],
   ).join("\n");
 }
 
@@ -2490,11 +2938,15 @@ function benchMachineHtml(baseline) {
     ["Load 1m", baseline.machine.load_1m],
     ["Load 15m", baseline.machine.load_15m],
   ].filter(([, value]) => typeof value === "string" && value !== "");
-  if (rows.length === 0) throw new Error("lab/results/baseline.json's machine record is empty");
+  if (rows.length === 0)
+    throw new Error("lab/results/baseline.json's machine record is empty");
   return (
     `<dl class="bench-machine">` +
     rows
-      .map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`)
+      .map(
+        ([name, value]) =>
+          `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`,
+      )
       .join("") +
     `</dl>`
   );
@@ -2546,7 +2998,10 @@ function benchEnginesHtml(baseline) {
   return (
     `<dl class="bench-machine">` +
     rows
-      .map(({ engine, version }) => `<div><dt>${esc(engine)}</dt><dd>${esc(version)}</dd></div>`)
+      .map(
+        ({ engine, version }) =>
+          `<div><dt>${esc(engine)}</dt><dd>${esc(version)}</dd></div>`,
+      )
       .join("") +
     `</dl>`
   );
@@ -2562,7 +3017,9 @@ function exercisedEngines(baseline) {
     .filter(([, value]) => typeof value === "string" && value !== "")
     .map(([engine, version]) => ({ engine, version }));
   if (rows.length === 0) {
-    throw new Error("lab/results/baseline.json's machine record carries no engine versions");
+    throw new Error(
+      "lab/results/baseline.json's machine record carries no engine versions",
+    );
   }
   return rows;
 }
@@ -2582,7 +3039,10 @@ function exercisedEngines(baseline) {
 const ENGINE_FEATURE_ROWS = [
   ["Core WebAssembly (MVP)", "required"],
   ["Non-trapping float-to-int conversions", "required"],
-  ["Bulk memory (<code>memory.copy</code> / <code>memory.fill</code>)", "required"],
+  [
+    "Bulk memory (<code>memory.copy</code> / <code>memory.fill</code>)",
+    "required",
+  ],
   ["Fixed-width SIMD (v128)", "optional"],
   [
     "Reference types · tail calls · threads · memory64 · relaxed SIMD · <code>Atomics.waitAsync</code> · JS Promise Integration",
@@ -2621,7 +3081,9 @@ function benchEngineRows() {
     .replace("<!-- @lab-rows -->", () => labRows)
     .replace("<!-- @lab-date -->", () => baseline.date);
   if (landingBody.includes("<!-- @lab")) {
-    throw new Error("the landing page's lab block still carries an unexpanded @lab marker");
+    throw new Error(
+      "the landing page's lab block still carries an unexpanded @lab marker",
+    );
   }
   const handRows = landingBody.match(/data-lab="/g)?.length ?? 0;
   if (handRows !== LAB_KERNELS.length) {
@@ -2639,12 +3101,19 @@ function benchEngineRows() {
   {
     const withMath = pages.get("index");
     if (!withMath.body.includes("<!-- @math-cards -->")) {
-      throw new Error("the landing page's showcase block lost its <!-- @math-cards --> marker");
+      throw new Error(
+        "the landing page's showcase block lost its <!-- @math-cards --> marker",
+      );
     }
     const mathCards = await renderMathCards();
-    const mathBody = withMath.body.replace("<!-- @math-cards -->", () => mathCards);
+    const mathBody = withMath.body.replace(
+      "<!-- @math-cards -->",
+      () => mathCards,
+    );
     if (mathBody.includes("<!-- @math")) {
-      throw new Error("the landing page's showcase block still carries an unexpanded @math marker");
+      throw new Error(
+        "the landing page's showcase block still carries an unexpanded @math marker",
+      );
     }
     const withMathDone = { ...withMath, body: mathBody };
     pages.set("index", withMathDone);
@@ -2652,12 +3121,19 @@ function benchEngineRows() {
     // rendered at build time replace the marker; an unexpanded or
     // hand-added @design marker fails the build the same way.
     if (!withMathDone.body.includes("<!-- @imgkit-cards -->")) {
-      throw new Error("the landing page's design block lost its <!-- @imgkit-cards --> marker");
+      throw new Error(
+        "the landing page's design block lost its <!-- @imgkit-cards --> marker",
+      );
     }
     const designCards = await renderImgkitCards();
-    const designBody = withMathDone.body.replace("<!-- @imgkit-cards -->", () => designCards);
+    const designBody = withMathDone.body.replace(
+      "<!-- @imgkit-cards -->",
+      () => designCards,
+    );
     if (designBody.includes("<!-- @imgkit")) {
-      throw new Error("the landing page's design block still carries an unexpanded @imgkit marker");
+      throw new Error(
+        "the landing page's design block still carries an unexpanded @imgkit marker",
+      );
     }
     pages.set("index", { ...withMathDone, body: designBody });
   }
@@ -2683,9 +3159,10 @@ function benchEngineRows() {
     }
   }
   const body = data.body
-    .replace(
-      "<!-- @bench-kernel-rows -->",
-      () => LAB_KERNELS.map((kernel) => benchKernelRow(kernel, baseline.kernels[kernel.name])).join("\n"),
+    .replace("<!-- @bench-kernel-rows -->", () =>
+      LAB_KERNELS.map((kernel) =>
+        benchKernelRow(kernel, baseline.kernels[kernel.name]),
+      ).join("\n"),
     )
     .replace("<!-- @bench-date -->", () => baseline.date)
     .replace("<!-- @bench-machine -->", () => benchMachineHtml(baseline))
@@ -2695,9 +3172,10 @@ function benchEngineRows() {
     .replace("<!-- @bench-dated-copy -->", () => datedCopyHtml(baseline))
     .replace("<!-- @bench-engines -->", () => benchEnginesHtml(baseline))
     .replace("<!-- @bench-engine-rows -->", () => benchEngineRows())
-    .replace(
-      "<!-- @bench-startup-rows -->",
-      () => LAB_KERNELS.map((kernel) => benchStartupRow(kernel, baseline.kernels[kernel.name])).join("\n"),
+    .replace("<!-- @bench-startup-rows -->", () =>
+      LAB_KERNELS.map((kernel) =>
+        benchStartupRow(kernel, baseline.kernels[kernel.name]),
+      ).join("\n"),
     )
     .replace("<!-- @bench-live-rows -->", () => benchLiveRows(baseline))
     .replace("<!-- @bench-kernel-sources -->", () => benchKernelSourceCards());
@@ -2719,7 +3197,9 @@ function benchEngineRows() {
   // the generic write loop skips for bench) agrees with it by
   // construction.
   const benchPageBody =
-    breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.bench" }]) + "\n" + body;
+    breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.bench" }]) +
+    "\n" +
+    body;
   pages.set("bench", { ...data, body: benchPageBody });
 
   // The data module both the page and the tests read.
@@ -2735,7 +3215,9 @@ function benchEngineRows() {
       // and the churn-guard verdict the page derives from the record.
       loadNote: baseline.load_note,
       churn: {
-        ok: Object.values(baseline.churn_guard).every((guard) => guard.ok === true),
+        ok: Object.values(baseline.churn_guard).every(
+          (guard) => guard.ok === true,
+        ),
         failed: Object.entries(baseline.churn_guard)
           .filter(([, guard]) => guard.ok !== true)
           .map(([key]) => key),
@@ -2769,8 +3251,10 @@ function benchEngineRows() {
 {
   const data = pages.get("interop");
   const html = data.body;
-  const textarea = /<textarea id="demo-source"[^>]*>([\s\S]*?)<\/textarea>/.exec(html);
-  if (textarea === null) throw new Error("the interop page has no #demo-source textarea");
+  const textarea =
+    /<textarea id="demo-source"[^>]*>([\s\S]*?)<\/textarea>/.exec(html);
+  if (textarea === null)
+    throw new Error("the interop page has no #demo-source textarea");
   const source = decodeEntities(textarea[1]).replace(/^\n/, "");
   const compiled = compiler.compile(source);
   if (!compiled.ok) {
@@ -2782,11 +3266,16 @@ function benchEngineRows() {
   }
   // The page shows real `rho build --web` output: the sibling module's name
   // rides the generated declarations, exactly as the command spells them.
-  const generated = generateGlue(compiled.wasm, declaredImportsOf(compiled.wasm), {
-    moduleName: "library",
-    wasmName: "library.wasm",
-  });
-  if (generated === undefined) throw new Error("the interop demo module carries no rho_abi section");
+  const generated = generateGlue(
+    compiled.wasm,
+    declaredImportsOf(compiled.wasm),
+    {
+      moduleName: "library",
+      wasmName: "library.wasm",
+    },
+  );
+  if (generated === undefined)
+    throw new Error("the interop demo module carries no rho_abi section");
 
   const dts = esc(generated.dts);
   const excerptMatch = /<!-- @glue-js:([a-z0-9_,]+) -->/.exec(html);
@@ -2801,7 +3290,8 @@ function benchEngineRows() {
       throw new Error(`the generated glue has no method '${name}' to excerpt`);
     }
     const end = generated.js.indexOf("\n  };\n", start);
-    if (end === -1) throw new Error(`the generated glue method '${name}' has no end`);
+    if (end === -1)
+      throw new Error(`the generated glue method '${name}' has no end`);
     excerpts.push(generated.js.slice(start, end + "\n  };".length));
   }
   const exportCount = generated.exports;
@@ -2814,7 +3304,8 @@ function benchEngineRows() {
   /* The vite section's declarations card: what generateModuleDeclarations
      writes beside the section's own module. */
   const viteSource = inlineSources.get("vite-app.rho");
-  if (viteSource === undefined) throw new Error("the interop page has no 'vite-app.rho' inline card");
+  if (viteSource === undefined)
+    throw new Error("the interop page has no 'vite-app.rho' inline card");
   const viteCompiled = compiler.compile(viteSource);
   if (!viteCompiled.ok) {
     throw new Error(
@@ -2823,8 +3314,11 @@ function benchEngineRows() {
         .join("\n")}`,
     );
   }
-  const viteGenerated = generateModuleDeclarations(viteCompiled.wasm, { moduleName: "app" });
-  if (viteGenerated === undefined) throw new Error("the vite section's module carries no rho_abi section");
+  const viteGenerated = generateModuleDeclarations(viteCompiled.wasm, {
+    moduleName: "app",
+  });
+  if (viteGenerated === undefined)
+    throw new Error("the vite section's module carries no rho_abi section");
 
   /* The newest section: the real @play-rho/vite-plugin build over the
      three-file project in test/fixtures/interop-demo/ (see buildVitePluginProbe). */
@@ -2861,22 +3355,20 @@ function benchEngineRows() {
       .replace("<!-- @build-output -->", () => esc(output))
       .replace("<!-- @vite-dts -->", () => esc(viteGenerated))
       .replace("<!-- @viteproj-dts -->", () => esc(probe.dts))
-      .replace(
-        "<!-- @viteproj-files -->",
-        () =>
-          probe.sources
-            .map(
-              (sourceFile) =>
-                `<figure class="code-card">\n` +
-                `            <figcaption class="code-card-bar">\n` +
-                `              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
-                `              <span class="name">${sourceFile.name}</span>\n` +
-                `              ${probeAnchor}\n` +
-                `            </figcaption>\n` +
-                `            <pre class="code"><code>${highlightToHtml(compiler, sourceFile.code)}</code></pre>\n` +
-                `          </figure>`,
-            )
-            .join("\n"),
+      .replace("<!-- @viteproj-files -->", () =>
+        probe.sources
+          .map(
+            (sourceFile) =>
+              `<figure class="code-card">\n` +
+              `            <figcaption class="code-card-bar">\n` +
+              `              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
+              `              <span class="name">${sourceFile.name}</span>\n` +
+              `              ${probeAnchor}\n` +
+              `            </figcaption>\n` +
+              `            <pre class="code"><code>${highlightToHtml(compiler, sourceFile.code)}</code></pre>\n` +
+              `          </figure>`,
+          )
+          .join("\n"),
       )
       .replace("<!-- @viteproj-output -->", () => esc(probeOutput))
       .replace("<!-- @viteproj-wasm -->", () => `${probe.wasmBytes} bytes`),
@@ -2889,10 +3381,15 @@ function benchEngineRows() {
   const data = pages.get("changelog");
   const en = parseChangelog(readFileSync(join(REPO, "CHANGELOG.md"), "utf8"));
   const rendered = renderReleases(en.releases);
-  if (!data.body.includes("<!-- @changelog-body -->") || !data.body.includes("<!-- @changelog-toc -->")) {
+  if (
+    !data.body.includes("<!-- @changelog-body -->") ||
+    !data.body.includes("<!-- @changelog-toc -->")
+  ) {
     throw new Error("the changelog page is missing its markers");
   }
-  const body = [en.introHtml, rendered.body].filter((part) => part !== "").join("\n");
+  const body = [en.introHtml, rendered.body]
+    .filter((part) => part !== "")
+    .join("\n");
   pages.set("changelog", {
     ...data,
     body: data.body
@@ -2909,14 +3406,21 @@ function benchEngineRows() {
 const unitDocs = stdUnitDocs();
 /* The doc cross-reference table over the same documents: every unit's pub
    fns and types, the names the unit pages anchor and the doc spans link. */
-const docLinkTable = buildDocLinkTable([...unitDocs].map(([unit, info]) => [unit, info.doc]));
+const docLinkTable = buildDocLinkTable(
+  [...unitDocs].map(([unit, info]) => [unit, info.doc]),
+);
 
 /* The API reference page: `rho doc`'s generator runs over every std unit's
    source at build time. */
 {
   const data = pages.get("api");
-  for (const marker of ["<!-- @api-toc -->", "<!-- @api-builtins -->", "<!-- @api-units -->"]) {
-    if (!data.body.includes(marker)) throw new Error(`the api page has no ${marker} marker`);
+  for (const marker of [
+    "<!-- @api-toc -->",
+    "<!-- @api-builtins -->",
+    "<!-- @api-units -->",
+  ]) {
+    if (!data.body.includes(marker))
+      throw new Error(`the api page has no ${marker} marker`);
   }
   const api = apiSectionsHtml(unitDocs, docLinkTable);
   pages.set("api", {
@@ -3007,16 +3511,26 @@ function libModuleDocs() {
       }
       const subNames = directory
         ? readdirSync(join(pkgRoot, mod), { withFileTypes: true })
-            .filter((e) => e.isDirectory() && existsSync(join(pkgRoot, mod, e.name, "mod.rho")))
+            .filter(
+              (e) =>
+                e.isDirectory() &&
+                existsSync(join(pkgRoot, mod, e.name, "mod.rho")),
+            )
             .map((e) => e.name)
             .sort()
         : [];
       for (const sub of subNames) {
-        const deeper = readdirSync(join(pkgRoot, mod, sub), { withFileTypes: true }).some(
-          (e) => e.isDirectory() && existsSync(join(pkgRoot, mod, sub, e.name, "mod.rho")),
+        const deeper = readdirSync(join(pkgRoot, mod, sub), {
+          withFileTypes: true,
+        }).some(
+          (e) =>
+            e.isDirectory() &&
+            existsSync(join(pkgRoot, mod, sub, e.name, "mod.rho")),
         );
         if (deeper) {
-          throw new Error(`${route}/${sub}: a sub-sub-module directory is not a shape the pages draw`);
+          throw new Error(
+            `${route}/${sub}: a sub-sub-module directory is not a shape the pages draw`,
+          );
         }
       }
       docs.set(route, {
@@ -3042,7 +3556,10 @@ function libModuleDocs() {
         const subRoute = `${route}/${sub}`;
         const holder = join(pkgRoot, mod);
         const subSource = unitCompositeText(holder, sub);
-        const subDoc = generateApiDoc(subSource, { name: sub, path: `${subRoute}/` });
+        const subDoc = generateApiDoc(subSource, {
+          name: sub,
+          path: `${subRoute}/`,
+        });
         if (subDoc.diagnostics.length > 0) {
           throw new Error(
             `${subRoute}/ does not parse, so the library pages cannot document it:\n${subDoc.diagnostics
@@ -3065,7 +3582,8 @@ function libModuleDocs() {
           tagline: unitTaglineOf(sub, subSource),
           version: versionOf(),
           fnCount: subDoc.functions.length,
-          typeCount: subDoc.structs.length + subDoc.enums.length + subDoc.traits.length,
+          typeCount:
+            subDoc.structs.length + subDoc.enums.length + subDoc.traits.length,
           implCount: subDoc.impls.length,
           lines: subSource.split("\n").length,
         });
@@ -3078,7 +3596,8 @@ function libModuleDocs() {
   // on the wrong page).
   const stems = new Set();
   for (const info of docs.values()) {
-    if (stems.has(info.stem)) throw new Error(`two library modules share the stem '${info.stem}'`);
+    if (stems.has(info.stem))
+      throw new Error(`two library modules share the stem '${info.stem}'`);
     stems.add(info.stem);
   }
   console.log(
@@ -3096,7 +3615,12 @@ function libRouteHref(fromRoute, toRoute) {
   const from = fromRoute.split("/");
   const to = toRoute.split("/");
   let common = 0;
-  while (common < from.length && common < to.length && from[common] === to[common]) common += 1;
+  while (
+    common < from.length &&
+    common < to.length &&
+    from[common] === to[common]
+  )
+    common += 1;
   const rest = to.slice(common).join("/");
   return `${"../".repeat(from.length - common)}${rest}${rest === "" ? "" : "/"}`;
 }
@@ -3111,13 +3635,19 @@ function libRouteHref(fromRoute, toRoute) {
  * embedded sources carry every module and sub-module composite).
  */
 function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
-  const { doc, fnCount, typeCount, implCount, lines, version, route, source } = info;
+  const { doc, fnCount, typeCount, implCount, lines, version, route, source } =
+    info;
   // The hrefs here are site-relative (the law libRouteHref computes from):
   // the routes carry their libs/ root, so a module page (/libs/<pkg>/<mod>/)
   // counts two segments, a sub-module's three.
   const siteRoute = `libs/${route}`;
   const hrefTo = (target) =>
-    libRouteHref(siteRoute, target === "libs" || target.startsWith("libs/") ? target : `libs/${target}`);
+    libRouteHref(
+      siteRoute,
+      target === "libs" || target.startsWith("libs/")
+        ? target
+        : `libs/${target}`,
+    );
   // The module pages sit three directories under the site root
   // (/libs/<pkg>/<module>/), a sub-module's four — one fewer than the site
   // route's own segment count (the file the route names is not a
@@ -3179,9 +3709,21 @@ function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
       id: "functions",
       labelKey: "std-unit.functions",
       count: fnCount,
-      items: doc.functions.map((fn) => ({ id: `fn-${fn.name}`, label: fn.name })),
+      items: doc.functions.map((fn) => ({
+        id: `fn-${fn.name}`,
+        label: fn.name,
+      })),
       html: doc.functions
-        .map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc, [], pgBase, hrefOf))
+        .map((fn) =>
+          apiItemHtml(
+            `fn-${fn.name}`,
+            fn.signature,
+            fn.doc,
+            [],
+            pgBase,
+            hrefOf,
+          ),
+        )
         .join("\n"),
     });
   }
@@ -3202,20 +3744,38 @@ function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
         item.signature,
         item.doc,
         item.variants.map((v) => ({
-          signature: v.payload.length > 0 ? `${v.name}(${v.payload.join(", ")})` : v.name,
+          signature:
+            v.payload.length > 0
+              ? `${v.name}(${v.payload.join(", ")})`
+              : v.name,
         })),
         pgBase,
         hrefOf,
       ),
     ),
-    ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods, pgBase, hrefOf)),
+    ...doc.traits.map((item) =>
+      apiItemHtml(
+        `type-${item.name}`,
+        item.signature,
+        item.doc,
+        item.methods,
+        pgBase,
+        hrefOf,
+      ),
+    ),
   ];
   if (typeItems.length > 0) {
     const names = [...doc.structs, ...doc.enums, ...doc.traits].map((item) => ({
       id: `type-${item.name}`,
       label: item.name,
     }));
-    sections.push({ id: "types", labelKey: "std-unit.types", count: typeCount, items: names, html: typeItems.join("\n") });
+    sections.push({
+      id: "types",
+      labelKey: "std-unit.types",
+      count: typeCount,
+      items: names,
+      html: typeItems.join("\n"),
+    });
   }
   if (implCount > 0) {
     const used = new Set();
@@ -3224,9 +3784,21 @@ function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
       id: "impls",
       labelKey: "std-unit.impls",
       count: implCount,
-      items: doc.impls.map((item, at) => ({ id: `impl-${implIds[at]}`, label: item.name.replace(/^impl\s+/, "") })),
+      items: doc.impls.map((item, at) => ({
+        id: `impl-${implIds[at]}`,
+        label: item.name.replace(/^impl\s+/, ""),
+      })),
       html: doc.impls
-        .map((item, at) => apiItemHtml(`impl-${implIds[at]}`, item.name, item.doc, item.methods, pgBase, hrefOf))
+        .map((item, at) =>
+          apiItemHtml(
+            `impl-${implIds[at]}`,
+            item.name,
+            item.doc,
+            item.methods,
+            pgBase,
+            hrefOf,
+          ),
+        )
         .join("\n"),
     });
   }
@@ -3260,7 +3832,9 @@ function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
   });
 
   const sectionsHtml = sections
-    .map((section) => apiSectionHtml(section.id, section.labelKey, section.html))
+    .map((section) =>
+      apiSectionHtml(section.id, section.labelKey, section.html),
+    )
     .join("\n");
   const toc = sections
     .map(
@@ -3288,8 +3862,10 @@ function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
   const at = siblings.indexOf(route);
   const prev = at > 0 ? siblings[at - 1] : undefined;
   const next = at < siblings.length - 1 ? siblings[at + 1] : undefined;
-  const prevStem = prev === undefined ? undefined : prev.slice(prev.lastIndexOf("/") + 1);
-  const nextStem = next === undefined ? undefined : next.slice(next.lastIndexOf("/") + 1);
+  const prevStem =
+    prev === undefined ? undefined : prev.slice(prev.lastIndexOf("/") + 1);
+  const nextStem =
+    next === undefined ? undefined : next.slice(next.lastIndexOf("/") + 1);
   const siblingsHtml =
     (prev !== undefined
       ? `<a class="btn" href="${hrefTo(prev)}" aria-label="${esc(STD_UNIT_COPY.en["std-unit.prev.aria"])}" data-i18n-attr="aria-label:std-unit.prev.aria">← ${prevStem}</a>\n` +
@@ -3358,6 +3934,35 @@ function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
  * and the packages' module/sub shape for postprocess.mjs's search index
  * and the site tests.
  */
+// The deferred list's section: the heading and lede, then one entry per
+// item — the API name literal, the reason through its i18n key — the
+// shape both the index page and the binary and web package pages carry
+// (a package page filters its own).
+function deferredSectionHtml(entries) {
+  if (entries.length === 0) return "";
+  return (
+    `\n    <section class="section" id="deferred">\n` +
+    `      <div class="wrap">\n` +
+    `        <div class="section-head">\n` +
+    `          <h2 data-i18n="libs.deferred.title">${esc(LIBS_COPY.en["libs.deferred.title"])}</h2>\n` +
+    `          <p data-i18n-html="libs.deferred.lede">${LIBS_COPY.en["libs.deferred.lede"]}</p>\n` +
+    `        </div>\n` +
+    `        <div class="std-units-index">\n` +
+    entries
+      .map(
+        (item) =>
+          `<div class="std-unit-card std-unit-card-static">\n` +
+          `      <span class="std-unit-card-name">${esc(item.name)}</span>\n` +
+          `      <span class="std-unit-card-desc" data-i18n="libs.deferred.reason.${item.slug}">${esc(LIBS_COPY.en[`libs.deferred.reason.${item.slug}`])}</span>\n` +
+          `    </div>`,
+      )
+      .join("\n") +
+    `\n  </div>\n` +
+    `      </div>\n` +
+    `    </section>`
+  );
+}
+
 function writeLibsPages(libDocs, linkTable, stemRoute) {
   // Each package's page list: the modules in the catalog's order, each
   // followed by its own sub-modules (sorted) — the sibling order the
@@ -3367,7 +3972,11 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
     const routes = [];
     for (const mod of mods) {
       routes.push(`${pkg}/${mod}`);
-      routes.push(...libDocs.get(`${pkg}/${mod}`).subNames.map((sub) => `${pkg}/${mod}/${sub}`));
+      routes.push(
+        ...libDocs
+          .get(`${pkg}/${mod}`)
+          .subNames.map((sub) => `${pkg}/${mod}/${sub}`),
+      );
     }
     pkgPages.set(pkg, routes);
   }
@@ -3375,7 +3984,12 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
   // The index body: one card per package.
   const pkgMeta = new Map();
   for (const pkg of LIB_PKG.keys()) {
-    const manifest = JSON.parse(readFileSync(join(REPO, "packages", "rho-libs", pkg, "package.json"), "utf8"));
+    const manifest = JSON.parse(
+      readFileSync(
+        join(REPO, "packages", "rho-libs", pkg, "package.json"),
+        "utf8",
+      ),
+    );
     pkgMeta.set(pkg, { description: manifest.description });
   }
   const libsIndexBody =
@@ -3413,7 +4027,8 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
       .join("\n") +
     `\n  </div>\n` +
     `      </div>\n` +
-    `    </section>`;
+    `    </section>` +
+    deferredSectionHtml(LIBS_DEFERRED);
   writeFileSync(join(GENERATED, "libs.json"), `${JSON.stringify({ mainClass: "", body: libsIndexBody })}\n`);
 
   // The package pages and the module pages, with the per-route copy layer
@@ -3435,19 +4050,28 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
     const pkgTitle = `@rho-libs/${pkg} — the rho extension libraries`;
     const pkgZhTitle = `@rho-libs/${pkg} — rho 扩展库`;
     copyEn[`libs-pkg.title.${pkg}`] = pkgTitle;
-    copyEn[`libs-pkg.meta.${pkg}`] = `${description} This page lists the package's modules; each module's page is its generated reference, built by rho doc from the package's sources.`;
+    copyEn[`libs-pkg.meta.${pkg}`] =
+      `${description} This page lists the package's modules; each module's page is its generated reference, built by rho doc from the package's sources.`;
     copyZh[`libs-pkg.title.${pkg}`] = pkgZhTitle;
-    copyZh[`libs-pkg.meta.${pkg}`] = `本页列出该包的模块；每个模块的页面是由 rho doc 从包源码生成的参考页。`;
+    copyZh[`libs-pkg.meta.${pkg}`] =
+      `本页列出该包的模块；每个模块的页面是由 rho doc 从包源码生成的参考页。`;
     // The package page's note names the package twice (the import spelling
     // and the npm name), so the shipped fallback and the dictionary must
     // carry the SAME interpolated text — the per-package key rides the
     // generated layer, interpolated from LIBS_COPY's shared template on
     // both sides.
-    copyEn[`libs.pkg.lede.note.${pkg}`] = LIBS_COPY.en["libs.pkg.lede.note"].replaceAll("<pkg>", pkg);
-    copyZh[`libs.pkg.lede.note.${pkg}`] = LIBS_COPY.zh["libs.pkg.lede.note"].replaceAll("<pkg>", pkg);
+    copyEn[`libs.pkg.lede.note.${pkg}`] = LIBS_COPY.en[
+      "libs.pkg.lede.note"
+    ].replaceAll("<pkg>", pkg);
+    copyZh[`libs.pkg.lede.note.${pkg}`] = LIBS_COPY.zh[
+      "libs.pkg.lede.note"
+    ].replaceAll("<pkg>", pkg);
 
     const pkgBody =
-      breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.libs", href: libRouteHref(`libs/${pkg}`, "libs") }]) +
+      breadcrumbHtml([
+        { key: "nav.group.lib" },
+        { key: "nav.libs", href: libRouteHref(`libs/${pkg}`, "libs") },
+      ]) +
       `\n` +
       `<section class="page-head">\n` +
       `      <div class="wrap">\n` +
@@ -3488,7 +4112,8 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
         .join("\n") +
       `\n  </div>\n` +
       `      </div>\n` +
-      `    </section>`;
+      `    </section>` +
+      deferredSectionHtml(LIBS_DEFERRED.filter((item) => item.pkg === pkg));
     writeFileSync(join(GENERATED, "libs-pkg", `${pkg}.json`), `${JSON.stringify({ mainClass: "", body: pkgBody })}\n`);
 
     const pkgModuleId = `pages/libs-packages/pkg-${pkg}.tsx`;
@@ -3543,8 +4168,17 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
     );
 
     for (const mod of mods) {
-      const routes = [`${pkg}/${mod}`, ...libDocs.get(`${pkg}/${mod}`).subNames.map((sub) => `${pkg}/${mod}/${sub}`)];
-      if (libDocs.get(`${pkg}/${mod}`).subNames.length > 0) manifestSubs.set(`${pkg}/${mod}`, libDocs.get(`${pkg}/${mod}`).subNames);
+      const routes = [
+        `${pkg}/${mod}`,
+        ...libDocs
+          .get(`${pkg}/${mod}`)
+          .subNames.map((sub) => `${pkg}/${mod}/${sub}`),
+      ];
+      if (libDocs.get(`${pkg}/${mod}`).subNames.length > 0)
+        manifestSubs.set(
+          `${pkg}/${mod}`,
+          libDocs.get(`${pkg}/${mod}`).subNames,
+        );
       for (const route of routes) {
         const info = libDocs.get(route);
         const dataRel = `libs-api/${route}.json`;
@@ -3556,16 +4190,29 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
         const title = `${route} — the rho extension libraries`;
         const zhTagline = LIBS_COPY.zh[`lib.tagline.${route}`];
         if (zhTagline === undefined || zhTagline.trim() === "") {
-          throw new Error(`LIBS_COPY's zh dictionary lost the lib.tagline.${route} tagline`);
+          throw new Error(
+            `LIBS_COPY's zh dictionary lost the lib.tagline.${route} tagline`,
+          );
         }
         copyEn[`lib-unit.title.${route}`] = title;
-        copyEn[`lib-unit.meta.${route}`] = `${info.tagline} This page is the module's generated reference: every pub function with its signature and doc comment, its types and impl blocks, and the module's full source.`;
+        copyEn[`lib-unit.meta.${route}`] =
+          `${info.tagline} This page is the module's generated reference: every pub function with its signature and doc comment, its types and impl blocks, and the module's full source.`;
         copyZh[`lib-unit.title.${route}`] = `${route} — rho 扩展库`;
-        copyZh[`lib-unit.meta.${route}`] = `${zhTagline} 本页是该模块自动生成的参考页：每个 pub 函数连同签名与文档注释、类型与实现，以及模块的完整源码。`;
-        routeEntries.push([`libs/${route}`, `pages/libs-units/lib-${route.split("/").join("-")}.tsx`]);
+        copyZh[`lib-unit.meta.${route}`] =
+          `${zhTagline} 本页是该模块自动生成的参考页：每个 pub 函数连同签名与文档注释、类型与实现，以及模块的完整源码。`;
+        routeEntries.push([
+          `libs/${route}`,
+          `pages/libs-units/lib-${route.split("/").join("-")}.tsx`,
+        ]);
         manifestRoutes.push(`libs/${route}`);
         writeFileSync(
-          join(SITE, "app", "pages", "libs-units", `lib-${route.split("/").join("-")}.tsx`),
+          join(
+            SITE,
+            "app",
+            "pages",
+            "libs-units",
+            `lib-${route.split("/").join("-")}.tsx`,
+          ),
           [
             `// Generated by prepare.mjs from packages/rho-libs/${pkg}/${info.mod}${info.sub !== undefined ? `/${info.sub}` : ""} — do not edit.`,
             `//`,
@@ -3594,7 +4241,10 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
             `  ];`,
             `}`,
             ``,
-            `export default function LibsUnit${route.split("/").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("")}() {`,
+            `export default function LibsUnit${route
+              .split("/")
+              .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+              .join("")}() {`,
             `  return <LibsUnitPage route="${route}" body={data} />;`,
             `}`,
             ``,
@@ -3662,8 +4312,12 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
 /* The libraries' pages (the block above the style guide's): the tree
    documented once, the pages written from it. */
 const libDocs = libModuleDocs();
-const libLinkTable = buildDocLinkTable([...libDocs].map(([route, info]) => [info.stem, info.doc]));
-const libStemRoute = new Map([...libDocs].map(([route, info]) => [info.stem, route]));
+const libLinkTable = buildDocLinkTable(
+  [...libDocs].map(([route, info]) => [info.stem, info.doc]),
+);
+const libStemRoute = new Map(
+  [...libDocs].map(([route, info]) => [info.stem, route]),
+);
 writeLibsPages(libDocs, libLinkTable, libStemRoute);
 
 /* The style guide page (/docs/spec/style): spec/style.md rendered into the
@@ -3674,10 +4328,14 @@ writeLibsPages(libDocs, libLinkTable, libStemRoute);
    head, prev/next pager behind the body, and a sidebar TOC generated from
    the rendered sections. */
 const STYLE_LEDE_EN =
-  'The project\'s one-voice conventions — naming, files and imports, errors, doc comments, tests and formatting — in one place, ported from the repository\'s <code>spec/style.md</code>. The formatter and the compiler carry much of it mechanically; the rest is the convention a review cites.';
+  "The project's one-voice conventions — naming, files and imports, errors, doc comments, tests and formatting — in one place, ported from the repository's <code>spec/style.md</code>. The formatter and the compiler carry much of it mechanically; the rest is the convention a review cites.";
 const styleOrder = DOCS_ORDER.find((entry) => entry.page === "spec/style");
-const styleRenderedEn = renderStyleMd(readFileSync(join(REPO, "spec", "style.md"), "utf8"));
-const styleTocEn = tocEntriesFromSections(styleRenderedEn, "spec-section", { keyed: false });
+const styleRenderedEn = renderStyleMd(
+  readFileSync(join(REPO, "spec", "style.md"), "utf8"),
+);
+const styleTocEn = tocEntriesFromSections(styleRenderedEn, "spec-section", {
+  keyed: false,
+});
 const styleRegionOf = (toc) =>
   `    <div class="wrap docs-layout">\n` +
   `      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">\n` +
@@ -3722,10 +4380,14 @@ writeFileSync(
    breadcrumb ahead of the head, prev/next pager behind the body, a
    sidebar TOC generated from the rendered chapters. */
 const ABI_LEDE_EN =
-  'The compiled module\'s contract, ported from the repository\'s <code>spec/abi.md</code>: the <code>rho_abi</code> section\'s grammar, the memory and heap layout, the boundary value table and the loading paths — every chapter\'s claims checked against the artifacts, and the section grammar proven by <code>tools/abi-conformance.test.mjs</code>.';
+  "The compiled module's contract, ported from the repository's <code>spec/abi.md</code>: the <code>rho_abi</code> section's grammar, the memory and heap layout, the boundary value table and the loading paths — every chapter's claims checked against the artifacts, and the section grammar proven by <code>tools/abi-conformance.test.mjs</code>.";
 const abiOrder = DOCS_ORDER.find((entry) => entry.page === "spec/abi");
-const abiRenderedEn = renderAbiMd(readFileSync(join(REPO, "spec", "abi.md"), "utf8"));
-const abiTocEn = tocEntriesFromSections(abiRenderedEn, "spec-section", { keyed: false });
+const abiRenderedEn = renderAbiMd(
+  readFileSync(join(REPO, "spec", "abi.md"), "utf8"),
+);
+const abiTocEn = tocEntriesFromSections(abiRenderedEn, "spec-section", {
+  keyed: false,
+});
 const abiBody =
   breadcrumbHtml([
     { key: "nav.group.docs", href: "../../" },
@@ -3819,11 +4481,13 @@ writeFileSync(
 
 /* The playground's example payload: the dropdown's entries, the same files
    tools/examples.test.mjs compiles and runs. */
-const playgroundExamples = [...listExamples(join(REPO, "examples"))].map((example) => ({
-  file: example.file,
-  program: example.program,
-  title: example.title,
-}));
+const playgroundExamples = [...listExamples(join(REPO, "examples"))].map(
+  (example) => ({
+    file: example.file,
+    program: example.program,
+    title: example.title,
+  }),
+);
 
 /* The playground's example projects: every directory under
    examples/projects/ with a rho.toml, loaded through the CLI's real
@@ -3863,26 +4527,40 @@ const playgroundProjects = [];
     const entry = entryPath(manifest);
     const files = {};
     const srcDir = join(dir, "src");
-    if (!existsSync(srcDir)) throw new Error(`${manifestPath}: the playground loader expects src/`);
+    if (!existsSync(srcDir))
+      throw new Error(`${manifestPath}: the playground loader expects src/`);
     for (const file of rhoFilesUnder(srcDir)) {
-      files[relative(srcDir, file).split(sep).join("/")] = readFileSync(file, "utf8");
+      files[relative(srcDir, file).split(sep).join("/")] = readFileSync(
+        file,
+        "utf8",
+      );
     }
     // The root scope's path dependencies: dependency name → the root the
     // manifest gave it; that root's .rho files answer `name/…` imports.
     const rootScope = loadDependencyScopes(manifest)[0];
     for (const dep of rootScope?.dependencies ?? []) {
       const depRoot = resolve(dep.root);
-      if (!existsSync(depRoot)) throw new Error(`${manifestPath}: dependency '${dep.name}' root is missing`);
+      if (!existsSync(depRoot))
+        throw new Error(
+          `${manifestPath}: dependency '${dep.name}' root is missing`,
+        );
       for (const file of rhoFilesUnder(depRoot)) {
-        files[`${dep.name}/${relative(depRoot, file).split(sep).join("/")}`] = readFileSync(file, "utf8");
+        files[`${dep.name}/${relative(depRoot, file).split(sep).join("/")}`] =
+          readFileSync(file, "utf8");
       }
     }
     const entryKey = relative(srcDir, entry).split(sep).join("/");
     if (files[entryKey] === undefined) {
       throw new Error(`${manifestPath}: the entry does not live under src/`);
     }
-    const title = /^\/\/ title: (.*)$/m.exec(files[entryKey])?.[1]?.trim() ?? manifest.name;
-    playgroundProjects.push({ name: manifest.name, title, entry: entryKey, files });
+    const title =
+      /^\/\/ title: (.*)$/m.exec(files[entryKey])?.[1]?.trim() ?? manifest.name;
+    playgroundProjects.push({
+      name: manifest.name,
+      title,
+      entry: entryKey,
+      files,
+    });
   }
 }
 
@@ -3908,8 +4586,15 @@ writeFileSync(
    cards declare, not what the site ships.) */
 // The served std units: every name the law's both shapes answer — the file
 // module `x.rho` and the directory module `x/mod.rho`.
-const stdUnitsNeeded = STD_UNITS.filter((unit) => existsSync(join(STD, `${unit}.rho`)) || existsSync(join(STD, unit, "mod.rho")));
-writeFileSync(join(GENERATED, "std-units.json"), `${JSON.stringify({ units: stdUnitsNeeded })}\n`);
+const stdUnitsNeeded = STD_UNITS.filter(
+  (unit) =>
+    existsSync(join(STD, `${unit}.rho`)) ||
+    existsSync(join(STD, unit, "mod.rho")),
+);
+writeFileSync(
+  join(GENERATED, "std-units.json"),
+  `${JSON.stringify({ units: stdUnitsNeeded })}\n`,
+);
 
 /* The @rho-libs packages, as the runtime module table the docs pages' card
    fetcher reads (src/assets/std-units.ts): the same package→modules shape
@@ -3985,7 +4670,10 @@ for (const [pkg, mods] of LIB_PKG) {
   const entries = [];
   const pkgRoot = join(REPO, "packages", "rho-libs", pkg);
   const emit = (file, route, source, header) => {
-    if (entries.some((entry) => entry.file === file)) throw new Error(`the embedded sources' file name '${pkg}/${file}' collided`);
+    if (entries.some((entry) => entry.file === file))
+      throw new Error(
+        `the embedded sources' file name '${pkg}/${file}' collided`,
+      );
     writeFileSync(
       join(stdSourcesDir, pkg, `${file}.ts`),
       `// Generated by prepare.mjs from packages/rho-libs/${header} — do not edit.\n` +
@@ -3995,7 +4683,12 @@ for (const [pkg, mods] of LIB_PKG) {
     entries.push({ file, key: route });
   };
   for (const mod of mods) {
-    emit(mod, `${pkg}/${mod}`, unitCompositeText(pkgRoot, mod), `${pkg}/${mod}`);
+    emit(
+      mod,
+      `${pkg}/${mod}`,
+      unitCompositeText(pkgRoot, mod),
+      `${pkg}/${mod}`,
+    );
     // A directory module's sub-modules carry NO record entries: the
     // namespace law merges a directory module's sub-modules into one
     // namespace at the parent, so `graphics/linalg/vec` is not an
@@ -4006,7 +4699,9 @@ for (const [pkg, mods] of LIB_PKG) {
   const imports = entries
     .map((entry, at) => `import m${at} from "./${entry.file}.ts";`)
     .join("\n");
-  const body = entries.map((entry, at) => `  "${entry.key}": m${at},`).join("\n");
+  const body = entries
+    .map((entry, at) => `  "${entry.key}": m${at},`)
+    .join("\n");
   writeFileSync(
     join(stdSourcesDir, pkg, "index.ts"),
     "// Generated by prepare.mjs from packages/rho-libs/" +
@@ -4026,7 +4721,9 @@ for (const [pkg, mods] of LIB_PKG) {
 const stdIndexImports = stdSourceNames
   .map((unit) => `import ${bindingOf(unit)} from "./${unit}.ts";`)
   .join("\n");
-const stdIndexBody = stdSourceNames.map((unit) => `  "${unit}": ${bindingOf(unit)},`).join("\n");
+const stdIndexBody = stdSourceNames
+  .map((unit) => `  "${unit}": ${bindingOf(unit)},`)
+  .join("\n");
 writeFileSync(
   join(stdSourcesDir, "std", "index.ts"),
   "// Generated by prepare.mjs from the repository's std/*.rho — do not edit.\n" +
@@ -4040,7 +4737,8 @@ writeFileSync(
 const barrelImports = [
   `import { STD_SOURCES as stdSources } from "./std-sources/std/index.ts";`,
   ...libSourceExports.map(
-    (pkg) => `import { STD_SOURCES as ${pkg}Sources } from "./std-sources/${pkg}/index.ts";`,
+    (pkg) =>
+      `import { STD_SOURCES as ${pkg}Sources } from "./std-sources/${pkg}/index.ts";`,
   ),
 ].join("\n");
 const barrelSpreads = [
@@ -4055,8 +4753,8 @@ writeFileSync(
     "// each package's modules one file apiece beside its index. std's own\n" +
     "// record keys stay bare stems; a @rho-libs record keys its import\n" +
     "// routes (`binary/io`). The engine loads this module lazily\n" +
-    "// (src/assets/std-embed.ts) and answers `import \"std/<name>\";` and\n" +
-    "// `import \"<pkg>/<module>\";` from it.\n" +
+    '// (src/assets/std-embed.ts) and answers `import "std/<name>";` and\n' +
+    '// `import "<pkg>/<module>";` from it.\n' +
     barrelImports +
     "\n\nexport const STD_SOURCES: Record<string, string> = {\n" +
     barrelSpreads +
@@ -4077,15 +4775,25 @@ writeFileSync(
    freshness, and the site's fast leg pins the marking copy both languages
    render the badges with. */
 {
-  const browserEngine = ENGINE_GRID.find((engine) => engine.name.startsWith("Chrome"));
+  const browserEngine = ENGINE_GRID.find((engine) =>
+    engine.name.startsWith("Chrome"),
+  );
   if (browserEngine === undefined) {
-    throw new Error("the engine grid carries no Chrome row for the playground marking");
+    throw new Error(
+      "the engine grid carries no Chrome row for the playground marking",
+    );
   }
   const rows = stdUnitsNeeded.map((unit) => unitCapabilities(unit));
-  const marking = playgroundMarking(rows, browserEngine.probes, BOUND_HOST_GROUPS);
+  const marking = playgroundMarking(
+    rows,
+    browserEngine.probes,
+    BOUND_HOST_GROUPS,
+  );
   const missing = stdUnitsNeeded.filter((unit) => marking[unit] === undefined);
   if (missing.length > 0) {
-    throw new Error(`the playground marking lacks a row for: ${missing.join(", ")}`);
+    throw new Error(
+      `the playground marking lacks a row for: ${missing.join(", ")}`,
+    );
   }
   writeFileSync(
     join(GENERATED, "std-capabilities.ts"),
@@ -4110,8 +4818,13 @@ writeFileSync(
    canonical version: every workspace package releases in lockstep with
    it (the changelog's release sections are cut from the same number). */
 const rootPkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8"));
-if (typeof rootPkg.version !== "string" || !/^\d+\.\d+\.\d+/.test(rootPkg.version)) {
-  throw new Error(`the workspace root package.json carries no usable version: ${rootPkg.version}`);
+if (
+  typeof rootPkg.version !== "string" ||
+  !/^\d+\.\d+\.\d+/.test(rootPkg.version)
+) {
+  throw new Error(
+    `the workspace root package.json carries no usable version: ${rootPkg.version}`,
+  );
 }
 const versionTag = rootPkg.version.split(".").slice(0, 2).join(".");
 writeFileSync(
@@ -4158,16 +4871,24 @@ for (const [name, layer] of Object.entries(COPY_LAYERS)) {
   const missingZh = enKeys.filter((key) => !(key in layer.zh));
   const missingEn = zhKeys.filter((key) => !(key in layer.en));
   const empty = enKeys.filter(
-    (key) => String(layer.en[key]).trim() === "" || String(layer.zh[key] ?? "").trim() === "",
+    (key) =>
+      String(layer.en[key]).trim() === "" ||
+      String(layer.zh[key] ?? "").trim() === "",
   );
   if (missingZh.length > 0 || missingEn.length > 0 || empty.length > 0) {
     throw new Error(
       `copy layer '${name}' fails the parity lint — ` +
-        (missingZh.length > 0 ? `EN keys with no zh twin: ${missingZh.join(", ")}; ` : "") +
-        (missingEn.length > 0 ? `zh keys with no EN twin: ${missingEn.join(", ")}; ` : "") +
+        (missingZh.length > 0
+          ? `EN keys with no zh twin: ${missingZh.join(", ")}; `
+          : "") +
+        (missingEn.length > 0
+          ? `zh keys with no EN twin: ${missingEn.join(", ")}; `
+          : "") +
         (empty.length > 0 ? `empty strings: ${empty.join(", ")}` : ""),
     );
   }
 }
 
-console.log(`prepare: ${pages.size + 9} data modules under app/data/generated/`);
+console.log(
+  `prepare: ${pages.size + 9} data modules under app/data/generated/`,
+);

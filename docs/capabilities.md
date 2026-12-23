@@ -31,6 +31,7 @@ tree disagree, so the page cannot drift from the sources.
 | `error` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fmt` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fs` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · |
+| `future` | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `hash` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `hex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
@@ -85,6 +86,7 @@ declaring the package.
 | `codec` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `inflate` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `protocol` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/crypto
 
@@ -147,6 +149,7 @@ declaring the package.
 | Unit | pure | simd | relaxed-simd | threads | tail-call | exception-handling | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `canvas` | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `midi` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `serial` | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `webaudio` | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `webcodecs` | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · |
@@ -215,6 +218,15 @@ the host groups. Eight exist today:
   `[Symbol.dispose]()` and the finalizer fallback drive. A handle
   parameter is answered with the class's own live instance and checked
   against it; a handle result wraps, never copies.
+- `component` — the component face is on (`rho build --component`, or
+  `[build] component = true`): the module's exports speak the canonical
+  ABI the component model embeds — flattened parameters, one flat word
+  or a layout-area pointer per result — with `cabi_realloc` exported
+  beside the API and a `cabi_post_return_<name>` door per area result.
+  The build's WIT world (the `#[export]` surface as interface
+  functions) is what a wasmtime-class host binds; the JS glue's door
+  names are absent from this build, and a host speaking the heap
+  convention to these exports corrupts the crossings.
 - `extern-handles` — an `extern "ns" type/class` declaration's value
   crosses a signature (item 80's opaque references, spec/abi.md chapter
   5): the module holds the host's object as a

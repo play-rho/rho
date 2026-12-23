@@ -130,7 +130,10 @@ worker-exports records (the exports' attached `///` runs and the
 `#[export(worker)]` marks — declaration polish) beside the
 `extern-handle` VALUE kind (code 23 — chapter 5's alphabet row, the
 `extern "ns" type/class` declarations' opaque host-object references,
-the `rho.js_release` import the drop walk fires), 1.8 the `dynamic`
+the `rho.js_release` import the drop walk fires), 1.8 the async face's
+records (the async-exports and async-imports ordinals, kinds 15 and 16
+below — the exported async fn's Promise face and the async extern's
+resolve, spec/reference/async.md's async laws), and 1.9 the `dynamic`
 VALUE kind (code 24 — chapter 5's alphabet row, the builtin `dynamic`
 type: a JavaScript value held opaque, the `rho_extern_js.dynamic.*`
 bridge doors the synthesized surface rides).
@@ -193,7 +196,7 @@ prologue   = u16 abiMajor u16 abiMinor u16 coreMajor u16 coreMinor
 record     = kindByte u32:byteLength payload          ; the length is
            ; fixed-width LE, covering the payload only; byteLength must
            ; fit the section, and every payload must be consumed exactly
-kindByte   = (1..12 | reserved) | 0x80 must-understand bit
+kindByte   = (1..16 | reserved) | 0x80 must-understand bit
 ```
 
 The assigned record kinds, in the fixed order:
@@ -214,6 +217,8 @@ The assigned record kinds, in the fixed order:
 | 12 | variadic-exports | no | `u32:n name^n` — the exports whose last parameter is a variadic rest (`rest: T...`), in the export table's order; written with a clear must-understand bit and only when `n > 0`, so a module that exports no variadic function is byte-identical to a build that knows none |
 | 13 | docs | no | `u32:n (name run)^n` — the exports whose declarations carry an attached `///` doc run, keyed by export name in the export table's order, the run one `\n`-joined string; written with a clear must-understand bit and only when `n > 0`, so an undocumented module is byte-identical to a build that knows none; the consumer's declaration generator renders the run as the row's JSDoc |
 | 14 | worker-exports | no | `u32:n name^n` — the exports marked `#[export(worker)]` (the long-export law: the generated glue answers the call with a `Promise`, the call running on a worker instance of the same module, the result crossing by value), in the export table's order; written with a clear must-understand bit and only when `n > 0` |
+| 15 | async-exports | no | `u32:n (name ordinal)^n` — one row per exported async fn: the export's JS-facing name (the exports record's own row, whose result edge the Promise's type reads) and the u32 ordinal keying the module's `rho_async_done$<ordinal>` import and its `rho_async_watch$<ordinal>` plumbing export (chapter 5's Promise face, spec/reference/async.md); written with a clear must-understand bit and only when `n > 0`, so a module that exports no async fn is byte-identical to a build that knows none |
+| 16 | async-imports | no | `u32:n (name name ordinal)^n` — one row per declared async extern: the (module, field) pair the import table spells and the u32 ordinal naming the module's `rho_async_resolve$<ordinal>` export, the resolve a host driver calls to deliver the extern's Result on its own turn; written with a clear must-understand bit and only when `n > 0`, so a module with no async extern is byte-identical to a build that knows none |
 
 Kind 0 is not a record and refuses. The required kinds 1..7 must appear
 exactly once, in the fixed order — a duplicate, an out-of-order record or
@@ -222,9 +227,10 @@ library build's section, each exactly once, in the fixed order; a program
 module carries neither, and its section is byte-identical to the shape
 that never knew the grammar. Every record the emitter
 of this grammar writes carries the must-understand bit — the exceptions
-are the four optional annotations, the panic-hook record (kind 11), the
-variadic-exports record (kind 12), the docs record (kind 13) and the
-worker-exports record (kind 14), each an annotation a 1.0 reader
+are the six optional annotations, the panic-hook record (kind 11), the
+variadic-exports record (kind 12), the docs record (kind 13), the
+worker-exports record (kind 14), the async-exports record (kind 15) and
+the async-imports record (kind 16), each an annotation a 1.0 reader
 may step over, so all ride CLEAR bits and are written only when their
 content stands (a hook-less build's section ends at the imports record,
 the byte-identity default, and so does a module that exports no variadic
@@ -1366,7 +1372,7 @@ The export surface has three classes, and the law separates them:
   no host function — its import table carries the WASI shims (whose
   writes discard) and the built-in groups' defaults, and a JavaScript
   function cannot cross postMessage — so an export marked worker beside
-  a REQUIRED extern refuses at the checker (E0251); an `optional` extern
+  a REQUIRED extern refuses at the checker (E0252); an `optional` extern
   stays legal, its worker-side slot null (the documented absent-binding
   law: an optional call in the worker traps naming the extern). A direct
   print in the worker-marked body warns (W0215) — the worker's stdout is

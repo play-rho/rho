@@ -120,12 +120,12 @@ diagnostics while typing, with the fixes "add `#[export]` to 'T'" and
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
   engines' crash reports) and rho's `rho_abi` section — the record grammar
-  of `spec/abi.md` chapter 2, its pair at `abiMajor.abiMinor` = 1.7 (the
+  of `spec/abi.md` chapter 2, its pair at `abiMajor.abiMinor` = 1.8 (the
   numbering restarted at 1.0 with the grammar; the additions since ride
   minors — 1.1 the panic-hook and variadic-exports records, 1.2 the VALUE
   alphabet's growth, 1.3 the link and core records, 1.4 the fn kind, 1.5
   the handle face, 1.6 the array-packed kind, 1.7 the docs and
-  worker-exports records) —
+  worker-exports records, 1.8 the async face's records) —
   carrying the compiler version and the build id, every export's boundary
   signature (the composite kinds carry their shape records: name, size,
   type tag, fields and variants with absolute offsets, Option/Result their
@@ -339,10 +339,13 @@ contract.
 
 A vite app takes the packaged form of the same story: `@play-rho/vite-plugin`
 compiles
-each `.rho` import with the builtin std dependency registered (so
-`import "std/json";` resolves into the std directory `@play-rho/cli` ships),
-its `stdRoot` option points that builtin at a vendored std or turns it off
-(`null`), and the dev server compiles through the same code path as the
+each `.rho` import with the std dependency registered — `std: true` (the
+default) resolves `import "std/json";` through the same order every host
+uses (the npm-installed `@play-rho/std` above the project, then the std
+`@play-rho/cli` bundles), an explicit `[dependencies] std = …` entry
+overrides it, and `std: false` compiles without std; the removed `stdRoot`
+spelling is refused by name with its cure (std is a dependency, not a
+root). The dev server compiles through the same code path as the
 build — pinned in the plugin's suite, default and both options, dev included.
 
 ### The native recipe

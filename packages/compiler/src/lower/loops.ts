@@ -143,12 +143,16 @@ return class extends Base {
           });
         } else {
           const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
+          // A group element rides the get family's `_b` twin: the view's
+          // owner word is a kept reference, and the owned body's release
+          // freed the array under the live walk (the audit's finding).
+          const groupElem = groupArrayLayout(elemType) !== undefined;
           this.emit({
             k: "call",
             dst: elem.index,
-            func: `rho_array_get${arrayElemSuffix(elemType)}_unchecked`,
+            func: `rho_array_get${arrayElemSuffix(elemType)}_unchecked${groupElem ? "_b" : ""}`,
             args: [owner.index, addr.index, heapFlag.index],
-            ...(groupArrayLayout(elemType) !== undefined ? {} : { borrowRecv: true as const }),
+            borrowRecv: true,
             resultConv: this.f32ResultConv(elemType),
             span: elemAccessSpan,
           });
@@ -1293,12 +1297,16 @@ return class extends Base {
               });
             } else {
               const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "forElemHeap");
+              // A group element rides the get family's `_b` twin: the view's
+              // owner word is a kept reference, and the owned body's release
+              // freed the array under the live walk (the audit's finding).
+              const groupElem = groupArrayLayout(elem) !== undefined;
               this.emit({
                 k: "call",
                 dst: elemTmp.index,
-                func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+                func: `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
                 args: [owner.index, addr.index, heapFlag.index],
-                ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }),
+                borrowRecv: true,
                 resultConv: this.f32ResultConv(elem),
                 span: elemAccessSpan,
               });

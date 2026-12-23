@@ -307,12 +307,18 @@ return class extends Base {
           this.evalExpr(arg, undefined);
         }
         const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
+        // The site's span rides the call like a plain call's: the debug
+        // build's shadow-stack entry reads it (`pushTraceEntry(instr.span?.
+        // start ?? 0)`), and without it every generic call site's trace
+        // frame was locationless (offset 0, line 1) — found by the audit's
+        // instrumented-build row over a const-generic call.
         if (dst !== undefined && dst.wasm !== "none") {
           this.emit({
             k: "call",
             dst: dst.index,
             func: sig.name,
             args,
+            span: expr.span,
             ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
           });
         } else {
@@ -320,6 +326,7 @@ return class extends Base {
             k: "call",
             func: sig.name,
             args,
+            span: expr.span,
             ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
           });
         }
@@ -400,6 +407,14 @@ return class extends Base {
     );
     if (sig === undefined) {
       for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+    // The async extern's call shape (the explicit completion) has its own
+    // lowering — the ticket claim over the completion closure and the
+    // import's trailing parameter — and it must run BEFORE the shared
+    // argument walk, whose arity law reads only the declared parameters.
+    if (sig.extern?.async === true) {
+      this.lowerCallMaybeAsync(expr, dst);
       return;
     }
 

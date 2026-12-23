@@ -25,7 +25,7 @@ export const STD_COPY: Copy = {
     "std.try.eyebrow": "Try them",
     "std.try.title": "Four units, running here",
     "std.try.lede":
-      "The cards compile against the real unit sources — the files behind the reference pages — the way <code>rho</code> resolves <code>import \"json\";</code> on disk.",
+      'The cards compile against the real unit sources — the files behind the reference pages — the way <code>rho</code> resolves <code>import "json";</code> on disk.',
     "std.try.json":
       "A JSON parser, serializer and structural equality with positioned errors and <code>JSON.parse</code>'s number law. Documents are <code>Bytes</code>, members stay key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.",
     "std.try.sort":
@@ -53,7 +53,8 @@ export const STD_COPY: Copy = {
     "std.group.tools": "Tools & testing",
     "std.group.more": "More",
 
-    "std.nofns": "This unit exports no functions to a host; its functions serve other units.",
+    "std.nofns":
+      "This unit exports no functions to a host; its functions serve other units.",
 
     "std.deferred.eyebrow": "Deferred, and why",
     "std.deferred.title": "What the media libraries do not ship yet",
@@ -93,16 +94,19 @@ export const STD_COPY: Copy = {
     "std.deferred.avsync.d":
       "A muxing/demuxing seam over webcodecs' frames and chunks. Waits for a program that produces finished files rather than streams.",
 
-
     "std.unit.base64": "RFC 4648 base64 encoding and decoding, written in rho.",
     "std.unit.bench":
       "a tiny benchmarking harness on the host clock: run a closure in batches, time each batch with std/clock's monotonic reading, and answer the batch statistics (min, lower median, total) plus the ns-per-op forms.",
-    "std.unit.bigint": "arbitrary-precision non-negative integers as 30-bit limbs, written in rho.",
-    "std.unit.bits": "bit-level readers and writers over `Bytes`, written in rho.",
-    "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
+    "std.unit.bigint":
+      "arbitrary-precision non-negative integers as 30-bit limbs, written in rho.",
+    "std.unit.bits":
+      "bit-level readers and writers over `Bytes`, written in rho.",
+    "std.unit.bytesio":
+      "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
     "std.unit.checked":
-      "Option-returning and wrapping integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan.",
-    "std.unit.arrays": "array construction and combination helpers, written in rho.",
+      'Option-returning and wrapping integer arithmetic for i32 and i64, the "explicit overflow forms" of the language plan.',
+    "std.unit.arrays":
+      "array construction and combination helpers, written in rho.",
     "std.unit.atomic":
       "the threads tier's coordination surface: typed operations over raw words in the shared memory region, one wasm atomic instruction each.",
     "std.unit.clock":
@@ -113,39 +117,61 @@ export const STD_COPY: Copy = {
       "the program's own end and its host's stop: exit hands a status to the host, cancelled reads the host's interruption flag, and onInterrupt is the registration every host refuses by name today.",
     "std.unit.error":
       "the error context: `Context[E]` wraps one crossing's error with the message naming what the call site was doing, and the chain prints.",
-    "std.unit.fmt": "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
-    "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
-    "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
-    "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
-    "std.unit.io": "the traits every source and sink is programmed against: `Reader`, `Writer`, `Closer` and `Seek`, the positioned `IoError` they answer, the free functions generic over them, and the in-memory adapters.",
-    "std.unit.stream": "the fd 0/1/2 host seam (the manifest's `streams` wasi tier): `stdin()` a buffered `Reader` over fd 0, `stdout()` and `stderr()` the fd 1 and fd 2 sinks.",
-    "std.unit.fs": "the file-system host seam (the manifest's `fs` wasi tier): `File` (a `Reader`, `Writer`, `Closer` and `Seek` over one descriptor), `open` and the one-call helpers.",
-    "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
-    "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
+    "std.unit.fmt":
+      "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
+    "std.unit.hash":
+      "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
+    "std.unit.future":
+      "the async face over the clock and the net: the awaited sleep, the timeout race, and the Timed outcome, spelled as library functions over the host groups exactly as std/clock spells the blocking reads.",
+    "std.unit.hex":
+      "hexadecimal encoding and decoding for `Bytes`, written in rho.",
+    "std.unit.case":
+      "the full simple case mappings of Unicode, written in rho.",
+    "std.unit.io":
+      "the traits every source and sink is programmed against: `Reader`, `Writer`, `Closer` and `Seek`, the positioned `IoError` they answer, the free functions generic over them, and the in-memory adapters.",
+    "std.unit.stream":
+      "the fd 0/1/2 host seam (the manifest's `streams` wasi tier): `stdin()` a buffered `Reader` over fd 0, `stdout()` and `stderr()` the fd 1 and fd 2 sinks.",
+    "std.unit.fs":
+      "the file-system host seam (the manifest's `fs` wasi tier): `File` (a `Reader`, `Writer`, `Closer` and `Seek` over one descriptor), `open` and the one-call helpers.",
+    "std.unit.iter":
+      "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
+    "std.unit.json":
+      "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.log":
       "levels and a pluggable sink: the small logging surface every long-running host program needs, written in rho with the sink behind an interface the caller chooses.",
-    "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
+    "std.unit.math":
+      "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
     "std.unit.memory":
       "the heap's statistics: what the allocator has counted since the module started, answered through the same specification exports the hosts read.",
     "std.unit.net":
       "the socket seam: a `Socket` is a `Reader`, a `Writer` and a `Closer` over one connection the host carries, and the connection comes from the `rho_net` extern namespace — the fourth face of the host seam, beside std/stream's fd 0/1/2, std/fs's files and std/clock's blocking wait.",
-    "std.unit.omap": "an ordered map: a key-to-value table kept in key order, written in rho on top of std/sort's binary searches.",
+    "std.unit.omap":
+      "an ordered map: a key-to-value table kept in key order, written in rho on top of std/sort's binary searches.",
     "std.unit.parallel":
       "the threads tier's data-parallel surface over the shared region: the deterministic split, the chunk handshake, the fold's worker-id order, and the bounded SPSC ring.",
     "std.unit.parse": "string to number conversions, written in rho.",
-    "std.unit.props": "property-based testing support, written in rho on top of the seeded generators of std/random.",
-    "std.unit.random": "seeded pseudo-random number generators, written in rho.",
-    "std.unit.securerandom": "the host's secure byte source, read through one extern, written in rho as the thin wrapper the boundary needs.",
+    "std.unit.props":
+      "property-based testing support, written in rho on top of the seeded generators of std/random.",
+    "std.unit.random":
+      "seeded pseudo-random number generators, written in rho.",
+    "std.unit.securerandom":
+      "the host's secure byte source, read through one extern, written in rho as the thin wrapper the boundary needs.",
     "std.unit.regex":
       "a regular-expression engine in pure rho: Thompson NFA construction plus simulation, the honest engineering answer for a wasm language whose whole program is one linear-memory module.",
-    "std.unit.sort": "stable merge sort and ordered-array helpers, written in rho.",
-    "std.unit.simd": "explicit 128-bit SIMD over the wasm vector instructions, written as the language's total std surface.",
+    "std.unit.sort":
+      "stable merge sort and ordered-array helpers, written in rho.",
+    "std.unit.simd":
+      "explicit 128-bit SIMD over the wasm vector instructions, written as the language's total std surface.",
     "std.unit.test": "a recording test suite for rho programs, written in rho.",
-    "std.unit.text": "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `charAt`, `charsCount`).",
-    "std.unit.time": "durations, civil wall-clock date/time conversion and RFC 3339 formatting and parsing, written in rho with no host clock.",
-    "std.unit.toml": "a TOML 1.0.0 parser, writer and structural equality, written in rho.",
+    "std.unit.text":
+      "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `charAt`, `charsCount`).",
+    "std.unit.time":
+      "durations, civil wall-clock date/time conversion and RFC 3339 formatting and parsing, written in rho with no host clock.",
+    "std.unit.toml":
+      "a TOML 1.0.0 parser, writer and structural equality, written in rho.",
     "std.unit.unicode": "Unicode text forms and measures, written in rho.",
-    "std.unit.wasm": "what a rho program itself needs about the wasm world: the module's `rho_abi` section, read back in rho.",
+    "std.unit.wasm":
+      "what a rho program itself needs about the wasm world: the module's `rho_abi` section, read back in rho.",
   },
 
   zh: {
@@ -162,7 +188,7 @@ export const STD_COPY: Copy = {
     "std.try.eyebrow": "试一试",
     "std.try.title": "四个单元，就在这里运行",
     "std.try.lede":
-      "这些卡片对着真实的单元源码编译——即参考页背后的文件，解析 <code>import \"json\";</code> 的方式也和磁盘上的 <code>rho</code> 一致。",
+      '这些卡片对着真实的单元源码编译——即参考页背后的文件，解析 <code>import "json";</code> 的方式也和磁盘上的 <code>rho</code> 一致。',
     "std.try.json":
       "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize(parse(text))</code> 会重新解析出相等的值。",
     "std.try.sort":
@@ -218,8 +244,7 @@ export const STD_COPY: Copy = {
     "std.deferred.voices.d":
       "架在 audio/blocks 包络生成器之上的复音语音分配与窃取。等一个合成器程序。",
     "std.deferred.glitch.t": "毛刺检测",
-    "std.deferred.glitch.d":
-      "块流上的丢帧与不连续检测。等一个采集/监控程序。",
+    "std.deferred.glitch.d": "块流上的丢帧与不连续检测。等一个采集/监控程序。",
     "std.deferred.workers.t": "带背压的 worker 管线",
     "std.deferred.workers.d":
       "离线程的解码/处理/编码，配有界队列。等 threads 层的 worker 故事与一个长到需要它的程序。",
@@ -230,11 +255,12 @@ export const STD_COPY: Copy = {
     "std.deferred.avsync.d":
       "架在 webcodecs 帧与块之上的复用/解复用缝。等一个产出成品文件而非流的程序。",
 
-
     "std.unit.base64": "RFC 4648 base64 编码与解码，用 rho 写成。",
-    "std.unit.bigint": "以 30 位肢体（limb）表示的任意精度非负整数，用 rho 写成。",
+    "std.unit.bigint":
+      "以 30 位肢体（limb）表示的任意精度非负整数，用 rho 写成。",
     "std.unit.bits": "架在 `Bytes` 之上的位级读取器与写入器，用 rho 写成。",
-    "std.unit.bytesio": "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
+    "std.unit.bytesio":
+      "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回与回绕的整数算术——语言计划中的“显式溢出形式”。",
     "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
@@ -250,38 +276,53 @@ export const STD_COPY: Copy = {
       "程序自身的终点与宿主的停止信号：exit 把状态码交给宿主，cancelled 读取宿主的中断标志，而 onInterrupt 是如今每个宿主都按名拒绝的注册入口。",
     "std.unit.error":
       "错误上下文：`Context[E]` 用一条注明调用点当时在做什么的消息包住一次穿越的错误，且链条可以打印。",
-    "std.unit.fmt": "格式化设施：宽度、精度、对齐、符号控制、进制与补零，用 rho 写成。",
-    "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
+    "std.unit.fmt":
+      "格式化设施：宽度、精度、对齐、符号控制、进制与补零，用 rho 写成。",
+    "std.unit.hash":
+      "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
+    "std.unit.future":
+      "面向时钟与网络的异步门面：可等待的睡眠、超时竞赛与 Timed 结果，以库函数的形式拼在宿主组之上——正是 std/clock 拼写阻塞读取的同一方式。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
-    "std.unit.io": "一切源与汇所面向的特性：`Reader`、`Writer`、`Closer` 与 `Seek`，它们回答的定位 `IoError`，泛型自由函数，以及内存适配器。",
-    "std.unit.stream": "fd 0/1/2 的宿主接缝（清单的 `streams` wasi 层）：`stdin()` 是带缓冲的 `Reader`（fd 0），`stdout()` 与 `stderr()` 是 fd 1 与 fd 2 的汇。",
-    "std.unit.fs": "文件系统的宿主接缝（清单的 `fs` wasi 层）：`File`（一个描述符上的 `Reader`、`Writer`、`Closer` 与 `Seek`）、`open` 与一次性辅助函数。",
-    "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
+    "std.unit.io":
+      "一切源与汇所面向的特性：`Reader`、`Writer`、`Closer` 与 `Seek`，它们回答的定位 `IoError`，泛型自由函数，以及内存适配器。",
+    "std.unit.stream":
+      "fd 0/1/2 的宿主接缝（清单的 `streams` wasi 层）：`stdin()` 是带缓冲的 `Reader`（fd 0），`stdout()` 与 `stderr()` 是 fd 1 与 fd 2 的汇。",
+    "std.unit.fs":
+      "文件系统的宿主接缝（清单的 `fs` wasi 层）：`File`（一个描述符上的 `Reader`、`Writer`、`Closer` 与 `Seek`）、`open` 与一次性辅助函数。",
+    "std.unit.iter":
+      "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.log":
       "级别与可插拔 sink：每个长时运行的宿主程序都需要的小日志表面，以 rho 写成，sink 藏在调用方可选择的接口之后。",
-    "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
+    "std.unit.math":
+      "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
     "std.unit.memory":
       "堆的统计：分配与回收次数、存活字节与对象数、高水位与分配器自带的按大小类直方图，经宿主可读的同一批规范导出作答——不依赖任何宿主组，标量读取本身零分配。",
     "std.unit.net":
       "套接字接缝：一个 `Socket` 是 `Reader`、`Writer` 与 `Closer`，连接来自 `rho_net` extern 命名空间——宿主接缝的第四张脸，与 std/stream 的 fd 0/1/2、std/fs 的文件和 std/clock 的阻塞等待并列。",
-    "std.unit.omap": "有序 Map：按键序维护的键值表，架在 std/sort 的二分查找上，用 rho 写成。",
+    "std.unit.omap":
+      "有序 Map：按键序维护的键值表，架在 std/sort 的二分查找上，用 rho 写成。",
     "std.unit.parallel":
       "threads 层数据并行面，架在共享区上：确定性切分、分块握手、按 worker 序的折叠与有界 SPSC 环。",
     "std.unit.parse": "字符串到数字的转换，用 rho 写成。",
-    "std.unit.props": "属性测试（property-based testing）支持，架在 std/random 的种子生成器之上，用 rho 写成。",
+    "std.unit.props":
+      "属性测试（property-based testing）支持，架在 std/random 的种子生成器之上，用 rho 写成。",
     "std.unit.random": "带种子的伪随机数生成器，用 rho 写成。",
-    "std.unit.securerandom": "宿主的安全字节源，经一个 extern 读取——rho 写成的薄封装，即边界本身。",
+    "std.unit.securerandom":
+      "宿主的安全字节源，经一个 extern 读取——rho 写成的薄封装，即边界本身。",
     "std.unit.regex":
       "用纯 rho 写成的正则表达式引擎：Thompson NFA 构造加模拟——对一个整个程序就是单个线性内存模块的 wasm 语言来说，这是诚实的工程答案。",
     "std.unit.sort": "稳定的归并排序与有序数组帮手，用 rho 写成。",
     "std.unit.simd": "基于 wasm 向量指令的显式 128 位 SIMD，以语言自身编写。",
     "std.unit.test": "面向 rho 程序的记录式测试套件，用 rho 写成。",
-    "std.unit.text": "字符串帮手，架在语言内建的字符串访问（`len`、`chars`、`charAt`、`charsCount`）之上，用 rho 写成。",
-    "std.unit.time": "时长、民用挂钟日期时间转换与 RFC 3339 格式化解析，用 rho 写成、不依赖任何宿主时钟。",
+    "std.unit.text":
+      "字符串帮手，架在语言内建的字符串访问（`len`、`chars`、`charAt`、`charsCount`）之上，用 rho 写成。",
+    "std.unit.time":
+      "时长、民用挂钟日期时间转换与 RFC 3339 格式化解析，用 rho 写成、不依赖任何宿主时钟。",
     "std.unit.toml": "TOML 1.0.0 解析器、写出器与结构化相等判断，用 rho 写成。",
     "std.unit.unicode": "Unicode 文本形式与度量，用 rho 写成。",
-    "std.unit.wasm": "编译产物自身的记录，用 rho 读回来：`rho_abi` 节的语法——版本、特性、能力、导出、导入与导出类型——是对模块字节的纯读取器。",
+    "std.unit.wasm":
+      "编译产物自身的记录，用 rho 读回来：`rho_abi` 节的语法——版本、特性、能力、导出、导入与导出类型——是对模块字节的纯读取器。",
   },
 };

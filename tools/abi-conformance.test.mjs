@@ -436,11 +436,13 @@ function parseRhoAbiPayload(wasm, start, end) {
       lastKind = kind;
       seenKinds.add(kind);
       records.set(kind, { start: p, end: recordEnd });
-    } else if (kind === 11 || kind === 12 || kind === 13 || kind === 14) {
+    } else if (kind === 11 || kind === 12 || kind === 13 || kind === 14 || kind === 15 || kind === 16) {
       // The optional records (written with a CLEAR must-understand bit —
       // chapter 2's exception): 11 the panic-hook flag (1.1), 12 the
-      // variadic exports' names (1.1), 13 the docs rows (1.4 — declaration
-      // polish), 14 the worker exports' names (1.4). A 1.0 reader of this
+      // variadic exports' names (1.1), 13 the docs rows (1.7 — declaration
+      // polish), 14 the worker exports' names (1.7), 15 the async-exports
+      // ordinals (1.8 — the Promise face), 16 the async-imports ordinals
+      // (1.8 — the async externs' resolve rows). A 1.0 reader of this
       // parser's shape skips each whole, this one reads them. Optional,
       // order-checked, payload consumed exactly.
       if (kind <= lastKind) {
@@ -766,6 +768,43 @@ function parseRhoAbiPayload(wasm, start, end) {
       if (p !== recordEnd) fail("the worker-exports record's payload was not consumed exactly");
     });
   }
+  // The async-exports record (15, abi 1.8), when the build wrote it: a
+  // u32 count, then that many (export name, ordinal) rows — the exported
+  // async fns whose Promise face the watch/done plumbing drives, the
+  // export names joined to the export table like the docs rows.
+  const asyncExports = records.has(15)
+    ? inRecord(15, (recordEnd) => {
+        const n = u32();
+        const rows = [];
+        const exportRows = new Map(exports.map((e) => [e.name, e]));
+        for (let i = 0; i < n; i++) {
+          const exportName = name();
+          const ordinal = u32();
+          if (!exportRows.has(exportName)) fail(`the async-exports record names '${exportName}', which the export table carries no row for`);
+          rows.push({ export: exportName, ordinal });
+        }
+        if (p !== recordEnd) fail("the async-exports record's payload was not consumed exactly");
+        return rows;
+      })
+    : [];
+  // The async-imports record (16, abi 1.8), when the build wrote it: a
+  // u32 count, then that many (module, field, ordinal) rows — the async
+  // externs whose `rho_async_resolve$<ordinal>` export the host driver
+  // calls to deliver the Result on its own turn.
+  const asyncImports = records.has(16)
+    ? inRecord(16, (recordEnd) => {
+        const n = u32();
+        const rows = [];
+        for (let i = 0; i < n; i++) {
+          const moduleName = name();
+          const fieldName = name();
+          const ordinal = u32();
+          rows.push({ module: moduleName, name: fieldName, ordinal });
+        }
+        if (p !== recordEnd) fail("the async-imports record's payload was not consumed exactly");
+        return rows;
+      })
+    : [];
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
   // The handle faces: pair each face row's method names with their
   // export-table signature rows (the methods ARE exports; the pairing is
@@ -794,6 +833,8 @@ function parseRhoAbiPayload(wasm, start, end) {
     coreVersion,
     hookPath,
     variadicExports,
+    asyncExports,
+    asyncImports,
   };
 }
 
@@ -1015,7 +1056,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // and no capability, and the core pair is the core counter's own
     // (core 1.1 is the type registry's addition — the intern and the
     // provider reserve's registry region).
-    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 8 }, "the numbering restarted at 1.0 with the record grammar; 1.8 is the dynamic VALUE kind (code 24, the builtin dynamic type's held-opaque JavaScript value, item 132) beside 1.7's docs and worker-exports records and the extern-handle kind (code 23 — the externs lane's opaque host-object references; 1.6 the array-packed kind — edge 22, item 130; 1.5 the handle kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 9 }, "the numbering restarted at 1.0 with the record grammar; 1.9 is the dynamic VALUE kind (code 24, the builtin dynamic type's held-opaque JavaScript value, item 132) beside 1.8's async face's records (the async-exports record 15 and the async-imports record 16, the Promise face's rows) beside 1.7's docs and worker-exports records and the extern-handle kind (code 23 — the externs lane's opaque host-object references; 1.6 the array-packed kind — edge 22, item 130; 1.5 the handle kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 1 }, "the core counter restarts at 1.0 beside it; 1.1 is the type registry");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
@@ -1105,10 +1146,10 @@ describe("abi conformance (spec/abi.md leg a)", () => {
       },
     );
     const newerMinor = new Uint8Array(FIXTURE_WASM);
-    newerMinor[start + 2] = 9; // the abiMinor low byte: past this reader's own minor (8)
+    newerMinor[start + 2] = 10; // the abiMinor low byte: past this reader's own minor (9)
     const newerAbi = readRhoAbi(newerMinor);
     assert.ok(newerAbi, "a higher abiMinor loads");
-    assert.deepEqual(newerAbi.abiVersion, { major: 1, minor: 9 });
+    assert.deepEqual(newerAbi.abiVersion, { major: 1, minor: 10 });
   });
 
   it("forward compatibility: an unknown clear-bit record skips, a must-understand one refuses by number, a reserved VALUE code refuses", async () => {
@@ -1332,13 +1373,14 @@ describe("abi conformance: the application build (rho build)", () => {
     assert.equal(built.status, 0, `rho build failed:\n${built.stderr}`);
     const wasm = readFileSync(join(project, "target", "hookbuild", "hookbuild.wasm"));
     // The spec-only parser walks the section: the pair reads the compiler's
-    // own current minor (1.7 — the docs and worker-exports records are the
-    // grammar's latest additions; the array-packed kind at 1.6 and the
-    // panic-hook record at 1.1 were earlier), and the record itself —
+    // own current minor (1.8 — the async face's records are the grammar's
+    // latest additions; the docs and worker-exports records at 1.7, the
+    // array-packed kind at 1.6 and the panic-hook record at 1.1 were
+    // earlier), and the record itself —
     // one byte after the imports record — reads 1. The same parser read
     // the plain fixture's section above and found no row.
     const parsed = parseRhoAbiPayload(wasm, ...findRhoAbiSection(wasm));
-    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 8 });
+    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 9 });
     assert.equal(parsed.hookPath, true, "a registering build records the panic-hook row");
     assert.equal(readRhoAbi(wasm)?.hookPath, true, "the compiler's reader answers the same");
   });

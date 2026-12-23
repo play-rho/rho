@@ -121,7 +121,12 @@ The allocation policy:
   capability law — no clone, no export-side mark, a host-object namespace
   of the host's own), E0254 the extern class member law (one host door
   per declared shape: the accessor pair, the receiver-first method, the
-  name-arity law), and the
+  name-arity law), E0255 the async marks' laws family (an
+  `await` outside an `async fn` or outside a statement's own shape, an
+  await operand that cannot prove single delivery, an `async fn` that is
+  generic, exported, `main` or value-struct-returning, an `async` extern
+  paired with `optional` or `throws` or returning unit, an `async`
+  method, a `defer` inside an `async fn`), and the
   next checker family takes the next number after the highest allocated one
   (the designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -212,6 +217,7 @@ The allocation policy:
 | `E0252` | type checker | the worker export's module law | a `#[export(worker)]` export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage; drop the worker mark, or make the extern(s) optional (`extern "ns" optional fn …;`) so the worker instance leaves their slots null |
 | `E0253` | type checker | the handle capability law | a use breaking the opaque handle's capability law (item 80): `.clone()` over an `extern` handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a `#[export]` or `pub` mark on the declaration (an extern declaration is import-side), an empty or `wasi_snapshot_preview1` namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members |
 | `E0254` | type checker | the extern class member law | a member of an `extern "ns" class` breaking the member law (item 80): a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without `self` first (or twice), a static carrying a receiver, a constructor carrying `self`, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one `rho_extern_<ns>` import the host binding implements, so the declared shape IS the door's signature |
+| `E0255` | type checker | the async marks' laws | an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async fn` that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn` — each refusal names the law that shape breaks; follow the message's named fix |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `E0901` | emit | unwind landing pad verification | internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
@@ -230,6 +236,7 @@ The allocation policy:
 | `W0213` | type checker | unknown build-time overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name) |
 | `W0214` | language server | oversized document | an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result; the budget is `rho.analysis.maxDocumentBytes` (1 MiB by default, 0 disables the skip) |
 | `W0215` | type checker | the worker export's discarded output | a `#[export(worker)]` export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (`-> string`), or drop the worker mark |
+| `W0216` | type checker | unawaited futures | a future value — an `async fn` call's answer — bound to a name the body never `await`s: the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or drive the chain through the callback form |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

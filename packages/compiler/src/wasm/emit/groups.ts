@@ -251,7 +251,7 @@ export function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array 
 }
 
 /** Emit `rho_array_getg<sig>(a: i32, i: i32) -> <members>` — one element, member-wise. */
-export function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean): Uint8Array {
+export function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean, dropReceiver: boolean): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
   // param: 0 = a, 1 = idx; local: 2 = base
@@ -262,9 +262,14 @@ export function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean
   for (const m of layout.members) {
     emitGroupMemLoad(w, 2, m, groupLayoutAligned(layout, m));
   }
-  // The owned-call law: the caller transferred a dup'd receiver reference and
-  // the body releases it (the scalar twins do this at the expansion site).
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  if (dropReceiver) {
+    // The owned-call law: the caller transferred a reference it gave up (the
+    // `loadLocal`-dup shape rc-insert keeps balanced) and the body releases
+    // it. The `_b` twin skips this — its caller passes a kept reference
+    // under `borrowRecv` (the view's owner word, the binding's own local),
+    // the scalar twins' law.
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
   w.byte(OP_END);
   return w.bytes;
 }
@@ -436,13 +441,18 @@ export function buildGroupArrayHelper(name: string): {
       // The trailing heap-flag word stays in the signature: the lowerer
       // passes it at every site (a constant 0 for groups — nothing to dup),
       // and the body ignores it, so the scalar and group call shapes share
-      // one spelling.
+      // one spelling. The `_b` twin skips the receiver release: its caller
+      // passes a kept reference under `borrowRecv` (the view's owner word or
+      // the binding's own local — the scalar twins' law). The negative-
+      // matrix audit found the owned body's release firing under sites that
+      // kept the reference — every second element read of an Array whose
+      // element is a group read freed memory.
       return {
         name,
         params: [GROUP_I32, GROUP_I32, GROUP_I32],
         results: memberParams,
-        calls: parsed.unchecked ? [] : ["__rho_trap"],
-        body: () => emitGroupArrayGetBody(layout, !parsed.unchecked),
+        calls: parsed.unchecked || parsed.borrowed ? [] : ["__rho_trap"],
+        body: () => emitGroupArrayGetBody(layout, !parsed.unchecked, !parsed.borrowed),
       };
     case "set":
       return {

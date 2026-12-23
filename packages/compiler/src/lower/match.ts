@@ -29,6 +29,7 @@ import {
   isStringType,
   isUnitType,
 } from "./shared.js";
+import { groupArrayLayout } from "../grouparray.js";
 import type { LowererCtor } from "./core.js";
 
 export function WithMatch<TBase extends LowererCtor>(Base: TBase) {
@@ -758,7 +759,10 @@ return class extends Base {
           this.emit({
             k: "call",
             dst: dst.index,
-            func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+            // The group family's `_b` twin: the view's owner word is a kept
+            // reference under borrowRecv (the owned body's release would
+            // free the array under the live match — the audit's finding).
+            func: `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupArrayLayout(elem) !== undefined ? "_b" : ""}`,
             args: [owner.index, addr.index, heapFlag.index],
             borrowRecv: true,
             resultConv: this.f32ResultConv(elem),

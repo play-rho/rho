@@ -920,6 +920,11 @@ function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number, at?: nu
 
 function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 0): string {
   switch (expr.kind) {
+    case "AwaitExpr":
+      // The await prefix prints tight against its operand — the postfix `?`
+      // completes inside the prefix's own text, so the whole form round-trips
+      // through the parser (the operator-operand law the unary forms follow).
+      return `await ${formatExpr(ctx, expr.expr, level)}`;
     case "IntLitExpr":
       return expr.raw;
     case "FloatLitExpr":
@@ -1376,9 +1381,10 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
 /** A function declaration without its indentation. */
 function fnText(ctx: FormatContext, fn: FnDecl, level: number): string {
   const pub = fn.isPub ? "pub " : "";
+  const asy = fn.async === true ? "async " : "";
   const tp = formatTypeParams(fn.typeParams, fn.typeParamBounds, fn.constParams);
   const ret = fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";
-  const head = `${pub}fn ${fn.name}${tp}`;
+  const head = `${pub}${asy}fn ${fn.name}${tp}`;
   const params = formatParams(fn.params);
   // The header line decides between the one-line and the wrapped parameter
   // list; the block below it is printed either way and only once. The two
@@ -1682,10 +1688,12 @@ function formatExternDecl(ex: ExternDecl): string {
   const tp = formatTypeParams(ex.typeParams, ex.typeParamBounds);
   const ret = ex.returnType !== undefined ? ` -> ${formatTypeExpr(ex.returnType)}` : "";
   // The contextual marks print in the grammar's canonical order (the parser
-  // takes them in either order): throws first, optional second.
+  // takes them in either order): throws first, optional second, async
+  // third.
   const opt = ex.optional === true ? " optional" : "";
   const thr = ex.throws === true ? " throws" : "";
-  return `extern "${ex.module}"${thr}${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
+  const asy = ex.async === true ? " async" : "";
+  return `extern "${ex.module}"${thr}${opt}${asy} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
 /** The module bindings print through the run printer; every other item prints here. */
@@ -1722,15 +1730,24 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl | Use
  * what they mark — the canonical layout the grammar's own forms print back
  * as. `cfg(not(name))` keeps its negative spelling; everything else prints
  * `#[word(name)]` (the module-level form prints `#![requires(name)]`); the
- * export mark prints bare (`#[export]`) or with its quoted rename
- * (`#[export("jsName")]`); the real-time mark prints bare (`#[real_time]` —
- * one word, no predicate).
+ * export mark prints bare (`#[export]`) or with its parentheses whole: the
+ * quoted rename first (`#[export("jsName")]`), the face identifier
+ * (`#[export(handle)]`, `#[export(value)]`), the worker word
+ * (`#[export(worker)]`), and the comma form spells rename and worker
+ * together (`#[export("jsName", worker)]`) — every argument the parser
+ * carries, never dropped (a dropped argument changes the mark's meaning:
+ * a bare `#[export]` on a fn is the plain export, not the worker face);
+ * the real-time mark prints bare (`#[real_time]` — one word, no predicate).
  */
 function formatAttributes(attributes: Attribute[] | undefined, moduleLevel = false): string {
   if (attributes === undefined || attributes.length === 0) return "";
   const spell = (a: Attribute): string => {
     if (a.attr === "export") {
-      return a.rename !== undefined ? `#[export(${JSON.stringify(a.rename)})]` : "#[export]";
+      const parts: string[] = [];
+      if (a.rename !== undefined) parts.push(JSON.stringify(a.rename));
+      if (a.mode !== undefined) parts.push(a.mode);
+      if (a.worker === true) parts.push("worker");
+      return parts.length === 0 ? "#[export]" : `#[export(${parts.join(", ")})]`;
     }
     // The real-time mark is one bare word — the whole law rides the word.
     if (a.attr === "real_time") {

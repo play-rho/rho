@@ -176,7 +176,13 @@ export interface ConstPropResult {
   clonedEntries: number;
 }
 
-/** An operand's identity for GVN: a canonical constant key or a fresh token. */
+/**
+ * An operand's identity for GVN: a canonical constant key (`i32:7`, a
+ * bit-exact float text), a fresh token (a positive number — an opaque
+ * value), or a computation's interned identity (a negative number — the
+ * GVN intern in propagateFunc). The three spaces cannot collide (string,
+ * positive, negative), so `===` is the identity test everywhere.
+ */
 type VNum = string | number;
 
 /**
@@ -192,8 +198,10 @@ let tokenCounter = 0;
 /**
  * A fresh, never-again-minted value number for an opaque value. Plain
  * numbers: the binder mints one per kill (every writer-only instruction),
- * so the allocation-free number keeps the per-instruction cost down (the
- * canonical KEYS are strings and never collide with a number).
+ * so the allocation-free number keeps the per-instruction cost down (a
+ * constant's canonical identity is a string and a computation's is a
+ * negative number — see the GVN intern in propagateFunc — so the positive
+ * space never collides with either).
  */
 function freshToken(): VNum {
   tokenCounter += 1;
@@ -1159,15 +1167,16 @@ interface Frame {
   instrs: IrInstr[];
   pos: number;
   tables: Layer;
-  gvn: Map<string, { local: number; vnum: VNum }>;
+  /** Canonical GVN site per computation identity (the interned key). */
+  gvn: Map<number, { local: number; vnum: VNum }>;
   /**
    * One-entry memo of compKey's last answer (the driver calls compKey for
    * a computation in the visitor and again in the binder step; the
    * instruction is the same object and nothing ran between). Avoids
-   * rebuilding the key string twice per computation.
+   * re-answering the intern twice per computation.
    */
   lastKeyInstr?: IrInstr | undefined;
-  lastKey?: string | undefined;
+  lastKey?: number | undefined;
 }
 
 export function propagateConstants(module: IrModule): ConstPropResult {
@@ -1272,8 +1281,47 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     tables.set(local, vnum, c, everBound);
   };
 
+  /**
+   * The GVN identity intern, function-scoped: a computation's key is its
+   * STRUCTURE — operator head plus operand value numbers — interned to a
+   * small negative number through nested maps, so two computations share
+   * an identity exactly when their heads and operand identities match.
+   *
+   * The key was a STRING that spelled this same structure, and a
+   * computation's value number was that full text (`e:${key}`): a value
+   * chain whose binding feeds two operand slots per link — `acc += (acc *
+   * a) / b;` rung after rung — embedded the previous link's text twice,
+   * the text doubled per rung (measured: 49,103 chars at rung 10, 50.3 M
+   * at 20, ~51.5 G would-be at 30) and blew Node's max string length at
+   * rung 24 with a raw RangeError out of the template literal. The intern
+   * compares the operand NUMBERS instead of their texts, so one link
+   * costs O(1) whatever the chain's length.
+   *
+   * The equivalence classes are the string key's: constant and token
+   * identities are the same values the string spelled; by induction a
+   * computation's identity matches exactly when its string did, except
+   * where the old concatenation was ambiguous about the `|`-split (an
+   * `e:`-text containing `|` could align two different operand pairs into
+   * one string) — and there the string key over-merged, an unsound CSE no
+   * program can rely on. Nothing else changed: same refusals, same
+   * `vnumOf` minting order, same regions, so the same folds and the same
+   * rewrites on every program the old encoding answered injectively.
+   */
+  const binopIntern = new Map<string, Map<VNum, Map<VNum, number>>>();
+  const unopIntern = new Map<string, Map<VNum, number>>();
+  let nextCompVnum = 0;
+
+  /** The one-operand shapes share the second intern's two levels. */
+  const internUnop = (head: string, src: VNum): number => {
+    let bySrc = unopIntern.get(head);
+    if (bySrc === undefined) unopIntern.set(head, (bySrc = new Map()));
+    let v = bySrc.get(src);
+    if (v === undefined) bySrc.set(src, (v = -++nextCompVnum));
+    return v;
+  };
+
   /** The GVN key of a pure computation, or undefined when it cannot CSE. */
-  const compKey = (fr: Frame, instr: IrInstr): string | undefined => {
+  const compKey = (fr: Frame, instr: IrInstr): number | undefined => {
     if (fr.lastKeyInstr === instr && fr.lastKey !== undefined) return fr.lastKey;
     const key = compKeyUncached(fr.tables, instr);
     fr.lastKeyInstr = instr;
@@ -1281,31 +1329,40 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     return key;
   };
 
-  const compKeyUncached = (tables: Layer, instr: IrInstr): string | undefined => {
+  const compKeyUncached = (tables: Layer, instr: IrInstr): number | undefined => {
     switch (instr.k) {
       case "binop": {
         if (instr.wasm === "v128") return undefined;
         if (instr.dst === instr.lhs || instr.dst === instr.rhs) return undefined; // never produced; defensive
-        return `b:${instr.op}|${instr.wasm}|${maskKey(instr.mask)}|${vnumOf(tables, instr.lhs)}|${vnumOf(tables, instr.rhs)}`;
+        const head = `b:${instr.op}|${instr.wasm}|${maskKey(instr.mask)}`;
+        const l = vnumOf(tables, instr.lhs);
+        const r = vnumOf(tables, instr.rhs);
+        let byLhs = binopIntern.get(head);
+        if (byLhs === undefined) binopIntern.set(head, (byLhs = new Map()));
+        let byRhs = byLhs.get(l);
+        if (byRhs === undefined) byLhs.set(l, (byRhs = new Map()));
+        let v = byRhs.get(r);
+        if (v === undefined) byRhs.set(r, (v = -++nextCompVnum));
+        return v;
       }
       case "unop": {
         if (instr.wasm === "v128") return undefined;
         if (instr.dst === instr.src) return undefined;
-        return `u:${instr.op}|${instr.wasm}|${maskKey(instr.mask)}|${vnumOf(tables, instr.src)}`;
+        return internUnop(`u:${instr.op}|${instr.wasm}|${maskKey(instr.mask)}`, vnumOf(tables, instr.src));
       }
       case "convert": {
         if (instr.from.kind !== "prim" || instr.to.kind !== "prim") return undefined;
         if (instr.dst === instr.src) return undefined;
-        return `c:${instr.from.name}->${instr.to.name}|${vnumOf(tables, instr.src)}`;
+        return internUnop(`c:${instr.from.name}->${instr.to.name}`, vnumOf(tables, instr.src));
       }
       case "convertInt": {
         if (instr.dst === instr.src) return undefined;
-        return `w:${instr.to}|${vnumOf(tables, instr.src)}`;
+        return internUnop(`w:${instr.to}`, vnumOf(tables, instr.src));
       }
       case "reinterpret": {
         if (instr.wasm === "v128") return undefined;
         if (instr.dst === instr.src) return undefined;
-        return `r:${instr.wasm}|${vnumOf(tables, instr.src)}`;
+        return internUnop(`r:${instr.wasm}`, vnumOf(tables, instr.src));
       }
       default:
         return undefined;
@@ -1455,9 +1512,9 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     }
     // First occurrence in this region: record the canonical site. The
     // destination's own binding is the binder step's job, which names the
-    // same `e:` value number (below), so identical later computations see
+    // same interned identity (below), so identical later computations see
     // a valid entry.
-    fr.gvn.set(key, { local: instr.dst, vnum: `e:${key}` });
+    fr.gvn.set(key, { local: instr.dst, vnum: key });
     return false;
   };
 
@@ -1505,15 +1562,15 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       case "convert":
       case "convertInt":
       case "reinterpret": {
-        // A computation's value number is its canonical key, so identical
-        // later computations compare equal to it for the GVN validity
-        // check. The memoized key from the visitor's own compKey call is
-        // reused (same instruction, nothing ran between); when it is
-        // unavailable (v128 ops, defensive shapes) the destination goes
+        // A computation's value number is its interned identity, so
+        // identical later computations compare equal to it for the GVN
+        // validity check. The memoized key from the visitor's own compKey
+        // call is reused (same instruction, nothing ran between); when it
+        // is unavailable (v128 ops, defensive shapes) the destination goes
         // opaque.
         const key = fr.lastKeyInstr === instr ? fr.lastKey : compKey(fr, instr);
         if (key !== undefined) {
-          bind(fr.tables, writerOf(instr)!, undefined, `e:${key}`);
+          bind(fr.tables, writerOf(instr)!, undefined, key);
         } else {
           bind(fr.tables, writerOf(instr)!, undefined, freshToken());
         }
@@ -1567,7 +1624,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
         armTables: Layer[];
       };
 
-    const makeFrame = (instrs: IrInstr[], tables: Layer, gvn?: Map<string, { local: number; vnum: VNum }>): Frame => ({
+    const makeFrame = (instrs: IrInstr[], tables: Layer, gvn?: Map<number, { local: number; vnum: VNum }>): Frame => ({
     instrs,
     pos: 0,
     tables,

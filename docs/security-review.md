@@ -708,6 +708,146 @@ E0246 refusal) and `packages/cli/test/web-results.test.mjs`'s original
 battery (the strict manifest configuration, the throw law on unnamed
 exports).
 
+## The async surface (2026-12-24)
+
+The async surface landed the asynchronous kinds on the boundary: the async
+extern (the declared import grows a trailing `i32` ticket and answers
+nothing; the module exports one `rho_async_resolve$<ordinal>` per extern,
+the section's async-imports record naming the `(module, field, ordinal)`
+rows), the future kind (an async fn's heap frame, its state word, parent
+cell and buffered answer), and the exported async fn's Promise face (the
+`rho_async_watch$<ordinal>` plumbing export, the per-ordinal
+`rho_async_done$<ordinal>` imports, the async-exports record). Item 88's
+standing law closes for them here: the boundary fuzz extended to the
+kinds, the delivery laws pinned, the soak and leak oracles green, and —
+this surface being plain imports and exports, no glue flavor and no
+engine feature — the browser re-probe law has nothing new to answer: the
+face runs identically wherever the baseline runs, and the corpus legs
+already cover the module bytes.
+
+**The fuzz extension.** `tools/fuzz.mjs` gained the `async` lane: the
+generator's alphabet is the completion form, the two-await chain, the `?`
+ride whose Err arm completes the fn (the `From[JsError]` bridge spelled),
+the await-carrying `for` loop, and the never-awaited future; the runner
+is the recorded pump — the host stubs capture (ordinal, args, ticket) on
+the RAW protocol (no wrap, the ticket is the last wasm argument), main
+runs, every ticket resolves FIFO with `args[0] * 2 + 1`, and the drain
+turns land the delivered machines before the leak check reads. The
+mirror SIMULATES the registry's FIFO (a resumed machine pushes its next
+await's ticket behind the queued ones), so the expected stdout is exact;
+two full rounds pin the determinism and the balance. 500 dedicated seeds
+plus the mixed-mode share green — no miscompile, no leak, no formatter
+regression, no hang.
+
+**The delivery laws pinned, the trust walls named.** A resolve's claim
+is the registry's slot word: out of range, stale or doubled reads 0 and
+the export no-ops (the pin rides the suite's registry-laws block) — the
+module trusts no ticket the host names beyond the one word the registry
+handed out. The resolve's delivered words build the Err arm from two raw
+pointers; the module's own reads are the program's, and a null pair is
+the null-safe shape the recorded hosts pass (the same raw-word trust
+class risks 4 and 6 accepted, now for the resolve exports' words and the
+watch export's frame-and-ticket pair — the wasm-side machine writes
+through a frame pointer the HOST hands it, the same law `rho_release`
+lives under: the boundary's raw plumbing trusts the host's pointer, and
+the generated glue is the only supported caller). The done import's
+facts face the other way — the module hands the host `(ordinal, ticket,
+ok, answer)` and the glue's pending map keys the settle; a lying
+module's ordinal names nothing and the glue no-ops (the map's miss law),
+and a hostile ticket cannot settle another Promise's slot (the ticket
+the glue generated is its own key). The Promise-face set (scalars,
+string, unit — E0253 names it) keeps every answer one boundary word: no
+composite crosses the done call, no shape the host's Promise cannot
+carry natively.
+
+**The registry's own laws pinned under concurrency.** Two live tickets
+at once — the shape the timeout race created — exposed and fixed the
+registry's lazy-init inversion (every push re-reserved the block,
+stranding earlier tickets' closures; the fix is the missing eqz, the
+commit names the shape). The lane's two-ticket programs now run under
+the balance checker, the leak check and the pump's FIFO mirror on every
+seed.
+
+## The component face's adapters (2026-12-24)
+
+The component model face (item 126) is a new boundary surface, so this
+review extends over it before the piece lands: the canonical wire the
+component's exports speak once embedded (parameters flattened by the
+canonical ABI's rules, results one flat word or one pointer to a layout
+area), the validation law every crossing runs before the body reads a
+word, the buffer lifecycle the adapters own (`cabi_realloc` allocates,
+the `cabi_post_return_*` walk frees deepest-buffer-first), and the
+allocator itself. The harness is new —
+`tools/component-face-fuzz.test.mjs`, because the JS glue's harness
+drives wrappers that do not exist here — and the law it pins is the
+boundary's own: a malformed crossing traps INSIDE the module with the
+kind-13 boundary record, a canonical crossing answers exactly, and the
+live-object count returns to zero after every call's post-return.
+
+**No hole found.** The seeded fuzz (400 seeds against every checked
+shape — the narrow scalar's range, bool, char's unicode-scalar law, the
+string pair's span, the variant's discriminant and payload pair, the
+option's arm selector — plus targeted canonical crossings between the
+seeds) found no crossing where malformed wire words reached the body, no
+trap outside the module, and no refused call that left anything live.
+The check ordering is the exported path's own check-then-construct law:
+every discriminant, range and span check runs before the adapter
+allocates anything for that parameter, so a malformed third parameter
+cannot strand the buffers the first two built (the walker bails at the
+first bad word; nothing has been built yet).
+
+**The post-return is the engine's contract, and forgery is the accepted
+raw-export trust class.** The engine's canonical lift calls
+`cabi_post_return_<name>` exactly once per call with the area pointer
+the exported thunk itself returned — the walk's reads and frees ride
+addresses the adapter wrote, never host words. A host that calls the
+post-return directly with forged words has stepped outside the contract
+(the review's risks 4 and 6, the same class as `rho_invoke` with forged
+slot/env words): the containment pin is that the outcome stays inside
+the wasm sandbox — the engine's bounds checks turn an out-of-range area
+into a wasm trap, and an in-range forged area can only corrupt module
+memory, which the host already owns wholesale. The fuzz pins this on its
+OWN instance, deliberately: a mid-heap forged word can name the free
+list's own cells, and the corruption a forgery causes is exactly the
+outside-the-contract damage this class accepts — the sandbox held is
+the pin, not module sanity after it.
+
+**`cabi_realloc` answers the canonical allocator's law, and its `align`
+argument rides the signature, not the math.** The seeded allocator probe
+(fresh, grow, free under 200 seeded sizes) holds: size 0 frees and
+answers the non-null stub (the canonical ABI's own convention — a host
+that dereferences the stub meets the engine's bounds checks), fresh
+blocks zero-fill at 8 bytes alignment (the raw allocator's own classing,
+which covers every canonical alignment the component types carry — both
+top out at 8), a grow copies `min(old, new)` rounded bytes and frees the
+old block, and the raw blocks carry no rho live objects. A host calling
+the allocator directly with a lying `oldSize` makes the copy read past
+the old block but inside linear memory — memory the host can already
+read in full through the exported memory, so no capability is granted;
+with forged words it is the raw-export trust class again. Accepted, same
+reasons as risks 4 and 6.
+
+**The empty crossing is a real crossing.** A zero-length string or list
+lowers as `(ptr, 0)` — the span check's zero-length law admits any
+in-bounds pointer, the adapter allocates nothing, and the post-return
+frees nothing it did not allocate (the walk reads the sizes back from
+the layout words the write stored, so a zero count frees zero bytes).
+Pinned by the fuzz's empty-pair seeds and the compiler suite's
+empty-string round-trip.
+
+The CLI walls ride the same review: `rho build --component` refuses an
+import-carrying module naming the import (the WASI import face is the
+backlog's own item — a component this item builds cannot be driven to
+call host code by import), and an export outside the carried set omits
+with the kind named, the core module keeping the export under its rho
+name where no world ever spells it. Pins:
+`tools/component-face-fuzz.test.mjs`,
+`packages/compiler/test/component.test.ts`,
+`packages/cli/test/component.test.mjs`. What would reopen this section:
+a new carried kind (the map/set pair-list lifting is the named next
+wave), the WASI import face, or a change to the canonical ABI's
+flatten/area rules this adapter mirrors.
+
 ## The extern-handle surface (2026-12-24)
 
 The extern-handle kind (rho_abi 1.7, wire code 23) is a new boundary
@@ -985,6 +1125,7 @@ this review whole — F11's corruption is the open question they carry).
 
 ## Accepted risks
 
+
 Each with the reason accepting it is the right call.
 
 1. **In-bounds iovec amplification.** After F3/F4 every decoded or copied
@@ -1084,8 +1225,22 @@ class is accepted for `rho_invoke` with the same reasons as risks 4 and
 day's review extended it once more over the handle surface (the handle
 kind, rho_abi 1.5): F9 is fixed and pinned, the raw-export trust class
 is accepted for `__rhoWrap` and `rho_release` with the same reasons as
-risks 4 and 6, and the guard/leak claims carry fresh probe evidence. What would
+risks 4 and 6, and the guard/leak claims carry fresh probe evidence. The
+2026-12-24 review extended it over the async surface (the async extern's
+ticket and resolve exports, the future kind, the exported async fn's
+watch/done Promise face, the section's async-imports and async-exports
+records): the fuzz gained the async lane under its pump oracle, the
+delivery laws carry their pins, the raw-export trust class covers the
+resolve exports' words and the watch export's frame-and-ticket pair with
+the same reasons as risks 4 and 6, and the registry's lazy-init
+inversion is fixed and pinned. What would
 reopen it: a new boundary
+
+2026-12-24 section above extended it over the component face's adapters
+(item 126): no hole found, the raw-export trust class accepted for the
+post-return and the allocator with the same reasons as risks 4 and 6,
+and the wire's check/leak/containment claims carry the new fuzz's
+evidence. What would reopen it: a new boundary
 surface (a new shim, a new glue flavor, a new value kind), an ABI version
 bump, an engine-level change to how imports, traps or memory growth
 behave, or a change to the payload-slot sizing for value structs. (The

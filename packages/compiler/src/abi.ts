@@ -72,18 +72,21 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * handle face's receiver edge), 1.6 the alphabet's next growth, the
  * `array-packed` kind (edge 22), the packed-element array an
  * `Array[S]` over a `#[repr(packed)]` struct crosses OUT through
- * (item 130) — and 1.7 the docs record (the exports' attached `///`
+ * (item 130), 1.7 the docs record (the exports' attached `///`
  * runs — the carriage to the `.d.ts` as JSDoc), the worker-exports
  * record (the `#[export(worker)]` marks) — declaration polish's
  * additions — and the `extern-handle` VALUE kind (code 23 — the
  * `extern "ns" type/class` declarations' opaque host-object
- * references, the `rho.js_release` import the drop walk fires). 1.8
- * the `dynamic` VALUE kind (code 24 — the builtin `dynamic` type, a
- * JavaScript value held opaque; item 132). The
- * numbering law is frozen at spec/abi.md's chapter 1.
+ * references, the `rho.js_release` import the drop walk fires) — 1.8
+ * the async face's records (the async-exports ordinals — the exported
+ * async fn's `rho_async_watch` / `rho_async_done` pair — and the
+ * async-imports ordinals — the async extern's `rho_async_resolve`
+ * export, kinds 15 and 16) — and 1.9 the `dynamic` VALUE kind (code
+ * 24 — the builtin `dynamic` type, a JavaScript value held opaque;
+ * item 132). The numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 8;
+export const RHO_ABI_MINOR = 9;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -147,6 +150,28 @@ export const ABI_RECORD = {
    * and only when the list is non-empty.
    */
   workerExports: 14,
+  /**
+   * The async exports' ordinals: one row per EXPORTED async fn — the export's
+   * JS-facing name (the exports record's own row, whose result edge the
+   * Promise's type reads) and the ordinal keying the module's
+   * `rho_async_done` import and the `rho_async_watch$<ordinal>` plumbing
+   * export. Written with a CLEAR must-understand bit (the variadic record's
+   * forward-compatibility law): a reader that does not know it skips by the
+   * record's own length, and a module with no exported async fn stays
+   * byte-identical to a build that knows none.
+   */
+  asyncExports: 15,
+  /**
+   * The async externs' resolve ordinals: one row per DECLARED async extern
+   * — the (module, field) pair the import section spells and the ordinal
+   * naming the module's `rho_async_resolve$<ordinal>` export (whose
+   * boundary signature spells the delivered Result). Written with a CLEAR
+   * must-understand bit (the async-exports record's forward-compatibility
+   * law): a reader that does not know it skips by the record's own length,
+   * and a module with no async extern stays byte-identical to a build that
+   * knows none.
+   */
+  asyncImports: 16,
   /**
    * The link record (the link slices' `$name` doors): a library build's
    * cross-module surface — the doors keyed by signature content hash, the
@@ -844,6 +869,21 @@ export interface RhoAbi {
    * and the glue pack its rest arguments into that array.
    */
   variadicExports: string[];
+  /**
+   * The async exports' ordinals (the async-exports record; empty when the
+   * module exports no async fn): the export's JS-facing name and the ordinal
+   * the module's `rho_async_done` import and its `rho_async_watch$<ordinal>`
+   * plumbing export key.
+   */
+  asyncExports: { export: string; ordinal: number }[];
+  /**
+   * The async externs' resolve ordinals (the async-imports record; empty
+   * when the module declares no async extern): the (module, field) pair
+   * the import table spells and the ordinal keying the module's
+   * `rho_async_resolve$<ordinal>` export — the resolve a host driver calls
+   * to deliver the Result on its own turn.
+   */
+  asyncImports: { module: string; name: string; ordinal: number }[];
   /** The compiler version string the module was built with (may be empty). */
   compilerVersion: string;
   /**
@@ -1127,8 +1167,12 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * never drift apart. A `char` needs no section format change — it rides the
  * existing scalar encoding (kind byte plus prim name).
  */
-export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType | undefined {
-  return boundaryAbiValueWalk(type, nested, new Set<object>());
+export function boundaryAbiValue(
+  type: RhoType,
+  nested = false,
+  opts?: { componentArms?: boolean },
+): RhoAbiValueType | undefined {
+  return boundaryAbiValueWalk(type, nested, new Set<object>(), opts);
 }
 
 /**
@@ -1166,7 +1210,12 @@ export function flatDoorValue(type: RhoType): RhoAbiValueType | undefined {
 }
 
 /** The walk behind `boundaryAbiValue`: `active` holds the composite defs on the current path. */
-function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object>): RhoAbiValueType | undefined {
+function boundaryAbiValueWalk(
+  type: RhoType,
+  nested: boolean,
+  active: Set<object>,
+  opts?: { componentArms?: boolean },
+): RhoAbiValueType | undefined {
   if (type.kind === "prim") {
     if (RHO_SCALAR_TS_TYPES[type.name] !== undefined && type.name !== "unit") {
       return { kind: "scalar", name: type.name };
@@ -1351,15 +1400,31 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
       const okType = type.def.typeArgs?.[0];
       const errType = type.def.typeArgs?.[1];
       if (okType === undefined || errType === undefined) return undefined;
-      const ok = boundaryAbiValueWalk(okType, true, extendActive(active, type.def));
-      const err = boundaryAbiValueWalk(errType, true, extendActive(active, type.def));
+      const isUnit = (t: RhoType): boolean => t.kind === "prim" && t.name === "unit";
+      const ok = isUnit(okType)
+        ? // A unit Ok arm records the unit scalar on the component face only
+          // (opts.componentArms): the JS throw face serves the export with
+          // the Err-as-throw convention and records no row at all, so a
+          // component build is the one shape where the arm must ride the
+          // section for the WIT generator's `result<_, E>` spelling.
+          opts?.componentArms === true
+          ? ({ kind: "scalar", name: "unit" } as const)
+          : undefined
+        : boundaryAbiValueWalk(okType, true, extendActive(active, type.def), opts);
+      const err = isUnit(errType)
+        ? opts?.componentArms === true
+          ? ({ kind: "scalar", name: "unit" } as const)
+          : undefined
+        : boundaryAbiValueWalk(errType, true, extendActive(active, type.def), opts);
       if (ok === undefined || err === undefined) return undefined;
       return {
         kind: "result",
         size: type.def.size,
         tag: type.def.typeId,
-        okOffset: type.def.variants[0]!.slots[0]!.offset,
-        errOffset: type.def.variants[1]!.slots[0]!.offset,
+        // A unit arm's variant carries no slot; the offset word reads 0 (the
+        // same 0-law the kind-2 record keeps for shared runtime helpers).
+        okOffset: type.def.variants[0]!.slots[0]?.offset ?? 0,
+        errOffset: type.def.variants[1]!.slots[0]?.offset ?? 0,
         ok,
         err,
       };
@@ -1790,6 +1855,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   let compilerVersion = "";
   let buildId = "";
   const variadicExports: string[] = [];
+  const asyncExports: { export: string; ordinal: number }[] = [];
+  const asyncImports: { module: string; name: string; ordinal: number }[] = [];
   let hookPath = false;
   let link: RhoAbiLink | undefined;
   let core: RhoAbiCoreRequires | undefined;
@@ -1918,6 +1985,42 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       if (p !== recordEnd) {
         refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
       }
+    } else if (kind === ABI_RECORD.asyncExports) {
+      // The async exports' ordinals (kind 13, written only when the module
+      // exports an async fn, with a clear must-understand bit — an older
+      // reader skips it by the record's own length). The order law covers
+      // it like every must-understand kind: strictly increasing kinds, once.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      for (let a = 0; a < count; a++) {
+        const name = readName();
+        const ordinal = readU32();
+        asyncExports.push({ export: name, ordinal });
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.asyncImports) {
+      // The async imports' ordinals (kind 14, written only when the module
+      // declares an async extern, with a clear must-understand bit). The
+      // order law covers it like every must-understand kind.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      for (let a = 0; a < count; a++) {
+        const rowModule = readName();
+        const rowName = readName();
+        const ordinal = readU32();
+        asyncImports.push({ module: rowModule, name: rowName, ordinal });
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
     } else if (kind === ABI_RECORD.variadicExports) {
       // The grammar's other optional record (the producer writes it only
       // when the list is non-empty, with a clear must-understand bit — an
@@ -2030,6 +2133,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     coreVersion,
     hookPath,
     variadicExports,
+    asyncExports,
+    asyncImports,
     ...(link !== undefined ? { link } : {}),
     ...(core !== undefined ? { core } : {}),
   };

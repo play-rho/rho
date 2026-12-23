@@ -29,6 +29,7 @@ import {
   isFixArray,
   isHeap,
   isInlineEnum,
+  isPackedView,
   isSlice,
   isV128,
   isValueStruct,
@@ -1192,6 +1193,13 @@ return class extends Base {
         this.refuseHeapValue(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`);
         return { kind: "error" };
       }
+      // A view never rides the fixed-array element position (E0216): the
+      // array is an inline VALUE that copies by assignment, so the carriers
+      // the view laws refuse one hop out would carry it past its owner's
+      // scope. (The audit found the hole: `[Slice[i32]; 1]` compiled, and a
+      // fn returning the array read freed memory after the owner died.)
+      if (!this.refuseSlicePlacement(elem, typeExpr.span, "fixed array element")) return { kind: "error" };
+      if (!this.refuseGroupArrayElem(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`)) return { kind: "error" };
       return this.ctx.fixArrayType(elem, typeExpr.length);
     }
     if (typeExpr.kind === "ConstArgTypeExpr") {
@@ -1800,6 +1808,17 @@ return class extends Base {
     if (isV128(t)) {
       return this.refuseHeapValue(t, span, what);
     }
+    // A packed-struct view is a borrowed (region, offset) pair — an array
+    // slot outlives one scope, so the copy would read and write a dropped
+    // region once the Bytes binding dies (E0216, the capture law's voice).
+    if (isPackedView(t)) {
+      this.error(
+        `arrays cannot hold '${typeName(t)}': the view's words are a borrowed address over the Bytes it was created from, and an array slot outlives one scope — copy the fields out ('let x = view.field;') and store those`,
+        span,
+        "E0216",
+      );
+      return false;
+    }
     return true;
   }
 
@@ -1922,6 +1941,8 @@ return class extends Base {
       weak: `Weak[${name}] is refused: a weak reference points at a heap object and ${view} — there is nothing to point at; Weak[T] takes heap-typed T`,
       "struct field":
         `struct fields cannot hold '${name}': ${view} and a field lives as long as its containing object, which no one scope protects — store the owner array in the field and slice it where it is used`,
+      "fixed array element":
+        `fixed arrays cannot hold '${name}': ${view} and a fixed array is an inline value that copies by assignment — a return, a capture or a struct embedding carries the view past the owner's scope and the view dangles — store the owner array instead and slice it where it is used`,
       "slice element":
         `Slice[${name}] is refused: a slice's elements are the owner array's elements, and an Array of slices cannot exist (E0216, the collection-element law) — so this slice type has no creator; slice to the element's own depth instead`,
       "export boundary":

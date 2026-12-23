@@ -1043,7 +1043,7 @@ export interface FuncEmitter {
   emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void;
   emitRawInline(
     instr: Extract<IrInstr, { k: "call" }>,
-    op: { op: "load" | "store"; width: "i32" | "i64" | "byte" } | { op: "size" | "grow" },
+    op: { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte" } | { op: "size" | "grow" },
     fail: (what: string) => never,
   ): void;
   calleeResultSlots(name: string): number;

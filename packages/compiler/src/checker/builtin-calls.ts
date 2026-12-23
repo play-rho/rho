@@ -756,6 +756,30 @@ return class extends Base {
       return { kind: "error" };
     }
     switch (name) {
+      case "cancelled": {
+        // The async wave's cancellation probe: one future argument, a bool
+        // answer — true while the machine is suspended (a delivery still
+        // outstanding), false once the answer buffered or delivered. The
+        // argument reads without consuming the future: the probe's own law
+        // is a later `await` staying legal.
+        if (expr.args.length !== 1) {
+          this.error(`cancelled expects 1 argument (a future), found ${expr.args.length}`, expr.span, "E0205");
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        const argType = this.checkExpr(expr.args[0]!, undefined);
+        if (argType.kind === "error") return argType;
+        if (!this.isFutureType(argType)) {
+          this.error(
+            `cancelled probes a future — an async fn call's answer ('let f = load(); cancelled(f)') — found '${typeName(argType)}'`,
+            expr.args[0]!.span,
+            "E0205",
+          );
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "cancelled", argType, isMethod: false });
+        return this.ctx.bool;
+      }
       case "weak_new": {
         if (expr.args.length !== 1) {
           this.error(`weak_new expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");

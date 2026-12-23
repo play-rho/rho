@@ -696,17 +696,18 @@ describe("drop hooks: the byte-identity law", () => {
   // `handle` kinds): the prologue's trailing u16 carries the new minor
   // value in the same two bytes, the byte lengths unchanged, the four
   // hashes re-captured beside the abi-1.3 freeze's. The seventh addition
-  // (1.7) then carried BOTH movers at once — the declaration polish
-  // merge's docs and worker-exports records, and the externs lane's
-  // extern-handle kind (code 23) — every length holds, the mover is the
-  // prologue's minor half-word's low byte, and the four hashes
-  // re-recorded on the composite with the mover named. The eighth
-  // addition (1.8, item 132) rides the same mover alone — the dynamic
-  // VALUE kind (code 24, the builtin dynamic type's held-opaque
-  // JavaScript value) — lengths hold, the four hashes re-captured
-  // beside the 1.7 composite's.
+  // (1.7) carried BOTH movers at once — the declaration polish merge's
+  // docs and worker-exports records and the externs lane's extern-handle
+  // kind (code 23; both written only when the module carries them, and
+  // absent here) — and the async face's records ride the eighth (1.8, the
+  // async-exports and async-imports ordinals, absent here for the same
+  // only-when-carried law), the dynamic VALUE kind the ninth (1.9, item
+  // 132 — code 24, the builtin dynamic type's held-opaque JavaScript
+  // value, absent here the same way): every length holds — the mover is
+  // the prologue's minor half-word's low byte — and the four hashes
+  // re-recorded on the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "10a93aeddf54e6f84dc1463d65cf3256ddd0e8f848fba202674bc33e776ff149" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -724,7 +725,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 6870, sha256: "48989512ac1004638269f1131487edc31ea44fae02d0c0ab240f8189e447c28f" },
+`, bytes: 6870, sha256: "1e4c47e4af0f22b1cb8097347de3ec711a45ba695100e0fd03b78edb06630b45" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -735,7 +736,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 5465, sha256: "7115d775a3df3982f1a25dd9ae22c4bcd5ade52f20f8ca88049dae15dbee7313" },
+`, bytes: 5465, sha256: "e920ed9c82fa975965ea5321cb827c3d15be4e937a3e58c1ab3c6a0b3721964e" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -754,7 +755,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 9029, sha256: "227fb43b0899550612a7a16f39dd6f5b3273c13cc67b75000557ac5898d05a20" },
+`, bytes: 9029, sha256: "67e6da210ab55dec3d8aa33267fbe954f21702d6848fd2600df5d5f3c399e7fa" },
   ];
 
   for (const pin of PINS) {

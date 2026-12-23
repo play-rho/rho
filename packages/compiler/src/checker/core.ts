@@ -11,6 +11,7 @@ import {
   BinaryOp,
   BlockExpr,
   BreakStmt,
+  AwaitExpr,
   CallExpr,
   CastExpr,
   ClosureExpr,
@@ -146,7 +147,7 @@ export interface LocalVar {
    * end; only further USES are refused). The messages differ because the
    * laws differ; the flag itself is shared machinery.
    */
-  movedKind?: "closure" | "slice";
+  movedKind?: "closure" | "slice" | "await";
   /**
    * The closure whose body check consumed this binding (undefined for a move
    * made outside any closure body — a slice view, whose creation never sits
@@ -1700,6 +1701,24 @@ export interface Checker {
   checkPathExpr(expr: PathExpr, expected: RhoType | undefined): RhoType;
   desugarStaticHead(expr: PathExpr): void;
   checkTryExpr(expr: TryExpr): RhoType;
+  checkAwait(expr: AwaitExpr, expected: RhoType | undefined): RhoType;
+  /** The `Future$<name>` struct per async fn, minted at registration. */
+  futureStructs: Map<string, import("../types.js").StructType>;
+  /** The lowerer's frame plans per async fn. */
+  asyncFrames: Map<string, import("./async.js").AsyncFramePlan>;
+  /** The await sites the statement walk pre-approved (the position law). */
+  legalAwaits: Set<AwaitExpr>;
+  /** The calls an await's operand spells under a `?` (the sugar's typing). */
+  readonly awaitSugarCalls: Set<CallExpr>;
+  /** Per-await resolution for the lowerer. */
+  awaitInfos: Map<AwaitExpr, import("./async.js").AwaitInfo>;
+  checkAsyncExternCall(expr: CallExpr, name: string, sig: FnSignature): RhoType;
+  checkAsyncFnCall(expr: CallExpr, name: string, sig: FnSignature): RhoType;
+  finishAsyncBody(decl: FnDecl, sig: FnSignature): void;
+  noteAwaitStatementShape(expr: Expr): void;
+  noteAsyncLetBinding(stmt: LetStmt, binding: LocalVar): void;
+  isFutureType(t: RhoType | undefined): boolean;
+  futureDeliveredType(frameType: RhoType): RhoType;
   checkCastExpr(expr: CastExpr): RhoType;
   checkTryCastExpr(expr: CastExpr, fromType: RhoType, targetType: RhoType): RhoType;
   checkDynCastExpr(expr: CastExpr, targetType: DynType, fromType: RhoType): RhoType;

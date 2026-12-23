@@ -65,6 +65,15 @@ export interface ExportSurfaceInput {
   startIdx: number;
   /** The kept optional externs' count — their dispatch table exports when nonzero. */
   optionalExternCount: number;
+  /**
+   * The component face: the export table records the throw-face Results'
+   * arms (`-> Result[unit, E]` carries `{ok: unit, err: E}` where the
+   * JavaScript throw face records no row) — the rows the WIT world
+   * generator reads for its `result<_, E>` spellings.
+   */
+  componentArms?: boolean;
+  /** The component face is on: `cabi_realloc` exports beside the API. */
+  componentFace?: boolean;
 }
 
 /** The wasm-width scalar name a boundary sig spells a valtype byte with. */
@@ -301,6 +310,30 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
     });
   }
+  // The component face's canonical allocator: the one specification export
+  // the engine's lowering protocol expects beside the API (wit-component's
+  // realloc option reads it by the conventional `cabi_realloc` name). The
+  // runtime definition stays `rho_cabi_realloc` (the rho_ namespace is the
+  // module's own); the export carries the protocol's spelling. Included and
+  // exported exactly when the face is on (the seed in emitWasm pulls the
+  // body).
+  if (input.componentFace === true) {
+    exports.push({
+      name: "cabi_realloc",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_cabi_realloc")!,
+      sig: {
+        params: [
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+        ],
+        paramNames: ["", "", "", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+  }
   // The gc builds' two exports: `rho_gc_collect` (Bacon–Rajan over the
   // registry, answering the cycles freed) and `rho_abi_reset` (drop
   // everything, rewind the allocator, answer the objects dropped). The
@@ -394,7 +427,9 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   // main and its `_start` wrapper export only in a program build. A library
   // build never reaches here with main reachable unless a pub export's body
   // calls `main()` itself — the guard keeps even that corner a library.
-  const mainIdx = input.libraryBuild ? undefined : funcIndices.get("main");
+  // The component face's command surface is the run door: the plain
+  // main/_start exports stay off beside the library build's.
+  const mainIdx = input.libraryBuild || input.componentFace === true ? undefined : funcIndices.get("main");
   if (mainIdx !== undefined) {
     const mainIr = input.allFuncs.get("main")!;
     // main is checker-restricted to i32, i64 and unit results, so its
@@ -413,9 +448,30 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   }
   for (const fn of input.keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
+    // The async plumbing exports sig-less: the watch
+    // (`rho_async_watch$<ordinal>` — frame and ticket as raw i32s) stays a
+    // real wasm export the glue calls, but its row carries no boundary
+    // signature — the compiler's plumbing convention — and the section's
+    // async-exports record keys its name from the ordinal. The same law the
+    // `$` resolve exports' raw shapes keep on the way out.
     const idx = funcIndices.get(fn.name);
     if (idx === undefined) {
       throw new Error(`internal: exported function '${fn.name}' was dropped by the reachability walk`);
+    }
+    if (fn.asyncWatch !== undefined) {
+      exports.push({
+        name: fn.exportName ?? fn.name,
+        kind: ExportKind.Func,
+        index: idx,
+        sig: {
+          params: [
+            { kind: "scalar", name: "i32" },
+            { kind: "scalar", name: "i32" },
+          ],
+          paramNames: ["", ""],
+        },
+      });
+      continue;
     }
     // The canonical-flat thunk (canonical.ts) carries the export flag and
     // the flat wire form; the boundary SHAPES the section records stay the
@@ -455,8 +511,18 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       // — the host packs a real array the callee owns.
       ...(boundary.variadicRest === true ? { variadicRest: true } : {}),
     };
-    if (boundary.wasmRet !== "none") sig.result = boundaryAbiValue(boundary.retType)!;
-    // The entry-export naming law: an `#[export("jsName")]` rename names the
+    // The async entry's result spells the DECLARED answer (the value the
+    // Promise carries, and the async-exports record's reading): the wasm
+    // answer is the frame pointer — a raw i32 the record's ordinal keys the
+    // watch through — so the future struct's own shape stays out of the row.
+    const declaredResult = fn.asyncEntry;
+    if (declaredResult !== undefined) {
+      // A unit answer spells no result edge (the Promise settles empty).
+      const declared = boundaryAbiValue(declaredResult);
+      if (declared !== undefined) sig.result = declared;
+    } else if (boundary.wasmRet !== "none") {
+      sig.result = boundaryAbiValue(boundary.retType, false, input.componentArms === true ? { componentArms: true } : undefined)!;
+    }    // The entry-export naming law: an `#[export("jsName")]` rename names the
     // wasm export (the name the ABI section, the declarations and the glue
     // carry); the bare `#[export]` and the default mode's `pub fn` exports
     // keep the rho name verbatim.

@@ -126,6 +126,57 @@ fn main() -> i32 {
   println("e10=${doc("k = { a = 1, a = 2 }\n")}");
   println("e11=${doc("[a]\nb.c = 1\n[a.b]\nd = 2\n")}");
   println("e12=${doc("[a]\nb = { x = 1 }\n[a.b]\ny = 2\n")}");
+  // The rest of the refusal ladder (2026 audit): one row per error the
+  // scanners raise, the message and the 1-based line:col asserted below.
+  println("e13=${doc("k = [1, 2")}");
+  println("e14=${doc("k = [1 2]\n")}");
+  println("e15=${doc("k = 99999999999999999999\n")}");
+  println("e16=${doc("k = inx\n")}");
+  println("e17=${doc("k = { a = 1")}");
+  println("e18=${doc("k = { a = 1 b = 2 }\n")}");
+  println("e19=${doc("k = { .a = 1 }\n")}");
+  println("e20=${doc("k = { a 1 }\n")}");
+  println("e21=${doc("a = 1\na.b = 2\n")}");
+  println("e22=${doc("k = 12:99:00\n")}");
+  println("e23=${doc("[]\n")}");
+  println("e24=${doc("k 1\n")}");
+  println("e25=${doc("k = 1 j = 2\n")}");
+  // A bare CR mid-document (after a complete line) refuses where it sits.
+  println("e26=${doc("a = 1\n\rb = 2\n")}");
+  // Every string failure answers "unterminated string" — the dispatch
+  // folds the scanners' inner codes, so a bad escape and an oversized
+  // quote run carry e1's message.
+  println("e27=${doc("k = \"\\q\"\n")}");
+  // The quote-run law's boundary: five closing quotes fold three back
+  // into the content (the value is two quote bytes), six refuse — and
+  // the refusal still rides e1's message.
+  println("e28=${doc("k = \"\"\"\"\"\"\"\"\n")}");
+  println("e29=${doc("k = \"\"\"\"\"\"\"\"\"\n")}");
+  // A raw control byte refuses at the document gate, wherever it sits.
+  println("e30=${doc("k = \"a\u0001b\"\n")}");
+  // A bad table header, and the table-key rules' remaining arms.
+  println("e31=${doc("[a b]\n")}");
+  println("e32=${doc("[[")}");
+  println("e33=${doc("[a.b]\n[a]\nb.c = 1\n")}");
+  println("e34=${doc("[a]\nb = { x = 1 }\nb.c = 2\n")}");
+  println("e35=${doc("[[a.b]]\n[a]\nb.c = 1\n")}");
+  println("e36=${doc("a = 1\n[[a]]\n")}");
+  println("e37=${doc("[[a]]\n[a]\n")}");
+  println("e38=${doc("a = 1\n[a]\n")}");
+  // The byte-level gates: an invalid UTF-8 lead byte rides a hand-built
+  // buffer (every rho string encodes validly), the control gate's
+  // positioned refusal rides the same helper.
+  let mut badUtf8 = Bytes.new();
+  badUtf8.push(0x6B);
+  badUtf8.push(0x20);
+  badUtf8.push(0x3D);
+  badUtf8.push(0x20);
+  badUtf8.push(0xFF);
+  badUtf8.push(0x0A);
+  match toml.parse(badUtf8) {
+    Result.Ok(_) => println("e39=PARSED"),
+    Result.Err(e) => println("e39=ERR ${e.msg}@${e.line}:${e.col}"),
+  }
 
   // --- the access API over the manifest ---
   let m = toml.parse(manifestText.intoBytes());
