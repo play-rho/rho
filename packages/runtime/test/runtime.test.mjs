@@ -19,7 +19,7 @@ import {
   RhoAbiMismatch,
   RhoFeatureUnsupported,
   RhoFsUnavailable,
-  RhoRuntimeError,
+  RhoError,
   RHO_ABI_MAJOR,
   RHO_ABI_MINOR,
   readRhoAbiVersion,
@@ -36,6 +36,7 @@ import {
   defaultBinding,
   isBuiltinImport,
   wasmBridgeFunction,
+  bridgeValType,
   readSharedMemoryImport,
   spawnRhoWorkerPool,
   rhoPoolWorkerBody,
@@ -69,9 +70,30 @@ describe("the module-level error classes", () => {
     assert.ok(new RhoAbiMismatch("none", { major: 1, minor: 0 }) instanceof RhoAbiMismatch);
     assert.ok(new RhoFeatureUnsupported(["threads"]) instanceof RhoFeatureUnsupported);
     assert.deepEqual(new RhoFeatureUnsupported(["threads"]).missing, ["threads"]);
-    assert.ok(new RhoRuntimeError("boom", "at fn") instanceof RhoRuntimeError);
-    assert.equal(new RhoRuntimeError("boom", "at fn").message, "boom\nat fn");
-    assert.equal(new RhoRuntimeError("boom").message, "boom");
+    // The OOM's constructor facts: the bytes and the site the module's hook
+    // passes, plus the optionally resolved location — three message shapes.
+    assert.equal(new RhoOOM().message, "out of memory");
+    assert.equal(new RhoOOM().bytes, undefined);
+    assert.equal(new RhoOOM(4096).message, "out of memory (4096 bytes)");
+    assert.equal(new RhoOOM(4096).bytes, 4096);
+    assert.equal(new RhoOOM(4096).site, undefined);
+    const located = new RhoOOM(4096, 1204, "src/main.rho:3:12");
+    assert.equal(located.message, "out of memory (4096 bytes) at src/main.rho:3:12");
+    assert.equal(located.site, 1204);
+    // The feature refusal names the tier, singular and plural, in order.
+    assert.match(new RhoFeatureUnsupported(["threads"]).message, /needs the wasm feature 'threads', which this engine does not provide/);
+    assert.match(
+      new RhoFeatureUnsupported(["threads", "simd"]).message,
+      /needs the wasm features 'threads', 'simd', which this engine does not provide/,
+    );
+    // The trap law's one carrier (declaration polish): every build flavor
+    // answers RhoError — message, optional translated stack, optional at.
+    assert.ok(new RhoError("boom", "at fn", "src/main.rho:3:12") instanceof RhoError);
+    assert.equal(new RhoError("boom", "at fn", "src/main.rho:3:12").message, "boom");
+    assert.equal(new RhoError("boom", "at fn", "src/main.rho:3:12").at, "src/main.rho:3:12");
+    assert.equal(new RhoError("boom").message, "boom");
+    assert.equal(new RhoError("boom").at, undefined);
+    assert.equal(new RhoError("boom").stack !== undefined, true, "an untranslated error keeps the engine's stack");
     // Distinguishing an OOM from an exit is the whole point of module-level
     // classes: the classes are mutually exclusive under instanceof.
     assert.equal(new RhoOOM() instanceof RhoExit, false);
@@ -392,7 +414,7 @@ describe("the view cache and the detached probe", () => {
     structuredClone(detached.buffer, { transfer: [detached.buffer] });
     assert.equal(detached.length, 0);
     assert.equal(isDetached(detached), true);
-    assert.throws(() => codec.storeBytes("m.f", detached, "bytes"), /live Uint8Array/);
+    assert.throws(() => codec.storeBytes("m.f", detached, "bytes"), /live byte view/);
   });
 });
 
@@ -423,7 +445,7 @@ describe("the import-boundary codec", () => {
     assert.equal(codec.storeString("m.f", undefined), 0);
     assert.throws(() => codec.storeString("m.f", 42), /must be a string/);
     assert.equal(codec.storeBytes("m.f", null, "bytes"), 0);
-    assert.throws(() => codec.storeBytes("m.f", "no", "bytes"), /must be a Uint8Array/);
+    assert.throws(() => codec.storeBytes("m.f", "no", "bytes"), /must be a byte view/);
   });
 
   it("readString and readBytes decode the parameter shapes the wrappers hand them", () => {
@@ -735,6 +757,22 @@ describe("the host-function bridge (the optional externs' funcref crossing)", ()
     assert.equal(wideCaller.exports.m(7n), 43n);
   });
 
+  it("bridgeValType spells the wasm width each boundary value rides", () => {
+    // The wide scalars ride their own widths; every other name is i32.
+    assert.equal(bridgeValType("i64", "scalar"), "i64");
+    assert.equal(bridgeValType("u64", "scalar"), "i64");
+    assert.equal(bridgeValType("f32", "scalar"), "f32");
+    assert.equal(bridgeValType("f64", "scalar"), "f64");
+    assert.equal(bridgeValType("i32", "scalar"), "i32");
+    assert.equal(bridgeValType("byte", "scalar"), "i32");
+    assert.equal(bridgeValType("char", "scalar"), "i32");
+    assert.equal(bridgeValType("bool", "scalar"), "i32");
+    // A non-scalar kind rides the i32 pointer, whatever its scalar slot says.
+    assert.equal(bridgeValType(undefined, "string"), "i32");
+    assert.equal(bridgeValType(undefined, "struct"), "i32");
+    assert.equal(bridgeValType(undefined, "bytes"), "i32");
+  });
+
   it("caches the bridge module per signature", () => {
     const a = wasmBridgeFunction(["i32"], [], () => {});
     const b = wasmBridgeFunction(["i32"], [], () => {});
@@ -879,5 +917,101 @@ fn main() -> i32 { 0 }`, { build: { features: ["threads"] } });
     } else {
       assert.ok(true, "this host embeds workers; the browser legs pin the spawn");
     }
+  });
+});
+
+describe("the byte views over the right element type (declaration polish)", () => {
+  /** A walk over a big-enough fake memory, the refusals named TypeErrors. */
+  function walkWith(memoryBytes) {
+    const memory = new ArrayBuffer(memoryBytes);
+    return makeCompositeWalk({
+      views: () => ({ view: new DataView(memory), bytes: new Uint8Array(memory), size: memoryBytes }),
+      alloc: () => 8,
+      allocObj: () => 16,
+      free: () => {},
+      enc: new TextEncoder(),
+      error: class RhoError extends Error {},
+      fail: (fn, param, expected) => {
+        throw new TypeError(`${fn}: parameter '${param}' must be ${expected}`);
+      },
+    });
+  }
+
+  it("a struct's Bytes field accepts Uint8ClampedArray and DataView; Int8Array is the wrong element type and is refused", () => {
+    const { check } = walkWith(256);
+    const structDesc = { k: "struct", s: 24, t: 4, f: [["b", 12, { k: "bytes" }]] };
+    // The two unsigned 8-bit views and a DataView over a larger buffer all
+    // pass the field's leaf check.
+    check("f", "p", structDesc, { b: new Uint8Array([1, 2, 3]) }, "");
+    check("f", "p", structDesc, { b: new Uint8ClampedArray([250, 255, 5]) }, "");
+    const big = new ArrayBuffer(32);
+    new Uint8Array(big).set([9, 8, 7]);
+    check("f", "p", structDesc, { b: new DataView(big, 4, 3) }, "");
+    // The signed view is the WRONG element type: refused with the phrase,
+    // even though every element would fit the byte law.
+    assert.throws(
+      () => check("f", "p", structDesc, { b: new Int8Array([1, 2, 3]) }, ""),
+      /must be a byte view \(a Uint8Array, a Uint8ClampedArray or a DataView\)/,
+    );
+  });
+
+  it("a DataView field builds its wrapped region: the bytes the module reads are the view's", () => {
+    // A deterministic env over one memory the fake allocators address:
+    // the shell lands at 16, its data pointer word reads 32, so the
+    // payload bytes land at 32..32+len and the reads verify them.
+    const memory = new ArrayBuffer(512);
+    const view = new DataView(memory);
+    const bytes = new Uint8Array(memory);
+    const { check, build } = makeCompositeWalk({
+      views: () => {
+        view.setUint32(16 + 20, 32, true); // the fake shell's data pointer
+        return { view, bytes, size: 512 };
+      },
+      alloc: () => 16,
+      allocObj: () => 16,
+      free: () => {},
+      enc: new TextEncoder(),
+      error: class RhoError extends Error {},
+      fail: (fn, param, expected) => {
+        throw new TypeError(`${fn}: parameter '${param}' must be ${expected}`);
+      },
+    });
+    const structDesc = { k: "struct", s: 24, t: 4, f: [["b", 12, { k: "bytes" }]] };
+    const big = new ArrayBuffer(16);
+    new Uint8Array(big).set([1, 2, 3, 4, 5]);
+    check("f", "p", structDesc, { b: new DataView(big, 1, 3) }, "");
+    const ptr = build(structDesc, { b: new DataView(big, 1, 3) });
+    void ptr;
+    assert.deepEqual([...bytes.subarray(32, 35)], [2, 3, 4], "the DataView's wrapped bytes crossed");
+  });
+
+  it("the codec's rich extern result takes the same byte views, one law both ways", () => {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const views = () => ({
+      view: new DataView(memory.buffer),
+      bytes: new Uint8Array(memory.buffer),
+      size: memory.buffer.byteLength,
+    });
+    const codec = makeImportCodec({
+      views,
+      alloc: (len) => {
+        // The same fake-shell law the walk leg spells: the payload's
+        // destination pointer rides the +20 word.
+        const v = views();
+        v.view.setUint32(8 + 20, 64, true);
+        return 8;
+      },
+      enc: new TextEncoder(),
+    });
+    const clamped = new Uint8ClampedArray([250, 251, 252]);
+    const p1 = codec.storeBytes("m.g", clamped, "bytes");
+    void p1;
+    assert.deepEqual([...views().bytes.subarray(64, 67)], [250, 251, 252], "the clamped view's bytes stored");
+    const dv = new DataView(new ArrayBuffer(8));
+    new Uint8Array(dv.buffer).set([7, 7]);
+    const p2 = codec.storeBytes("m.g", dv, "array-byte");
+    void p2;
+    assert.deepEqual([...views().bytes.subarray(64, 66)], [7, 7], "the DataView's bytes stored over the same shell");
+    assert.throws(() => codec.storeBytes("m.g", new Int8Array([1]), "bytes"), /must be a byte view/);
   });
 });

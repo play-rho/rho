@@ -1,7 +1,7 @@
 {
   "name": "@rho-libs/web",
   "version": "0.1.0",
-  "description": "The host web surfaces: the 2D canvas drawing surface, the offline WebAudio graph, the serial port, the recorded WebGL contexts, the video frames-and-encoders surface and the recorded WebGPU devices, through the rho_canvas, rho_webaudio, rho_serial, rho_webgl, rho_webcodecs and rho_webgpu extern groups.",
+  "description": "The host web surfaces: the 2D canvas drawing surface, the offline WebAudio graph, the serial port, the recorded MIDI devices, the recorded WebGL contexts, the video frames-and-encoders surface and the recorded WebGPU devices, through the rho_canvas, rho_webaudio, rho_serial, rho_midi, rho_webgl, rho_webcodecs and rho_webgpu extern groups.",
   "keywords": [
     "rho",
     "webassembly",
@@ -30,13 +30,15 @@
   },
   "files": [
     "canvas.rho",
+    "midi/mod.rho",
+    "midi/smf.rho",
     "serial.rho",
     "webaudio.rho",
-    "webgl.rho",
     "webcodecs.rho",
+    "webgl.rho",
+    "webgpu.rho",
     "README.md",
-    "LICENSE",
-    "webgpu.rho"
+    "LICENSE"
   ],
   "scripts": {
     "prepublishOnly": "pnpm -w test"

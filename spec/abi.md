@@ -120,7 +120,23 @@ bundler plugins' gate). The additions so far: 1.1 the panic-hook and
 variadic-exports records, 1.2 the VALUE-kind alphabet's growth, 1.3 the
 link and core records, 1.4 the `fn` VALUE kind (chapter 5's closures-out
 crossing, the `rho_invoke` / `rho_js_release` specification exports
-beside it — the spec's frozen export list grows by two names).
+beside it — the spec's frozen export list grows by two names), 1.5 the
+`handle` VALUE kind (chapter 5's handle face — the exported types' face
+bytes and the `rho_release` specification export beside the fn kind's
+two), 1.6 the alphabet's next growth, the `array-packed` kind (edge 22 —
+the packed-element array an `Array[S]` over a `#[repr(packed)]` struct
+crosses OUT through, chapter 5's collection law), 1.7 the docs and
+worker-exports records (the exports' attached `///` runs and the
+`#[export(worker)]` marks — declaration polish) beside the
+`extern-handle` VALUE kind (code 23 — chapter 5's alphabet row, the
+`extern "ns" type/class` declarations' opaque host-object references,
+the `rho.js_release` import the drop walk fires), 1.8 the async face's
+records (the async-exports and async-imports ordinals, kinds 15 and 16
+below — the exported async fn's Promise face and the async extern's
+resolve, spec/reference/async.md's async laws), and 1.9 the `dynamic`
+VALUE kind (code 24 — chapter 5's alphabet row, the builtin `dynamic`
+type: a JavaScript value held opaque, the `rho_extern_js.dynamic.*`
+bridge doors the synthesized surface rides).
 
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law).
@@ -180,7 +196,7 @@ prologue   = u16 abiMajor u16 abiMinor u16 coreMajor u16 coreMinor
 record     = kindByte u32:byteLength payload          ; the length is
            ; fixed-width LE, covering the payload only; byteLength must
            ; fit the section, and every payload must be consumed exactly
-kindByte   = (1..12 | reserved) | 0x80 must-understand bit
+kindByte   = (1..16 | reserved) | 0x80 must-understand bit
 ```
 
 The assigned record kinds, in the fixed order:
@@ -199,6 +215,10 @@ The assigned record kinds, in the fixed order:
 | 10 | core | library builds | `u32 nameCount` × `name` — the `rho.core` registry names the module imports, the negotiation list a host provisions a core instance against (chapter 9) |
 | 11 | panic-hook | no | one byte: 1 when the module's reachable code registers a panic hook (chapter 3's fire law), absent from every build that registers none |
 | 12 | variadic-exports | no | `u32:n name^n` — the exports whose last parameter is a variadic rest (`rest: T...`), in the export table's order; written with a clear must-understand bit and only when `n > 0`, so a module that exports no variadic function is byte-identical to a build that knows none |
+| 13 | docs | no | `u32:n (name run)^n` — the exports whose declarations carry an attached `///` doc run, keyed by export name in the export table's order, the run one `\n`-joined string; written with a clear must-understand bit and only when `n > 0`, so an undocumented module is byte-identical to a build that knows none; the consumer's declaration generator renders the run as the row's JSDoc |
+| 14 | worker-exports | no | `u32:n name^n` — the exports marked `#[export(worker)]` (the long-export law: the generated glue answers the call with a `Promise`, the call running on a worker instance of the same module, the result crossing by value), in the export table's order; written with a clear must-understand bit and only when `n > 0` |
+| 15 | async-exports | no | `u32:n (name ordinal)^n` — one row per exported async fn: the export's JS-facing name (the exports record's own row, whose result edge the Promise's type reads) and the u32 ordinal keying the module's `rho_async_done$<ordinal>` import and its `rho_async_watch$<ordinal>` plumbing export (chapter 5's Promise face, spec/reference/async.md); written with a clear must-understand bit and only when `n > 0`, so a module that exports no async fn is byte-identical to a build that knows none |
+| 16 | async-imports | no | `u32:n (name name ordinal)^n` — one row per declared async extern: the (module, field) pair the import table spells and the u32 ordinal naming the module's `rho_async_resolve$<ordinal>` export, the resolve a host driver calls to deliver the extern's Result on its own turn; written with a clear must-understand bit and only when `n > 0`, so a module with no async extern is byte-identical to a build that knows none |
 
 Kind 0 is not a record and refuses. The required kinds 1..7 must appear
 exactly once, in the fixed order — a duplicate, an out-of-order record or
@@ -207,9 +227,11 @@ library build's section, each exactly once, in the fixed order; a program
 module carries neither, and its section is byte-identical to the shape
 that never knew the grammar. Every record the emitter
 of this grammar writes carries the must-understand bit — the exceptions
-are the two optional annotations, the panic-hook record (kind 11) and
-the variadic-exports record (kind 12), each an annotation a 1.0 reader
-may step over, so both ride CLEAR bits and are written only when their
+are the six optional annotations, the panic-hook record (kind 11), the
+variadic-exports record (kind 12), the docs record (kind 13), the
+worker-exports record (kind 14), the async-exports record (kind 15) and
+the async-imports record (kind 16), each an annotation a 1.0 reader
+may step over, so all ride CLEAR bits and are written only when their
 content stands (a hook-less build's section ends at the imports record,
 the byte-identity default, and so does a module that exports no variadic
 function); a reader meeting
@@ -295,6 +317,8 @@ An **EDGE** is one inline leaf or one pool reference:
 | 20 | fn | `area:u32`, `count:u32`, then `count` × (`offset:u32` EDGE), then a result flag byte (`1` = result present: EDGE, `resultOffset:u32`; `0` = unit) — the closures-out crossing (chapter 5's fn kind): the invoke area's absolute address, the packed argument slots and the optional answer slot. The slots carry the invoke set's leaf kinds only (no composites, no collections, no nested edges to resolve), so the payload parses inline in signature position and the kind never joins the pool |
 | 21 | handle | `u32 node id` — the referenced struct's pool node (the handle face's positions, chapter 5's handle kind: a handle-exported struct's method receivers). The payload spells the type-ref's own shape, and the edge is alone in referencing ANY id — a handle position may close a shape cycle (the DAG law below), because the receiver never builds the shape from the edge; the range check is the pool's end alone |
 | 22 | array-packed | `u32 size` — the element's packed byte size, the stride: `Array[S]` over a `#[repr(packed)]` struct S (the 1.6 addition; the crossing direction is OUT only — chapter 5's collection law names it) |
+| 23 | extern-handle | `u32 tag`, `u32 nsRank`, `ns`: name, `name`: name — the `extern "ns" type/class` declarations' opaque host-object references (1.7; chapter 5's extern-handle kind: the wire is the module-side object's pointer, the id at +16, one `rho.js_release` per object death) |
+| 24 | dynamic | `u32 tag`, `u32 nsRank`, `ns`: name — the builtin `dynamic` type (1.8, item 132): a JavaScript value held opaque, no declaration behind the position, the doors the synthesized `rho_extern_js.dynamic.*` imports carry (`get`/`has`/`index`/`set`/`call`/`to` — the host's dynamic bridge serves them), the same object wire and the same `rho.js_release` drop the extern-handle kind rides. Signature position only: the wire trio reads composites by shape records, and the dynamic's identity is the table row, not a shape a descriptor can spell |
 
 The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
 POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
@@ -311,9 +335,15 @@ a tuple interned once would deduplicate an anonymous shape the source
 spells fresh at every site, and the walking kinds' inner `type-ref`s
 still obey the pool's smaller-id law through the pool node whose body
 they ride in. The VALUE-kind alphabet is frozen at this ABI major:
-0..22 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21, 1.6 added 22), 23..127 reserved, 128..255 refused;
-a reader meeting a reserved or refused code in edge position refuses
-naming the number, because an unframed edge cannot be skipped.
+0..24 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21, 1.6 added
+22 — the `array-packed` kind, the packed-element array — 1.7 added
+23, the `extern-handle` kind, the `extern "ns" type/class`
+declarations' opaque host-object references, and 1.8 added 24, the
+`dynamic` kind, the builtin `dynamic` type's held-opaque JavaScript
+value), 25..127 reserved,
+128..255 refused; a reader meeting a reserved or refused code in edge
+position refuses naming the number, because an unframed edge cannot be
+skipped.
 
 **The DAG law.** Node id = index in the pool. A by-value edge — a struct
 field, an enum payload slot, an option's inner, a result's ok or err, a
@@ -723,7 +753,10 @@ checker refuses a signature that carries one. A **function type** is a
 boundary value at an EXTERN's parameter position only (the fn kind, the
 law below — an export position refuses naming the cure); a **handle**
 is a boundary value where the handle face spells it (the handle kind,
-the law below); a **value struct** and an
+the law below); an **extern handle** — the `extern "ns" type/class`
+declaration's opaque host-object reference — is a boundary value at any
+signature position of an extern door (the extern-handle kind, the law
+below); a **value struct** and an
 **inline enum** are boundary values under the flat wire only (the flat
 boundary below — the default pointer wire refuses the signature, its
 wording naming the flat cure; a group whose members reach another group
@@ -861,6 +894,23 @@ crossed — one class, both spellings. An undisposed instance the host
 drops is the registry's business, and a leak it misses shows in
 `__rho_live_objects`; the capability list records `handles` when any
 type carries the face.
+
+**The extern-handle kind — the host's own objects crossing IN.** An
+`extern "ns" type/class` declaration's value is a reference to ONE host
+object: the module holds it as a `[RC header][namespace][id]` record
+(the host's object-table id at +16, the section's namespace rank at
++12) whose last reference's drop fires the `rho.js_release(id)` import —
+one release per object death, so the host table stays bounded and a
+host GC sees the object exactly as long as rho does. The VALUE kind is
+`extern-handle` (code 22), a signature node carrying the namespace, the
+declared name, the object's runtime tag and the namespace's rank,
+self-delimiting like the fn kind — a host materializes the record with
+`rho_abi_alloc_obj(20, tag)` and writes the two words. The record is
+distinct from the handle face's code 21: that kind's payload is a
+pool-node edge into the module's own type pool (a shape this record has
+no need to name — the object lives on the host side). The kind crosses
+at any extern signature position, nested included; the capability list
+records `extern-handles` when any declaration carries one.
 
 **The composite law.** A struct, enum, Option or Result crosses as ONE i32 —
 the heap-object pointer it already is. On the way in, the host allocates
@@ -1141,20 +1191,33 @@ loads with the **empty import object** — the conformance path of chapter 10
 exercises exactly this law with the three shims.
 
 **The dynamic module's memory law.** A dynamic module's own static data
-(the string-literal pool) relocates to one 64 KiB page above the low
-region (65536), so the core instance's own static data at the plain 4096
-never collides with it in the shared linear memory. The loader grows the
-core's memory over the module's relocated data, then aims the shared bump
-heap above both pools by writing the module's heap-start fact (its static
+(the string-literal pool) relocates to the dynamic region above the low
+region, so the core instance's own static data at the plain 4096 never
+collides with it in the shared linear memory. The loader grows the core's
+memory over the module's relocated data, then aims the shared bump heap
+above both pools by writing the module's heap-start fact (its static
 data's end, 16-aligned — recorded in its `abi.json`'s `memory` block) into
 the core instance's `g_heap_ptr` global before the first call. Both pools
 sit below the heap and both read immortal to the range check (a pointer
 below the heap base is never counted or freed, chapter 3), so the two
-immortal regions coexist under one bump pointer. Every linked module
-relocates its pool into the same dynamic window, and two pools that
-overlap corrupt each other's literals — so a build links **one** binary
-dependency today and refuses a second naming the window law; the
-all-source build (case (a)) compiles both into one module.
+immortal regions coexist under one bump pointer.
+
+**The per-module window.** Every linked module relocates its pool into
+its OWN window of the dynamic region — one 64 KiB page boundary apart
+from every other linked module's — because two pools that overlap corrupt
+each other's literals. A module the consuming build compiles (a
+`[link] separate` entry, the application itself) takes the next free page
+above the windows already claimed: the build walks the linked modules in
+order and never hands one window to two modules. A shipped artifact's
+window is fixed — its baked pool addresses ride its bytes — and travels
+as the `memory` block's `staticDataBase` and `heapStart` facts; a build
+whose shipped windows overlap refuses naming both modules. The heap aim
+RAISES only: a module loading against a core that an earlier module
+already serves keeps the bump pointer above everything allocated so far,
+so the pointer never travels back over live allocations. Several entry
+modules therefore instantiate against ONE core instance — the chain
+loader instantiates the core once and every entry against it, each entry
+keeping its own literals in its own window.
 
 **The consumer's link.** An application build that binds a binary
 dependency compiles against the dependency's synthesized surface, then
@@ -1295,6 +1358,30 @@ The export surface has three classes, and the law separates them:
   and a method's parameters keep the fn kind's laws: an `fn` parameter
   refuses at the position law (E0249; the callable is the extern side's
   kind, the invoke set E0250's alone).
+- **The worker mark** — `#[export(worker)]` on an exported `pub fn`
+  (or the second argument of a rename, `#[export("jsName", worker)]`) —
+  is the long-export law: the generated glue answers the export's call
+  with a `Promise`, the call running on a worker instance of the same
+  module (its own linear memory, its own heap, its own trap records),
+  the result crossing by value through the worker runner's postMessage
+  protocol (the runtime package's; the compiled module posts once and
+  every call reuses the one worker the glue spawns lazily at the first
+  worker-marked call). The mark rides the section as the worker-exports
+  record (chapter 2's kind 14) and the declarations spell the row
+  `Promise<T>`. The mark is a module-level law: a worker instance binds
+  no host function — its import table carries the WASI shims (whose
+  writes discard) and the built-in groups' defaults, and a JavaScript
+  function cannot cross postMessage — so an export marked worker beside
+  a REQUIRED extern refuses at the checker (E0252); an `optional` extern
+  stays legal, its worker-side slot null (the documented absent-binding
+  law: an optional call in the worker traps naming the extern). A direct
+  print in the worker-marked body warns (W0215) — the worker's stdout is
+  discarded, the main thread owns the program's output channel — and a
+  `[web.views]` entry naming a worker-marked export refuses the build
+  (a view wraps the main instance's memory; the worker instance's
+  regions cross no postMessage). A build with the threads feature
+  refuses the spawn at run time by name: a worker instance shares no
+  memory pool with the page.
 - **Source names** — the default mode's exports: a module that carries no
   `#[export]` keeps the entry-file rule — every root-module `pub fn` exports
   under its own name, verbatim. `main` is the program entry: a unit `main`
@@ -1393,10 +1480,8 @@ group without the mark keeps the default law, the exception propagating
 out of the export call uncaptured. The mark refuses beside `optional`
 (the optional dispatch runs inside the module, no boundary to catch at)
 and beside a source-declared Result return (the wrap is the mark's own
-doing — a double wrap refuses, E0245). An extern's PARAMETERS carry the
-
-produce through `rho_abi_alloc` alone (an `fn` value refuses here with
-the position law, E0249 — the kind rides a PARAMETER only). An extern's
+doing — a double wrap refuses, E0246). An `fn` value refuses here with
+the position law, E0249 — the kind rides a PARAMETER only. An extern's
 PARAMETERS carry the
 export side's set (chapter 5's table): the flat kinds, the typed scalar
 arrays, and the composite kinds — structs, enums, Option, the tuples
@@ -1410,7 +1495,13 @@ boundary thunk's table slot, then the closure object pointer), the host
 receives a callable that enters `rho_invoke`, and the module-side
 registration table keeps the environment alive until the host calls
 `rho_js_release`. The fn kind's own slots keep to the invoke set (the
-checkered refusal names it, E0250). The
+checkered refusal names it, E0250). And, since abi 1.6, the
+`extern-handle` kind: a parameter whose rho type is an `extern "ns"
+type/class` declaration's value crosses as the opaque module-side
+record chapter 5 spells (the `[RC header][namespace][id]` pointer), the
+host binding answers the declared member through the `rho_extern_<ns>`
+doors, and the record's last drop fires the `rho.js_release` import.
+The
 checker refuses the rest with the path named: a parameter's shape whose
 boundary closure reaches a private type or a boundary-crossing shape
 refuses like an export's (the privacy voice and the boundary voice), and
@@ -1572,7 +1663,14 @@ the import list, the per-export configuration and the module's name — same
 module, same name, same config, same glue. Its TypeScript names namespace
 by module (a module `app` declares `AppRhoModule`, `AppRhoError`,
 `AppRhoImports`, `AppLoadOptions`, `loadApp`) so two modules' glues collide
-on nothing.
+on nothing. A call without the bytes reads the sibling module the build
+wrote beside the glue (Node fs or fetch) — unless the module fit the
+`--inline-max-bytes` threshold (`[web] inline-max-bytes` spells the same;
+`0`, never, the default): the glue then carries the module as one base64
+constant and `load()` instantiates that, one self-contained file with no
+sibling fetch, the small-module case the loaders' own embedding has always
+served. The threshold names only what the glue reads — the `.wasm` artifact
+lands beside the glue either way, byte-identical under both shapes.
 
 **The vite plugin** compiles each `.rho` entry the build imports to its
 own wasm asset and resolves the import to the same generated glue,
@@ -1614,9 +1712,14 @@ mismatch by name before anything instantiates, validates the exact
 `rho.core` field set the module imports, grows the shared memory over the
 module's relocated static data, aims the bump heap above it
 (chapter 6's memory law), instantiates, and returns one method per export
-plus the exported types' class surface (chapter 5's class law). Two loads
-answer two core instances — one shared heap per library; a page hosting
-several libraries instantiates one core per library. The same law runs
+plus the exported types' class surface (chapter 5's class law). One load
+answers one instance; several loads compose against ONE core instance
+when their windows are disjoint (chapter 6's per-module window): each
+load grows the shared memory over its own window and raises the bump
+heap past it — never lowers it — so a page hosting several entry modules
+instantiates one core and loads every module against it, the shared heap
+serving all of them without a later load rewinding over an earlier one's
+live allocations. The same law runs
 without the loader: a plain host reads the numbers from `abi.json`, grows
 and patches by hand, and instantiates with `{ "rho.core": coreExports,
 wasi_snapshot_preview1 }` — chapter 10's leg (b) is exactly that host,

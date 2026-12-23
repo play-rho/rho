@@ -1153,6 +1153,15 @@ fn main() -> i32 {
     const da = decode(a);
     const db = decode(b);
     const dc = decode(c);
+    // Subnormal decodes rebase onto the value law's own convention
+    // (sig * 2^(e - 52)) before the frames take their exponents — the
+    // raw -1074 once misaligned the product and addend arms against each
+    // other (the product of two subnormals by 104 scales, the addend by
+    // 52), so the sum's exact frame was wrong whenever a subnormal
+    // operand joined.
+    if (da.e === -1074) da.e = -1022;
+    if (db.e === -1074) db.e = -1022;
+    if (dc.e === -1074) dc.e = -1022;
     const negP = da.sign ^ db.sign;
     const aNaN = a !== a, bNaN = b !== b, cNaN = c !== c;
     const aInf = !aNaN && !Number.isFinite(a);
@@ -1276,6 +1285,15 @@ fn main() -> i32 {
     if (aInf) return inf(sign);
     if (bInf || a === 0) return zero(sign);
     if (b === 0) return inf(sign);
+    // Subnormal decodes carry e = -1074 with the raw fraction; the value
+    // law below reads sig * 2^(e - 52), so rebase them onto the normal
+    // convention BEFORE any scale is taken (the same value, exponent
+    // shifted by 52). A scale computed off the raw -1074 once misframed
+    // every subnormal-operand quotient 52 binary scales small — the deep
+    // grid cut then destroyed exact quotients and hid the half-quantum
+    // ties, and the reference agreed with the bug it was judging.
+    if (da.e === -1074) da.e = -1022;
+    if (db.e === -1074) db.e = -1022;
     const scale = da.e - db.e;
     const f0 = a / b;
     if (!Number.isFinite(f0)) {
@@ -1290,11 +1308,6 @@ fn main() -> i32 {
       if (mode === 3) return sign === 0n ? maxFin(0n) : infB(1n);
       return sign === 0n ? infB(0n) : maxFin(1n);
     }
-    // Subnormal decodes carry e = -1074 with the raw fraction; the value
-    // law below reads sig * 2^(e - 52), so rebase them onto the normal
-    // convention (the same value, exponent shifted by 52).
-    if (da.e === -1074) da.e = -1022;
-    if (db.e === -1074) db.e = -1022;
     if (Number.isFinite(f0) && Math.abs(f0) >= 2.2250738585072014e-308) {
       return refDivNormal(da.sig, db.sig, scale, sign, f0, mode);
     }
@@ -1332,6 +1345,20 @@ fn main() -> i32 {
     const d = decode(x);
     let sig = d.sig;
     let e = d.e;
+    // Subnormal decodes rebase onto the value law's own convention
+    // (sig * 2^(e - 52)) before the frame takes its half exponent — the
+    // raw -1074 once put every subnormal root 2^26 scales small.
+    if (e === -1074) e = -1022;
+    // The walk reads the root to 54 significant bits, so the
+    // significand sits at full width [2^52, 2^53) first — a small k
+    // would starve the cut's precision (the same frame shift the
+    // implementation makes; an exact power of two, so the value is
+    // unchanged).
+    const bl = sig.toString(2).length;
+    if (bl < 53) {
+      sig <<= BigInt(53 - bl);
+      e -= 53 - bl;
+    }
     if (Number(e - 52) % 2 !== 0) {
       sig <<= 1n;
       e -= 1;
@@ -1398,6 +1425,10 @@ fn main() -> i32 {
       [1e308, 1e308, -1e308], // overflow to inf
       [1e-308, 1e-308, 1e-320], // subnormal-frame sum
       [5e-324, 5e-324, 5e-324],
+      [5e-324, 2.0, 1.5e-323], // exact subnormal sum: 2 quanta + 3 quanta
+      [3e-323, 2.0, -3e-323], // exact cancellation, subnormal product arm
+      [1e-320, 1e-320, 1e-300], // subnormal product into a normal addend
+      [2e-323, 4.0, 5e-324], // exact product 1 quantum + 1 quantum
       [2.2250738585072014e-308, 0.5, 5e-324],
       [1.7976931348623157e308, 2.0, -1.7976931348623157e308],
       [-1.0000000000000002, 0.5, -0.5],
@@ -1440,8 +1471,12 @@ fn main() -> i32 {
       pairs.push([(0.1 + rnd() * 0.9) * magA * (rnd() < 0.5 ? -1 : 1), (0.1 + rnd() * 0.9) * magB * (rnd() < 0.5 ? -1 : 1)]);
     }
     for (let i = 0; i < 80; i++) pairs.push([rnd() * 100 - 50, rnd() * 100 - 50]);
-    // corners: overflow, subnormal quotients, the exact grid tie, zeros
+    // corners: overflow, subnormal quotients (the exact representable
+    // one, the half-quantum tie at odd and even parity, the mixed
+    // sub/normal operand pair whose quotient is normal), the exact grid
+    // tie, zeros
     pairs.push([1e308, 1e-308], [-1e308, 1e-300], [5e-324, 2.0], [2e-323, 4.0], [4e-323, 2.0],
+      [1.5e-323, 2.0], [3e-323, 2.0], [1e-323, 2.0], [5e-324, 2.2250738585072014e-308],
       [0.0, 5.0], [-0.0, 5.0], [5.0, 0.0], [5.0, -0.0], [0.0, 0.0], [1e308, 1e308], [-3.0, 2.0], [7.0, -3.0]);
     let src = 'import "../math";\n\nfn main() -> i32 {\n';
     const expected = [];
@@ -1471,7 +1506,10 @@ fn main() -> i32 {
       xs.push((0.1 + rnd() * 0.9) * mag);
     }
     for (let i = 0; i < 60; i++) xs.push(rnd() * 100);
-    xs.push(5e-324, 2.2250738585072014e-308, 1.7976931348623157e308, 2.0, 4.0, 9.0, 1e-300, 1e300, 0.25);
+    xs.push(5e-324, 2.2250738585072014e-308, 1.7976931348623157e308, 2.0, 4.0, 9.0, 1e-300, 1e300, 0.25,
+      // the subnormal-operand frame discriminators: 5e-324's exact root
+      // is 2^-537, 1e-320's root must land on Math.sqrt's own bits
+      1e-320, 2e-323);
     let src = 'import "../math";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const x of xs) {
@@ -1528,6 +1566,106 @@ fn main() -> i32 {
     for (let i = 0; i < expected.length; i++) {
       assert.equal(lines[i], expected[i], `conv point ${i}: rho ${lines[i]} vs law ${expected[i]}`);
     }
+  });
+
+  it("the exact-op family's law table prints the documented forms", async () => {
+    const out = await driverLines("math_round.rho");
+    // The integer conversions and divFloor recomputed here exactly: the
+    // trunc/fract walk on Numbers is exact for every input the table
+    // drives, so the pins cannot drift from the law they state.
+    const conv = (x, mode, w) => {
+      if (x !== x) return "0";
+      const hi = w === 64 ? 9223372036854775807n : 2147483647n;
+      const lo = w === 64 ? -9223372036854775808n : -2147483648n;
+      const bound = w === 64 ? 9223372036854775808n : 2147483648n;
+      if (x >= Number(bound)) return hi.toString();
+      if (x <= Number(-bound)) return lo.toString();
+      const t0 = BigInt(Math.trunc(x));
+      const frac = x - Math.trunc(x);
+      let bump = 0n;
+      if (mode === "Zero") bump = 0n;
+      else if (mode === "Floor") bump = frac < 0 ? -1n : 0n;
+      else if (mode === "Ceil") bump = frac > 0 ? 1n : 0n;
+      else if (frac === 0.5) bump = mode === "NearAway" ? 1n : (t0 % 2n === 0n ? 0n : 1n);
+      else if (frac === -0.5) bump = mode === "NearAway" ? -1n : (t0 % 2n === 0n ? 0n : -1n);
+      else if (Math.abs(frac) > 0.5) bump = frac > 0 ? 1n : -1n;
+      let v = t0 + bump;
+      if (v > hi) v = hi;
+      if (v < lo) v = lo;
+      return v.toString();
+    };
+    const divFloor = (a, b) => {
+      const q = a / b;
+      if (a % b !== 0n && (a < 0) !== (b < 0)) return q - 1n;
+      return q;
+    };
+    const modes = ["Zero", "NearEven", "NearAway", "Floor", "Ceil"];
+    const expected = [
+      "d1=0.3333333333333333",
+      "d2=0.3333333333333333",
+      "d3=0.3333333333333333",
+      "d4=0.3333333333333333",
+      "d5=0.33333333333333337",
+      "dn4=-0.33333333333333337",
+      "dn5=-0.3333333333333333",
+      "dx=0.125 0.125 -0.125",
+      // 3e-323 is 6 quanta of 2^-1074: the quotient 3 quanta is exactly
+      // representable, so every direction answers it (the frame's
+      // subnormal reading once folded this to zero).
+      "dq=1.5e-323 1.5e-323 1.5e-323",
+      "tt=0.25000000000000006 0.25000000000000006 0.25000000000000006",
+      // The half-quantum ties: parity decides the nearest rows, direction
+      // the rest.
+      `su=0.0 5e-324 0.0 0.0 5e-324`,
+      "su2=1e-323 1e-323 5e-324 1e-323",
+      "sun=-0.0 -0.0 -5e-324",
+      // A mixed sub/normal operand pair: exact powers of two both ways.
+      "mx=2.220446049250313e-16 4503599627370496.0",
+      "o1=inf",
+      "o3=1.7976931348623157e308 1.7976931348623157e308 inf",
+      "on=-1.7976931348623157e308 -inf -1.7976931348623157e308",
+      "z1=-0.0",
+      "z2=-0.0 0.0",
+      "sp=nan inf -inf 0.0 -0.0 nan",
+      "s1=1.4142135623730951",
+      "s3=1.414213562373095 1.4142135623730951 1.4142135623730951",
+      "sx=2.0 1.5 2.0",
+      // 5e-324's exact root is 2^-537; 1e-320's root must be Math.sqrt's
+      // own bits (the walk's significand-width law on the subnormal
+      // frame).
+      `sb=${bitsOf(Math.sqrt(5e-324)).toString()} ${bitsOf(Math.sqrt(1e-320)).toString()}`,
+      `sb2=${(bitsOf(Math.sqrt(1e-320)) - 1n).toString()} ${bitsOf(Math.sqrt(2.2250738585072014e-308)).toString()}`,
+      "sz=0.0 -0.0 nan inf",
+      `w1=${[2.5].flatMap((x) => modes.map((m) => conv(x, m, 64))).join(" ")}`,
+      `w2=${[-2.5].flatMap((x) => modes.map((m) => conv(x, m, 64))).join(" ")}`,
+      `w3=${[0.5, 1.5, -0.5, -1.5, -2.5].map((x) => conv(x, "NearEven", 64)).join(" ")}`,
+      "w4=9223372036854775807 9223372036854775807 -9223372036854775808 0",
+      "w5=9223372036854775807 -9223372036854775808",
+      "w6=-9223372036854775808 9223372036854775807",
+      "w7=1 -1 0",
+      "v1=2147483647",
+      "v2=2147483647",
+      "v3=-2147483648",
+      `v4=${[2147483646.5].flatMap((x) => [conv(x, "NearEven", 32), conv(x, "NearAway", 32)]).join(" ")}`,
+      `v5=${[-0.5, -0.5, 0.5].map((x, i) => conv(x, ["NearAway", "NearEven", "NearEven"][i], 32)).join(" ")}`,
+      "v6=2147483647 -2147483648 0",
+      "f1=2.220446049250313",
+      "f2=2.5",
+      "f3=-1.6653345369377347e-18",
+      // The subnormal frame's exact sums: 2 + 3 quanta and 16 + 1 quanta.
+      `f6=5 17`,
+      "f4=nan nan nan inf -inf inf -inf",
+      "f5=0.0 0.0 -0.0 0.0 7.0 25.0",
+      `g1=${[[7n, 2n], [-7n, 2n], [7n, -2n], [-7n, -2n]].map(([a, b]) => divFloor(a, b).toString()).join(" ")}`,
+      `g2=${[[6n, 2n], [-8n, 2n], [1n, 3n], [-1n, 3n]].map(([a, b]) => divFloor(a, b).toString()).join(" ")}`,
+      `g3=${divFloor(9223372036854775807n, 2n).toString()} ${divFloor(-9223372036854775808n, 2n).toString()}`,
+      "i1=0 1 1 -1 -1",
+      "i2=-1074 -1022 1023 1023",
+      "n1=false false false",
+      "n2=true true true true true",
+      "",
+    ];
+    assert.deepEqual(out.split("\n"), expected);
   });
 });
 

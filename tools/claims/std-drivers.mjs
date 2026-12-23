@@ -248,6 +248,14 @@ const REGEX_OUT = [
   "splitEE=2=[,]",
   "repFirstNone=abc",
   "repRun=true repLit=axby",
+  // The scratch-reuse pin: the same rows the battery appends, asserted
+  // here because the probes re-run the whole driver.
+  "reuse snapshot=1",
+  "reuse isMatch20=20 hits=20",
+  "reuse find20=80 groups=40",
+  "reuse findAll20=160 pieces=60",
+  "reuse repFirstNone20=40 same=20",
+  "reuse liveFlat=true snapLen=1",
 ].join("\n") + "\n";
 
 // std/regex's leak law, stated in one raw probe: compile, isMatch, find
@@ -1159,11 +1167,10 @@ fn main() -> i32 {
     hay += "2026-12-17T10:15:04Z INFO user=kim status=200 x\\n";
     i += 1;
   }
-  let mut re = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex.compile("(\\\\w+)=(\\\\w+)") {
-    Result.Ok(r) => { re = r; }
+  let re = match regex.compile("(\\\\w+)=(\\\\w+)") {
+    Result.Ok(r) => { r }
     Result.Err(_) => { return 1; }
-  }
+  };
   if !regex.isMatch(re, hay) { return 2; }
   match regex.find(re, hay) {
     Option.Some(m) => {
@@ -1178,11 +1185,10 @@ fn main() -> i32 {
   }
   let ms = regex.findAll(re, hay);
   if ms.len() != 200 { return 6; }
-  let mut sep = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex.compile("=") {
-    Result.Ok(r) => { sep = r; }
+  let sep = match regex.compile("=") {
+    Result.Ok(r) => { r }
     Result.Err(_) => { return 7; }
-  }
+  };
   let parts = regex.split(sep, hay);
   if parts.len() != 201 { return 8; }
   let mut rep = "";
@@ -1193,11 +1199,10 @@ fn main() -> i32 {
   if text.indexOf(rep, "kim=user").unwrapOr(-1) != 26 { return 10; }
   // The catastrophic-backtracking shape a backtracking engine dreads,
   // answered in the same linear pass (and correctly false).
-  let mut evil = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex.compile("(a+)+$") {
-    Result.Ok(r) => { evil = r; }
+  let evil = match regex.compile("(a+)+$") {
+    Result.Ok(r) => { r }
     Result.Err(_) => { return 11; }
-  }
+  };
   if regex.isMatch(evil, hay) { return 12; }
   0
 }

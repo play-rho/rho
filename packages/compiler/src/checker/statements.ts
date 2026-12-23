@@ -84,6 +84,11 @@ return class extends Base {
       case "DeferStmt":
         return this.checkDeferStmt(stmt);
       case "ExprStmt": {
+        // The await position law: an expression statement's whole expression
+        // (optionally under '?') may be an await of an async fn or async
+        // extern call. The pre-approval is the checker's record of the
+        // position; checkAwait refuses an await anywhere else.
+        this.noteAwaitStatementShape(stmt.expr);
         const type = this.checkExpr(stmt.expr, undefined);
         return type;
       }
@@ -104,6 +109,19 @@ return class extends Base {
    * the exits, not at the defer — both refuse, naming the fix.
    */
   checkDeferStmt(stmt: DeferStmt): RhoType {
+    // The defer law holds per wasm frame; an async fn's suspension ends the
+    // step's frame and the resumption runs in a new one, so a registration
+    // made before an await would neither fire on time nor carry its captured
+    // operands across. Refused until the state machine carries its own defer
+    // replay through the frame.
+    if (this.fnCtx?.sig?.async === true) {
+      this.error(
+        "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
+        stmt.span,
+        "E0255",
+      );
+      return this.ctx.unit;
+    }
     const inner = stmt.stmt;
     let call: CallExpr | undefined;
     if (inner.kind === "ExprStmt") {
@@ -186,6 +204,11 @@ return class extends Base {
       return this.ctx.unit;
     }
 
+    // The await position law: the initializer's whole expression (optionally
+    // under '?') may be an await in an async fn's body. The pre-approval
+    // lands before the initializer checks, so checkAwait sees the recorded
+    // position when it walks the await node.
+    this.noteAwaitStatementShape(stmt.init);
     const initType = this.checkExpr(stmt.init, annotated);
     const bindingType = annotated ?? initType;
     if (annotated !== undefined) {
@@ -204,6 +227,10 @@ return class extends Base {
     }
     this.localTypes.set(stmt, bindingType);
     this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
+    // The async census: the binding's id maps to its node, so the body-end
+    // plan knows which slots the save must skip (moved by a capture or an
+    // await) and which futures this body bound.
+    this.noteAsyncLetBinding(stmt, this.scope[this.scope.length - 1]!.get(stmt.name)!);
     // A slice binding inherits the view's owner scope, so every later
     // re-slice or copy through it compares against the ROOT owner's scope
     // (the outlives law holds through the whole view chain, not just one
@@ -716,6 +743,14 @@ return class extends Base {
   }
 
   checkAssignStmt(stmt: AssignStmt): RhoType {
+    // The await position law: the whole right side (optionally under '?')
+    // may be an await in an async fn's body — a plain binding target only
+    // (a field or index target has no async write shape in the first cut).
+    if (stmt.target.kind === "VarTarget") {
+      this.noteAwaitStatementShape(stmt.value);
+    } else {
+      this.noteAwaitStatementShape({ kind: "ErrorExpr", span: stmt.value.span });
+    }
     // A compound assignment READS the current value: on an unassigned
     // deferred binding that is a use before the first assignment — checked
     // before the mutability law, whose immutable message would point at the
@@ -1102,6 +1137,12 @@ return class extends Base {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
+    // An extern handle's property write (item 80): the class's declared
+    // setters — resolved and recorded for the lowerer's extern path, the
+    // write carrying the receiver borrowed and the value moved.
+    if (objectType.kind === "handle") {
+      return this.checkHandleSetter(stmt, objectType);
+    }
     // Tuples are immutable: no field-by-field assignment, even on a `let mut`
     // tuple. A new tuple replaces the old one whole.
     if (objectType.kind === "struct" && objectType.def.isTuple) {
@@ -1394,6 +1435,20 @@ return class extends Base {
       // caller-scope law: the owner argument was a binding, frozen against
       // mutation at the call, and its scope contains the loop.
       return iterType.def.slice.elem;
+    }
+    if (iterType.kind === "handle" && iterType.def.dynamic === true) {
+      // `for v in d` over a dynamic (item 132): the streaming walk is the
+      // one surface piece not yet landed — the loop's iterator shape must
+      // clear the disposal walk (the loop-carried dynamic slots are the
+      // shape the RC pass has not proven) before the language admits it.
+      // The refusal names the working spelling: pull the steps through the
+      // surface directly (has + get + an index counter).
+      this.error(
+        "cannot iterate a value of type 'dynamic' yet — the streaming walk is not landed; read the elements through the surface instead ('d.has(\"0\")', 'd.get(\"0\")', 'd.get(\"length\")') or take the host's array as a boundary Array[T] parameter",
+        expr.span,
+        "E0204",
+      );
+      return { kind: "error" };
     }
     if (iterType.kind === "bytes") {
       return this.ctx.byte;
@@ -1881,6 +1936,12 @@ return class extends Base {
     const activeSliceReturn = this.fnCtx?.sliceReturn;
     if (activeSliceReturn !== undefined) {
       sig.sliceReturnOwnerParams = activeSliceReturn.ownerParams;
+    }
+    // The async fn's end-of-body pass: the frame plan (spills, await sites,
+    // memo fields) lands while the scope stack still resolves names, and the
+    // W0214 scan runs over the future bindings the body never awaited.
+    if (sig.async === true) {
+      this.finishAsyncBody(decl, sig);
     }
     this.fnCtx = undefined;
     this.currentModule = prevModule;

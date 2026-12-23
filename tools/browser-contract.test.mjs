@@ -67,7 +67,10 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { diskModuleResolver } from "../packages/compiler/dist/test/disk-module-resolver.js";
 import { readFileSync } from "node:fs";
-import { opfsFileRootImports, wasiFileRootImports } from "../packages/runtime/dist/index.js";
+import {
+  opfsFileRootImports,
+  wasiFileRootImports,
+} from "../packages/runtime/dist/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
 import { wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
 
@@ -91,6 +94,7 @@ import {
   EMPTY_IMPORT_OPS,
   FLOAT_ROWS,
   floatsWasm,
+  ASYNC_GLUE_RUNNER,
   GLUE_RUNNER,
   i32,
   instancesWasm,
@@ -109,8 +113,8 @@ import {
   trapWasm,
   TWO_INSTANCE_OPS,
   VARIADIC_GLUE_RUNNER,
+  WORKER_GLUE_RUNNER,
 } from "./browser-contract-corpus.mjs";
-
 
 // --- The page-side runner ---------------------------------------------------
 //
@@ -241,7 +245,9 @@ describe("browser contract: module surface in Chrome", () => {
   // machine has none.
   const executable = findBrowser();
   const skip =
-    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
   let browser;
 
   before(async () => {
@@ -267,15 +273,19 @@ describe("browser contract: module surface in Chrome", () => {
     }
   }
 
-  it("every boundary i32/i64 export call returns the exact JS-mirror value", { skip }, async () => {
-    const { page, report } = await runOps([intsWasm], callPlan(INT_ROWS));
-    try {
-      assertCallRows(INT_ROWS, report, "ints");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-    }
-  });
+  it(
+    "every boundary i32/i64 export call returns the exact JS-mirror value",
+    { skip },
+    async () => {
+      const { page, report } = await runOps([intsWasm], callPlan(INT_ROWS));
+      try {
+        assertCallRows(INT_ROWS, report, "ints");
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   it(
     "every boundary f32/f64 export call returns the value-exact result (NaN, signed zero, subnormals, f32 max)",
@@ -291,15 +301,19 @@ describe("browser contract: module surface in Chrome", () => {
     },
   );
 
-  it("every boundary byte/bool export call and the unit result mirror the JS ABI", { skip }, async () => {
-    const { page, report } = await runOps([smallWasm], callPlan(SMALL_ROWS));
-    try {
-      assertCallRows(SMALL_ROWS, report, "byte/bool/unit");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-    }
-  });
+  it(
+    "every boundary byte/bool export call and the unit result mirror the JS ABI",
+    { skip },
+    async () => {
+      const { page, report } = await runOps([smallWasm], callPlan(SMALL_ROWS));
+      try {
+        assertCallRows(SMALL_ROWS, report, "byte/bool/unit");
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   it(
     "an out-of-bounds export call throws exactly a WebAssembly.RuntimeError and leaves the same kind-1 record Node reads",
@@ -325,7 +339,13 @@ describe("browser contract: module surface in Chrome", () => {
       // The Chrome leg: call + record read interleaved, one page.
       const ops = [{ op: "inst", mod: 0 }];
       for (const arg of TRAP_ARGS) {
-        ops.push({ op: "call", inst: 0, fn: "raw", args: [i32(arg)], res: "i32" });
+        ops.push({
+          op: "call",
+          inst: 0,
+          fn: "raw",
+          args: [i32(arg)],
+          res: "i32",
+        });
         ops.push({ op: "record", inst: 0 });
       }
       // One clean call after the traps: the instance must still compute.
@@ -333,10 +353,18 @@ describe("browser contract: module surface in Chrome", () => {
 
       const { page, report } = await runOps([trapWasm], ops);
       try {
-        assert.deepEqual(report[0].imports, [], "the trap module declares no imports");
+        assert.deepEqual(
+          report[0].imports,
+          [],
+          "the trap module declares no imports",
+        );
         const calls = report.filter((e) => e.op === "call");
         const records = report.filter((e) => e.op === "record");
-        assert.equal(records.length, TRAP_ARGS.length, "one record read per trap");
+        assert.equal(
+          records.length,
+          TRAP_ARGS.length,
+          "one record read per trap",
+        );
         TRAP_ARGS.forEach((arg, k) => {
           const call = calls[k];
           assert.equal(call.fn, "raw", "call order must follow the plan");
@@ -346,14 +374,25 @@ describe("browser contract: module surface in Chrome", () => {
             true,
             `raw(${arg}) must be exactly a WebAssembly.RuntimeError, got ${call.name}`,
           );
-          assert.equal(call.name, "RuntimeError", `raw(${arg}) error constructor name`);
+          assert.equal(
+            call.name,
+            "RuntimeError",
+            `raw(${arg}) error constructor name`,
+          );
           const record = records[k].record;
           const node = nodeRows[k];
           assert.ok(node.trapped, `the Node leg must trap for raw(${arg}) too`);
-          assert.equal(record.kind, TRAP_KIND_INDEX_OOB, `kind after raw(${arg})`);
+          assert.equal(
+            record.kind,
+            TRAP_KIND_INDEX_OOB,
+            `kind after raw(${arg})`,
+          );
           assert.equal(record.index, arg | 0, `index after raw(${arg})`);
           assert.equal(record.length, 2, `length after raw(${arg})`);
-          assert.ok(record.offset > 0, "the record carries the access's source offset");
+          assert.ok(
+            record.offset > 0,
+            "the record carries the access's source offset",
+          );
           assert.deepEqual(
             record,
             node.record,
@@ -372,7 +411,11 @@ describe("browser contract: module surface in Chrome", () => {
         // The clean call after the traps still computes, and does not move
         // the live count (elem(7) reads index 7 & 3 = 3, the fourth element).
         const clean = calls[TRAP_ARGS.length];
-        assert.equal(clean.trap, false, "elem(7) must not trap after the traps");
+        assert.equal(
+          clean.trap,
+          false,
+          "elem(7) must not trap after the traps",
+        );
         assert.equal(decodeResult(clean.result), 40, "elem(7) after traps");
         assert.equal(
           clean.live,
@@ -386,160 +429,296 @@ describe("browser contract: module surface in Chrome", () => {
     },
   );
 
-  it("two instances of one module in one page keep independent heaps and leak counters", { skip }, async () => {
-    const { page, report } = await runOps([instancesWasm], TWO_INSTANCE_OPS);
-    try {
-      const at = (key) => {
-        const entry = report.find((e) => e.key === key);
-        assert.ok(entry, `missing report entry ${key}`);
-        return entry;
-      };
-      assert.deepEqual(at("instA").imports, [], "the library build declares no imports");
-      assert.deepEqual(at("instB").imports, [], "so does the second instance");
-      assert.equal(at("bytesA0").bytes, PAGE_BYTES, "a starts at 1 page");
-      assert.equal(at("bytesB0").bytes, PAGE_BYTES, "b starts at 1 page");
-      assert.equal(decodeResult(at("incA0").result), 42, "a computes before any growth");
-      assert.equal(decodeResult(at("incB0").result), 42, "b computes before any growth");
+  it(
+    "two instances of one module in one page keep independent heaps and leak counters",
+    { skip },
+    async () => {
+      const { page, report } = await runOps([instancesWasm], TWO_INSTANCE_OPS);
+      try {
+        const at = (key) => {
+          const entry = report.find((e) => e.key === key);
+          assert.ok(entry, `missing report entry ${key}`);
+          return entry;
+        };
+        assert.deepEqual(
+          at("instA").imports,
+          [],
+          "the library build declares no imports",
+        );
+        assert.deepEqual(
+          at("instB").imports,
+          [],
+          "so does the second instance",
+        );
+        assert.equal(at("bytesA0").bytes, PAGE_BYTES, "a starts at 1 page");
+        assert.equal(at("bytesB0").bytes, PAGE_BYTES, "b starts at 1 page");
+        assert.equal(
+          decodeResult(at("incA0").result),
+          42,
+          "a computes before any growth",
+        );
+        assert.equal(
+          decodeResult(at("incB0").result),
+          42,
+          "b computes before any growth",
+        );
 
-      // Instance A churns its heap far past the first page (200000 x i64
-      // elements); instance B has not run anything and must stay tiny.
-      assert.equal(decodeResult(at("sumToA").result), 20000100000n, "a's checksum of 1..200000");
-      assert.ok(at("bytesA1").bytes > PAGE_BYTES, "a's heap should have grown past one page");
-      assert.equal(at("bytesB1").bytes, PAGE_BYTES, "b's heap must not move while a grows");
-      assert.equal(decodeResult(at("sumToB").result), 6n, "b computes on its own heap");
+        // Instance A churns its heap far past the first page (200000 x i64
+        // elements); instance B has not run anything and must stay tiny.
+        assert.equal(
+          decodeResult(at("sumToA").result),
+          20000100000n,
+          "a's checksum of 1..200000",
+        );
+        assert.ok(
+          at("bytesA1").bytes > PAGE_BYTES,
+          "a's heap should have grown past one page",
+        );
+        assert.equal(
+          at("bytesB1").bytes,
+          PAGE_BYTES,
+          "b's heap must not move while a grows",
+        );
+        assert.equal(
+          decodeResult(at("sumToB").result),
+          6n,
+          "b computes on its own heap",
+        );
 
-      // Traps strand one array each: a leaks two, b one — the counters are
-      // per instance, and so are the trap records.
-      for (const key of ["trapA1", "trapA2", "trapB1"]) {
-        const entry = at(key);
-        assert.equal(entry.trap, true, `${key} must trap`);
-        assert.equal(entry.isWasmRuntimeError, true, `${key} must be a WebAssembly.RuntimeError`);
+        // Traps strand one array each: a leaks two, b one — the counters are
+        // per instance, and so are the trap records.
+        for (const key of ["trapA1", "trapA2", "trapB1"]) {
+          const entry = at(key);
+          assert.equal(entry.trap, true, `${key} must trap`);
+          assert.equal(
+            entry.isWasmRuntimeError,
+            true,
+            `${key} must be a WebAssembly.RuntimeError`,
+          );
+        }
+        assert.equal(at("trapA1").live, 1, "a's first stranded array");
+        assert.equal(at("trapA2").live, 2, "a's second stranded array");
+        assert.equal(
+          at("trapB1").live,
+          1,
+          "b's stranded array, separate counter",
+        );
+        assert.equal(
+          at("recordA").record.kind,
+          TRAP_KIND_INDEX_OOB,
+          "a's record kind",
+        );
+        assert.equal(at("recordA").record.index, 9, "a's record index");
+        assert.equal(at("recordA").record.length, 2, "a's record length");
+        assert.equal(
+          at("recordB").record.index,
+          -1,
+          "b's record is its own, not a's",
+        );
+
+        // B grows explicitly; A's footprint stays exactly what it was.
+        assert.equal(at("growB").grown, 1, "b grew from one page");
+        assert.equal(
+          at("bytesB2").bytes,
+          2 * PAGE_BYTES,
+          "b now owns two pages",
+        );
+        assert.equal(
+          at("bytesA2").bytes,
+          at("bytesA1").bytes,
+          "a's heap is untouched by b's growth",
+        );
+        assert.equal(
+          decodeResult(at("incA1").result),
+          42,
+          "a still computes next to the grown b",
+        );
+        assert.equal(
+          decodeResult(at("incB1").result),
+          42,
+          "b still computes on its bigger heap",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
       }
-      assert.equal(at("trapA1").live, 1, "a's first stranded array");
-      assert.equal(at("trapA2").live, 2, "a's second stranded array");
-      assert.equal(at("trapB1").live, 1, "b's stranded array, separate counter");
-      assert.equal(at("recordA").record.kind, TRAP_KIND_INDEX_OOB, "a's record kind");
-      assert.equal(at("recordA").record.index, 9, "a's record index");
-      assert.equal(at("recordA").record.length, 2, "a's record length");
-      assert.equal(at("recordB").record.index, -1, "b's record is its own, not a's");
+    },
+  );
 
-      // B grows explicitly; A's footprint stays exactly what it was.
-      assert.equal(at("growB").grown, 1, "b grew from one page");
-      assert.equal(at("bytesB2").bytes, 2 * PAGE_BYTES, "b now owns two pages");
-      assert.equal(at("bytesA2").bytes, at("bytesA1").bytes, "a's heap is untouched by b's growth");
-      assert.equal(decodeResult(at("incA1").result), 42, "a still computes next to the grown b");
-      assert.equal(decodeResult(at("incB1").result), 42, "b still computes on its bigger heap");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-    }
-  });
+  it(
+    "a module without I/O loads with the empty import object",
+    { skip },
+    async () => {
+      const { page, report } = await runOps(
+        [quietWasm, allocWasm, libWasm],
+        EMPTY_IMPORT_OPS,
+      );
+      try {
+        const at = (key) => {
+          const entry = report.find((e) => e.key === key);
+          assert.ok(entry, `missing report entry ${key}`);
+          return entry;
+        };
+        // The quiet unit-main program: the full export surface of a
+        // main-and-nothing-else build, loaded with the literal `{}`.
+        assert.deepEqual(
+          at("quietInst").imports,
+          [],
+          "a quiet unit-main module declares no imports",
+        );
+        assert.deepEqual(
+          at("quietInst").exports,
+          [
+            "memory:memory",
+            "function:__rho_live_objects",
+            "function:__rho_trap_leaked",
+            "function:rho_trap",
+            "function:__rho_stats_allocs",
+            "function:__rho_stats_frees",
+            "function:__rho_stats_live_bytes",
+            "function:__rho_stats_high_water",
+            "function:__rho_stats_pages",
+            "function:__rho_stats_hist",
+            "function:main",
+            "function:_start",
+          ],
+          "the quiet program's export surface",
+        );
+        assert.equal(
+          decodeResult(at("quietMain").result),
+          undefined,
+          "unit main",
+        );
+        assert.equal(
+          at("quietMain").live,
+          0,
+          "quiet main leaves nothing behind",
+        );
+        // An allocating-but-quiet program: allocation is served by the
+        // module's own heap, no import needed.
+        assert.deepEqual(
+          at("allocInst").imports,
+          [],
+          "an allocating-but-quiet module still imports nothing",
+        );
+        assert.equal(
+          decodeResult(at("allocMain").result),
+          undefined,
+          "unit main, allocating shape",
+        );
+        assert.equal(
+          at("allocMain").live,
+          0,
+          "the arrays main built are dropped by the time it returns",
+        );
+        // A library build (no main at all): the plain-library shape.
+        assert.deepEqual(
+          at("libInst").imports,
+          [],
+          "the library build declares no imports",
+        );
+        assert.deepEqual(
+          at("libInst").exports,
+          [
+            "memory:memory",
+            "function:__rho_live_objects",
+            "function:__rho_trap_leaked",
+            "function:rho_trap",
+            "function:__rho_stats_allocs",
+            "function:__rho_stats_frees",
+            "function:__rho_stats_live_bytes",
+            "function:__rho_stats_high_water",
+            "function:__rho_stats_pages",
+            "function:__rho_stats_hist",
+            "function:add",
+          ],
+          "the library's export surface",
+        );
+        assert.equal(
+          decodeResult(at("libAdd").result),
+          5,
+          "add(2, 3) in the page",
+        );
+        assert.equal(
+          at("libAdd").live,
+          0,
+          "the add call balances to zero live objects",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
-  it("a module without I/O loads with the empty import object", { skip }, async () => {
-    const { page, report } = await runOps([quietWasm, allocWasm, libWasm], EMPTY_IMPORT_OPS);
-    try {
-      const at = (key) => {
-        const entry = report.find((e) => e.key === key);
-        assert.ok(entry, `missing report entry ${key}`);
-        return entry;
-      };
-      // The quiet unit-main program: the full export surface of a
-      // main-and-nothing-else build, loaded with the literal `{}`.
-      assert.deepEqual(at("quietInst").imports, [], "a quiet unit-main module declares no imports");
-      assert.deepEqual(
-        at("quietInst").exports,
-        [
-          "memory:memory",
-          "function:__rho_live_objects",
-          "function:__rho_trap_leaked",
-          "function:rho_trap",
-          "function:__rho_stats_allocs",
-          "function:__rho_stats_frees",
-          "function:__rho_stats_live_bytes",
-          "function:__rho_stats_high_water",
-          "function:__rho_stats_pages",
-          "function:__rho_stats_hist",
-          "function:main",
-          "function:_start",
-        ],
-        "the quiet program's export surface",
-      );
-      assert.equal(decodeResult(at("quietMain").result), undefined, "unit main");
-      assert.equal(at("quietMain").live, 0, "quiet main leaves nothing behind");
-      // An allocating-but-quiet program: allocation is served by the
-      // module's own heap, no import needed.
-      assert.deepEqual(
-        at("allocInst").imports,
-        [],
-        "an allocating-but-quiet module still imports nothing",
-      );
-      assert.equal(decodeResult(at("allocMain").result), undefined, "unit main, allocating shape");
-      assert.equal(at("allocMain").live, 0, "the arrays main built are dropped by the time it returns");
-      // A library build (no main at all): the plain-library shape.
-      assert.deepEqual(at("libInst").imports, [], "the library build declares no imports");
-      assert.deepEqual(
-        at("libInst").exports,
-        [
-          "memory:memory",
-          "function:__rho_live_objects",
-          "function:__rho_trap_leaked",
-          "function:rho_trap",
-          "function:__rho_stats_allocs",
-          "function:__rho_stats_frees",
-          "function:__rho_stats_live_bytes",
-          "function:__rho_stats_high_water",
-          "function:__rho_stats_pages",
-          "function:__rho_stats_hist",
-          "function:add",
-        ],
-        "the library's export surface",
-      );
-      assert.equal(decodeResult(at("libAdd").result), 5, "add(2, 3) in the page");
-      assert.equal(at("libAdd").live, 0, "the add call balances to zero live objects");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-    }
-  });
-
-  it("a status-returning main rejects the empty import object and runs under a one-function host", { skip }, async () => {
-    const { page, report } = await runOps([statusWasm], STATUS_OPS);
-    try {
-      const at = (key) => {
-        const entry = report.find((e) => e.key === key);
-        assert.ok(entry, `missing report entry ${key}`);
-        return entry;
-      };
-      // `fn main() -> i32` carries a `_start` wrapper that needs proc_exit,
-      // so `{}` must be rejected. The JS API's rejection for a missing
-      // import shape is a TypeError — not a LinkError, which is for
-      // present-but-mismatched imports — and Node's V8 throws the very
-      // same constructor and message, so this pins the cross-engine fact.
-      const rejected = at("rejectEmpty");
-      assert.equal(rejected.failed, true, "the empty import object must be rejected");
-      assert.equal(rejected.isTypeError, true, "a missing import is rejected with a TypeError");
-      assert.equal(rejected.isWasmLinkError, false, "not a LinkError: the import is missing, not mismatched");
-      // The message names the missing namespace (the whole `proc_exit`
-      // host is absent, so the function name is not spelled out) — the
-      // exact same message Node's V8 throws.
-      assert.match(
-        rejected.message,
-        /Import #0 "wasi_snapshot_preview1"/,
-        `the error must name the missing namespace: ${rejected.message}`,
-      );
-      // The minimal host — a proc_exit shim and nothing else — suffices.
-      assert.deepEqual(
-        at("shimInst").imports,
-        [{ module: "wasi_snapshot_preview1", name: "proc_exit", kind: "function" }],
-        "the module declares exactly that one import",
-      );
-      assert.equal(decodeResult(at("shimMain").result), 7, "main() computes under the minimal host");
-      assert.equal(at("shimMain").live, 0, "and balances to zero live objects");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-    }
-  });
+  it(
+    "a status-returning main rejects the empty import object and runs under a one-function host",
+    { skip },
+    async () => {
+      const { page, report } = await runOps([statusWasm], STATUS_OPS);
+      try {
+        const at = (key) => {
+          const entry = report.find((e) => e.key === key);
+          assert.ok(entry, `missing report entry ${key}`);
+          return entry;
+        };
+        // `fn main() -> i32` carries a `_start` wrapper that needs proc_exit,
+        // so `{}` must be rejected. The JS API's rejection for a missing
+        // import shape is a TypeError — not a LinkError, which is for
+        // present-but-mismatched imports — and Node's V8 throws the very
+        // same constructor and message, so this pins the cross-engine fact.
+        const rejected = at("rejectEmpty");
+        assert.equal(
+          rejected.failed,
+          true,
+          "the empty import object must be rejected",
+        );
+        assert.equal(
+          rejected.isTypeError,
+          true,
+          "a missing import is rejected with a TypeError",
+        );
+        assert.equal(
+          rejected.isWasmLinkError,
+          false,
+          "not a LinkError: the import is missing, not mismatched",
+        );
+        // The message names the missing namespace (the whole `proc_exit`
+        // host is absent, so the function name is not spelled out) — the
+        // exact same message Node's V8 throws.
+        assert.match(
+          rejected.message,
+          /Import #0 "wasi_snapshot_preview1"/,
+          `the error must name the missing namespace: ${rejected.message}`,
+        );
+        // The minimal host — a proc_exit shim and nothing else — suffices.
+        assert.deepEqual(
+          at("shimInst").imports,
+          [
+            {
+              module: "wasi_snapshot_preview1",
+              name: "proc_exit",
+              kind: "function",
+            },
+          ],
+          "the module declares exactly that one import",
+        );
+        assert.equal(
+          decodeResult(at("shimMain").result),
+          7,
+          "main() computes under the minimal host",
+        );
+        assert.equal(
+          at("shimMain").live,
+          0,
+          "and balances to zero live objects",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    },
+  );
 });
 
 // ===========================================================================
@@ -562,7 +741,9 @@ const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 describe("browser contract: the generated web glue with rich externs in Chrome", () => {
   const executable = findBrowser();
   const skip =
-    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
   let browser;
 
   before(async () => {
@@ -574,63 +755,184 @@ describe("browser contract: the generated web glue with rich externs in Chrome",
     await browser?.close();
   });
 
-  it("a rich extern round-trips through the glue: decoded param in, allocated result out, clean heap", { skip }, async () => {
-    const source = [
-      'extern "env" fn shout(s: string) -> i32;',
-      'extern "env" fn fetch(b: Bytes) -> Bytes;',
-      'extern "env" fn flip(t: bool) -> bool;',
-      "pub fn drive(s: string) -> string {",
-      "  let n = shout(s);",
-      "  let got = fetch(Bytes.new());",
-      "  if !flip(n == s.len()) { return \"\"; }",
-      "  let mut out = \"\";",
-      "  let mut i = 0;",
-      "  while i < got.len() {",
-      '    out = out + "${(got.get(i) as byte) as char}";',
-      "    i += 1;",
-      "  }",
-      "  out",
-      "}",
-      "fn main() -> i32 { 0 }",
-      "",
-    ].join("\n");
-    const compiled = compileOk(source);
-    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
-      module: imp.module,
-      name: imp.name,
-      kind: imp.kind,
-    }));
-    const generated = generateGlue(compiled, imports);
-    assert.ok(generated !== undefined, "the glue generates");
-    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
-    // A blob module has no origin of its own and an about:blank page is an
-    // opaque origin that refuses the fetch — the page opens on a loopback
-    // HTTP origin (the blob URLs then import against a real origin).
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { "content-type": "text/html" });
-      response.end("<!doctype html><title>rho glue</title>");
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
-    try {
-      const report = await page.evaluate(
-        `(${GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+  it(
+    "a rich extern round-trips through the glue: decoded param in, allocated result out, clean heap",
+    { skip },
+    async () => {
+      const source = [
+        'extern "env" fn shout(s: string) -> i32;',
+        'extern "env" fn fetch(b: Bytes) -> Bytes;',
+        'extern "env" fn flip(t: bool) -> bool;',
+        "pub fn drive(s: string) -> string {",
+        "  let n = shout(s);",
+        "  let got = fetch(Bytes.new());",
+        '  if !flip(n == s.len()) { return ""; }',
+        '  let mut out = "";',
+        "  let mut i = 0;",
+        "  while i < got.len() {",
+        '    out = out + "${(got.get(i) as byte) as char}";',
+        "    i += 1;",
+        "  }",
+        "  out",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const compiled = compileOk(source);
+      const imports = WebAssembly.Module.imports(
+        await WebAssembly.compile(compiled.slice()),
+      ).map((imp) => ({
+        module: imp.module,
+        name: imp.name,
+        kind: imp.kind,
+      }));
+      const generated = generateGlue(compiled, imports);
+      assert.ok(generated !== undefined, "the glue generates");
+      const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
+        "base64",
       );
-      assert.equal(report.out, "rho", "the fetched payload crossed back as the string result");
-      assert.equal(report.seen, "h\u00e9llo", "the string parameter arrived decoded, multi-byte intact");
-      assert.equal(report.live, 0, "the borrowed parameter and the allocated result balanced");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-      await new Promise((resolve) => server.close(resolve));
-    }
+      // A blob module has no origin of its own and an about:blank page is an
+      // opaque origin that refuses the fetch — the page opens on a loopback
+      // HTTP origin (the blob URLs then import against a real origin).
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end("<!doctype html><title>rho glue</title>");
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const page = await browser.open({
+        url: `http://127.0.0.1:${server.address().port}/`,
+      });
+      try {
+        const report = await page.evaluate(
+          `(${GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+        );
+        assert.equal(
+          report.out,
+          "rho",
+          "the fetched payload crossed back as the string result",
+        );
+        assert.equal(
+          report.seen,
+          "h\u00e9llo",
+          "the string parameter arrived decoded, multi-byte intact",
+        );
+        assert.equal(
+          report.live,
+          0,
+          "the borrowed parameter and the allocated result balanced",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  );
+});
+
+describe("browser contract: the exported async fn's Promise face in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
   });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it(
+    "an exported async fn answers a Promise the page awaits: sync completion, a pending resolve, a string answer, leak-free",
+    { skip },
+    async () => {
+      const source = [
+        'extern "env" async fn work(n: i32) -> i32;',
+        "",
+        "pub async fn load(n: i32) -> i32 {",
+        "  let r = await work(n);",
+        "  match r {",
+        "    Result.Ok(v) => v + 10,",
+        "    Result.Err(_) => 0 - 1,",
+        "  }",
+        "}",
+        "",
+        "pub async fn five() -> i32 {",
+        "  5",
+        "}",
+        "",
+        "pub async fn greet() -> string {",
+        '  "hello from rho"',
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const compiled = compileOk(source);
+      const imports = WebAssembly.Module.imports(
+        await WebAssembly.compile(compiled.slice()),
+      ).map((imp) => ({
+        module: imp.module,
+        name: imp.name,
+        kind: imp.kind,
+      }));
+      const generated = generateGlue(compiled, imports);
+      assert.ok(generated !== undefined, "the glue generates");
+      const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
+        "base64",
+      );
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end("<!doctype html><title>rho async glue</title>");
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const page = await browser.open({
+        url: `http://127.0.0.1:${server.address().port}/`,
+      });
+      try {
+        const report = await page.evaluate(
+          `(${ASYNC_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+        );
+        assert.equal(
+          report.quick,
+          5,
+          "a machine that completed inside the entry settled on the watch call",
+        );
+        assert.equal(
+          report.answered,
+          25,
+          "the pending machine's resolve delivered through the Promise",
+        );
+        assert.equal(
+          report.text,
+          "hello from rho",
+          "the string answer decoded from the host-owned pointer",
+        );
+        assert.equal(
+          report.live,
+          0,
+          "the face is leak-free: the answers released, the frames settled",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  );
 });
 
 describe("browser contract: the variadic export's glue in Chrome", () => {
   const executable = findBrowser();
   const skip =
-    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
   let browser;
 
   before(async () => {
@@ -642,68 +944,207 @@ describe("browser contract: the variadic export's glue in Chrome", () => {
     await browser?.close();
   });
 
-  it("a variadic export's JS rest parameter gathers the tail through the glue, clean heap", { skip }, async () => {
-    const source = [
-      "#[export]",
-      "pub fn total(a: i32, rest: i32...) -> i32 {",
-      "  let mut acc = a;",
-      "  for v in rest {",
-      "    acc += v;",
-      "  }",
-      "  acc",
-      "}",
-      "",
-      "#[export]",
-      "pub fn word(parts: char...) -> string {",
-      "  let mut out = \"\";",
-      "  let mut i = 0;",
-      "  while i < parts.len() {",
-      "    out = out + \"${parts.get(i)}\";",
-      "    i += 1;",
-      "  }",
-      "  out",
-      "}",
-      "",
-      "fn main() -> i32 { 0 }",
-      "",
-    ].join("\n");
-    const compiled = compileOk(source);
-    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
-      module: imp.module,
-      name: imp.name,
-      kind: imp.kind,
-    }));
-    const generated = generateGlue(compiled, imports);
-    assert.ok(generated !== undefined, "the glue generates");
-    // The glue spells the JS rest parameter; the raw d.ts keeps the
-    // gathered-array row (the pointer law's row, for direct hosts).
-    assert.match(generated.js, /const total = \(arg0, \.\.\.arg1\) =>/);
-    assert.match(generated.dts, /total\(a: number, \.\.\.rest: number\[\] \| Int32Array\): number;/);
-    assert.match(generated.dts, /word\(\.\.\.parts: number\[\] \| Uint32Array\): string;/);
-    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
-    // A blob module imports against a real origin, so the page opens on a
-    // loopback HTTP origin (the GLUE_RUNNER test's same mechanics).
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { "content-type": "text/html" });
-      response.end("<!doctype html><title>rho variadic glue</title>");
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
-    try {
-      const report = await page.evaluate(
-        `(${VARIADIC_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+  it(
+    "a variadic export's JS rest parameter gathers the tail through the glue, clean heap",
+    { skip },
+    async () => {
+      const source = [
+        "#[export]",
+        "pub fn total(a: i32, rest: i32...) -> i32 {",
+        "  let mut acc = a;",
+        "  for v in rest {",
+        "    acc += v;",
+        "  }",
+        "  acc",
+        "}",
+        "",
+        "#[export]",
+        "pub fn word(parts: char...) -> string {",
+        '  let mut out = "";',
+        "  let mut i = 0;",
+        "  while i < parts.len() {",
+        '    out = out + "${parts.get(i)}";',
+        "    i += 1;",
+        "  }",
+        "  out",
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const compiled = compileOk(source);
+      const imports = WebAssembly.Module.imports(
+        await WebAssembly.compile(compiled.slice()),
+      ).map((imp) => ({
+        module: imp.module,
+        name: imp.name,
+        kind: imp.kind,
+      }));
+      const generated = generateGlue(compiled, imports);
+      assert.ok(generated !== undefined, "the glue generates");
+      // The glue spells the JS rest parameter; the raw d.ts keeps the
+      // gathered-array row (the pointer law's row, for direct hosts).
+      assert.match(generated.js, /const total = \(arg0, \.\.\.arg1\) =>/);
+      assert.match(
+        generated.dts,
+        /total\(a: number, \.\.\.rest: readonly number\[\] \| Int32Array\): number;/,
       );
-      assert.equal(report.fixed, 16, "10 + 1 + 2 + 3 — the rest gathered beside the fixed head");
-      assert.equal(report.empty, 10, "an omitted tail is an empty rest");
-      assert.equal(report.typed, 106, "an Int32Array spread rides the same rest parameter");
-      assert.equal(report.joined, "abc", "char rest elements cross decoded into the string result");
-      assert.equal(report.live, 0, "the gathered arrays balanced");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-      await new Promise((resolve) => server.close(resolve));
-    }
+      assert.match(
+        generated.dts,
+        /word\(\.\.\.parts: readonly number\[\] \| Uint32Array\): string;/,
+      );
+      const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
+        "base64",
+      );
+      // A blob module imports against a real origin, so the page opens on a
+      // loopback HTTP origin (the GLUE_RUNNER test's same mechanics).
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end("<!doctype html><title>rho variadic glue</title>");
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const page = await browser.open({
+        url: `http://127.0.0.1:${server.address().port}/`,
+      });
+      try {
+        const report = await page.evaluate(
+          `(${VARIADIC_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+        );
+        assert.equal(
+          report.fixed,
+          16,
+          "10 + 1 + 2 + 3 — the rest gathered beside the fixed head",
+        );
+        assert.equal(report.empty, 10, "an omitted tail is an empty rest");
+        assert.equal(
+          report.typed,
+          106,
+          "an Int32Array spread rides the same rest parameter",
+        );
+        assert.equal(
+          report.joined,
+          "abc",
+          "char rest elements cross decoded into the string result",
+        );
+        assert.equal(report.live, 0, "the gathered arrays balanced");
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  );
+});
+
+describe("browser contract: the worker export's glue in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
   });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it(
+    "a #[export(worker)] export answers a Promise from a worker instance; a trap rejects with the same RhoError",
+    { skip },
+    async () => {
+      const source = [
+        "#[export(worker)]",
+        "pub fn crunch(n: i32) -> i32 {",
+        "  let mut acc = 0;",
+        "  let mut i = 0;",
+        "  while i < n {",
+        "    acc += i;",
+        "    i += 1;",
+        "  }",
+        "  acc",
+        "}",
+        "",
+        "#[export(worker)]",
+        "pub fn explode(n: i32) -> i32 {",
+        "  let mut a: Array[i32] = Array.new();",
+        "  a.get(n)",
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const compiled = compileOk(source);
+      const imports = WebAssembly.Module.imports(
+        await WebAssembly.compile(compiled.slice()),
+      ).map((imp) => ({
+        module: imp.module,
+        name: imp.name,
+        kind: imp.kind,
+      }));
+      const generated = generateGlue(compiled, imports);
+      assert.ok(generated !== undefined, "the glue generates");
+      // The declarations spell the Promise rows (the worker mark's shape).
+      assert.match(generated.dts, /crunch\(n: number\): Promise<number>;/);
+      assert.match(generated.dts, /explode\(n: number\): Promise<number>;/);
+      // The runtime bundle becomes its own blob module; the glue's one import
+      // line points at it (what a bundler does for a consumer), and the glue
+      // text is SERVED at a real same-origin URL — the worker runner imports
+      // THIS URL from inside its spawned worker, so the glue's machinery runs
+      // there.
+      const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
+        "base64",
+      );
+      const runtimeUrl = `data:text/javascript;base64,${runtimeB64}`;
+      const glued = generated.js.replaceAll(
+        '"@play-rho/runtime"',
+        JSON.stringify(runtimeUrl),
+      );
+      let glueServed = "";
+      const server = createServer((request, response) => {
+        if (request.url === "/glue.mjs") {
+          response.writeHead(200, { "content-type": "text/javascript" });
+          response.end(glueServed);
+          return;
+        }
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end("<!doctype html><title>rho worker glue</title>");
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      glueServed = glued;
+      const page = await browser.open({
+        url: `http://127.0.0.1:${server.address().port}/`,
+      });
+      try {
+        const report = await page.evaluate(
+          `(${WORKER_GLUE_RUNNER})(${JSON.stringify(b64(compiled))}, ${JSON.stringify(`http://127.0.0.1:${server.address().port}/glue.mjs`)})`,
+        );
+        assert.equal(
+          report.value,
+          499500,
+          "the sum ran on the worker instance and crossed by value",
+        );
+        assert.equal(
+          report.trap?.name,
+          "RhoError",
+          "the worker's trap rejected with the same named carrier",
+        );
+        assert.match(
+          report.trap?.message ?? "",
+          /index 5 out of bounds/,
+          "the trap record's kind words",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  );
 });
 
 describe("browser contract: module surface in Safari (opt-in)", () => {
@@ -714,7 +1155,9 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
     ? false
     : "opt-in because Safari has no headless mode and this opens real Safari windows: set RHO_SAFARI=1 to run it (RHO_SAFARI_PORT picks the safaridriver port, default 4445; the machine needs `safaridriver --enable` once)";
   if (enabled && !Number.isInteger(port)) {
-    throw new Error(`RHO_SAFARI_PORT must be an integer, got ${JSON.stringify(portEnv)}`);
+    throw new Error(
+      `RHO_SAFARI_PORT must be an integer, got ${JSON.stringify(portEnv)}`,
+    );
   }
 
   let safari;
@@ -733,7 +1176,9 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
       );
       if (ready === true) return;
       if (Date.now() >= deadline) {
-        throw new Error(`the runner page at ${url} never exposed window.runContract`);
+        throw new Error(
+          `the runner page at ${url} never exposed window.runContract`,
+        );
       }
       await delay(100);
     }
@@ -771,28 +1216,34 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
 
   after(async () => {
     await safari?.close();
-    if (server !== undefined) await new Promise((resolve) => server.close(resolve));
+    if (server !== undefined)
+      await new Promise((resolve) => server.close(resolve));
   });
 
   /** One execute/sync call: run one op plan in Safari's engine. */
   async function runContractOps(wasms, ops) {
-    return safari.executeScript("return window.runContract(arguments[0], arguments[1])", [
-      wasms.map((w) => b64(w)),
-      ops,
-    ]);
+    return safari.executeScript(
+      "return window.runContract(arguments[0], arguments[1])",
+      [wasms.map((w) => b64(w)), ops],
+    );
   }
 
   /** The page's uncaught-error collector (the stand-in for page.problems). */
-  const safariProblems = () => safari.executeScript("return window.__rhoProblems");
+  const safariProblems = () =>
+    safari.executeScript("return window.__rhoProblems");
 
-  it("every boundary i32/i64 export call returns the exact JS-mirror value", { skip }, async (t) => {
-    // Record which transport pinned the contract (data: or the HTTP
-    // fallback): it is decided once, in before(), for the whole suite.
-    t.diagnostic(`runner page transport: ${transport}`);
-    const report = await runContractOps([intsWasm], callPlan(INT_ROWS));
-    assertCallRows(INT_ROWS, report, "ints");
-    assert.deepEqual(await safariProblems(), []);
-  });
+  it(
+    "every boundary i32/i64 export call returns the exact JS-mirror value",
+    { skip },
+    async (t) => {
+      // Record which transport pinned the contract (data: or the HTTP
+      // fallback): it is decided once, in before(), for the whole suite.
+      t.diagnostic(`runner page transport: ${transport}`);
+      const report = await runContractOps([intsWasm], callPlan(INT_ROWS));
+      assertCallRows(INT_ROWS, report, "ints");
+      assert.deepEqual(await safariProblems(), []);
+    },
+  );
 
   it(
     "every boundary f32/f64 export call returns the value-exact result (NaN, signed zero, subnormals, f32 max)",
@@ -804,11 +1255,15 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
     },
   );
 
-  it("every boundary byte/bool export call and the unit result mirror the JS ABI", { skip }, async () => {
-    const report = await runContractOps([smallWasm], callPlan(SMALL_ROWS));
-    assertCallRows(SMALL_ROWS, report, "byte/bool/unit");
-    assert.deepEqual(await safariProblems(), []);
-  });
+  it(
+    "every boundary byte/bool export call and the unit result mirror the JS ABI",
+    { skip },
+    async () => {
+      const report = await runContractOps([smallWasm], callPlan(SMALL_ROWS));
+      assertCallRows(SMALL_ROWS, report, "byte/bool/unit");
+      assert.deepEqual(await safariProblems(), []);
+    },
+  );
 
   it(
     "an out-of-bounds export call throws exactly a WebAssembly.RuntimeError and leaves the same kind-1 record Node reads",
@@ -835,16 +1290,30 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
       // Call + record read interleaved, then one clean call after the traps.
       const ops = [{ op: "inst", mod: 0 }];
       for (const arg of TRAP_ARGS) {
-        ops.push({ op: "call", inst: 0, fn: "raw", args: [i32(arg)], res: "i32" });
+        ops.push({
+          op: "call",
+          inst: 0,
+          fn: "raw",
+          args: [i32(arg)],
+          res: "i32",
+        });
         ops.push({ op: "record", inst: 0 });
       }
       ops.push({ op: "call", inst: 0, fn: "elem", args: [i32(7)], res: "i32" });
 
       const report = await runContractOps([trapWasm], ops);
-      assert.deepEqual(report[0].imports, [], "the trap module declares no imports");
+      assert.deepEqual(
+        report[0].imports,
+        [],
+        "the trap module declares no imports",
+      );
       const calls = report.filter((e) => e.op === "call");
       const records = report.filter((e) => e.op === "record");
-      assert.equal(records.length, TRAP_ARGS.length, "one record read per trap");
+      assert.equal(
+        records.length,
+        TRAP_ARGS.length,
+        "one record read per trap",
+      );
       TRAP_ARGS.forEach((arg, k) => {
         const call = calls[k];
         assert.equal(call.fn, "raw", "call order must follow the plan");
@@ -854,14 +1323,25 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
           true,
           `raw(${arg}) must be exactly a WebAssembly.RuntimeError, got ${call.name}`,
         );
-        assert.equal(call.name, "RuntimeError", `raw(${arg}) error constructor name`);
+        assert.equal(
+          call.name,
+          "RuntimeError",
+          `raw(${arg}) error constructor name`,
+        );
         const record = records[k].record;
         const node = nodeRows[k];
         assert.ok(node.trapped, `the Node leg must trap for raw(${arg}) too`);
-        assert.equal(record.kind, TRAP_KIND_INDEX_OOB, `kind after raw(${arg})`);
+        assert.equal(
+          record.kind,
+          TRAP_KIND_INDEX_OOB,
+          `kind after raw(${arg})`,
+        );
         assert.equal(record.index, arg | 0, `index after raw(${arg})`);
         assert.equal(record.length, 2, `length after raw(${arg})`);
-        assert.ok(record.offset > 0, "the record carries the access's source offset");
+        assert.ok(
+          record.offset > 0,
+          "the record carries the access's source offset",
+        );
         assert.deepEqual(
           record,
           node.record,
@@ -887,137 +1367,257 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
     },
   );
 
-  it("two instances of one module in one page keep independent heaps and leak counters", { skip }, async () => {
-    const report = await runContractOps([instancesWasm], TWO_INSTANCE_OPS);
-    const at = (key) => {
-      const entry = report.find((e) => e.key === key);
-      assert.ok(entry, `missing report entry ${key}`);
-      return entry;
-    };
-    assert.deepEqual(at("instA").imports, [], "the library build declares no imports");
-    assert.deepEqual(at("instB").imports, [], "so does the second instance");
-    assert.equal(at("bytesA0").bytes, PAGE_BYTES, "a starts at 1 page");
-    assert.equal(at("bytesB0").bytes, PAGE_BYTES, "b starts at 1 page");
-    assert.equal(decodeResult(at("incA0").result), 42, "a computes before any growth");
-    assert.equal(decodeResult(at("incB0").result), 42, "b computes before any growth");
+  it(
+    "two instances of one module in one page keep independent heaps and leak counters",
+    { skip },
+    async () => {
+      const report = await runContractOps([instancesWasm], TWO_INSTANCE_OPS);
+      const at = (key) => {
+        const entry = report.find((e) => e.key === key);
+        assert.ok(entry, `missing report entry ${key}`);
+        return entry;
+      };
+      assert.deepEqual(
+        at("instA").imports,
+        [],
+        "the library build declares no imports",
+      );
+      assert.deepEqual(at("instB").imports, [], "so does the second instance");
+      assert.equal(at("bytesA0").bytes, PAGE_BYTES, "a starts at 1 page");
+      assert.equal(at("bytesB0").bytes, PAGE_BYTES, "b starts at 1 page");
+      assert.equal(
+        decodeResult(at("incA0").result),
+        42,
+        "a computes before any growth",
+      );
+      assert.equal(
+        decodeResult(at("incB0").result),
+        42,
+        "b computes before any growth",
+      );
 
-    assert.equal(decodeResult(at("sumToA").result), 20000100000n, "a's checksum of 1..200000");
-    assert.ok(at("bytesA1").bytes > PAGE_BYTES, "a's heap should have grown past one page");
-    assert.equal(at("bytesB1").bytes, PAGE_BYTES, "b's heap must not move while a grows");
-    assert.equal(decodeResult(at("sumToB").result), 6n, "b computes on its own heap");
+      assert.equal(
+        decodeResult(at("sumToA").result),
+        20000100000n,
+        "a's checksum of 1..200000",
+      );
+      assert.ok(
+        at("bytesA1").bytes > PAGE_BYTES,
+        "a's heap should have grown past one page",
+      );
+      assert.equal(
+        at("bytesB1").bytes,
+        PAGE_BYTES,
+        "b's heap must not move while a grows",
+      );
+      assert.equal(
+        decodeResult(at("sumToB").result),
+        6n,
+        "b computes on its own heap",
+      );
 
-    for (const key of ["trapA1", "trapA2", "trapB1"]) {
-      const entry = at(key);
-      assert.equal(entry.trap, true, `${key} must trap`);
-      assert.equal(entry.isWasmRuntimeError, true, `${key} must be a WebAssembly.RuntimeError`);
-    }
-    assert.equal(at("trapA1").live, 1, "a's first stranded array");
-    assert.equal(at("trapA2").live, 2, "a's second stranded array");
-    assert.equal(at("trapB1").live, 1, "b's stranded array, separate counter");
-    assert.equal(at("recordA").record.kind, TRAP_KIND_INDEX_OOB, "a's record kind");
-    assert.equal(at("recordA").record.index, 9, "a's record index");
-    assert.equal(at("recordA").record.length, 2, "a's record length");
-    assert.equal(at("recordB").record.index, -1, "b's record is its own, not a's");
+      for (const key of ["trapA1", "trapA2", "trapB1"]) {
+        const entry = at(key);
+        assert.equal(entry.trap, true, `${key} must trap`);
+        assert.equal(
+          entry.isWasmRuntimeError,
+          true,
+          `${key} must be a WebAssembly.RuntimeError`,
+        );
+      }
+      assert.equal(at("trapA1").live, 1, "a's first stranded array");
+      assert.equal(at("trapA2").live, 2, "a's second stranded array");
+      assert.equal(
+        at("trapB1").live,
+        1,
+        "b's stranded array, separate counter",
+      );
+      assert.equal(
+        at("recordA").record.kind,
+        TRAP_KIND_INDEX_OOB,
+        "a's record kind",
+      );
+      assert.equal(at("recordA").record.index, 9, "a's record index");
+      assert.equal(at("recordA").record.length, 2, "a's record length");
+      assert.equal(
+        at("recordB").record.index,
+        -1,
+        "b's record is its own, not a's",
+      );
 
-    assert.equal(at("growB").grown, 1, "b grew from one page");
-    assert.equal(at("bytesB2").bytes, 2 * PAGE_BYTES, "b now owns two pages");
-    assert.equal(at("bytesA2").bytes, at("bytesA1").bytes, "a's heap is untouched by b's growth");
-    assert.equal(decodeResult(at("incA1").result), 42, "a still computes next to the grown b");
-    assert.equal(decodeResult(at("incB1").result), 42, "b still computes on its bigger heap");
-    assert.deepEqual(await safariProblems(), []);
-  });
+      assert.equal(at("growB").grown, 1, "b grew from one page");
+      assert.equal(at("bytesB2").bytes, 2 * PAGE_BYTES, "b now owns two pages");
+      assert.equal(
+        at("bytesA2").bytes,
+        at("bytesA1").bytes,
+        "a's heap is untouched by b's growth",
+      );
+      assert.equal(
+        decodeResult(at("incA1").result),
+        42,
+        "a still computes next to the grown b",
+      );
+      assert.equal(
+        decodeResult(at("incB1").result),
+        42,
+        "b still computes on its bigger heap",
+      );
+      assert.deepEqual(await safariProblems(), []);
+    },
+  );
 
-  it("a module without I/O loads with the empty import object", { skip }, async () => {
-    const report = await runContractOps([quietWasm, allocWasm, libWasm], EMPTY_IMPORT_OPS);
-    const at = (key) => {
-      const entry = report.find((e) => e.key === key);
-      assert.ok(entry, `missing report entry ${key}`);
-      return entry;
-    };
-    assert.deepEqual(at("quietInst").imports, [], "a quiet unit-main module declares no imports");
-    assert.deepEqual(
-      at("quietInst").exports,
-      [
-        "memory:memory",
-        "function:__rho_live_objects",
-        "function:__rho_trap_leaked",
-        "function:rho_trap",
-        "function:__rho_stats_allocs",
-        "function:__rho_stats_frees",
-        "function:__rho_stats_live_bytes",
-        "function:__rho_stats_high_water",
-        "function:__rho_stats_pages",
-        "function:__rho_stats_hist",
-        "function:main",
-        "function:_start",
-      ],
-      "the quiet program's export surface",
-    );
-    assert.equal(decodeResult(at("quietMain").result), undefined, "unit main");
-    assert.equal(at("quietMain").live, 0, "quiet main leaves nothing behind");
-    assert.deepEqual(
-      at("allocInst").imports,
-      [],
-      "an allocating-but-quiet module still imports nothing",
-    );
-    assert.equal(decodeResult(at("allocMain").result), undefined, "unit main, allocating shape");
-    assert.equal(at("allocMain").live, 0, "the arrays main built are dropped by the time it returns");
-    assert.deepEqual(at("libInst").imports, [], "the library build declares no imports");
-    assert.deepEqual(
-      at("libInst").exports,
-      [
-        "memory:memory",
-        "function:__rho_live_objects",
-        "function:__rho_trap_leaked",
-        "function:rho_trap",
-        "function:__rho_stats_allocs",
-        "function:__rho_stats_frees",
-        "function:__rho_stats_live_bytes",
-        "function:__rho_stats_high_water",
-        "function:__rho_stats_pages",
-        "function:__rho_stats_hist",
-        "function:add",
-      ],
-      "the library's export surface",
-    );
-    assert.equal(decodeResult(at("libAdd").result), 5, "add(2, 3) in the page");
-    assert.equal(at("libAdd").live, 0, "the add call balances to zero live objects");
-    assert.deepEqual(await safariProblems(), []);
-  });
+  it(
+    "a module without I/O loads with the empty import object",
+    { skip },
+    async () => {
+      const report = await runContractOps(
+        [quietWasm, allocWasm, libWasm],
+        EMPTY_IMPORT_OPS,
+      );
+      const at = (key) => {
+        const entry = report.find((e) => e.key === key);
+        assert.ok(entry, `missing report entry ${key}`);
+        return entry;
+      };
+      assert.deepEqual(
+        at("quietInst").imports,
+        [],
+        "a quiet unit-main module declares no imports",
+      );
+      assert.deepEqual(
+        at("quietInst").exports,
+        [
+          "memory:memory",
+          "function:__rho_live_objects",
+          "function:__rho_trap_leaked",
+          "function:rho_trap",
+          "function:__rho_stats_allocs",
+          "function:__rho_stats_frees",
+          "function:__rho_stats_live_bytes",
+          "function:__rho_stats_high_water",
+          "function:__rho_stats_pages",
+          "function:__rho_stats_hist",
+          "function:main",
+          "function:_start",
+        ],
+        "the quiet program's export surface",
+      );
+      assert.equal(
+        decodeResult(at("quietMain").result),
+        undefined,
+        "unit main",
+      );
+      assert.equal(at("quietMain").live, 0, "quiet main leaves nothing behind");
+      assert.deepEqual(
+        at("allocInst").imports,
+        [],
+        "an allocating-but-quiet module still imports nothing",
+      );
+      assert.equal(
+        decodeResult(at("allocMain").result),
+        undefined,
+        "unit main, allocating shape",
+      );
+      assert.equal(
+        at("allocMain").live,
+        0,
+        "the arrays main built are dropped by the time it returns",
+      );
+      assert.deepEqual(
+        at("libInst").imports,
+        [],
+        "the library build declares no imports",
+      );
+      assert.deepEqual(
+        at("libInst").exports,
+        [
+          "memory:memory",
+          "function:__rho_live_objects",
+          "function:__rho_trap_leaked",
+          "function:rho_trap",
+          "function:__rho_stats_allocs",
+          "function:__rho_stats_frees",
+          "function:__rho_stats_live_bytes",
+          "function:__rho_stats_high_water",
+          "function:__rho_stats_pages",
+          "function:__rho_stats_hist",
+          "function:add",
+        ],
+        "the library's export surface",
+      );
+      assert.equal(
+        decodeResult(at("libAdd").result),
+        5,
+        "add(2, 3) in the page",
+      );
+      assert.equal(
+        at("libAdd").live,
+        0,
+        "the add call balances to zero live objects",
+      );
+      assert.deepEqual(await safariProblems(), []);
+    },
+  );
 
-  it("a status-returning main rejects the empty import object and runs under a one-function host", { skip }, async () => {
-    const report = await runContractOps([statusWasm], STATUS_OPS);
-    const at = (key) => {
-      const entry = report.find((e) => e.key === key);
-      assert.ok(entry, `missing report entry ${key}`);
-      return entry;
-    };
-    // `fn main() -> i32` carries a `_start` wrapper that needs proc_exit,
-    // so `{}` must be rejected with a TypeError, not a LinkError: the
-    // namespace object itself is missing (a TypeError per the JS API
-    // spec's Get step), while a present-but-mismatched import would be a
-    // LinkError. The Chrome leg additionally pins V8's exact message
-    // wording; the wording is engine-private, so this leg pins only the
-    // class and the fact that the failure names the missing namespace.
-    const rejected = at("rejectEmpty");
-    assert.equal(rejected.failed, true, "the empty import object must be rejected");
-    assert.equal(rejected.isTypeError, true, "a missing import is rejected with a TypeError");
-    assert.equal(rejected.isWasmLinkError, false, "not a LinkError: the import is missing, not mismatched");
-    assert.match(
-      rejected.message,
-      /wasi_snapshot_preview1/,
-      `the error must name the missing namespace: ${rejected.message}`,
-    );
-    // The minimal host — a proc_exit shim and nothing else — suffices.
-    assert.deepEqual(
-      at("shimInst").imports,
-      [{ module: "wasi_snapshot_preview1", name: "proc_exit", kind: "function" }],
-      "the module declares exactly that one import",
-    );
-    assert.equal(decodeResult(at("shimMain").result), 7, "main() computes under the minimal host");
-    assert.equal(at("shimMain").live, 0, "and balances to zero live objects");
-    assert.deepEqual(await safariProblems(), []);
-  });
+  it(
+    "a status-returning main rejects the empty import object and runs under a one-function host",
+    { skip },
+    async () => {
+      const report = await runContractOps([statusWasm], STATUS_OPS);
+      const at = (key) => {
+        const entry = report.find((e) => e.key === key);
+        assert.ok(entry, `missing report entry ${key}`);
+        return entry;
+      };
+      // `fn main() -> i32` carries a `_start` wrapper that needs proc_exit,
+      // so `{}` must be rejected with a TypeError, not a LinkError: the
+      // namespace object itself is missing (a TypeError per the JS API
+      // spec's Get step), while a present-but-mismatched import would be a
+      // LinkError. The Chrome leg additionally pins V8's exact message
+      // wording; the wording is engine-private, so this leg pins only the
+      // class and the fact that the failure names the missing namespace.
+      const rejected = at("rejectEmpty");
+      assert.equal(
+        rejected.failed,
+        true,
+        "the empty import object must be rejected",
+      );
+      assert.equal(
+        rejected.isTypeError,
+        true,
+        "a missing import is rejected with a TypeError",
+      );
+      assert.equal(
+        rejected.isWasmLinkError,
+        false,
+        "not a LinkError: the import is missing, not mismatched",
+      );
+      assert.match(
+        rejected.message,
+        /wasi_snapshot_preview1/,
+        `the error must name the missing namespace: ${rejected.message}`,
+      );
+      // The minimal host — a proc_exit shim and nothing else — suffices.
+      assert.deepEqual(
+        at("shimInst").imports,
+        [
+          {
+            module: "wasi_snapshot_preview1",
+            name: "proc_exit",
+            kind: "function",
+          },
+        ],
+        "the module declares exactly that one import",
+      );
+      assert.equal(
+        decodeResult(at("shimMain").result),
+        7,
+        "main() computes under the minimal host",
+      );
+      assert.equal(at("shimMain").live, 0, "and balances to zero live objects");
+      assert.deepEqual(await safariProblems(), []);
+    },
+  );
 });
 
 /**
@@ -1030,44 +1630,64 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
 describe("engine matrix: the Chrome row of the feature grid", () => {
   const executable = findBrowser();
   const skip =
-    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
 
-  it("the feature probes validate exactly where this Node's answers say they do", { skip }, async () => {
-    const browser = await launchBrowser(executable);
-    try {
-      const page = await browser.open({ url: "about:blank" });
+  it(
+    "the feature probes validate exactly where this Node's answers say they do",
+    { skip },
+    async () => {
+      const browser = await launchBrowser(executable);
       try {
-        const features = ["simd", "relaxed-simd", "threads", "tail-call", "memory64"];
-        const script = `JSON.stringify([${features.map((f) => {
-          const bytes = [...wasmFeatureProbe(f)].map((b) => "0x" + b.toString(16)).join(",");
-          return `WebAssembly.validate(new Uint8Array([${bytes}]))`;
-        })}])`;
-        const answers = JSON.parse(await page.evaluate(script));
-        const chromeRow = {};
-        features.forEach((f, i) => {
-          chromeRow[f] = answers[i];
-        });
-        // Both rows answer the same grid (V8 above and V8 in the page).
-        const nodeRow = {
-          simd: WebAssembly.validate(wasmFeatureProbe("simd")),
-          "relaxed-simd": WebAssembly.validate(wasmFeatureProbe("relaxed-simd")),
-          threads: WebAssembly.validate(wasmFeatureProbe("threads")),
-          "tail-call": WebAssembly.validate(wasmFeatureProbe("tail-call")),
-          memory64: WebAssembly.validate(wasmFeatureProbe("memory64")),
-        };
-        assert.deepEqual(chromeRow, nodeRow);
-        // And this generation of the engines carries every probeable tier
-        // the matrix's published row records.
-        for (const feature of features) {
-          assert.equal(chromeRow[feature], true, `chrome answers '${feature}' yes`);
+        const page = await browser.open({ url: "about:blank" });
+        try {
+          const features = [
+            "simd",
+            "relaxed-simd",
+            "threads",
+            "tail-call",
+            "memory64",
+          ];
+          const script = `JSON.stringify([${features.map((f) => {
+            const bytes = [...wasmFeatureProbe(f)]
+              .map((b) => "0x" + b.toString(16))
+              .join(",");
+            return `WebAssembly.validate(new Uint8Array([${bytes}]))`;
+          })}])`;
+          const answers = JSON.parse(await page.evaluate(script));
+          const chromeRow = {};
+          features.forEach((f, i) => {
+            chromeRow[f] = answers[i];
+          });
+          // Both rows answer the same grid (V8 above and V8 in the page).
+          const nodeRow = {
+            simd: WebAssembly.validate(wasmFeatureProbe("simd")),
+            "relaxed-simd": WebAssembly.validate(
+              wasmFeatureProbe("relaxed-simd"),
+            ),
+            threads: WebAssembly.validate(wasmFeatureProbe("threads")),
+            "tail-call": WebAssembly.validate(wasmFeatureProbe("tail-call")),
+            memory64: WebAssembly.validate(wasmFeatureProbe("memory64")),
+          };
+          assert.deepEqual(chromeRow, nodeRow);
+          // And this generation of the engines carries every probeable tier
+          // the matrix's published row records.
+          for (const feature of features) {
+            assert.equal(
+              chromeRow[feature],
+              true,
+              `chrome answers '${feature}' yes`,
+            );
+          }
+        } finally {
+          await page.close();
         }
       } finally {
-        await page.close();
+        await browser.close();
       }
-    } finally {
-      await browser.close();
-    }
-  });
+    },
+  );
 });
 
 // ---------------------------------------------------------------------
@@ -1084,11 +1704,16 @@ describe("engine matrix: the Chrome row of the feature grid", () => {
 
 const STD_ROOT_FOR_PAGES = fileURLToPath(new URL("../std", import.meta.url));
 
-const resolveStdForPages = diskModuleResolver((rooted) => rooted.startsWith(STD_ROOT_FOR_PAGES + "/"));
+const resolveStdForPages = diskModuleResolver((rooted) =>
+  rooted.startsWith(STD_ROOT_FOR_PAGES + "/"),
+);
 
 const PAGE_SCOPES = [
   { dir: "/proj", dependencies: [{ name: "std", root: STD_ROOT_FOR_PAGES }] },
-  { dir: STD_ROOT_FOR_PAGES, dependencies: [{ name: "std", root: STD_ROOT_FOR_PAGES }] },
+  {
+    dir: STD_ROOT_FOR_PAGES,
+    dependencies: [{ name: "std", root: STD_ROOT_FOR_PAGES }],
+  },
 ];
 
 /** Compile a std-importing page program through the real pipeline. */
@@ -1103,7 +1728,11 @@ function compileWithStd(source) {
     true,
     `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
-  assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+  assert.equal(
+    project.result.rcVerify?.ok,
+    true,
+    "RC balance verification failed",
+  );
   return project.result.wasm;
 }
 
@@ -1113,7 +1742,8 @@ function compileWithStd(source) {
  * `tools/wasmparity.mjs` exports for the parity sweep, so every harness
  * judges identical work.
  */
-const PAGE_FS_INPUT = "rho is a WebAssembly-first programming language.\nplain text below.\n";
+const PAGE_FS_INPUT =
+  "rho is a WebAssembly-first programming language.\nplain text below.\n";
 
 const FS_EXISTS_SOURCE = [
   'import "std/fs";',
@@ -1156,7 +1786,9 @@ const OPFS_SOURCE = [
 describe("browser contract: the page faces — the playground's shims in Chrome", () => {
   const executable = findBrowser();
   const skip =
-    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
   let browser;
   let pageBundleB64;
   let server;
@@ -1164,8 +1796,12 @@ describe("browser contract: the page faces — the playground's shims in Chrome"
 
   /** One page bundle: instantiateRho and the two page shims together. */
   async function bundlePageFaces() {
-    const compilerEntry = fileURLToPath(new URL("../packages/compiler/dist/src/index.js", import.meta.url));
-    const runtimeEntry = fileURLToPath(new URL("../packages/runtime/dist/index.js", import.meta.url));
+    const compilerEntry = fileURLToPath(
+      new URL("../packages/compiler/dist/src/index.js", import.meta.url),
+    );
+    const runtimeEntry = fileURLToPath(
+      new URL("../packages/runtime/dist/index.js", import.meta.url),
+    );
     const out = await esbuildBuild({
       stdin: {
         contents: [
@@ -1252,105 +1888,171 @@ describe("browser contract: the page faces — the playground's shims in Chrome"
     }
   `;
 
-  it("the file tools print byte-identical output through the page's in-memory root as under Node (cat, wc, grep)", { skip }, async () => {
-    // The acceptance law over the real examples: the same compiled bytes,
-    // the same seed, the page's shim against Node's — byte-identical
-    // stdout, clean exits, no leaks. cat's echo is pinned absolutely (the
-    // whole seed); wc and grep judge by the Node twin (the exact bytes on
-    // the command line are examples.test.mjs's pins).
-    const tools = [
-      ["cat", "87-cat.rho"],
-      ["wc", "88-wc.rho"],
-      ["grep", "89-grep.rho"],
-    ];
-    for (const [label, file] of tools) {
-      const source = readFileSync(fileURLToPath(new URL(`../examples/${file}`, import.meta.url)), "utf8");
-      const wasm = compileWithStd(source);
-      const seeds = { "input.txt": PAGE_FS_INPUT };
-      // The Node twin: the SAME shim code over the SAME wasm and seed.
-      const printed = { text: "" };
-      const host = wasiFileRootImports(seeds, (text) => {
-        printed.text += text;
-      });
-      const instance = await instantiateRho(wasm.slice(), (t) => {
-        printed.text += t;
-      }, null, { imports: host.imports });
-      host.attach(instance);
-      const exit = instance.exports.main();
-      assert.equal(exit, 0, `${label}: the Node twin ran clean (stdout:\n${printed.text})`);
-      assert.equal(instance.exports.__rho_live_objects(), 0);
+  it(
+    "the file tools print byte-identical output through the page's in-memory root as under Node (cat, wc, grep)",
+    { skip },
+    async () => {
+      // The acceptance law over the real examples: the same compiled bytes,
+      // the same seed, the page's shim against Node's — byte-identical
+      // stdout, clean exits, no leaks. cat's echo is pinned absolutely (the
+      // whole seed); wc and grep judge by the Node twin (the exact bytes on
+      // the command line are examples.test.mjs's pins).
+      const tools = [
+        ["cat", "87-cat.rho"],
+        ["wc", "88-wc.rho"],
+        ["grep", "89-grep.rho"],
+      ];
+      for (const [label, file] of tools) {
+        const source = readFileSync(
+          fileURLToPath(new URL(`../examples/${file}`, import.meta.url)),
+          "utf8",
+        );
+        const wasm = compileWithStd(source);
+        const seeds = { "input.txt": PAGE_FS_INPUT };
+        // The Node twin: the SAME shim code over the SAME wasm and seed.
+        const printed = { text: "" };
+        const host = wasiFileRootImports(seeds, (text) => {
+          printed.text += text;
+        });
+        const instance = await instantiateRho(
+          wasm.slice(),
+          (t) => {
+            printed.text += t;
+          },
+          null,
+          { imports: host.imports },
+        );
+        host.attach(instance);
+        const exit = instance.exports.main();
+        assert.equal(
+          exit,
+          0,
+          `${label}: the Node twin ran clean (stdout:\n${printed.text})`,
+        );
+        assert.equal(instance.exports.__rho_live_objects(), 0);
 
-      const chrome = await runPageShim(wasm, seeds, new Uint8Array(0));
-      assert.equal(chrome.trap, null, `${label}: the page run trapped: ${chrome.trap}`);
-      assert.equal(chrome.exit, 0, `${label}: the page run's exit status`);
-      assert.equal(chrome.live, 0, `${label}: the page run ends leak-free`);
-      assert.equal(chrome.printed, printed.text, `${label}: byte-identical output, the page against Node`);
-      if (label === "cat") {
-        assert.equal(printed.text, PAGE_FS_INPUT, "cat echoed the seed file whole");
+        const chrome = await runPageShim(wasm, seeds, new Uint8Array(0));
+        assert.equal(
+          chrome.trap,
+          null,
+          `${label}: the page run trapped: ${chrome.trap}`,
+        );
+        assert.equal(chrome.exit, 0, `${label}: the page run's exit status`);
+        assert.equal(chrome.live, 0, `${label}: the page run ends leak-free`);
+        assert.equal(
+          chrome.printed,
+          printed.text,
+          `${label}: byte-identical output, the page against Node`,
+        );
+        if (label === "cat") {
+          assert.equal(
+            printed.text,
+            PAGE_FS_INPUT,
+            "cat echoed the seed file whole",
+          );
+        }
       }
-    }
-  });
+    },
+  );
 
-  it("a page host binding no fs shim refuses by name, and the sleep refusal names the await door", { skip }, async () => {
-    const page = await browser.open({ url: baseUrl });
-    try {
-      const fsRefusal = await page.evaluate(
-        `(${PAGE_REFUSE})(${JSON.stringify(b64(compileWithStd(FS_EXISTS_SOURCE)))})`,
-      );
-      assert.equal(fsRefusal.refused, true, "the fs-tier module refused with no fs binding");
-      assert.equal(fsRefusal.name, "RhoFsUnavailable", "the refusal is the compiler's named class");
-      assert.match(fsRefusal.message, /binds no fs shim/);
-      assert.match(fsRefusal.message, /path_open|fd_prestat_get/);
+  it(
+    "a page host binding no fs shim refuses by name, and the sleep refusal names the await door",
+    { skip },
+    async () => {
+      const page = await browser.open({ url: baseUrl });
+      try {
+        const fsRefusal = await page.evaluate(
+          `(${PAGE_REFUSE})(${JSON.stringify(b64(compileWithStd(FS_EXISTS_SOURCE)))})`,
+        );
+        assert.equal(
+          fsRefusal.refused,
+          true,
+          "the fs-tier module refused with no fs binding",
+        );
+        assert.equal(
+          fsRefusal.name,
+          "RhoFsUnavailable",
+          "the refusal is the compiler's named class",
+        );
+        assert.match(fsRefusal.message, /binds no fs shim/);
+        assert.match(fsRefusal.message, /path_open|fd_prestat_get/);
 
-      const sleepRefusal = await page.evaluate(
-        `(${PAGE_REFUSE})(${JSON.stringify(b64(compileWithStd(SLEEP_SOURCE)))})`,
-      );
-      assert.equal(sleepRefusal.refused, true, "the poll-tier module refused with no binding");
-      assert.equal(sleepRefusal.name, "RhoPollUnavailable", "the refusal is the compiler's named class");
-      assert.match(sleepRefusal.message, /poll_oneoff/);
-      assert.match(sleepRefusal.message, /wasi-poll/);
-      assert.match(sleepRefusal.message, /`await`/, "the refusal names the await door the page fits");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-    }
-  });
-
-  it("a page writes and reads a file through the OPFS shim, and the flush persists across a fresh walk", { skip }, async (t) => {
-    const wasm = compileWithStd(OPFS_SOURCE);
-    const page = await browser.open({ url: baseUrl });
-    try {
-      // OPFS is the page's own door: when the driven context refuses it
-      // (an engine without the API, a quota the test context cannot ask
-      // for), the leg skips with the reason named — the law itself is
-      // pinned by the runtime suite over an in-memory fake of the same
-      // handle shapes.
-      const opfsReady = await page.evaluate(
-        `(() => (self.navigator.storage && typeof self.navigator.storage.getDirectory === "function" ? "yes" : "no"))()`,
-      );
-      if (opfsReady !== "yes") {
-        t.skip("OPFS is unavailable in the driven context (no navigator.storage.getDirectory)");
-        return;
+        const sleepRefusal = await page.evaluate(
+          `(${PAGE_REFUSE})(${JSON.stringify(b64(compileWithStd(SLEEP_SOURCE)))})`,
+        );
+        assert.equal(
+          sleepRefusal.refused,
+          true,
+          "the poll-tier module refused with no binding",
+        );
+        assert.equal(
+          sleepRefusal.name,
+          "RhoPollUnavailable",
+          "the refusal is the compiler's named class",
+        );
+        assert.match(sleepRefusal.message, /poll_oneoff/);
+        assert.match(sleepRefusal.message, /wasi-poll/);
+        assert.match(
+          sleepRefusal.message,
+          /`await`/,
+          "the refusal names the await door the page fits",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
       }
-      const expr = `(${PAGE_OPFS_RUNNER})(${JSON.stringify(b64(wasm))})`;
-      const report = await page.evaluate(expr);
-      if (report.error !== undefined) {
-        t.skip(`OPFS refused the driven origin: ${report.error}`);
-        return;
+    },
+  );
+
+  it(
+    "a page writes and reads a file through the OPFS shim, and the flush persists across a fresh walk",
+    { skip },
+    async (t) => {
+      const wasm = compileWithStd(OPFS_SOURCE);
+      const page = await browser.open({ url: baseUrl });
+      try {
+        // OPFS is the page's own door: when the driven context refuses it
+        // (an engine without the API, a quota the test context cannot ask
+        // for), the leg skips with the reason named — the law itself is
+        // pinned by the runtime suite over an in-memory fake of the same
+        // handle shapes.
+        const opfsReady = await page.evaluate(
+          `(() => (self.navigator.storage && typeof self.navigator.storage.getDirectory === "function" ? "yes" : "no"))()`,
+        );
+        if (opfsReady !== "yes") {
+          t.skip(
+            "OPFS is unavailable in the driven context (no navigator.storage.getDirectory)",
+          );
+          return;
+        }
+        const expr = `(${PAGE_OPFS_RUNNER})(${JSON.stringify(b64(wasm))})`;
+        const report = await page.evaluate(expr);
+        if (report.error !== undefined) {
+          t.skip(`OPFS refused the driven origin: ${report.error}`);
+          return;
+        }
+        assert.equal(
+          report.exit,
+          0,
+          `the OPFS run's exit status (printed:\n${report.printed})`,
+        );
+        assert.equal(
+          report.printed,
+          "read=persisted through opfs\n\n",
+          "the run read its own writes back",
+        );
+        assert.equal(report.live, 0, "the OPFS run ends leak-free");
+        assert.equal(
+          report.reread,
+          "read=persisted through opfs\n\n",
+          "a fresh walk of the same origin reads what the flush landed",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
       }
-      assert.equal(report.exit, 0, `the OPFS run's exit status (printed:\n${report.printed})`);
-      assert.equal(report.printed, "read=persisted through opfs\n\n", "the run read its own writes back");
-      assert.equal(report.live, 0, "the OPFS run ends leak-free");
-      assert.equal(
-        report.reread,
-        "read=persisted through opfs\n\n",
-        "a fresh walk of the same origin reads what the flush landed",
-      );
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-    }
-  });
+    },
+  );
 
   const PAGE_OPFS_RUNNER = `
     async (wasmB64, bundleB64) => {
@@ -1468,7 +2170,9 @@ const CLOSURE_GLUE_RUNNER = `
 describe("browser contract: the closures-out glue in Chrome", () => {
   const executable = findBrowser();
   const skip =
-    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
   let browser;
 
   before(async () => {
@@ -1480,58 +2184,88 @@ describe("browser contract: the closures-out glue in Chrome", () => {
     await browser?.close();
   });
 
-  it("a recorded callable fires on a later turn with its environment alive, then releases clean", { skip }, async () => {
-    const source = [
-      'extern "env" fn addEventListener(target: string, cb: (i32) -> string);',
-      "pub fn run() -> i32 {",
-      "  let mut hits = 0;",
-      '  addEventListener("click", fn(code: i32) -> string {',
-      "    hits = hits + code;",
-      '    "handled"',
-      "  });",
-      "  hits",
-      "}",
-      "fn main() -> i32 { 0 }",
-      "",
-    ].join("\n");
-    const compiled = compileOk(source);
-    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
-      module: imp.module,
-      name: imp.name,
-      kind: imp.kind,
-    }));
-    const generated = generateGlue(compiled, imports);
-    assert.ok(generated !== undefined, "the glue generates");
-    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { "content-type": "text/html" });
-      response.end("<!doctype html><title>rho glue</title>");
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
-    try {
-      const report = await page.evaluate(
-        `(${CLOSURE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+  it(
+    "a recorded callable fires on a later turn with its environment alive, then releases clean",
+    { skip },
+    async () => {
+      const source = [
+        'extern "env" fn addEventListener(target: string, cb: (i32) -> string);',
+        "pub fn run() -> i32 {",
+        "  let mut hits = 0;",
+        '  addEventListener("click", fn(code: i32) -> string {',
+        "    hits = hits + code;",
+        '    "handled"',
+        "  });",
+        "  hits",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const compiled = compileOk(source);
+      const imports = WebAssembly.Module.imports(
+        await WebAssembly.compile(compiled.slice()),
+      ).map((imp) => ({
+        module: imp.module,
+        name: imp.name,
+        kind: imp.kind,
+      }));
+      const generated = generateGlue(compiled, imports);
+      assert.ok(generated !== undefined, "the glue generates");
+      const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
+        "base64",
       );
-      assert.equal(report.runAnswer, 0, "the registering call runs before any event");
-      // The protocol's own names are doors, never the declared API surface
-      // (the .d.ts law carries no rho_* identifier): the callable the host
-      // received works through them, and the module object carries neither.
-      assert.equal(report.invokeExported, false, "rho_invoke is a door, not an API method");
-      assert.equal(report.releaseExported, false, "rho_js_release is a door, not an API method");
-      assert.deepEqual(
-        report.events,
-        [{ target: "click", first: "handled", second: "handled" }],
-        "the recorded callable fired on the event's turn, the boxed capture alive and accumulating",
-      );
-      assert.deepEqual(report.left, [0], "one release drops the one registration");
-      assert.equal(report.live, 0, "the released closure and its capture are reclaimed in Chrome");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-      await new Promise((resolve) => server.close(resolve));
-    }
-  });
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end("<!doctype html><title>rho glue</title>");
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const page = await browser.open({
+        url: `http://127.0.0.1:${server.address().port}/`,
+      });
+      try {
+        const report = await page.evaluate(
+          `(${CLOSURE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+        );
+        assert.equal(
+          report.runAnswer,
+          0,
+          "the registering call runs before any event",
+        );
+        // The protocol's own names are doors, never the declared API surface
+        // (the .d.ts law carries no rho_* identifier): the callable the host
+        // received works through them, and the module object carries neither.
+        assert.equal(
+          report.invokeExported,
+          false,
+          "rho_invoke is a door, not an API method",
+        );
+        assert.equal(
+          report.releaseExported,
+          false,
+          "rho_js_release is a door, not an API method",
+        );
+        assert.deepEqual(
+          report.events,
+          [{ target: "click", first: "handled", second: "handled" }],
+          "the recorded callable fired on the event's turn, the boxed capture alive and accumulating",
+        );
+        assert.deepEqual(
+          report.left,
+          [0],
+          "one release drops the one registration",
+        );
+        assert.equal(
+          report.live,
+          0,
+          "the released closure and its capture are reclaimed in Chrome",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  );
 });
 
 const HANDLE_GLUE_RUNNER = `
@@ -1572,7 +2306,9 @@ const HANDLE_GLUE_RUNNER = `
 describe("browser contract: the handle face's glue in Chrome", () => {
   const executable = findBrowser();
   const skip =
-    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
   let browser;
 
   before(async () => {
@@ -1584,54 +2320,84 @@ describe("browser contract: the handle face's glue in Chrome", () => {
     await browser?.close();
   });
 
-  it("constructs live, calls the methods, releases once, and refuses the use after dispose by name", { skip }, async () => {
-    const source = [
-      "#[export(handle)]",
-      "pub struct Hud {",
-      "  base: i32,",
-      "  tag: string,",
-      "}",
-      "",
-      "impl Hud {",
-      "  pub fn scale(self, k: i32) -> i32 {",
-      "    self.base * k",
-      "  }",
-      "}",
-      "",
-      "fn main() -> i32 { 0 }",
-      "",
-    ].join("\n");
-    const compiled = compileOk(source);
-    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
-      module: imp.module,
-      name: imp.name,
-      kind: imp.kind,
-    }));
-    const generated = generateGlue(compiled, imports);
-    assert.ok(generated !== undefined, "the glue generates");
-    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { "content-type": "text/html" });
-      response.end("<!doctype html><title>rho glue</title>");
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
-    try {
-      const report = await page.evaluate(
-        `(${HANDLE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+  it(
+    "constructs live, calls the methods, releases once, and refuses the use after dispose by name",
+    { skip },
+    async () => {
+      const source = [
+        "#[export(handle)]",
+        "pub struct Hud {",
+        "  base: i32,",
+        "  tag: string,",
+        "}",
+        "",
+        "impl Hud {",
+        "  pub fn scale(self, k: i32) -> i32 {",
+        "    self.base * k",
+        "  }",
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const compiled = compileOk(source);
+      const imports = WebAssembly.Module.imports(
+        await WebAssembly.compile(compiled.slice()),
+      ).map((imp) => ({
+        module: imp.module,
+        name: imp.name,
+        kind: imp.kind,
+      }));
+      const generated = generateGlue(compiled, imports);
+      assert.ok(generated !== undefined, "the glue generates");
+      const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
+        "base64",
       );
-      assert.equal(report.live0, 0, "the load leaves nothing live");
-      assert.equal(report.live1, 2, "the object and its string field live");
-      assert.equal(report.scale, 42, "the method answers through the held pointer");
-      assert.equal(report.tag, "hi", "the field accessor reads");
-      assert.equal(report.live2, 0, "dispose releases: the count returns to zero");
-      assert.match(report.refused, /Hud\.scale/, "the refusal names the member");
-      assert.match(report.refused, /use after dispose/, "the refusal names the law");
-      assert.equal(report.releaseOffSurface, true, "rho_release is a door, not an API method");
-      assert.deepEqual(page.problems, []);
-    } finally {
-      await page.close();
-      await new Promise((resolve) => server.close(resolve));
-    }
-  });
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end("<!doctype html><title>rho glue</title>");
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const page = await browser.open({
+        url: `http://127.0.0.1:${server.address().port}/`,
+      });
+      try {
+        const report = await page.evaluate(
+          `(${HANDLE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+        );
+        assert.equal(report.live0, 0, "the load leaves nothing live");
+        assert.equal(report.live1, 2, "the object and its string field live");
+        assert.equal(
+          report.scale,
+          42,
+          "the method answers through the held pointer",
+        );
+        assert.equal(report.tag, "hi", "the field accessor reads");
+        assert.equal(
+          report.live2,
+          0,
+          "dispose releases: the count returns to zero",
+        );
+        assert.match(
+          report.refused,
+          /Hud\.scale/,
+          "the refusal names the member",
+        );
+        assert.match(
+          report.refused,
+          /use after dispose/,
+          "the refusal names the law",
+        );
+        assert.equal(
+          report.releaseOffSurface,
+          true,
+          "rho_release is a door, not an API method",
+        );
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  );
 });

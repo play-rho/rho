@@ -160,3 +160,18 @@ fn main() -> Result[i32, string] {
     assertFmtContract(src, ["c1 as string", "s += c1;", "s += c2;", "c2 as string.len()", "// bytes decide the lens"]);
   });
 });
+
+
+describe("format: the async surface's marks print back", () => {
+  it("an async extern keeps its async mark, in the canonical mark order", () => {
+    assertFmtContract('extern "env" async fn fetch(url: string) -> string;\n', ["async fn fetch"]);
+    assertFmtContract('extern "env" async throws optional fn fetch(url: string) -> string;\n', [
+      "throws optional async fn fetch",
+    ]);
+  });
+
+  it("an async fn keeps its async mark, after pub", () => {
+    assertFmtContract("pub async fn one() -> i32 {\n  1\n}\n", ["pub async fn one"]);
+    assertFmtContract("async fn two() -> i32 {\n  2\n}\n", ["async fn two"]);
+  });
+});

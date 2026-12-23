@@ -292,8 +292,22 @@ describe("diagnostics code census", () => {
     // call), E0242 the [lib.instantiate] instantiation list family (a key
     // that is not an instantiation spelling of the package), and E0243 the
     // link door boundary family (an instantiation whose signature leaves the
-    // flat boundary set); the next new family takes E0244.
-    for (let n = 200; n <= 243; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // flat boundary set), E0244 the const-generic-argument family (the const
+    // parameter's law), E0245 the real-time allocation law (the #[real_time]
+    // transitive proof), E0246-E0248 the throws extern's wrap families (the
+    // boundary catch law's double wrap, its optional-dispatch and its
+    // unit-return refusals), E0249 the fn-value position family (an fn value
+    // crosses OUT only as an extern's parameter) and E0250 the fn invoke set
+    // family (the callback's signature carries the invoke set within the
+    // area bound), E0251 the layout constants' shape family (sizeOf /
+    // alignOf / offsetOf asked off the law), E0252 the worker export's
+    // module law (a worker-marked export beside a required extern), E0253
+    // the handle capability law (an extern handle is a capability: no
+    // clone, no export-side mark) and E0254 the extern class member law
+    // (one host door per declared shape), E0255 the async marks' laws
+    // (the async surface's await and registration laws); the next new
+    // family takes E0256.
+    for (let n = 200; n <= 255; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0214: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held
@@ -307,8 +321,11 @@ describe("diagnostics code census", () => {
     // cast, W0212 the manual-unwrap-or style lint, W0213 the checker's
     // unknown-build-time-override warning (the build-define landing), and
     // W0214 the language server's too-large-document skip (the degrade
-    // law's one diagnostic). The next lint family takes W0215.
-    for (let n = 200; n <= 214; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // law's one diagnostic), W0215 the worker export's discarded-output
+    // warning (the #[export(worker)] landing), and W0216 the checker's
+    // unawaited-future warning (the async surface's leak law). The next
+    // lint family takes W0217.
+    for (let n = 200; n <= 216; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {

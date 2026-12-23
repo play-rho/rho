@@ -327,6 +327,7 @@ export type RhoType =
   | PrimType
   | StructType
   | EnumType
+  | HandleType
   | WeakType
   | ArrayType
   | BytesType
@@ -335,6 +336,61 @@ export type RhoType =
   | FnType
   | DynType
   | ErrorRhoType;
+
+/**
+ * An opaque host-object handle: the value of an `extern "ns" type Name;`
+ * or `extern "ns" class Name { ... }` declaration (item 80's opaque
+ * JavaScript references). A value is one reference-counted heap object —
+ * strong/weak RC at +0/+4, the runtime type tag at +8, the namespace
+ * index at +12, the host's object-table id at +16 (size 20) — holding an
+ * id into the host's object table, so a host GC sees the JS object for
+ * exactly as long as some rho binding does. The type is nominal (interned
+ * per declaration), its values cross the host boundary as the object
+ * pointer everywhere (the wire is the id word the host reads at +16), and
+ * it is a capability: no `clone`, equality by the (namespace, id) pair
+ * — one word compare on the id, since a declaration is one namespace —
+ * and members only through the class's declared surface.
+ */
+export interface HandleType {
+  kind: "handle";
+  def: HandleDef;
+}
+
+/**
+ * The runtime def behind a handle declaration: the type tag the drop walk
+ * dispatches on (its branch releases the host table's id through the
+ * module's `rho.js_release` import) and the identity the nominal compares
+ * use. `nsIndex` is assigned at module assembly (the section's namespace
+ * table rank), never at declaration time — the declaration order of
+ * namespaces across the whole module decides it.
+ */
+export interface HandleDef {
+  kind: "handle";
+  typeId: number;
+  /** The `extern "..."` namespace, exactly as written between the quotes. */
+  ns: string;
+  /**
+   * The namespace's rank in the module's table (the sorted set of the
+   * module's handle namespaces) — assigned at module assembly, written
+   * into the object's namespace word and the section's edges. The
+   * declaration-time value is a placeholder.
+   */
+  nsIndex: number;
+  /** The declared type name. */
+  name: string;
+  /** The object's byte size: header 16 + namespace 4 + id 4 = 20. */
+  size: number;
+  /**
+   * True for the BUILTIN `dynamic` handle (item 132): a JavaScript value
+   * held opaque, no declaration written and no declared member surface —
+   * the type is the language's (the checker resolves the name and marks
+   * the def used at the first mention), its doors are the synthesized
+   * `dynamic.get/set/call/...` imports the host's dynamic bridge serves,
+   * and the section records it as the `dynamic` VALUE kind (the
+   * extern-handle record names a declaration that does not exist here).
+   */
+  dynamic?: true;
+}
 
 /**
  * A trait object type, written `dyn Trait`. A value is a pointer-sized heap
@@ -445,6 +501,7 @@ export function wasmOf(type: RhoType): WasmVal | "none" {
       }
       return "i32"; // heap pointers
     case "enum":
+    case "handle":
     case "weak":
     case "array":
     case "bytes":
@@ -769,6 +826,7 @@ export function isHeap(type: RhoType): boolean {
       // scalar locals — a pure value, like a value struct. Every other enum
       // stays a heap pointer under RC.
       return type.def.inline !== true;
+    case "handle":
     case "weak":
     case "array":
     case "bytes":
@@ -905,6 +963,7 @@ export function typesEqual(a: RhoType, b: RhoType): boolean {
   if (a.kind === "prim" && b.kind === "prim") return a.name === b.name;
   if (a.kind === "struct" && b.kind === "struct") return a.def === b.def;
   if (a.kind === "enum" && b.kind === "enum") return a.def === b.def;
+  if (a.kind === "handle" && b.kind === "handle") return a.def === b.def;
   if (a.kind === "weak" && b.kind === "weak") return typesEqual(a.inner, b.inner);
   if (a.kind === "array" && b.kind === "array") return typesEqual(a.elem, b.elem);
   if (a.kind === "bytes" && b.kind === "bytes") return true;
@@ -942,6 +1001,8 @@ export function typeName(type: RhoType): string {
     case "struct":
       return displayTypeName(type.def.name);
     case "enum":
+      return displayTypeName(type.def.name);
+    case "handle":
       return displayTypeName(type.def.name);
     case "weak":
       return `Weak[${typeName(type.inner)}]`;
@@ -995,6 +1056,18 @@ export const SET_HEAP_TYPE_TAG = 9;
 export const ARRAY_BYTE_TYPE_TAG = 10;
 /** The half-packed scalar array (Array[f16]/Array[bf16], item 130): two bytes per element, the drop recycles cap * 2. */
 export const ARRAY_HALF_TYPE_TAG = 11;
+/**
+ * Wide-slot scalar arrays (`Array[i64]`/`Array[u64]`/`Array[f64]`): 8 bytes
+ * per element, so the disposal walk recycles the element buffer at cap * 8 —
+ * the shared scalar-array tag would state cap * 4, one class below the block's
+ * bump reservation. Sound (never above the true capacity) but leak-shaped
+ * under churn: the exact-class free lists never split, so a block listed one
+ * class below its reservation can never serve its own class again and every
+ * create-then-drop of a grown wide array strands its buffer (measured: a 20k
+ * create+fill+drop loop grew 818 pages the i32 twin held flat). User type ids
+ * start at 16, so the builtin band holds 12.
+ */
+export const ARRAY_WIDE_TYPE_TAG = 12;
 
 export function alignTo(offset: number, align: number): number {
   return Math.ceil(offset / align) * align;
@@ -1545,6 +1618,17 @@ export class TypeContext {
   private closureLayouts = new Map<string, ClosureDef>();
   /** Heap cell layouts for mutably captured variables, keyed by value type. */
   private cellLayouts = new Map<string, StructDef>();
+  /** The extern handle declarations, in registration order (the item-80 law). */
+  private handles: HandleType[] = [];
+  /**
+   * The builtin `dynamic` handle (item 132), minted on first mention: the
+   * def's type tag joins the tag sequence only when a program uses the
+   * type, so a module that never writes `dynamic` keeps the tag order —
+   * and the whole section — it always had.
+   */
+  private dynamicHandleType: HandleType | undefined;
+  /** Set at the first resolved mention: the def joins `handles` from here. */
+  private dynamicRegistered = false;
   private nextTypeId = 16;
 
   constructor() {
@@ -1798,6 +1882,62 @@ export class TypeContext {
     def.nameSpan = nameSpan;
     const t: EnumType = { kind: "enum", def };
     this.named.set(name, t);
+    return t;
+  }
+
+  /**
+   * Register one `extern "ns" type/class Name` handle declaration: the
+   * nominal type interning under its name (every mention resolves here),
+   * its runtime def minting a type tag the drop walk dispatches on. The
+   * def keeps the namespace and the declared name; the module assembly
+   * ranks namespaces (the section's table) and the emitter lays the
+   * object out. Registered once per declaration — the caller refuses
+   * duplicates before this runs.
+   */
+  defineHandle(ns: string, name: string, nameSpan: Span): HandleType {
+    const typeId = this.mintTypeId();
+    const def: HandleDef = { kind: "handle", typeId, ns, nsIndex: 0, name, size: 20 };
+    const t: HandleType = { kind: "handle", def };
+    this.named.set(name, t);
+    void nameSpan;
+    this.handles.push(t);
+    return t;
+  }
+
+  /** The module's handle defs, in declaration order (the emitter's tables). */
+  handleDefs(): HandleDef[] {
+    return this.handles.map((t) => t.def);
+  }
+
+  /**
+   * The builtin `dynamic` handle type (item 132): one def, minted at the
+   * first call, ns `js` (the namespace the dynamic bridge's doors live in).
+   * The caller marks the type USED through `markDynamicUsed` — only used
+   * defs join the module's handle list, so the drop walk, the release
+   * import and the namespace table carry the surface exactly when a
+   * program writes the type.
+   */
+  dynamicHandle(): HandleType {
+    if (this.dynamicHandleType === undefined) {
+      const typeId = this.mintTypeId();
+      const def: HandleDef = { kind: "handle", typeId, ns: "js", nsIndex: 0, name: "dynamic", size: 20, dynamic: true };
+      this.dynamicHandleType = { kind: "handle", def };
+    }
+    return this.dynamicHandleType;
+  }
+
+  /**
+   * The first resolved mention of `dynamic` in a program: the def joins the
+   * module's handle list (the drop walk's per-tag branch, the
+   * `rho.js_release` import provision, the namespace table). One call per
+   * module — every later mention resolves to the same interned type.
+   */
+  markDynamicUsed(): HandleType {
+    const t = this.dynamicHandle();
+    if (!this.dynamicRegistered) {
+      this.dynamicRegistered = true;
+      this.handles.push(t);
+    }
     return t;
   }
 
@@ -2180,6 +2320,14 @@ export interface FnSignature {
   returnType: RhoType;
   declSpan: Span;
   /**
+   * The declaration's attached `///` doc run (`doc-text.ts`'s convention),
+   * as one `\n`-joined string; absent when the declaration carries none. An
+   * export's doc rides the IR and the `rho_abi` section's docs record — the
+   * generated `.d.ts` renders it as JSDoc — so the host's hover reads the
+   * same words `rho doc` printed.
+   */
+  doc?: string;
+  /**
    * Present when the signature is a variadic function's: the trailing rest
    * parameter and its element type (see `VariadicSig`). The parameter row at
    * `paramIndex` holds the callee's own view of the parameter — `Array[elem]`
@@ -2217,6 +2365,15 @@ export interface FnSignature {
    */
   doorKey?: string;
   exportName?: string;
+  /**
+   * True for a `#[export(worker)]` export (or `#[export("jsName", worker)]`):
+   * the generated glue answers the export's call with a `Promise` — the call
+   * runs on a worker instance of the same module (its own memory, its own
+   * heap), the result crossing by value. Refused at the module level when
+   * any REQUIRED extern is declared (E0252): a worker instance binds no host
+   * function, and a JS function cannot cross postMessage.
+   */
+  workerExport?: boolean;
   /**
    * When the function is a method that comes from a `trait` impl block, the
    * declaring trait's name; undefined for inherent methods and plain
@@ -2267,6 +2424,16 @@ export interface FnSignature {
    */
   isImplMethod?: boolean;
   /**
+   * Declared `async` (an `async fn`): the function is a state machine. Its
+   * call answers the fn's FUTURE — a compiler-provided heap frame object
+   * (the `Future$<name>` struct: the state word, the parent delivery
+   * closure cell, the buffered result, one field per local that crosses an
+   * await) — and the body's `await`s suspend by returning from the step,
+   * resuming from the delivery closures the awaited sites register. The
+   * lowerer reads this mark to lower the entry and the step.
+   */
+  async?: boolean;
+  /**
    * Present for an `extern` declaration: the wasm import the compiled module
    * binds (module and field name as declared), plus the extern's declaration
    * ordinal — the extern's index among the module's externs, which makes the
@@ -2292,6 +2459,18 @@ export interface FnSignature {
      * default law: the host exception propagates uncaptured.
      */
     throws?: boolean;
+    /**
+     * Declared `async` (`extern "ns" async fn fetch(url: string) -> string;`):
+     * the group is the asynchronous kind. The wasm import carries the
+     * declared parameters plus one trailing i32 ticket and answers nothing;
+     * the call site registers the completion closure under the ticket and
+     * the boundary's glue resolves it through the module's
+     * `rho_async_resolve$<n>` export when the host's Promise settles. The
+     * section's import row records the mark with the resolve ordinal (chapter
+     * 8) so a generated glue types the host function as returning a Promise
+     * of the declared Ok type.
+     */
+    async?: boolean;
   };
   /**
    * The wasm tiers the declaration's own `#[requires(...)]` contract states

@@ -237,16 +237,38 @@ export function writeSidecarAtomic(file, data) {
   }
 }
 
-/** Resolve a headline path like `kernels.fir.rho_ms` or `pairWalls[1].ratio`. */
+/**
+ * Resolve a headline path like `kernels.fir.rho_ms` or `pairWalls[1].ratio`.
+ * Some records keep flat keys that carry dots inside them
+ * (`walls["sortNocap.base"]`, `walls["argNocap.lane.on"]`), which a plain
+ * dot-split cannot address: a miss on the bare segment falls back to the
+ * longest joined key the node holds, so `walls.sortNocap.base.min_ms`
+ * resolves through `walls["sortNocap.base"]`. An exact bare hit always
+ * wins, so nested records resolve exactly as before.
+ */
 export function resolveHeadline(record, path) {
   const parts = path
     .replace(/\[(\d+)\]/g, ".$1")
     .split(".")
     .filter(Boolean);
   let node = record;
-  for (const part of parts) {
-    if (node === undefined || node === null) return undefined;
-    node = node[part];
+  for (let i = 0; i < parts.length; ) {
+    if (node === undefined || node === null || typeof node !== "object") return undefined;
+    let next = node[parts[i]];
+    let consumed = 1;
+    if (next === undefined) {
+      for (let j = 2; i + j <= parts.length; j++) {
+        const joined = parts.slice(i, i + j).join(".");
+        if (node[joined] !== undefined) {
+          next = node[joined];
+          consumed = j;
+          break;
+        }
+      }
+    }
+    if (next === undefined) return undefined;
+    node = next;
+    i += consumed;
   }
   return typeof node === "number" ? node : undefined;
 }

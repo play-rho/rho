@@ -12,9 +12,8 @@
  * owns), per the wrapper's mode.
  */
 
-import { checkSpan } from "./walk.js";
+import { checkSpan, isByteView, bytesOfView, byteViewBufferIsDetached, BYTE_VIEW_EXPECTED, BYTE_VIEW_LIVE, ARRAY_INFO } from "./walk.js";
 import { isDetached, type RhoMemoryViews } from "./views.js";
-import { ARRAY_INFO } from "./walk.js";
 
 export interface ImportCodecEnv {
   /** The view cache over the instance's linear memory. */
@@ -80,9 +79,18 @@ export function makeImportCodec(env: ImportCodecEnv): ImportCodec {
       if (row === undefined) {
         throw new TypeError(`${kind}: the section names no typed-array kind this codec maps`);
       }
-      const { view, bytes } = views();
+      const { view, bytes, size } = views();
+      // The span law, the same one readString/readBytes keep: the header and
+      // the data region it names are checked against the memory's size before
+      // the first byte moves — a corrupt length refuses naming the read and
+      // the span, never the engine's bare RangeError from the typed-array
+      // constructor (or from a DataView read past the end on the bool path).
+      const what = "the borrowed " + kind + " array at " + ptr;
+      checkSpan(size, ptr, 24, what);
       const len = view.getUint32(ptr + 12, true);
       const data = view.getUint32(ptr + 20, true);
+      const width = row.c === null ? 4 : row.e === "i64" || row.e === "f64" ? 8 : 4;
+      checkSpan(size, data, len * width, what);
       // No boolean typed array exists in JS: both modes answer the plain
       // array, reading the module's 0/1 word slots.
       if (row.c === null) {
@@ -108,20 +116,29 @@ export function makeImportCodec(env: ImportCodecEnv): ImportCodec {
     },
     storeBytes(who: string, value: unknown, kind: "bytes" | "array-byte"): number {
       if (value === null || value === undefined) return 0;
-      if (!(value instanceof Uint8Array)) {
-        throw new TypeError(`${who}: the result must be a Uint8Array (or null to report allocation failure)`);
+      // The byte views over the right element type (the declaration
+      // polish law): the unsigned 8-bit classes and DataView — the same
+      // acceptance a Bytes/Array[byte] export parameter takes, one law both
+      // ways across the boundary. A DataView reads through its normalized
+      // bytes (set() takes typed-array sources only).
+      if (!isByteView(value)) {
+        throw new TypeError(`${who}: the result must be ${BYTE_VIEW_EXPECTED} (or null to report allocation failure)`);
       }
+      if (byteViewBufferIsDetached(value)) {
+        throw new TypeError(`${who}: the result must be ${BYTE_VIEW_LIVE}`);
+      }
+      const bytes = bytesOfView(value);
       const unit = kind === "array-byte" ? "elements" : "bytes";
-      if (value.length > MAX_BYTES) {
-        throw new TypeError(`${who}: the result must be a Uint8Array of at most ${MAX_BYTES} ${unit}`);
+      if (bytes.length > MAX_BYTES) {
+        throw new TypeError(`${who}: the result must be ${BYTE_VIEW_EXPECTED} of at most ${MAX_BYTES} ${unit}`);
       }
-      if (value.byteLength === 0 && isDetached(value)) {
-        throw new TypeError(`${who}: the result must be a live Uint8Array (one over a detached ArrayBuffer is refused)`);
+      if (bytes.byteLength === 0 && isDetached(bytes)) {
+        throw new TypeError(`${who}: the result must be ${BYTE_VIEW_LIVE}`);
       }
-      const p = alloc(value.length, kind === "bytes" ? 2 : 3);
+      const p = alloc(bytes.length, kind === "bytes" ? 2 : 3);
       {
         const v = views();
-        v.bytes.set(value, v.view.getUint32(p + 20, true));
+        v.bytes.set(bytes, v.view.getUint32(p + 20, true));
       }
       return p;
     },

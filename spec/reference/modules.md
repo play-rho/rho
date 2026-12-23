@@ -186,6 +186,40 @@ undefined-name error naming the variant (`the name is declared only under
 #[cfg(threads)], which this build does not select`). Stacked attributes
 conjunct: an item is selected only when every `cfg` on it selects.
 
+**Project features** widen the cfg vocabulary beside the wasm tiers: the
+manifest's `[features]` table declares the project's own names, each with
+its default state —
+
+```toml
+[features]
+png = false   # off by default: `--features png` turns it on
+text = true   # on by default: this build's shape
+```
+
+— and a unit (a source file of the project) gates its optional surface with
+the same attribute grammar: `#[cfg(png)]` compiles an item only when the
+build has `png` enabled, `#[cfg(not(png))]` only when it has not. The
+enabled set is the table's default-on names plus the build's `--features
+a,b` spellings (additive — the flag adds to the defaults; turning a
+default-on feature off is the manifest's edit). This is the
+size-for-capability trade a library's optional surface rides: a compiled-out
+item's code and literals never reach the module (the drop happens before
+anything type-checks, so nothing about the dropped surface can leak — the
+tree-shaking law holds ahead of the walk). A name's variants split across
+the files of one module exactly as they split within one file: the shared
+namespace sees exactly the declarations this build selects, so two files
+spelling opposite variants of one name are one definition per build, and
+two declarations the build keeps still refuse as the cross-file duplicate
+naming both files. The two vocabularies stay
+distinct: a `[features]` name is never a wasm tier's name, a `#[requires]`
+contract still spells a tier alone (a contract states an engine capability
+the module's wire records), and no project name records into the module's
+`rho_abi` feature list — a project feature is a source-selection switch,
+not an engine tier, and no host probes for it. The table is the ROOT
+project's; a dependency compiled into the build reads the root's
+vocabulary, and a manifest-less build (a single file with no `rho.toml`
+above it) keeps the tiers alone as the vocabulary.
+
 The same law selects by the build's **target**: `#[cfg(target(browser))]`,
 `#[cfg(target(node))]` and `#[cfg(target(wasm))]` (with the `not` twin,
 `#[cfg(not(target(browser)))]`) select by the target the manifest's

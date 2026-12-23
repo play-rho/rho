@@ -143,12 +143,16 @@ return class extends Base {
           });
         } else {
           const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
+          // A group element rides the get family's `_b` twin: the view's
+          // owner word is a kept reference, and the owned body's release
+          // freed the array under the live walk (the audit's finding).
+          const groupElem = groupArrayLayout(elemType) !== undefined;
           this.emit({
             k: "call",
             dst: elem.index,
-            func: `rho_array_get${arrayElemSuffix(elemType)}_unchecked`,
+            func: `rho_array_get${arrayElemSuffix(elemType)}_unchecked${groupElem ? "_b" : ""}`,
             args: [owner.index, addr.index, heapFlag.index],
-            ...(groupArrayLayout(elemType) !== undefined ? {} : { borrowRecv: true as const }),
+            borrowRecv: true,
             resultConv: this.f32ResultConv(elemType),
             span: elemAccessSpan,
           });
@@ -444,6 +448,15 @@ return class extends Base {
    * snapshot positions were), not the byte offset; the ordinal counts yielded
    * characters, so a `continue` steps it like the loop variable's own
    * discipline.
+   */
+  /**
+   * `for v in d` over a dynamic (item 132): the host iterable streams. The
+   * loop binds the bridge's iterator once (`dynamic.iter`), then per
+   * iteration pulls one step (`dynamic.next` — the {value, done} wrapper as
+   * a fresh dynamic), ends on `dynamic.doneOf`, and binds the loop variable
+   * from `dynamic.get(n, "value")` — the JS iterator protocol through the
+   * same doors a written call takes, so the object table, the codec and
+   * the drop walk see one discipline.
    */
   lowerForOverString(stmt: ForStmt): void {
     const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
@@ -1284,12 +1297,16 @@ return class extends Base {
               });
             } else {
               const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "forElemHeap");
+              // A group element rides the get family's `_b` twin: the view's
+              // owner word is a kept reference, and the owned body's release
+              // freed the array under the live walk (the audit's finding).
+              const groupElem = groupArrayLayout(elem) !== undefined;
               this.emit({
                 k: "call",
                 dst: elemTmp.index,
-                func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+                func: `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
                 args: [owner.index, addr.index, heapFlag.index],
-                ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }),
+                borrowRecv: true,
                 resultConv: this.f32ResultConv(elem),
                 span: elemAccessSpan,
               });

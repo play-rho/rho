@@ -68,6 +68,7 @@ any of the three surfaces.
 | byte — unsigned 8-bit arithmetic wraps at the byte edge | `byte` `b & 0xFF` | `tests/syntax/byte-type.rho` |
 | float methods — sqrt, nearest(), min/max, copysign(y) — one wasm instruction each | `x.nearest()` `x.copysign(y)` | `tests/syntax/floats.rho` |
 | float bit reinterps — toBits() and the fromBits constructors | `x.toBits()` `f64.fromBits(b)` | `tests/syntax/float-bits.rho` |
+| packed structs — #[repr(packed)], the zero-copy views, and the f16/bf16 storage types | `#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }` `sizeOf(Vertex)` `offsetOf(Vertex, "u")` `Hdr.view(hdr, 0)` `f16.fromF32(1.5)` | `tests/syntax/packed-structs.rho` |
 | casts — expr as Type between the numeric types | `expr as Type` | `tests/syntax/casts.rho` |
 | V128 — the SIMD vector primitive and its named lane operations | `V128` `f32x4Splat` `f32x4ExtractLane` | `tests/syntax/v128.rho` |
 | tuples — anonymous products with positional elements | `(3, "wasm")` `t.0` `t.1.0` | `tests/syntax/tuples.rho` |

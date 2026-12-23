@@ -17,8 +17,10 @@
  *   a plain folder of file modules (`src/geom/vec.rho` stays
  *   `import "geom/vec"`). The files of a directory module share ONE
  *   namespace — a split is cut and paste, no import edits, call sites
- *   unchanged — and a duplicate top-level name across two of its files is
- *   an error naming both files. Diagnostics keep per-file positions.
+ *   unchanged — and two declarations of one name that this build KEEPS are
+ *   an error naming both files: the selection law runs first, so opposite
+ *   cfg variants across the files are one definition per build, and only
+ *   co-selected duplicates refuse. Diagnostics keep per-file positions.
  *   A directory module's sibling units include its SUB-MODULES, the `s/`
  *   directories holding an entry `mod.rho`: their files join the same
  *   namespace (the split stays cut and paste), and a sub-module imports as
@@ -123,6 +125,8 @@ import { checkModule, CheckResult } from "./checker.js";
 import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
 import type { FunctionReuseCache } from "./incremental.js";
 import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
+import { attachedDocRun } from "./doc-text.js";
+import { scanComments } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -253,6 +257,20 @@ export interface ProjectOptions {
    * OOM through the trap record, 1 initial page, no maximum, SIMD available.
    */
   build?: EmitOptions;
+  /**
+   * The project's own feature switches (the manifest's `[features]` table,
+   * the `[unit.features]`-style selection the conditional-compilation law
+   * selects against): `declared` names the vocabulary `#[cfg(name)]` accepts
+   * beside the wasm feature tiers, `enabled` the subset this build compiles
+   * in — an item under `#[cfg(name)]` compiles only when `enabled` carries
+   * `name`, an item under `#[cfg(not(name))]` only when it does not. The
+   * emitted module's bytes depend on the set (a compiled-out item's code and
+   * literals never reach them); the set never records into the module's
+   * `rho_abi` section — a project feature is a source-selection switch, not
+   * an engine tier, and no host probes for it. Absent: the cfg vocabulary is
+   * the tiers alone, exactly as a no-manifest build spells it.
+   */
+  unitFeatures?: { declared: readonly string[]; enabled: readonly string[] };
   /**
    * The optimization level (`rho run --opt`, `rho build --opt`). `"speed"`
    * (the default) is today's release pipeline, byte for byte; `"size"` runs
@@ -535,6 +553,27 @@ function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
   return { ...diag, start: diag.start + base, end: diag.end + base };
 }
 
+/**
+ * Attach each top-level declaration's `///` doc run to its AST node: the
+ * contiguous run ending on the line directly above the declaration
+ * (`doc-text.ts`'s convention), joined with `\n`. FnDecl, StructDecl and
+ * EnumDecl carry it; the other item kinds have no doc slot (a trait's or
+ * impl's items are not the compiled module's surface — `rho doc` and the
+ * lints keep their own scans for those). One scanComments pass per file, a
+ * reverse walk per item — the pass is O(comments + items). Shared with the
+ * single-file fast path in index.ts (the barrel), which parses without the
+ * loader.
+ */
+export function attachDocRuns(source: string, items: Module["items"]): void {
+  const comments = scanComments(source);
+  if (comments.length === 0) return;
+  for (const item of items) {
+    if (item.kind !== "FnDecl" && item.kind !== "StructDecl" && item.kind !== "EnumDecl") continue;
+    const run = attachedDocRun(source, comments, item.span.start);
+    if (run !== undefined) item.doc = run.join("\n");
+  }
+}
+
 function errorAt(
   diags: Diagnostic[],
   message: string,
@@ -608,6 +647,15 @@ interface LoaderState {
    * against it, `#![requires]` module contracts check against it.
    */
   features: readonly string[];
+  /**
+   * The project features (the manifest's `[features]` table), when the build
+   * carries one: `declared` is the name vocabulary the parser accepts in
+   * `#[cfg(...)]` beside the wasm tiers; `enabled` is the subset this build
+   * compiles in (the table's default-on names plus the host's additions).
+   * Absent — the single-file, no-manifest spelling — the cfg vocabulary is
+   * the tiers alone, exactly as before.
+   */
+  unitFeatures?: { declared: readonly string[]; enabled: readonly string[] };
   /**
    * The build's target (the `[host].target` name; `wasm` when the build
    * spells none). The selection law reads it: `#[cfg(target(name))]`
@@ -715,8 +763,14 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     })),
     linkDepSurfaces: new Map(),
     linkDepGenericItems: new Map(),
-    features: enabledFeatures(options.build),
+    // The selection set is the wasm tiers plus the enabled project features:
+    // one list the `#[cfg]` law reads, the two vocabularies joined (a
+    // `requires` contract still spells a tier alone — the parser refuses a
+    // project name there — so a project name in this list never reaches a
+    // recorded ABI feature).
+    features: [...enabledFeatures(options.build), ...(options.unitFeatures?.enabled ?? [])],
     target: buildTarget(options.build),
+    ...(options.unitFeatures !== undefined ? { unitFeatures: options.unitFeatures } : {}),
     cfgDropped: new Map<string, string>(),
   };
 
@@ -860,8 +914,18 @@ function loadModuleFile(
   const source = file.source;
   const base = nextBase(state);
 
-  const parsed = parse(source);
-  // A synthesized module's extern fields (the link dependencies' `$name`
+  // The project features' declared names join the cfg vocabulary for every
+  // file of this build (the parser refuses an unknown name pointing at the
+  // manifest's [features] table as the fix).
+  const parsed = parse(source, state.unitFeatures?.declared);
+  // The doc attach pass: each top-level declaration's `///` run (the
+  // contiguous run ending on the line directly above it — doc-text's
+  // convention) rides the AST as one string, so the pipeline's consumers —
+  // the `rho_abi` section's docs record, `rho doc`, the lints — read the
+  // same words without re-scanning comments. Before the span shift: the
+  // run's anchors are file-local offsets, and the shift's structural copy
+  // carries the attached string through.
+  attachDocRuns(source, parsed.module.items);  // A synthesized module's extern fields (the link dependencies' `$name`
   // doors): the source spells legal rho identifiers, the wasm field rides
   // this map — the same loader-set channel the WASI shims' plain names use.
   if (file.externWasmFields !== undefined) {
@@ -907,11 +971,34 @@ function loadModuleFile(
   // name without an import (a split is cut and paste). A name a LATER file
   // declares again is the cross-file duplicate law: E0200 naming both files
   // with their per-file positions, the later declaration dropped so the
-  // checker sees one definition.
+  // checker sees one definition — the law reading only what this build
+  // keeps, so opposite cfg variants across the files are one definition
+  // per build, never a duplicate.
   for (const item of ast.items) {
     const name = selectionItemName(item);
     const nameSpan = topLevelNameSpan(item);
     if (name === undefined || nameSpan === undefined) continue;
+    // The namespace registration runs for every named declaration, the
+    // selection not yet applied: the rewriter mangles references to any
+    // name the module's files spell, and a dropped variant's reference
+    // resolves against the checker's dropped-variant table (the ordinary
+    // undefined-name error naming the variant). Only the DUPLICATE law
+    // waits for the selection: a declaration this build drops is a variant
+    // that never reaches the merge, so it cannot collide with another
+    // file's declaration — two files spelling opposite variants of one
+    // shared name are one definition per build (the same cut-and-paste
+    // namespace that shows exactly one declaration per build), while two
+    // declarations the build keeps still refuse as the cross-file
+    // duplicate.
+    const selects = attributesSelect(item.attributes, state.features, state.target);
+    if (!selects) {
+      if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(name);
+      else if (item.kind === "FnDecl") scope.fns.add(name);
+      else if (item.kind === "ExternDecl") scope.fns.add(name);
+      else if (item.kind === "ConstDecl") scope.consts.add(name);
+      else if (item.kind === "TraitDecl") scope.traits.add(name);
+      continue;
+    }
     const earlier = record.firstDecl.get(name);
     if (earlier !== undefined && earlier.file !== info) {
       const here = lineColOf(source, base, nameSpan);
@@ -1011,7 +1098,13 @@ function loadModuleFile(
     if (linkDep !== undefined) {
       let surface = state.linkDepSurfaces.get(linkDep.name);
       if (surface === undefined) {
-        const generated = generateLinkDepSurface(linkDep);
+        // No bytes, no section to read — the same refusal a section-less
+        // module answers (a host that hands the API undefined bytes is the
+        // missing-package shape, not a crash).
+        const generated =
+          linkDep.wasm !== undefined && linkDep.wasm.length > 0
+            ? generateLinkDepSurface(linkDep)
+            : undefined;
         if (generated === undefined) {
           errorAt(
             state.diagnostics,
@@ -1609,6 +1702,25 @@ function rewriteModule(
     } else if (item.kind === "ExtDecl") {
       rewriteExtDecl(item, ctx);
       out.push(item);
+    } else if (item.kind === "ExternTypeDecl") {
+      // An opaque handle declaration (item 80): the type name mangles like
+      // any declaration's, the member doors' types rewrite like any type
+      // position (the doors are the module's own imports, so a second
+      // module declaring one namespace's class binds its own doors).
+      if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
+      for (const member of item.members) {
+        if (member.kind === "getter") {
+          if (member.returnType !== undefined) rewriteTypeExpr(member.returnType, ctx);
+        } else if (member.kind === "setter") {
+          rewriteTypeExpr(member.param.type, ctx);
+        } else if (member.kind === "constructor") {
+          for (const param of member.params) rewriteTypeExpr(param.type, ctx);
+        } else {
+          for (const param of member.params) rewriteTypeExpr(param.type, ctx);
+          if (member.returnType !== undefined) rewriteTypeExpr(member.returnType, ctx);
+        }
+      }
+      out.push(item);
     }
   }
   emitShadowLints(ctx);
@@ -1987,6 +2099,13 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteTypeExpr(expr.targetType, ctx);
       return;
     case "TryExpr":
+      rewriteExpr(expr.expr, ctx, shadowed);
+      return;
+    case "AwaitExpr":
+      // The await's operand is an ordinary call position (`await sleepMs(ms)`
+      // — the async extern's completion-form read): the callee rewrites like
+      // any other call's, or a prefixed module's own async extern is
+      // invisible to its own await (the E0205 names the unrewritten name).
       rewriteExpr(expr.expr, ctx, shadowed);
       return;
     case "StructLitExpr":
@@ -2478,7 +2597,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         state.diagnostics,
         `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${state.target}' — add an unconditional fallback declaration, or an arm for target '${state.target}' (the manifest's [host].target names the build's target)`,
         entry.span,
-        "E0238",
+        "E0239",
       );
     }
   }

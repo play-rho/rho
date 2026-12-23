@@ -185,6 +185,15 @@ return class extends Base {
         if (viewCreated !== undefined) {
           return viewCreated;
         }
+        // An extern class's companion door (item 80): `Blob.new(...)` builds
+        // the host object, `Blob.create(...)` names a static. The desugar
+        // keeps the ONE method-call shape the FieldExpr route carries, so
+        // the member resolution below answers unchanged.
+        const externCls = this.externClasses.get(enumName);
+        if (externCls !== undefined) {
+          this.desugarStaticHead(path);
+          return this.checkMethodCallExpr(expr, path as unknown as FieldExpr, expected);
+        }
         // The builtin constructor sugar (`Array.new(...)`, `Map.new[K, V](...)`)
         // rides the same FieldExpr shape the postfix parser built for it — the
         // sugar reads explicit type arguments off the call node itself.
@@ -344,6 +353,26 @@ return class extends Base {
     // The stated #[requires] contract: a build whose features lack the
     // capability refuses the call here (E0213), naming capability and flag.
     this.requireCapabilities(name, name, expr.callee.span, sig);
+    // The async surfaces leave the ordinary argument law before it applies:
+    // an async fn's call answers the fn's future, an async extern's call
+    // takes the completion closure and answers unit. Inside an await the
+    // operand call reaches this path only under the `?` sugar (`await f()?`
+    // — the parser nests the `?` inside the await's operand), where the
+    // sugar typing answers the delivered type so the `?` unwraps it.
+    if (this.awaitSugarCalls.has(expr) && (sig.extern?.async === true || sig.async === true)) {
+      // The sugar typing ran first (checkAwait types the call, then hands
+      // the operand to checkTryExpr): the recorded answer is the delivered
+      // type the `?` unwraps.
+      const delivered = this.typeOf.get(expr);
+      if (delivered !== undefined) return delivered;
+      return { kind: "error" as const };
+    }
+    if (sig.extern?.async === true) {
+      return this.checkAsyncExternCall(expr, name, sig);
+    }
+    if (sig.async === true) {
+      return this.checkAsyncFnCall(expr, name, sig);
+    }
     // A variadic function's own call law: the fixed prefix checks like a
     // plain call's, the tail gathers into the rest parameter's array (the
     // trailing spread reads its source's elements), and the element type

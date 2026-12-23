@@ -1,0 +1,604 @@
+/// protocol — the session kit over binary/codec's framing: the
+/// pending-request table that matches replies to their requests out of
+/// order and times them out by name, and the stream reassembler that
+/// rebuilds a framed stream from arbitrary chunks and resynchronizes past
+/// damage to its next boundary.
+///
+/// THE TWO UNITS. A device protocol is a byte law (binary/codec's) plus a
+/// conversation law (this unit's): requests leave with sequence numbers,
+/// replies come back and must find the request they answer — often out of
+/// order, often late, sometimes never — and the bytes between the frames
+/// arrive chopped by the transport into pieces that respect nothing.
+///
+/// - THE REQUEST TABLE (`Table`) holds one pending request per sequence
+///   number. `send` registers a request under `(seq, name)` with a
+///   deadline the caller's own tick names — no wall clock anywhere, the
+///   clock is an argument, which is what keeps the whole conversation
+///   deterministic. `settle` completes the request a reply names, BY
+///   SEQUENCE NUMBER, wherever in the arrival order the reply sits: the
+///   reply to request 7 may land while 5 and 6 are still out, and the
+///   table answers 7's payload and forgets 7. `tick` advances the clock
+///   and answers the requests whose deadlines have passed — BY NAME, in
+///   send order, the answer a retry loop needs. A `settle` for a sequence
+///   the table no longer holds (already settled, timed out, never sent)
+///   is the `UnknownSeq` refusal, and a duplicate `send` is
+///   `DuplicateSeq` — the two ways a conversation lies to itself.
+/// - THE REASSEMBLER (`Stream`) accumulates whatever bytes arrive —
+///   whole frames, half frames, several frames at once, garbage — and
+///   scans for the 0x00 delimiter binary/codec's framing ends every frame
+///   with. Each candidate (the bytes up to the next delimiter) rides
+///   `unframeCrc32`: a candidate whose stuffing and checksum verify is
+///   EMITTED, payload only, and consumed through its delimiter; a
+///   candidate that fails is dropped through its delimiter and counted as
+///   a resynchronization — the boundary scan's one honest answer to
+///   damage. A stream joined mid-frame loses exactly the partial frame it
+///   joined into (its tail fails the check) and picks up at the next
+///   complete frame; a one-byte break costs the frame carrying it (and,
+///   when the break removes a delimiter, the following frame merges into
+///   the failed candidate — the scan then skips both and finds the
+///   boundary after). Every payload that comes out is exact: nothing is
+///   ever emitted unverified.
+///
+/// THE COMPOSITION. The frames on the wire are `codec.frameCrc32`'s —
+/// payload, CRC-32, COBS stuffing, delimiter — and the payloads that come
+/// out of `feed` decode through binary/codec's field walker exactly as
+/// they went in. The transport that chops the stream cannot split a
+/// conversation: the table and the reassembler are state machines over
+/// their own calls, so the same calls always make the same answers.
+///
+/// Deterministic behavior: every answer is a pure function of the calls
+/// made so far (the caller's tick values included); no function traps —
+/// every refusal is a `ProtErr`, every damaged byte a counted resync.
+///
+/// # Example
+///
+/// ```rho
+/// import "binary/protocol";
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   // Three requests go out; the answers land 3, 1, 2 — out of order.
+///   let mut t = protocol.table();
+///   let _ = t.send(1, "read-temp", 100, 50);
+///   let _ = t.send(2, "read-mv", 100, 50);
+///   let _ = t.send(3, "read-id", 100, 50);
+///   let mut a = Bytes.new();
+///   a.push(0xAA);
+///   let mut b = Bytes.new();
+///   b.push(0x0C);
+///   b.push(0x40);
+///   let mut c = Bytes.new();
+///   c.push(0x55);
+///   match t.settle(3, c) {
+///     Result.Ok(p) => println("id ${hex.encode(p, false)}"),
+///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+///   }
+///   match t.settle(1, a) {
+///     Result.Ok(p) => println("temp ${hex.encode(p, false)}"),
+///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+///   }
+///   // Tick 151: request 2's deadline (100 + 50) has passed — by name.
+///   let gone = t.tick(151);
+///   for name in gone {
+///     println("timeout ${name}");
+///   }
+///   println("pending ${t.pending()} settled ${t.settled()} timed out ${t.timedOut()}");
+///   0
+/// }
+/// ```
+///
+/// Prints `id 55`, then `temp aa`, then `timeout read-mv`, then
+/// `pending 0 settled 2 timed out 1` — the out-of-order match, the
+/// timeout named, the counters honest.
+///
+/// # Example
+///
+/// ```rho
+/// import "binary/codec";
+/// import "binary/protocol";
+/// import "std/bytesio";
+/// import "std/hex";
+///
+/// fn take(w: Bytes, from: i32, to: i32) -> Bytes {
+///   let mut out = Bytes.new();
+///   let mut i = from;
+///   while i < to {
+///     out.push(w[i]);
+///     i += 1;
+///   }
+///   out
+/// }
+///
+/// fn main() -> i32 {
+///   // Two frames; the reader joins at byte 4 — inside the first
+///   // frame's codeword, its head never arrived. The tail to the
+///   // delimiter is the one resync; the second frame surfaces exact.
+///   let mut p0 = Bytes.new();
+///   p0.push(1);
+///   let mut p1 = Bytes.new();
+///   p1.push(2);
+///   let mut wire = codec.frameCrc32(p0);
+///   bytesio.extendFrom(wire, codec.frameCrc32(p1));
+///   let mut s = protocol.stream();
+///   let mut seen = 0;
+///   for p in s.feed(take(wire, 4, wire.len())) {
+///     seen += 1;
+///     println("got ${hex.encode(p, false)} resyncs ${s.resyncs()}");
+///   }
+///   println("frames ${s.frames()} seen ${seen} buffered ${s.buffered()}");
+///   0
+/// }
+/// ```
+///
+/// Prints `got 02 resyncs 1`, then `frames 1 seen 1 buffered 0` — the
+/// joined-into frame's tail is the one resync, and the frame after it
+/// surfaces exact.
+///
+/// Deterministic behavior: the table and the reassembler never read a
+/// clock; the caller's tick values and the bytes fed are the whole input,
+/// and equal call sequences make equal answers on any host.
+
+import "codec";
+import "std/bytesio";
+
+// ------------------------------------------------------------ errors --
+
+/// One refused table call. Nothing on this module traps: a refusal is an
+/// answer, and a refused call moves nothing (the table keeps every
+/// request it had).
+pub enum ProtErr {
+  /// A request with this sequence number is pending already — two
+  /// outstanding requests cannot share a sequence number, because a reply
+  /// could not say which one it answers. The payload is the sequence
+  /// number.
+  DuplicateSeq(i64),
+  /// No pending request carries this sequence number — never sent,
+  /// settled already, or timed out already. The payload is the sequence
+  /// number.
+  UnknownSeq(i64),
+  /// A request the request law refuses: a negative ttl (a deadline
+  /// before its own send tick), or an empty name (a timeout no retry loop
+  /// could name). The payload is the offending ttl, 0 - 1 spelled for the
+  /// empty name.
+  BadTimeout(i64),
+}
+
+/// The failure's short text — display text, not an API; match the
+/// variants.
+pub fn errMsg(e: ProtErr) -> string {
+  match e {
+    ProtErr.DuplicateSeq(_) => "duplicate sequence",
+    ProtErr.UnknownSeq(_) => "unknown sequence",
+    ProtErr.BadTimeout(_) => "bad timeout",
+  }
+}
+
+// ------------------------------------------------------ request table --
+
+/// One outstanding request: the sequence number its reply must carry,
+/// the name a timeout reports, and the tick the request expires at (the
+/// send tick plus the ttl — `deadline <= now` is expired).
+struct Request {
+  seq: i64,
+  name: string,
+  deadline: i64,
+}
+
+/// The pending-request table. Build one with `table`; copies share the
+/// ONE table (rho values are references), and every method is a
+/// deterministic step over the calls made so far. The fields are private
+/// by convention — the `impl Table` methods are the whole surface.
+pub struct Table {
+  reqs: Array[Request],
+  sentTotal: i64,
+  settledTotal: i64,
+  timeoutTotal: i64,
+}
+
+/// A fresh empty table.
+///
+/// # Example
+///
+/// ```rho
+/// import "binary/protocol";
+///
+/// fn main() -> i32 {
+///   let t = protocol.table();
+///   println("pending ${t.pending()} sent ${t.sent()}");
+///   0
+/// }
+/// ```
+///
+/// Prints `pending 0 sent 0` — the empty conversation.
+pub fn table() -> Table {
+  Table { reqs: Array.new(), sentTotal: 0, settledTotal: 0, timeoutTotal: 0 }
+}
+
+/// The `Table` methods: the send, the out-of-order settle, the tick that
+/// times out by name, and the reads the retry loops and pins use.
+impl Table {
+  /// Register a request: `seq` is the sequence number its reply carries,
+  /// `name` the name a timeout reports, `now` the caller's current tick,
+  /// `ttl` how many ticks the request stays fresh (its deadline is
+  /// `now + ttl`). A refused send registers nothing: `DuplicateSeq` when
+  /// `seq` is pending already, `BadTimeout` for a negative `ttl` or an
+  /// empty `name`.
+  ///
+  /// # Params
+  ///
+  /// - seq: the sequence number, the reply's address
+  /// - name: the request's name, non-empty
+  /// - now: the caller's current tick
+  /// - ttl: the lifetime in ticks, zero included (the request expires at
+  ///   its own send tick's next `tick`)
+  ///
+  /// # Returns
+  ///
+  /// - `Ok` once the request is pending, or the refusal
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "binary/protocol";
+  ///
+  /// fn main() -> i32 {
+  ///   let mut t = protocol.table();
+  ///   match t.send(7, "read-temp", 0, 100) {
+  ///     Result.Ok(_) => println("sent, pending ${t.pending()}"),
+  ///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+  ///   }
+  ///   match t.send(7, "read-mv", 0, 100) {
+  ///     Result.Ok(_) => println("sent twice"),
+  ///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `sent, pending 1`, then `refused duplicate sequence` — one
+  /// outstanding request per sequence number.
+  pub fn send(mut self, seq: i64, name: string, now: i64, ttl: i64) -> Result[unit, ProtErr] {
+    if ttl < 0 || name.len() == 0 {
+      return Result.Err(ProtErr.BadTimeout(ttl));
+    }
+    if self.indexOf(seq) >= 0 {
+      return Result.Err(ProtErr.DuplicateSeq(seq));
+    }
+    self.reqs.push(Request { seq: seq, name: name, deadline: now + ttl });
+    self.sentTotal += 1;
+    Result.Ok(())
+  }
+
+  /// Complete the request `seq` names, wherever in the arrival order the
+  /// reply sits: the pending entry leaves the table, the payload — the
+  /// bytes the caller decoded out of its frame with binary/codec's walk —
+  /// comes back, and the settled counter advances. A sequence the table
+  /// does not hold (never sent, settled already, timed out already) is
+  /// the `UnknownSeq` refusal; the table keeps every other request.
+  ///
+  /// # Params
+  ///
+  /// - seq: the sequence number the reply carried
+  /// - payload: the reply's decoded payload
+  ///
+  /// # Returns
+  ///
+  /// - the payload, or the refusal
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "binary/protocol";
+  /// import "std/hex";
+  ///
+  /// fn main() -> i32 {
+  ///   let mut t = protocol.table();
+  ///   let _ = t.send(1, "a", 0, 10);
+  ///   let _ = t.send(2, "b", 0, 10);
+  ///   let mut p = Bytes.new();
+  ///   p.push(0xEE);
+  ///   // The reply to 2 lands first — the table matches by number, not
+  ///   // by arrival order.
+  ///   match t.settle(2, p) {
+  ///     Result.Ok(back) => println("b is ${hex.encode(back, false)}"),
+  ///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+  ///   }
+  ///   match t.settle(2, p) {
+  ///     Result.Ok(_) => println("settled twice"),
+  ///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `b is ee`, then `refused unknown sequence` — the second
+  /// settle names the lie.
+  pub fn settle(mut self, seq: i64, payload: Bytes) -> Result[Bytes, ProtErr] {
+    let at = self.indexOf(seq);
+    if at < 0 {
+      return Result.Err(ProtErr.UnknownSeq(seq));
+    }
+    let _ = self.reqs.removeAt(at);
+    self.settledTotal += 1;
+    Result.Ok(payload)
+  }
+
+  /// Advance the clock to `now` and answer the expired requests' names,
+  /// in send order — the retry loop's work list. A request expires when
+  /// its deadline is at or before `now` (`send`'s `ttl 0` expires at the
+  /// next tick). Expired entries leave the table; the timed-out counter
+  /// advances by their number. Nothing else changes: a request whose
+  /// deadline is later stays pending.
+  ///
+  /// # Params
+  ///
+  /// - now: the caller's current tick
+  ///
+  /// # Returns
+  ///
+  /// - the expired requests' names, in send order
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "binary/protocol";
+  ///
+  /// fn main() -> i32 {
+  ///   let mut t = protocol.table();
+  ///   let _ = t.send(1, "ping", 0, 5);
+  ///   let _ = t.send(2, "read", 0, 50);
+  ///   let atDeadline = t.tick(5);
+  ///   println("expired at the deadline 5: ${atDeadline.len()}");
+  ///   for name in atDeadline {
+  ///     println("timeout ${name}");
+  ///   }
+  ///   println("pending ${t.pending()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `expired at the deadline 5: 1`, then `timeout ping`, then
+  /// `pending 1` — the deadline tick itself expires the request and
+  /// names it; `read`'s later deadline holds.
+  pub fn tick(mut self, now: i64) -> Array[string] {
+    let mut gone: Array[string] = Array.new();
+    let mut kept: Array[Request] = Array.new();
+    for r in self.reqs {
+      if r.deadline <= now {
+        gone.push(r.name);
+        self.timeoutTotal += 1;
+      } else {
+        kept.push(r);
+      }
+    }
+    self.reqs = kept;
+    gone
+  }
+
+  /// How many requests are outstanding.
+  pub fn pending(self) -> i32 {
+    self.reqs.len()
+  }
+
+  /// The outstanding requests' sequence numbers, in send order.
+  pub fn seqs(self) -> Array[i64] {
+    let mut out: Array[i64] = Array.new();
+    for r in self.reqs {
+      out.push(r.seq);
+    }
+    out
+  }
+
+  /// The outstanding requests' names, in send order.
+  pub fn names(self) -> Array[string] {
+    let mut out: Array[string] = Array.new();
+    for r in self.reqs {
+      out.push(r.name);
+    }
+    out
+  }
+
+  /// True exactly when a request with this sequence number is pending —
+  /// the idempotence guard a duplicate-reply filter needs.
+  pub fn isPending(self, seq: i64) -> bool {
+    self.indexOf(seq) >= 0
+  }
+
+  /// Requests sent so far (every accepted `send`).
+  pub fn sent(self) -> i64 {
+    self.sentTotal
+  }
+
+  /// Replies settled so far (every accepted `settle`).
+  pub fn settled(self) -> i64 {
+    self.settledTotal
+  }
+
+  /// Requests timed out so far (every entry `tick` expired).
+  pub fn timedOut(self) -> i64 {
+    self.timeoutTotal
+  }
+
+  // The pending entry's index for `seq`, or -1 — one linear walk in send
+  // order (device tables are small; the walk is the honest shape).
+  fn indexOf(self, seq: i64) -> i32 {
+    let mut at = 0 - 1;
+    for i in 0..self.reqs.len() {
+      if self.reqs[i].seq == seq {
+        at = i;
+        break;
+      }
+    }
+    at
+  }
+}
+
+// ------------------------------------------------------- reassembly --
+
+/// The stream reassembler. Build one with `stream`; copies share the ONE
+/// reassembler (rho values are references). The fields are private by
+/// convention — the `impl Stream` methods are the whole surface.
+pub struct Stream {
+  buf: Bytes,
+  framesTotal: i64,
+  resyncTotal: i64,
+  droppedTotal: i64,
+}
+
+/// A fresh reassembler over an empty buffer.
+///
+/// # Example
+///
+/// ```rho
+/// import "binary/protocol";
+///
+/// fn main() -> i32 {
+///   let s = protocol.stream();
+///   println("buffered ${s.buffered()} frames ${s.frames()} resyncs ${s.resyncs()}");
+///   0
+/// }
+/// ```
+///
+/// Prints `buffered 0 frames 0 resyncs 0` — the empty stream.
+pub fn stream() -> Stream {
+  Stream { buf: Bytes.new(), framesTotal: 0, resyncTotal: 0, droppedTotal: 0 }
+}
+
+/// The `Stream` methods: the feed that answers whole payloads, the
+/// damage counters, and the reset.
+impl Stream {
+  /// Feed the next bytes the transport delivered — any chunking, whole
+  /// frames, halves, several frames, garbage — and answer the payloads
+  /// that became provable by this feed, in stream order. The scan: find
+  /// the next 0x00 delimiter in the buffer; the bytes up to it ride
+  /// `codec.unframeCrc32`; a verified candidate is emitted and consumed
+  /// through its delimiter; a failed candidate is dropped through its
+  /// delimiter, counted one resync (its bytes join the dropped count),
+  /// and the scan continues at the byte after — the next boundary. A
+  /// buffer with no delimiter holds everything as a partial tail.
+  ///
+  /// # Params
+  ///
+  /// - chunk: the bytes that arrived
+  ///
+  /// # Returns
+  ///
+  /// - the payloads completed by this feed, in stream order
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "binary/codec";
+  /// import "binary/protocol";
+  /// import "std/bytesio";
+  /// import "std/hex";
+  ///
+  /// fn frame(p: i32) -> Bytes {
+  ///   let mut b = Bytes.new();
+  ///   b.push(p);
+  ///   codec.frameCrc32(b)
+  /// }
+  ///
+  /// fn main() -> i32 {
+  ///   // Three frames arrive as one chunk; every payload surfaces.
+  ///   let mut wire = frame(9);
+  ///   bytesio.extendFrom(wire, frame(8));
+  ///   bytesio.extendFrom(wire, frame(7));
+  ///   let mut s = protocol.stream();
+  ///   for p in s.feed(wire) {
+  ///     println("got ${hex.encode(p, false)}");
+  ///   }
+  ///   println("frames ${s.frames()} resyncs ${s.resyncs()} buffered ${s.buffered()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `got 09`, `got 08`, `got 07`, then `frames 3 resyncs 0
+  /// buffered 0` — the whole conversation, nothing held back.
+  pub fn feed(mut self, chunk: Bytes) -> Array[Bytes] {
+    bytesio.extendFrom(self.buf, chunk);
+    let mut out: Array[Bytes] = Array.new();
+    let mut base = 0;
+    let mut consumed = 0;
+    loop {
+      let d = self.nextDelimiter(base);
+      if d < 0 {
+        break;
+      }
+      let candidate = sliceBytes(self.buf, base, d + 1 - base);
+      match codec.unframeCrc32(candidate) {
+        Result.Ok(payload) => {
+          out.push(payload);
+          self.framesTotal += 1;
+        },
+        Result.Err(_) => {
+          self.resyncTotal += 1;
+          self.droppedTotal += d + 1 - base;
+        },
+      }
+      consumed = d + 1;
+      base = d + 1;
+    }
+    if consumed > 0 {
+      self.buf = sliceBytes(self.buf, consumed, self.buf.len() - consumed);
+    }
+    out
+  }
+
+  /// Bytes held awaiting their frame's rest — the partial tail no
+  /// delimiter has ended yet.
+  pub fn buffered(self) -> i32 {
+    self.buf.len()
+  }
+
+  /// Payloads emitted so far (every verified frame).
+  pub fn frames(self) -> i64 {
+    self.framesTotal
+  }
+
+  /// Resynchronizations so far — the failed candidates the boundary scan
+  /// dropped. Zero over an intact stream; one per damaged frame, two
+  /// when a break removes a delimiter and merges two frames into one
+  /// failed candidate.
+  pub fn resyncs(self) -> i64 {
+    self.resyncTotal
+  }
+
+  /// Bytes dropped as damage so far — what the resynchronizations threw
+  /// away before the next boundary.
+  pub fn dropped(self) -> i64 {
+    self.droppedTotal
+  }
+
+  /// Drop everything: the partial tail empties, the counters stay (the
+  /// stream's history is the pin's evidence). The shape a port reopen
+  /// takes.
+  pub fn reset(mut self) {
+    self.buf = Bytes.new();
+  }
+
+  // The first 0x00 delimiter at or after `base`, or -1.
+  fn nextDelimiter(self, base: i32) -> i32 {
+    let mut at = 0 - 1;
+    for i in base..self.buf.len() {
+      if self.buf[i] == 0 {
+        at = i;
+        break;
+      }
+    }
+    at
+  }
+}
+
+// The bytes of window [at, at + n) copied into a fresh `Bytes` — the
+// candidate and the remainder both travel through here (binary/io keeps
+// its own private twin; this unit stays self-contained over `Bytes`).
+fn sliceBytes(b: Bytes, at: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(n);
+  let mut k = 0;
+  while k < n {
+    out.push(b[at + k]);
+    k += 1;
+  }
+  out
+}

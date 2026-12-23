@@ -42,10 +42,12 @@ import { WithCalls } from "./lower/calls.js";
 import { WithLiterals } from "./lower/literals.js";
 import { WithExpressions } from "./lower/expressions.js";
 import { WithMatch } from "./lower/match.js";
+import { WithAsyncLower } from "./lower/async.js";
 
 const LowererFull =
-  WithMatch(
-    WithExpressions(
+  WithAsyncLower(
+    WithMatch(
+      WithExpressions(
       WithLiterals(
         WithCalls(
           WithIndexing(
@@ -74,6 +76,7 @@ const LowererFull =
         ),
       ),
     ),
+  ),
   );
 
 /**
@@ -96,6 +99,8 @@ const LowererFull =
  * NOT assigned here: it numbers the KEPT optional externs, a set only the
  * emitter's reachability walk fixes, so the emitter writes it.
  */
+
+
 function externStub(sig: FnSignature, lowerer: Lowerer): IrFunc {
   const params: IrLocal[] = sig.params.map((param, index) => ({
     index,
@@ -136,12 +141,29 @@ function externStub(sig: FnSignature, lowerer: Lowerer): IrFunc {
       slot: -1,
     };
   }
+  // An ASYNC extern's wasm import: the declared parameters plus the
+  // trailing i32 ticket the call site claims over its completion closure,
+  // and NO result — the resolve export delivers the extern's own Result on
+  // a later host turn. The stub's retType spells unit (the wasm truth);
+  // the section's import row reads the declared Ok type off asyncResolve.
+  const isAsync = externField.async === true;
+  if (isAsync) {
+    params.push({
+      index: params.length,
+      name: "__ticket",
+      type: lowerer.check.ctx.prim("i32"),
+      wasm: "i32",
+      heap: false,
+      isParam: true,
+      isTemp: false,
+    });
+  }
   return {
     name: sig.name,
     params,
     locals: params,
-    retType: sig.returnType,
-    wasmRet: wasmOf(sig.returnType),
+    retType: isAsync ? lowerer.check.ctx.prim("unit") : sig.returnType,
+    wasmRet: isAsync ? "none" : wasmOf(sig.returnType),
     body: [],
     declSpan: sig.nameSpan,
     ...(stated.length > 0 ? { requires: stated } : {}),
@@ -151,6 +173,7 @@ function externStub(sig: FnSignature, lowerer: Lowerer): IrFunc {
       ...(externField.wasmName !== undefined ? { wasmName: externField.wasmName } : {}),
       ...(optional !== undefined ? { optional } : {}),
       ...(externField.throws === true ? { throws: true } : {}),
+      ...(isAsync ? { asyncResolve: { ordinal: externField.ordinal, declaredResult: sig.returnType } } : {}),
     },
   };
 }
@@ -206,6 +229,7 @@ export function lowerModule(
           ...(opts?.sourcemap !== undefined ? { sourcemap: opts.sourcemap } : {}),
           ...(opts?.poolBase !== undefined ? { poolBase: opts.poolBase } : {}),
           ...(opts?.strengthDivRem !== undefined ? { strengthDivRem: opts.strengthDivRem } : {}),
+          ...(opts?.panic === true ? { panic: true } : {}),
         } satisfies ReuseLowerOptions)
       : null;
   const lowerer = new LowererFull(
@@ -252,11 +276,51 @@ export function lowerModule(
       if (sig.extern !== undefined) funcs.push(externStub(sig, lowerer));
       continue;
     }
+    if (sig.async === true) {
+      // An async fn: the entry allocates the future and runs the step; the
+      // step and the per-site delivery closures hoist beside it. Never
+      // reused: the state machine's shape is the lowering's own synthesis.
+      funcs.push(lowerer.lowerAsyncFunction(decl, sig));
+      continue;
+    }
     funcs.push(
       session === null
         ? lowerer.lowerFunction(decl, sig)
         : session.lowerOrReuse(lowerer, name, () => lowerer.lowerFunction(decl, sig)),
     );
+  }
+
+  // The async externs' resolve exports, one per declaration in order (the
+  // ordinal the import row's async cell names). Synthesized for every async
+  // extern the compile carries; the exported flag roots each at the
+  // dead-code walk, and an extern whose calls never reach prunes its stub
+  // while its resolve stays as inert plumbing.
+  for (const name of check.fnOrder) {
+    const sig = check.functions.get(name)!;
+    if (sig.extern?.async === true) funcs.push(lowerer.buildResolveExport(sig));
+  }
+
+  // The exported async fns' completion watchers, one per exported async fn
+  // in declaration order (the ordinal keys the per-fn `rho_async_done$N`
+  // import and the section's async-exports record; the done word is the
+  // answer's boundary word). The entry and the watch are the module's
+  // Promise face — the glue calls the entry, holds the frame, and names
+  // its Promise with the watch.
+  const asyncExports: NonNullable<IrModule["asyncExports"]> = [];
+  {
+    let watchOrdinal = 0;
+    for (const name of check.fnOrder) {
+      const sig = check.functions.get(name)!;
+      if (sig.async !== true || sig.isExport !== true) continue;
+      funcs.push(lowerer.buildAsyncWatchExport(sig, watchOrdinal));
+      const word = wasmOf(sig.returnType);
+      asyncExports.push({
+        export: sig.exportName ?? name,
+        ordinal: watchOrdinal,
+        ...(word !== "none" ? { word } : {}),
+      });
+      watchOrdinal++;
+    }
   }
 
   // Hoist closure bodies after user functions. Lowering a body can itself
@@ -274,6 +338,12 @@ export function lowerModule(
     );
   }
   funcs.push(...lowerer.hoistedFuncs);
+
+  // The build is complete: every unit has lowered or replayed, so the
+  // session's recorded file hashes, dependency graph and digest become the
+  // next build's dirty-law comparison state. A lowering that throws above
+  // this line never reaches it, leaving the cache at its previous state.
+  session?.finishBuild();
 
   // The debug build's shadow call stack names every frame: intern each
   // lowered function's name as a pool literal (deduplicated — same-string
@@ -376,11 +446,20 @@ export function lowerModule(
   // heap-shaped constant builds no pool and keeps the exact no-pool layout.
   const constPool = buildConstPool(lowerer);
 
+  // The handle defs (item 80): the namespace table ranks here — the sorted
+  // set of the module's handle namespaces decides each object's namespace
+  // word and the section's edge ranks. A module with no handle declaration
+  // carries no rows.
+  const handleDefs = check.ctx.handleDefs();
+  const handleNsList = [...new Set(handleDefs.map((d) => d.ns))].sort();
+  const handles = handleDefs.map((d) => ({ ...d, nsIndex: handleNsList.indexOf(d.ns) }));
+
   return {
     structs: check.ctx.structDefs(),
     enums: check.ctx.enumDefs(),
     closures: check.ctx.closureDefs(),
     cells: check.ctx.cellDefs(),
+    handles,
     funcs,
     table: lowerer.table,
     ...(lowerer.boundaryThunkNames.length > 0 ? { boundaryThunks: [...lowerer.boundaryThunkNames] } : {}),
@@ -406,6 +485,7 @@ export function lowerModule(
               constPool.objects.reduce((max, obj) => Math.max(max, obj.offset + obj.bytes.length), 0),
           )
         : align16(lowerer.poolBase + lowerer.poolBytes.length),
+    ...(asyncExports.length > 0 ? { asyncExports } : {}),
     ...(traceNames !== undefined ? { traceNames } : {}),
     ...(debugInfo !== undefined ? { debugInfo } : {}),
     ...(coverage !== undefined ? { coverage } : {}),

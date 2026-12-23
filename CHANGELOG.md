@@ -8,6 +8,164 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`docs/perf-walkthrough.md` — "why is my module slow or large?" as a
+  walked path** — the two questions every rho programmer asks, each
+  answered with the CLI's own tools against real programs whose sources
+  ship beside the doc under `lab/perf-walkthrough/` (the allocation-churn
+  pair and its self-timed variant, the cyclic leak, the trapping call
+  chain, the trap-plus-leak run, the bench kernel, the
+  no/unused/used-import trio, the tiny inlined callee, and the
+  `bigscan` project the size report, `why:` chains, `--compare`, the web
+  inline threshold and the byte-identity checksums all quote). The doc's
+  law is the repository's first law applied to prose: every output it
+  quotes is one the shown command printed — the cache's
+  compiled-vs-served step lines, the run report's alloc/dup/drop rows,
+  the memory report, the bench quiet gate's refusal naming its load, the
+  walls ledger's mandel row, the trap line and the debug build's shadow
+  stack, the leak verdicts, the full build report, the four `why:`
+  answers, the tree-shaking trio's byte counts, the compare deltas, the
+  inline-threshold note, and the reported-vs-plain sha256 pair.
+
+- **`rho build --component`, the component-model face** (item 126) — an
+  output target, not a second ABI: the same core module, its exports
+  speaking the canonical ABI the component model embeds, wrapped by an
+  offline `wasm-tools component embed` + `component new` step (the tool
+  resolved like `--wasm-opt`'s: `RHO_WASM_TOOLS`, `$PATH`, the Homebrew
+  locations; refused with the install hint when absent — the component IS
+  the artifact, there is no plain shape to fall back to). The face has
+  three pieces. (1) The WIT world generated from the `#[export]` surface
+  (`rho:<pkg>@<major>.<minor>.0`, the manifest's `[package] namespace`
+  key for everyone else — a WIT namespace is a producer convention, not a
+  registry): every export an interface function, every exported type a
+  `record`/`variant`/`enum`/`list`/`option`/`result`/`tuple`, `map` and
+  `set` as a list of pairs, defaults as optional parameters, docs as WIT
+  doc comments, and the kebab naming law refusing what it cannot spell —
+  a keyword landing, an unspellable name, two items on one spelling. (2)
+  The canonical lift/lower adapters emitted for this target only, from
+  the type pool by the same alignment, flatten and discriminant rules
+  Layer 0 borrows — parameters flattened, strings and lists as (ptr, len)
+  pairs, the whole list into memory past sixteen words, results one flat
+  word or one pointer to a layout area whose buffers this module's own
+  `cabi_realloc` allocates and whose `cabi_post_return_<name>` frees
+  deepest-first — while `rho_abi_*` stays on the JavaScript path. (3) The
+  walls: `--lib`/`--web`/`--dts`/`--sourcemap` refuse beside the face,
+  an import-carrying module refuses naming the import (the WASI import
+  face is the backlog's own item), and an export outside the 0.1.0
+  face's carried set — a handle, a closure, a `map`, a `set`, a cyclic
+  shape — omits with the kind named, the core module still building. The
+  command face is `wasi:cli/run@0.2.6`: `main`'s status lifts 0 → Ok,
+  nonzero → Err, zero status exiting 0 and nonzero exiting 1 under
+  wasmtime, and a command component carries no imports at all. A build
+  with the face on records `component` into the capability list, the
+  capability page and the packaging runbook describe the target, and the
+  security review (item 88) covers the adapters — the seeded boundary
+  fuzz instantiates the core module raw, no glue, and holds the law that
+  a malformed crossing traps inside the module with the kind-13 boundary
+  record while a canonical crossing answers exactly and the live-object
+  count returns to zero after every post-return. Two builds of one
+  module are byte-identical, the emitted world parses with
+  `wasm-tools component wit` printing the signatures the `.d.ts`
+  declares, and a library component round-trips strings, records and
+  `result` bit-exactly through a wasmtime host. Pins:
+  `packages/compiler/test/component.test.ts`,
+  `packages/cli/test/component.test.mjs`,
+  `tools/component-face-fuzz.test.mjs`.
+
+- **the documentation sync** — the planning documents take the tree they
+  describe. The roadmap's stage sections keep only what has landed and
+  point at todo.md for what remains (the nine per-stage "Remaining" lists
+  retired): Stage 7 states the landed real-time law, threads tier, SIMD
+  tier, exception-handling tier and the engine matrix instead of "Not
+  landed"; Stage 8 states `@rho-libs/web`'s extern groups and the protocol
+  kit instead of "none of the host bindings exist yet"; Stage 2 states the
+  boundary kinds that landed (tuples, heap-element collections, handles,
+  closures out, `#[export]` classes, the throws extern, the worker export,
+  `RhoError`); Stage 10 states source maps (`rho build --sourcemap`);
+  section 7's decision table keeps only the open rows. `spec/1.0-target.md`
+  takes the module law's two shapes and marks out only what is actually
+  out (`async` syntax, the `#[derive]` pin, DWARF); `spec/versions.md`
+  states the ABI pair the compiler declares and names todo.md's open
+  items; `spec/reference/types.md`'s slices section stops calling landed
+  slice returns out of scope; `spec/style.md`'s allocation block
+  regenerates to the registry's live rows (E0252 / W0215, the next codes
+  named); `spec/internals/abi.md` states the vite plugin's std law after
+  the `stdRoot` removal; and `docs/ecosystem.md` is new — every
+  `@play-rho` and `@rho-libs` package's Goal, Depends on, Shape and
+  Acceptance law, restating the catalog the tests pin. The freshness pins
+  ride in the errors-page pattern: `tools/roadmap.test.mjs` ties the
+  roadmap's landed sentences to their anchors and versions.md's two living
+  numbers (the ABI pair against the compiler source, the item list against
+  todo.md's headings), and `tools/preambles.test.mjs` gains the float
+  literal fit law's pin (the four named spellings answering through the
+  real pipeline, the fit judged at the literal's own precision). Also
+  healed on the way: the syntax inventory's duplicate packed-structs entry
+  the reconciliations both grew.
+
+- **asynchronous calls** — a host call can answer later. An `async`
+  extern returns at once and delivers its `Result[T, JsError]` to the
+  completion closure the call spells, on the host's turn (never
+  re-entrantly inside a rho frame; the raw protocol is a trailing i32
+  ticket plus one `rho_async_resolve$<ordinal>` export per extern, the
+  section's async-imports record naming the rows). `async fn` + `await`
+  spells a chain of dependent host calls as straight-line code: each
+  `async fn` compiles to a state machine — one heap frame per source fn
+  (the state word, the parent delivery closure, the buffered answer and
+  one field per local that crosses an await), under the RC balance
+  checker and the leak check like any other heap object — and each
+  `await` suspends the step and resumes at its delivery, in statement
+  position inside an `async fn` (`await` elsewhere is one error naming
+  the enclosing function, E0253, the async marks' laws family that also
+  refuses the shapes the frame cannot carry: a generic, exported,
+  `main` or value-struct-returning async fn, an `async` extern paired
+  with `optional` or `throws` or returning unit, and a `defer` inside
+  the body). A future is an ordinary value: storable and passable, one
+  delivery per binding (a second `await` refuses by name — the first
+  consumed it), a never-awaited future warns (W0216, the leak check
+  counts its frame), and a future held across an unrelated await saves
+  with every other local and restores whole on the resumed pass, so the
+  await of a machine that completed unsupervised answers from the
+  frame's buffer. `cancelled(f)` reads the frame — true while
+  suspended, false once completed — so a loop polling it stops at its
+  next await. An exported `pub async fn` answers the host with a
+  `Promise`: the entry returns the frame, the
+  `rho_async_watch$<ordinal>` plumbing export registers the ticket, and
+  the per-ordinal `rho_async_done$<ordinal>` import settles on the
+  machine's completion turn — the generated glue binds the settle
+  handler and awaits the Promise (a string answer decoded from the
+  host-owned pointer and released; the Promise face carries the
+  scalars, string and unit, the shapes one done word crosses
+  natively). `std/future` carries the library face — the awaited clock
+  sleep and `withTimeout`, the race spelled as a library function over
+  the completion form, the losing delivery's turn a no-op — the
+  playground's recorded net answers `fetch` against a recorded table,
+  and the laws live in spec/reference/async.md. ABI 1.8: the
+  async-exports and async-imports records (kinds 15 and 16), the async
+  face's addition over declaration polish's 1.7.
+
+- **`#[export(worker)]`, the long-export mark** (declaration polish,
+  item 84's slice 2) — an exported `pub fn` marked worker (or
+  `#[export("jsName", worker)]`) answers the call with a `Promise`: the
+  call runs on a worker instance of the same module (its own linear
+  memory, its own heap, its own trap records), the result crossing by
+  value through the runtime package's worker runner — one worker per
+  glue, spawned lazily at the first worker-marked call, the compiled
+  module posted once and every call reusing it. The module-level law:
+  a worker instance binds no host function (a JS function cannot cross
+  postMessage), so a worker-marked export beside a REQUIRED extern
+  refuses at the checker (E0252, the worker family row); an
+  `optional` extern stays
+  legal with its worker-side slot null. A direct print in the
+  worker-marked body warns (W0215 — the worker's stdout discards), a
+  `[web.views]` entry naming a worker-marked export refuses the build,
+  a threads build refuses the spawn by name, and a trap in the worker
+  rejects the Promise with the same named RhoError (the record's kind
+  words and the source location riding the posted facts). The section
+  carries the marks as the worker-exports record (rho_abi 1.7, chapter
+  2's kind 14) and the declarations spell the `Promise<T>` rows. Pins:
+  the body-seam legs and the checker laws in
+  `packages/cli/test/web-worker.test.mjs`, and the real-Chrome spawn in
+  `tools/browser-contract.test.mjs`'s worker leg.
+
 - **the language server's degrade laws** (item 120) — a document the
   server cannot analyze degrades by law instead of half-serving. The
   size law: a document above `rho.analysis.maxDocumentBytes` (default
@@ -42,6 +200,144 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test carries the two initialized announcements and the single-skip
   size law end to end.
 
+- **externs from: TypeScript → rho declarations** (item 85) —
+  `rho externs from <pkg> [-- members …]` reads a package's `.d.ts` (a
+  path, a directory, or a node_modules name through its types entry) and
+  emits `extern "ns" class …` declarations for the members the project
+  uses: constructors, methods, accessors (a data property maps as the
+  accessor pair, a readonly as the getter), statics, and a package's
+  top-level functions as a PascalCase module-object class's statics. The
+  types map onto the boundary table's kinds (numbers f64, bigint i64,
+  `Uint8Array` Bytes, the typed arrays their `Array[T]` rows, `T | null`
+  `Option[T]` on parameters, callbacks `fn` values guarded to the invoke
+  set, class and interface references extern handles); members outside
+  the set are skipped and NAMED (a `Promise` result, a nullish RESULT —
+  Option crosses as a parameter only, a function-typed property and
+  setter, keyword-collision names); unselected references emit as bare
+  extern types; the file is formatter-shaped (`rho fmt --check` holds)
+  and lands in a project's `src/externs/` by default. The generated
+  declarations compile against item 80's test host and round-trip their
+  members leak-free (the extern class round trip drives a recorded host
+  object through methods, accessors, a static, a constructor and a
+  callback); the extern-handle kind rides ABI minor 1.7 (wire code 23 —
+  the opaque host-object reference, distinct from the handle face's code
+  21), records the `extern-handles` build policy in the capability list,
+  and rides the boundary fuzz and the security corpus (the 2026-12-24
+  review extension: 3,569 → 3,609 calls, the materialization law's
+  refusals byte-identical in Node and headless Chrome, F10's door-naming
+  fix pinned).
+
+- **several entry points over one runtime module: two entries share one
+  core instance** — the last tree-shaking slice closes the dynamic shape's
+  build: the consuming build walks the dynamic region and stages each
+  `[link] separate` entry module at its OWN 64 KiB window (the first at
+  the dynamic base, each next at the first page boundary past the previous
+  module's static data), relocates the application above every window, and
+  `rho run` chains the load over ONE core provider instance — the core
+  instantiated once, every entry and the app instantiated against its
+  exports and its one shared memory, the chain's type identities resolving
+  through the core instance's registry as before. The window law replaces
+  the one-dependency cap: a shipped artifact's window is fixed (its baked
+  pool addresses ride its bytes) and travels in its `abi.json` `memory`
+  block; a build whose shipped windows overlap refuses naming both modules
+  and the fixes (`[link] separate` builds each at its own page, or link
+  one at a time) — the old blanket two-dependency refusal named the count,
+  not the collision. The generated loader's heap aim RAISES only: a module
+  loading against a core that an earlier module already serves keeps the
+  shared bump pointer above everything allocated so far, so the second
+  load never rewinds the heap over the first instance's live allocations
+  (the pin re-verified red without the law). The laws live in
+  spec/abi.md chapter 6 (the per-module window) and chapter 9 (the
+  shared-core compose). The record (`lab/results/several-entries.json`):
+  two entries + app over one core at 111,531 total bytes with both runs
+  byte-identical to the all-source build's output — the honest accounting
+  named beside the numbers (the provider carries every module-independent
+  helper; each entry ships only what its consumers reached, pruned
+  4,249 -> 2,090 and 4,252 -> 2,093 bytes). Pinned: the CLI suite's
+  several-entry block (the disjoint-window build, the one-core direct-load
+  pin with each entry's literals intact at their own addresses, the
+  overlap refusal naming both, the binary-plus-separate composition) and
+  the lib loader's raise-only pin.
+
+- **tree-shaking's stage 3: the string pool prunes with the dead code,
+  the size analyzer answers `rho build --report=why:<symbol>`, and the
+  bundler-shakeable glue fetches on first use** — the three sub-items that
+  rode master while the lane worked, recorded here at the item's close.
+  The string pool's data segments walk the kept functions' mentions (the
+  `loadStaticString` instructions and the lowering's baked pool pointers in
+  both spellings, a live aggregate constant's slots, a kept optional
+  extern's lookup literals, a debug build's kept trace names): a dropped
+  function's literals stop being emitted and an unused import no longer
+  drags its unit's (the record `lab/results/tree-shaking-strpool-reach.json`,
+  -77 bytes module on the unused-import fixture, -88 on the debug fixture,
+  0 on the fully-live control — the pool's dedup law verified and pinned
+  beside it, `lab/results/tree-shaking-strpool-dedup.json`). The build
+  report's analyzer grows the per-data-block view with keep chains (the
+  chain of reasons an item was kept, the same first-discovery law the
+  functions' chains follow) and `rho build --report=why:<symbol>` answers
+  one item — a kept function's chain, a tree-shaken name, or a data block
+  through its roots (`lab/results/analyzer-why-report.json`; the reported
+  and the plain builds write identical bytes, pinned). The vite plugin's
+  `.rho` epilogues instantiate on the FIRST WRAPPER USED — one memoized
+  instance promise, one promise-returning wrapper per export, no top-level
+  side effects — so an app whose every imported binding shakes away ships
+  no wasm fetch, and the type-only import ships no runtime code at all
+  (the record `lab/results/vite-shape.json`: the type-only bundle carries
+  zero wasm bytes; the value-importing control ships the 1,407-byte module
+  fetched by the first wrapper used).
+
+- **`rho build --web --inline-max-bytes <N>`: the small module's
+  self-contained glue** — a `--web` build whose module is at or below the
+  threshold embeds it in the glue as one base64 constant: `load()` called
+  without the bytes instantiates the embedded module — no sibling
+  `.wasm` fetch, no fs/fork split, one deployable file (the small-module
+  case the loaders' embedding has always served by necessity; the
+  threshold brings the choice to the CLI's own glue). `[web]
+  inline-max-bytes` spells the same in the manifest, the flag overrides
+  the key, and `0` — never inline — stays the default: the sibling-file
+  shape byte for byte. The threshold names only what the glue reads — the
+  `.wasm` artifact lands beside the glue either way, byte-identical under
+  both shapes, and the generator refuses a glue asked to carry both
+  spellings. The record (`lab/results/inline-max-bytes.json`): a
+  1,555-byte module's glue grows by the base64 inflation (1,431 bytes,
+  11,536 → 12,967) in exchange for two files becoming one. Pinned: the
+  CLI suite's `--inline-max-bytes` block — the embedded glue instantiates
+  end to end with the sibling removed, the over-threshold build keeps the
+  sibling read with the module bytes identical, the manifest key applies
+  and the flag overrides it, and a bad threshold (negative, fractional,
+  non-numeric) is the usage refusal.
+
+- **project features: the manifest's `[features]` table compiles a unit's
+  optional surface in or out** — the conditional-compilation vocabulary
+  widens beside the wasm feature tiers: each `name = true|false` row of the
+  manifest's `[features]` table declares one `#[cfg(name)]` selection key
+  with its default state, and `rho build/run/test/bench/package --features
+  a,b` adds to the defaults for that one build (additive — turning a
+  default-on feature off is the manifest's edit). A unit gates its optional
+  surface with the same attribute grammar the tier cfgs read
+  (`#[cfg(png)]`, the `#[cfg(not(png))]` twin, stacking conjuncts): an item
+  under a dropped feature never type-checks, and its code and literals
+  never reach the module — the tree-shaking law holds ahead of the walk
+  (the record: `lab/results/unit-features.json`, an app whose optional
+  codec surface carries 48 pub fns with their literals — 9,203 bytes with
+  the surface on, 1,414 without, and no compiled-out literal in the off
+  module). The vocabularies stay distinct: a `[features]` name is never a
+  wasm tier's name, `#[requires]` still states a tier alone (a contract is
+  an engine capability the module's wire records), and no project name
+  rides the module's recorded feature list — a project feature is a
+  source-selection switch no host probes for. A use of a dropped name is
+  the ordinary undefined-name error naming the variant, its flag note
+  pointing at the `[features]` route; a name the table does not declare is
+  the pointed parse error naming both vocabularies, and a manifest-less
+  build keeps the tiers alone (the table is the root project's; the loaders
+  honor the defaults the same way a CLI build does). Pinned: the compiler
+  suite's `unit-features.test.ts` (the vocabulary laws, the selection
+  through an import, the literal's absence read out of the data section,
+  the ABI's feature list untouched) and the CLI suite's `[features]` block
+  (the off build runs the plain arm, `--features png` the other, the built
+  bytes carry the right literals, `rho test` and the file-mode run ride the
+  same selection, the flag refuses an undeclared name, the table validates
+  keys and values).
 - **handles: rho objects living in JavaScript** (item 81) — a
   `#[export]`-annotated struct with `pub` inherent `self` methods takes
   the handle face (spelled `#[export(handle)]`; `#[export(value)]` keeps
@@ -664,6 +960,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hoisted read counts `bad`, and the run is deterministic across rounds;
   the std/atomic API driver exercises the narrow widths at their
   documented truncation/zero-extension boundary.
+- **the protocol toolkit's first cut and Web MIDI** (item 108) — the
+  device-protocol session layer over the codec's framing, and the MIDI
+  host seam. `@rho-libs/binary/protocol` is new: the pending-request
+  table (`send` arms a request with its sequence number and ttl,
+  `settle` matches a reply to its request OUT of order by sequence,
+  the deadline tick expires the aged requests by name, the duplicate
+  sequence, unknown-sequence re-settle and negative-ttl refusals, the
+  pending/settled/expired counters) and the stream reassembler (arbitrary
+  chunk cuts rebuild the framed stream, a stream joined mid-frame finds
+  its next boundary, and resynchronization walks past damage to the
+  next frame start — the driver injects a break at EVERY byte position
+  of a recorded stream, byte corrupted and byte removed, and the
+  recovery is always an in-order subsequence of the recorded payloads
+  missing one contiguous window). `@rho-libs/web/midi` is new on the
+  recorded-transcript pattern: the device session over the `rho_midi`
+  extern group (the shared input and output pair, the spontaneous
+  delivery, the prefix-matched send, the completed exchange, the empty
+  recorded farm answering every open with no-such-device), the message
+  law (the channel voice messages and the SysEx envelope, their byte
+  spellings and range laws, decode and encode) and the Standard MIDI
+  File reader and writer (format 0/1, the header and track chunks,
+  running status, SysEx events, the tempo and time-signature metas,
+  the end-of-track; a recorded file round-trips byte-exact). The
+  compiler carries `rho_midi` beside the other recorded groups (the
+  replay devices over a JSON transcript directory, the same shape
+  rho_serial keeps), `rho run` and `rho test` accept
+  `--midi-transcripts <dir>`, and the capability page, the CLI manuals
+  and the site's library pages (binary/protocol, web/midi) follow. The
+  deferred list — schema-first codecs, Web Bluetooth, WebHID, binary
+  WebSocket/WebTransport frames, the File System Access API, the
+  compression streams, the Web Crypto host seam, structured clone,
+  each with its reason — is on the site's library pages. Drivers:
+  `std/tests/protocol_api.rho` and `midi_api.rho` (the exit-code
+  suites whose JS oracles in `tools/std-tests-protocol.test.mjs`,
+  `tools/std-tests-midi.test.mjs` and `packages/cli/test/midi.test.mjs`
+  pin the exact lines and host laws), and the new modules' reference
+  pages generate from their sources.
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -1251,8 +1584,320 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `instantiate_ms` and `first_call_ms`) in the `--json` record and a
   start-up line under each file's kernel lines.
 
+- **`dynamic`, JavaScript values without a declaration** (item 132's
+  landed slice) — the bare `dynamic` type name resolves in any signature
+  with no declaration written: a JavaScript value crosses the boundary as
+  the `[RC header][namespace][id]` record the extern handles ride (rho_abi
+  1.9, wire code 24, taken from the record grammar's reserved range — the
+  addition over the async face's 1.8),
+  materialized through the same object table and released through the same
+  `rho.js_release` law, and the module drives it through the synthesized
+  `rho_extern_js` doors — `get`, `has`, `index`, `set.<V>`, `call.<tok>`,
+  one import per value shape, implemented by the generated web glue's own
+  bridge (never a user binding; the declarations name no host group and
+  spell the type `unknown`). The slice's cheaper answer is recorded first:
+  `lab/results/jsonvalue-boundary.json` states what the `JsonValue`
+  boundary answers (flat homogeneous documents through the element-walking
+  kinds, any document through text + `json.parse`) and what only a dynamic
+  answers (identity, behavior, non-JSON values, live iteration, the result
+  side). The doors keep the value opaque — a leaf conversion (`to`), `for`
+  iteration, `Show`'s JSON form and rho values as JS iterables are later
+  slices — and the checker holds the surface: clone refuses with the
+  capability law (E0253), composites refuse with the member law (E0228),
+  non-boundary set values with the boundary voice (E0202). The section
+  records the `dynamic` build policy; a module that never writes the type
+  compiles byte-identical. The boundary fuzz's dynamic battery rides the
+  kind's type tests (any value materializes, identity intact, no trap,
+  200 seeds) and the 2026-12-24 security-review extension names the kind
+  (F11: the leaf-conversion door cut, not shipped broken; F12: the
+  export-result shell drop fixed).
+
+### Fixed
+
+- **a deep self-referential arithmetic chain crashed the compiler with a
+  raw `RangeError: Invalid string length`** — constprop's GVN key was a
+  STRING that spelled its operands' key texts, and a computation's value
+  number was that full text, so a binding feeding two operand slots per
+  rung (`acc += (acc * a) / b;` rung over rung — the perf-walkthrough
+  lane's crash) embedded the previous rung's text twice and the key
+  doubled per rung: measured 49,103 characters at rung 10, 50.3 M at 20,
+  ~51.5 G would-be at 30, past Node's max string length at rung 24 — a
+  raw RangeError out of the key's template literal, no diagnostic. The
+  key is now an interned identity: the operator head plus the operand
+  value numbers, compared structurally through nested maps and minted a
+  small number on first sight, O(1) per link whatever the chain's length.
+  The equivalence classes are the string key's — constant and token
+  identities are the same values the string spelled, and where the old
+  concatenation was ambiguous about the operand split it over-merged (an
+  unsound CSE no real program can hit) — so the pass's folding and
+  rewrites are unchanged: the whole examples corpus compiles
+  byte-for-byte identical, the constprop pins hold with no re-record.
+  The compiler suite grows two pins: the 40-rung ladder (well past the
+  old crash point) compiling and running the exact i32 recurrence value,
+  and the all-constant 30-rung ladder still folding to no surviving binop
+  with the exact answer.
+
+- **the runtime import codec's typed-array read threw the engine's bare
+  `RangeError` on a corrupt array header** — `readArray` (the rich extern's
+  `Array[i32]`-family parameter decode in `@play-rho/runtime`) trusted the
+  length and data pointer it read out of module memory without the span
+  check its sibling reads (`readString`, `readBytes`) keep, so a module
+  writing a corrupt length into its own array header handed the host the
+  constructor's bare "Invalid typed array length" (or a bare DataView
+  `RangeError` on the `Array[bool]` path) instead of the boundary's named
+  refusal. The read now checks the 24-byte header and the
+  `len * element-width` data region against linear memory's size before the
+  first byte moves, and a corrupt header refuses with the same
+  "rho boundary read refused" phrase the other parameter decodes answer,
+  naming the import, the span and the memory's size.
+
+- **the ABI section's record order was crossed and `rho build --web`
+  silently wrote no glue for doc'd worker exports** — the emitter wrote
+  the worker-exports record (kind 14) before the docs record (kind 13),
+  and the reader's strictly-increasing order law refused every module
+  carrying a doc comment above `#[export(worker)]` — the corpus-real
+  shape — at read ("record 13 appears out of the fixed order"), so
+  `generateAbiJson` answered undefined and the web build emitted nothing
+  where its glue belonged. The blocks sit in increasing order again, the
+  section reads whole, and the shared compile cache's key bumps a
+  version for the changed section bytes (a pre-fix entry demonstrably
+  served the broken output).
+
+- **the formatter dropped the export mark's arguments** — `#[export(worker)]`,
+  `#[export(handle)]`, the rename form and the comma form all printed back
+  as bare `#[export]`, silently changing the mark's meaning on the
+  formatted file (the face mode fell to the bare-mark default). The
+  printer now carries rename, face mode, worker and the comma form whole,
+  and the fuzz's generators decorate their programs with the full
+  attribute family so the oracles see the marks.
+
+- **an unbound optional extern's trap named nothing** — the trap record
+  always carried the words ("unbound optional extern 'ns.name'") but the
+  CLI's trap renderer and both generated glue flavors dropped them,
+  answering a bare "runtime failure (kind 12)" where the spec names the
+  extern. The renderer and the glue switches quote the record's message,
+  so the trap reads `unbound optional extern 'env.fetch' at file:line:col`.
+
+- **std/toml's month bound refused with another site's message** — month
+  13 answered code 21's "duplicate key in inline table", a message no
+  month site could truthfully raise (inline-table duplicates answer a
+  different code; the month bound was code 21's only raiser). The
+  message reads "month out of range", parallel to the day bound's.
+
+- **the module law's cross-feature refusals** — two files of one
+  directory module declaring one name under opposite cfg variants
+  refused as duplicates at load although every build keeps exactly one
+  (the duplicate law now reads only what this build keeps; co-selected
+  duplicates still refuse, and cross-file target arms join one arm
+  group); the project driver's target-arm coverage refusal carried the
+  wasi gate's code where every other surface says the arm-coverage code;
+  and a link dependency handed to the embedding API with no bytes
+  crashed the ABI reader with a raw `TypeError` instead of the
+  instantiation refusal naming the two fixes.
+
+- **two unwind-build defects the trap-in-cleanup audit cured** — an
+  `unwind` build whose `defer` calls a user function the inliner folded
+  away at the natural-replay site crashed emission with `internal: call
+  to 'fn' has no function index` (the landing pad's replay was the
+  callee's only remaining voucher and the reachability walk scanned
+  bodies alone; the walk drains the pads beside the bodies now), and a
+  rho tag raised INSIDE the export boundary's own landing — a deferred
+  action trapping during the pad replay, a `Drop` hook failing mid-walk,
+  a panic hook that traps or exits while it fires — escaped the module
+  as an uncaught `WebAssembly.Exception` with no record written and no
+  state restored, today's-trap contract broken at exactly the frame
+  that promises it; the landing's work runs guarded now (the trap tag
+  writes the inner payload's record — the kind word stays the trapping
+  operation's own — and restores the entry state, the exit tag hands its
+  status to the same host import, the hook never fires twice), and the
+  edge rows pin every answer: the trap-in-defer matrix, the exit
+  landing's own cleanup, the hook's failure, loops whose slots hold
+  heap values, the instrumented builds, and the E0901 refusal ladder's
+  four named refusals.
+
+- **the negative/combination audit over the newest language surfaces
+  found and fixed four compiler bugs** (the slices, const generics, packed
+  layouts and the surfaces they ride; every row a real program through the
+  real pipeline, pinned under `packages/compiler/test/view-element-audit.test.ts`
+  and `packages/compiler/test/feature-edges-audit.test.ts`). (1) A fixed
+  array, a tuple and — for the packed-struct views — a heap `Array[T]`
+  accepted the two view families into their element positions, and every
+  downstream carrier (a fn return, a closure capture, a heap-struct
+  embedding) then carried a borrowed view past its owner's scope: the
+  probe shape returned a `[Slice[i32]; 1]` whose view rooted at a dropped
+  local and the caller's element read landed in freed memory. The E0216
+  family refuses the element positions now (the fixed-array element is
+  the family's new carrier; the packed views refuse the array and tuple
+  positions in their own borrowed-address voice). (2) The group-element
+  get family (`rho_array_getg…`/`…p…`, both widths) released the receiver
+  it was handed while three of its call shapes passed a reference the
+  caller kept — the view's owner word, the binding's own local, the
+  match-slice's borrowed read — so the first element read of an
+  `Array` whose element is a struct freed the array and every later read
+  answered the freed block's bytes (a use-after-free, leak-invisible:
+  the release balanced the missing dup). The family grew the `_b`
+  borrowed twins (`rho_array_get<sig>_b`, the scalar twins' law) and the
+  borrowed-owner sites name them under `borrowRecv`; the `loadLocal`-dup
+  sites keep the owned twins, balanced as before. (3) The packed byte
+  assembly for a wide member (an f64/i64 whose stride breaks its natural
+  alignment) emitted an INVALID module both ways — the load's high half
+  OR'd its first byte against the low half's i64, the store's first byte
+  skipped the i32 wrap — `rho_array_getpdi_b` refusing at
+  `WebAssembly.Module` with a raw engine message; both assembly loops
+  start and end their words correctly now. (4) A const-generic call
+  site's IR call carried no span, so the debug build's shadow-stack trace
+  named every generic call frame `line 1, offset 0` after a trap; the
+  site's span rides the call like a plain call's and the trap trace
+  points at the written spelling. The audit also reworded the SIMD
+  carrier diagnostic that spelled `Slice[byte] (and on Slice[byte], …)`
+  for the extended loads (one honest carrier now), and the slices spec's
+  refusal list names the fixed-array element carrier.
+
+- **binary/io's `overReader` leaked its whole source chain per
+  construction** — `overReader(r)` over any std/io trait object left the
+  dyn box, its concrete cursor and the source bytes alive past every
+  scope (3 stray live objects per overReader at the exit census, 3 more
+  for every further construction). Two compiler halves on the mut dyn
+  dispatch's fallback path — the receiver that is not a borrowable
+  place, here the pull closure's capture of the dyn parameter. The
+  lowering materialized an owned receiver temp and still dispatched
+  under the consumed-box law, so the reference-count insert transferred
+  the temp to the vtable thunk and the thunk (built for the borrowed
+  convention, which never releases the box) dropped it never; and the
+  `call_indirect` emitter cleared the callee slot unconditionally where
+  the plain-call and tail-call paths already skip the clear for a
+  borrowed receiver — with the borrowed spelling in place the clear
+  zeroed the slot before its frame-end drop could fire. A mut dispatch
+  now always takes the borrowed shape at every receiver (the call reads
+  the box; the caller's own reference drops at the frame end), and the
+  indirect dispatch skips the clear exactly as the other two paths
+  spell. Programs end with zero live objects again; the leak oracle
+  (std/memory.liveObjects) rides the binary/io battery
+  (`std/tests/io_api.rho`) with one baseline across four stages — the
+  first read, the typed round trip, the drained read-to-end, and a
+  three-iteration construction loop — each pinned at zero.
+
 ### Changed
 
+- **the link's byte assembly builds through the compiler's ByteWriter**
+  (the optimization survey's finding 6, `lab/notes/optsurvey-2026-12-24.md`)
+  — link time and memory on binary-dependency builds. `pruneLinkedModule`
+  assembled the rewritten module through JS `number[]` builders pushed one
+  byte at a time (`link.ts`'s `out`/`codeOut`/`dataOut` and the
+  `rho_abi` section rewrite), so every module byte cost a tagged array
+  slot and kept bytes were pushed twice (builder, then the assembly's
+  re-push) before the final `Uint8Array` copy. The builders are now the
+  emitter's own growable `Uint8Array` writer
+  (`packages/compiler/src/wasm/encoder.ts`'s `ByteWriter`), every
+  verbatim span (kept bodies, kept segments, untouched sections,
+  unmodified record payloads) copying in one bulk `set`. The linked
+  module's bytes are IDENTICAL — the law, asserted per case every run by
+  `lab/perfopts2-linkbuf.mjs` against the committed verbatim copy of the
+  old implementation, and held structurally by the link pins
+  (`packages/compiler/test/link.test.ts`,
+  `packages/cli/test/link.test.mjs`, both suites green). The A/B record
+  (`lab/results/linkbuf-ab.json`, before = master 18a215630, the probe
+  self-contained so a re-take reproduces the pair): on a 2.63 MB
+  dependency with every const door reached, the number[] element writes
+  drop from 5,229,904 per prune to zero (the load-independent measure),
+  the smallest heap the prune completes under drops from 73 MB to 31 MB
+  (the node floor of ~27-29 MB — the transient fell from ~17x the module
+  size to within the floor's noise), and the interleaved wall reads
+  53.1 ms → 0.85 ms (62x, min-of-21, taken at a 1-minute load average of
+  73-182 on 12 cores with the calibration kernel healthy at 1.005x — the
+  ratio is the verdict, never an absolute wall); the prune-heavy shape
+  (the const pool dropped) reads 0.8 ms → 0.4 ms, and the everyday
+  8-export library stays sub-millisecond both sides. The survey's row 7
+  (the core registry's linear intern) measured out a no-op in the same
+  lane: `lab/results/registry-intern-scale.json` holds the scale ladder —
+  the whole quadratic totals 1.20 ms at the absolute 2048-entry capacity
+  wall (one-time at instantiation, beside a 3.97 ms provider instantiate
+  floor) and 0.08 ms at the 40-shape corpus scale — so the slot-hash
+  rewrite stays refused, measurement over churn.
+
+- **the incremental lowering's rebuild short-circuits fingerprinting by
+  file** (the compile-cache layer's own next lever, `ProjectOptions.reuse`):
+  before any per-function fingerprint walk, the session computes the dirty
+  file set — a file is dirty when its content hash moved (source text plus
+  the `place` string the fingerprints bind), when the compile-wide
+  name-keyed tables moved (the resolution index's `globalDigest`), or when a
+  file in its recorded external dependency set is dirty (the worklist
+  fixpoint over the recorded graph, cycles included). The recorded
+  dependencies are exactly the file-external inputs a fingerprint reads:
+  every callee's declaring file (externs included, attributed through the
+  callee signature's `nameSpan`) and the declaring file of every struct,
+  enum or constant whose content a resolved view or a signature embeds. A
+  clean file's functions admit their recorded fingerprints without the walk,
+  and a dirty walk mixes a clean callee's RECORDED fingerprint instead of
+  re-walking its subtree (a deterministic hash of proven-unchanged inputs is
+  the recorded value), so a hot caller costs one lookup per clean callee.
+  The rebuilt module stays pinned byte-identical to a from-scratch compile;
+  `RHO_INCREMENTAL_DIRTY=0` restores the every-function walk, and
+  `lab/incremental-dirty.mjs` records the A/B (`lab/results/
+  incremental-dirty.json` carries it: the leaf-edit rebuild's fingerprint
+  phase drops from all 22,002 functions to the touched files' 12; the pins
+  count them, load-immune, in `incremental.test.ts` and the scaling gate).
+  A panic-mode
+  flip between rebuilds now drops every cache entry: the unwind lowering's
+  pads ride the reuse options key, which they did not before (a flip used to
+  replay the abort-mode bodies).
+
+- **the constant-folding pass shares its per-arm tables copy-on-write** —
+  compile speed on match-heavy and machine-generated code (the
+  optimization survey's finding 2, `lab/notes/optsurvey-2026-12-24.md`):
+  a lowered match nested one `if` per arm and every arm CLONED the
+  entry tables, so a 20,000-arm match copied up to 512 entries 20,000
+  times and the pass was the top compile phase (1753 ms of ~4843 ms
+  phase totals, 51% of that fixture's wall). The arms now read the
+  parent's tables through O(1) copy-on-write views (`constprop.ts`'s
+  Layer: a split allocates one small object, an arm's own writes land
+  in its own delta maps, a lazy per-layer resolve cache keeps deep
+  reads O(1) amortized) and the joins decide per key over the arms'
+  own writes only — the merge law unchanged (a local stays constant
+  only when every arm still holds the same value, a binding an arm
+  KILLED joins as killed, and the table cap clears on the same shapes,
+  now reading the exact effective size). The A/B record
+  (`lab/results/constprop-cow.json`) proves the sharing observationally
+  identical: the emitted wasm is byte-identical to the flat walk's
+  (sha256 recorded beside the numbers), the pass folded the
+  20,000-arm match with ZERO table entries copied where the old walk
+  copied 24,738,176, and the pass itself runs ~2.5x faster on that
+  shape (612.7 ms vs 1555.1 ms, min-of-5 interleaved, taken at a
+  1-minute load average of 51.8 on 12 cores — the ratio is the verdict,
+  never an absolute wall; the clone counts are the load-independent
+  measure). `CompileResult.constProp.clonedEntries` carries the counter
+  the compiler suite's sharing pin reads: an arm split copies none,
+  whatever the arm count, and the one deliberate copy the law keeps
+  (the blockScope multi-exit snapshot's own-delta copy) lands in the
+  same counter, never hidden.
+- **std/math's exact-op family reads subnormal operands whole** — the
+  coverage audit's new battery (std/tests/math_round.rho, the RoundMode
+  law table in printed form, riding
+  `tools/std-tests-fmt-parse.test.mjs`'s std/math block) exposed three
+  frame bugs the family's own reference tests shared and so never saw.
+  The shared decode (`decodeAbs`) handed a subnormal's significand out
+  with the raw -1074 exponent while every consumer reconstructs the
+  value as `sig * 2^(e - 52)` — 52 binary scales small — so
+  `divRound` folded exact representable quotients to zero
+  (`divRound(3e-323, 2.0)` answered `0.0`; the true 3 quanta are
+  representable), hid the half-quantum ties from the nearest modes, and
+  `sqrtRound`'s walk answered roots 2^26 times small
+  (`sqrtRound(5e-324)` answered 2^-563; the true root is 2^-537) or
+  ~2^-35 relative off. The decode now returns -1022 (the frame's own
+  convention); `divRound`'s pre-division alignment doubles `sb` until it
+  passes `sa` (a subnormal denominator can sit far below one doubling's
+  reach — a mixed normal-over-subnormal pair once answered garbage
+  `1.9990234375` for the exact 2^52); and `sqrtRound` normalizes the
+  significand to full width before the walk (a small k starves the cut's
+  54 significant bits). The JS references in
+  `tools/std-tests-fmt-parse.test.mjs` rebase the same way — their
+  `scale` was taken before their own subnormal rebase and `refSqrtRound`
+  walked the raw width, so the "exact reference" agreed with the bug it
+  was judging — and the corner tables gain the discriminators (the
+  destroyed exact quotient, the odd-parity half-quantum tie, the mixed
+  pair, 1e-320's root pinned on `Math.sqrt`'s own bits). The doc
+  examples' printed claims that had drifted (divRound's Zero-mode line,
+  fma's composed-form value) re-read the real outputs.
 - **the complexity survey's second pass fixes two more quadratic compile
   paths** — the post-merge acquittal walk (the real-time proof, the
   atomics/MPMC/cancellation row, the SIMD twins, the pass widenings, the
@@ -9299,6 +9944,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   keeps translating every page's chrome and copy layer; those three bodies
   now stay English under either chrome, and the heading-hash, slug-parity
   and bullet-count pins that held the twins together leave with them.
+
+### Changed
+
+- **std/regex's search scratch is built once per `Regex`** — the Pike
+  VM's scratch (the prog-x-slots working memory) rides on the compiled
+  `Regex` instead of being rebuilt by every public call: `isMatch` pays
+  1 allocation per call instead of 9, `find` 4 instead of 12, `findAll`
+  8 instead of 16, `replaceAll` 38 instead of 46 (std/memory's allocator
+  counters, deterministic and engine-independent). Correctness is
+  unchanged — every battery row is byte-identical; the engine never
+  calls user code, so one `Regex` has at most one driver and the reuse
+  needs no pool.
+
+### Fixed
+
+- **the wide-array disposal walk leaked its element buffers** — an
+  `Array[f64]`/`Array[i64]` (and the other wide-element arrays) grown to
+  its large-class capacity leaked its buffer on drop: the walk stated
+  the small class's byte width, so the exact-class free lists never saw
+  the block back (818 pages leaked per 20,000 create/fill/drop cycles
+  against the `Array[i32]` twin's 0). The disposal walk now names each
+  array's element width through the one tag function every
+  array-building site shares, the GC shape table carries the wide tag,
+  and the leak probe's 20k churn cycle reports 0 pages.
 
 ## [0.1.0] - 2026-12-11
 

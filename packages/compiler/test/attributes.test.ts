@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parse, formatResult, FnDecl, StructDecl, type Attribute } from "../src/index.js";
+import { parse, formatResult, compile, generateAbiJson, walkDeclarableMethods, FnDecl, StructDecl, type Attribute } from "../src/index.js";
 
 /** The single attribute of the first item, typed for the assertions. */
 function firstAttr(src: string): { attr: Attribute; diagnostics: number } {
@@ -222,6 +222,34 @@ import "a";
     assert.equal(again.text, out.text, "format is idempotent");
   });
 
+  it("prints the export mark's arguments whole: the face, the worker word, the comma form", () => {
+    // Every argument the parser carries prints back: a dropped argument
+    // changes the mark's meaning (a bare `#[export]` on a fn is the plain
+    // export, not the worker face), so the parenthesized forms — the face
+    // identifier, the worker word, and rename and worker together, the
+    // rename first — each come back exactly as written, idempotently.
+    const src = [
+      "#[export(handle)] pub struct H { n: i32 }",
+      "",
+      "#[export(value)] pub struct V { n: i32 }",
+      "",
+      "#[export(worker)] pub fn crunch(n: i32) -> i32 { n }",
+      "",
+      '#[export("crunchLong", worker)] pub fn grind(n: i32) -> i32 { n }',
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const canonical =
+      "#[export(handle)]\npub struct H {\n  n: i32,\n}\n\n#[export(value)]\npub struct V {\n  n: i32,\n}\n\n#[export(worker)]\npub fn crunch(n: i32) -> i32 {\n  n\n}\n\n#[export(\"crunchLong\", worker)]\npub fn grind(n: i32) -> i32 {\n  n\n}\n\nfn main() -> i32 {\n  0\n}\n";
+    const out = formatResult(src);
+    assert.equal(out.unplacedComments, 0);
+    assert.equal(out.diagnostics.length, 0);
+    assert.equal(out.text, canonical, "every export argument prints whole");
+    const again = formatResult(out.text);
+    assert.equal(again.text, canonical, "format is idempotent");
+  });
+
   it("formats a scrambled attribute spelling back onto one line", () => {
     const src = "#[cfg(simd)] pub fn fast() -> i32 { 1 }\n";
     const out = formatResult(src);
@@ -294,5 +322,181 @@ import "a";
     assert.equal(refused.changed, false, "the formatter refuses the run it cannot place");
     assert.equal(refused.unplacedComments, 1);
     assert.equal(refused.text, between, "the source comes back exactly as written, comment included");
+  });
+});
+
+describe("format: attribute fidelity — the spellings' semantic round trip", () => {
+  /**
+   * The class-level oracle behind the per-spelling pins below: `rho fmt`
+   * must preserve a mark's MEANING, not just its tokens — a dropped or
+   * reordered argument silently changes the program (a bare `#[export]` is
+   * the plain export, not the worker face). So every spelling goes through
+   * the real pipeline twice: the original and the formatted text both
+   * compile, and the two builds answer the same ABI identity —
+   * `generateAbiJson` byte-equal (the export table with the renamed names,
+   * the handle-face rows, the docs runs and the worker marks) and the
+   * declaration walk's records equal (the worker flag the glue's Promise
+   * face reads). The wasm bytes themselves are NOT pinned byte-identical:
+   * the module legitimately carries source-position metadata (the trap
+   * sites' line numbers), which reformatting moves. The formatted output
+   * must also keep every mark's canonical text and be idempotent.
+   */
+  function roundTrip(
+    name: string,
+    src: string,
+    expected: string[],
+    opts?: { build: { features?: string[]; target?: string } },
+  ): void {
+    const res = formatResult(src);
+    assert.equal(res.unplacedComments, 0, `${name}: nothing lost`);
+    assert.equal(res.diagnostics.length, 0, `${name}: ${JSON.stringify(res.diagnostics)}`);
+    for (const mark of expected) {
+      assert.ok(res.text.includes(mark), `${name}: the mark's text must survive, wanted ${mark} in ${JSON.stringify(res.text)}`);
+    }
+    const again = formatResult(res.text);
+    assert.equal(again.text, res.text, `${name}: format is idempotent`);
+    const c1 = compile(src, opts);
+    assert.equal(c1.ok, true, `${name}: the original compiles`);
+    const c2 = compile(res.text, opts);
+    assert.equal(c2.ok, true, `${name}: the formatted text compiles`);
+    const a1 = generateAbiJson(c1.wasm!);
+    const a2 = generateAbiJson(c2.wasm!);
+    assert.ok(a1 !== undefined, `${name}: the original's rho_abi section reads`);
+    assert.ok(a2 !== undefined, `${name}: the formatted build's rho_abi section reads`);
+    assert.equal(a2, a1, `${name}: the ABI identity (exports, faces, docs, marks) is unchanged by formatting`);
+    const w1 = JSON.stringify(walkDeclarableMethods(c1.wasm!, []));
+    const w2 = JSON.stringify(walkDeclarableMethods(c2.wasm!, []));
+    assert.equal(w2, w1, `${name}: the declaration walk (worker flags, doc rows) is unchanged by formatting`);
+  }
+
+  it("every cfg spelling round trips whole", () => {
+    roundTrip("cfg.feature", "#[cfg(simd)]\nfn fast() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n", ["#[cfg(simd)]"]);
+    roundTrip("cfg.not", "#[cfg(not(simd))]\nfn slow() -> i32 { 2 }\n\nfn main() -> i32 { 0 }\n", ["#[cfg(not(simd))]"]);
+    roundTrip(
+      "cfg.target",
+      "#[cfg(target(node))]\nfn shim() -> i32 { 1 }\n\n#[cfg(not(target(node)))]\nfn shim() -> i32 { 2 }\n\nfn main() -> i32 { 0 }\n",
+      ["#[cfg(target(node))]", "#[cfg(not(target(node)))]"],
+    );
+    roundTrip(
+      "cfg.hyphenated",
+      "#[cfg(relaxed-simd)]\nfn r() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n",
+      ["#[cfg(relaxed-simd)]"],
+    );
+    roundTrip("cfg.threads", "#[cfg(threads)]\nfn t() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n", ["#[cfg(threads)]"]);
+  });
+
+  it("the requires forms round trip whole — the item contract and the module header", () => {
+    roundTrip("requires.item", "#[requires(simd)]\nfn r() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n", ["#[requires(simd)]"]);
+    roundTrip(
+      "requires.module",
+      "#![requires(threads)]\n\nfn main() -> i32 { 0 }\n",
+      ["#![requires(threads)]"],
+      { build: { features: ["threads"] } },
+    );
+  });
+
+  it("every export spelling round trips whole — bare, rename, worker, faces, the comma form", () => {
+    roundTrip("export.bare.fn", "#[export]\npub fn go() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n", ["#[export]"]);
+    roundTrip("export.bare.struct", "#[export]\npub struct S { n: i32 }\n\nfn main() -> i32 { 0 }\n", ["#[export]"]);
+    roundTrip("export.rename", '#[export("runFast")]\npub fn go() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n', ['#[export("runFast")]']);
+    // The rename's ESCAPES: the parser unescapes the literal, the printer
+    // spells the unescaped value back — the same string, one canonical
+    // spelling (the ABI carries the value, so the identity holds).
+    roundTrip("export.rename.escape", '#[export("js\\u0041Name")]\npub fn go() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n', []);
+    roundTrip("export.worker", "#[export(worker)]\npub fn crunch(n: i32) -> i32 { n }\n\nfn main() -> i32 { 0 }\n", ["#[export(worker)]"]);
+    roundTrip(
+      "export.handle",
+      "#[export(handle)]\npub struct Counter {\n  count: i32,\n}\n\nimpl Counter {\n  pub fn value(self) -> i32 {\n    self.count\n  }\n}\n\nfn main() -> i32 { 0 }\n",
+      ["#[export(handle)]"],
+    );
+    roundTrip("export.value", "#[export(value)]\npub struct V { n: i32 }\n\nfn main() -> i32 { 0 }\n", ["#[export(value)]"]);
+    roundTrip(
+      "export.comma",
+      '#[export("crunchLong", worker)]\npub fn grind(n: i32) -> i32 { n }\n\nfn main() -> i32 { 0 }\n',
+      ['#[export("crunchLong", worker)]'],
+    );
+  });
+
+  it("the layout and real-time marks round trip whole", () => {
+    roundTrip("repr.packed", "#[repr(packed)]\npub struct P { a: byte, b: i32 }\n\nfn main() -> i32 { 0 }\n", ["#[repr(packed)]"]);
+    roundTrip("real_time", "#[real_time]\nfn rt(n: i32) -> i32 { n + 1 }\n\nfn main() -> i32 { rt(1) }\n", ["#[real_time]"]);
+  });
+
+  it("stacked attributes round trip whole, on every marked kind", () => {
+    roundTrip(
+      "stacked.cfg.requires",
+      "#[cfg(simd)]\n#[requires(simd)]\nfn w() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n",
+      ["#[cfg(simd)]", "#[requires(simd)]"],
+    );
+    roundTrip(
+      "stacked.export.cfg",
+      "#[export(worker)]\n#[cfg(threads)]\npub fn w(n: i32) -> i32 { n }\n\nfn main() -> i32 { 0 }\n",
+      ["#[export(worker)]", "#[cfg(threads)]"],
+    );
+    roundTrip(
+      "stacked.three.marks",
+      "#[real_time]\n#[cfg(simd)]\n#[requires(simd)]\nfn w(n: i32) -> i32 { n }\n\nfn main() -> i32 { 0 }\n",
+      ["#[real_time]", "#[cfg(simd)]", "#[requires(simd)]"],
+    );
+    roundTrip(
+      "stacked.on.method",
+      "struct H {\n  n: i32,\n}\n\nimpl H {\n  #[requires(simd)]\n  pub fn get(self) -> i32 {\n    self.n\n  }\n}\n\nfn main() -> i32 { 0 }\n",
+      ["#[requires(simd)]"],
+    );
+    roundTrip("on.use", "#[cfg(target(node))]\nuse std.fs as fs;\n\nfn main() -> i32 { 0 }\n", ["#[cfg(target(node))]"]);
+    roundTrip("on.const", "#[cfg(simd)]\nconst K: i32 = 1;\n\nfn main() -> i32 { K }\n", ["#[cfg(simd)]"]);
+    roundTrip("on.extern", '#[cfg(simd)]\nextern "rho_clock" fn monotonicMs() -> f64;\n\nfn main() -> i32 {\n  let _ = monotonicMs();\n  0\n}\n', ["#[cfg(simd)]"]);
+    roundTrip("on.trait", "#[cfg(simd)]\ntrait T {\n  fn m(self) -> i32;\n}\n\nfn main() -> i32 { 0 }\n", ["#[cfg(simd)]"]);
+  });
+
+  it("a doc run above an attribute stays attached — and reaches the ABI's docs record", () => {
+    // The doc run belongs to the item below the attribute run: the formatter
+    // keeps it above the marks, and the compiled surface record carries the
+    // run — both orders (doc above a plain export, doc above the worker
+    // mark) answer the same docs row and worker flag formatted as written.
+    // (The section's own record order — docs 13 before worker-exports 14 —
+    // is the emitter's law, pinned in dts.test.ts's docs block; this pin is
+    // the formatter's: the attachment survives `rho fmt`.)
+    const src = "/// The long crunch.\n#[export(worker)]\npub fn crunch(n: i32) -> i32 { n }\n\nfn main() -> i32 { 0 }\n";
+    const res = formatResult(src);
+    assert.equal(res.unplacedComments, 0);
+    assert.equal(res.text.includes("/// The long crunch.\n#[export(worker)]"), true, JSON.stringify(res.text));
+    const again = formatResult(res.text);
+    assert.equal(again.text, res.text, "format is idempotent");
+    const c1 = compile(src);
+    const c2 = compile(res.text);
+    assert.equal(c1.ok && c2.ok, true);
+    const w1 = walkDeclarableMethods(c1.wasm!, [])!.methods;
+    const w2 = walkDeclarableMethods(c2.wasm!, [])!.methods;
+    assert.deepEqual(w2, w1, "the doc row and the worker flag survive formatting");
+    assert.equal(w1[0]!.doc, "The long crunch.");
+    assert.equal(w1[0]!.worker, true);
+  });
+
+  it("scrambled spellings normalize onto the canonical line without losing the mark", () => {
+    roundTrip("scrambled.cfg", "#[ cfg( simd ) ]\nfn fast() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n", ["#[cfg(simd)]"]);
+    roundTrip("oneLine.cfg", "#[cfg(simd)] pub fn fast() -> i32 { 1 }\n\nfn main() -> i32 { 0 }\n", ["#[cfg(simd)]"]);
+    roundTrip(
+      "scrambled.export",
+      '#[export( "jsName" , worker )]\npub fn grind(n: i32) -> i32 { n }\n\nfn main() -> i32 { 0 }\n',
+      ['#[export("jsName", worker)]'],
+    );
+  });
+
+  it("comments the attribute layout cannot place refuse untouched — the law, not a loss", () => {
+    // A doc run BETWEEN two attribute lines and a trailing comment after an
+    // attribute have no line of the canonical layout to print on: the
+    // untouched-source law answers (the file comes back exactly as written,
+    // the comment included, unplacedComments naming the one it could not
+    // place). Semantics are trivially preserved — nothing moved.
+    for (const src of [
+      "#[export(worker)]\n/// worker doc\n#[cfg(threads)]\npub fn w(n: i32) -> i32 { n }\n",
+      "#[cfg(simd)] // trailing\nfn f() -> i32 { 1 }\n",
+    ]) {
+      const refused = formatResult(src);
+      assert.equal(refused.changed, false, JSON.stringify(src));
+      assert.equal(refused.unplacedComments, 1);
+      assert.equal(refused.text, src);
+    }
   });
 });

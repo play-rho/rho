@@ -702,7 +702,47 @@ gatedDescribe("std/io", () => {
       "fzero=0 asks=",
     ]);
     assert.equal(lines[26], "held=2 w3=2");
-    assert.equal(lines[27], "");
+    // writeBytes: the bulk append lands byte for byte, twice around,
+    // with the single byte between — 3 + 1 + 3 bytes, the length read
+    // tracking the same order.
+    assert.equal(lines[27], "wb=7 01020304010203");
+    // The overReader leg: the trait seam's typed round trip (the Writer's
+    // bytes read back through the dyn object: 0x0102 little-endian, then
+    // the 0xdeadbeef big-endian word the battery's law table spells as
+    // its signed i32, then the drained tail), followed by the leak
+    // oracle — the allocator's own census answers zero after every
+    // stage's scope ends: the round trip, the first read, the drained
+    // read-to-end, and the three-iteration loop, all against one
+    // baseline so a stray from any stage shows in every later reading.
+    assert.equal(lines[28], "ortrip=258:-559038737:seam left=0");
+    assert.equal(lines[29], "orleak0=0");
+    assert.equal(lines[30], "orfirst=111");
+    assert.equal(lines[31], "orleak1=0");
+    assert.equal(lines[32], "ordrain=24:drain me to the very end");
+    assert.equal(lines[33], "orleak2=0");
+    assert.equal(lines[34], "orloop=315");
+    assert.equal(lines[35], "orleak3=0");
+    assert.equal(lines[36], "");
+  });
+
+  it("stages BufWriter's law table: nothing moves until the cap or a flush, the no-progress sink refuses positioned", async () => {
+    const out = await driverLines("io_buf.rho");
+    // The ramp the driver stages: 4095 bytes of i % 251 — the auto-drain
+    // carries the two staged bytes ahead of it, so the sink reads x, y,
+    // the ramp, then the post-flush z.
+    assert.deepEqual(out.split("\n"), [
+      "staged=0",
+      "flush1=ok 5",
+      "flush2=ok 5",
+      "staged2=5",
+      "flushed2=6 616263646566",
+      "cap=4097",
+      "post=4097",
+      `tail=4098 b0=${"x".charCodeAt(0)} b1=${"y".charCodeAt(0)} bk=${4094 % 251} bend=${"z".charCodeAt(0)}`,
+      "dead=io error@0",
+      "dead2=io error@0",
+      "",
+    ]);
   });
 
   it("serves the trait seam: the adapters' chunk laws over bytesReader, and the standard doors through the host's own preview1 shim", async () => {
@@ -992,7 +1032,15 @@ gatedDescribe("std/codec", () => {
     const ramp = Uint8Array.from({ length: 100 }, (_, i) => i % 256);
     assert.equal(lines[29], "crc=true wire=" + jsFrameCrc32(ramp).length + " frame=" + jsFrameCrc32(ramp).length);
     assert.equal(lines[30], "flip=ERR(checksum mismatch@100)");
-    assert.equal(lines[31], "");
+    // The raw fixed words: the DataView encoding of the same writes —
+    // rawFixed32(-1) + rawFixed64(-2) + rawFixed32(0x12345678), least
+    // significant first, and the raw fixed reads answer them in order.
+    const rf = new DataView(new ArrayBuffer(16));
+    rf.setUint32(0, -1 & 0xffffffff, true);
+    rf.setBigInt64(4, -2n, true);
+    rf.setUint32(12, 305419896, true);
+    assert.equal(lines[31], "rf=" + hexOf([new Uint8Array(rf.buffer)]));
+    assert.deepEqual(lines.slice(32, 35), ["rf32=-1 rf64=-2 rf32b=305419896", ""]);
   });
 
   it("refuses every truncation and every single-byte corruption, positioned, never trapping", async () => {
@@ -1291,6 +1339,20 @@ gatedDescribe("std/base64 and std/hex", () => {
       // of i64's most negative value and of -1 under a two-digit floor.
       "e16=ffffffffffffffff 1234 00001234",
       "e16neg=8000000000000000 FFFFFFFFFFFFFFFF",
+      // The alphabet and flavor edges: '+' and '/' data characters round
+      // trip, interior whitespace inside a legal-length group is an
+      // invalid character at its own index, the empty-string flavors, and
+      // hex's odd-length and non-ASCII refusals at the character index.
+      "bp=+/++",
+      "b21=ok fbffbe",
+      "b22=err invalid character@2",
+      "b23=ok fbffbe",
+      "s5=[]",
+      "ef=",
+      "hf=",
+      "d10=err odd length@3",
+      "d11=err odd length@1",
+      "d12=err invalid hex digit@1",
       "",
     ]);
     // The base64 b-cases, recomputed from the RFC 4648 rules by an
@@ -1361,12 +1423,14 @@ gatedDescribe("std/base64 and std/hex", () => {
       ["Zg==", "ok 66"],
       ["Zh==", "err non-canonical trailing bits@1"],
       ["Zm8=", "ok 666f"],
+      ["+/++", "ok fbffbe"],
+      ["Zm v", "err invalid character@2"],
     ]) {
       assert.equal(b64Ref(input), want, `JS base64 reference disagrees on ${JSON.stringify(input)}`);
     }
     // Cross-check the b-lines the driver printed against the reference.
     const bLines = out.split("\n").filter((l) => /^b\d+=/.test(l));
-    const bInputs = ["Z", "Zg", "Zg=", "Z===", "Zm9", "Zm9h", "Zm9hZg", "Zg==Zg==", "Zm=9", "Z=99", "Zm9!", "Zm9-", "Zm9_", " Zm9v", "AB==", "AB8=", "ABC=", "Zg==", "Zh==", "Zm8="];
+    const bInputs = ["Z", "Zg", "Zg=", "Z===", "Zm9", "Zm9h", "Zm9hZg", "Zg==Zg==", "Zm=9", "Z=99", "Zm9!", "Zm9-", "Zm9_", " Zm9v", "AB==", "AB8=", "ABC=", "Zg==", "Zh==", "Zm8=", "+/++", "Zm v", "+/++"];
     assert.equal(bLines.length, bInputs.length, "one b-line per input");
     for (let i = 0; i < bInputs.length; i++) {
       assert.equal(bLines[i], `b${i + 1}=${b64Ref(bInputs[i])}`, `b-case ${i + 1} (${bInputs[i]})`);

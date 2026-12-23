@@ -18,6 +18,8 @@ import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.j
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
+import { WithExternClass } from "./checker/extern-class.js";
+import { WithDynamic } from "./checker/dynamic.js";
 import { WithConstArgs } from "./checker/const-args.js";
 import { WithComptime } from "./checker/comptime.js";
 import { WithGenMethods } from "./checker/genmethods.js";
@@ -47,6 +49,7 @@ import { WithClosures } from "./checker/closures.js";
 import { WithBlocks } from "./checker/blocks.js";
 import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
+import { WithAsync } from "./checker/async.js";
 import { WithRealtime } from "./checker/realtime.js";
 
 export type {
@@ -94,6 +97,8 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
+  WithExternClass(
+  WithDynamic(
   WithComptime(
   WithConstArgs(
   WithGenMethods(
@@ -123,8 +128,12 @@ const CheckerFull =
   WithBlocks(
   WithPatterns(
   WithStatements(
+  WithAsync(
   WithRealtime(
     Checker,
+  )
+  )
+  )
   )
   )
   )
@@ -297,6 +306,11 @@ export function checkModule(
   // compile that already failed is skipped inside; a body that errored has
   // no trustworthy records to prove over).
   checker.checkRealTimeFunctions(module);
+  // The worker export's discarded-output warning (W0215): the print-family
+  // calls the builtin-call records resolved, judged against the
+  // worker-marked bodies — the same post-body hook the real-time proof
+  // rides, and skipped by the same a-compile-already-failed law inside.
+  checker.warnWorkerExports(module);
 
   if (
     checker.truncated &&
@@ -324,6 +338,10 @@ export function checkModule(
     enumCtors: checker.enumCtors,
     patternInfo: checker.patternInfo,
     methodCalls: checker.methodCalls,
+    externClasses: checker.externClasses,
+    handleCalls: checker.handleCalls,
+    handlePropReads: checker.handlePropReads,
+    handlePropWrites: checker.handlePropWrites,
     assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
@@ -345,6 +363,10 @@ export function checkModule(
     methodValues: checker.methodValues,
     variantCtorValues: checker.variantCtorValues,
     boxedLocals: checker.boxedLocals,
+    asyncFrames: checker.asyncFrames,
+    futureStructs: checker.futureStructs,
+    legalAwaits: checker.legalAwaits,
+    awaitInfos: checker.awaitInfos,
     dynUpcasts: checker.dynUpcasts,
     dynReboxes: checker.dynReboxes,
     dynMethodCalls: checker.dynMethodCalls,

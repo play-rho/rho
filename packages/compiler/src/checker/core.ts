@@ -11,6 +11,7 @@ import {
   BinaryOp,
   BlockExpr,
   BreakStmt,
+  AwaitExpr,
   CallExpr,
   CastExpr,
   ClosureExpr,
@@ -64,8 +65,7 @@ import {
   UnaryExpr,
   VariantPat,
   WhileStmt,
-  ConstParamDecl,
-} from "../ast.js";
+  ConstParamDecl, ExternTypeDecl } from "../ast.js";
 import { Diagnostic, DiagnosticExtra, MAX_DIAGNOSTICS, Span, makeError, makeWarning } from "../span.js";
 import {
   ArrayType,
@@ -75,6 +75,7 @@ import {
   EnumType,
   FnSignature,
   FnType,
+  HandleType,
   MapType,
   ParamDefault,
   PrimType,
@@ -94,8 +95,7 @@ import {
   ConstScalarValue,
   GenericImplEntry,
   MethodTemplate,
-  VariadicCallInfo,
-} from "./records.js";
+  VariadicCallInfo, ExternClassInfo } from "./records.js";
 import {
   AssignmentFlow,
   BuiltinCallInfo,
@@ -147,7 +147,7 @@ export interface LocalVar {
    * end; only further USES are refused). The messages differ because the
    * laws differ; the flag itself is shared machinery.
    */
-  movedKind?: "closure" | "slice";
+  movedKind?: "closure" | "slice" | "await";
   /**
    * The closure whose body check consumed this binding (undefined for a move
    * made outside any closure body — a slice view, whose creation never sits
@@ -318,6 +318,19 @@ export class Checker {
   readonly enumCtors = new Map<Expr, EnumCtorInfo>();
   readonly patternInfo = new Map<Pattern, PatternInfo>();
   readonly methodCalls = new Map<CallExpr, string>();
+  /**
+   * The extern handle declarations (item 80): the resolved `extern "ns"
+   * class` surfaces, keyed by class name — the call sites and the property
+   * reads/writes resolve their members through it. The bare `extern "ns"
+   * type` form registers no row (no members to resolve).
+   */
+  readonly externClasses = new Map<string, ExternClassInfo>();
+  /** An extern class member call resolved to its synthesized fn name. */
+  readonly handleCalls = new Map<CallExpr, string>();
+  /** An extern class getter read (`el.text`) resolved to its fn name. */
+  readonly handlePropReads = new Map<FieldExpr, string>();
+  /** An extern class setter write (`el.text = v`) resolved to its fn name. */
+  readonly handlePropWrites = new Map<AssignStmt, string>();
   /**
    * The mut call sites: every entry of `methodCalls` whose resolved signature
    * carries `mut self` AND whose receiver passed the place law. The lowerer
@@ -779,7 +792,7 @@ export class Checker {
    * shape it (E0227) — and monomorphized instances resolve through
    * `genericBase` back to the template's entry.
    */
-  readonly typeDecls = new Map<string, { isPub: boolean; kind: "struct" | "enum" }>();
+  readonly typeDecls = new Map<string, { isPub: boolean; kind: "struct" | "enum" | "extern type" }>();
 
   /**
    * The compiled module's export mode: `"explicit"` when at least one root
@@ -1387,6 +1400,7 @@ export interface Checker {
   ): void;
   lintStructReferenceCycles(module: Module): void;
   checkRealTimeFunctions(module: Module): void;
+  warnWorkerExports(module: Module): void;
   pushScope(): void;
   popScope(): void;
   declareLocal(
@@ -1602,6 +1616,10 @@ export interface Checker {
   ): RhoType | undefined;
   collectParamSignatures(params: Param[]): FnSignature["params"];
   collectExternSignature(decl: ExternDecl, ordinal: number): void;
+  // The extern class member doors (item 80), declared for the mixin composition.
+  collectExternTypeSignature(decl: ExternTypeDecl, nextOrdinal: (mangled: string) => number): void;
+  // The builtin dynamic surface (item 132), declared for the mixin composition.
+  checkDynamicMethodCall(expr: CallExpr, callee: FieldExpr, recvType: HandleType, expected: RhoType | undefined): RhoType;
   collectFnSignatures(module: Module): void;
   collectConsts(module: Module): void;
   runComptimeEvals(): void;
@@ -1683,6 +1701,24 @@ export interface Checker {
   checkPathExpr(expr: PathExpr, expected: RhoType | undefined): RhoType;
   desugarStaticHead(expr: PathExpr): void;
   checkTryExpr(expr: TryExpr): RhoType;
+  checkAwait(expr: AwaitExpr, expected: RhoType | undefined): RhoType;
+  /** The `Future$<name>` struct per async fn, minted at registration. */
+  futureStructs: Map<string, import("../types.js").StructType>;
+  /** The lowerer's frame plans per async fn. */
+  asyncFrames: Map<string, import("./async.js").AsyncFramePlan>;
+  /** The await sites the statement walk pre-approved (the position law). */
+  legalAwaits: Set<AwaitExpr>;
+  /** The calls an await's operand spells under a `?` (the sugar's typing). */
+  readonly awaitSugarCalls: Set<CallExpr>;
+  /** Per-await resolution for the lowerer. */
+  awaitInfos: Map<AwaitExpr, import("./async.js").AwaitInfo>;
+  checkAsyncExternCall(expr: CallExpr, name: string, sig: FnSignature): RhoType;
+  checkAsyncFnCall(expr: CallExpr, name: string, sig: FnSignature): RhoType;
+  finishAsyncBody(decl: FnDecl, sig: FnSignature): void;
+  noteAwaitStatementShape(expr: Expr): void;
+  noteAsyncLetBinding(stmt: LetStmt, binding: LocalVar): void;
+  isFutureType(t: RhoType | undefined): boolean;
+  futureDeliveredType(frameType: RhoType): RhoType;
   checkCastExpr(expr: CastExpr): RhoType;
   checkTryCastExpr(expr: CastExpr, fromType: RhoType, targetType: RhoType): RhoType;
   checkDynCastExpr(expr: CastExpr, targetType: DynType, fromType: RhoType): RhoType;
@@ -1968,6 +2004,12 @@ export interface Checker {
   ): RhoType;
   checkEnumCtorCallWithInfo(expr: CallExpr, info: EnumCtorInfo): RhoType;
   checkFieldExpr(expr: FieldExpr): RhoType;
+  // The extern class doors (item 80), declared for the mixin composition.
+  externClassOfType(type: RhoType): ExternClassInfo | undefined;
+  checkHandleCompanionCall(expr: CallExpr, callee: FieldExpr, cls: ExternClassInfo, expected: RhoType | undefined): RhoType;
+  checkHandleMethodCall(expr: CallExpr, callee: FieldExpr, cls: ExternClassInfo, recvType: RhoType, expected: RhoType | undefined): RhoType;
+  checkHandleGetter(expr: FieldExpr, recvType: RhoType): RhoType;
+  checkHandleSetter(stmt: AssignStmt, recvType: RhoType): RhoType;
   makeMethodValue(expr: FieldExpr, recvType: RhoType, sig: FnSignature): RhoType;
   consumeMethodValueReceiver(object: Expr, recvType: RhoType): void;
   checkTupleExpr(expr: TupleExpr, expected: RhoType | undefined): RhoType;

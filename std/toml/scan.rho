@@ -398,7 +398,12 @@ fn errMessage(code: i32) -> string {
     18 => "bad key in inline table",
     19 => "expected '=' in inline table",
     20 => "dotted key walks a non-table",
-    21 => "duplicate key in inline table",
+    // 21: the datetime scanner's month bound (1..12), parallel to 22's day
+    // bound. Its old name, "duplicate key in inline table", was
+    // unreachable misdirection — an inline table's duplicate answers 25 —
+    // and the month-range site was the only raiser (the 2026 audit's
+    // negative-path lanes renamed it).
+    21 => "month out of range",
     22 => "day out of range for month",
     23 => "bad datetime",
     24 => "duplicate table",

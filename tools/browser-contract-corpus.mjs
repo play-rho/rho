@@ -88,7 +88,8 @@ export function decodeResult([t, v]) {
 }
 
 /** Float equality with the JS-API special cases kept intact (the Node leg's rule). */
-export const numEq = (a, b) => Object.is(a, b) || (Number.isNaN(a) && Number.isNaN(b));
+export const numEq = (a, b) =>
+  Object.is(a, b) || (Number.isNaN(a) && Number.isNaN(b));
 
 export const b64 = (bytes) => Buffer.from(bytes).toString("base64");
 
@@ -316,11 +317,27 @@ INT_ROWS.push(add64((1n << 63n) - 1n, (1n << 63n) - 1n)); // MAX + MAX = -2
 INT_ROWS.push(add64(1n << 32n, 1234567890123456789n));
 
 const FLOAT_ROWS = [];
-const F64_EDGES = [NaN, Infinity, -Infinity, 0.0, -0.0, 5e-324, -5e-324, 1.5, -2.25];
+const F64_EDGES = [
+  NaN,
+  Infinity,
+  -Infinity,
+  0.0,
+  -0.0,
+  5e-324,
+  -5e-324,
+  1.5,
+  -2.25,
+];
 for (const v of F64_EDGES) {
   // The body is `if v < 0.0 { -v } else { v }`: sign-flipping only on the
   // strictly-negative side, so -0.0 and NaN flow through untouched.
-  FLOAT_ROWS.push({ fn: "fabs", args: [f64(v)], res: "f64", expect: v < 0 ? -v : v, float: true });
+  FLOAT_ROWS.push({
+    fn: "fabs",
+    args: [f64(v)],
+    res: "f64",
+    expect: v < 0 ? -v : v,
+    float: true,
+  });
 }
 for (const v of [NaN, Infinity, -Infinity, 0.0, -0.0, 1.5, -2.25]) {
   // zeroSign classifies signed zero through `1.0 / v` (float division by a
@@ -328,7 +345,16 @@ for (const v of [NaN, Infinity, -Infinity, 0.0, -0.0, 1.5, -2.25]) {
   const sign = v === 0 ? (1 / v < 0 ? -1 : 1) : 0;
   FLOAT_ROWS.push({ fn: "zeroSign", args: [f64(v)], res: "i32", expect: sign });
 }
-for (const v of [0.5, 1.5, -0.0, Infinity, -Infinity, NaN, 3.4028234663852886e38, 5e-324]) {
+for (const v of [
+  0.5,
+  1.5,
+  -0.0,
+  Infinity,
+  -Infinity,
+  NaN,
+  3.4028234663852886e38,
+  5e-324,
+]) {
   // f32 arithmetic rounds to nearest float32; Math.fround is its mirror.
   // The set carries the f32 maximum and an f64 subnormal (which frounds
   // to zero) on top of the Node fuzz's classes.
@@ -355,7 +381,12 @@ SMALL_ROWS.push(byteAdd(128, 128)); // wraps to 0
 SMALL_ROWS.push(byteAdd(200, 200)); // wraps to 144
 SMALL_ROWS.push(byteAdd(255, 1)); // wraps to 0
 for (const v of [0, 1]) {
-  SMALL_ROWS.push({ fn: "notb", args: [bool(v)], res: "bool", expect: v ? 0 : 1 });
+  SMALL_ROWS.push({
+    fn: "notb",
+    args: [bool(v)],
+    res: "bool",
+    expect: v ? 0 : 1,
+  });
 }
 SMALL_ROWS.push({ fn: "mark", args: [], res: "unit", expect: undefined });
 
@@ -374,13 +405,34 @@ export const TWO_INSTANCE_OPS = [
   { op: "bytes", inst: 1, key: "bytesB0" },
   { op: "call", inst: 0, fn: "inc", args: [i32(41)], res: "i32", key: "incA0" },
   { op: "call", inst: 1, fn: "inc", args: [i32(41)], res: "i32", key: "incB0" },
-  { op: "call", inst: 0, fn: "sumTo", args: [i32(200000)], res: "i64", key: "sumToA" },
+  {
+    op: "call",
+    inst: 0,
+    fn: "sumTo",
+    args: [i32(200000)],
+    res: "i64",
+    key: "sumToA",
+  },
   { op: "bytes", inst: 0, key: "bytesA1" },
   { op: "bytes", inst: 1, key: "bytesB1" },
-  { op: "call", inst: 1, fn: "sumTo", args: [i32(3)], res: "i64", key: "sumToB" },
+  {
+    op: "call",
+    inst: 1,
+    fn: "sumTo",
+    args: [i32(3)],
+    res: "i64",
+    key: "sumToB",
+  },
   { op: "call", inst: 0, fn: "raw", args: [i32(9)], res: "i32", key: "trapA1" },
   { op: "call", inst: 0, fn: "raw", args: [i32(9)], res: "i32", key: "trapA2" },
-  { op: "call", inst: 1, fn: "raw", args: [i32(-1)], res: "i32", key: "trapB1" },
+  {
+    op: "call",
+    inst: 1,
+    fn: "raw",
+    args: [i32(-1)],
+    res: "i32",
+    key: "trapB1",
+  },
   { op: "record", inst: 0, key: "recordA" },
   { op: "record", inst: 1, key: "recordB" },
   { op: "live", inst: 0, key: "liveA" },
@@ -398,7 +450,14 @@ export const EMPTY_IMPORT_OPS = [
   { op: "inst", mod: 1, imports: {}, key: "allocInst" },
   { op: "call", inst: 1, fn: "main", args: [], res: "unit", key: "allocMain" },
   { op: "inst", mod: 2, imports: {}, key: "libInst" },
-  { op: "call", inst: 2, fn: "add", args: [i32(2), i32(3)], res: "i32", key: "libAdd" },
+  {
+    op: "call",
+    inst: 2,
+    fn: "add",
+    args: [i32(2), i32(3)],
+    res: "i32",
+    key: "libAdd",
+  },
 ];
 
 export const STATUS_OPS = [
@@ -409,7 +468,13 @@ export const STATUS_OPS = [
 
 export const callPlan = (rows) => [
   { op: "inst", mod: 0, imports: {} },
-  ...rows.map((row) => ({ op: "call", inst: 0, fn: row.fn, args: row.args, res: row.res })),
+  ...rows.map((row) => ({
+    op: "call",
+    inst: 0,
+    fn: row.fn,
+    args: row.args,
+    res: row.res,
+  })),
 ];
 
 export { INT_ROWS, FLOAT_ROWS, SMALL_ROWS };
@@ -418,7 +483,11 @@ export { INT_ROWS, FLOAT_ROWS, SMALL_ROWS };
 export function assertCallRows(rows, report, label) {
   const inst = report[0];
   assert.equal(inst.op, "inst", `${label}: instantiation must come first`);
-  assert.deepEqual(inst.imports, [], `${label}: the library build declares no imports`);
+  assert.deepEqual(
+    inst.imports,
+    [],
+    `${label}: the library build declares no imports`,
+  );
   for (const row of rows) {
     assert.ok(
       inst.exports.includes(`function:${row.fn}`),
@@ -431,8 +500,16 @@ export function assertCallRows(rows, report, label) {
     const entry = calls[k];
     const args = row.args.map(([, v]) => String(v)).join(", ");
     const at = `${label}: ${row.fn}(${args})`;
-    assert.equal(entry.fn, row.fn, `call order must follow the plan (entry ${k})`);
-    assert.equal(entry.trap, false, `${at} must not trap: ${entry.message ?? ""}`);
+    assert.equal(
+      entry.fn,
+      row.fn,
+      `call order must follow the plan (entry ${k})`,
+    );
+    assert.equal(
+      entry.trap,
+      false,
+      `${at} must not trap: ${entry.message ?? ""}`,
+    );
     const got = decodeResult(entry.result);
     if (row.float) {
       assert.ok(numEq(got, row.expect), `${at} = ${got}, want ${row.expect}`);
@@ -666,7 +743,11 @@ let runtimeText;
 export async function bundleRuntimeForPage() {
   if (runtimeText !== undefined) return runtimeText;
   const out = await esbuildBuild({
-    entryPoints: [fileURLToPath(new URL("../packages/runtime/dist/index.js", import.meta.url))],
+    entryPoints: [
+      fileURLToPath(
+        new URL("../packages/runtime/dist/index.js", import.meta.url),
+      ),
+    ],
     bundle: true,
     format: "esm",
     write: false,
@@ -674,3 +755,65 @@ export async function bundleRuntimeForPage() {
   runtimeText = out.outputFiles[0].text;
   return runtimeText;
 }
+
+export const ASYNC_GLUE_RUNNER = `
+  async (glueText, wasmB64, runtimeB64) => {
+    const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+    const runtimeUrl = URL.createObjectURL(
+      new Blob([Uint8Array.from(atob(runtimeB64), (c) => c.charCodeAt(0))], { type: "text/javascript" }),
+    );
+    const glued = glueText.replaceAll('"@play-rho/runtime"', JSON.stringify(runtimeUrl));
+    const url = URL.createObjectURL(new Blob([glued], { type: "text/javascript" }));
+    try {
+      const mod = await import(url);
+      const claims = [];
+      const m = await mod.load(bytes, {
+        imports: {
+          env: {
+            work: (n, ticket) => {
+              claims.push({ n, ticket });
+              return 0;
+            },
+          },
+        },
+      });
+      // A machine that completes inside the entry: the done call fires on
+      // the watch call itself, the Promise settles without any host turn.
+      const quick = await m.five();
+      // A pending machine: the Promise parks, the page resolves the extern's
+      // claim through the module's own resolve export, the await answers.
+      const pending = m.load(5);
+      const claim = claims[0];
+      m.rho_async_resolve$0(claim.ticket, 1, 15, "", "");
+      const answered = await pending;
+      // A string answer: the machine's completion hands the host-owned
+      // pointer, the done handler decodes and releases it.
+      const text = await m.greet();
+      return { quick, answered, text, live: m.liveObjects() };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+`;
+
+export const WORKER_GLUE_RUNNER = `
+  async (wasmB64, glueUrl) => {
+    const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+    // The glue is SERVED at a real same-origin URL (the loopback server
+    // below): the worker runner imports THIS URL from inside its spawned
+    // worker, so the glue's own machinery — validation, conversion, the
+    // trap rendering, the error classes — runs in the worker. The glue's
+    // "@play-rho/runtime" import line was rewritten to a blob module of the
+    // bundled runtime before serving, what a bundler does for a consumer.
+    const mod = await import(glueUrl);
+    const m = await mod.load(bytes);
+    const value = await m.crunch(1000);
+    let trap = null;
+    try {
+      await m.explode(5);
+    } catch (err) {
+      trap = { name: err.name, message: err.message, at: err.at };
+    }
+    return { value, trap, live: m.liveObjects() };
+  }
+`;

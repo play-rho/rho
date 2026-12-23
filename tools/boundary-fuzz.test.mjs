@@ -326,8 +326,8 @@ const PHRASE = {
   char: PHRASE_CHAR,
   bool: "a boolean",
   string: "a string",
-  Bytes: "a Uint8Array",
-  "Array[byte]": "a Uint8Array",
+  Bytes: "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)",
+  "Array[byte]": "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)",
   "Array[i32]": `an Int32Array or a number[] whose elements are each ${PHRASE_I32}`,
   "Array[i64]": `a BigInt64Array or a bigint[] whose elements are each ${PHRASE_I64}`,
   "Array[f32]": `a Float32Array or a number[] whose elements are each ${PHRASE_F}`,
@@ -389,8 +389,11 @@ function malformedOf(kind, value) {
       return typeof value === "string" ? undefined : "type";
     default:
       if (ARRAY_KINDS[kind] !== undefined) return malformedArrayOf(kind, value);
-      // Bytes, Array[byte]
-      if (!(value instanceof Uint8Array)) return "type";
+      // Bytes, Array[byte]: the byte-view law (declaration polish) — the
+      // unsigned 8-bit views and a DataView cross; the wrong element type
+      // (Int8Array, BigUint64Array) and the bare ArrayBuffer stay refused.
+      const isByteKindView = value instanceof Uint8Array || value instanceof Uint8ClampedArray || value instanceof DataView;
+      if (!isByteKindView) return "type";
       if (value.length > MAX_BYTES) return "length";
       // A view over a detached ArrayBuffer: byteLength 0 and the buffer's
       // slice throws — the glue refuses it by name before allocating.
@@ -468,11 +471,11 @@ const GARBAGE = {
     NaN, Infinity, -Infinity, 0n, 65n, 2n ** 21n, 2 ** 31, 2 ** 53 + 1],
   bool: [undefined, null, 0, 1, -1, "true", "false", "", NaN, Infinity, {}, [], 1n, Symbol("fuzz")],
   string: [...JUNK, 42, -0, NaN, Infinity, 1n, 2n ** 64n],
-  Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
-    new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
+  Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n,
+    new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
-  "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
-    new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
+  "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n,
+    new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
   // The typed scalar-array kinds: wrong-shaped shells, the wrong class at
   // every other slot width, array-likes that only spell `.length`, and plain
@@ -647,10 +650,37 @@ const IMPORT_MODULE_SOURCE = [
   // built from the thrown value. `probeParse` is the export the battery
   // drives: it observes both arms as a string the harness pins.
   'extern "dom" throws fn parse(s: string) -> i32;',
+  // The extern-handle doors (item 80): one materializing door (twin — the
+  // binding answers with its own object), one identity door (adopt — the
+  // handle crosses back, the same host object answers), one plain door.
+  'extern "dom" class Panel {',
+  '  new(label: string);',
+  '  fn adopt(self, other: Panel);',
+  '  fn twin(self) -> Panel;',
+  '  fn label(self) -> string;',
+  '}',
   "pub fn drive(s: string, b: Bytes, t: bool, n: i32) -> i32 {",
   "  let f = fetch(b);",
   "  let mut total = shout(s) + f.len() + rows().len() + n + (if flip(t) { 1 } else { 0 });",
   "  total",
+  "}",
+  "pub fn probePanel(s: string) -> i32 {",
+  "  let p = Panel.new(s);",
+  "  let t = p.twin();",
+  "  p.adopt(t);",
+  "  p.label().len()",
+  "}",
+  // The shared-object shape: twin answers the binding's SHARED object, so
+  // two module handles name one host row — the drop of both discharges the
+  // row's count, and a second drive must behave identically (no stale-id
+  // aliasing: the row emptied, the next materialization re-issues).
+  "pub fn probeShared(s: string) -> i32 {",
+  "  let p = Panel.new(s);",
+  "  let a = p.twin();",
+  "  let b = p.twin();",
+  "  p.adopt(a);",
+  "  p.adopt(b);",
+  "  a.label().len() + b.label().len()",
   "}",
   "pub fn probeParse(s: string) -> string {",
   "  let r = parse(s);",
@@ -669,6 +699,28 @@ const IMPORT_MODULE_SOURCE = [
 // `parseThrow` (a thrown value) and `parseOk` (the Ok arm's raw answer) are
 // the throws extern's two poisons — the catch law and the Ok-arm result law.
 const importOverride = { fetch: null, rows: null, flip: undefined, parseThrow: null, parseOk: null };
+// The extern-handle door's per-call override (null = honest): the value the
+// twin door's binding answers instead of a fresh host object.
+const panelOverride = { twin: null, shared: false };
+// The objects the adopt door received, reset per canonical pin — the
+// identity law reads this record (the SAME object twin answered, not a copy).
+const panelAdopted = [];
+
+/** The extern doors' honest binding: fresh objects materialize, identity records. */
+const panelShared = { label: "shared", seen: 0 };
+
+function panelHostFns() {
+  return {
+    "Panel.new": (label) => ({ label }),
+    "Panel.adopt": (self, other) => {
+      self.other = other;
+      panelAdopted.push(other);
+    },
+    "Panel.twin": (self) =>
+      panelOverride.twin !== null ? panelOverride.twin : panelOverride.shared === true ? panelShared : { label: `${self.label}-twin` },
+    "Panel.label": (self) => self.label,
+  };
+}
 
 /** The throws extern's honest host answer (the declared i32 arm). */
 function hostParse(s) {
@@ -707,6 +759,7 @@ try {
       dom: {
         parse: hostParse,
       },
+      rho_extern_dom: panelHostFns(),
     },
   });
   // A poisoned host return raises TypeError OUT of the module's own call —
@@ -781,6 +834,16 @@ try {
 // valid shape — every entry must raise the wrapper's TypeError.
 const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("fuzz"), 7n, true, false,
   new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
+// The byte-kind positions' audited pool (declaration polish's view law): a
+// DataView IS a valid Bytes/Array[byte] result now — the audit removes
+// exactly the accepted view from what the poison loop may feed those
+// positions, and the assert holds the removal honest.
+const BYTE_KIND_RESULT_GARBAGE = RESULT_GARBAGE.filter((v) => !(v instanceof DataView));
+assert.deepEqual(
+  RESULT_GARBAGE.filter((v) => !BYTE_KIND_RESULT_GARBAGE.includes(v)).map((v) => v.constructor.name),
+  ["DataView"],
+  "the byte-kind result audit removes exactly the accepted view",
+);
 // null/undefined absent: the allocation-failure report, never garbage
 const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
 
@@ -815,6 +878,7 @@ async function freshImport() {
       dom: {
         parse: hostParse,
       },
+      rho_extern_dom: panelHostFns(),
     },
   });
 }
@@ -841,9 +905,9 @@ describe("boundary fuzz: the extern wrappers' host-return validation under seede
       // the instance is discarded after the law is pinned.
       const poisoned = r.int(0, 2);
       if (poisoned === 0) {
-        importOverride.fetch = r.pick(RESULT_GARBAGE);
+        importOverride.fetch = r.pick(BYTE_KIND_RESULT_GARBAGE);
       } else if (poisoned === 1) {
-        importOverride.rows = r.pick(RESULT_GARBAGE);
+        importOverride.rows = r.pick(BYTE_KIND_RESULT_GARBAGE);
       } else {
         importOverride.flip = r.pick(BOOL_GARBAGE);
       }
@@ -900,6 +964,248 @@ describe("boundary fuzz: the extern wrappers' host-return validation under seede
     assert.equal(im.liveObjects(), 0);
     importOverride.fetch = null;
     importOverride.rows = null;
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The extern-handle doors (item 80): the materialization law under seeded
+// garbage. The binding's answer to a materializing door (twin) is the
+// host's OWN object — anything reference-shaped is a legal answer (the
+// object's face is the host's; the SAME object answers identity when the
+// module hands the handle back through adopt) — and anything else must
+// raise TypeError naming the door, BEFORE anything materializes (no table
+// row, no module record). Null stays absent: the allocation-failure
+// report, never garbage. The security review rides this battery: a
+// hostile binding's answer cannot forge a module-side record, and the
+// leak law holds on the pristine instance across the whole run.
+// ---------------------------------------------------------------------------
+
+// The twin door's garbage: every entry that is not reference-shaped must
+// raise. (Objects, arrays and functions are the VALID pool — the object
+// table's law — pinned by the round-trip leg below.)
+const EXTERN_HANDLE_GARBAGE = [42, -0, NaN, Infinity, "str", "", 7n, true, false, Symbol("fuzz")];
+const EXTERN_HANDLE_VALID = [{ label: "v" }, [1, 2], () => 1];
+
+describe("boundary fuzz: the extern-handle doors' materialization under seeded garbage", () => {
+  /** The canonical drive, pinned before and re-pinned after the fuzz. */
+  function assertPanelCanonical(where) {
+    panelOverride.twin = null;
+    panelAdopted.length = 0;
+    assert.equal(im.probePanel("box"), 3, `${where}: the drive answers the label's length`);
+    assert.equal(panelAdopted.length, 1, `${where}: the adopt door ran once`);
+    assert.equal(panelAdopted[0].label, "box-twin", `${where}: the adopted object is twin's own answer`);
+    assert.equal(im.liveObjects(), 0, `${where}: the drive leaves nothing live (both handles died at scope end)`);
+  }
+
+  it("pins the identity law and the valid pool before the fuzz", () => {
+    assertPanelCanonical("before");
+    // The shared-object law: one host object materialized TWICE (two module
+    // handles, one table row behind them), both handles dropped at the
+    // drive's scope end — and a second identical drive behaves identically:
+    // the emptied row cannot alias, the next materialization re-issues, and
+    // the binding still receives the same shared object it answered.
+    panelOverride.shared = true;
+    panelAdopted.length = 0;
+    assert.equal(im.probeShared("s"), 12, `the shared drive answers the pair's lengths`);
+    assert.deepEqual(panelAdopted, [panelShared, panelShared], `both adopts received the shared object`);
+    assert.equal(im.liveObjects(), 0, `the shared drive leaves nothing live`);
+    panelAdopted.length = 0;
+    assert.equal(im.probeShared("s"), 12, `the second shared drive answers identically (no stale-id alias)`);
+    assert.deepEqual(panelAdopted, [panelShared, panelShared], `the second drive's adopts receive the shared object`);
+    assert.equal(im.liveObjects(), 0, `the second shared drive leaves nothing live`);
+    panelOverride.shared = false;
+    // The valid pool: every reference-shaped answer materializes and the
+    // drive answers honestly (the label door reads the ORIGINAL object,
+    // not the twin — "box".length = 3).
+    for (const v of EXTERN_HANDLE_VALID) {
+      panelOverride.twin = v;
+      assert.equal(im.probePanel("box"), 3, `a ${Object.prototype.toString.call(v)} answer materializes`);
+      assert.equal(im.liveObjects(), 0, "the round trip stays balanced");
+    }
+    panelOverride.twin = null;
+  });
+
+  it(`seeds 1..200: a non-reference-shaped twin answer raises TypeError naming the door`, async () => {
+    assertPanelCanonical("before fuzz");
+    const t0 = Date.now();
+    let calls = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      const poison = r.pick(EXTERN_HANDLE_GARBAGE);
+      panelOverride.twin = poison;
+      // The raising call strands what it allocated (the unwind law), so
+      // the poison drives on a FRESH instance, discarded after.
+      const fresh = await freshImport();
+      let threw = false;
+      let outcome;
+      try {
+        calls++;
+        fresh.probePanel("x");
+      } catch (e) {
+        threw = true;
+        outcome = e;
+      }
+      assert.ok(threw, `seed ${seed}: a ${String(poison)} twin answer must raise`);
+      assert.ok(outcome instanceof TypeError, `seed ${seed}: expected TypeError, got ${outcome?.constructor?.name}: ${outcome?.message}`);
+      assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `seed ${seed}: a wasm trap escaped the wrapper`);
+      assert.ok(
+        outcome.message.startsWith("rho_extern_dom.Panel.twin: the result must be"),
+        `seed ${seed}: message names the door: ${outcome.message}`,
+      );
+      assert.ok(
+        outcome.message.includes("a Panel host object (an opaque dom handle)"),
+        `seed ${seed}: message names the handle law: ${outcome.message}`,
+      );
+      panelOverride.twin = null;
+      // The pristine instance's recovery call reads the honest door and
+      // stays leak-free.
+      calls++;
+      assert.equal(im.probePanel("box"), 3, `seed ${seed}: recovery call`);
+      assert.equal(im.liveObjects(), 0, `seed ${seed}: recovery leaves nothing live`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertPanelCanonical("after fuzz");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`EXTERN-HANDLE FUZZ OK — 200 seeds, ${calls} door calls, ${seconds}s`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The builtin dynamic's doors (item 132): the materialization law under
+// seeded garbage. The dynamic result's binding accepts ANY JavaScript
+// value — primitives included (a dynamic is "held opaque", not "held
+// reference-shaped", the one law that separates it from the extern
+// handles) — and every door crossing hands the value back as itself,
+// never a copy, never a trap. The leak law holds across the whole run:
+// every dynamic shell is a module object the drop walk releases.
+// ---------------------------------------------------------------------------
+
+const DYNAMIC_MODULE_SOURCE = [
+  'extern "host" fn load() -> dynamic;',
+  'extern "host" fn bounce(v: dynamic) -> i32;',
+  "pub fn readName() -> i32 {",
+  '  let name = load().get("name");',
+  "  return bounce(name);",
+  "}",
+  "pub fn holdThrough(v: dynamic) -> i32 {",
+  "  return bounce(v);",
+  "}",
+  "fn main() -> i32 { 0 }",
+  "",
+].join("\n");
+
+// The dynamic battery's garbage: every value here must ride the doors
+// opaquely — held, bounced, released — with no trap and no conversion
+// (the leaf-conversion door is a later slice). The primitives among them
+// pin the law that separates a dynamic from an extern handle: ANY value
+// materializes.
+const DYNAMIC_GARBAGE = [42, -0, NaN, Infinity, 7n, true, false, Symbol("fuzz"), { a: 1 }, [1], () => 1, null, undefined];
+const DYNAMIC_VALID_STRINGS = ["ada", "", "a longer value"];
+
+let dynamicGlue = null;
+let dynamicBytes = null;
+const dynamicDir = mkdtempSync(join(SCRATCH_ROOT, "rho-dynamic-fuzz-"));
+let dm;
+const dynamicObserved = [];
+try {
+  const rhoFile = join(dynamicDir, "dynmod.rho");
+  writeFileSync(rhoFile, DYNAMIC_MODULE_SOURCE);
+  const build = spawnSync(process.execPath, [CLI, "build", rhoFile, "-o", join(dynamicDir, "dynmod.wasm"), "--web"], {
+    encoding: "utf8",
+  });
+  assert.equal(build.status, 0, `dynamic fuzz build failed: ${build.stderr}`);
+  dynamicGlue = await import(pathToFileURL(join(dynamicDir, "dynmod.js")));
+  const wasmBytes = readFileSync(join(dynamicDir, "dynmod.wasm"));
+  dynamicBytes = () => wasmBytes;
+  const HOST_VALUE = { name: "ada", n: 42, b: true };
+  dm = await dynamicGlue.loadDynmod(wasmBytes, {
+    imports: {
+      host: {
+        load: () => (dynamicOverride.value !== undefined ? dynamicOverride.value : HOST_VALUE),
+        bounce: (v) => {
+          dynamicObserved.push(v);
+          return 0;
+        },
+      },
+    },
+  });
+} finally {
+  rmSync(dynamicDir, { recursive: true, force: true });
+}
+
+/** The per-call override: the host answers load() with this value (undefined = the honest host object). */
+const dynamicOverride = { value: undefined };
+
+describe("boundary fuzz: the dynamic doors' materialization under seeded garbage", () => {
+  /** The canonical drive, re-pinned around the fuzz. */
+  function assertDynamicCanonical(where) {
+    dynamicOverride.value = undefined;
+    dynamicObserved.length = 0;
+    assert.equal(dm.readName(), 0, `${where}: the nested read drives the doors`);
+    assert.equal(dynamicObserved.length, 1, `${where}: one observation crossed`);
+    assert.equal(dynamicObserved[0], "ada", `${where}: the nested read answers the host's own value`);
+    assert.equal(dm.liveObjects(), 0, `${where}: the drives leave nothing live`);
+  }
+
+  it("pins the any-value materialization law before the fuzz", () => {
+    assertDynamicCanonical("before");
+    // The law that separates a dynamic from an extern handle: PRIMITIVES
+    // materialize. Each valid string round-trips through the doors.
+    for (const v of DYNAMIC_VALID_STRINGS) {
+      dynamicOverride.value = v;
+      dynamicObserved.length = 0;
+      assert.equal(dm.holdThrough(v), 0, `a string value (${JSON.stringify(v)}) materializes`);
+      assert.equal(dynamicObserved.length, 1);
+      assert.ok(Object.is(dynamicObserved[0], v), `a string value (${JSON.stringify(v)}) crosses as itself`);
+      assert.equal(dm.liveObjects(), 0, "the round trip stays balanced");
+    }
+    // An object and a function wrap too — held, bounced, released.
+    const obj = { not: "a string" };
+    const fn = () => 1;
+    dynamicObserved.length = 0;
+    assert.equal(dm.holdThrough(obj), 0, "an object value wraps");
+    assert.equal(dynamicObserved[0], obj, "the object crosses as itself");
+    assert.equal(dm.holdThrough(fn), 0, "a function value wraps");
+    assert.equal(dynamicObserved[1], fn, "the function crosses as itself");
+    assert.equal(dm.holdThrough(7), 0, "a number value wraps");
+    assert.ok(Object.is(dynamicObserved[2], 7), "the number crosses as itself");
+    assert.equal(dm.liveObjects(), 0, "the wrapped non-strings release cleanly");
+  });
+
+  it("seeds 1..200: any host value under the doors rides opaque — no trap, identity intact", () => {
+    assertDynamicCanonical("before fuzz");
+    const t0 = Date.now();
+    let calls = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      const poison = r.pick(DYNAMIC_GARBAGE);
+      // The host answers load() with an object carrying the poison under
+      // "name" — the get door must fetch it and the bounce must hand the
+      // value back as itself: no trap, no copy, no conversion.
+      dynamicOverride.value = { name: poison };
+      dynamicObserved.length = 0;
+      let outcome;
+      try {
+        calls++;
+        outcome = dm.readName();
+      } catch (e) {
+        assert.fail(`seed ${seed}: the ${String(poison)} value must ride the doors opaquely, not raise: ${e}`);
+      }
+      assert.equal(outcome, 0, `seed ${seed}: the drive completes`);
+      assert.equal(dynamicObserved.length, 1, `seed ${seed}: the leaf bounced back once`);
+      assert.ok(Object.is(dynamicObserved[0], poison), `seed ${seed}: a ${String(poison)} value crosses as itself`);
+      assert.equal(dm.liveObjects(), 0, `seed ${seed}: the shells release cleanly`);
+      dynamicOverride.value = undefined;
+      dynamicObserved.length = 0;
+      calls++;
+      assert.equal(dm.readName(), 0, `seed ${seed}: recovery call`);
+      assert.equal(dynamicObserved[0], "ada", `seed ${seed}: recovery reads the honest host`);
+      assert.equal(dm.liveObjects(), 0, `seed ${seed}: recovery leaves nothing live`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertDynamicCanonical("after fuzz");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`DYNAMIC FUZZ OK — 200 seeds, ${calls} door calls, ${seconds}s`);
   });
 });
 
@@ -1217,7 +1523,7 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
       } else if (fail === "detached") {
         phrase = ARRAY_KINDS[kind] !== undefined
           ? "a live typed array (one over a detached ArrayBuffer is refused)"
-          : "a live Uint8Array (one over a detached ArrayBuffer is refused)";
+          : "a live byte view (one over a detached ArrayBuffer is refused)";
       } else if (fail === "length") {
         phrase = kind === "Array[byte]"
           ? `${PHRASE[kind]} of at most ${MAX_BYTES} elements`

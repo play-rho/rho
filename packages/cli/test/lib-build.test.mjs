@@ -150,7 +150,7 @@ describe("rho build --lib", () => {
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
       assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-      assert.equal(RHO_ABI_MINOR, 6, "abiMinor 6: the link and core records (1.3) ride beside 1.2's tuple and element-walking collection kinds and 1.1's panic-hook and variadic-exports records; 1.4 added the fn value kind (code 20, the closures-out slice), 1.5 the handle kind (code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door), and 1.6 the array-packed kind (edge 22, the packed-element array crossing OUT through, item 130)");
+      assert.equal(RHO_ABI_MINOR, 9, "abiMinor 9: the dynamic kind (code 24, item 132's JavaScript values held opaque, riding the extern-handle shell law) rides beside 1.8's async face's records (the async-exports and async-imports ordinals) beside 1.7's docs and worker-exports records (declaration polish) and the extern-handle kind (code 23, the extern \"ns\" type/class declarations' opaque host-object references), 1.6's array-packed kind (edge 22, the packed-element array crossing OUT through, item 130), 1.5's handle kind (code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door), 1.4's fn value kind (code 20, the closures-out slice), 1.3's link and core records, 1.2's tuple and element-walking collection kinds and 1.1's panic-hook and variadic-exports records");
       assert.equal(RHO_CORE_MAJOR, 1, "core 1.0: the core counter restarts beside it");
     });
   });
@@ -340,6 +340,35 @@ describe("rho build --lib", () => {
       // Nothing refused or loaded leaked: the refusals fired before any
       // instantiation, and the loads above ran clean calls.
       assert.equal(lib.liveObjects(), 0);
+    });
+  });
+
+  it("a second load against one core raises the shared bump heap only — the pointer never rewinds over live allocations", async () => {
+    await inScratch(async (dir) => {
+      const project = makeLibProject(dir);
+      assert.equal(rhoIn(project, "build", "--lib", "--out", "dist").status, 0);
+      const mod = await import(pathToFileURL(join(project, "dist", "geomlib.js")).href);
+      const core = await makeCore();
+      // The first load allocates: the string concat moves the shared bump
+      // pointer above the module's own window (the loader aimed it there).
+      const first = await mod.default({ core });
+      assert.equal(first.describe("keep"), "lib:keep");
+      const raised = core.g_heap_ptr.value;
+      assert.ok(raised >= DYNAMIC_POOL_BASE, `the first load aimed the heap into the dynamic region (got ${raised})`);
+      // The second load of the SAME module against the SAME core: the heap
+      // aim raises only — the old unconditional write would rewind the bump
+      // pointer to the load's baked constant, putting the next allocation
+      // of either instance on top of the first one's live bytes.
+      const second = await mod.default({ core });
+      assert.equal(core.g_heap_ptr.value, raised, "the second load left the shared bump pointer where it stood");
+      // Both instances serve calls over the one heap without disturbing
+      // each other, and the pointer only ever rises.
+      assert.equal(first.describe("a"), "lib:a");
+      assert.equal(second.describe("b"), "lib:b");
+      const afterCalls = core.g_heap_ptr.value;
+      assert.ok(afterCalls >= raised, "the calls never lower the pointer");
+      assert.equal(first.liveObjects(), 0);
+      assert.equal(second.liveObjects(), 0);
     });
   });
 
@@ -631,10 +660,10 @@ describe("rho build --lib", () => {
       assert.match(gpioDts, /export interface GpioRhoModule \{/);
       assert.match(gpioDts, /setPin\(pin: number, high: boolean\): number;/, "the ABI v2 source names in the glue d.ts");
       assert.match(gpioDts, /pulse\(width: bigint \| number\): bigint;/);
-      assert.match(gpioDts, /scale\(ys: number\[\] \| Int32Array, k: number\): Int32Array;/, "the typed-array union on a collection parameter, the exact class on its result");
+      assert.match(gpioDts, /scale\(ys: readonly number\[\] \| Int32Array, k: number\): Int32Array;/, "the readonly plain-array arm on a collection parameter (the wrapper only reads a parameter), the exact class on its result");
       assert.match(packDts, /export interface SensorpackRhoModule \{/);
       assert.match(packDts, /readChannel\(ch: number\): number;/);
-      assert.match(packDts, /smooth\(xs: number\[\] \| Float32Array\): Float32Array;/);
+      assert.match(packDts, /smooth\(xs: readonly number\[\] \| Float32Array\): Float32Array;/);
       // The generated package.json resolves each set's own named files: two
       // such packages installed side by side resolve independently, never to
       // a shared generic artifact.
@@ -780,7 +809,7 @@ describe("rho build --lib", () => {
       // there — the engine hands the host a bigint and takes one back).
       assert.match(dts, /pulse\(width: bigint \| number\): bigint;/);
       assert.match(dts, /echo64\(v: bigint \| number\): bigint;/);
-      assert.match(dts, /evens\(xs: \(bigint \| number\)\[\] \| BigInt64Array\): BigInt64Array;/, "the Array[i64] union on the parameter, the exact class on the result");
+      assert.match(dts, /evens\(xs: readonly \(bigint \| number\)\[\] \| BigInt64Array\): BigInt64Array;/, "the Array[i64] union on the parameter (the plain-array arm readonly — the wrapper only reads a parameter), the exact class on the result");
       assert.match(dts, /"tick"\(t: bigint\): bigint;/, "the extern's i64s spell bigint on the import side too");
 
       // The positive consumer: ONE strict TypeScript source passing BigInt

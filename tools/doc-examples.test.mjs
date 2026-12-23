@@ -35,16 +35,19 @@ import {
   instantiateRho,
   parseSerialTranscript,
   parseWebcodecsTranscript,
+  parseMidiTranscript,
   parseWebglTranscript,
   parseWebgpuTranscript,
   replayContextMaker,
   replayDeviceMaker,
+  replayDeviceMakerForMidi,
   replayDeviceMakerForWebgpu,
   replayEncoderMaker,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoEnvGroupFor,
   rhoProcessGroupFor,
+  rhoMidiGroupFor,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
@@ -62,10 +65,22 @@ const STD_DIR = join(ROOT, "std");
 const EXAMPLES_DIR = join(ROOT, "examples");
 const STD_DOCS_DIR = join(ROOT, "tests", "std-docs");
 const CLI_PATH = join(ROOT, "packages", "cli", "dist", "cli.js");
-/** The recorded serial ports, webcodecs encoders and WebGL contexts the doc examples (and the std-docs pins) run against. */
+/** The recorded serial ports, webcodecs encoders, WebGL contexts and MIDI devices the doc examples (and the std-docs pins) run against. */
 const SERIAL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "serial");
 const WEBGL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgl");
 const WEBGPU_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgpu");
+const MIDI_FIXTURES = join(ROOT, "std", "tests", "fixtures", "midi");
+
+/** The recorded MIDI devices the doc examples (and the std-docs pins) run against. */
+function loadMidiTranscripts() {
+  return readdirSync(MIDI_FIXTURES)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const parsed = parseMidiTranscript(readFileSync(join(MIDI_FIXTURES, name), "utf8"));
+      if (!parsed.ok) throw new Error(`fixture ${name}: ${parsed.error}`);
+      return parsed.transcript;
+    });
+}
 
 /** The recorded webcodecs encoders the doc examples (and the std-docs pins) run against. */
 const WEBCODECS_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webcodecs");
@@ -209,6 +224,7 @@ async function runDocBlock(file, block) {
   const webcodecsBinding = rhoWebcodecsGroupFor(compiled.wasm, replayEncoderMaker(loadWebcodecsTranscripts()));
   const webglBinding = rhoWebglGroupFor(compiled.wasm, replayContextMaker(loadWebglTranscripts()));
   const webgpuBinding = rhoWebgpuGroupFor(compiled.wasm, replayDeviceMakerForWebgpu(loadWebgpuTranscripts()));
+  const midiBinding = rhoMidiGroupFor(compiled.wasm, replayDeviceMakerForMidi(loadMidiTranscripts()));
   // The host stream shim, for the std/io fences: every stream answers
   // end-of-stream immediately (an empty chunk is the clean end), so the
   // composed cursor's read answers Ok(None) — deterministic on any host.
@@ -262,6 +278,7 @@ async function runDocBlock(file, block) {
     ...(webcodecsBinding?.imports ?? {}),
     ...(webglBinding?.imports ?? {}),
     ...(webgpuBinding?.imports ?? {}),
+    ...(midiBinding?.imports ?? {}),
     ...(streamBinding?.imports ?? {}),
     ...(wasiBinding?.imports ?? {}),
   };
@@ -281,6 +298,7 @@ async function runDocBlock(file, block) {
   webcodecsBinding?.attach(instance);
   webglBinding?.attach(instance);
   webgpuBinding?.attach(instance);
+  midiBinding?.attach(instance);
   streamBinding?.attach(instance);
   wasiBinding?.attach(instance);
   let trapped = null;
@@ -481,13 +499,14 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         true,
         `${name} failed to compile:\n${project.result.diagnostics.map((d) => d.message).join("\n")}`,
       );
-      // The serial, webcodecs, webgl and webgpu groups bind the recorded
-      // fixtures, the farms the std-docs pins' serial, webcodecs, webgl
-      // and webgpu examples run against.
+      // The serial, webcodecs, webgl, webgpu and midi groups bind the
+      // recorded fixtures, the farms the std-docs pins' serial,
+      // webcodecs, webgl, webgpu and midi examples run against.
       const serialBinding = rhoSerialGroupFor(project.result.wasm, replayDeviceMaker(loadSerialTranscripts()));
       const webcodecsBinding = rhoWebcodecsGroupFor(project.result.wasm, replayEncoderMaker(loadWebcodecsTranscripts()));
       const webglBinding = rhoWebglGroupFor(project.result.wasm, replayContextMaker(loadWebglTranscripts()));
       const webgpuBinding = rhoWebgpuGroupFor(project.result.wasm, replayDeviceMakerForWebgpu(loadWebgpuTranscripts()));
+      const midiBinding = rhoMidiGroupFor(project.result.wasm, replayDeviceMakerForMidi(loadMidiTranscripts()));
       // The poll tier's wait binds the way the process host does (the
       // time suite's clock.sleep check blocks on it); the memory box
       // fills between instantiate and main, the only moment the wait's
@@ -501,6 +520,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         ...(webcodecsBinding?.imports ?? {}),
         ...(webglBinding?.imports ?? {}),
         ...(webgpuBinding?.imports ?? {}),
+        ...(midiBinding?.imports ?? {}),
         wasi_snapshot_preview1: { poll_oneoff: pollOneoffShim(pollMemory) },
       };
       const instance = await instantiateRho(

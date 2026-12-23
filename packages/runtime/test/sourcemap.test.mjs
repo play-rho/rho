@@ -12,7 +12,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { RhoError, parseWasmSourceMap, translateWasmStack } from "../dist/index.js";
+import { RhoError, parseWasmSourceMap, translateWasmStack, topWasmFrameLocation } from "../dist/index.js";
 
 // The map the compiler's own builder would emit for a two-function module:
 // three mappings (fn entry, statement, trap call), one line, no names.
@@ -117,5 +117,60 @@ describe("source maps: the host translation", () => {
       "the translated stack IS the error's stack",
     );
     assert.ok(err instanceof Error);
+  });
+
+  it("topWasmFrameLocation answers the top MAPPED frame's location — the innermost frame that maps", () => {
+    const table = parseWasmSourceMap(MAP);
+    const stack = [
+      "RuntimeError: unreachable",
+      "    at __rho_trap (wasm://wasm/ab12:wasm-function[7]:0x10)", // maps (0x10 → the map's first entry)
+      "    at boom (wasm://wasm/ab12:wasm-function[21]:0x27)", // 0x27 → line 3 col 5 — the TOP mapped answer
+      "    at go (wasm://wasm/ab12:wasm-function[22]:0x2b)",
+    ].join("\n");
+    // The innermost frame that maps is the FIRST in the stack, so 0x10 wins:
+    // its location is the map's first entry, line 1 col 4.
+    assert.equal(topWasmFrameLocation(stack, table), "src/main.rho:1:4");
+    // A stack whose frames all sit below every mapping answers undefined.
+    const below = { sources: ["src/main.rho"], frames: [[37, 0, 2, 4], [42, 0, 2, 6]] };
+    assert.equal(
+      topWasmFrameLocation("RuntimeError: unreachable\n    at __rho_trap (wasm://wasm/ab12:wasm-function[7]:0x5)", below),
+      undefined,
+    );
+    // A frame whose source index is out of the table's sources skips — the
+    // next mapped frame answers instead.
+    const broken = { sources: ["src/main.rho"], frames: [[37, 9, 2, 4], [42, 0, 5, 6]] };
+    assert.equal(
+      topWasmFrameLocation("    at boom (wasm://wasm/ab12:wasm-function[21]:0x27)\n    at go (wasm://wasm/ab12:wasm-function[22]:0x2b)", broken),
+      "src/main.rho:6:7",
+      "the out-of-range source row is skipped, the next mapped frame answers",
+    );
+    // The compact tuple rows read like the parsed objects.
+    const tupleTable = { sources: ["src/main.rho"], frames: [[0, 0, 0, 3], [37, 0, 2, 4], [42, 0, 2, 6]] };
+    assert.equal(topWasmFrameLocation(stack, tupleTable), "src/main.rho:1:4");
+  });
+
+  it("a map from another producer: generated line breaks reset the column counter, and the parse stays total", () => {
+    // Two mappings lines: the second line's generated column starts at 0.
+    // vlq(0,0,0,0) ";" vlq(9,0,1,0): line 2's mapping sits at column 9.
+    const twoLines = JSON.stringify({
+      version: 3,
+      sources: ["src/other.rho"],
+      names: [],
+      mappings: encode([[0, 0, 0, 0]]) + ";" + encode([[9, 0, 1, 0]]),
+    });
+    const table = parseWasmSourceMap(twoLines);
+    assert.deepEqual(table.frames, [
+      { offset: 0, source: 0, line: 0, column: 0 },
+      { offset: 9, source: 0, line: 1, column: 0 },
+    ]);
+    assert.equal(
+      topWasmFrameLocation("    at f (wasm://wasm/x:wasm-function[1]:0x9)", table),
+      "src/other.rho:2:1",
+    );
+  });
+
+  it("a mappings string with a non-VLQ character refuses loudly", () => {
+    const bad = JSON.stringify({ version: 3, sources: ["s"], names: [], mappings: "AAAA,*,AAA" });
+    assert.throws(() => parseWasmSourceMap(bad), /non-VLQ character/);
   });
 });

@@ -1,0 +1,77 @@
+// Lab kernel (lane-selfhost, the dogfooding census leg): the interning
+// shape — the compiler's TypeContext interns every type under a string key
+// in a JS Map; the registry interns structural content hashes in a linear
+// scan (packages/compiler/src/wasm/emit/module.ts's fixed 2048-entry
+// region). This kernel measures the rho-expressible answer for both: a
+// Map[Bytes, i32] keyed on structural byte keys. 200,000 deterministic
+// 12-byte keys are inserted (insert-if-absent, the registry's own law),
+// then every key is re-looked-up; the kernel counts inserts, duplicate
+// hits and re-lookup hits and folds a digest over the hit pattern, so the
+// answer is gated against the JS twin. The allocation channel rides the
+// stats exports; the wall rides the same-process interleaved rounds against
+// the JS Map twin (loaded machine — ratios only are claims).
+
+fn fnvByte(mut h: i64, byte: i32) -> i64 {
+  (h ^ (byte & 255) as i64) * 16777619
+}
+
+fn count() -> i32 {
+  200000
+}
+
+fn main() -> i32 {
+  let n = count();
+  let mut m: Map[Bytes, i32] = Map.new();
+  let mut state: i32 = 987654321;
+  let mut inserts = 0;
+  let mut dupes = 0;
+  let mut keys: Array[Bytes] = Array.new();
+  let mut i = 0;
+  while i < n {
+    // 12 deterministic key bytes from three LCG draws.
+    state = state * 1664525 + 1013904223;
+    let a = state;
+    state = state * 1664525 + 1013904223;
+    let b = state;
+    state = state * 1664525 + 1013904223;
+    let c = state;
+    let mut k = Bytes.new(12);
+    let mut j = 0;
+    while j < 4 {
+      k.push((a >> j * 8) as byte);
+      k.push((b >> j * 8) as byte);
+      k.push((c >> j * 8) as byte);
+      j += 1;
+    }
+    keys.push(k);
+    let existing = m.getOr(k, -1);
+    if existing < 0 {
+      m.set(k, i);
+      inserts += 1;
+    } else {
+      dupes += 1;
+    }
+    i += 1;
+  }
+  // The re-lookup walk: every key again; count hits and fold their values.
+  let mut hits = 0;
+  let mut h: i64 = -3750763034362895579;
+  i = 0;
+  while i < n {
+    let k = keys.getUnchecked(i);
+    let v = m.getOr(k, -1);
+    if v >= 0 {
+      hits += 1;
+      h = fnvByte(h, v);
+      h = fnvByte(h, v >> 8);
+      h = fnvByte(h, v >> 16);
+      h = fnvByte(h, v >> 24);
+    }
+    i += 1;
+  }
+  println("inserts ${inserts}");
+  println("dupes ${dupes}");
+  println("hits ${hits}");
+  println("checksum ${h}");
+  0
+}

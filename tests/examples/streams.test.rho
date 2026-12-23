@@ -4,8 +4,13 @@
 // suite check replicates the example's (or kernel's) computation and holds
 // it to the exact value it answers (and, where it prints, the exact lines).
 
+import "binary/codec";
 import "binary/inflate";
+import "binary/protocol";
 import "std/bytesio";
+import "std/hex";
+import "std/io";
+import "std/iter";
 import "std/test";
 
 // --- 48-compress.rho: one corpus through DEFLATE, both ways ---
@@ -173,6 +178,65 @@ fn structChurnK(n: i32) -> i32 {
   acc + current.weight
 }
 
+// --- 95-device-session.rho: replies matched, timeouts named, streams mended ---
+
+// The example's exact printed lines and main's answer, built the same way.
+fn deviceSessionEx95() -> (i32, string) {
+  let mut out = "";
+  let mut t = protocol.table();
+  let _ = t.send(1, "read-temp", 100, 50);
+  let _ = t.send(2, "read-mv", 100, 50);
+  let _ = t.send(3, "read-id", 100, 50);
+  match t.settle(3, hex.decode("554e").unwrapOr(Bytes.new())) {
+    Result.Ok(p) => {
+      out += "id replied ${hex.encode(p, false)} while 2 requests were still out";
+    },
+    Result.Err(e) => return (0 - 1, "settle: ${protocol.errMsg(e)}"),
+  }
+  match t.settle(1, hex.decode("1432").unwrapOr(Bytes.new())) {
+    Result.Ok(p) => {
+      out += "\ntemp replied ${hex.encode(p, false)}";
+    },
+    Result.Err(e) => return (0 - 1, "settle: ${protocol.errMsg(e)}"),
+  }
+  match t.settle(9, hex.decode("00").unwrapOr(Bytes.new())) {
+    Result.Ok(_) => return (0 - 1, "a phantom request settled?!"),
+    Result.Err(e) => {
+      out += "\nseq 9: ${protocol.errMsg(e)}";
+    },
+  }
+  out += "\nexpired at tick 151: ${iter.lazy(t.tick(151)).join(", ")}";
+  out += "\npending ${t.pending()} settled ${t.settled()} timed out ${t.timedOut()}";
+  let frameA = codec.frameCrc32(hex.decode("1432").unwrapOr(Bytes.new()));
+  let frameB = codec.frameCrc32(hex.decode("0c40").unwrapOr(Bytes.new()));
+  let mut wire = Bytes.new();
+  bytesio.extendFrom(wire, frameA);
+  bytesio.extendFrom(wire, frameB);
+  let mut noisy = Bytes.new();
+  let mut i = 0;
+  while i < wire.len() {
+    noisy.push(if i == 2 { wire[i] ^ 0xFF } else { wire[i] });
+    i += 1;
+  }
+  let mut s = protocol.stream();
+  let cuts: Array[i32] = [0, 4, 9];
+  let mut c = 0;
+  while c < cuts.len() {
+    let from = cuts[c];
+    let to = if c + 1 < cuts.len() {
+      cuts[c + 1]
+    } else {
+      noisy.len()
+    };
+    for p in s.feed(io.slice(noisy, from, to - from)) {
+      out += "\npayload ${hex.encode(p, false)} came out exact";
+    }
+    c += 1;
+  }
+  out += "\nframes ${s.frames()} resyncs ${s.resyncs()} buffered ${s.buffered()}";
+  (t.settled() as i32 * 10 + s.frames() as i32, out)
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -188,6 +252,9 @@ fn main() -> i32 {
   s.eqI64("bench sum-loop.rho: sumLoop(1_000_000)", 500000500000i64, sumLoopK(1_000_000i64));
   s.eqI32("bench struct-churn.rho: structChurn(50_000)", 1250125000, structChurnK(50_000));
 
+  let (sessValue, sessLines) = deviceSessionEx95();
+  s.eqI32("95-device-session: settled 2 x10 + the one frame", 21, sessValue);
+  s.eqStr("95-device-session: printed lines", "id replied 554e while 2 requests were still out\ntemp replied 1432\nseq 9: unknown sequence\nexpired at tick 151: read-mv\npending 0 settled 2 timed out 1\npayload 0c40 came out exact\nframes 1 resyncs 1 buffered 0", sessLines);
   println(s.report());
   s.exitCode()
 }

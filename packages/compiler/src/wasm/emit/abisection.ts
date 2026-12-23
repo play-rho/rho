@@ -17,7 +17,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, COMPONENT_POLICY, DYNAMIC_POLICY, EXTERN_HANDLES_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import { fnv1a64Hex, structuralSpelling } from "../../link.js";
 import { boundaryRegionEmit } from "./state.js";
@@ -43,6 +43,15 @@ export type ExportSig = {
    * the variadic exports' names as the payload's last field.
    */
   variadicRest?: boolean;
+  /**
+   * The export's attached `///` doc run (the declaration's, one
+   * `\n`-joined string; absent when it carries none). The section's docs
+   * record keys it by the export's surface name — the generated `.d.ts`
+   * renders it as JSDoc.
+   */
+  doc?: string;
+  /** True for a `#[export(worker)]` export (the worker-exports record names it). */
+  worker?: boolean;
   result?: RhoAbiValueType;
 };
 
@@ -121,6 +130,58 @@ export interface AbiSectionInput {
    * its section ends at the optional records.
    */
   link?: LinkPlan;
+  /**
+   * The exported async fns' Promise-face rows, in declaration order: the
+   * JS-facing export name and the ordinal keying its
+   * `rho_async_done$<ordinal>` import and its `rho_async_watch$<ordinal>`
+   * plumbing export. The async-exports record (13) rides the rows —
+   * written only when the list is non-empty, with a CLEAR must-understand
+   * bit (the variadic record's forward-compatibility law: a reader that
+   * does not know it skips by the record's own length), so a module that
+   * exports no async fn is byte-identical to a build that knows none.
+   */
+  asyncExports?: { export: string; ordinal: number }[];
+  /**
+   * The async externs' resolve-ordinal rows, in declaration order: the
+   * (module, field) pair and the ordinal keying the module's
+   * `rho_async_resolve$<ordinal>` export. The async-imports record (14)
+   * rides the rows — the async-exports record's forward-compatibility law
+   * exactly: a clear must-understand bit, an empty list writes NO record.
+   */
+  asyncImports?: { module: string; name: string; ordinal: number }[];
+}
+
+/**
+ * Whether any value in the list (or the optional result, or anything the
+ * composites reach) carries the `dynamic` kind — the policy check the
+ * capabilities record runs over the kept externs' boundary values.
+ */
+function signatureReachesKind(values: RhoAbiValueType[], result?: RhoAbiValueType): boolean {
+  const reaches = (value: RhoAbiValueType): boolean => {
+    switch (value.kind) {
+      case "dynamic":
+        return true;
+      case "option":
+        return reaches(value.inner);
+      case "result":
+        return reaches(value.ok) || reaches(value.err);
+      case "array-ref":
+        return reaches(value.elem);
+      case "map":
+        return reaches(value.key) || reaches(value.value);
+      case "set":
+        return reaches(value.elem);
+      case "tuple":
+        return value.elems.some((e) => reaches(e.value));
+      case "struct":
+        return value.fields.some((f) => reaches(f.value));
+      case "enum":
+        return value.variants.some((v) => v.payloads.some((p) => reaches(p.value)));
+      default:
+        return false;
+    }
+  };
+  return values.some(reaches) || (result !== undefined && reaches(result));
 }
 
 /**
@@ -269,9 +330,18 @@ export function emitAbiSection(input: AbiSectionInput): void {
    * ever joins the exported-type table or the registry). The structured
    * spelling carries what both the wire writer and the canonical text need.
    */
+  // The namespaces the module's handle edges name: the rank table is the
+  // sorted set (one entry per distinct namespace), written into each handle
+  // edge so a host materializes the object's namespace word without a
+  // second table.
+  const handleNamespaces = new Set<string>();
+  let nsRank: (ns: string) => number = () => 0;
+
   type EdgeSpelling =
     | { readonly t: "ref"; readonly id: number }
     | { readonly t: "scalar"; readonly name: string }
+    | { readonly t: "extern-handle"; readonly size: number; readonly tag: number; readonly ns: string; readonly name: string }
+    | { readonly t: "dynamic"; readonly tag: number; readonly ns: string }
     | { readonly t: "plain"; readonly kind: keyof typeof ABI_VALUE_KIND_CODES }
     | { readonly t: "packed"; readonly size: number }
     | {
@@ -309,6 +379,19 @@ export function emitAbiSection(input: AbiSectionInput): void {
         elems: value.elems.map((e) => ({ offset: e.offset, edge: internEdge(e.value) })),
       };
     }
+    if (value.kind === "extern-handle") {
+      // The nsIndex is not known until every edge has interned (the rank is
+      // the sorted namespace table's); writeEdge fills it.
+      handleNamespaces.add(value.ns);
+      return { t: "extern-handle", size: value.size, tag: value.tag, ns: value.ns, name: value.name };
+    }
+    if (value.kind === "dynamic") {
+      // The builtin dynamic (item 132): the namespace joins the same rank
+      // table (writeEdge fills it) — the object's +12 word and the edge's
+      // rank byte read the table like an extern-handle's.
+      handleNamespaces.add(value.ns);
+      return { t: "dynamic", tag: value.tag, ns: value.ns };
+    }
     if (value.kind === "array-string") return { t: "plain", kind: "array-string" };
     if (value.kind === "array-packed") return { t: "packed", size: value.size };
     if (value.kind === "array-ref") return { t: "single", kind: "array-ref", elem: internEdge(value.elem) };
@@ -344,6 +427,10 @@ export function emitAbiSection(input: AbiSectionInput): void {
         return `ref(${spelling.id})`;
       case "scalar":
         return `scalar:${spelling.name}`;
+      case "extern-handle":
+        return `extern-handle ${JSON.stringify(spelling.ns)}:${JSON.stringify(spelling.name)} @${spelling.tag}`;
+      case "dynamic":
+        return `dynamic ${JSON.stringify(spelling.ns)} @${spelling.tag}`;
       case "plain":
         return spelling.kind;
       case "packed":
@@ -404,6 +491,18 @@ export function emitAbiSection(input: AbiSectionInput): void {
         writeEdge(out, spelling.key);
         writeEdge(out, spelling.value);
         return;
+      case "extern-handle":
+        // The reader's order (self-delimiting): tag, namespace rank, then
+        // the two length-prefixed names (namespace, declared name) — the
+        // object size is the kind's own constant (20), never spelled.
+        out.byte(ABI_VALUE_KIND_CODES["extern-handle"]).u32(spelling.tag).u32(nsRank(spelling.ns)).name(spelling.ns).name(spelling.name);
+        return;
+      case "dynamic":
+        // The reader's order (self-delimiting): tag, namespace rank, then
+        // the length-prefixed namespace — the declared name is the kind's
+        // own constant (`dynamic`), the object size its own (20).
+        out.byte(ABI_VALUE_KIND_CODES.dynamic).u32(spelling.tag).u32(nsRank(spelling.ns)).name(spelling.ns);
+        return;
       case "fn":
         out.byte(ABI_VALUE_KIND_CODES.fn).u32(spelling.area).u32(spelling.slots.length);
         for (const s of spelling.slots) {
@@ -445,6 +544,10 @@ export function emitAbiSection(input: AbiSectionInput): void {
     params: fn.params.map((p) => internEdge(boundaryAbiValue(p.type)!)),
     result: fn.wasmRet === "none" ? undefined : internEdge(boundaryAbiValue(fn.retType)!),
   }));
+  // Every edge has interned: the namespace table is final, so the ranks bind.
+  const nsList = [...handleNamespaces].sort();
+  nsRank = (ns) => nsList.indexOf(ns);
+
 
   // -- the records ---------------------------------------------------------
 
@@ -499,6 +602,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // CANONICAL_FLAT_POLICY). A reader without the name refuses the module —
   // calling the flat wire with the heap convention corrupts the crossing.
   if (opts?.canonical === "flat") policies.push(CANONICAL_FLAT_POLICY);
+  // The component face states its own policy (EmitOptions.component): the
+  // module's exports speak the canonical ABI — flattened parameters, one
+  // flat word or an area pointer per result, the `cabi_realloc` export
+  // beside the API, the `cabi_post_return_*` doors — and a host binds them
+  // through the component model's own embed (see COMPONENT_POLICY).
+  if (opts?.component === true) policies.push(COMPONENT_POLICY);
   // An `optional` extern in the kept set states the policy itself (the
   // source spelled it — no manifest knob): the module declares host
   // functions the loader MAY bind through the `rho_optional` table, and a
@@ -514,6 +623,34 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // exports the `rho_release` door and the method table rides the
   // exported-type rows (see HANDLES_POLICY).
   if (exportedTypes.some((t) => t.kind === "struct" && t.exportHandle === true)) policies.push(HANDLES_POLICY);
+  // The extern handles state their own policy (the source spelled it — no
+  // manifest knob): the boundary carries the extern-handle kind — the
+  // namespace table the edges filled covers the nested crossings too (a
+  // struct field riding one) — so the module imports the `rho.js_release`
+  // door its drop walk fires (see EXTERN_HANDLES_POLICY).
+  if (handleNamespaces.size > 0) {
+    policies.push(EXTERN_HANDLES_POLICY);
+  }
+  // The dynamic kind states its own policy (the source spelled the type —
+  // no manifest knob): the boundary carries the dynamic kind (item 132),
+  // so the module imports the `dynamic.*` bridge doors and fires the same
+  // `rho.js_release` drop (see DYNAMIC_POLICY).
+  if (
+    keptExterns.some(
+      (fn) =>
+        fn.params.some((p) => {
+          const value = boundaryAbiValue(p.type);
+          return value !== undefined && signatureReachesKind([value]);
+        }) ||
+        (fn.wasmRet !== "none" &&
+          (() => {
+            const value = boundaryAbiValue(fn.retType);
+            return value !== undefined && signatureReachesKind([], value);
+          })()),
+    )
+  ) {
+    policies.push(DYNAMIC_POLICY);
+  }
   // The spelled target states its own policy: the target the cfg(target(…))
   // arms were selected against, read off the section (`target-browser`). The
   // default target records nothing — a build that names no [host].target
@@ -738,6 +875,92 @@ export function emitAbiSection(input: AbiSectionInput): void {
     abiPayload.byte(ABI_RECORD.variadicExports)
       .rawU32(variadicRecord.bytes.length)
       .raw(variadicRecord.bytes);
+  }
+
+  // 13 docs, optional: a u32 count, then that many (export name, doc run)
+  // rows — the exports whose declarations carry an attached `///` run (the
+  // doc-text convention), the run as one `\n`-joined string. The consumer's
+  // declarations render it as JSDoc, so a documented export's `.d.ts`
+  // carries the author's words, not just its signature. Like the variadic
+  // record, this one carries a CLEAR must-understand bit (an annotation a
+  // 1.0 host skips whole by the record's own length) and an empty list
+  // writes NO record at all: a module with no documented export is
+  // byte-identical to a build that knows none. Emitted inline, not through
+  // emitRecord: that one sets the bit, and this record must not.
+  // Written BEFORE the worker-exports record below: the reader's order law
+  // is strictly increasing record kinds, and a documented worker export
+  // (`/// doc` above `#[export(worker)]` — the corpus-real shape) carries
+  // both records, so 13 must land before 14. (The declpol84 merge left the
+  // two blocks crossed; every such module's section refused whole —
+  // "record 13 appears out of the fixed order" — and `rho build --web`
+  // silently wrote no glue at all.)
+  const docRows = exports
+    .filter((exp) => exp.sig?.doc !== undefined)
+    .map((exp) => [exp.name, exp.sig!.doc!] as const);
+  if (docRows.length > 0) {
+    const docsRecord = new ByteWriter();
+    docsRecord.u32(docRows.length);
+    for (const [name, doc] of docRows) {
+      docsRecord.name(name).name(doc);
+    }
+    abiPayload.byte(ABI_RECORD.docs)
+      .rawU32(docsRecord.bytes.length)
+      .raw(docsRecord.bytes);
+  }
+
+  // 14 worker-exports, optional: a u32 count, then that many export names —
+  // the exports marked `#[export(worker)]` (the long-export law: the glue
+  // answers the call with a Promise running on a worker instance). Clear
+  // must-understand bit, written only when the list is non-empty, after the
+  // docs record (the kinds must increase).
+  const workerExports = exports
+    .filter((exp) => exp.sig?.worker === true)
+    .map((exp) => exp.name);
+  if (workerExports.length > 0) {
+    const workerRecord = new ByteWriter();
+    workerRecord.u32(workerExports.length);
+    for (const name of workerExports) workerRecord.name(name);
+    abiPayload.byte(ABI_RECORD.workerExports)
+      .rawU32(workerRecord.bytes.length)
+      .raw(workerRecord.bytes);
+  }
+
+  // 15 async exports, optional: a u32 count, then per row the JS-facing
+  // export name and the u32 ordinal — the ordinal keys the module's
+  // `rho_async_done$<ordinal>` import (the done closure's completion
+  // handoff) and its `rho_async_watch$<ordinal>` plumbing export (the
+  // frame-and-ticket call that names the host's Promise). The answer's
+  // boundary word is not recorded: the entry export's own boundary
+  // signature spells the result type, and the done import's signature
+  // follows it. Written with a CLEAR must-understand bit — a reader that
+  // does not know it skips the payload by the record's own length, the
+  // forward-compatibility law the grammar's walk runs on — and an empty
+  // list writes NO record at all: a module that exports no async fn is
+  // byte-identical to a build that knows none. Emitted inline, not through
+  // emitRecord: that one sets the bit, and this record must not.
+  const asyncExports = input.asyncExports ?? [];
+  if (asyncExports.length > 0) {
+    const asyncRecord = new ByteWriter();
+    asyncRecord.u32(asyncExports.length);
+    for (const row of asyncExports) asyncRecord.name(row.export).u32(row.ordinal);
+    abiPayload.byte(ABI_RECORD.asyncExports)
+      .rawU32(asyncRecord.bytes.length)
+      .raw(asyncRecord.bytes);
+  }
+
+  // 16 async imports, optional: a u32 count, then per row the (module,
+  // field) pair the import table spells and the u32 ordinal — the ordinal
+  // names the module's `rho_async_resolve$<ordinal>` export, the resolve a
+  // host driver calls to deliver the extern's Result on its own turn. The
+  // same clear-bit law record 15 keeps.
+  const asyncImports = input.asyncImports ?? [];
+  if (asyncImports.length > 0) {
+    const asyncImportRecord = new ByteWriter();
+    asyncImportRecord.u32(asyncImports.length);
+    for (const row of asyncImports) asyncImportRecord.name(row.module).name(row.name).u32(row.ordinal);
+    abiPayload.byte(ABI_RECORD.asyncImports)
+      .rawU32(asyncImportRecord.bytes.length)
+      .raw(asyncImportRecord.bytes);
   }
 
   const abiSection = new ByteWriter();

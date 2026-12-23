@@ -41,7 +41,7 @@ export interface Module {
  * construct), and `#[export("jsName")]` renames the JS-facing export;
  * `#[real_time]` marks a function whose body — and everything it calls —
  * must allocate nothing and grow nothing (the audio-callback law; the
- * checker's transitive proof refuses the first allocating call, E0244). The
+ * checker's transitive proof refuses the first allocating call, E0245). The
  * name inside cfg/requires' parentheses is one of the build's wasm feature
  * names — or, spelled `cfg(target(name))`, one of the build's targets (`wasm`,
  * `browser`, `node`, the manifest's `[host].target` names it); an unknown
@@ -89,6 +89,15 @@ export interface Attribute {
    * otherwise), and the string rename form is mutually exclusive with it.
    */
   mode?: "handle" | "value";
+  /**
+   * True for the worker mode, `#[export(worker)]` (or the comma form
+   * `#[export("jsName", worker)]`): the export answers a `Promise` — the
+   * glue runs the call on a worker instance of the same module, the result
+   * crossing by value. The worker form names a function export: a struct or
+   * enum carrying it refuses at the placement law.
+   */
+  worker?: boolean;
+
   span: Span;
 }
 
@@ -102,6 +111,7 @@ export type Item =
   | ImplDecl
   | ExtDecl
   | ExternDecl
+  | ExternTypeDecl
   | ConstDecl;
 
 /**
@@ -226,8 +236,25 @@ export interface TypeParamBound {
 export interface FnDecl {
   kind: "FnDecl";
   isPub: boolean;
+  /**
+   * Declared `async` (`async fn fetch(url: string) -> string { ... }`): the
+   * function is a state machine whose call answers a future; its body may
+   * `await` other futures and async externs. Top-level functions only — an
+   * impl or trait method carries no async form.
+   */
+  async?: boolean;
   /** The `#[...]` attributes spelled directly above the declaration (top-level fns and methods alike). */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (the contiguous
+   * run ending on the line directly above it — `doc-text.ts`'s convention),
+   * as one `\n`-joined string. Set by the loader's doc attach pass, never by
+   * the parser; absent when the declaration carries no run. The pipeline's
+   * consumers read it: the `rho_abi` section records it for the exports (the
+   * generated `.d.ts` renders it as JSDoc), `rho doc` renders it, the lints
+   * judge it.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /**
@@ -283,6 +310,12 @@ export interface StructDecl {
   isPacked?: boolean;
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (`doc-text.ts`'s
+   * convention), as one `\n`-joined string. Set by the loader's doc attach
+   * pass, never by the parser; absent when the declaration carries no run.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /** Every parameter's name (type and `const` alike), in written order — see FnDecl.typeParams. */
@@ -307,6 +340,12 @@ export interface EnumDecl {
   isPub: boolean;
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The `///` doc-comment run attached to the declaration (`doc-text.ts`'s
+   * convention), as one `\n`-joined string. Set by the loader's doc attach
+   * pass, never by the parser; absent when the declaration carries no run.
+   */
+  doc?: string;
   name: string;
   nameSpan: Span;
   /** Every parameter's name (type and `const` alike), in written order — see FnDecl.typeParams. */
@@ -587,6 +626,18 @@ export interface ExternDecl {
    * meaning).
    */
   throws?: boolean;
+  /**
+   * Declared `async` (`extern "host" async fn fetch(url: string) -> string;`):
+   * the group is the asynchronous kind. The call returns at once — the wasm
+   * import takes the declared parameters plus one trailing i32 ticket and
+   * answers nothing — and the completion's `Result[T, JsError]` reaches the
+   * rho closure the call site passes as its last argument when the host
+   * resolves. The section's import row carries the mark with the resolve
+   * export's ordinal (chapter 8); the boundary's glue drives the Promise the
+   * host function answers. Refused beside `optional` and beside `throws`
+   * (E0249).
+   */
+  async?: boolean;
   name: string;
   /**
    * The wasm import's FIELD name when it differs from the merged function
@@ -610,6 +661,81 @@ export interface ExternDecl {
   typeParamBounds?: TypeParamBound[];
   params: Param[];
   returnType?: TypeExpr;
+  span: Span;
+}
+
+/**
+ * One member of an `extern "ns" class` body (item 80's third piece): the
+ * host-side surface a declared opaque handle carries. A member lowers to
+ * one wasm import the host binding implements — `rho_extern_<ns>` imports
+ * whose field names the class and the member — with the receiver (for the
+ * instance shapes) riding the handle object pointer the import already
+ * receives. Overloads of one name live at distinct arities (the language's
+ * resolution law); two members at the same name and arity refuse.
+ */
+export type ExternTypeMember =
+  | {
+      /** `new(params);` — the constructor: the host builds the object. */
+      kind: "constructor";
+      params: Param[];
+      span: Span;
+    }
+  | {
+      /** `static fn name(params) -> T;` — a static: no receiver. */
+      kind: "static";
+      name: string;
+      nameSpan: Span;
+      params: Param[];
+      returnType?: TypeExpr;
+      span: Span;
+    }
+  | {
+      /** `fn name(self, params) -> T;` — a method: the receiver first. */
+      kind: "method";
+      name: string;
+      nameSpan: Span;
+      params: Param[];
+      returnType?: TypeExpr;
+      span: Span;
+    }
+  | {
+      /** `get name() -> T;` — the accessor read. */
+      kind: "getter";
+      name: string;
+      nameSpan: Span;
+      returnType?: TypeExpr;
+      span: Span;
+    }
+  | {
+      /** `set name(value: T);` — the accessor write. */
+      kind: "setter";
+      name: string;
+      nameSpan: Span;
+      param: Param;
+      span: Span;
+    };
+
+/**
+ * An opaque host-object declaration (item 80's second and third pieces):
+ * `extern "ns" type Name;` — the bare handle, usable only as a value —
+ * and `extern "ns" class Name { members }` — the same handle with its
+ * host-side member surface spelled in rho. The declared type is a
+ * reference-counted heap object holding an id into the host's object
+ * table (the `[RC header][namespace][id]` record spec/abi.md chapter 5
+ * spells); `ns` is the wasm import's module name for the member doors,
+ * exactly as written between the quotes.
+ */
+export interface ExternTypeDecl {
+  kind: "ExternTypeDecl";
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
+  /** The namespace, as written between the quotes (the member doors' module). */
+  ns: string;
+  /** Whether the `class` spelling (members follow) or the bare `type` form. */
+  isClass: boolean;
+  name: string;
+  nameSpan: Span;
+  members: ExternTypeMember[];
   span: Span;
 }
 
@@ -1067,6 +1193,7 @@ export type Expr =
   | IndexExpr
   | SliceExpr
   | TryExpr
+  | AwaitExpr
   | CastExpr
   | StructLitExpr
   | TupleExpr
@@ -1334,6 +1461,24 @@ export interface SliceExpr {
 
 export interface TryExpr {
   kind: "TryExpr";
+  expr: Expr;
+  span: Span;
+}
+
+/**
+ * The `await` prefix (`let page = await fetch(url)?;`): suspend the
+ * enclosing `async fn` until the operand resolves, answering the delivered
+ * value. Two operand kinds type: a future value (an `async fn` call's
+ * answer — the call consumed by this await) and an async extern call with
+ * no explicit completion (its `Result[T, JsError]` delivery resumes the
+ * frame). The grammar accepts the word anywhere an expression starts; the
+ * checker holds the position law — an await fills a statement (a `let`'s
+ * whole initializer, an expression statement, an assignment's whole right
+ * side, each optionally under `?`) inside an `async fn`, and refuses
+ * everywhere else, naming the enclosing function.
+ */
+export interface AwaitExpr {
+  kind: "AwaitExpr";
   expr: Expr;
   span: Span;
 }

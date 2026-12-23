@@ -168,15 +168,22 @@ describe("rho build --sourcemap", () => {
       }
       assert.equal(caught.name, "RhoError", "the rethrow's class");
       assert.match(caught.message, /index 3 out of bounds/, "the trap record's kind words");
+      // The declaration polish law: the trap's location rides the error's
+      // `at` field — the release source location, through the source map's
+      // offset table (the top mapped frame of the same stack the rendering
+      // translated).
+      assert.equal(caught.at, "app.rho:3:12", "the structured location, top mapped frame");
       assert.match(caught.stack, /at boom \(app\.rho:3:12\)/, "the trapping frame names the .rho line:col");
       assert.match(caught.stack, /at go \(app\.rho:11:3\)/, "the entry frame names the call's line:col");
       assert.equal(m.liveObjects(), 1, "the trap's survivor law: the array go allocated stays live (a trap stops the call, never the instance)");
 
-      // The plain build's glue: no table, no RhoError — the raw engine error.
+      // The plain build's glue: no table, so no translation and no `at` —
+      // but the SAME named carrier: the kind words as the message, a
+      // RhoError a consumer catches, never the engine's bare error.
       const plain = rhoIn(dir, "build", "app.rho", "--web", "-o", "plain.wasm");
       assert.equal(plain.status, 0, plain.stderr);
       const plainText = readFileSync(join(dir, "plain.js"), "utf8");
-      assert.equal(plainText.includes("__rhoTrapError"), false, "no trap-error import");
+      assert.equal(plainText.includes("translateWasmStack"), false, "no translation table in the plain build");
       const plainGlue = await import(pathToFileURL(join(dir, "plain.js")));
       const plainModule = await plainGlue[`load${"Plain"}`](readFileSync(join(dir, "plain.wasm")));
       let rawCaught;
@@ -186,6 +193,8 @@ describe("rho build --sourcemap", () => {
       } catch (err) {
         rawCaught = err;
       }
-      assert.equal(rawCaught.name, "RuntimeError", "the plain build keeps the engine's error class");
+      assert.equal(rawCaught.name, "RhoError", "the plain build names the same carrier");
+      assert.match(rawCaught.message, /index 3 out of bounds/, "the kind words ride even without a table");
+      assert.equal(rawCaught.at, undefined, "no table, no location");
     }));
 });

@@ -164,6 +164,22 @@ describe("the timing classifier", () => {
     assert.equal(typeof resolveHeadline(strascii, "pairWalls[1].ratio"), "number");
     assert.equal(resolveHeadline(baseline, "kernels.fir.nothing_here"), undefined);
   });
+
+  it("resolves headline paths through flat keys that carry dots", () => {
+    // funcref-node.json keeps `walls["sortNocap.base"]` and
+    // static-closures-ab.json keeps `walls["argNocap.lane.on"]` — flat keys
+    // a plain dot-split cannot address; the joined-key fallback reads them
+    const funcref = load("funcref-node.json");
+    assert.equal(typeof resolveHeadline(funcref, "walls.sortNocap.base.min_ms"), "number");
+    assert.equal(typeof resolveHeadline(funcref, "walls.argNocap.ref.min_ms"), "number");
+    const closures = load("static-closures-ab.json");
+    assert.equal(typeof resolveHeadline(closures, "walls.argNocap.lane.on.min_ms"), "number");
+    assert.equal(typeof resolveHeadline(closures, "walls.argNocap.lane.off.min_ms"), "number");
+    // a name that exists only as a shorter flat key must not swallow the
+    // rest of the path, and a true miss stays undefined
+    assert.equal(resolveHeadline(funcref, "walls.sortNocap.base.no_such_leaf"), undefined);
+    assert.equal(resolveHeadline(funcref, "walls.no_such_key.min_ms"), undefined);
+  });
 });
 
 describe("the sidecar write", () => {

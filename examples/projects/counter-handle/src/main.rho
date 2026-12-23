@@ -1,0 +1,51 @@
+// title: The handles face — a counter crossing to JavaScript as a live object
+
+// The `#[export(handle)]` mark gives a struct's instances the handle face
+// on the JavaScript boundary. The generated glue (build with
+// `rho build --web`) hands the host a live class: `Counter.new` constructs
+// from the plain shape, the `pub` methods below are the class's members,
+// `dispose` releases the instance once through the module's release door,
+// and a use after dispose refuses by name instead of trapping. The value
+// view still exists beside the class (`Counter.fromValue`, and the plain
+// shape a by-value crossing answers); the host driver in host/driver.mjs
+// walks the whole story, and src/main.test.rho holds the same tick
+// sequence in rho.
+//
+// A method that writes (`tick`, `reset`) takes `mut self`; the write lands
+// in the live object the host holds, so the reads after it see it.
+#[export(handle)]
+pub struct Counter {
+  count: i32,
+  label: string,
+}
+
+impl Counter {
+  pub fn tick(mut self) -> i32 {
+    self.count = self.count + 1;
+    self.count
+  }
+
+  pub fn value(self) -> i32 {
+    self.count
+  }
+
+  pub fn greet(self) -> string {
+    self.label
+  }
+
+  pub fn reset(mut self) {
+    self.count = 0;
+  }
+}
+
+// The rho-side story of the same sequence the JS driver runs: construct,
+// tick twice, read, reset.
+fn main() -> i32 {
+  let mut c = Counter { count: 10, label: "ticks" };
+  c.tick();
+  c.tick();
+  println("counter: ${c.value()} ${c.greet()}");
+  c.reset();
+  println("counter: ${c.value()} after reset");
+  0
+}

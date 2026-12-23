@@ -414,7 +414,7 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
       );
     }
     assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-    assert.equal(RHO_ABI_MINOR, 6, "abiMinor 6: the array-packed kind (1.6 — edge 22, the packed-element array crossing OUT through, item 130) rides the additions-bump-minor law beside the fn value kind (1.4 — code 20, the rho_invoke/rho_js_release specification exports and the registration law, the closures-out slice) and the handle kind (1.5 — code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door, the handle wave) and 1.3's link and core records");
+    assert.equal(RHO_ABI_MINOR, 9, "abiMinor 9: the dynamic VALUE kind (code 24, the builtin dynamic type's held-opaque JavaScript value, item 132) rides beside 1.8's async face's records (the async-exports record 15 and the async-imports record 16, the Promise face's rows) beside 1.7's docs and worker-exports records — declaration polish's additions — and the extern-handle kind (code 23, the extern \"ns\" type/class declarations' opaque host-object references, the externs-from slice), riding the additions-bump-minor law beside 1.6's array-packed kind (edge 22, the packed-element array crossing OUT through, item 130), the handle kind (1.5 — code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door, the handle wave), the fn value kind (1.4 — code 20, the rho_invoke/rho_js_release specification exports and the registration law, the closures-out slice) and 1.3's link and core records");
   });
 
   it("the source-level inference matches the abi recording on the same source", () => {

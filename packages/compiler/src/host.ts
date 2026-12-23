@@ -176,6 +176,25 @@ const RHO_CLOCK_TABLE: Record<string, (...args: unknown[]) => number> = {
   wallEpochMs(): number {
     return Date.now();
   },
+  /**
+   * The clock's ASYNC member (std/future's awaited sleep races it): the
+   * host resolves the delivery after the span the call names — a real
+   * timer here, the same wall law the pair above keeps. The signature is
+   * the wrapped async shape `(ms, ticket, resolve)`: the ticket the module
+   * handed over, and the resolve the loader's asyncHosts wrap appends (a
+   * host driving the raw import passes none — the guard keeps that call
+   * inert rather than crashing on the missing callback). A timer keeps the
+   * embedding loop alive until it fires, so a `rho run` program that
+   * sleeps holds the process for the span and the delivery lands before
+   * exit; a page's run path drives the same table.
+   */
+  sleepMs(ms: unknown, _ticket: unknown, resolve?: unknown): number {
+    const span = typeof ms === "number" && ms > 0 ? ms : 0;
+    if (typeof resolve === "function") {
+      setTimeout(() => (resolve as (ok: number) => void)(1), span);
+    }
+    return 0;
+  },
 };
 
 /**
@@ -835,7 +854,7 @@ export async function instantiateRho(
   wasm: BufferSource | Uint8Array<ArrayBufferLike>,
   write: WasiWrite = () => {},
   read: WasiRead = () => null,
-  opts?: { oomHook?: boolean; memory?: WebAssembly.Memory } & HostImports,
+  opts?: { oomHook?: boolean; memory?: WebAssembly.Memory; asyncHosts?: boolean } & HostImports,
 ): Promise<WebAssembly.Instance> {
   // `bytes` must stay an ArrayBuffer-backed view for `WebAssembly.instantiate`
   // (a `BufferSource`); see the widening note above for the one cast's reason.
@@ -954,10 +973,40 @@ export async function instantiateRho(
       "instantiateRho: opts.memory names a memory this module does not import — the module was not built with the threads feature (a shared memory to bind), so there is no rho.memory to hand",
     );
   }
+  // The async face (opt-in): the module's async externs — the rows the
+  // section's async-imports record spells — get their imports wrapped so
+  // the host's function receives the delivery resolve as its LAST argument
+  // (the wasm args stay (declared..., ticket); the extra JS argument is
+  // invisible to the engine and to a host that ignores it). The resolve
+  // late-binds the instance — the exports do not exist at wrap time — and
+  // calls the module's `rho_async_resolve$<ordinal>` with the call's own
+  // ticket. A caller that passes no function for a row leaves the import
+  // unbound: the engine's own missing-import refusal names it, the same
+  // law every extern keeps.
+  const asyncCell: { instance?: WebAssembly.Instance } = {};
+  if (opts?.asyncHosts === true && abi !== undefined && abi.asyncImports.length > 0) {
+    const table = importsForInstantiate as Record<string, Record<string, unknown>>;
+    for (const row of abi.asyncImports) {
+      const group = table[row.module];
+      const fn = group?.[row.name];
+      if (group === undefined || typeof fn !== "function") continue;
+      group[row.name] = (...args: unknown[]) => {
+        const resolve = (ok: number, value?: number | bigint, errName?: number, errMsg?: number): void => {
+          const resolveFn = asyncCell.instance?.exports[`rho_async_resolve$${row.ordinal}`] as
+            | ((...a: unknown[]) => void)
+            | undefined;
+          if (resolveFn === undefined) return;
+          resolveFn(args[args.length - 1], ok, value ?? 0, errName ?? 0, errMsg ?? 0);
+        };
+        return (fn as (...a: unknown[]) => unknown)(...args, resolve);
+      };
+    }
+  }
   const { instance } = await WebAssembly.instantiate(bytes, importsForInstantiate);
   host.attach(instance);
   typedAttach?.(instance);
   bindOptionalExterns(instance, bytes, externs, optionalTypedBindings);
+  if (opts?.asyncHosts === true) asyncCell.instance = instance;
   return instance;
 }
 

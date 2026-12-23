@@ -1,0 +1,36 @@
+// The window scan as a bench kernel: the same shape main.rho drives,
+// measured the way std/bench speaks and the runner guards.
+import "std/bench";
+
+fn kernel() -> i32 {
+  let mut t: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < 64 {
+    t.push((k * 1103515245 + 12345) % 1009 - 500);
+    k += 1;
+  }
+  let mut best = 0;
+  let mut i = 0;
+  while i < 53 {
+    let mut sum = 0;
+    for j in 0..12 {
+      sum += t[i + j];
+    }
+    if sum > best {
+      best = sum;
+    }
+    i += 1;
+  }
+  return best;
+}
+
+fn main() -> i32 {
+  let r = bench.bench("window-scan", 200, fn() -> unit {
+    let keep = kernel();
+    if keep == -999999 {
+      print("impossible");
+    }
+  });
+  println(bench.summarize(r));
+  0
+}

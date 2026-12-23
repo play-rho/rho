@@ -69,13 +69,24 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * host as its registration pair (the boundary thunk's table slot plus the
  * environment pointer), with the `rho_invoke` / `rho_js_release`
  * specification exports beside it, 1.5 the `handle` VALUE kind (the
- * handle face's receiver edge), and 1.6 the alphabet's next growth, the
+ * handle face's receiver edge), 1.6 the alphabet's next growth, the
  * `array-packed` kind (edge 22), the packed-element array an
  * `Array[S]` over a `#[repr(packed)]` struct crosses OUT through
- * (item 130). The numbering law is frozen at spec/abi.md's chapter 1.
+ * (item 130), 1.7 the docs record (the exports' attached `///`
+ * runs — the carriage to the `.d.ts` as JSDoc), the worker-exports
+ * record (the `#[export(worker)]` marks) — declaration polish's
+ * additions — and the `extern-handle` VALUE kind (code 23 — the
+ * `extern "ns" type/class` declarations' opaque host-object
+ * references, the `rho.js_release` import the drop walk fires) — 1.8
+ * the async face's records (the async-exports ordinals — the exported
+ * async fn's `rho_async_watch` / `rho_async_done` pair — and the
+ * async-imports ordinals — the async extern's `rho_async_resolve`
+ * export, kinds 15 and 16) — and 1.9 the `dynamic` VALUE kind (code
+ * 24 — the builtin `dynamic` type, a JavaScript value held opaque;
+ * item 132). The numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 6;
+export const RHO_ABI_MINOR = 9;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -120,6 +131,47 @@ export const ABI_RECORD = {
    * records are the grammar's additions at this minor.
    */
   variadicExports: 12,
+  /**
+   * The docs record (declaration polish): the exports whose declarations
+   * carry an attached `///` doc run — a u32 count, then that many (export
+   * name, run) rows, the run one `\n`-joined string. Optional: written with
+   * a CLEAR must-understand bit and only when the list is non-empty, so an
+   * undocumented module stays byte-identical and a reader that does not
+   * know the record skips it whole (the forward-compatibility law). The
+   * consumer's declaration generator renders the run as JSDoc.
+   */
+  docs: 13,
+  /**
+   * The worker-exports record (declaration polish): the exports marked
+   * `#[export(worker)]` — a u32 count, then that many export NAMES. The
+   * mark is the glue's law: the export's wrapper answers a `Promise`, the
+   * call running on a worker instance of the same module, the result
+   * crossing by value. Optional: written with a CLEAR must-understand bit
+   * and only when the list is non-empty.
+   */
+  workerExports: 14,
+  /**
+   * The async exports' ordinals: one row per EXPORTED async fn — the export's
+   * JS-facing name (the exports record's own row, whose result edge the
+   * Promise's type reads) and the ordinal keying the module's
+   * `rho_async_done` import and the `rho_async_watch$<ordinal>` plumbing
+   * export. Written with a CLEAR must-understand bit (the variadic record's
+   * forward-compatibility law): a reader that does not know it skips by the
+   * record's own length, and a module with no exported async fn stays
+   * byte-identical to a build that knows none.
+   */
+  asyncExports: 15,
+  /**
+   * The async externs' resolve ordinals: one row per DECLARED async extern
+   * — the (module, field) pair the import section spells and the ordinal
+   * naming the module's `rho_async_resolve$<ordinal>` export (whose
+   * boundary signature spells the delivered Result). Written with a CLEAR
+   * must-understand bit (the async-exports record's forward-compatibility
+   * law): a reader that does not know it skips by the record's own length,
+   * and a module with no async extern stays byte-identical to a build that
+   * knows none.
+   */
+  asyncImports: 16,
   /**
    * The link record (the link slices' `$name` doors): a library build's
    * cross-module surface — the doors keyed by signature content hash, the
@@ -284,11 +336,47 @@ export const ABI_VALUE_KIND_CODES = {
    * door that builds the module's packed-element array shape, so a
    * parameter position refuses naming the cure (`Bytes` in, elements
    * written through the module's own calls). 1.6's addition (the minor
-   * rides from 1.5 — master's `fn` and `handle` kinds took edges 20 and
-   * 21 while this lane was in flight), refused by name on an older
-   * reader.
+   * rides from 1.5 — the `fn` and `handle` kinds took edges 20 and 21),
+   * refused by name on an older reader.
    */
   "array-packed": 22,
+  /**
+   * An EXTERN HANDLE — an opaque host-object reference, the
+   * `extern "ns" type/class Name` declarations (item 80's opaque
+   * references). The wasm wire rides ONE i32 slot at the signature
+   * position: the module-side handle object's pointer,
+   * `[RC header][namespace][id]` (the host's object-table id at +16, the
+   * section's namespace rank at +12). The host keeps the JS object alive
+   * in its table for exactly as long as some module-side reference exists
+   * — one `rho.js_release(id)` per object death, the import the drop walk
+   * fires — so a host GC sees the object exactly as long as rho does. The
+   * payload spells the namespace and the declared name (both
+   * length-prefixed) plus the object's runtime type tag and the
+   * namespace's rank, self-delimiting like the fn kind: signature
+   * position only, never a pool node. Distinct from the handle face's
+   * code 21 — that kind's payload is a pool-node edge into this module's
+   * own type pool, a shape this record has no need to name (the object
+   * lives on the host side). 1.7's addition (the minor rides from 1.6 —
+   * master's `fn`, `handle` and `array-packed` kinds took edges 20..22
+   * while this lane was in flight), refused by name on an older reader.
+   */
+  "extern-handle": 23,
+  /**
+   * A DYNAMIC — the builtin `dynamic` type (item 132): a JavaScript value
+   * held opaque. The wasm wire rides ONE i32 slot — the module-side handle
+   * object's pointer, the extern-handle object's exact shape
+   * (`[RC header][ns][id]`, the host's object-table id at +16) — but no
+   * declaration stands behind the position: the value is any host value
+   * (an object, an array, a function, a primitive), the doors it carries
+   * are the synthesized `dynamic.get/set/call/index/as/has` imports the
+   * host's dynamic bridge serves, and `rho.js_release` fires on the drop
+   * exactly like the extern-handle's. The payload spells the object's
+   * runtime type tag and the namespace (`js`, length-prefixed) plus its
+   * table rank, self-delimiting like the extern-handle kind: signature
+   * position only, never a pool node. 1.8's addition, refused by name on
+   * an older reader.
+   */
+  dynamic: 24,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -476,6 +564,45 @@ export type RhoAbiValueType =
        */
       kind: "handle";
       type: RhoAbiValueType;
+    }
+  | {
+      /**
+       * An EXTERN HANDLE position (the `extern "ns" type/class`
+       * declarations, item 80's opaque references). The wire is ONE i32 —
+       * the module-side handle object's pointer; the host's id sits at
+       * +16, the namespace rank at +12. The record carries what a host
+       * needs to materialize the object (`rho_abi_alloc_obj(size, tag)`,
+       * then the two words) and to name the shape in its refusals.
+       */
+      kind: "extern-handle";
+      /** The object's byte size (always 20: header 16 + namespace + id). */
+      size: number;
+      /** The object's runtime type tag (the `rho_abi_alloc_obj` tag argument). */
+      tag: number;
+      /** The declaration's namespace, exactly as written. */
+      ns: string;
+      /** The namespace's rank in the section's namespace table. */
+      nsIndex: number;
+      /** The declared type name (the refusals' noun). */
+      name: string;
+    }
+  | {
+      /**
+       * A DYNAMIC position (the builtin `dynamic` type, item 132). The wire
+       * is ONE i32 — the module-side handle object's pointer, the
+       * extern-handle shape (`rho_abi_alloc_obj(size, tag)`, the id at +16,
+       * the namespace rank at +12); no declaration stands behind the
+       * position, and the doors are the synthesized `dynamic.*` imports.
+       */
+      kind: "dynamic";
+      /** The object's byte size (always 20: header 16 + namespace + id). */
+      size: number;
+      /** The object's runtime type tag (the `rho_abi_alloc_obj` tag argument). */
+      tag: number;
+      /** The namespace, fixed `js` (the dynamic bridge's import namespace). */
+      ns: string;
+      /** The namespace's rank in the section's namespace table. */
+      nsIndex: number;
     };
 
 /** The object-shaped kinds, which carry a size and a runtime type tag. */
@@ -604,6 +731,21 @@ export interface RhoAbiExport {
   paramDefaults?: (ParamDefault | undefined)[];
   /** The result's boundary value; absent for a unit result. */
   result?: RhoAbiValueType;
+  /**
+   * The export's attached `///` doc run (the docs record, abi 1.7), one
+   * `\n`-joined string; absent when the declaration carries none. A
+   * declaration generator renders it as JSDoc above the export's row, so
+   * the host's hover reads the author's words.
+   */
+  doc?: string;
+  /**
+   * True for a `#[export(worker)]` export (the worker-exports record, abi
+   * 1.7): the glue flavor's wrapper answers a `Promise` — the call running
+   * on a worker instance of the same module, the result crossing by value.
+   * The raw flavor keeps its pointer-law signature (the worker machinery is
+   * the glue's).
+   */
+  worker?: boolean;
 }
 
 /**
@@ -727,6 +869,21 @@ export interface RhoAbi {
    * and the glue pack its rest arguments into that array.
    */
   variadicExports: string[];
+  /**
+   * The async exports' ordinals (the async-exports record; empty when the
+   * module exports no async fn): the export's JS-facing name and the ordinal
+   * the module's `rho_async_done` import and its `rho_async_watch$<ordinal>`
+   * plumbing export key.
+   */
+  asyncExports: { export: string; ordinal: number }[];
+  /**
+   * The async externs' resolve ordinals (the async-imports record; empty
+   * when the module declares no async extern): the (module, field) pair
+   * the import table spells and the ordinal keying the module's
+   * `rho_async_resolve$<ordinal>` export — the resolve a host driver calls
+   * to deliver the Result on its own turn.
+   */
+  asyncImports: { module: string; name: string; ordinal: number }[];
   /** The compiler version string the module was built with (may be empty). */
   compilerVersion: string;
   /**
@@ -957,6 +1114,10 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
   }
   // The composite kinds: the raw pointer law. The glue's declarations name
   // them through their shape records, never through this function.
+  // A dynamic (item 132) spells `unknown`: the value is ANY JavaScript
+  // value held opaque — the host hands its own value over and receives it
+  // back, with no shape the declarations could name.
+  if (value.kind === "dynamic") return "unknown";
   return "number";
 }
 
@@ -1006,8 +1167,12 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * never drift apart. A `char` needs no section format change — it rides the
  * existing scalar encoding (kind byte plus prim name).
  */
-export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType | undefined {
-  return boundaryAbiValueWalk(type, nested, new Set<object>());
+export function boundaryAbiValue(
+  type: RhoType,
+  nested = false,
+  opts?: { componentArms?: boolean },
+): RhoAbiValueType | undefined {
+  return boundaryAbiValueWalk(type, nested, new Set<object>(), opts);
 }
 
 /**
@@ -1045,7 +1210,12 @@ export function flatDoorValue(type: RhoType): RhoAbiValueType | undefined {
 }
 
 /** The walk behind `boundaryAbiValue`: `active` holds the composite defs on the current path. */
-function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object>): RhoAbiValueType | undefined {
+function boundaryAbiValueWalk(
+  type: RhoType,
+  nested: boolean,
+  active: Set<object>,
+  opts?: { componentArms?: boolean },
+): RhoAbiValueType | undefined {
   if (type.kind === "prim") {
     if (RHO_SCALAR_TS_TYPES[type.name] !== undefined && type.name !== "unit") {
       return { kind: "scalar", name: type.name };
@@ -1054,6 +1224,33 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
     return undefined;
   }
   if (type.kind === "bytes") return { kind: "bytes" };
+  // An extern handle (the `extern "ns" type/class` declaration's type)
+  // crosses at any signature position, nested included: the wire is the
+  // module-side object's pointer (the id rides at +16), the edge is
+  // self-contained, and the drop walk releases the host table's row — no
+  // invoke-area involvement, no nested-shape walk. The nsIndex is not
+  // known here (module assembly ranks the namespaces); the section writer
+  // fills it. The builtin `dynamic` handle (item 132) rides the same
+  // object wire but its OWN kind (code 24): no declaration stands behind
+  // the position, and the doors are the synthesized `dynamic.*` doors.
+  // The dynamic kind crosses at a signature's OWN position only — inside
+  // a composite it stays refused (the walk trio reads composites by
+  // shape records, and the dynamic's identity is the host table's row,
+  // not a shape a descriptor can spell; E0202's wording names it).
+  if (type.kind === "handle" && type.def.dynamic === true) {
+    if (nested) return undefined;
+    return { kind: "dynamic", size: type.def.size, tag: type.def.typeId, ns: type.def.ns, nsIndex: -1 };
+  }
+  if (type.kind === "handle") {
+    return {
+      kind: "extern-handle",
+      size: type.def.size,
+      tag: type.def.typeId,
+      ns: type.def.ns,
+      nsIndex: -1,
+      name: type.def.name,
+    };
+  }
   // An fn value crosses OUT at a signature's own position only: an extern's
   // parameter (or, once the export side lands, an export's surface). Inside
   // a composite it stays refused — the walk reaches the `nested` branch and
@@ -1203,15 +1400,31 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
       const okType = type.def.typeArgs?.[0];
       const errType = type.def.typeArgs?.[1];
       if (okType === undefined || errType === undefined) return undefined;
-      const ok = boundaryAbiValueWalk(okType, true, extendActive(active, type.def));
-      const err = boundaryAbiValueWalk(errType, true, extendActive(active, type.def));
+      const isUnit = (t: RhoType): boolean => t.kind === "prim" && t.name === "unit";
+      const ok = isUnit(okType)
+        ? // A unit Ok arm records the unit scalar on the component face only
+          // (opts.componentArms): the JS throw face serves the export with
+          // the Err-as-throw convention and records no row at all, so a
+          // component build is the one shape where the arm must ride the
+          // section for the WIT generator's `result<_, E>` spelling.
+          opts?.componentArms === true
+          ? ({ kind: "scalar", name: "unit" } as const)
+          : undefined
+        : boundaryAbiValueWalk(okType, true, extendActive(active, type.def), opts);
+      const err = isUnit(errType)
+        ? opts?.componentArms === true
+          ? ({ kind: "scalar", name: "unit" } as const)
+          : undefined
+        : boundaryAbiValueWalk(errType, true, extendActive(active, type.def), opts);
       if (ok === undefined || err === undefined) return undefined;
       return {
         kind: "result",
         size: type.def.size,
         tag: type.def.typeId,
-        okOffset: type.def.variants[0]!.slots[0]!.offset,
-        errOffset: type.def.variants[1]!.slots[0]!.offset,
+        // A unit arm's variant carries no slot; the offset word reads 0 (the
+        // same 0-law the kind-2 record keeps for shared runtime helpers).
+        okOffset: type.def.variants[0]!.slots[0]?.offset ?? 0,
+        errOffset: type.def.variants[1]!.slots[0]?.offset ?? 0,
         ok,
         err,
       };
@@ -1642,6 +1855,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   let compilerVersion = "";
   let buildId = "";
   const variadicExports: string[] = [];
+  const asyncExports: { export: string; ordinal: number }[] = [];
+  const asyncImports: { module: string; name: string; ordinal: number }[] = [];
   let hookPath = false;
   let link: RhoAbiLink | undefined;
   let core: RhoAbiCoreRequires | undefined;
@@ -1770,6 +1985,42 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       if (p !== recordEnd) {
         refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
       }
+    } else if (kind === ABI_RECORD.asyncExports) {
+      // The async exports' ordinals (kind 13, written only when the module
+      // exports an async fn, with a clear must-understand bit — an older
+      // reader skips it by the record's own length). The order law covers
+      // it like every must-understand kind: strictly increasing kinds, once.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      for (let a = 0; a < count; a++) {
+        const name = readName();
+        const ordinal = readU32();
+        asyncExports.push({ export: name, ordinal });
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.asyncImports) {
+      // The async imports' ordinals (kind 14, written only when the module
+      // declares an async extern, with a clear must-understand bit). The
+      // order law covers it like every must-understand kind.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      for (let a = 0; a < count; a++) {
+        const rowModule = readName();
+        const rowName = readName();
+        const ordinal = readU32();
+        asyncImports.push({ module: rowModule, name: rowName, ordinal });
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
     } else if (kind === ABI_RECORD.variadicExports) {
       // The grammar's other optional record (the producer writes it only
       // when the list is non-empty, with a clear must-understand bit — an
@@ -1781,6 +2032,55 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       lastKind = kind;
       const count = readU32();
       for (let v = 0; v < count; v++) variadicExports.push(readName());
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.docs) {
+      // The docs record (abi 1.7, declaration polish): the exports whose
+      // declarations carry an attached `///` run — (export name, run) rows,
+      // the run one `\n`-joined string. Optional (clear bit; the producer
+      // writes it only when some export carries a run). The rows attach to
+      // the export table by name: a row naming no export in the table
+      // refuses (the section's rows must agree — a declaration generator
+      // would have nowhere to render it).
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      const byName = new Map(exports.map((exp) => [exp.name, exp]));
+      for (let v = 0; v < count; v++) {
+        const name = readName();
+        const doc = readName();
+        const exp = byName.get(name);
+        if (exp === undefined) {
+          refuse(`the docs record names '${name}', which the export table carries no row for`);
+        }
+        exp!.doc = doc;
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.workerExports) {
+      // The worker-exports record (abi 1.7, declaration polish): the
+      // exports marked `#[export(worker)]` — a name list. Optional (clear
+      // bit; written only when the list is non-empty). The marks attach to
+      // the export table by name, same as the docs rows: a name the export
+      // table does not carry refuses.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      const byName = new Map(exports.map((exp) => [exp.name, exp]));
+      for (let v = 0; v < count; v++) {
+        const name = readName();
+        const exp = byName.get(name);
+        if (exp === undefined) {
+          refuse(`the worker-exports record names '${name}', which the export table carries no row for`);
+        }
+        exp!.worker = true;
+      }
       if (p !== recordEnd) {
         refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
       }
@@ -1833,6 +2133,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     coreVersion,
     hookPath,
     variadicExports,
+    asyncExports,
+    asyncImports,
     ...(link !== undefined ? { link } : {}),
     ...(core !== undefined ? { core } : {}),
   };
@@ -2184,6 +2486,24 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       }
       return { kind: "fn", area, slots };
     }
+    if (name === "extern-handle") {
+      // Self-delimiting like the fn kind: tag, namespace rank, then the two
+      // length-prefixed names (the namespace, the declared name).
+      const tag = readU32();
+      const nsIndex = readU32();
+      const ns = readName();
+      const handleName = readName();
+      return { kind: "extern-handle", size: 20, tag, ns, nsIndex, name: handleName };
+    }
+    if (name === "dynamic") {
+      // Self-delimiting like the extern-handle kind: tag, namespace rank,
+      // then the length-prefixed namespace — the declared name is the kind's
+      // own constant (`dynamic`), the object size its own (20).
+      const tag = readU32();
+      const nsIndex = readU32();
+      const ns = readName();
+      return { kind: "dynamic", size: 20, tag, ns, nsIndex };
+    }
     if (name === "type-ref") {
       const id = readU32();
       if (id >= pool.length) refuse(`a signature references pool node ${id}, past the pool's end`);
@@ -2200,7 +2520,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     }
     if (name === undefined) {
       if (code >= 128) refuse(`boundary value kind ${code} is in the refused range (128..255)`);
-      refuse(`reserved boundary value kind ${code} (23..127 is reserved)`);
+      refuse(`reserved boundary value kind ${code} (25..127 is reserved)`);
     }
     refuse(`boundary value kind ${code} is a pool node kind — a signature carries it through 'type-ref'`);
   }

@@ -1,6 +1,7 @@
 // The checker's result records: diagnostics container state, per-site info payloads and value-flow types read by the lowerer and the project driver — moved verbatim from checker.ts.
 
 import {
+  AwaitExpr,
   ImplDecl,
   AssignStmt,
   BinaryExpr,
@@ -44,8 +45,7 @@ import {
   SimdLanes,
   StructDef,
   StructType,
-  TypeContext,
-} from "../types.js";
+  TypeContext, HandleType } from "../types.js";
 import {
   CheckedArithOp,
   FloatClassOp,
@@ -119,6 +119,42 @@ export const CAST_TARGETS: Partial<Record<PrimName, PrimName[]>> = {
  * after the payload copy, exactly like `?`'s Ok arm).
  */
 export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "unwrap" | "map" | "mapErr" | "andThen";
+
+/**
+ * One resolved member of an `extern "ns" class` (item 80's third piece):
+ * the host door's shape, as the checker resolved it. `mangled` keys the
+ * synthesized extern signature in `functions` (the import stub the emitter
+ * binds); `wasmField` is the import's field name in the
+ * `rho_extern_<ns>` module — one field per declared shape, so a host
+ * binding binds one function per member (overloads of one name live at
+ * distinct arities and spell the arity when the class carries them).
+ */
+export interface ExternClassMemberSig {
+  kind: "constructor" | "static" | "method" | "getter" | "setter";
+  /** The declared member name (constructors answer to `new`). */
+  name: string;
+  /** The explicit argument count (a method's receiver excluded). */
+  arity: number;
+  /** The synthesized fn name (the `functions` table key, the call's target). */
+  mangled: string;
+  /** The wasm import's field name in the `rho_extern_<ns>` module. */
+  wasmField: string;
+  /** The full signature (a method's `self` rides first). */
+  params: { name: string; type: RhoType; nameSpan: Span }[];
+  returnType: RhoType;
+  span: Span;
+}
+
+/** One resolved `extern "ns" class` declaration: the type and its doors. */
+export interface ExternClassInfo {
+  /** The declared class name. */
+  name: string;
+  /** The namespace, as written between the quotes. */
+  ns: string;
+  /** The nominal handle type the class declares. */
+  type: HandleType;
+  members: ExternClassMemberSig[];
+}
 
 export interface BuiltinCallInfo {
   kind:
@@ -265,6 +301,7 @@ export interface BuiltinCallInfo {
   | "rho_dup"
   | "rho_drop"
     | "print"
+  | "cancelled"
   | "read_line"
   | "assert"
   | "debug_assert"
@@ -757,6 +794,14 @@ export interface CheckResult {
   patternInfo: Map<Pattern, PatternInfo>;
   /** Resolved method call -> mangled function name. */
   methodCalls: Map<CallExpr, string>;
+  /** The extern class declarations (item 80), keyed by class name. */
+  externClasses: Map<string, ExternClassInfo>;
+  /** An extern class member call resolved to its synthesized fn name. */
+  handleCalls: Map<CallExpr, string>;
+  /** An extern class getter read resolved to its fn name. */
+  handlePropReads: Map<FieldExpr, string>;
+  /** An extern class setter write resolved to its fn name. */
+  handlePropWrites: Map<AssignStmt, string>;
   /**
    * Associated-member uses the checker resolved, one entry per written site
    * (see `AssocUse`). The editor queries read it: rename, references and
@@ -824,6 +869,14 @@ export interface CheckResult {
    * law in `noteLocalUse`).
    */
   boxedLocals: Map<LetStmt, StructDef>;
+  /** The async fn frame plans (the lowerer's state machines), keyed by fn name. */
+  asyncFrames: Map<string, import("./async.js").AsyncFramePlan>;
+  /** The `Future$<name>` struct per async fn (the call sites' value type). */
+  futureStructs: Map<string, import("../types.js").StructType>;
+  /** The await sites the statement walk pre-approved (the position law). */
+  legalAwaits: Set<AwaitExpr>;
+  /** Per-await resolution for the lowerer. */
+  awaitInfos: Map<AwaitExpr, import("./async.js").AwaitInfo>;
   /** Upcast sites (`expr as dyn Trait` and implicit flows into dyn positions). */
   dynUpcasts: Map<Expr, DynUpcastInfo>;
   /** Dyn-to-dyn upcast sites (`d as dyn Super` over a supertrait chain). */
@@ -1134,9 +1187,12 @@ export type ValueStructCarrier =
 /**
  * The carriers of the E0216 refusal set — every law a slice view cannot
  * satisfy (see `refuseSlicePlacement` for the messages). The value-struct
- * list plus three slice-only rows: struct fields (a value struct embeds
- * inline, a slice must not outlive one scope), slice elements (a slice of
- * slices has no creator) and construction (no literal, no `Slice.new()`).
+ * list plus four slice-only rows: struct fields (a value struct embeds
+ * inline, a slice must not outlive one scope), fixed array elements (the
+ * same outlives law one hop deeper — the array is an inline group whose
+ * every downstream carrier is a box, a capture or a return), slice
+ * elements (a slice of slices has no creator) and construction (no
+ * literal, no `Slice.new()`).
  * Function parameters are absent — they are the one allowed crossing. The
  * return splits in two: "function return" for the ordinary fn and inherent
  * methods (the phase-2 parameter law, enforced by the body), "trait method"
@@ -1153,6 +1209,7 @@ export type SliceCarrier =
   | "enum payload"
   | "weak"
   | "struct field"
+  | "fixed array element"
   | "slice element"
   | "export boundary"
   | "extern boundary"

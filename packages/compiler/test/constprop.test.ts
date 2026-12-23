@@ -504,6 +504,56 @@ describe("constprop: block-local GVN", () => {
   });
 });
 
+describe("constprop: deep value chains (the GVN key's growth law)", () => {
+  // The GVN key was a STRING spelling its operands' key texts, and a
+  // computation's value number was that full text: a binding feeding TWO
+  // operand slots per rung (`acc += (acc * a) / b;` reads acc as the add's
+  // left operand and again inside the mul) doubled the text per rung —
+  // measured 49,103 chars at rung 10 and 50.3 M at 20 — until the template
+  // literal blew Node's max string length at rung 24 with a raw
+  // RangeError, no diagnostic. The key is now an interned identity
+  // compared structurally, so these pins hold at any depth.
+
+  it("a deep self-referential ladder compiles and runs exactly", async () => {
+    // An opaque seed (a parameter, not a literal) keeps every rung on the
+    // GVN path — constant operands would take the folding path instead.
+    // 40 rungs sit well past the old crash point. The answer is the
+    // recurrence's exact i32 value: acc' = acc + trunc(acc*3/2), wrapping
+    // at every step, seeded 1.
+    const rungs = 40;
+    const source = `fn ladder(seed: i32, a: i32, b: i32) -> i32 {
+  let mut acc = seed;
+${"  acc += (acc * a) / b;\n".repeat(rungs)}  acc
+}
+
+fn main() -> i32 {
+  ladder(1, 3, 2)
+}`;
+    assert.equal(await runMain(source), 361285570);
+  });
+
+  it("a moderate all-constant ladder still folds to a single answer", async () => {
+    // The same recurrence with every operand constant: the folding path
+    // takes the whole chain down — no binop survives — and the run answers
+    // the exact value, byte-identical to the pre-intern compiler.
+    const rungs = 30;
+    const source = `fn main() -> i32 {
+  let mut acc: i32 = 1;
+  let a: i32 = 3;
+  let b: i32 = 2;
+${"  acc += (acc * a) / b;\n".repeat(rungs)}  acc
+}`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    let binops = 0;
+    walkFn(result.ir!, "main", (instr) => {
+      if (instr.k === "binop") binops += 1;
+    });
+    assert.equal(binops, 0, "the whole ladder folds away");
+    assert.equal(await runMain(source), 532756545);
+  });
+});
+
 describe("constprop: the if-join merge laws", () => {
   // The inlined callee's Some arm assigns the accumulator under a NESTED if
   // (the arm's own `v == const` test), so the then-arm's final table no
@@ -555,6 +605,77 @@ fn main() -> i32 {
     assert.equal(hasBinop(result.ir!, "main", "mul", "i32"), false, "5 * 2 folds after the agreed join");
     assert.ok(intConsts(result.ir!, "main").includes(10), "the folded 10 present");
     assert.equal(await runMain(source), 10);
+  });
+});
+
+describe("constprop: the arm-count sharing law (the copy-on-write views)", () => {
+  // The optsurvey's finding 2 (lab/notes/optsurvey-2026-12-24.md): the per-arm
+  // table clones were the top compile phase — 1753ms of ~4843ms phase totals,
+  // 51% of the match-20000 wall (lab/results/compspeed-after.json) — because
+  // every arm cloned the entry tables and the joins re-walked them. The tables
+  // are now shared copy-on-write across arms (constprop.ts's Layer): an arm
+  // split is O(1) and copies no entries, whatever the arm count, and the joins
+  // decide per key over the arms' own writes only. `clonedEntries` is the
+  // pass's own counter for exactly this (the entries copied at splits and
+  // joins), so the law pins to zero — including across the BLOCKING_TABLE_CAP
+  // clears a long match fires (the clears forget knowledge; they must not
+  // start copying).
+  /** The stack-safety.test.ts generator: a match with literal arms in a loop. */
+  function loopMatchSource(arms: number): string {
+    let src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  a.push(7);
+  let mut t = 0;
+  let x = 0;
+  let mut i = 0;
+  let n = a.len();
+  while i < n {
+    t += match x {
+`;
+    for (let k = 0; k < arms; k++) {
+      src += `      ${k} => ${k % 100 === 0 ? "a.get(i)" : "t"},\n`;
+    }
+    src += `      _ => 0,
+    };
+    i += 1;
+  }
+  t
+}
+`;
+    return src;
+  }
+
+  it("clonedEntries stays 0 for 3 and 3000 arms, and both answer the same", async () => {
+    // x is 0, so arm 0 matches in every shape. Arm 0 is one of the
+    // a.get(i) arms (0 % 100 === 0), so the loop adds a[0] = 7 once and
+    // the program answers 7 for EVERY arm count — the pass's per-arm
+    // behavior must be identical, only the compile cost may differ.
+    for (const arms of [3, 3000]) {
+      const source = loopMatchSource(arms);
+      const result = compile(source);
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+      assert.ok(result.rcVerify?.ok, "RC balance must verify");
+      assert.equal(result.constProp!.clonedEntries, 0, `${arms} arms copy no table entries`);
+      assert.equal(await runMain(source), 7, `${arms} arms answer 7`);
+    }
+  });
+
+  it("clonedEntries stays 0 across a real switch dispatch (the switchMerge path)", async () => {
+    const source = `fn main() -> i32 {
+  let mut t = 0;
+  let x = 2;
+  for k in 0..10 {
+    t += match x {
+${Array.from({ length: 500 }, (_, k) => `      ${k} => ${k} * 2,`).join("\n")}
+      _ => 0,
+    };
+  }
+  t
+}`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.equal(result.constProp!.clonedEntries, 0, "the switch arms copy no table entries");
+    assert.equal(await runMain(source), 40, "x = 2 folds to arm 2's 4, ten loop rounds");
   });
 });
 

@@ -708,7 +708,423 @@ E0246 refusal) and `packages/cli/test/web-results.test.mjs`'s original
 battery (the strict manifest configuration, the throw law on unnamed
 exports).
 
+## The async surface (2026-12-24)
+
+The async surface landed the asynchronous kinds on the boundary: the async
+extern (the declared import grows a trailing `i32` ticket and answers
+nothing; the module exports one `rho_async_resolve$<ordinal>` per extern,
+the section's async-imports record naming the `(module, field, ordinal)`
+rows), the future kind (an async fn's heap frame, its state word, parent
+cell and buffered answer), and the exported async fn's Promise face (the
+`rho_async_watch$<ordinal>` plumbing export, the per-ordinal
+`rho_async_done$<ordinal>` imports, the async-exports record). Item 88's
+standing law closes for them here: the boundary fuzz extended to the
+kinds, the delivery laws pinned, the soak and leak oracles green, and —
+this surface being plain imports and exports, no glue flavor and no
+engine feature — the browser re-probe law has nothing new to answer: the
+face runs identically wherever the baseline runs, and the corpus legs
+already cover the module bytes.
+
+**The fuzz extension.** `tools/fuzz.mjs` gained the `async` lane: the
+generator's alphabet is the completion form, the two-await chain, the `?`
+ride whose Err arm completes the fn (the `From[JsError]` bridge spelled),
+the await-carrying `for` loop, and the never-awaited future; the runner
+is the recorded pump — the host stubs capture (ordinal, args, ticket) on
+the RAW protocol (no wrap, the ticket is the last wasm argument), main
+runs, every ticket resolves FIFO with `args[0] * 2 + 1`, and the drain
+turns land the delivered machines before the leak check reads. The
+mirror SIMULATES the registry's FIFO (a resumed machine pushes its next
+await's ticket behind the queued ones), so the expected stdout is exact;
+two full rounds pin the determinism and the balance. 500 dedicated seeds
+plus the mixed-mode share green — no miscompile, no leak, no formatter
+regression, no hang.
+
+**The delivery laws pinned, the trust walls named.** A resolve's claim
+is the registry's slot word: out of range, stale or doubled reads 0 and
+the export no-ops (the pin rides the suite's registry-laws block) — the
+module trusts no ticket the host names beyond the one word the registry
+handed out. The resolve's delivered words build the Err arm from two raw
+pointers; the module's own reads are the program's, and a null pair is
+the null-safe shape the recorded hosts pass (the same raw-word trust
+class risks 4 and 6 accepted, now for the resolve exports' words and the
+watch export's frame-and-ticket pair — the wasm-side machine writes
+through a frame pointer the HOST hands it, the same law `rho_release`
+lives under: the boundary's raw plumbing trusts the host's pointer, and
+the generated glue is the only supported caller). The done import's
+facts face the other way — the module hands the host `(ordinal, ticket,
+ok, answer)` and the glue's pending map keys the settle; a lying
+module's ordinal names nothing and the glue no-ops (the map's miss law),
+and a hostile ticket cannot settle another Promise's slot (the ticket
+the glue generated is its own key). The Promise-face set (scalars,
+string, unit — E0253 names it) keeps every answer one boundary word: no
+composite crosses the done call, no shape the host's Promise cannot
+carry natively.
+
+**The registry's own laws pinned under concurrency.** Two live tickets
+at once — the shape the timeout race created — exposed and fixed the
+registry's lazy-init inversion (every push re-reserved the block,
+stranding earlier tickets' closures; the fix is the missing eqz, the
+commit names the shape). The lane's two-ticket programs now run under
+the balance checker, the leak check and the pump's FIFO mirror on every
+seed.
+
+## The component face's adapters (2026-12-24)
+
+The component model face (item 126) is a new boundary surface, so this
+review extends over it before the piece lands: the canonical wire the
+component's exports speak once embedded (parameters flattened by the
+canonical ABI's rules, results one flat word or one pointer to a layout
+area), the validation law every crossing runs before the body reads a
+word, the buffer lifecycle the adapters own (`cabi_realloc` allocates,
+the `cabi_post_return_*` walk frees deepest-buffer-first), and the
+allocator itself. The harness is new —
+`tools/component-face-fuzz.test.mjs`, because the JS glue's harness
+drives wrappers that do not exist here — and the law it pins is the
+boundary's own: a malformed crossing traps INSIDE the module with the
+kind-13 boundary record, a canonical crossing answers exactly, and the
+live-object count returns to zero after every call's post-return.
+
+**No hole found.** The seeded fuzz (400 seeds against every checked
+shape — the narrow scalar's range, bool, char's unicode-scalar law, the
+string pair's span, the variant's discriminant and payload pair, the
+option's arm selector — plus targeted canonical crossings between the
+seeds) found no crossing where malformed wire words reached the body, no
+trap outside the module, and no refused call that left anything live.
+The check ordering is the exported path's own check-then-construct law:
+every discriminant, range and span check runs before the adapter
+allocates anything for that parameter, so a malformed third parameter
+cannot strand the buffers the first two built (the walker bails at the
+first bad word; nothing has been built yet).
+
+**The post-return is the engine's contract, and forgery is the accepted
+raw-export trust class.** The engine's canonical lift calls
+`cabi_post_return_<name>` exactly once per call with the area pointer
+the exported thunk itself returned — the walk's reads and frees ride
+addresses the adapter wrote, never host words. A host that calls the
+post-return directly with forged words has stepped outside the contract
+(the review's risks 4 and 6, the same class as `rho_invoke` with forged
+slot/env words): the containment pin is that the outcome stays inside
+the wasm sandbox — the engine's bounds checks turn an out-of-range area
+into a wasm trap, and an in-range forged area can only corrupt module
+memory, which the host already owns wholesale. The fuzz pins this on its
+OWN instance, deliberately: a mid-heap forged word can name the free
+list's own cells, and the corruption a forgery causes is exactly the
+outside-the-contract damage this class accepts — the sandbox held is
+the pin, not module sanity after it.
+
+**`cabi_realloc` answers the canonical allocator's law, and its `align`
+argument rides the signature, not the math.** The seeded allocator probe
+(fresh, grow, free under 200 seeded sizes) holds: size 0 frees and
+answers the non-null stub (the canonical ABI's own convention — a host
+that dereferences the stub meets the engine's bounds checks), fresh
+blocks zero-fill at 8 bytes alignment (the raw allocator's own classing,
+which covers every canonical alignment the component types carry — both
+top out at 8), a grow copies `min(old, new)` rounded bytes and frees the
+old block, and the raw blocks carry no rho live objects. A host calling
+the allocator directly with a lying `oldSize` makes the copy read past
+the old block but inside linear memory — memory the host can already
+read in full through the exported memory, so no capability is granted;
+with forged words it is the raw-export trust class again. Accepted, same
+reasons as risks 4 and 6.
+
+**The empty crossing is a real crossing.** A zero-length string or list
+lowers as `(ptr, 0)` — the span check's zero-length law admits any
+in-bounds pointer, the adapter allocates nothing, and the post-return
+frees nothing it did not allocate (the walk reads the sizes back from
+the layout words the write stored, so a zero count frees zero bytes).
+Pinned by the fuzz's empty-pair seeds and the compiler suite's
+empty-string round-trip.
+
+The CLI walls ride the same review: `rho build --component` refuses an
+import-carrying module naming the import (the WASI import face is the
+backlog's own item — a component this item builds cannot be driven to
+call host code by import), and an export outside the carried set omits
+with the kind named, the core module keeping the export under its rho
+name where no world ever spells it. Pins:
+`tools/component-face-fuzz.test.mjs`,
+`packages/compiler/test/component.test.ts`,
+`packages/cli/test/component.test.mjs`. What would reopen this section:
+a new carried kind (the map/set pair-list lifting is the named next
+wave), the WASI import face, or a change to the canonical ABI's
+flatten/area rules this adapter mirrors.
+
+## The extern-handle surface (2026-12-24)
+
+The extern-handle kind (rho_abi 1.7, wire code 23) is a new boundary
+surface, so this review extends over it before the piece lands: the
+`extern "ns" type/class` declarations' opaque host-object records (the
+`[RC header][namespace][id]` pointer), the generated import doors'
+materialization (`__externHandleOut`) and resolution (`__externHandleIn`),
+the `rho.js_release` import the drop walk fires, and the typed externs
+layer's host table (item 80's test host). One real gap was found and
+fixed; the rest of the surface held, with pins named below.
+
+**F10 — a materialization refusal did not name the door.** The generated
+import door's extern-handle result wrapper answered a non-reference-shaped
+binding return with a bare `TypeError` carrying only the expected-value
+phrase — no door name — while every other result kind's refusal names the
+import (`rho_extern_dom.Panel.label: the result must be a string…`). A
+consumer reading a refusal could not tell WHICH door answered off-law.
+Fixed: the wrapper checks the reference-shaped law itself and raises
+naming the door first (`packages/cli/src/glue.ts`, the extern-handle
+result arm), and the fuzz's message law now pins the full spelling
+(`rho_extern_dom.Panel.twin: the result must be a Panel host object (an
+opaque dom handle)`) on every seed.
+
+**The materialization check precedes the crossing.** A binding's answer
+that is not reference-shaped raises before the wrapper allocates the
+`[RC][ns][id]` record or touches the host table — nothing materializes,
+the raising call takes the module call's unwind on a fresh instance (the
+stranded-count law holds, and the stranded count is zero here because the
+refusal fires before the first allocation). Anything reference-shaped IS
+a legal answer — the object's face is the host's own, the module names no
+fields — so the objects/arrays/functions pool is the valid pool, pinned
+as accepting (the identity law: the door crossing a handle BACK hands the
+binding the same object twin answered, recorded in the fuzz's canonical
+pin). Pinned: `tools/boundary-fuzz.test.mjs` ("seeds 1..200: a
+non-reference-shaped twin answer raises TypeError naming the door" — the
+constructor law, the no-wasm-trap law, the full message, the recovery
+leak law; "pins the identity law and the valid pool before the fuzz").
+
+**The host table's id space is the instance's own monotonic counter.** A
+stale id can never alias a fresh row; `rho.js_release` with an unknown id
+answers the table's size unchanged (the release is idempotent, the same
+law the closure registrations' `rho_js_release` export keeps), and a
+module handing back an id the host never issued raises a named
+`Error` (the unknown-handle refusal in `__externHandleIn`). The count the
+release answers is the pin: the leak law reads the module's own
+`__rho_live_objects` after every drive and the host table's entries
+mirror the module-side references exactly (one per materialization, one
+per drop). The table's falsifiable failure mode is a leak or a premature
+drop — both show in the two counters the batteries read.
+
+**The opaque handle is a capability, and the checker holds the door.**
+`.clone()` over an extern handle type, an export-side `pub`/`#[export]`
+mark on the declaration, an empty or `wasi_snapshot_preview1` namespace,
+and the Json/Show synthesis over a member whose tree the host holds are
+refused at the declaration (E0253, the capability law) — the host object
+is reachable only through the declared member doors, each one import the
+host binding implements. The generated doors validate their own
+signatures (every other kind's argument law rides the same wrappers the
+existing batteries hammer); the extern-handle parameter crossing back
+resolves the id word at +16 through the table, so a module-side value the
+host never issued cannot name an object.
+
+**The leak law holds across the extern-handle kind.** Zero live objects
+after: the construct-twin-adopt-drive round trip (both handles die at
+scope end, two releases fire, the table empties), every fuzz seed's
+recovery call, the externs-from generator's recorded round trip (the
+item-80 test host's drive ends leak-free, the host table holding no live
+entries). Pinned: `packages/cli/test/externs-from.test.mjs` ("the
+generated declarations compile and the members round-trip against the
+item-80 test host, leak-free") and the fuzz leg's recovery law ("seeds
+1..200: ... the recovery leaves nothing live", pinned per seed).
+
+**The corpus rides the kind.** The security corpus grows 3,569 → 3,609
+calls: per seed, the twin door's seeded poison (the fresh-instance
+refusal, byte for byte) and the honest recovery drive —
+`tools/security-corpus-chrome.mjs` answers all 3,609 identically in
+Node and headless Chrome (2,148 refusals matched byte for byte; the
+Chrome leg ships the same `rho_extern_dom` binding through the
+production glue, so the page exercises the materialization path exactly
+as Node does).
+
+What would reopen it: a new boundary surface (a new shim, a new glue
+flavor, a new value kind), an ABI version bump, an engine-level change to
+how imports, traps or memory growth behave, or a change to the
+extern-handle record's layout (the id word's +16 offset or the namespace
+rank's +12).
+
+## The worker-export surface (2026-12-24)
+
+The `#[export(worker)]` mark (rho_abi 1.7, the long-export law) is a new
+boundary surface, so this review extends over it before the slice
+lands: the worker script the runtime spawns (a fixed Blob-URL module
+worker), the postMessage protocol's two directions (the init boot and
+the call/result pairs), the worker instance's import table, and the
+main-thread error revival. No new hole was found; the review names the
+surface's trust facts and their pins.
+
+**The worker script is fixed source, and its one import rides the
+glue's own identity.** The Blob the runtime builds carries a constant
+string (`workerSource()`): no page data is interpolated into the
+script, so a caller cannot shape the worker's code — the script's only
+freedom is the boot message, whose `url` field the GLUE fills with its
+own `import.meta.url` (the glue calls the spawn lazily at the first
+worker-marked export call, with its own URL; a page cannot redirect the
+worker at another module without replacing the glue itself, which is
+the ordinary trusted-module decision every rho embed already makes). A
+cross-origin glue URL runs under the module script's own CORS rules —
+the same reach the page's own `import` of that glue already had.
+
+**Nothing host-supplied crosses into the worker: the worker instance
+binds no host function.** The compile-time law (E0252) refuses a
+worker-marked export beside a REQUIRED extern, because the worker
+instance's import table carries only the WASI shims (whose writes
+discard — the main thread owns the output channel, the W0215 warning
+names the discarded print) and the built-in groups' defaults; an
+`optional` extern's slot stays null and its worker-side call traps
+naming the extern. The consequence the review cares about: a worker
+instance is capability-poor by construction — no page object, no
+storage, no network, no host function the module did not statically
+declare and the defaults did not bind. The optional-extern shape is
+pinned (`packages/cli/test/web-worker.test.mjs`, "E0252 accepts an
+optional extern: the worker leaves its slot null").
+
+**The protocol crosses plain data in both directions, by value.** The
+init boot posts the compiled `WebAssembly.Module` (structured-cloneable
+per the spec; cloning compiles nothing and runs nothing) and two
+strings. Every call posts the argument list AFTER the main-side
+wrapper's full validation (nothing crosses on a wrong call — the
+validation law's pin "the wrapper answers a Promise and validates
+before anything crosses"); a function or proxy argument cannot reach
+the postMessage at all, the boundary's TypeError refusing it at the
+parameter. The result posts the module's return value — a boundary kind
+by the section's own grammar, so a hostile module cannot post a crafted
+callback across. An error posts the fact triple `{name, message, at}`
+(string-typed, checked at post), and the main side revives it as
+`RhoError` or a bare named `Error` — never the engine's object, never a
+revived function; a hostile worker's posted facts can only choose the
+words a consumer reads, the same exposure the boundary already extends
+to every record's kind words — a module chooses its own record's words
+today, and the carry renders them; this surface adds no authority the
+module's own messages do not already have.
+
+**The worker instance is memory-isolated, and a shared-memory module
+refuses the spawn by name.** The worker's load instantiates its own
+linear memory and heap; the main instance's memory, view registry and
+trap records are never posted (a `[web.views]` entry naming a
+worker-marked export refuses the build at compile time — a view wraps
+the main instance's memory, whose regions cross no postMessage; pinned
+in `web-worker.test.mjs`'s declaration rows leg). A threads build
+declares a shared `rho.memory` import, and the runner refuses the spawn
+naming the build before any worker exists (pinned:
+`web-worker.test.mjs`'s threads-refusal leg) — the threads pool hosts
+run shared-memory modules under their own supervision, not through this
+runner.
+
+**The resource shape is one worker per glue, and termination is the
+host's word.** The glue spawns its worker lazily at the first
+worker-marked call and reuses it for every such call afterwards — a
+hostile caller cannot fan out workers through the glue, the spawn is
+one Blob URL and one worker per loaded glue, and the in-worker
+bindings run the full wrapper machinery with the worker flag set so a
+worker-side call never delegates again (no regress: one worker per
+glue). `terminate()` rejects every pending call with the named error,
+stops the worker and revokes the Blob URL; the leak law's shape holds
+(the worker instance's heap dies with the worker — the main instance's
+`liveObjects()` never counts worker-side objects, and the browser
+contract's worker leg asserts the main instance's live count at zero
+after the answered call and the rejected trap).
+
+Pins: `packages/cli/test/web-worker.test.mjs` (the body-seam protocol
+legs, the E0252 module law, the W0215 discarded-output warning, the
+Promise rows, the view refusal, the threads refusal, the Node-side
+embedding refusal) and `tools/browser-contract.test.mjs`'s worker leg
+(the real-Chrome spawn: a worker-marked call answers by value, a trap
+rejects with the same named RhoError carrying the record's kind words,
+and the page stays clean of problems).
+
+## The dynamic surface (2026-12-24)
+
+The `dynamic` kind (rho_abi 1.9, wire code 24, taken from the record
+grammar's reserved range) is a new boundary surface: any JavaScript
+value held opaque behind the `[RC header][namespace][id]` record the
+extern handles ride, driven through synthesized `dynamic.*` doors in the
+`rho_extern_js` namespace — the runtime's own bridge, never a user
+binding (the binding loop wires the doors to the generated
+`DYNAMIC_BRIDGE`, and the declarations' host-interface filter keeps the
+namespace out of the `.d.ts` host group). This review extends over the
+doors the surface ships — `get`, `has`, `index`, `set.<V>`,
+`call.<tok>` — the materialization (`__dynamicOut`), the object table it
+shares with the extern handles, and the export-result ownership
+crossing. Two real gaps were found; one is fixed, one is cut.
+
+**F11 — the leaf-conversion door's Err-arm build corrupted memory; the
+door is cut.** The first cut of the surface carried a `to[T]` door (a
+leaf conversion riding the throws law: the bridge catches the host's
+mismatch and builds the Err arm through the composite walk's
+`checkV`/`buildV`). The boundary fuzz's 200-seed battery reproduced
+order- and shape-dependent corruption — an out-of-bounds access in the
+allocator under the Err-arm build, stranded live objects, an id word
+zeroed while the row lived — that the narrower suites (7/7 web legs,
+the compiler's own pins) never reached. The root cause sits in the
+interaction between the catch-built Result tree and the bridge's shell
+accounting; it was not root-caused inside this lane's budget, so the
+door is CUT, not shipped broken: the checker refuses `to` with the
+surface voice (the door set names what exists), the bridge carries no
+conversion arm, and the fuzz battery's law is now the opaque-carry law
+(any seeded value rides the doors untouched — no trap, identity intact,
+release balanced). What the surface cannot yet do — read a leaf as a
+rho value — is the honest line in the todo record, not a silent gap.
+
+**F12 — an export returning a dynamic leaked the caller-owned shell.**
+The export wrapper's dynamic-result arm resolved the id word and handed
+back the JS value, but never released the module-side shell the module
+transferred with the return — three pass-through calls left three live
+objects (the web suite's leak pins caught it on the first run). Fixed:
+the arm drops the shell with one `rho_abi_free` — the drop walk's
+handle branch fires `rho.js_release` with the id word, so the table
+row's count falls and the block frees in the same call
+(`packages/cli/src/glue.ts`, the dynamic result arm). The table's
+one-count-per-materialization mirror holds again: the suite's legs end
+at zero live objects across get chains, method calls, index reads, sets
+and pass-throughs.
+
+**The materialization accepts any value; the identity law holds.**
+`__dynamicOut` wraps primitives included — the one law separating a
+dynamic from an extern handle (a number, a string, even `undefined`
+crosses; a handle would refuse them). The wrap takes the row the object
+already holds when one exists, else a fresh row on the instance's own
+monotonic id space — the aliasing law is the extern handles' (a stale id
+never aliases a fresh row; an unknown id raises the same named refusal
+through `__externHandleIn`). The fuzz battery pins both: every value in
+its garbage pool (numbers, bigints, symbols, objects, functions, null,
+undefined, `-0`, `NaN`) rides load → get → bounce → release with
+`Object.is` identity and zero live objects after, across 200 seeds.
+
+**The checker holds the door; the composites stay out.** The bare name
+`dynamic` resolves with no declaration; the surface is method-shaped
+(get/has/index/set/call), `.clone()` refuses with the capability law
+(E0253), a property read names `get` (E0206's voice), a set value
+outside the boundary set refuses with the boundary voice (E0202), a
+composite position (`Option[dynamic]`, a nested edge) refuses with the
+member law (E0228 — the walk trio reads composites by shape records and
+a dynamic is a table row), and `for` over a dynamic refuses naming the
+not-yet-landed streaming walk. A module that never writes `dynamic`
+compiles byte-identical to the shape before the kind existed — no
+doors, no capability, no release import (pinned in the compiler suite's
+byte-identity leg).
+
+**The doors are the runtime's own surface.** A user binding cannot
+answer a `rho_extern_js` door: the binding loop claims the namespace
+before user imports bind, the bridge implements each door over the
+section's own row (parameters decode through the table and the codec,
+exactly like any import), and the declarations name no `rho_extern_js`
+host group. The doors' parameter laws ride the same wrappers the
+existing batteries hammer; the bridge's own refusal (a `call` naming no
+method on the host value) raises a named `TypeError` before the module
+resumes.
+
+**The leak law holds across the dynamic kind.** Zero live objects
+after: the nested get chain, the method call, the index read, the set
+round-trip, every pass-through (parameter in, result out — F12's fix),
+every fuzz seed's poison drive and recovery call. Pinned:
+`packages/cli/test/web-dynamic.test.mjs` (seven legs, each ending at
+the zero pin), `tools/boundary-fuzz.test.mjs`'s dynamic battery (the
+canonical pin before and after, the materialization leg, the 200-seed
+leg per seed), and `packages/compiler/test/dynamic.test.ts` (the
+checker's laws, the section's rows, the byte identity).
+
+What would reopen it: a new boundary surface (a new shim, a new glue
+flavor, a new value kind), an ABI version bump, an engine-level change
+to how imports, traps or memory growth behave, a change to the
+`[RC][ns][id]` shell's layout, a change to the drop walk's handle
+branch, or the leaf-conversion/iteration doors' return (they re-enter
+this review whole — F11's corruption is the open question they carry).
+
 ## Accepted risks
+
 
 Each with the reason accepting it is the right call.
 
@@ -809,8 +1225,22 @@ class is accepted for `rho_invoke` with the same reasons as risks 4 and
 day's review extended it once more over the handle surface (the handle
 kind, rho_abi 1.5): F9 is fixed and pinned, the raw-export trust class
 is accepted for `__rhoWrap` and `rho_release` with the same reasons as
-risks 4 and 6, and the guard/leak claims carry fresh probe evidence. What would
+risks 4 and 6, and the guard/leak claims carry fresh probe evidence. The
+2026-12-24 review extended it over the async surface (the async extern's
+ticket and resolve exports, the future kind, the exported async fn's
+watch/done Promise face, the section's async-imports and async-exports
+records): the fuzz gained the async lane under its pump oracle, the
+delivery laws carry their pins, the raw-export trust class covers the
+resolve exports' words and the watch export's frame-and-ticket pair with
+the same reasons as risks 4 and 6, and the registry's lazy-init
+inversion is fixed and pinned. What would
 reopen it: a new boundary
+
+2026-12-24 section above extended it over the component face's adapters
+(item 126): no hole found, the raw-export trust class accepted for the
+post-return and the allocator with the same reasons as risks 4 and 6,
+and the wire's check/leak/containment claims carry the new fuzz's
+evidence. What would reopen it: a new boundary
 surface (a new shim, a new glue flavor, a new value kind), an ABI version
 bump, an engine-level change to how imports, traps or memory growth
 behave, or a change to the payload-slot sizing for value structs. (The

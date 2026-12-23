@@ -219,6 +219,63 @@ export function renderDocMarkdown(doc: string, heading: (title: string) => strin
 }
 
 /* ------------------------------------------------------------------ */
+/* The attached doc run: the `///` block above one declaration          */
+/* ------------------------------------------------------------------ */
+
+/** True for a doc-comment line's text: exactly three slashes open it (a `////` rule is a plain comment, not documentation). */
+export function isDocCommentLine(text: string): boolean {
+  return text.startsWith("///") && text.charAt(3) !== "/";
+}
+
+/** A doc-comment line's text: the token text minus `///` and one space. */
+export function docCommentLineText(text: string): string {
+  return text.slice(3).replace(/^ /, "");
+}
+
+/**
+ * True when only whitespace and exactly one line break sit between two
+ * offsets — the shape of "the next line" in this source. The lexer ends each
+ * line comment's span at its newline, so the gap between a comment and the
+ * declaration under it is the newline plus the declaration's indentation.
+ */
+function isNextLine(source: string, from: number, to: number): boolean {
+  return /^[ \t\r]*\n[ \t\r]*$/.test(source.slice(from, to));
+}
+
+/**
+ * The contiguous `///` doc-comment run ending on the line directly above
+ * `anchor` (the declaration's start offset), as its line texts, or
+ * `undefined` when no run attaches: walking backwards from the last comment
+ * that ends before the anchor, a non-doc comment, a blank line or any code
+ * ends the run. This is THE run convention every consumer shares — the
+ * pipeline's doc attach pass, the lint checker and the module documents read
+ * the same shape, so a run the `.d.ts` carries is the run `rho doc` renders
+ * and the lints judge.
+ */
+export function attachedDocRun(
+  source: string,
+  comments: { text: string; start: number; end: number }[],
+  anchor: number,
+): string[] | undefined {
+  // The last comment that ends before the anchor; comments arrive in
+  // source order, so a reverse scan lands on it first.
+  let i = comments.length - 1;
+  while (i >= 0 && comments[i]!.end > anchor) i--;
+  const last = comments[i];
+  if (last === undefined || !isDocCommentLine(last.text)) return undefined;
+  if (!isNextLine(source, last.end, anchor)) return undefined;
+  const lines = [docCommentLineText(last.text)];
+  for (i--; i >= 0; i--) {
+    const comment = comments[i]!;
+    if (!isDocCommentLine(comment.text) || !isNextLine(source, comment.end, comments[i + 1]!.start)) {
+      break;
+    }
+    lines.unshift(docCommentLineText(comment.text));
+  }
+  return lines;
+}
+
+/* ------------------------------------------------------------------ */
 /* Cross-references: the code spans that name real std items           */
 /* ------------------------------------------------------------------ */
 

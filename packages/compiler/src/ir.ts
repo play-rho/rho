@@ -21,7 +21,7 @@
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 
-import { ClosureDef, EnumDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
+import { ClosureDef, EnumDef, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
 import { Span } from "./span.js";
 
 export type IrWasmType = WasmVal;
@@ -1076,6 +1076,24 @@ export interface IrFunc {
    */
   variadicRest?: boolean;
   /**
+   * The function's attached `///` doc run (the declaration's, one
+   * `\n`-joined string; absent when it carries none). The `rho_abi` section
+   * records it for the exports (the docs record, keyed by the export's
+   * surface name), so the generated `.d.ts` renders the author's words as
+   * JSDoc — the doc-comment pipeline's one carriage, and the only one that
+   * reaches a compiled module's consumers.
+   */
+  doc?: string;
+  /**
+   * True for a `#[export(worker)]` export: the `rho_abi` section marks the
+   * export in the worker-exports record (abi 1.6's name list), and the
+   * generated glue answers the export's call with a `Promise` — the call
+   * running on a worker instance of the same module, the result crossing by
+   * value. Refused at the checker when the module declares a required
+   * extern (E0252), so the glue never meets one.
+   */
+  workerExport?: boolean;
+  /**
    * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
    * (each row `undefined` for an ordinary required parameter): the folded
    * constant VALUE the `rho_abi` section spells per defaulted parameter, so
@@ -1147,7 +1165,44 @@ export interface IrFunc {
      * exception propagates uncaptured.
      */
     throws?: boolean;
+    /**
+     * Declared `async` (the import stub of an async extern): the wasm import
+     * carries the declared parameters plus the trailing i32 ticket and
+     * answers nothing; the section's import row records the mark with this
+     * ordinal (the `rho_async_resolve$<ordinal>` export's name) and the
+     * declared Ok type's edge (the delivered value's type the glue types the
+     * Promise with). The lowerer synthesizes the resolve export beside the
+     * stub.
+     */
+    asyncResolve?: { ordinal: number; declaredResult: RhoType };
+    /**
+     * An EXPORTED async fn's completion watcher (`rho_async_watch$<ordinal>`
+     * — this function IS that export): the ordinal keys the module's
+     * `rho_async_done` import row and the section's async-exports record.
+     * Plumbing at the boundary — the frame and ticket cross as raw i32s, so
+     * the row spells raw scalars and never joins the declared exports'
+     * boundary walk (the same law the `$` resolve exports keep).
+     */
   };
+  /**
+   * The exported async fn's ENTRY (this function IS the wasm export the
+   * host's Promise call answers): the wasm result is the frame pointer —
+   * a raw i32, never the boundary shape the declared answer would spell —
+   * and this field carries the DECLARED answer type, the value the
+   * section's async-exports record marks and the Promise's type reads. An
+   * unexported async fn's entry carries no mark: its call sites compile to
+   * an ordinary call answering the future.
+   */
+  asyncEntry?: RhoType;
+  /**
+   * The exported async fn's completion watcher (`rho_async_watch$<ordinal>`
+   * — this function IS that export): the ordinal keys the module's
+   * `rho_async_done$<ordinal>` import row and the section's async-exports
+   * record. Plumbing at the boundary — the frame and ticket cross as raw
+   * i32s, so the row spells raw scalars and never joins the declared
+   * exports' boundary walk (the same law the `$` resolve exports keep).
+   */
+  asyncWatch?: number;
   /**
    * Source span of the declaration's name, when this function was lowered
    * from a checked module (closure thunks have none). Lets RC-balance
@@ -1296,8 +1351,28 @@ export interface CoverageInfo {
 export interface IrModule {
   structs: StructDef[];
   enums: EnumDef[];
+  /**
+   * The exported async fns' Promise-face rows, in declaration order: the
+   * JS-facing export name, the ordinal keying its `rho_async_done$<ordinal>`
+   * import and its `rho_async_watch$<ordinal>` plumbing export, and the
+   * done import's trailing result word (the boundary word the completion
+   * hands the host — absent for a unit answer). Empty when the module
+   * exports no async fn; the section's async-exports record and the done
+   * imports ride the rows, so a module with none stays byte-identical to a
+   * build that knows none.
+   */
+  asyncExports?: { export: string; ordinal: number; word?: WasmVal }[];
   /** Closure capture layouts referenced by this module (drop dispatch). */
   closures?: ClosureDef[];
+  /**
+   * The extern handle declarations (item 80): the opaque host-object
+   * records whose drop path releases the host table's id. The drop walk
+   * emits one branch per def (the tag dispatch calling the module's
+   * `rho.js_release` import), the GC shape table records each tag's plain
+   * no-slots record, and the ABI section writes the namespace rank into
+   * every handle edge.
+   */
+  handles?: HandleDef[];
   /**
    * Heap cell layouts for mutably captured variables (one-field structs).
    * Like closures, they are invisible to the type system but their boxed
@@ -1419,6 +1494,11 @@ export interface IrModule {
  *               only by a module built with the allocation log on
  *               (`debug = true` or `[build] alloc-log = true`; see
  *               ALLOC_LOG_STATE_ADDR below)
+ *      2128..2140 async completion registry state: the delivery-closure
+ *               table's base pointer (0 = never reserved — the first push
+ *               reserves), live top and capacity in slots, three u32 words
+ *               written only by the two fixed helpers (`__rho_async_push` /
+ *               `__rho_async_take`; see ASYNC_TABLE_BASE below)
  *      2560..2568 stdin queue state: the count of bytes readLine has not
  *               consumed yet (2560) and the end-of-input flag (2564)
  *    2688..3712 stdin queue byte buffer, 1024 bytes (see wasm/emit.ts)
@@ -1772,6 +1852,22 @@ export const TRACE_STACK_CAPACITY = 3884;
  */
 export const PANIC_HOOK_FN = 2096;
 export const PANIC_HOOK_IN = 2100;
+/**
+ * The async completion registry's state cells (the scratch window's free
+ * stretch at 2128, between the alloc-log's block and the free-list heads at
+ * 3712 — the low-region law the panic hook's cells state): the registry's
+ * base pointer (0 = never reserved — a module whose program never awaits
+ * spells zero memory, and the first push reserves), the live top (the next
+ * slot's index, and the take's range bound) and the current capacity in
+ * slots. The registry is a growable word vector in the immortal bump
+ * region, one slot per in-flight completion: the push appends the delivery
+ * closure pointer and answers the slot index as the ticket; the take clears
+ * the word and moves the ownership to the resolve. Written only by the two
+ * fixed helpers (asyncrt.ts); nothing else reads the cells.
+ */
+export const ASYNC_TABLE_BASE = 2128;
+export const ASYNC_TABLE_TOP = 2132;
+export const ASYNC_TABLE_CAP = 2136;
 /** One shadow-stack entry's bytes: the caller's name pointer, length and the call-site offset. */
 export const TRACE_ENTRY_BYTES = 12;
 /**

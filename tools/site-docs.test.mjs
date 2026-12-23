@@ -2,10 +2,24 @@ import { describe, it } from "node:test";
 import { LIBRARIES, unitNames } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compile, compileProject, instantiateRho, rhoWebAudioGroupFor } from "../packages/compiler/dist/src/index.js";
+import {
+  compile,
+  compileProject,
+  instantiateRho,
+  rhoWebAudioGroupFor,
+} from "../packages/compiler/dist/src/index.js";
 import { generateGlue } from "../packages/cli/dist/glue.js";
 import { generateBuiltinsDoc } from "../packages/cli/dist/doc.js";
 import { generateModuleDeclarations } from "../packages/vite-plugin/dist/index.js";
@@ -29,17 +43,16 @@ import { STD_UNIT_COPY } from "../packages/site/src/assets/std-unit-copy.ts";
 import { STD_UNIT_PAGES_COPY } from "../packages/site/app/data/generated/std-unit-copy.ts";
 import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
 
-
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "packages", "site", "dist");
 const EXAMPLES = join(ROOT, "examples");
 const STD = join(ROOT, "std");
 
 const examples = new Map(
-  [...listExamples(EXAMPLES), ...listExamples(join(ROOT, "lab", "kernels", "bench"))].map((example) => [
-    example.file,
-    example,
-  ]),
+  [
+    ...listExamples(EXAMPLES),
+    ...listExamples(join(ROOT, "lab", "kernels", "bench")),
+  ].map((example) => [example.file, example]),
 );
 
 /** The text of a highlighted code block, with its tags and entities removed. */
@@ -63,12 +76,15 @@ function decodeEntities(text) {
 
 /** Every code card of a built page, with its attribute head and code text. */
 function cardsOf(page) {
-  return [...page.matchAll(/<figure class="code-card[^"]*"([^>]*)>([\s\S]*?)<\/figure>/g)].map(
-    ([, head, body]) => {
-      const code = /<pre class="code"><code>([\s\S]*?)<\/code><\/pre>/.exec(body)?.[1] ?? "";
-      return { head, body, code: plainCode(code) };
-    },
-  );
+  return [
+    ...page.matchAll(
+      /<figure class="code-card[^"]*"([^>]*)>([\s\S]*?)<\/figure>/g,
+    ),
+  ].map(([, head, body]) => {
+    const code =
+      /<pre class="code"><code>([\s\S]*?)<\/code><\/pre>/.exec(body)?.[1] ?? "";
+    return { head, body, code: plainCode(code) };
+  });
 }
 
 /** Compile one page snippet, run its main, and answer value + leak count. */
@@ -90,7 +106,9 @@ function stdUnitName(imported) {
 /** The import paths a rho source declares, in order — aliased spellings
  * (`import "std/io" as traits;`) carry the same path. */
 function declaredImportsOf(source) {
-  return [...source.matchAll(/^\s*import\s+"([^"]+)"(?:\s+as\s+[\w.]+)?;\s*$/gm)].map((match) => match[1] ?? "");
+  return [
+    ...source.matchAll(/^\s*import\s+"([^"]+)"(?:\s+as\s+[\w.]+)?;\s*$/gm),
+  ].map((match) => match[1] ?? "");
 }
 
 /** The [package, module] pair a `<pkg>/<module>` need names, per the catalog. */
@@ -99,7 +117,9 @@ function libUnitOf(imported) {
   if (pair === null) return undefined;
   const [pkg, mod] = [pair[1], pair[2]];
   const lib = LIBRARIES.find((entry) => entry.pkg === pkg);
-  return lib !== undefined && lib.modules.includes(mod) ? [pkg, mod] : undefined;
+  return lib !== undefined && lib.modules.includes(mod)
+    ? [pkg, mod]
+    : undefined;
 }
 
 // A unit's composite: a file module's own text, a directory module's files
@@ -109,14 +129,24 @@ function unitText(dir, name) {
   const flat = join(dir, `${name}.rho`);
   if (existsSync(flat)) return readFileSync(flat, "utf8");
   const entry = join(dir, name, "mod.rho");
-  if (!existsSync(entry)) throw new Error(`no module answers for ${name} under ${dir}`);
+  if (!existsSync(entry))
+    throw new Error(`no module answers for ${name} under ${dir}`);
   const parts = [readFileSync(entry, "utf8")];
   const walk = (base, prefix) => {
-    for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+    for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      if (
+        item.isFile() &&
+        item.name.endsWith(".rho") &&
+        !item.name.endsWith(".test.rho")
+      ) {
         if (item.name === "mod.rho" && prefix === "") continue;
         parts.push(readFileSync(join(base, item.name), "utf8"));
-      } else if (item.isDirectory() && existsSync(join(base, item.name, "mod.rho"))) {
+      } else if (
+        item.isDirectory() &&
+        existsSync(join(base, item.name, "mod.rho"))
+      ) {
         walk(join(base, item.name), `${prefix}${item.name}/`);
       }
     }
@@ -137,7 +167,8 @@ async function runSnippet(source, needs, externs) {
     for (const unit of needs) {
       const lib = libUnitOf(unit);
       const name = lib !== undefined ? lib[1] : stdUnitName(unit);
-      const dir = lib !== undefined ? join(ROOT, "packages", "rho-libs", lib[0]) : STD;
+      const dir =
+        lib !== undefined ? join(ROOT, "packages", "rho-libs", lib[0]) : STD;
       const sourceText = unitText(dir, name);
       // Every key is .rho-formed — the same law the site's runtime fetcher
       // implements (std-units.ts registerUnit): a bare `std/<name>` key
@@ -154,7 +185,10 @@ async function runSnippet(source, needs, externs) {
     }
     while (queue.length > 0) {
       const { from, text } = queue.shift();
-      const fromPkg = from.includes("/") && !from.startsWith("std/") ? from.split("/")[0] : undefined;
+      const fromPkg =
+        from.includes("/") && !from.startsWith("std/")
+          ? from.split("/")[0]
+          : undefined;
       for (const imported of declaredImportsOf(text)) {
         let target;
         if (imported.startsWith("std/")) {
@@ -176,7 +210,10 @@ async function runSnippet(source, needs, externs) {
           pair !== null && pair[1] !== "std"
             ? join(ROOT, "packages", "rho-libs", pair[1])
             : STD;
-        const name = pair !== null && pair[1] !== "std" ? pair[2] : target.slice(4, -".rho".length);
+        const name =
+          pair !== null && pair[1] !== "std"
+            ? pair[2]
+            : target.slice(4, -".rho".length);
         const sourceText = unitText(dir, name);
         files.set(target, sourceText);
         queue.push({ from: target, text: sourceText });
@@ -195,8 +232,13 @@ async function runSnippet(source, needs, externs) {
         // root's bare unit falls back to the std tier's canonical key
         // (the map's `std/<stem>.rho`), exactly the single-file scope.
         const cut = importingFile.lastIndexOf("/");
-        const target = path.includes("/") || cut === -1 ? path : `${importingFile.slice(0, cut)}/${path}`;
-        const text = files.get(target) ?? (cut === -1 ? files.get(`std/${path}`) : undefined);
+        const target =
+          path.includes("/") || cut === -1
+            ? path
+            : `${importingFile.slice(0, cut)}/${path}`;
+        const text =
+          files.get(target) ??
+          (cut === -1 ? files.get(`std/${path}`) : undefined);
         if (text === undefined) return null;
         return { source: text, display: target };
       },
@@ -221,7 +263,9 @@ async function runSnippet(source, needs, externs) {
   // in the browser.
   const audio = rhoWebAudioGroupFor(compiled.wasm.slice());
   const imports =
-    audio === undefined ? externs : { ...(audio?.imports ?? {}), ...(externs ?? {}) };
+    audio === undefined
+      ? externs
+      : { ...(audio?.imports ?? {}), ...(externs ?? {}) };
   const instance = await instantiateRho(
     compiled.wasm.slice(),
     undefined,
@@ -229,7 +273,9 @@ async function runSnippet(source, needs, externs) {
     imports === undefined ? undefined : { imports },
   );
   audio?.attach(instance);
-  const value = instance.exports.main ? String(instance.exports.main()) : undefined;
+  const value = instance.exports.main
+    ? String(instance.exports.main())
+    : undefined;
   const live = instance.exports.__rho_live_objects
     ? instance.exports.__rho_live_objects()
     : undefined;
@@ -246,7 +292,9 @@ const moduleSnippets = new Map();
 async function moduleSnippetOf(pagePath, cards, name) {
   const key = `${pagePath}.${name}`;
   if (!moduleSnippets.has(key)) {
-    const card = cards.find((c) => new RegExp(`data-name="${name}"`).test(c.head));
+    const card = cards.find((c) =>
+      new RegExp(`data-name="${name}"`).test(c.head),
+    );
     assert.ok(card, `no module snippet card named '${name}'`);
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-module-"));
     const file = join(dir, `${name}.ts`);
@@ -265,7 +313,10 @@ const PAGES = [
   { path: "docs/migration/index.html", layers: [SHARED_COPY, MIGRATION_COPY] },
   { path: "docs/cookbook/index.html", layers: [SHARED_COPY, COOKBOOK_COPY] },
   { path: "docs/faq/index.html", layers: [SHARED_COPY, FAQ_COPY] },
-  { path: "docs/cheatsheet/index.html", layers: [SHARED_COPY, CHEATSHEET_COPY] },
+  {
+    path: "docs/cheatsheet/index.html",
+    layers: [SHARED_COPY, CHEATSHEET_COPY],
+  },
   { path: "docs/interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
   { path: "docs/examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
@@ -299,35 +350,68 @@ describe("site docs: the pages only show code that is real", () => {
         const file = /data-example="([^"]+)"/.exec(card.head)?.[1];
         if (file === undefined) continue;
         const example = examples.get(file);
-        assert.ok(example !== undefined, `${path} shows '${file}', which is not in examples/`);
-        assert.equal(card.code, example.program, `${path}: '${file}' is not shown verbatim`);
+        assert.ok(
+          example !== undefined,
+          `${path} shows '${file}', which is not in examples/`,
+        );
+        assert.equal(
+          card.code,
+          example.program,
+          `${path}: '${file}' is not shown verbatim`,
+        );
         if (/data-badge/.test(card.body)) {
-          const badge = /<span class="card-expect">→ (.+?)<\/span>/.exec(card.body)?.[1];
+          const badge = /<span class="card-expect">→ (.+?)<\/span>/.exec(
+            card.body,
+          )?.[1];
           const stated = /data-expect="([^"]+)"/.exec(card.head)?.[1];
-          assert.ok(stated !== undefined, `${path}: '${file}' badge card states no data-expect`);
-          assert.equal(badge, stated, `${path}: '${file}' badge disagrees with its data-expect`);
+          assert.ok(
+            stated !== undefined,
+            `${path}: '${file}' badge card states no data-expect`,
+          );
+          assert.equal(
+            badge,
+            stated,
+            `${path}: '${file}' badge disagrees with its data-expect`,
+          );
         }
         checked += 1;
       }
     }
-    assert.ok(checked >= 40, `expected the gallery, guide and landing cards, found ${checked}`);
+    assert.ok(
+      checked >= 40,
+      `expected the gallery, guide and landing cards, found ${checked}`,
+    );
   });
 
   for (const [path, page] of pages) {
     const cards = cardsOf(page);
     for (const [index, card] of cards.entries()) {
       if (!/data-inline/.test(card.head)) continue;
-      const name = /data-name="([^"]+)"/.exec(card.head)?.[1] ?? `inline card ${index}`;
-      const needs = (/data-needs="([^"]+)"/.exec(card.head)?.[1] ?? "").split(/\s+/).filter(Boolean);
+      const name =
+        /data-name="([^"]+)"/.exec(card.head)?.[1] ?? `inline card ${index}`;
+      const needs = (/data-needs="([^"]+)"/.exec(card.head)?.[1] ?? "")
+        .split(/\s+/)
+        .filter(Boolean);
       const externsName = /data-externs="([^"]+)"/.exec(card.head)?.[1];
       const expect = /data-expect="([^"]+)"/.exec(card.head)?.[1];
       it(`${path}: inline snippet '${name}' compiles, runs cleanly and returns its documented result`, async () => {
-        assert.equal(card.code.includes("<span"), false, `${name}: the snippet was never highlighted`);
-        const externs = externsName === undefined ? undefined : await moduleSnippetOf(path, cards, externsName);
+        assert.equal(
+          card.code.includes("<span"),
+          false,
+          `${name}: the snippet was never highlighted`,
+        );
+        const externs =
+          externsName === undefined
+            ? undefined
+            : await moduleSnippetOf(path, cards, externsName);
         const { value, live } = await runSnippet(card.code, needs, externs);
         assert.equal(live, 0, `${name} left heap objects alive`);
         if (expect !== undefined) {
-          assert.equal(value, expect, `${name} returns '${value}', the page documents '${expect}'`);
+          assert.equal(
+            value,
+            expect,
+            `${name} returns '${value}', the page documents '${expect}'`,
+          );
         }
       });
     }
@@ -342,7 +426,8 @@ describe("site docs: the pages only show code that is real", () => {
     const cards = cardsOf(page);
     for (const [index, card] of cards.entries()) {
       if (!/data-project/.test(card.head)) continue;
-      const name = /data-name="([^"]*)"/.exec(card.head)?.[1] ?? `project card ${index}`;
+      const name =
+        /data-name="([^"]*)"/.exec(card.head)?.[1] ?? `project card ${index}`;
       const expect = /data-expect="([^"]*)"/.exec(card.head)?.[1];
       it(`${path}: project card '${name}' compiles as one project, runs cleanly and returns its documented result`, async () => {
         const files = new Map();
@@ -351,10 +436,14 @@ describe("site docs: the pages only show code that is real", () => {
         )) {
           files.set(file, plainCode(code));
         }
-        assert.ok(files.has("main.rho"), `${name}: the project card carries a main.rho pane`);
+        assert.ok(
+          files.has("main.rho"),
+          `${name}: the project card carries a main.rho pane`,
+        );
         const project = compileProject(files.get("main.rho"), {
           path: "main.rho",
-          resolve: (imported) => files.get(imported) ?? files.get(`${imported}.rho`) ?? null,
+          resolve: (imported) =>
+            files.get(imported) ?? files.get(`${imported}.rho`) ?? null,
         });
         assert.equal(
           project.result.ok,
@@ -366,14 +455,20 @@ describe("site docs: the pages only show code that is real", () => {
                 .join("\n")}`,
         );
         const instance = await instantiateRho(project.result.wasm.slice());
-        const value = instance.exports.main ? String(instance.exports.main()) : undefined;
+        const value = instance.exports.main
+          ? String(instance.exports.main())
+          : undefined;
         assert.equal(
           instance.exports.__rho_live_objects(),
           0,
           `${name} left heap objects alive`,
         );
         if (expect !== undefined) {
-          assert.equal(value, expect, `${name} returns '${value}', the page documents '${expect}'`);
+          assert.equal(
+            value,
+            expect,
+            `${name} returns '${value}', the page documents '${expect}'`,
+          );
         }
       });
     }
@@ -394,7 +489,8 @@ describe("site docs: the pages only show code that is real", () => {
 
   it("the interop page's generated files are what rho build --web writes for the demo module", async () => {
     const page = pages.get("docs/interop/index.html");
-    const textarea = /<textarea id="demo-source"[^>]*>([\s\S]*?)<\/textarea>/.exec(page);
+    const textarea =
+      /<textarea id="demo-source"[^>]*>([\s\S]*?)<\/textarea>/.exec(page);
     assert.ok(textarea, "the demo module textarea");
     const source = decodeEntities(textarea[1]).replace(/^\n/, "");
     const compiled = compile(source);
@@ -402,21 +498,39 @@ describe("site docs: the pages only show code that is real", () => {
     // The page shows real `rho build --web` output: the sibling module's
     // name rides the generated declarations, as the command's own build
     // passes it (see prepare.mjs).
-    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library", wasmName: "library.wasm" });
-    assert.ok(generated !== undefined, "the demo module carries a rho_abi section");
+    const generated = generateGlue(
+      compiled.wasm,
+      WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())),
+      { moduleName: "library", wasmName: "library.wasm" },
+    );
+    assert.ok(
+      generated !== undefined,
+      "the demo module carries a rho_abi section",
+    );
 
     // The declarations card, verbatim.
-    const dtsCard = cardsOf(page).find((card) => card.body.includes("library.d.ts"));
+    const dtsCard = cardsOf(page).find((card) =>
+      card.body.includes("library.d.ts"),
+    );
     assert.ok(dtsCard, "the declarations card");
-    assert.equal(dtsCard.code, generated.dts, "the shown .d.ts is not the generated file");
+    assert.equal(
+      dtsCard.code,
+      generated.dts,
+      "the shown .d.ts is not the generated file",
+    );
 
     // The glue excerpt: byte-exact excerpt of the real glue, method for method.
-    const jsCard = cardsOf(page).find((card) => card.body.includes("library.js — excerpt"));
+    const jsCard = cardsOf(page).find((card) =>
+      card.body.includes("library.js — excerpt"),
+    );
     assert.ok(jsCard, "the glue excerpt card");
     const shown = jsCard.code;
     for (const method of shown.split("\n\n")) {
       const name = /^  const ([a-zA-Z0-9_]+) = \(/.exec(method)?.[1];
-      assert.ok(name, `excerpt member does not open with a generated method: ${method.slice(0, 60)}`);
+      assert.ok(
+        name,
+        `excerpt member does not open with a generated method: ${method.slice(0, 60)}`,
+      );
       assert.ok(
         generated.js.includes(`${method}\n`),
         `the shown method '${name}' is not an excerpt of the generated glue`,
@@ -439,11 +553,16 @@ describe("site docs: the pages only show code that is real", () => {
 
   it("the interop page's usage example works against the real generated glue", async () => {
     const page = pages.get("docs/interop/index.html");
-    const textarea = /<textarea id="demo-source"[^>]*>([\s\S]*?)<\/textarea>/.exec(page);
+    const textarea =
+      /<textarea id="demo-source"[^>]*>([\s\S]*?)<\/textarea>/.exec(page);
     const source = decodeEntities(textarea[1]).replace(/^\n/, "");
     const compiled = compile(source);
     assert.equal(compiled.ok, true, "the demo module compiles");
-    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library", wasmName: "library.wasm" });
+    const generated = generateGlue(
+      compiled.wasm,
+      WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())),
+      { moduleName: "library", wasmName: "library.wasm" },
+    );
 
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-glue-"));
     try {
@@ -486,18 +605,31 @@ describe("site docs: the pages only show code that is real", () => {
       'lib.shout("rho");                     // "Hello, rho!"',
       "lib.checksum(new Uint8Array([1, 2, 3])); // 6",
     ]) {
-      assert.ok(usage.code.includes(line), `the usage card no longer shows: ${line}`);
+      assert.ok(
+        usage.code.includes(line),
+        `the usage card no longer shows: ${line}`,
+      );
     }
     // The card's file names no module path it has to manage: no readFile,
     // no module-path argument — the comment may mention the sibling file,
     // the CODE never touches it.
-    assert.ok(!usage.code.includes("readFile"), "the usage card reads no module file");
-    assert.ok(!usage.code.includes('"./library.wasm"'), "the usage card names no module path");
+    assert.ok(
+      !usage.code.includes("readFile"),
+      "the usage card reads no module file",
+    );
+    assert.ok(
+      !usage.code.includes('"./library.wasm"'),
+      "the usage card names no module path",
+    );
   });
 
   it("the vite section shows the plugin story: install line, config, externs host, app calls", () => {
     const page = pages.get("docs/interop/index.html");
-    assert.match(page, /npm install -D @play-rho\/vite-plugin/, "the install line");
+    assert.match(
+      page,
+      /npm install -D @play-rho\/vite-plugin/,
+      "the install line",
+    );
 
     const cards = cardsOf(page);
     const config = cards.find((card) => card.body.includes("vite.config.mjs"));
@@ -506,7 +638,10 @@ describe("site docs: the pages only show code that is real", () => {
       'import { rhoPlugin } from "@play-rho/vite-plugin";',
       'rhoPlugin({ externs: "./src/rho-env" })',
     ]) {
-      assert.ok(config.code.includes(line), `the config card no longer shows: ${line}`);
+      assert.ok(
+        config.code.includes(line),
+        `the config card no longer shows: ${line}`,
+      );
     }
 
     const env = cards.find((card) => card.body.includes("src/rho-env.ts"));
@@ -517,7 +652,10 @@ describe("site docs: the pages only show code that is real", () => {
       "scale: (n) => n * 2,",
       "tag: (name) => `<<${name}>>`,",
     ]) {
-      assert.ok(env.code.includes(line), `the externs card no longer shows: ${line}`);
+      assert.ok(
+        env.code.includes(line),
+        `the externs card no longer shows: ${line}`,
+      );
     }
 
     const app = cards.find((card) => card.body.includes("src/main.ts"));
@@ -528,22 +666,35 @@ describe("site docs: the pages only show code that is real", () => {
       'greet("vite");',
       "const status = main();",
     ]) {
-      assert.ok(app.code.includes(line), `the app card no longer shows: ${line}`);
+      assert.ok(
+        app.code.includes(line),
+        `the app card no longer shows: ${line}`,
+      );
     }
   });
 
   it("the vite section's declarations card is what the plugin writes beside the section's module", () => {
     const page = pages.get("docs/interop/index.html");
     const cards = cardsOf(page);
-    const appCard = cards.find((card) => /data-name="vite-app\.rho"/.test(card.head));
+    const appCard = cards.find((card) =>
+      /data-name="vite-app\.rho"/.test(card.head),
+    );
     assert.ok(appCard, "the section's module card");
     const compiled = compile(appCard.code);
     assert.equal(compiled.ok, true, "the section's module compiles");
-    const generated = generateModuleDeclarations(compiled.wasm, { moduleName: "app" });
+    const generated = generateModuleDeclarations(compiled.wasm, {
+      moduleName: "app",
+    });
     assert.ok(generated !== undefined, "the module carries a rho_abi section");
-    const dtsCard = cards.find((card) => card.body.includes("app.rho.d.ts — generated"));
+    const dtsCard = cards.find((card) =>
+      card.body.includes("app.rho.d.ts — generated"),
+    );
     assert.ok(dtsCard, "the generated declarations card");
-    assert.equal(dtsCard.code, generated, "the shown .d.ts is not what the plugin generates");
+    assert.equal(
+      dtsCard.code,
+      generated,
+      "the shown .d.ts is not what the plugin generates",
+    );
     // The declared surface names the module's real API: the pub fns, main,
     // the externs interface — the story the section tells. The vite
     // flavor's wrappers are lazy (the wasm loads on the first wrapper
@@ -555,15 +706,22 @@ describe("site docs: the pages only show code that is real", () => {
       '"scale"(n: number): number;',
       '"tag"(name: string): string | null;',
     ]) {
-      assert.ok(generated.includes(line), `the generated .d.ts must spell: ${line}`);
+      assert.ok(
+        generated.includes(line),
+        `the generated .d.ts must spell: ${line}`,
+      );
     }
   });
 
   it("the vite section's no-bundler card runs against the real compiler runtime", () => {
     const page = pages.get("docs/interop/index.html");
     const cards = cardsOf(page);
-    const appCard = cards.find((card) => /data-name="vite-app\.rho"/.test(card.head));
-    const nodeCard = cards.find((card) => card.body.includes("app.mjs — no bundler"));
+    const appCard = cards.find((card) =>
+      /data-name="vite-app\.rho"/.test(card.head),
+    );
+    const nodeCard = cards.find((card) =>
+      card.body.includes("app.mjs — no bundler"),
+    );
     assert.ok(nodeCard, "the no-bundler card");
 
     // The source the card runs: the section's own module, verbatim. No
@@ -575,12 +733,23 @@ describe("site docs: the pages only show code that is real", () => {
       // it at the workspace's compiler, same API, same runtime.
       const code = nodeCard.code.replaceAll(
         '"@play-rho/compiler"',
-        JSON.stringify(pathToFileURL(join(ROOT, "packages", "compiler", "dist", "src", "index.js")).href),
+        JSON.stringify(
+          pathToFileURL(
+            join(ROOT, "packages", "compiler", "dist", "src", "index.js"),
+          ).href,
+        ),
       );
       writeFileSync(join(dir, "app.mjs"), code);
-      const run = spawnSync(process.execPath, [join(dir, "app.mjs")], { encoding: "utf8", cwd: dir });
+      const run = spawnSync(process.execPath, [join(dir, "app.mjs")], {
+        encoding: "utf8",
+        cwd: dir,
+      });
       assert.equal(run.status, 0, `the no-bundler card failed: ${run.stderr}`);
-      assert.equal(run.stdout, "rho ready\nmain() → 24\n", "the card's documented output");
+      assert.equal(
+        run.stdout,
+        "rho ready\nmain() → 24\n",
+        "the card's documented output",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
@@ -589,7 +758,9 @@ describe("site docs: the pages only show code that is real", () => {
   it("the node section's documented command runs: node --import @play-rho/register app.mjs", () => {
     const page = pages.get("docs/interop/index.html");
     const cards = cardsOf(page);
-    const appCard = cards.find((card) => card.body.includes("app.mjs — the import is the whole setup"));
+    const appCard = cards.find((card) =>
+      card.body.includes("app.mjs — the import is the whole setup"),
+    );
     assert.ok(appCard, "the register app card");
 
     // The documented flow, end to end: the app card verbatim imports a
@@ -599,19 +770,34 @@ describe("site docs: the pages only show code that is real", () => {
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-node-"));
     try {
       mkdirSync(join(dir, "node_modules", "@play-rho"), { recursive: true });
-      symlinkSync(join(ROOT, "packages", "register"), join(dir, "node_modules", "@play-rho", "register"), "dir");
+      symlinkSync(
+        join(ROOT, "packages", "register"),
+        join(dir, "node_modules", "@play-rho", "register"),
+        "dir",
+      );
       writeFileSync(
         join(dir, "math.rho"),
-        "pub fn double(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 {\n  println(\"rho ready\");\n  double(42)\n}\n",
+        'pub fn double(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 {\n  println("rho ready");\n  double(42)\n}\n',
       );
       const app = appCard.code;
-      assert.ok(app.includes('from "./math.rho"'), "the card imports the module");
+      assert.ok(
+        app.includes('from "./math.rho"'),
+        "the card imports the module",
+      );
       writeFileSync(join(dir, "app.mjs"), app);
-      const run = spawnSync(process.execPath, ["--import", "@play-rho/register", "app.mjs"], {
-        cwd: dir,
-        encoding: "utf8",
-      });
-      assert.equal(run.status, 0, `the documented command failed:\n${run.stderr || run.stdout}`);
+      const run = spawnSync(
+        process.execPath,
+        ["--import", "@play-rho/register", "app.mjs"],
+        {
+          cwd: dir,
+          encoding: "utf8",
+        },
+      );
+      assert.equal(
+        run.status,
+        0,
+        `the documented command failed:\n${run.stderr || run.stdout}`,
+      );
       // The terminal block's documented output, exactly.
       assert.equal(run.stdout, "rho ready\n84\n");
     } finally {
@@ -622,7 +808,9 @@ describe("site docs: the pages only show code that is real", () => {
   it("the node section's refusal card is what a broken file actually prints", () => {
     const page = pages.get("docs/interop/index.html");
     const cards = cardsOf(page);
-    const refusalCard = cards.find((card) => card.body.includes("a broken file refuses with a diagnostic"));
+    const refusalCard = cards.find((card) =>
+      card.body.includes("a broken file refuses with a diagnostic"),
+    );
     assert.ok(refusalCard, "the refusal card");
 
     // The card's text claims to be Node's own report: run the exact broken
@@ -630,15 +818,32 @@ describe("site docs: the pages only show code that is real", () => {
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-node-broken-"));
     try {
       mkdirSync(join(dir, "node_modules", "@play-rho"), { recursive: true });
-      symlinkSync(join(ROOT, "packages", "register"), join(dir, "node_modules", "@play-rho", "register"), "dir");
-      writeFileSync(join(dir, "bad.rho"), "fn helper() -> i32 { 1 }\n\nfn main() -> i32 { nope }\n");
-      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./bad.rho";\nmain();\n');
-      const run = spawnSync(process.execPath, ["--import", "@play-rho/register", "app.mjs"], {
-        cwd: dir,
-        encoding: "utf8",
-      });
+      symlinkSync(
+        join(ROOT, "packages", "register"),
+        join(dir, "node_modules", "@play-rho", "register"),
+        "dir",
+      );
+      writeFileSync(
+        join(dir, "bad.rho"),
+        "fn helper() -> i32 { 1 }\n\nfn main() -> i32 { nope }\n",
+      );
+      writeFileSync(
+        join(dir, "app.mjs"),
+        'import { main } from "./bad.rho";\nmain();\n',
+      );
+      const run = spawnSync(
+        process.execPath,
+        ["--import", "@play-rho/register", "app.mjs"],
+        {
+          cwd: dir,
+          encoding: "utf8",
+        },
+      );
       assert.notEqual(run.status, 0, "the broken file must refuse");
-      assert.ok(run.stderr.includes(refusalCard.code), `the card drifted from the real refusal:\n${run.stderr}`);
+      assert.ok(
+        run.stderr.includes(refusalCard.code),
+        `the card drifted from the real refusal:\n${run.stderr}`,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
@@ -647,10 +852,18 @@ describe("site docs: the pages only show code that is real", () => {
   it("the node section's esbuild card builds the same file, and the bundle runs", async () => {
     const page = pages.get("docs/interop/index.html");
     const cards = cardsOf(page);
-    const esbuildCard = cards.find((card) => card.body.includes("the same file through esbuild"));
+    const esbuildCard = cards.find((card) =>
+      card.body.includes("the same file through esbuild"),
+    );
     assert.ok(esbuildCard, "the esbuild card");
-    for (const line of ['import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";', "plugins: [rhoEsbuildPlugin()]"]) {
-      assert.ok(esbuildCard.code.includes(line), `the esbuild card no longer shows: ${line}`);
+    for (const line of [
+      'import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";',
+      "plugins: [rhoEsbuildPlugin()]",
+    ]) {
+      assert.ok(
+        esbuildCard.code.includes(line),
+        `the esbuild card no longer shows: ${line}`,
+      );
     }
 
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-node-esbuild-"));
@@ -659,30 +872,64 @@ describe("site docs: the pages only show code that is real", () => {
       // the workspace's own esbuild and esbuild-plugin packages.
       writeFileSync(
         join(dir, "math.rho"),
-        "pub fn double(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 {\n  println(\"rho ready\");\n  double(42)\n}\n",
+        'pub fn double(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 {\n  println("rho ready");\n  double(42)\n}\n',
       );
       // The card verbatim, its two specifiers pointed at the workspace's own
       // packages (the names an installed app writes are unchanged).
       const app = esbuildCard.code
-        .replace('import esbuild from "esbuild";', `import esbuild from ${JSON.stringify(pathToFileURL(join(ROOT, "node_modules", "esbuild", "lib", "main.js")).href)};`)
-        .replace('import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";', `import { rhoEsbuildPlugin } from ${JSON.stringify(pathToFileURL(join(ROOT, "packages", "esbuild-plugin", "dist", "index.js")).href)};`)
-        .replace('entryPoints: ["app.mjs"]', `entryPoints: [${JSON.stringify(join(dir, "app.mjs"))}]`)
-        .replace('outfile: "out/app.js"', `outfile: ${JSON.stringify(join(dir, "out", "app.js"))}`)
+        .replace(
+          'import esbuild from "esbuild";',
+          `import esbuild from ${JSON.stringify(pathToFileURL(join(ROOT, "node_modules", "esbuild", "lib", "main.js")).href)};`,
+        )
+        .replace(
+          'import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";',
+          `import { rhoEsbuildPlugin } from ${JSON.stringify(pathToFileURL(join(ROOT, "packages", "esbuild-plugin", "dist", "index.js")).href)};`,
+        )
+        .replace(
+          'entryPoints: ["app.mjs"]',
+          `entryPoints: [${JSON.stringify(join(dir, "app.mjs"))}]`,
+        )
+        .replace(
+          'outfile: "out/app.js"',
+          `outfile: ${JSON.stringify(join(dir, "out", "app.js"))}`,
+        )
         // The plugin's build-start declaration pass walks absWorkingDir (the
         // process cwd when the option is absent): the card's verbatim code
         // inherits this test's cwd — the repo root — and would drop a .d.ts
         // beside every .rho source in the checkout. Pin the scratch dir, the
         // same law the plugin's own tests follow (their builds pin
         // absWorkingDir so the walk never touches the runner's cwd).
-        .replace("plugins: [rhoEsbuildPlugin()]", `absWorkingDir: ${JSON.stringify(dir)}, plugins: [rhoEsbuildPlugin()]`);
-      writeFileSync(join(dir, "app.mjs"), 'import lib, { double, main } from "./math.rho";\n\ndouble(42);\nconst status = main();\n\nconsole.log(status);\n');
+        .replace(
+          "plugins: [rhoEsbuildPlugin()]",
+          `absWorkingDir: ${JSON.stringify(dir)}, plugins: [rhoEsbuildPlugin()]`,
+        );
+      writeFileSync(
+        join(dir, "app.mjs"),
+        'import lib, { double, main } from "./math.rho";\n\ndouble(42);\nconst status = main();\n\nconsole.log(status);\n',
+      );
       const buildFile = join(dir, "build.mjs");
       writeFileSync(buildFile, app);
-      const build = spawnSync(process.execPath, [buildFile], { encoding: "utf8" });
-      assert.equal(build.status, 0, `the documented build failed:\n${build.stderr || build.stdout}`);
-      const run = spawnSync(process.execPath, [join(dir, "out", "app.js")], { encoding: "utf8" });
-      assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
-      assert.equal(run.stdout, "rho ready\n84\n", "the same documented output as the register flow");
+      const build = spawnSync(process.execPath, [buildFile], {
+        encoding: "utf8",
+      });
+      assert.equal(
+        build.status,
+        0,
+        `the documented build failed:\n${build.stderr || build.stdout}`,
+      );
+      const run = spawnSync(process.execPath, [join(dir, "out", "app.js")], {
+        encoding: "utf8",
+      });
+      assert.equal(
+        run.status,
+        0,
+        `the bundle failed:\n${run.stderr || run.stdout}`,
+      );
+      assert.equal(
+        run.stdout,
+        "rho ready\n84\n",
+        "the same documented output as the register flow",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
@@ -697,21 +944,34 @@ describe("site docs: the pages only show code that is real", () => {
 
   it("the landing lab table matches the committed lab baseline, date and method included", () => {
     const page = pages.get("index.html");
-    const baseline = JSON.parse(readFileSync(join(ROOT, "lab", "results", "baseline.json"), "utf8"));
+    const baseline = JSON.parse(
+      readFileSync(join(ROOT, "lab", "results", "baseline.json"), "utf8"),
+    );
     const kernels = baseline.kernels;
-    assert.ok(kernels && Object.keys(kernels).length >= 4, "the baseline records the kernels");
+    assert.ok(
+      kernels && Object.keys(kernels).length >= 4,
+      "the baseline records the kernels",
+    );
 
     // The page rounds each time to one decimal, half away from zero — the
     // same convention the lab's own README prints. Fixed here so a re-measure
     // makes this test (not a human) catch a stale table.
-    const ms = (value) => (Math.round(Number(value.toFixed(2)) * 10) / 10).toFixed(1);
+    const ms = (value) =>
+      (Math.round(Number(value.toFixed(2)) * 10) / 10).toFixed(1);
 
-    const block = /<div class="lab-block" id="lab">([\s\S]*?)<\/div>\s*<\/div>\s*<\/section>/.exec(page);
+    const block =
+      /<div class="lab-block" id="lab">([\s\S]*?)<\/div>\s*<\/div>\s*<\/section>/.exec(
+        page,
+      );
     assert.ok(block, "the landing page has the lab block");
     // The block's own markup, whitespace-normalized, so the row law below is
     // about structure, not about the source's indentation.
     const blockHtml = block[1].replace(/\s+/g, " ");
-    const rows = [...blockHtml.matchAll(/<tr data-lab="([a-z0-9]+)"> <th scope="row">([^<]*)<\/th> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <\/tr>/g)];
+    const rows = [
+      ...blockHtml.matchAll(
+        /<tr data-lab="([a-z0-9]+)"> <th scope="row">([^<]*)<\/th> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <\/tr>/g,
+      ),
+    ];
     assert.deepEqual(
       rows.map((row) => row[1]),
       Object.keys(kernels),
@@ -720,25 +980,52 @@ describe("site docs: the pages only show code that is real", () => {
     for (const [, name, label, rho, rust, js, ratio] of rows) {
       const kernel = kernels[name];
       assert.ok(kernel, `the baseline has no kernel '${name}'`);
-      assert.equal(decodeEntities(rho).trim(), ms(kernel.rho_ms), `${name}: the rho ms column is stale`);
-      assert.equal(decodeEntities(rust).trim(), ms(kernel.rust_ms), `${name}: the Rust ms column is stale`);
-      assert.equal(decodeEntities(js).trim(), ms(kernel.js_ms), `${name}: the JavaScript ms column is stale`);
-      assert.equal(decodeEntities(ratio).trim(), String(kernel.ratio_rust), `${name}: the rho ÷ Rust column is stale`);
+      assert.equal(
+        decodeEntities(rho).trim(),
+        ms(kernel.rho_ms),
+        `${name}: the rho ms column is stale`,
+      );
+      assert.equal(
+        decodeEntities(rust).trim(),
+        ms(kernel.rust_ms),
+        `${name}: the Rust ms column is stale`,
+      );
+      assert.equal(
+        decodeEntities(js).trim(),
+        ms(kernel.js_ms),
+        `${name}: the JavaScript ms column is stale`,
+      );
+      assert.equal(
+        decodeEntities(ratio).trim(),
+        String(kernel.ratio_rust),
+        `${name}: the rho ÷ Rust column is stale`,
+      );
       // The row's label names the kernel and carries a parameter sketch that
       // draws its head figure from the baseline's own params text.
-      assert.ok(label.startsWith(`${name} ·`), `${name}: the row label does not name the kernel`);
+      assert.ok(
+        label.startsWith(`${name} ·`),
+        `${name}: the row label does not name the kernel`,
+      );
       const head = kernel.params.match(/\d+/)?.[0];
-      assert.ok(head !== undefined && label.includes(head), `${name}: the label's parameters ignore the baseline ('${kernel.params}')`);
+      assert.ok(
+        head !== undefined && label.includes(head),
+        `${name}: the label's parameters ignore the baseline ('${kernel.params}')`,
+      );
     }
 
     // The date and one method line travel with the numbers, and the lab
     // itself is one click away. The note's <code> wrapper around
     // performance.now is markup, not part of the quoted words.
-    const note = /<p class="lab-note muted"[^>]*>([\s\S]*?)<\/p>/.exec(block[1])?.[1] ?? "";
+    const note =
+      /<p class="lab-note muted"[^>]*>([\s\S]*?)<\/p>/.exec(block[1])?.[1] ??
+      "";
     const noteText = decodeEntities(plainCode(note))
       .replace(/<\/?code>/g, "")
       .replace(/\s+/g, " ");
-    assert.ok(noteText.includes(baseline.date), `the note must quote the measurement date (${baseline.date})`);
+    assert.ok(
+      noteText.includes(baseline.date),
+      `the note must quote the measurement date (${baseline.date})`,
+    );
     assert.match(
       noteText,
       /Min of 9 wall-clock runs after 3 warm-ups \(performance\.now\), churn-guarded/,
@@ -760,7 +1047,11 @@ describe("site docs: the pages only show code that is real", () => {
     // the copy layer localizes on the switch (docs-cards swaps it in), so
     // pin the shipped text and the dictionary together.
     const index = pages.get("std/index.html");
-    const cards = [...index.matchAll(/<a class="std-unit-card" href="([a-z0-9]+)\/">([\s\S]*?)<\/a>/g)];
+    const cards = [
+      ...index.matchAll(
+        /<a class="std-unit-card" href="([a-z0-9]+)\/">([\s\S]*?)<\/a>/g,
+      ),
+    ];
     assert.deepEqual(
       cards.map(([, unit]) => unit).sort(),
       [...units].sort(),
@@ -768,8 +1059,13 @@ describe("site docs: the pages only show code that is real", () => {
     );
     for (const [, unit, rawBody] of cards) {
       const tagline =
-        /<span class="std-unit-card-desc" data-std-unit="[a-z0-9]+">([\s\S]*?)<\/span>/.exec(rawBody)?.[1] ?? "";
-      assert.ok(tagline.length > 0, `std/${unit}: no tagline on the index card`);
+        /<span class="std-unit-card-desc" data-std-unit="[a-z0-9]+">([\s\S]*?)<\/span>/.exec(
+          rawBody,
+        )?.[1] ?? "";
+      assert.ok(
+        tagline.length > 0,
+        `std/${unit}: no tagline on the index card`,
+      );
       assert.equal(
         decodeEntities(tagline),
         STD_COPY.en[`std.unit.${unit}`],
@@ -783,24 +1079,42 @@ describe("site docs: the pages only show code that is real", () => {
     for (const unit of units) {
       const page = pages.get(`std/${unit}/index.html`);
       const source = unitText(STD, unit);
-      const declared = [...source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=[[(])/gm)].map((m) => m[1]);
-      const shown = [...page.matchAll(/<article class="api-item" id="fn-([A-Za-z_][A-Za-z0-9_]*)">/g)].map((m) => m[1]);
-      assert.deepEqual(shown, declared, `std/${unit}: the page's function list is not the unit's`);
+      const declared = [
+        ...source.matchAll(
+          /^pub (?:async )?fn ([A-Za-z_][A-Za-z0-9_]*)(?=[[(])/gm,
+        ),
+      ].map((m) => m[1]);
+      const shown = [
+        ...page.matchAll(
+          /<article class="api-item" id="fn-([A-Za-z_][A-Za-z0-9_]*)">/g,
+        ),
+      ].map((m) => m[1]);
+      assert.deepEqual(
+        shown,
+        declared,
+        `std/${unit}: the page's function list is not the unit's`,
+      );
       for (const name of shown) {
         assert.ok(
-          source.includes(`pub fn ${name}(`) || source.includes(`pub fn ${name}[`),
+          source.includes(`pub fn ${name}(`) ||
+            source.includes(`pub fn ${name}[`) ||
+            source.includes(`pub async fn ${name}(`) ||
+            source.includes(`pub async fn ${name}[`),
           `std/${unit}'s page shows 'pub fn ${name}' which the source does not declare`,
         );
       }
       const tagline =
-        /<p class="lede" data-i18n="std-unit\.tagline\.[a-z0-9]+">([\s\S]*?)<\/p>/.exec(page)?.[1] ?? "";
+        /<p class="lede" data-i18n="std-unit\.tagline\.[a-z0-9]+">([\s\S]*?)<\/p>/.exec(
+          page,
+        )?.[1] ?? "";
       assert.equal(
         decodeEntities(tagline),
         STD_COPY.en[`std.unit.${unit}`],
         `std/${unit}: the page's lede drifted from the unit's tagline`,
       );
       assert.ok(
-        page.includes(`<summary>std/${unit}.rho · `) || page.includes(`<summary>std/${unit}/ · `),
+        page.includes(`<summary>std/${unit}.rho · `) ||
+          page.includes(`<summary>std/${unit}/ · `),
         `std/${unit}: the source panel does not name the unit's file`,
       );
     }
@@ -812,14 +1126,25 @@ describe("site docs: the pages only show code that is real", () => {
     // assets/std/<pkg>/<module>.rho).
     const needs = new Set(
       [...pages.values()].flatMap((p) =>
-        [...p.matchAll(/data-needs="([^"]+)"/g)].flatMap(([, list]) => list.split(/\s+/)),
+        [...p.matchAll(/data-needs="([^"]+)"/g)].flatMap(([, list]) =>
+          list.split(/\s+/),
+        ),
       ),
     );
     for (const unit of needs) {
       const lib = libUnitOf(unit);
-      const name = lib !== undefined ? `${lib[0]}/${lib[1]}.rho` : `${stdUnitName(unit)}.rho`;
-      assert.ok(name !== undefined, `a data-needs entry is not a library unit: '${unit}'`);
-      assert.ok(existsSync(join(DIST, "assets", "std", name)), `dist is missing the unit '${unit}'`);
+      const name =
+        lib !== undefined
+          ? `${lib[0]}/${lib[1]}.rho`
+          : `${stdUnitName(unit)}.rho`;
+      assert.ok(
+        name !== undefined,
+        `a data-needs entry is not a library unit: '${unit}'`,
+      );
+      assert.ok(
+        existsSync(join(DIST, "assets", "std", name)),
+        `dist is missing the unit '${unit}'`,
+      );
     }
   });
 
@@ -829,7 +1154,10 @@ describe("site docs: the pages only show code that is real", () => {
     // compiler's builtin tables — the build cannot omit a construct, and
     // this pin holds the built page to both inventories independently.
     const page = pages.get("docs/cheatsheet/index.html");
-    const syntaxSection = /<section class="guide-stop" id="syntax">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+    const syntaxSection =
+      /<section class="guide-stop" id="syntax">([\s\S]*?)<\/section>/.exec(
+        page,
+      )?.[1] ?? "";
     const rows = [...syntaxSection.matchAll(/<tr><td class="cheat-code">/g)];
     assert.equal(
       rows.length,
@@ -863,11 +1191,21 @@ describe("site docs: the pages only show code that is real", () => {
       ["Option", "Option[T]"],
       ["Result", "Result[T, E]"],
     ]) {
-      const type = builtins.types.find((candidate) => candidate.name === typeName);
-      assert.ok(type !== undefined, `the builtin tables carry no '${typeName}'`);
+      const type = builtins.types.find(
+        (candidate) => candidate.name === typeName,
+      );
+      assert.ok(
+        type !== undefined,
+        `the builtin tables carry no '${typeName}'`,
+      );
       for (const method of type.methods) {
         assert.ok(
-          page.includes(method.signature.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")),
+          page.includes(
+            method.signature
+              .replaceAll("&", "&amp;")
+              .replaceAll("<", "&lt;")
+              .replaceAll(">", "&gt;"),
+          ),
           `the cheat sheet lost ${display}'s ${method.name}`,
         );
       }
@@ -878,11 +1216,27 @@ describe("site docs: the pages only show code that is real", () => {
     // Same key registered twice would silently shadow; the dictionaries are
     // hand-maintained, so collisions are refused here.
     const seen = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, COOKBOOK_COPY, FAQ_COPY, EXAMPLES_COPY, STD_COPY, STD_UNIT_COPY, STD_UNIT_PAGES_COPY, BENCH_COPY]) {
+    for (const layer of [
+      SHARED_COPY,
+      LANDING_COPY,
+      PG_COPY,
+      INTEROP_COPY,
+      GUIDE_COPY,
+      COOKBOOK_COPY,
+      FAQ_COPY,
+      EXAMPLES_COPY,
+      STD_COPY,
+      STD_UNIT_COPY,
+      STD_UNIT_PAGES_COPY,
+      BENCH_COPY,
+    ]) {
       for (const lang of ["en", "zh"]) {
         for (const key of Object.keys(layer[lang])) {
           const owner = seen.get(`${lang}:${key}`);
-          assert.ok(owner === undefined, `key '${key}' (${lang}) is declared by two layers: ${owner}`);
+          assert.ok(
+            owner === undefined,
+            `key '${key}' (${lang}) is declared by two layers: ${owner}`,
+          );
           seen.set(`${lang}:${key}`, layer.constructor?.name ?? "layer");
         }
       }
@@ -899,14 +1253,25 @@ describe("site docs: the pages only show code that is real", () => {
     }
     for (const { path, layers } of PAGES) {
       const html = pages.get(path);
-      const merged = (lang) => Object.assign({}, ...layers.map((layer) => layer[lang]));
-      for (const [, attribute] of html.matchAll(/data-i18n(?:-html|-attr)?="([^"]+)"/g)) {
+      const merged = (lang) =>
+        Object.assign({}, ...layers.map((layer) => layer[lang]));
+      for (const [, attribute] of html.matchAll(
+        /data-i18n(?:-html|-attr)?="([^"]+)"/g,
+      )) {
         const keys = attribute.includes(":")
-          ? attribute.split(";").map((pair) => pair.slice(pair.indexOf(":") + 1))
+          ? attribute
+              .split(";")
+              .map((pair) => pair.slice(pair.indexOf(":") + 1))
           : [attribute];
         for (const key of keys) {
-          assert.ok(key in merged("en"), `${path}: key '${key}' is missing from the page's copy`);
-          assert.ok(key in merged("zh"), `${path}: key '${key}' is missing in Chinese`);
+          assert.ok(
+            key in merged("en"),
+            `${path}: key '${key}' is missing from the page's copy`,
+          );
+          assert.ok(
+            key in merged("zh"),
+            `${path}: key '${key}' is missing in Chinese`,
+          );
         }
       }
     }

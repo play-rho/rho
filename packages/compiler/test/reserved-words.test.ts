@@ -4,17 +4,17 @@ import { check, compile } from "../src/index.js";
 
 /**
  * The reserved words (with `derive` from the Eq/Cmp landing): the lexer
- * carries `derive`, `async` and `await` as keywords for the roadmap's
- * unwired constructs, so the words cannot drift into use as identifiers
- * before their constructs land. Every position that expects an identifier —
- * a binding, a parameter, a field, a function name, a type name, an
- * expression start — refuses with the pin the word is saved for: one pointed
- * diagnostic (E0100) naming the future spelling, never the generic
- * found-word wording. `defer`, `ext` and `use` are no longer among them:
- * their forms landed (the deferred statements, the extension blocks, the
- * dotted module binding), the words are wired, and the pins below keep the
- * still-unwired spellings (a pin row leaves with the wiring, like `defer`'s
- * did).
+ * carries `derive` as a keyword for the roadmap's unwired construct, so the
+ * word cannot drift into use as an identifier before its construct lands.
+ * Every position that expects an identifier — a binding, a parameter, a
+ * field, a function name, a type name, an expression start — refuses with
+ * the pin the word is saved for: one pointed diagnostic (E0100) naming the
+ * future spelling, never the generic found-word wording. `defer`, `ext`,
+ * `use`, `async` and `await` are no longer among them: their forms landed
+ * (the deferred statements, the extension blocks, the dotted module
+ * binding, the async fn declaration and the await expression), the words
+ * are wired, and the pins below keep the still-unwired spellings (a pin row
+ * leaves with the wiring, like `defer`'s did).
  */
 
 const PINS: readonly { word: string; message: string; example: string }[] = [
@@ -22,17 +22,6 @@ const PINS: readonly { word: string; message: string; example: string }[] = [
     word: "derive",
     message: "'derive' is a reserved word — reserved for a future '#[derive]' pin",
     example: "derived",
-  },
-
-  {
-    word: "async",
-    message: "'async' is a reserved word — reserved for a future 'async fn' declaration",
-    example: "asyncTask",
-  },
-  {
-    word: "await",
-    message: "'await' is a reserved word — reserved for a future 'await' expression",
-    example: "awaited",
   },
 ];
 
@@ -116,8 +105,24 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
     );
   });
 
+  it("the wired declaration: `async fn` parses and `await` checks in its body", () => {
+    // `async` and `await` left the reserved set when their constructs
+    // landed: the parser accepts the async fn declaration and the await
+    // prefix expression, and the position law holds them inside async fn
+    // bodies only — outside one the refusal names the enclosing function
+    // (E0255), not a reserved-word pin.
+    const outside = check('extern "env" async fn fetch(url: string) -> string;\nfn main() -> i32 { let x = await fetch("u"); return 0; }');
+    assert.equal(outside.ok, false);
+    assert.deepEqual(
+      outside.diagnostics.map((d) => d.code),
+      ["E0255"],
+      JSON.stringify(outside.diagnostics),
+    );
+    assert.ok(outside.diagnostics[0]!.message.includes("'main' is not async"), JSON.stringify(outside.diagnostics));
+  });
+
   it("the refusal names the fix: rename, with the example spelling legal", () => {
-    const result = check("fn main() -> i32 { let async = 1; return 0; }");
+    const result = check("fn main() -> i32 { let derive = 1; return 0; }");
     const hit = result.diagnostics.find((d) => d.code === "E0100");
     assert.ok(hit !== undefined);
     assert.ok(
@@ -125,7 +130,7 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
       `the fix clause names the rename: ${hit.help}`,
     );
     assert.ok(
-      (hit.help ?? "").includes("no spelling with 'async' compiles today"),
+      (hit.help ?? "").includes("no spelling with 'derive' compiles today"),
       `the fix clause states the wall: ${hit.help}`,
     );
     // The example spelling is an ordinary name that compiles and runs.
@@ -144,13 +149,13 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
   it("a parameter spelled with a reserved word refuses once; each body mention is its own site, no cascade", () => {
     // The name refuses once; nothing derives from it (no type-error trail
     // behind the failed declaration).
-    const once = check("fn probe(async: i32) -> i32 { return 0; }\nfn main() -> i32 { 0 }");
+    const once = check("fn probe(derive: i32) -> i32 { return 0; }\nfn main() -> i32 { 0 }");
     assert.equal(once.ok, false);
     const onceHits = once.diagnostics.filter((d) => d.code === "E0100");
     assert.equal(onceHits.length, 1, JSON.stringify(once.diagnostics));
     assert.equal(once.diagnostics.length, 1, JSON.stringify(once.diagnostics));
     // A body mention is a second written position with its own refusal.
-    const twice = check("fn probe(async: i32) -> i32 { return async; }\nfn main() -> i32 { 0 }");
+    const twice = check("fn probe(derive: i32) -> i32 { return derive; }\nfn main() -> i32 { 0 }");
     assert.equal(
       twice.diagnostics.filter((d) => d.code === "E0100").length,
       2,

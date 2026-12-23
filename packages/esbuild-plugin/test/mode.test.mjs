@@ -98,8 +98,13 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug (item 53)", ()
       const mod = await import(pathToFileURL(join(out, "app.mjs")).href);
       assert.throws(
         () => mod.boom(),
-        (err) => /integer overflow at .*src\/app\.rho:44:3/.test(err.message) && /at overflow \(/.test(err.message),
-        "the bundle traps with the trap text under the shadow stack",
+        (err) =>
+          /integer overflow at .*src\/app\.rho:44:3/.test(err.message) &&
+          // The one-typed-error law's debug carrier (declaration polish
+          // slice 4): the SHADOW STACK rides the error's stack, beside the
+          // structured `at` — no longer folded into the message text.
+          err instanceof Error && /at overflow \(/.test(err.stack ?? ""),
+        "the bundle traps with the trap text on the message and the shadow stack on the error's stack",
       );
     } finally {
       rmSync(src, { recursive: true, force: true, maxRetries: 5 });

@@ -54,7 +54,7 @@ function isBoundaryArrayElem(name: string): boolean {
  * outside the set, or a layout past the area, refuses at the declaration
  * with the set named — E0250, the invoke door has no other spelling.
  */
-function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extract<RhoType, { kind: "fn" }>, span: Span): void {
+export function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extract<RhoType, { kind: "fn" }>, span: Span): void {
   const refuseMember = (what: string, member: RhoType): void => {
     checker.error(
       externRestriction(
@@ -106,6 +106,9 @@ function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extra
 function boundaryMemberClause(member: RhoType): string {
   if (member.kind === "fn") {
     return "a closure or fn value is a heap object the host ABI cannot pass — keep the member inside the module's own (non-exported) types, or spell the operation as an export the host calls";
+  }
+  if (member.kind === "handle" && member.def.dynamic === true) {
+    return "the builtin dynamic is an opaque JavaScript value the host table names — the wire trio reads composites by shape records, and a table row is not a shape a descriptor can spell, so the dynamic crosses at a signature's own position only; take the dynamic as the parameter or result itself, or carry the fields you need as ordinary boundary types";
   }
   if (member.kind === "dyn") {
     return "a trait object dispatches through a vtable the host ABI cannot carry — keep the member inside the module, or export a plain struct with the data the host needs";
@@ -367,6 +370,21 @@ export function exportClosureWalk(
     // refuses with its kind's clause.
     if (type.kind === "prim") return false; // the scalars and string cross; V128 never reaches a field
     if (type.kind === "bytes") return false;
+    // A handle is a leaf crossing at any depth (item 80): the wire is the
+    // module-side object's pointer, the edge is self-contained, and the
+    // drop walk releases the host table's row — no shape to walk. The
+    // builtin `dynamic` (item 132) is the one handle that does NOT ride
+    // member positions: the wire trio reads composites by shape records,
+    // and the dynamic's identity is the host table's row, not a shape a
+    // descriptor can spell — it crosses at a signature's own position only.
+    if (type.kind === "handle" && type.def.dynamic === true) {
+      if (nested) {
+        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        return true;
+      }
+      return false;
+    }
+    if (type.kind === "handle") return false;
     if (type.kind === "array") {
       const elem = type.elem;
       // The element kinds the boundary carries: byte-packed, the typed
@@ -397,7 +415,7 @@ export function exportClosureWalk(
  * before this runs), a boxed enum, or the Option/Result generics over them.
  * Every other kind is one leaf judgement the boundary set settles.
  */
-function isClosureComposite(type: RhoType): boolean {
+export function isClosureComposite(type: RhoType): boolean {
   if (type.kind === "struct") return type.def.value !== true;
   if (type.kind === "enum") return type.def.inline !== true;
   // A table kind walks its key/value edges through the closure walk (the
@@ -671,7 +689,9 @@ export function externSignatureDiagnostics(
     const ok =
       value === undefined
         ? returnType.kind === "prim" && returnType.name === "unit"
-        : !(isObjectValue(value) || isArrayValue(value) || isCollectionValue(value) || value.kind === "array-packed");
+        : value.kind === "extern-handle" ||
+          value.kind === "dynamic" ||
+          (!(isObjectValue(value) || isArrayValue(value) || isCollectionValue(value)) && value.kind !== "array-packed");
     if (!ok) {
       checker.error(
         externRestriction(
@@ -693,7 +713,7 @@ export function externSignatureDiagnostics(
  * the section's import row spells the shape exactly like an export's does,
  * so the law (pub in public, members inside the boundary set) is one law.
  */
-function externClosureVoice(
+export function externClosureVoice(
   checker: Checker,
   fnName: string,
   root: RhoType,

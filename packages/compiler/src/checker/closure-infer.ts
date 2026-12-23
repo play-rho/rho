@@ -51,7 +51,7 @@ interface ParamInference {
 interface MoveSnapshot {
   binding: LocalVar;
   moved: boolean;
-  movedKind?: "closure" | "slice";
+  movedKind?: "closure" | "slice" | "await";
   movedBy?: Expr;
 }
 

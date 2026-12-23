@@ -141,6 +141,7 @@ return class extends Base {
       argConv?: (IrArgConv | undefined)[],
       resultConv?: IrArgConv,
       span?: Span,
+      borrowRecv?: boolean,
     ): void => {
       const call: IrInstr =
         dst !== undefined && dst.wasm !== "none"
@@ -152,6 +153,11 @@ return class extends Base {
       }
       if (resultConv !== undefined) {
         (call as Extract<IrInstr, { k: "call" }>).resultConv = resultConv;
+      }
+      // A borrowed receiver: the caller keeps its reference (the group get
+      // family's `_b` twins' law — the scalar twins rc-insert names).
+      if (borrowRecv === true) {
+        (call as Extract<IrInstr, { k: "call" }>).borrowRecv = true;
       }
       // Element-access calls carry their expression span: the emitter puts it
       // in the trap record when the site's bounds check fails, so a host can
@@ -262,6 +268,46 @@ return class extends Base {
           return;
         }
         emitCall("rho_print", [fd.index, emptyString(), newline.index]);
+        return;
+      }
+      case "cancelled": {
+        // `cancelled(f)` — the future's pending probe: the machine is
+        // suspended (a delivery still outstanding) exactly when the state
+        // word sits below the done mark (the await count plus one). The
+        // argument's future type names the plan; the read borrows (the
+        // argument temp dups the binding's reference off the ordinary read,
+        // so a later `await f` stays legal).
+        const argType = info.argType!;
+        let stateOffset = -1;
+        let done = 1;
+        for (const plan of this.check.asyncFrames.values()) {
+          if (plan.valueStruct.def.typeId === (argType as { def: { typeId: number } }).def.typeId) {
+            const field = plan.valueStruct.def.fields.find((f) => f.name === "__state");
+            stateOffset = field !== undefined ? field.offset : -1;
+            done = plan.awaits.length + 1;
+            break;
+          }
+        }
+        if (stateOffset >= 0) {
+          const futTemp = this.evalToTemp(expr.args[0]!, "probed");
+          if (futTemp !== undefined) {
+            const state = this.emitConstI32(0, "cancelState");
+            this.emit({
+              k: "loadField",
+              dst: state.index,
+              local: futTemp.index,
+              offset: stateOffset,
+              wasm: "i32",
+              heap: false,
+            });
+            const doneT = this.emitConstI32(done, "doneMark");
+            const pending = this.newTemp({ kind: "prim", name: "bool", wasm: "i32", heap: false }, "pending");
+            this.emit({ k: "binop", dst: pending.index, op: "lt", wasm: "i32", lhs: state.index, rhs: doneT.index });
+            if (dst !== undefined) {
+              this.emit({ k: "storeLocal", dst: dst.index, src: pending.index, wasm: "i32" });
+            }
+          }
+        }
         return;
       }
       case "read_line": {

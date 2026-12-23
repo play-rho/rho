@@ -729,6 +729,7 @@ function typeContainsStructDef(t: RhoType | undefined, def: StructDef, seen: Set
     case "prim":
     case "bytes":
     case "error":
+    case "handle":
       return false;
   }
 }

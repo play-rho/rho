@@ -11,7 +11,7 @@
 
 import { parentPort } from "node:worker_threads";
 import { relative } from "node:path";
-import type { EmitOptions, ProjectScope, EncoderTranscript, SerialTranscript, WebglTranscript, WebgpuTranscript } from "@play-rho/compiler";
+import type { EmitOptions, ProjectScope, EncoderTranscript, MidiTranscript, SerialTranscript, WebglTranscript, WebgpuTranscript } from "@play-rho/compiler";
 import { runOneTest, type TestOutcome } from "./cli.js";
 
 /** One `run` message's payload: everything one file's run needs. */
@@ -20,11 +20,13 @@ interface TestWorkerTask {
   wasmtime: boolean;
   build: EmitOptions;
   scopes?: ProjectScope[];
+  unitFeatures?: { declared: readonly string[]; enabled: readonly string[] };
   timeoutSec: number;
   serialTranscripts?: SerialTranscript[];
   webcodecsTranscripts?: EncoderTranscript[];
   webglTranscripts?: WebglTranscript[];
   webgpuTranscripts?: WebgpuTranscript[];
+  midiTranscripts?: MidiTranscript[];
 }
 
 const port = parentPort;
@@ -35,14 +37,16 @@ if (port === null) {
 
 port.on("message", (msg: { kind?: string; task?: TestWorkerTask }) => {
   if (msg?.kind !== "run" || msg.task === undefined) return;
-  const { file, wasmtime, build, scopes, timeoutSec, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts } = msg.task;
+  const { file, wasmtime, build, scopes, unitFeatures, timeoutSec, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, midiTranscripts } = msg.task;
   void runOneTest(file, wasmtime, build, {
     ...(scopes !== undefined ? { scopes } : {}),
+    ...(unitFeatures !== undefined ? { unitFeatures } : {}),
     timeoutSec,
     ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
     ...(webcodecsTranscripts !== undefined ? { webcodecsTranscripts } : {}),
     ...(webglTranscripts !== undefined ? { webglTranscripts } : {}),
     ...(webgpuTranscripts !== undefined ? { webgpuTranscripts } : {}),
+    ...(midiTranscripts !== undefined ? { midiTranscripts } : {}),
     hooks: {
       // The display name crosses first, so a run that later has to be
       // killed (the parent's `--timeout` terminate) can still be named by

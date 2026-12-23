@@ -15,10 +15,6 @@
 // never shifted ones.
 
 import {
-  ARRAY_BYTE_TYPE_TAG,
-  ARRAY_HALF_TYPE_TAG,
-  ARRAY_HEAP_TYPE_TAG,
-  ARRAY_TYPE_TAG,
   PrimType,
   RhoType,
   alignTo,
@@ -30,7 +26,7 @@ import {
   wasmOf,
 } from "../types.js";
 import { groupArrayLayout } from "../grouparray.js";
-import { IMMORTAL_RC, i32LeBytes, isByteType } from "./shared.js";
+import { IMMORTAL_RC, arrayElemTag, i32LeBytes, isByteType } from "./shared.js";
 import type { Lowerer } from "./core.js";
 import type { ConstDef, ConstValue } from "../checker/records.js";
 
@@ -172,7 +168,7 @@ class ConstPoolBuilder {
     const stride = group !== undefined ? group.stride : slotSize(elemType);
     const dataRel = alignTo(ARRAY_OBJ_WORDS, elemAlign);
     const tag =
-      isHeap(elemType) ? ARRAY_HEAP_TYPE_TAG : isHalfFloat(elemType) ? ARRAY_HALF_TYPE_TAG : isByteType(elemType) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG;
+      arrayElemTag(elemType, isHeap(elemType));
     const { addr, offset } = this.place(Math.max(8, elemAlign), dataRel + stride * n);
     const self: ConstPoolObject = { offset, deps: [], bytes: [] };
     parent.deps.push(this.objects.push(self) - 1);

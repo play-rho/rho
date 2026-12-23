@@ -218,6 +218,9 @@ return class extends Base {
 
   checkExprInner(expr: Expr, expected: RhoType | undefined): RhoType {
     switch (expr.kind) {
+      case "AwaitExpr":
+        return this.checkAwait(expr, expected);
+
       case "IntLitExpr":
         return this.checkIntLiteral(expr, expected);
 

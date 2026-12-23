@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { RHO_ABI_MAJOR, RHO_ABI_MINOR, compile, compileProject, generateDeclarations, tsParamName, walkDeclarableMethods } from "../src/index.js";
+import { RHO_ABI_MAJOR, RHO_ABI_MINOR, compile, compileProject, generateDeclarations, readRhoAbi, tsParamName, walkDeclarableMethods } from "../src/index.js";
 
 /** Compile `source`, failing loudly on anything but clean wasm bytes. */
 function compileOk(source: string, compilerVersion?: string): Uint8Array {
@@ -666,5 +666,87 @@ describe("dts: tsParamName (the ABI v2 name-to-binding law)", () => {
     assert.equal(tsParamName("x", 0, taken), "x");
     assert.equal(tsParamName("x", 1, taken), "arg1", "the duplicate falls positional");
     assert.equal(tsParamName("arg1", 1, taken), "arg1_2", "even argN can be claimed; a suffix keeps the signature collision-free");
+  });
+});
+
+describe("dts: the attached doc run reaches the declarations as JSDoc (abi 1.4's docs record)", () => {
+  const DOCUMENTED = [
+    "/// Adds two numbers, exactly.",
+    "///",
+    "/// # Params",
+    "/// - a: the first addend",
+    "/// - b: the second",
+    "pub fn add(a: i32, b: i32) -> i32 {",
+    "  a + b",
+    "}",
+    "",
+    "pub fn undocumented(x: i32) -> i32 {",
+    "  x",
+    "}",
+    "",
+    "fn main() {",
+    "}",
+  ].join("\n");
+
+  it("a documented export's row carries the run as a JSDoc comment; an undocumented one carries none", () => {
+    const abi = readRhoAbi(compileOk(DOCUMENTED))!;
+    const add = abi.exports.find((e) => e.name === "add")!;
+    // The section carries the run verbatim (the `///` slashes and the one
+    // space stripped, the lines `\n`-joined) — the same string `rho doc`
+    // renders.
+    assert.equal(add.doc, "Adds two numbers, exactly.\n\n# Params\n- a: the first addend\n- b: the second");
+    assert.equal(abi.exports.find((e) => e.name === "undocumented")?.doc, undefined);
+    const generated = generateDeclarations(compileOk(DOCUMENTED))!;
+    const text = generated.text;
+    assert.ok(
+      text.includes("/**\n * Adds two numbers, exactly.\n *\n * # Params\n * - a: the first addend\n * - b: the second\n */\nexport declare function add(a: number, b: number): number;"),
+      `the documented row carries its JSDoc:\n${text}`,
+    );
+    // The undocumented export's row sits bare — no comment, no placeholder.
+    assert.ok(text.includes("\nexport declare function undocumented(x: number): number;"));
+    // The doc runs ride ABI 1.4: the section's minor bumped.
+    assert.equal(abi.abiVersion.minor, RHO_ABI_MINOR);
+  });
+
+  it("a module with no doc runs writes no docs record: byte-identical to a build that knows none", () => {
+    // The same source compiled twice is byte-identical (the determinism
+    // law), and its section parses without any doc row — the record's
+    // absence is the empty list's spelling.
+    const first = compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n");
+    const second = compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n");
+    assert.deepEqual(first, second);
+    const abi = readRhoAbi(first)!;
+    for (const exp of abi.exports) assert.equal(exp.doc, undefined);
+  });
+
+  it("a doc run above a non-pub fn never reaches the section (only exports carry docs)", () => {
+    const abi = readRhoAbi(compileOk("/// internal helper docs\nfn helper(x: i32) -> i32 {\n  x\n}\nfn main() {\n}\n"))!;
+    assert.equal(abi.exports.find((e) => e.name === "main")?.doc, undefined);
+    assert.ok(!abi.exports.some((e) => e.name === "helper"), "a private fn is no export row at all");
+  });
+
+  it("a doc run separated from the declaration by a blank line does not attach", () => {
+    const abi = readRhoAbi(compileOk("/// dangling prose\n\npub fn far(x: i32) -> i32 {\n  x\n}\n"))!;
+    assert.equal(abi.exports.find((e) => e.name === "far")?.doc, undefined);
+  });
+
+  it("a documented worker export's section reads whole — docs (13) written before worker-exports (14)", () => {
+    // The corpus-real shape: `/// doc` attached above `#[export(worker)]`
+    // carries BOTH optional records, and the reader's order law is strictly
+    // increasing kinds. The emitter once wrote them crossed (the declpol84
+    // merge left 14 before 13), so every such module's section refused
+    // whole — "record 13 appears out of the fixed order" — and `rho build
+    // --web` silently wrote no glue at all. The order is the pin: the rows
+    // and the flag both answer, and the walk carries them together.
+    const wasm = compileOk("/// The long crunch.\n#[export(worker)]\npub fn crunch(n: i32) -> i32 { n }\n\nfn main() { }\n");
+    const abi = readRhoAbi(wasm)!;
+    const crunch = abi.exports.find((e) => e.name === "crunch")!;
+    assert.equal(crunch.doc, "The long crunch.");
+    assert.equal(crunch.worker, true);
+    const walked = walkDeclarableMethods(wasm, [])!;
+    assert.deepEqual(
+      walked.methods.map((m) => ({ name: m.name, doc: m.doc, worker: m.worker })),
+      [{ name: "crunch", doc: "The long crunch.", worker: true }],
+    );
   });
 });

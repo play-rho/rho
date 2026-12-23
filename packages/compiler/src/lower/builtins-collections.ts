@@ -5,10 +5,6 @@ import { BuiltinCallInfo, KeyHelperSet } from "../checker.js";
 import type { Span } from "../span.js";
 import { IrArgConv, IrInstr, IrLocal } from "../ir.js";
 import {
-  ARRAY_BYTE_TYPE_TAG,
-  ARRAY_HALF_TYPE_TAG,
-  ARRAY_HEAP_TYPE_TAG,
-  ARRAY_TYPE_TAG,
   MAP_KHEAP_TYPE_TAG,
   MAP_KVHEAP_TYPE_TAG,
   MAP_TYPE_TAG,
@@ -18,7 +14,6 @@ import {
   SET_TYPE_TAG,
   WasmVal,
   isFixArray,
-  isHalfFloat,
   isHeap,
   valueStructFieldSpan,
   valueStructMembers,
@@ -29,6 +24,7 @@ import {
   BOOL_TYPE,
   I32_TYPE,
   arrayElemSuffix,
+  arrayElemTag,
   isByteType,
   slotSuffix,
   wideSlotSuffix,
@@ -42,7 +38,7 @@ return class extends Base {
     info: BuiltinCallInfo,
     dst: IrLocal | undefined,
     evalArgs: () => IrLocal[],
-    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span, borrowRecv?: boolean) => void,
     isHeapFlag: (t: RhoType | undefined) => number,
   ): void {
     switch (info.kind) {
@@ -51,7 +47,7 @@ return class extends Base {
         // Array[byte] is byte-packed: its own tag tells the disposal walk the
         // element buffer is cap bytes, not cap words.
         const tag = this.emitConstI32(
-          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          arrayElemTag(elem, isHeapFlag(elem) !== 0),
           "arrTag",
         );
         emitCall(`rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
@@ -65,7 +61,7 @@ return class extends Base {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
         const tag = this.emitConstI32(
-          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          arrayElemTag(elem, isHeapFlag(elem) !== 0),
           "arrTag",
         );
         emitCall(`rho_array_new_cap${arrayElemSuffix(elem)}`, [tag.index, args[0]!.index]);
@@ -87,7 +83,7 @@ return class extends Base {
         this.emitNegativeCountGuard(count, expr.span);
         const value = this.evalToTemp(expr.args[1]!, "fill.value");
         const tag = this.emitConstI32(
-          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          arrayElemTag(elem, isHeapFlag(elem) !== 0),
           "arrTag",
         );
         const heapFill = elem !== undefined && isHeap(elem);
@@ -132,7 +128,7 @@ return class extends Base {
           return;
         }
         const tag = this.emitConstI32(
-          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          arrayElemTag(elem, isHeapFlag(elem) !== 0),
           "arrTag",
         );
         emitCall(`rho_array_new_cap${arrayElemSuffix(elem)}`, [tag.index, count.index]);
@@ -198,12 +194,19 @@ return class extends Base {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        // A group element rides the get family's `_b` twin under borrowRecv:
+        // the receiver can be the BINDING's own reference (no loadLocal dup
+        // feeds it), and the owned body's release moved the array into the
+        // callee — the first read freed it (the audit's use-after-free).
+        // Scalars keep the owned name (their sites always inline-expand).
+        const groupElem = elem !== undefined && groupArrayLayout(elem) !== undefined;
         emitCall(
-          `rho_array_get${arrayElemSuffix(elem)}`,
+          `rho_array_get${arrayElemSuffix(elem)}${groupElem ? "_b" : ""}`,
           [...args.map((a) => a.index), heapFlag.index],
           undefined,
           this.f32ResultConv(elem),
           expr.span,
+          groupElem,
         );
         return;
       }
@@ -215,12 +218,14 @@ return class extends Base {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        const groupElem = elem !== undefined && groupArrayLayout(elem) !== undefined;
         emitCall(
-          `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+          `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
           [...args.map((a) => a.index), heapFlag.index],
           undefined,
           this.f32ResultConv(elem),
           expr.span,
+          groupElem,
         );
         return;
       }
@@ -277,9 +282,10 @@ return class extends Base {
         const fa = recvFix.def.fixArray;
         const recvDef = recvFix.def;
         // The destination array: fresh and empty, elements appended below.
-        // The element is non-heap (the eligibility law), so the tag is the
-        // plain scalar array tag (the byte-packed one for `byte`).
-        const tag = this.emitConstI32(isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG, "toArrayTag");
+        // The element is non-heap (the eligibility law), so the tag rides
+        // the shared array-tag decision (the packed tags for `byte` and the
+        // half floats, the wide tag for the 8-byte slots).
+        const tag = this.emitConstI32(arrayElemTag(elem, false), "toArrayTag");
         this.emitLiteralCall(dst, `rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
         // The per-push receiver rides the RESULT ARRAY's type — never the
         // receiver's own. A fixed array is an inline GROUP, and a group-typed
@@ -720,7 +726,7 @@ return class extends Base {
     info: BuiltinCallInfo,
     dst: IrLocal | undefined,
     evalArgs: () => IrLocal[],
-    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span, borrowRecv?: boolean) => void,
     isHeapFlag: (t: RhoType | undefined) => number,
   ): void {
     switch (info.kind) {
@@ -791,7 +797,7 @@ return class extends Base {
     info: BuiltinCallInfo,
     dst: IrLocal | undefined,
     evalArgs: () => IrLocal[],
-    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span, borrowRecv?: boolean) => void,
     keyMode: (t: RhoType | undefined) => number,
     isHeapFlag: (t: RhoType | undefined) => number,
     compositeKeyFlag: (t: RhoType | undefined) => number,
@@ -1309,7 +1315,7 @@ return class extends Base {
         const picked = info.kind === "map_keys" ? info.typeArgs?.[0] : info.typeArgs?.[1];
         const heapFlag = this.emitConstI32(isHeapFlag(picked), "snapHeap");
         const tag = this.emitConstI32(
-          isHeapFlag(picked) ? ARRAY_HEAP_TYPE_TAG : ARRAY_TYPE_TAG,
+          arrayElemTag(picked, isHeapFlag(picked) !== 0),
           "snapTag",
         );
         // Snapshot variant names compose two widths: the picked entry type
@@ -1332,7 +1338,7 @@ return class extends Base {
     info: BuiltinCallInfo,
     dst: IrLocal | undefined,
     evalArgs: () => IrLocal[],
-    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span, borrowRecv?: boolean) => void,
     keyMode: (t: RhoType | undefined) => number,
     isHeapFlag: (t: RhoType | undefined) => number,
     compositeKeyFlag: (t: RhoType | undefined) => number,

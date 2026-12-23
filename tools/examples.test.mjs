@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,9 +46,28 @@ const HOST_EXTERN_TABLES = {
     monotonicMs: () => performance.now(),
     wallEpochMs: () => Date.now(),
   },
+  // The recorded net's registry entry: the group itself builds inside
+  // instantiate (the shims read the module's memory, which only exists
+  // once the instance does) — this row just names the namespace served.
+  rho_fetch: {},
 };
 
-const FILE_EXTERNS = new Map([["62-extern-clock.rho", ["rho_clock"]]]);
+const FILE_EXTERNS = new Map([
+  ["62-extern-clock.rho", ["rho_clock"]],
+  ["93-async-timeout.rho", ["rho_fetch", "rho_clock"]],
+]);
+
+/**
+ * The recorded net the async examples race against (the playground's
+ * `rho_fetch` group): a fixed table of url -> recorded response body. The
+ * shim answers a recorded page on a LATER turn — queueMicrotask, never
+ * re-entrantly inside the import call, the delivery law — and never
+ * answers an unrecorded one, which is exactly how the timeout race's
+ * second arm loses its operation and the clock wins.
+ */
+const RECORDED_FETCHES = {
+  "https://rho.example/greeting": "hello from the recorded net",
+};
 
 /** The input file the fs-tier examples read, and the doc example's own
  * output pins rebuilt it from: two lines, the first carrying the pattern
@@ -110,17 +129,63 @@ async function instantiate(wasm, externs = undefined, file = undefined) {
     );
   }
   if (fsHost !== null) groups.wasi_snapshot_preview1 = fsHost.imports.wasi_snapshot_preview1;
-  const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
+  // The recorded net: instance-bound shims (the answers cross as strings
+  // in the module's own memory), resolving on a later turn through the
+  // resolve the asyncHosts wrap appends.
+  let instanceRef = null;
+  if ((externs ?? []).includes("rho_fetch")) {
+    const view = () => new DataView(instanceRef.exports.memory.buffer);
+    const readString = (ptr) => {
+      const len = view().getUint32(ptr + 12, true);
+      return new TextDecoder().decode(new Uint8Array(instanceRef.exports.memory.buffer, ptr + 24, len));
+    };
+    const writeString = (text) => {
+      const bytes = new TextEncoder().encode(text);
+      const alloc = instanceRef.exports.rho_abi_alloc;
+      const ptr = alloc(bytes.length, 1);
+      view().setUint32(ptr + 12, bytes.length, true);
+      new Uint8Array(instanceRef.exports.memory.buffer, ptr + 24, bytes.length).set(bytes);
+      return ptr;
+    };
+    const leftovers = [];
+    const fetchGroup = {
+      fetch: (urlPtr, _ticket, resolve) => {
+        const body = RECORDED_FETCHES[readString(urlPtr)];
+        if (body !== undefined) queueMicrotask(() => resolve(1, writeString(body)));
+        else leftovers.push(resolve);
+      },
+      leftovers,
+    };
+    groups.rho_fetch = fetchGroup;
+  }
+  const opts =
+    Object.keys(groups).length > 0 ? { imports: groups, asyncHosts: true } : { asyncHosts: true };
   const instance = await instantiateRho(
     wasm.slice(),
     (chunk, fd) => {
       if (fd === 1) stdout.text += chunk;
     },
     undefined,
-    imports,
+    opts,
   );
   fsHost?.attach(instance);
+  instanceRef = instance;
   const result = instance.exports.main();
+  // An async program's deliveries land after main's frame returned (the
+  // re-entrancy law): give the queued resolves and the clock's timer their
+  // turns before the leak check reads — the poll ends at the deterministic
+  // end state (every recorded example drains to zero) with a generous cap
+  // for a loaded machine's timer lag. A program with no pending async face
+  // reads zero on the first turn and answers exactly as before.
+  for (let turn = 0; turn < 50; turn++) {
+    await new Promise((r) => setTimeout(r, 5));
+    if (instance.exports.__rho_live_objects() === 0) break;
+  }
+  // The recorded host's end-of-run sweep: the run has decided its races;
+  // every ticket still pending settles with a rejection (the losing arm's
+  // decided flag makes the turn a no-op), and one more turn lands it.
+  for (const leftover of (groups.rho_fetch?.leftovers ?? [])) leftover(0);
+  await new Promise((r) => setTimeout(r, 5));
   const live = instance.exports.__rho_live_objects();
   if (fsDir !== null) rmSync(fsDir, { recursive: true, force: true });
   return { result, live, stdout: stdout.text };
@@ -230,6 +295,14 @@ describe("showcased examples (examples/)", () => {
  * alive fails the run, so status 0 is the clean-and-leak-free verdict).
  * Three rounds per pool size: a flaky verdict says so.
  */
+it("93-async-timeout.rho: the recorded fetch wins the first race, the clock wins the second", async () => {
+  const example = playground.find((e) => e.file === "93-async-timeout.rho");
+  assert.ok(example, "the async timeout example is on the playground list");
+  const { stdout, live } = await run(example.text, example.file);
+  assert.equal(stdout, "got hello from the recorded net\ntimed out\n");
+  assert.equal(live, 0, "the losing deliveries cost nothing and the run leaks nothing");
+});
+
 describe("showcased threads examples (the pool legs)", () => {
   const THREAD_EXAMPLES = ["90-parallel-filter.rho", "91-ring-pipeline.rho"];
 
@@ -430,6 +503,73 @@ describe("showcased example projects (examples/projects/*/rho.toml)", () => {
         projectTestFiles(project.dir).length >= 1,
         `${project.dir}: an example project pins its behavior with src/*.test.rho suites`,
       );
+    });
+  }
+});
+
+/**
+ * The boundary showcase projects: example projects whose host side is a
+ * JavaScript driver — `host/driver.mjs` beside the sources — run against
+ * the web glue the CLI generates for the project (`rho build --web
+ * --dts`). The map is explicit harness code, like FILE_EXTERNS above: a
+ * project not named here loses its host leg silently, so the guard below
+ * refuses a directory that carries a driver the map does not name, and a
+ * named project whose driver vanished fails loudly. The build runs in a
+ * fresh scratch under the repo root — the generated glue imports
+ * `@play-rho/runtime` by bare specifier, and a scratch inside the
+ * workspace resolves it the way any consumer's project does — and the
+ * driver's own run is held to the exit law: 0 only when every in-code
+ * check passed, with the run's output printed under a failing line. The
+ * rho-computable half of each project pins in its own `src/*.test.rho`
+ * suite (the legs above); these legs hold the JavaScript side.
+ */
+const BOUNDARY_DRIVERS = [
+  { name: "counter-handle", driver: "host/driver.mjs" },
+  { name: "async-weather", driver: "host/driver.mjs" },
+  { name: "parse-results", driver: "host/driver.mjs" },
+];
+
+describe("the boundary showcase projects' JS drivers (examples/projects/*/host)", () => {
+  const projectsRoot = fileURLToPath(new URL("../examples/projects/", import.meta.url));
+  const scratchRoot = fileURLToPath(new URL("../.scratch/", import.meta.url));
+
+  it("every project carrying a host driver is named in the map", () => {
+    for (const entry of readdirSync(projectsRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (existsSync(join(projectsRoot, entry.name, "host", "driver.mjs"))) {
+        assert.ok(
+          BOUNDARY_DRIVERS.some((project) => project.name === entry.name),
+          `${entry.name}: a project with a host driver must ride the boundary map`,
+        );
+      }
+    }
+  });
+
+  for (const { name, driver } of BOUNDARY_DRIVERS) {
+    it(`${name}: builds with --web and the JS driver's checks pass`, async () => {
+      const projectDir = join(projectsRoot, name);
+      assert.equal(existsSync(join(projectDir, "rho.toml")), true, `${name}: the project must exist`);
+      const driverPath = join(projectDir, driver);
+      assert.equal(existsSync(driverPath), true, `${name}: the driver must exist`);
+      mkdirSync(scratchRoot, { recursive: true });
+      const scratch = mkdtempSync(join(scratchRoot, `rho-boundary-${name}-`));
+      try {
+        const build = spawnSync(
+          process.execPath,
+          [CLI_PATH, "build", "-o", join(scratch, `${name}.wasm`), "--web", "--dts"],
+          { cwd: projectDir, encoding: "utf8" },
+        );
+        assert.equal(build.status, 0, `the web build failed:\n${build.stdout}${build.stderr}`);
+        const run = spawnSync(process.execPath, [driverPath, scratch], { encoding: "utf8" });
+        assert.equal(
+          run.status,
+          0,
+          `${name}: the driver's checks must pass (exit 0):\n${run.stdout}${run.stderr}`,
+        );
+        assert.match(run.stdout, new RegExp(`^${name}: all checks passed$`, "m"), run.stdout);
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
     });
   }
 });
