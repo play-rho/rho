@@ -639,10 +639,17 @@ describe("inlay hints over a resolved analysis", () => {
       assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics.map((d) => d.message), []);
       const hints = h.request("textDocument/inlayHint", { textDocument: { uri } }) as InlayHint[];
       // `asc`'s type crosses the import: the hint is the checker's own
-      // answer, spelled the way the source would write it.
+      // answer, spelled the way the source would write it. Beside it, the
+      // generic call's parameters hint before their arguments — the checker
+      // pinned the instance the call picked, so the resolution is certain
+      // and the names are the callee's own rows.
       assert.deepEqual(
         hints.filter((hint) => hint.line === 5),
-        [{ line: 5, character: 9, label: ": Array[i32]", kind: 1, paddingLeft: false, paddingRight: false }],
+        [
+          { line: 5, character: 9, label: ": Array[i32]", kind: 1, paddingLeft: false, paddingRight: false },
+          { line: 5, character: 23, label: "a:", kind: 2, paddingLeft: true, paddingRight: false },
+          { line: 5, character: 27, label: "cmp:", kind: 2, paddingLeft: true, paddingRight: false },
+        ],
         JSON.stringify(hints),
       );
       // Every hint stays inside the open file's own lines.

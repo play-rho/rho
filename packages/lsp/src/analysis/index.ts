@@ -162,6 +162,7 @@ export {
   LSP_LINT_CODES,
 } from "./lints.js";
 export {
+  INLAY_HINT_KIND_PARAMETER,
   INLAY_HINT_KIND_TYPE,
   inlayHintsOf,
   type InlayHint,
