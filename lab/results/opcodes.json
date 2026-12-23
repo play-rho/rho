@@ -37,6 +37,6 @@
  },
  "remainder": {
   "simdFamilies": "the std/simd families the item names (f64x2, i16x8, i8x16, i64x2, the compare family, bitselect, the convert/trunc_sat/rounding families, the extended loads, i32x4.dot_i16x8_s) and the auto-vectorizer's widening to them are NOT landed — their floor is the surface's own machinery: one intrinsic name per op through checker/surfaces.ts, the lowering's simd case, the emitter's 0xFD encodings, a std/simd wrapper with its determinism note, and a compile+run pin; the item's kernel list for the remainder (the f64 kernel, an audio kernel, a Bytes codec, the nn dot) stands ready in the todo section",
-  "wideArithmetic": "i64.mul_wide_s stays behind the reserved tier item 101 names — the tier does not exist yet, so there is no switch to measure against"
+  "wideArithmetic": "i64.mul_wide_s stays deferred: no tier in features.ts, no reachable engine carries the opcodes, no browser ships them — the evaluation record is lab/results/wide-arithmetic.json"
  }
 }

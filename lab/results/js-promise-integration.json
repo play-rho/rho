@@ -1,0 +1,87 @@
+{
+ "record": "js-promise-integration: the staged evaluation of the reserved JSPI tier — the shipped shape on an at-floor engine, the per-completion latency A/B (sync extern vs callback re-entry vs suspending round-trip), the boundary census and the verdict",
+ "date": "2026-12-23",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "Apple M4 Pro",
+  "os": "darwin arm64",
+  "load_1m": 34.1611328125
+ },
+ "proposal_note": "JS Promise Integration shipped: Chrome 137, Firefox 153, Safari 27, Node 26, Deno 2.3.2; wasmtime none (it routes async through the component model) — the engine matrix's floor row. This engine (Node v26.15.0) is at or past every floor named.",
+ "shipped_shape": {
+  "suspending_api": "function",
+  "promising_api": "function",
+  "plain_module_validates": true,
+  "namespace_import_validates": false,
+  "note": "the shipped proposal is a JS-API tier: the wasm bytes of a participating module are plain baseline (the namespace import of the early drafts refuses validation), so a recorded tier name has no probe to offer a host — the engine answers at the first wrapped call, and the codegen surface is the generated glue, not the emitter"
+ },
+ "answers": {
+  "sync": 43,
+  "callback": 43,
+  "jspi": 43,
+  "jspi-plain": 43
+ },
+ "unwrapped_suspend": "refused: trying to suspend without WebAssembly.promising",
+ "latency": {
+  "calls_each_loop": 20000,
+  "rounds": 5,
+  "min_ms": {
+   "sync": 0.3,
+   "callback": 8.7,
+   "jspi": 7.3,
+   "jspi-plain": 8.9
+  },
+  "all_walls_ms": {
+   "sync": [
+    1.7,
+    0.3,
+    0.3,
+    0.3,
+    0.8
+   ],
+   "callback": [
+    15.5,
+    11.4,
+    9.1,
+    10,
+    8.7
+   ],
+   "jspi": [
+    9.9,
+    15.7,
+    8.5,
+    10.2,
+    7.3
+   ],
+   "jspi-plain": [
+    10.7,
+    17.8,
+    10.9,
+    11.5,
+    8.9
+   ]
+  },
+  "ns_per_completion": {
+   "sync": 15,
+   "callback": 435,
+   "jspi": 365,
+   "jspi-plain": 445
+  },
+  "ratios_over_sync": {
+   "sync": 1,
+   "callback": 29,
+   "jspi": 24.33,
+   "jspi-plain": 29.67
+  },
+  "note": "the awaited loops' walls include their microtask drains; jspi-plain is the control that separates the wrapper's cost from the suspension's"
+ },
+ "boundary_census": {
+  "what_the_tier_touches": "no emitter bytes: a participating module's memory, types and code stay baseline (this record's shipped_shape). The surface is the generated glue and the ABI's async shape — an async extern's import wrapped in WebAssembly.Suspending on the host side, an async fn's export wrapped in WebAssembly.promising — plus the rho_abi feature name a host reads to refuse an engine without the JS API by name, before the first wrapped call",
+  "floors": "Chrome 137, Firefox 153, Safari 27, Node 26, Deno 2.3.2 — met where it matters for a web glue; wasmtime never carries it (the component model is its answer), so a declared tier is web-and-embedder-only by nature",
+  "portable_road": "the async surface's callback form needs none of this: the host resolves, the glue calls back in through the closure-out machinery, every engine in the matrix serves it. The tier is a fast path on top, not the road"
+ },
+ "verdict": {
+  "verdict": "DEFER until the async surface's JS-Promise slice lands: the floors are met on the web engines and the machinery works on an at-floor engine today (this record's round-trip answers), but there is no async extern or async fn in the tree for the tier to accelerate — the tier is that surface's optional fast path, and landing it first would be machinery without its user. The measured costs inform the later choice, they do not force it: the suspending round-trip costs ~0.84x the callback form's per-completion latency here and ~24x the sync extern's — the tier buys the straight-line await shape, not raw speed, so the portable callback form stays the default and the tier lands behind [build].features where a declared build's glue wraps the async boundary",
+  "reopens_when": "the async surface's JS-Promise slice has landed (its callback form in the tree and exercised), and a scenario's measured profile wants the suspending shape's single-frame semantics (deep await chains where per-call re-entry dominates) — then: the glue's Suspending/promising wrappers behind the declared tier, the rho_abi name recorded (no probe exists; the engine answers at the first wrapped call), the callback form unchanged for every undeclared build"
+ }
+}

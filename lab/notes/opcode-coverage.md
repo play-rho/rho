@@ -79,9 +79,15 @@ kernel list stands ready: the f64 kernel for `f64x2`, an audio kernel
 for `i16x8`, a Bytes codec for `i8x16`, the nn dot for
 `dot_i16x8_s`. Roughly one hundred twenty method names end to end.
 
-Wide arithmetic (`i64.mul_wide_s`) stays behind the reserved tier
-item 101 names — that tier does not exist yet, so there is no
-measurement to take.
+Wide arithmetic (`i64.mul_wide_s`) stays deferred, now with its record:
+`lab/results/wide-arithmetic.json` (harness
+`lab/wide-arithmetic-probe.mjs`) measured the engine census — no tier in
+`features.ts`, Node's V8 refusing every candidate `0xFC` subopcode at
+validation, wasmtime 40 naming each one unknown (`i64.div_s` control
+answering on both, pinning the harness), no browser shipping the
+proposal — so the measure-against-`i64.div_s` question cannot be taken
+on this machine and the row closes until a tier exists in `features.ts`
+AND a reachable engine carries the opcodes.
 
 ## Determinism notes
 

@@ -1127,6 +1127,29 @@
    "kind": "ab-eras",
    "reason": "the slice-window bulk fill/copy A/B ran in the landing lane's session (item 66's 34a6b038 carried the record only; the producing script is not in the tree and not on the archive branch); the window laws themselves are pinned by tests/syntax and the std suites",
    "note": "item 66's A/B (34a6b038): bulk fill/copy over slice windows and the scope-end un-move measured per driver; the window laws are pinned by tests/syntax and the std suites, the record is the landing's wall evidence"
+  },
+  {
+   "record": "memory64.json",
+   "kind": "absolute",
+   "harness": "lab/memory64-probe.mjs",
+   "engines": "node's V8 in-process, wasmtime on PATH (spawn walls), headless Chrome when --chrome names a browser; per engine the 5 GiB memory64 instantiation, the above-the-line sweep, the address-width parity pair, the realistic near-ceiling working sets (1.5/2/3 GiB both shapes), the grow-then-touch leg and the JS boundary tax",
+   "retake": {
+    "command": [
+     "node",
+     "lab/memory64-probe.mjs",
+     "--chrome",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/memory64.json",
+    "headlines": [
+     "engines.node.sweep.m64_above_line_min_ms",
+     "engines.node.boundary_tax.tax_ratio",
+     "realistic.rows"
+    ]
+   },
+   "note": "the reserved memory64 tier's evaluation record: engine ceilings (the size ladder, the engine's own refusals recorded), a >4 GiB working set served above the wasm32 line at address-width parity, the realistic near-ceiling working sets both shapes serve (checksums identical), the grow path past the line, the BigInt boundary tax the pointer-width change pays, the compiler survey and the NO-GO verdict; mins across interleaved rounds are the claims, loads ride the record"
   }
  ]
 }

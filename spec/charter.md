@@ -181,3 +181,12 @@ out in `spec/1.0-target.md`'s stage table. The non-goals list is closed the
 same way the language is: adding to either takes the same deliberateness, and
 "it would be useful" is not an argument — "scenario X at its budget needs it"
 is.
+
+**The wasm feature tiers decide the same way.** The compiler lowers to the
+tier baseline everywhere; a tier past it enters only through a build's
+`[build].features` declaration, when a scenario needs it AND its engine
+floors are met. The tier table, the per-engine probes and the engine
+landscape live in `docs/engine-matrix.md`; a tier with no scenario stays
+reserved, and each reserved tier carries its evaluation record — the floors,
+the measured costs, the go/no-go and the trigger that re-opens it — under
+`lab/results/`.
