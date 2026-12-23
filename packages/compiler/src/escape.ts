@@ -155,10 +155,24 @@
  * candidates by local index instead of scanning the body per candidate, the
  * shape an inlined many-construction caller (thousands of candidates in one
  * body) would otherwise make quadratic.
+ *
+ * The DECLARED-LOCALS ceiling (`INLINE_LOCALS_CEILING`, the same product law
+ * the inliner's splice gate enforces on its own growth) caps the promotion's
+ * frame expansion: each promoted candidate appends its field slots and, for
+ * an enum allocation, the tag/seed temps beside them, and a caller whose
+ * inlined frames carry thousands of construction sites was pushed past the
+ * engines' function-local limit by exactly this growth (the 2026-12-23 gate
+ * bug: 43,213 locals after the inline pair, 72,021 after the promotion — a
+ * module no real engine accepts). The admission below refuses candidates in
+ * qualification order once the projected count reaches the ceiling; a
+ * refused candidate stays heap, the byte-identical shape every other
+ * refusal here leaves, so a program over the ceiling compiles and computes
+ * exactly, only without the promoted representation on the refused homes.
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
 import { writerOf } from "./irwalk.js";
+import { INLINE_LOCALS_CEILING, declaredLocalSlots } from "./inline.js";
 import { EnumType, FieldLayout, StructType, VariantSlotLayout, groupTypeMembers, wasmOf, WasmVal } from "./types.js";
 
 /** The sub-lists of one control instruction, in execution order. */
@@ -1024,7 +1038,49 @@ function promoteFunc(fn: IrFunc): void {
     }
     if (!changed) break;
   }
-  const live = promoted.filter((p) => ok.has(p.home));
+  const qualified = promoted.filter((p) => ok.has(p.home));
+  // The declared-locals ceiling, enforced at the survivors' commit point:
+  // every promoted candidate's expansion is known here (its field slots,
+  // and for an enum each allocation's tag temp plus at most one seed temp
+  // per slot key), so the admission walks the qualified candidates in
+  // qualification order and refuses the ones whose expansion would push
+  // the function's declared-local count past the ceiling. A refused
+  // candidate stays heap — the byte-identical shape every other refusal
+  // above leaves — and the walk keeps admitting smaller later candidates,
+  // so the ceiling costs the narrowest promotions last, never a compile
+  // failure. The counts are the emitter's own metric (the inliner's
+  // `declaredLocalSlots`): non-param locals, one slot per group member.
+  const slotsNow = declaredLocalSlots(fn);
+  let slotsRoom = INLINE_LOCALS_CEILING - slotsNow;
+  const liveHomes = new Set<number>();
+  if (slotsRoom > 0) {
+    for (const p of qualified) {
+      const cost =
+        p.kind === "struct"
+          ? p.layouts.length
+          : (1 + p.enumLayout!.slotKeys.size) * (p.allocs.size + 1);
+      if (cost > slotsRoom) continue;
+      slotsRoom -= cost;
+      liveHomes.add(p.home);
+    }
+  }
+  // The budget refusals join the move cascade above: a move whose home or
+  // target the ceiling refused loses its surviving partner too (the move's
+  // rewrite reads the source's slots to fill the target's — one side live
+  // and the other heap would read slots that do not exist). The same
+  // fixpoint, over the budgeted set; the survivors rebuild in
+  // qualification order.
+  for (;;) {
+    let changed = false;
+    for (const move of moves) {
+      if (liveHomes.has(move.home) !== liveHomes.has(move.target)) {
+        if (liveHomes.delete(move.home)) changed = true;
+        if (liveHomes.delete(move.target)) changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const live = qualified.filter((p) => liveHomes.has(p.home));
   if (live.length === 0) return;
   // The survivors earn their frame slots now — refused candidates leave the
   // function byte-identical to what the lowerer produced.
