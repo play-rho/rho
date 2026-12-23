@@ -1545,6 +1545,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **a deep self-referential arithmetic chain crashed the compiler with a
+  raw `RangeError: Invalid string length`** — constprop's GVN key was a
+  STRING that spelled its operands' key texts, and a computation's value
+  number was that full text, so a binding feeding two operand slots per
+  rung (`acc += (acc * a) / b;` rung over rung — the perf-walkthrough
+  lane's crash) embedded the previous rung's text twice and the key
+  doubled per rung: measured 49,103 characters at rung 10, 50.3 M at 20,
+  ~51.5 G would-be at 30, past Node's max string length at rung 24 — a
+  raw RangeError out of the key's template literal, no diagnostic. The
+  key is now an interned identity: the operator head plus the operand
+  value numbers, compared structurally through nested maps and minted a
+  small number on first sight, O(1) per link whatever the chain's length.
+  The equivalence classes are the string key's — constant and token
+  identities are the same values the string spelled, and where the old
+  concatenation was ambiguous about the operand split it over-merged (an
+  unsound CSE no real program can hit) — so the pass's folding and
+  rewrites are unchanged: the whole examples corpus compiles
+  byte-for-byte identical, the constprop pins hold with no re-record.
+  The compiler suite grows two pins: the 40-rung ladder (well past the
+  old crash point) compiling and running the exact i32 recurrence value,
+  and the all-constant 30-rung ladder still folding to no surviving binop
+  with the exact answer.
+
 - **the runtime import codec's typed-array read threw the engine's bare
   `RangeError` on a corrupt array header** — `readArray` (the rich extern's
   `Array[i32]`-family parameter decode in `@play-rho/runtime`) trusted the
