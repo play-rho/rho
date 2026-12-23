@@ -640,6 +640,10 @@ function descExpected(value: RhoAbiValueType): string {
   if (value.kind === "array-ref") {
     return `an array whose elements are each ${descExpected(value.elem)}`;
   }
+  if (value.kind === "handle") {
+    if (value.type.kind !== "struct") return "a value this module's boundary table maps";
+    return `a live ${value.type.name} handle (an instance of the ${value.type.name} class; a disposed instance refuses by name)`;
+  }
   if (value.kind === "map") {
     return `a Map whose keys are each ${descExpected(value.key)} and whose values are each ${descExpected(value.value)}`;
   }
@@ -709,6 +713,16 @@ function descNode(value: RhoAbiValueType): unknown {
   }
   if (value.kind === "option") {
     return { k: "option", n: "Option", s: value.size, t: value.tag, x: descExpected(value), o: value.offset, in: descNode(value.inner) };
+  }
+  if (value.kind === "handle") {
+    // The handle face's kind: the descriptor carries the struct's NAME (the
+    // registry key — the class's accept/wrap pair) and the pointed phrase;
+    // the walk validates and forwards, never builds. An unmaterialized
+    // inner (a handle cycle) blocks like a type-ref cycle.
+    if (value.type.kind !== "struct") {
+      return { k: "unmaterialized", n: "handle", s: 0, t: 0, x: [], v: [] };
+    }
+    return { k: "handle", n: value.type.name, x: descExpected(value) };
   }
   if (value.kind === "type-ref") {
     // An edge this reader could not materialize (a handle cycle): the export
@@ -828,6 +842,7 @@ function containsArrayValue(value: RhoAbiValueType): boolean {
   if (value.kind === "array-ref") return containsArrayValue(value.elem);
   if (value.kind === "map") return containsArrayValue(value.key) || containsArrayValue(value.value);
   if (value.kind === "set") return containsArrayValue(value.elem);
+  if (value.kind === "handle") return containsArrayValue(value.type);
   return false;
 }
 
@@ -1079,6 +1094,24 @@ export interface GlueDeclarationOptions {
     | { jsName: string; kind: "enum"; value: Extract<RhoAbiValueType, { kind: "enum" }> }
   )[];
   /**
+   * The handle faces (the handle wave): one entry per HANDLE-exported
+   * struct with a class — the face's method table rides it, and the
+   * declarations spell the class's members: the construction statics, the
+   * field accessors, the type's `pub` methods, and the release surface
+   * (`dispose()` plus `[Symbol.dispose]()` — the TS `using` law reads it).
+   */
+  handleFaces?: {
+    jsName: string;
+    value: Extract<RhoAbiValueType, { kind: "struct" }>;
+    methods: {
+      member: string;
+      params: RhoAbiValueType[];
+      paramNames: string[];
+      paramDefaults?: (ParamDefault | undefined)[];
+      result?: RhoAbiValueType;
+    }[];
+  }[];
+  /**
    * The module's file name as it sits beside the glue (`app.wasm`), spelled
    * in the `load` declaration's doc comment and in the parameter's
    * optionality: with it the glue reads the sibling module when `load` is
@@ -1225,6 +1258,14 @@ class CompositeTsTypes {
       // An unmaterializable edge (a handle cycle): the export carrying it is
       // uncallable and never reaches the declarations, but the walk stays
       // total — spell the raw pointer law's row.
+      return "number";
+    }
+    if (value.kind === "handle") {
+      // The handle face's kind: the parameter/result spells the CLASS's
+      // name — the instance the module's class surface hands out. The class
+      // interface is declared below (the handleFaces rendering); an
+      // unresolved inner (a handle cycle) spells the raw pointer row.
+      if (value.type.kind === "struct") return value.type.name;
       return "number";
     }
     if (value.kind === "fn") {
@@ -1507,6 +1548,12 @@ export function generateGlueDeclarations(
       lines.push(`  ${t.jsName}: ${types.typeClassName(t.jsName, t.value, "ctor")};`);
     }
   }
+  if (opts?.handleFaces !== undefined) {
+    for (const face of opts.handleFaces) {
+      lines.push(`  /** The handle face's live class (\`${face.jsName}.new(...)\`, \`dispose()\` — the handle wave). */`);
+      lines.push(`  ${face.jsName}: typeof ${face.jsName};`);
+    }
+  }
   lines.push("}");
 
   // The exported-type class interfaces: one constructor interface per type
@@ -1550,6 +1597,58 @@ export function generateGlueDeclarations(
         }
         lines.push("}");
       }
+    }
+  }
+
+  // The handle faces' classes: one real class declaration per
+  // HANDLE-exported struct — the shape the `.d.ts` law spells for the wave
+  // (`class Decoder { ... dispose(): void; [Symbol.dispose](): void }`).
+  // The construction builds through the plain value shape (`new` /
+  // `fromValue` — the value view still crosses); the type's `pub` methods
+  // are the members; `dispose()` and the `[Symbol.dispose]` well-known
+  // member release the instance once (a TS `using` block reads it), and a
+  // use after dispose refuses by name. A handle parameter or result spells
+  // the class itself, never the plain shape.
+  if (opts?.handleFaces !== undefined) {
+    for (const face of opts.handleFaces) {
+      const valueName = types.type(face.value);
+      lines.push("");
+      lines.push(
+        `/** The \`${face.jsName}\` handle: a live instance the module's heap holds. Construct with \`${face.jsName}.new(fields)\` (or \`fromValue(obj)\` for the plain shape a by-value crossing answers), call the type's \`pub\` methods, and release once — \`dispose()\`, or a TS \`using\` block, which reads \`[Symbol.dispose]\`. A use after dispose refuses by name; the module's finalizer is the fallback release for an instance the host drops undisposed. */`,
+      );
+      lines.push(`export class ${face.jsName} {`);
+      lines.push("  #private;");
+      lines.push("  private constructor();");
+      lines.push(`  static new(fields: ${valueName}): ${face.jsName};`);
+      lines.push(`  static fromValue(obj: ${valueName}): ${face.jsName};`);
+      for (const f of face.value.fields) {
+        const keyOk = TS_IDENTIFIER.test(f.name) && !TS_RESERVED.has(f.name);
+        const key = keyOk ? f.name : JSON.stringify(f.name);
+        const ft = types.type(f.value);
+        lines.push(`  get ${key}(): ${ft};`);
+        lines.push(`  set ${key}(v: ${ft});`);
+      }
+      for (const m of face.methods) {
+        const paramTaken = new Set<string>();
+        const defaults = m.paramDefaults ?? [];
+        const params = m.params
+          .slice(1)
+          .map((raw, i) => {
+            const name = tsParamName(m.paramNames[i + 1], i + 1, paramTaken);
+            const optional = defaults[i + 1] !== undefined ? "?" : "";
+            const t =
+              isObjectValue(raw) || isCollectionValue(raw)
+                ? types.type(raw)
+                : (rhoValueTsType(raw) ?? "number");
+            return `${name}${optional}: ${t}`;
+          })
+          .join(", ");
+        const ret = m.result === undefined ? "void" : (rhoValueTsType(m.result) ?? "number");
+        lines.push(`  ${m.member}(${params}): ${ret};`);
+      }
+      lines.push("  dispose(): void;");
+      lines.push("  [Symbol.dispose](): void;");
+      lines.push("}");
     }
   }
 
@@ -1885,10 +1984,10 @@ export function generateGlue(
     /** Per-parameter descriptor-const name, or undefined for a non-composite. */
     params: (string | undefined)[];
     /** The result's descriptor-const name and kind, when composite. */
-    result?: { name: string; kind: "struct" | "enum" | "option" | "result" | "tuple" | "array-string" | "array-ref" | "map" | "set" };
+    result?: { name: string; kind: "struct" | "enum" | "option" | "result" | "tuple" | "array-string" | "array-ref" | "map" | "set" | "handle" };
   }
-  /** True when the value crosses as ONE pointer the shape records describe (the shape kinds plus the collections). */
-  const isShapeValue = (value: RhoAbiValueType): boolean => isObjectValue(value) || isCollectionValue(value);
+  /** True when the value crosses as ONE pointer the shape records describe (the shape kinds, the collections, and the handle face's kind). */
+  const isShapeValue = (value: RhoAbiValueType): boolean => isObjectValue(value) || isCollectionValue(value) || value.kind === "handle";
   const compositeInfo = new Map<string, CompositeInfo>();
   /** The import side's composite parameters, keyed "module.field". */
   const importCompositeInfo = new Map<string, { params: (string | undefined)[] }>();
@@ -1898,7 +1997,10 @@ export function generateGlue(
   /** A map or set descriptor exists: the table doors wire into the walk. */
   let hasTables = false;
   for (const exp of abi.exports) {
-    if (exp.kind !== "fn" || !declaredNames.has(exp.name)) continue;
+    // The handle face's method exports (dotted names) ride the same walk:
+    // the class's method delegates into their wrapper, which validates and
+    // builds the arguments through the same descriptors.
+    if (exp.kind !== "fn" || (!declaredNames.has(exp.name) && !exp.name.includes("."))) continue;
     const params = exp.params.map((p) => (isShapeValue(p) ? descOf(p) : undefined));
     const result =
       exp.result !== undefined && isShapeValue(exp.result)
@@ -1956,10 +2058,15 @@ export function generateGlue(
     | { jsName: string; kind: "enum"; value: Extract<RhoAbiValueType, { kind: "enum" }>; desc: string };
   const typeClasses: TypeClass[] = [];
   {
+    // The handle faces' types (the handle wave) never take the VALUE class:
+    // their class is the live handle (the face below), whose `fromValue` is
+    // the value view — one class per type, the face replaces the plain one.
+    const handleTypeNames = new Set<string>(abi.handles.map((h) => h.typeName));
     const typeNameTaken = new Set<string>([...declaredNames]);
     for (const value of walked!.types) {
       if (value.kind !== "struct" && value.kind !== "enum") continue;
       const raw = value.name;
+      if (handleTypeNames.has(raw)) continue;
       if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(raw) || TS_RESERVED.has(raw) || typeNameTaken.has(raw)) {
         skipped.push(`${raw} (type class)`);
         continue;
@@ -1974,8 +2081,61 @@ export function generateGlue(
     }
   }
   const hasTypeClasses = typeClasses.length > 0;
+  // The handle faces (the handle wave): one entry per HANDLE-exported
+  // struct with a declarable class name — the face's shape record and the
+  // method table (the member name paired with its wasm export). An
+  // undeclarable name is reported in `skipped` like any class surface.
+  type HandleMethodInfo = {
+    member: string;
+    exportName: string;
+    params: RhoAbiValueType[];
+    paramNames: string[];
+    paramDefaults?: (ParamDefault | undefined)[];
+    result?: RhoAbiValueType;
+  };
+  type HandleFaceInfo = {
+    jsName: string;
+    desc: string;
+    value: Extract<RhoAbiValueType, { kind: "struct" }>;
+    methods: HandleMethodInfo[];
+  };
+  const handleFaces: HandleFaceInfo[] = [];
+  {
+    const faceNameTaken = new Set<string>([...declaredNames]);
+    for (const t of typeClasses) faceNameTaken.add(t.jsName);
+    for (const face of abi.handles) {
+      const raw = face.typeName;
+      if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(raw) || TS_RESERVED.has(raw) || faceNameTaken.has(raw)) {
+        skipped.push(`${raw} (handle class)`);
+        continue;
+      }
+      const value = walked!.types.find((t) => t.kind === "struct" && t.name === raw);
+      if (value === undefined || value.kind !== "struct") {
+        skipped.push(`${raw} (handle shape)`);
+        continue;
+      }
+      faceNameTaken.add(raw);
+      const desc = descOf(value);
+      const methods: HandleMethodInfo[] = face.methods.map((m) => {
+        const dot = m.name.lastIndexOf(".");
+        return {
+          member: m.name.slice(dot + 1),
+          exportName: m.name,
+          params: m.params,
+          paramNames: m.paramNames,
+          ...(m.paramDefaults !== undefined ? { paramDefaults: m.paramDefaults } : {}),
+          ...(m.result !== undefined ? { result: m.result } : {}),
+        };
+      });
+      handleFaces.push({ jsName: raw, desc, value, methods });
+    }
+  }
+  const hasHandleFaces = handleFaces.length > 0;
   // Descriptor-const -> class name, read while the method wrappers emit (a
-  // struct parameter accepts a constructed instance by pointer).
+  // struct parameter accepts a constructed instance by pointer). The HANDLE
+  // faces never join: their parameter crossing validates and forwards
+  // through the walk's own accept half, which checks the instance's
+  // liveness — a bare pointer read would miss a disposed instance.
   const classByDesc = new Map<string, string>();
   for (const t of typeClasses) {
     classByDesc.set(t.desc, t.jsName);
@@ -3112,6 +3272,19 @@ export function generateGlue(
       emit("  const TABLE_NEW = M.rho_abi_table_new;");
       emit("  const TABLE_INSERT = M.rho_abi_table_insert;");
     }
+    // The handle face's registry (the handle wave): the live-handle table
+    // this module instance keeps — the struct name -> the class's
+    // accept/wrap pair, filled when the classes below define — and the
+    // fallback release, the FinalizationRegistry dropping the pointer of an
+    // instance the host GC'd without dispose(). The release is the module's
+    // `rho_release` door, the handle surface's name for the same one-release
+    // drop `rho_abi_free` serves; exactly-once is the host class's own law
+    // (dispose sets its flag; the finalizer fires only for the undisposed).
+    if (hasHandleFaces) {
+      emit("  const __handles = new Map();");
+      emit("  const RELEASE = M.rho_release;");
+      emit("  const __handleFin = new FinalizationRegistry((held) => { try { RELEASE(held.ptr); } catch {} });");
+    }
     // The one check/build/read trio every composite parameter, result and
     // class surface walks — the runtime's makeCompositeWalk, bound to this
     // instance's machinery. The per-module shape records above stay in the
@@ -3129,12 +3302,31 @@ export function generateGlue(
       emit("    tableNew: TABLE_NEW,");
       emit("    tableInsert: TABLE_INSERT,");
     }
+    if (hasHandleFaces) {
+      emit("    // The handle face's halves (spec/abi.md chapter 5's handle kind): the");
+      emit("    // accept validates the instance and the type before anything moves;");
+      emit("    // the wrap joins a returned pointer to the live table.");
+      emit("    handleAccept: (name, v, fn, param) => {");
+      emit("      const h = __handles.get(name);");
+      emit("      if (h === undefined) fail(fn, param, `a live ${name} handle (an instance of the ${name} class)`);");
+      emit("      return h.accept(fn, param, v);");
+      emit("    },");
+      emit("    handleWrap: (name, ptr) => {");
+      emit("      const h = __handles.get(name);");
+      emit("      if (h === undefined) throw new Error(`rho handle: no ${name} class is registered on this module`);");
+      emit("      return h.wrap(ptr);");
+      emit("    },");
+    }
     emit("  });");
   }
 
-  // One method per declared fn export, in section order.
+  // One method per declared fn export, in section order. The handle face's
+  // method exports (dotted names) generate too — under an internal binding
+  // no source identifier can spell — and the class's method delegates into
+  // them, so the arguments' validation and build law is written once.
   for (const exp of abi.exports) {
-    if (exp.kind !== "fn" || !declaredNames.has(exp.name)) continue;
+    if (exp.kind !== "fn" || (!declaredNames.has(exp.name) && !exp.name.includes("."))) continue;
+    const methodBinding = exp.name.includes(".") ? `__rho_m_${exp.name.replace(/\./g, "_")}` : exp.name;
     const conf = resolved.get(exp.name);
     const charString = (opts?.chars?.[exp.name] ?? "") === "string";
     const info = compositeInfo.get(exp.name);
@@ -3180,7 +3372,7 @@ export function generateGlue(
         return expDefaults[i] !== undefined ? `arg${i} = ${jsDefaultLiteral(expDefaults[i]!)}` : `arg${i}`;
       })
       .join(", ");
-    emit(`  const ${exp.name} = (${wrapperParams}) => {`);
+    emit(`  const ${methodBinding} = (${wrapperParams}) => {`);
     // The debug carry wraps every method body: a checked trap renders as
     // the record's text under the shadow call stack (the TypeError law is
     // untouched — validation failures pass through the rethrower as they
@@ -3406,7 +3598,11 @@ export function generateGlue(
         : undefined;
     const flatResult = flatResultShape !== undefined ? flatShapeOf(flatResultShape) : undefined;
     const flatResultEnumName = exp.result !== undefined && exp.result.kind === "enum" ? exp.result.name : "enum";
-    const call = `M.${exp.name}(${callArgs.join(", ")})`;
+    // A dotted export (the handle face's method rows) indexes: the name is
+    // not an identifier, so the property access must spell it as a key.
+    const call = exp.name.includes(".")
+      ? `M[${JSON.stringify(exp.name)}](${callArgs.join(", ")})`
+      : `M.${exp.name}(${callArgs.join(", ")})`;
     if (flatResult !== undefined) {
       // The flat wire's result: the module's thunk read the object out slot
       // by slot, released it, and returned the slots — the wasm multi-value
@@ -3435,6 +3631,13 @@ export function generateGlue(
           `    throw new Error("rho ${flatResult.kind === "enum" ? flatResultEnumName : "enum"}: variant tag " + s[0] + " is outside the declared set — refused at export '${exp.name}'");`,
         );
       }
+    } else if (resultInfo !== undefined && resultInfo.kind === "handle") {
+      // A HANDLE result (the handle wave): the returned pointer wraps LIVE —
+      // the instance owns the reference from here (the held-longer class),
+      // so nothing is released and the finalizer is the fallback release.
+      // The instance joins the module's live-handle table (the wrap does).
+      emit(`    const r = ${call};`);
+      emit(`    return readObj(${resultInfo.name}, r);`);
     } else if (resultInfo !== undefined) {
       // A composite result is read through its shape record, then the root
       // object is released once — the module's disposal walk frees the
@@ -3655,6 +3858,91 @@ export function generateGlue(
     emit("");
   }
 
+  // The handle faces' classes (the handle wave): one live class per
+  // HANDLE-exported struct. The construction (`new`/`fromValue`) builds and
+  // wraps; the field accessors read and write through the held pointer; the
+  // type's `pub` methods delegate into the method wrappers (their argument
+  // and result law written once there); `dispose()` / `[Symbol.dispose]()`
+  // release once, refusing a second use by name; the FinalizationRegistry
+  // is the fallback release for an instance the host GC'd undisposed. The
+  // instance joins the module's live-handle table at construction (the
+  // registry the walk's accept half reads).
+  for (const face of handleFaces) {
+    emit(`  class ${face.jsName} {`);
+    emit("    #ptr;");
+    emit("    #disposed;");
+    emit("    constructor(ptr) {");
+    emit("      this.#ptr = ptr;");
+    emit("      this.#disposed = false;");
+    emit(`      __handleFin.register(this, { name: ${JSON.stringify(face.jsName)}, ptr }, this);`);
+    emit("    }");
+    emit(`    static __rhoAccept(fn, param, v) {`);
+    emit(`      if (!(v instanceof ${face.jsName})) fail(fn, param, ${JSON.stringify(`a live ${face.jsName} handle (an instance of the ${face.jsName} class)`)});`);
+    emit("      if (v.#disposed) {");
+    emit(`        throw new TypeError(\`\${fn}: parameter '\${param}' is a disposed ${face.jsName} — use after dispose is refused (the instance was released; construct a new ${face.jsName})\`);`);
+    emit("      }");
+    emit("      return v.#ptr;");
+    emit("    }");
+    emit(`    static __rhoWrap(ptr) { return new ${face.jsName}(ptr); }`);
+    emit(`    static new(fields) {`);
+    emit(`      checkV(${JSON.stringify(`${face.jsName}.new`)}, ${JSON.stringify("fields")}, ${face.desc}, fields, "");`);
+    emit(`      return new ${face.jsName}(buildV(${face.desc}, fields));`);
+    emit("    }");
+    emit(`    static fromValue(obj) {`);
+    emit(`      checkV(${JSON.stringify(`${face.jsName}.fromValue`)}, ${JSON.stringify("obj")}, ${face.desc}, obj, "");`);
+    emit(`      return new ${face.jsName}(buildV(${face.desc}, obj));`);
+    emit("    }");
+    for (const f of face.value.fields) {
+      const keyOk = TS_IDENTIFIER.test(f.name) && !TS_RESERVED.has(f.name);
+      const key = keyOk ? f.name : JSON.stringify(f.name);
+      const fidx = face.value.fields.indexOf(f);
+      emit(`    get ${key}() {`);
+      emit(`      if (this.#disposed) throw new TypeError(${JSON.stringify(`${face.jsName}.${f.name}: use after dispose is refused — the instance was released; construct a new ${face.jsName}`)});`);
+      emit(`      return readSlot(${face.desc}.f[${fidx}][2], this.#ptr, ${face.desc}.f[${fidx}][1]);`);
+      emit("    }");
+      emit(`    set ${key}(v) {`);
+      emit(`      if (this.#disposed) throw new TypeError(${JSON.stringify(`${face.jsName}.${f.name}: use after dispose is refused — the instance was released; construct a new ${face.jsName}`)});`);
+      emit(`      checkV(${JSON.stringify(`${face.jsName}.${f.name}=`)}, ${JSON.stringify(f.name)}, ${face.desc}.f[${fidx}][2], v, "");`);
+      const fk = f.value.kind;
+      const fieldIsPointer = fk !== "scalar";
+      if (fieldIsPointer) {
+        emit(`      const { view } = V();`);
+        emit(`      const old = view.getUint32(this.#ptr + ${face.desc}.f[${fidx}][1], true);`);
+      }
+      emit(`      setSlot(this.#ptr, ${face.desc}.f[${fidx}][1], ${face.desc}.f[${fidx}][2], v);`);
+      if (fieldIsPointer) {
+        emit(`      if (old !== 0) FREE(old);`);
+      }
+      emit("    }");
+    }
+    for (const m of face.methods) {
+      const params = m.params.slice(1).map((_, i) => `arg${i + 1}`);
+      const argList = ["this", ...params].join(", ");
+      emit(`    ${m.member}(${params.join(", ")}) {`);
+      emit("      if (this.#disposed) {");
+      emit(`        throw new TypeError(${JSON.stringify(`${face.jsName}.${m.member}: use after dispose is refused — the instance was released; construct a new ${face.jsName}`)});`);
+      emit("      }");
+      emit(`      return __rho_m_${m.exportName.replace(/\./g, "_")}(${argList});`);
+      emit("    }");
+    }
+    emit("    dispose() {");
+    emit("      if (this.#disposed) {");
+    emit(`        throw new TypeError(${JSON.stringify(`${face.jsName}.dispose: use after dispose is refused — the instance was already released`)});`);
+    emit("      }");
+    emit("      this.#disposed = true;");
+    emit("      __handleFin.unregister(this);");
+    emit("      RELEASE(this.#ptr);");
+    emit("      this.#ptr = 0;");
+    emit("    }");
+    emit("    [Symbol.dispose]() { this.dispose(); }");
+    emit("  }");
+    emit(`  __handles.set(${JSON.stringify(face.jsName)}, {`);
+    emit(`    accept: (fn, param, v) => ${face.jsName}.__rhoAccept(fn, param, v),`);
+    emit(`    wrap: (ptr) => ${face.jsName}.__rhoWrap(ptr),`);
+    emit("  });");
+    emit("");
+  }
+
   emit("  return {");
   for (const exp of abi.exports) {
     if (exp.kind === "fn" && declaredNames.has(exp.name)) {
@@ -3663,6 +3951,9 @@ export function generateGlue(
   }
   for (const t of typeClasses) {
     emit(`    ${t.jsName},`);
+  }
+  for (const face of handleFaces) {
+    emit(`    ${face.jsName},`);
   }
   if (hasViews) {
     emit("    release,");
@@ -3725,6 +4016,21 @@ export function generateGlue(
             ...typeClasses.filter((t) => t.kind === "struct").map((t) => ({ jsName: t.jsName, kind: t.kind, value: t.value })),
             ...typeClasses.filter((t) => t.kind === "enum").map((t) => ({ jsName: t.jsName, kind: t.kind, value: t.value })),
           ],
+        }
+      : {}),
+    ...(hasHandleFaces
+      ? {
+          handleFaces: handleFaces.map((f) => ({
+            jsName: f.jsName,
+            value: f.value,
+            methods: f.methods.map((m) => ({
+              member: m.member,
+              params: m.params,
+              paramNames: m.paramNames,
+              ...(m.paramDefaults !== undefined ? { paramDefaults: m.paramDefaults } : {}),
+              ...(m.result !== undefined ? { result: m.result } : {}),
+            })),
+          })),
         }
       : {}),
   });

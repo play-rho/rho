@@ -845,9 +845,21 @@ return class extends Base {
         method.isPub === true &&
         this.isHandleExportedStruct(tName)
       ) {
+        // The class's member namespace: the face's own `dispose` and a field
+        // of the same name (the class spells the fields as accessors) each
+        // take one JavaScript name — a method spelled the same refuses
+        // (E0226's one-name law).
+        const fieldCollision =
+          targetType.kind === "struct" && targetType.def.fields.some((f) => f.name === method.name);
         if (method.name === "dispose") {
           this.error(
             `method 'dispose' on '${tName}' collides with the handle face's own member — #[export] marks '${tName}' as a handle export, and the host class's dispose() (and [Symbol.dispose]) is the release the face installs; rename the method`,
+            method.nameSpan,
+            "E0226",
+          );
+        } else if (fieldCollision) {
+          this.error(
+            `method '${method.name}' on '${tName}' collides with the struct's own field — the handle face's class spells the fields as accessors and the \`pub\` methods as members, and one JavaScript name carries one member; rename the method or the field`,
             method.nameSpan,
             "E0226",
           );

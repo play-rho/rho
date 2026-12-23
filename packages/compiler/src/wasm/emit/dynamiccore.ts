@@ -55,6 +55,9 @@ const MODULE_SHAPED_FIXED_ORDS = new Set<number>([
   ...range(62, 78), // the composite-key family — the eq-closure dispatch interns a per-module type and calls into the module's funcref table
   ...range(78, 86), // the cycle-registry family — per-module shape tables (and refused outright in a dynamic build by the flag law)
   97, // __rho_panic_dispatch — the registered hook's call_indirect targets the module's own funcref table (96 stays importable in principle, but rides beside its twin: the pair joins a module together or not at all)
+  100, // __rho_closure_register — the keep-alive writes the module's own boundary-region registration table (the host callable's environment lives here)
+  101, // rho_js_release — the release door drops ONE row of that same module-side table (the core has none to drop)
+  102, // rho_invoke — the dispatch call_indirects through the module's own funcref table: the boundary thunks are the CONSUMER's hoisted bodies, so a core-provided body would read a table the core does not carry (and a core exporting one compiles a body whose table 0 does not exist)
 ]);
 
 function range(from: number, to: number): number[] {
