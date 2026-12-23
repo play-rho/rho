@@ -101,38 +101,37 @@ export function emitHalfToF32(l: Lowerer, bits: IrLocal, dst: IrLocal, bf16: boo
   opConst(l, is31, "eq", exp, 31);
   const b1Then: IrInstr[] = [];
   l.intoList(b1Then, () => {
-    const isFrac0 = l.newTemp(I32_TYPE, "f16Frac0");
-    toBool(l, isFrac0, frac);
+    const fracNz = l.newTemp(I32_TYPE, "f16FracNz");
+    toBool(l, fracNz, frac);
     const infPat = l.newTemp(I32_TYPE, "f16Inf");
     const nanPat = l.newTemp(I32_TYPE, "f16Nan");
     op2(l, infPat, "or", sign32, cst(l, 0x7F800000));
     op2(l, nanPat, "or", sign32, cst(l, 0x7FC00000));
     const t2: IrInstr[] = [];
-    l.intoList(t2, () => move(l, answer, infPat));
+    l.intoList(t2, () => move(l, answer, nanPat));
     const e2: IrInstr[] = [];
-    l.intoList(e2, () => move(l, answer, nanPat));
-    l.emit({ k: "if", cond: isFrac0.index, then: t2, else: e2 });
+    l.intoList(e2, () => move(l, answer, infPat));
+    l.emit({ k: "if", cond: fracNz.index, then: t2, else: e2 });
   });
 
-  // Band 2: exp == 0 — zero or the subnormal normalize.
+  // Band 2: exp == 0 — zero or the subnormal normalize. The split reads
+  // the mantissa: zero answers the sign alone, a subnormal normalizes.
   const is0 = l.newTemp(I32_TYPE, "f16Is0");
   opConst(l, is0, "eq", exp, 0);
   const b2Then: IrInstr[] = [];
   l.intoList(b2Then, () => {
-    const fracZero = l.newTemp(I32_TYPE, "f16Sub0");
-    toBool(l, fracZero, frac);
+    const fracNz = l.newTemp(I32_TYPE, "f16SubNz");
+    toBool(l, fracNz, frac);
     const zThen: IrInstr[] = [];
-    l.intoList(zThen, () => move(l, answer, sign32));
-    // Subnormal: value = frac * 2^-24. p = 31 - clz(frac) (0..9) is the
-    // top bit's position; the f32 exponent field is (p + 103) << 23; the
-    // mantissa field is (frac << (23 - p)) & 0x7FFFFF (the implicit bit
-    // masks out).
-    const zElse: IrInstr[] = [];
-    l.intoList(zElse, () => {
+    l.intoList(zThen, () => {
+      // Subnormal: value = frac * 2^-24. p = 31 - clz(frac) (0..9) is the
+      // top bit's position; the f32 exponent field is (p + 103) << 23; the
+      // mantissa field is (frac << (23 - p)) & 0x7FFFFF (the implicit bit
+      // masks out).
       const clzT = l.newTemp(I32_TYPE, "f16Clz");
       l.emit({ k: "unop", dst: clzT.index, op: "clz", wasm: "i32", src: frac.index });
       const p = l.newTemp(I32_TYPE, "f16P");
-      opConst(l, p, "sub", clzT, 31);
+      op2(l, p, "sub", cst(l, 31), clzT);
       const negP = l.newTemp(I32_TYPE, "f16NegP");
       op2(l, negP, "sub", cst(l, 23), p);
       const mant = l.newTemp(I32_TYPE, "f16Mant");
@@ -148,7 +147,9 @@ export function emitHalfToF32(l: Lowerer, bits: IrLocal, dst: IrLocal, bf16: boo
       op2(l, out, "or", wide, mant);
       move(l, answer, out);
     });
-    l.emit({ k: "if", cond: fracZero.index, then: zThen, else: zElse });
+    const zElse: IrInstr[] = [];
+    l.intoList(zElse, () => move(l, answer, sign32));
+    l.emit({ k: "if", cond: fracNz.index, then: zThen, else: zElse });
   });
 
   // Band 3: the normals — exp in [1, 30]. The f32 pattern is
@@ -215,8 +216,10 @@ export function emitHalfFromF32(l: Lowerer, x: IrLocal, dst: IrLocal, bf16: bool
       op2(l, isTrueInf, "eq", abs, tInf);
       const lowHalf = l.newTemp(I32_TYPE, "bfLow");
       opConst(l, lowHalf, "and", x, 0x7FFF);
+      // Zero the gate the one eqz way: the true infinity's dropped half is
+      // all zeros; ANY payload there (or above) makes it a NaN.
       const lowZero = l.newTemp(I32_TYPE, "bfLowZ");
-      toBool(l, lowZero, lowHalf);
+      l.emit({ k: "unop", dst: lowZero.index, op: "not", wasm: "i32", src: lowHalf.index });
       op2(l, isTrueInf, "and", isTrueInf, lowZero);
       const t2: IrInstr[] = [];
       l.intoList(t2, () => move(l, answer, shifted));
@@ -263,17 +266,17 @@ export function emitHalfFromF32(l: Lowerer, x: IrLocal, dst: IrLocal, bf16: bool
   opConst(l, is255, "eq", exp, 255);
   const b1Then: IrInstr[] = [];
   l.intoList(b1Then, () => {
-    const mantZero = l.newTemp(I32_TYPE, "f16MZ");
-    toBool(l, mantZero, mant);
+    const mantNz = l.newTemp(I32_TYPE, "f16MNz");
+    toBool(l, mantNz, mant);
     const infPat = l.newTemp(I32_TYPE, "f16Inf");
     const nanPat = l.newTemp(I32_TYPE, "f16Nan");
     op2(l, infPat, "or", sign16, cst(l, 0x7C00));
     op2(l, nanPat, "or", sign16, cst(l, 0x7E00));
     const t2: IrInstr[] = [];
-    l.intoList(t2, () => move(l, answer, infPat));
+    l.intoList(t2, () => move(l, answer, nanPat));
     const e2: IrInstr[] = [];
-    l.intoList(e2, () => move(l, answer, nanPat));
-    l.emit({ k: "if", cond: mantZero.index, then: t2, else: e2 });
+    l.intoList(e2, () => move(l, answer, infPat));
+    l.emit({ k: "if", cond: mantNz.index, then: t2, else: e2 });
   });
 
   // Band: the normals, exp in [113, 142] (f16 exponent 1..30). exp16 starts
