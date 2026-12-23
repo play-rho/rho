@@ -32,6 +32,7 @@ import {
 import { Diagnostic, Span } from "../span.js";
 import {
   ArrayType,
+  ConstArgValue,
   DynType,
   EnumDef,
   EnumType,
@@ -201,8 +202,12 @@ export interface BuiltinCallInfo {
   // lowering turns each into the `rho_atomic_*` call the emit plan expands
   // into its one wasm atomic instruction).
   | "atomic_region_base"
+  | "atomic_load_i8"
+  | "atomic_load_i16"
   | "atomic_load_i32"
   | "atomic_load_i64"
+  | "atomic_store_i8"
+  | "atomic_store_i16"
   | "atomic_store_i32"
   | "atomic_store_i64"
   | "atomic_add_i32"
@@ -304,14 +309,19 @@ export interface BuiltinCallInfo {
   floatOp?: FloatMathOp | FloatClassOp;
   /** For simd / simd_load / simd_store: which SIMD intrinsic the call names. */
   simdOp?: SimdOp;
-  /** For simd / simd_load / simd_store: the lane family (4xf32 or 4xi32). */
+  /** For simd / simd_load / simd_store: the lane family (f32x4, i32x4, f64x2, i64x2, i16x8 or i8x16). */
   simdLanes?: SimdLanes;
   /**
-   * For the extract/replace SIMD ops: the compile-time lane index 0..3 (the
-   * argument was checked to be an integer literal at the surface; the wasm
-   * instruction carries it as an immediate).
+   * For the extract/replace SIMD ops: the compile-time lane index within the
+   * family's lane count (0..3, or 0..1 on f64x2/i64x2 — the argument was
+   * checked to be an integer literal at the surface; the wasm instruction
+   * carries it as an immediate).
    */
   simdLane?: number;
+  /** For the i8x16.shuffle method: the sixteen compile-time lane indices 0..31. */
+  simdShuffleLanes?: number[];
+  /** For the Bytes/byte-view extended loads: the sign/zero-extended 8-byte window shape. */
+  simdExt?: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u";
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
   simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
@@ -390,6 +400,13 @@ export interface GenericImplEntry {
   free: boolean[];
   /** The resolved concrete type at a fixed position (`impl List[i32]`'s `i32`). */
   fixed: (RhoType | undefined)[];
+  /**
+   * The folded constant at a fixed CONST position (`impl Mat[3, 2]`'s `3`),
+   * parallel to the params — `undefined` at every type position and at a
+   * free const position. A const position matches by value: the pattern
+   * fixes the argument tuple's constant exactly.
+   */
+  fixedConst?: (ConstArgValue | undefined)[];
 }
 
 /**

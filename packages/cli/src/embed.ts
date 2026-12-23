@@ -101,6 +101,7 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     oom: build.oom,
     ...(build.initialPages !== undefined ? { initialPages: build.initialPages } : {}),
     ...(build.maxPages !== undefined ? { maxPages: build.maxPages } : {}),
+    ...(build.sharedRegionBytes !== undefined ? { sharedRegionBytes: build.sharedRegionBytes } : {}),
     ...(build.fixedMemory ? { fixedMemory: true } : {}),
     ...(build.stackBudget !== undefined
       ? { stackBudget: build.stackBudget === 0 ? false : build.stackBudget }
@@ -892,14 +893,19 @@ export function rhoModuleSurface(
  * allocation-failure report).
  *
  * Returns undefined when the module carries no readable `rho_abi` section.
- * The text is a pure function of the module bytes (and the two naming
- * options). `generator` names the integration in the header comment; the
- * default is this package's own.
+ * The text is a pure function of the module bytes (and the naming options).
+ * `generator` names the integration in the header comment; the default is
+ * this package's own. `lazy` spells the bundler-shakeable runtime's shape
+ * (the vite plugin's: the wasm loads on the first wrapper used, item 104) —
+ * every method result and the trap/leak reads answer a `Promise` of the
+ * plain shape; the default (the webpack and esbuild flavors) keeps the
+ * synchronous signatures their top-level-await loaders honor.
  */
 export function generateModuleDeclarations(
   wasm: Uint8Array,
-  opts?: { moduleName?: string; generator?: string },
+  opts?: { moduleName?: string; generator?: string; asyncMain?: boolean; lazy?: boolean },
 ): string | undefined {
+  const lazy = opts?.lazy === true;
   const skipped: string[] = [];
   // `includeMain` opts the module's own `main` entry into the walk: the ABI
   // section records its signature (no parameters; status `number`, `bigint`
@@ -980,6 +986,17 @@ export function generateModuleDeclarations(
   // `main` rides the walk itself (`includeMain`): the section declares it
   // like any other export, in the section's own order.
 
+  if (opts?.asyncMain === true) {
+    // The worker pool's main: the host's wrapper (the bundler plugin's
+    // `workers` option) joins the pool after a successful run and
+    // terminates it on a failed one, so main's runtime shape is async —
+    // the declared type says so.
+    lines.push("/**");
+    lines.push(" * Runs the program body and returns its status — ASYNC: the worker");
+    lines.push(" * pool joins after a successful run (0) and terminates on a failed");
+    lines.push(" * or thrown one, so the promise settles after the workers' verdicts.");
+    lines.push(" */");
+  }
   if (methods.length > 0) lines.push("");
   for (const method of methods) {
     const paramTaken = new Set<string>();
@@ -994,7 +1011,8 @@ export function generateModuleDeclarations(
         return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${t}`;
       })
       .join(", ");
-    lines.push(`export declare const ${method.name}: (${params}) => ${method.result};`);
+    const result = (opts?.asyncMain === true && method.name === "main") || lazy ? `Promise<${method.result}>` : method.result;
+    lines.push(`export declare const ${method.name}: (${params}) => ${result};`);
   }
   lines.push(
     "/** The trap law's answer after a trapped call: the trap record's kind",
@@ -1002,9 +1020,11 @@ export function generateModuleDeclarations(
     " *  fresh main run clears it) and the trapped call's surviving",
     " *  allocations — exact when read right after the trap. */",
   );
-  lines.push("export declare const trapState: () => { kind: number; leaked: number };");
+  lines.push(
+    `export declare const trapState: () => ${lazy ? "Promise<" : ""}{ kind: number; leaked: number }${lazy ? ">" : ""};`,
+  );
   lines.push("/** Live heap objects — the module's leak counter. */");
-  lines.push("export declare const liveObjects: () => number;");
+  lines.push(`export declare const liveObjects: () => ${lazy ? "Promise<number>" : "number"};`);
   lines.push("/** Points the program's output (fd_write) somewhere else. */");
   lines.push("export declare function setWrite(write: (text: string, fd: number) => void): void;");
   return `${lines.map((line) => `${line}\n`).join("")}`;
@@ -1019,7 +1039,13 @@ export function generateModuleDeclarations(
  * tree everywhere. The file only appears when its text changes, so
  * watch-mode rebuilds stay quiet.
  */
-export function writeModuleDeclarations(file: string, wasm: Uint8Array, generator: string): void {
+export function writeModuleDeclarations(
+  file: string,
+  wasm: Uint8Array,
+  generator: string,
+  asyncMain = false,
+  opts?: { lazy?: boolean },
+): void {
   const dir = path.dirname(file);
   const bundled = builtinStdRoot();
   const installed = installedStdRoot(dir);
@@ -1029,7 +1055,7 @@ export function writeModuleDeclarations(file: string, wasm: Uint8Array, generato
     if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) return;
   }
   const moduleName = path.basename(file, ".rho");
-  const dts = generateModuleDeclarations(wasm, { moduleName, generator });
+  const dts = generateModuleDeclarations(wasm, { moduleName, generator, ...(asyncMain ? { asyncMain: true } : {}), ...(opts?.lazy === true ? { lazy: true } : {}) });
   if (dts === undefined) return;
   const dtsPath = `${file}.d.ts`;
   const existing = (() => {
@@ -1063,6 +1089,8 @@ export interface StandaloneDeclarationsOptions {
   define?: Record<string, string>;
   /** The generator name the written file's header carries. */
   generator: string;
+  /** The lazy runtime's shape (the vite plugin's: every export answers a promise). */
+  lazy?: boolean;
 }
 
 /**
@@ -1132,7 +1160,7 @@ export function writeStandaloneDeclarations(file: string, opts: StandaloneDeclar
     // pointed refusal when it serves the file.
     return;
   }
-  if (outcome.ok) writeModuleDeclarations(file, outcome.wasm, opts.generator);
+  if (outcome.ok) writeModuleDeclarations(file, outcome.wasm, opts.generator, false, { lazy: opts.lazy === true });
 }
 
 /** The manifest's text, read fresh for the cache key; null without one. */

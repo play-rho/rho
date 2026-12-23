@@ -1,0 +1,42 @@
+// Lab kernel (item 96, i32x4.dot_i16x8_s): nndot.rho's windowed twin.
+//
+// Eight lanes reduce per window: ONE i32x4.dot_i16x8_s pairs the i16
+// products and sums the adjacent pairs into the four i32 lanes; the four
+// lane answers widen into the i64 accumulator in lane order — the same
+// summation order the scalar loop keeps, so the total matches
+// bit-identically.
+
+fn main() -> i32 {
+  let n = 65536;
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
+  let mut s = 13579;
+  let mut i = 0;
+  while i < n {
+    s = s * 1664525 + 1013904223;
+    let v = ((s >> 13) & 8191) - 4096;
+    let sv = v * 7;
+    let u = sv + 32768;
+    a.push(u & 255);
+    a.push((u >> 8) & 255);
+    s = s * 1664525 + 1013904223;
+    let w = ((s >> 13) & 8191) - 4096;
+    let sw = w * 7;
+    let uw = sw + 32768;
+    b.push(uw & 255);
+    b.push((uw >> 8) & 255);
+    i += 1;
+  }
+  let mut acc = 0i64;
+  let mut j = 0;
+  while j < n {
+    let d = a.loadI16x8(j * 2).i32x4DotI16x8S(b.loadI16x8(j * 2));
+    acc += d.i32x4ExtractLane(0) as i64;
+    acc += d.i32x4ExtractLane(1) as i64;
+    acc += d.i32x4ExtractLane(2) as i64;
+    acc += d.i32x4ExtractLane(3) as i64;
+    j += 8;
+  }
+  println("${acc}");
+  0
+}

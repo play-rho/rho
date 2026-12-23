@@ -78,6 +78,7 @@ import { loadStdSources } from "./std-embed.js";
 import { STD_CAPABILITIES } from "../../app/data/generated/std-capabilities";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { spawnRhoWorkerPool, type RhoWorkerPool } from "@play-rho/runtime";
 import { detectMedia, renderMedia, resetMediaView, trailingText } from "./pg-media.js";
 import {
   base64Transport,
@@ -1973,14 +1974,26 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
         await runPlain(id);
         return;
       }
-      await runPlain(id);
+      // The threads toggle's run: the plain path with the threads build
+      // and the pool (the debugger keeps its precedence — a debugged run
+      // of a threads build is the debugger's shape, and the toggle waits
+      // for a debug-off run).
+      await runPlain(id, threadsOn());
     } finally {
       if (id === latestRun && !debug.busy()) setBusy(false);
     }
   }
 
-  /** The plain run — today's path, byte-identical while the debugger is off. */
-  async function runPlain(id: number): Promise<void> {
+  /** The plain run — byte-identical to today's path while the debugger is
+   * off and the threads toggle is off; the threads variant compiles the
+   * threads build and runs main against the runtime package's worker
+   * pool's shared memory (the pool spawns first, the --workers law). */
+  async function runPlain(id: number, threads = false): Promise<void> {
+    // The pool over the compiled bytes: spawned BEFORE main runs (a
+    // protocol that starts polling immediately meets a pool already
+    // instantiating), terminated on every exit path — a failed or thrown
+    // main leaves parked workers nobody will notify.
+    let pool: RhoWorkerPool | undefined;
     try {
       const loadedApi = await compiler();
       // The std units the project's own imports name resolve first — the
@@ -1996,6 +2009,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       // debounce may not have flushed while the prepare step awaited, and a
       // run against the stale snapshot compiles the program a keystroke ago.
       files.set(mainFile, source);
+      const build = threads ? { features: ["threads"] } : undefined;
       let compiled: CompileOutcome;
       let view: readonly LocatedDiagnostic[];
       // The text a trap's record offsets resolve against: the single file's
@@ -2005,9 +2019,11 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       if (files.size > 1 || hasImportDecl(source)) {
         // The project run's compile carries its source map the same way the
         // single-file run does (the DevTools layer): the release error panel
-        // translates the trap's engine stack through it.
+        // translates the trap's engine stack through it, and the page's
+        // selected build options (the threads build's shared-region law
+        // rides the same shape).
         const project = compileProjectProgram(loadedApi, { files, main: mainFile, std: stdLayer }, {
-          build: { sourcemap: "embedded" },
+          build: { ...(build !== undefined ? build : {}), sourcemap: "embedded" },
         });
         lastProject = project;
         compiled = project.outcome;
@@ -2016,16 +2032,17 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       } else {
         lastProject = undefined;
         // The release run's compile carries its source map (the DevTools
-        // layer, independent of debug): a trap's engine stack translates
-        // through it, so the error panel names the .rho lines without the
-        // debug build's shadow stack.
-        compiled = compileProgram(loadedApi, source, { build: { sourcemap: "embedded" } });
+        // layer, independent of debug) beside the page's build options.
+        compiled = compileProgram(loadedApi, source, { build: { ...(build !== undefined ? build : {}), sourcemap: "embedded" } });
         view = compiled.diagnostics;
+      }
+      if (threads && compiled.ok) {
+        pool = spawnRhoWorkerPool({ source: compiled.wasm, workers: 2 });
       }
       const result = withExecution(
         compiled,
         compiled.ok
-          ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), trapSource, undefined, compiled.sourceMap)
+          ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), trapSource, undefined, compiled.sourceMap, pool?.memory)
           : undefined,
       );
       if (id !== latestRun) return;
@@ -2065,6 +2082,11 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       setDynamic(output, tf("pg.result.compilerError", { error: problem(error) }));
       shell.openPanel("output");
       shell.growPanelToContent();
+    } finally {
+      // The failed-main path's law: a main that never reached its end
+      // leaves parked workers nobody will notify, so every exit path
+      // stops the pool.
+      pool?.terminate();
     }
   }
 
@@ -2335,6 +2357,56 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
   debug.setOn(debugToggle.checked);
   debugToggle.addEventListener("change", () => {
     applyDebugToggle(debugToggle.checked);
+  });
+
+  /**
+   * The threads tier's switch, persisted like the debugger's: on, Run
+   * compiles the threads build (`features: ["threads"]`) and the runtime
+   * package's worker pool runs the module's `workerMain` beside main —
+   * two workers, the proofs' shape — over one shared memory the run
+   * binds as `rho.memory`. The pool spawns before main, joins after a
+   * successful run, and terminates on a failed or thrown one (the
+   * `--workers` law, mirrored). A page that cannot share memory (no
+   * `SharedArrayBuffer` — the COOP/COEP cross-origin isolation is a
+   * response-header law, and GitHub Pages cannot send those headers)
+   * refuses the toggle with the reason, and nothing else on the page
+   * changes. The debugger keeps its precedence: a debugged run ignores
+   * this toggle until a debug-off run.
+   */
+  const threadsToggle = byId<HTMLInputElement>("threads-toggle");
+  const THREADS_KEY = "rho.playground.threads";
+  function loadThreads(): boolean {
+    try {
+      return window.localStorage.getItem(THREADS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function saveThreads(value: boolean): void {
+    try {
+      window.localStorage.setItem(THREADS_KEY, value ? "1" : "0");
+    } catch {
+      // Without storage the choice holds for this page view only.
+    }
+  }
+  function threadsAvailable(): boolean {
+    return typeof SharedArrayBuffer !== "undefined" && typeof WebAssembly.Memory === "function";
+  }
+  function threadsOn(): boolean {
+    return threadsToggle.checked && threadsAvailable();
+  }
+  function applyThreadsToggle(checked: boolean): void {
+    if (checked && !threadsAvailable()) {
+      threadsToggle.checked = false;
+      flashStatus(t("pg.threads.unavailable"));
+      return;
+    }
+    threadsToggle.checked = checked;
+    saveThreads(checked);
+  }
+  threadsToggle.checked = loadThreads() && threadsAvailable();
+  threadsToggle.addEventListener("change", () => {
+    applyThreadsToggle(threadsToggle.checked);
   });
 
   copyButton.addEventListener("click", async () => {

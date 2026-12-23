@@ -330,6 +330,41 @@ const AUDIO_SCALE_OUT = [
 ].join("\n") + "\n";
 
 export const stdDrivers = [
+  // The futex pattern library's single-threaded laws through the real
+  // threads pipeline: the handoff's woken count (no waiters), the
+  // generation wait's fast path in both widths, and the barrier's rounds
+  // (one party releases every round, the sense flips 0 -> 1 -> 0 -> 1,
+  // the parties cell stores). The cross-thread proofs are
+  // tools/threads.test.mjs's — this probe pins the library's laws as
+  // claims of the toolchain itself, leak-free under the tier's build.
+  ["threads/futex-patterns", "THREADS " + `import "std/atomic";
+
+#[cfg(threads)]
+fn probe() -> i32 {
+  let base = atomic.regionBase();
+  // The handoff: store, then notify — the woken count answers zero
+  // waiters.
+  let woke = atomic.handoffI32(base + 0, 41, 1);
+  // The generation counter: the fast path answers fresh in both widths.
+  // The wide cell is handed over first — a poll whose cell still holds
+  // the seen value parks forever under the wait's infinite timeout.
+  let wokeW = atomic.handoffI64(base + 8, 4242i64, 1);
+  let gen = atomic.waitPastI32(base + 0, 0);
+  let genW = atomic.waitPastI64(base + 8, 0i64);
+  // The barrier: one party is always the last; the sense flips every
+  // round and the parties cell stores 1.
+  atomic.barrierInit(base + 16, 1);
+  let s1 = atomic.barrierWait(base + 16, 0);
+  let s2 = atomic.barrierWait(base + 16, s1);
+  let s3 = atomic.barrierWait(base + 16, s2);
+  let parties = atomic.loadI32(base + 24);
+  woke + wokeW + (gen - 41) + (genW as i32 - 4242) + (s1 - 1) + s2 + (s3 - 1) + (parties - 1)
+}
+
+fn main() -> i32 {
+  probe()
+}
+`, "", 0],
   ["svg/arc-stroke-pipeline-leakfree", "STDDEP " + `import "graphics/geom";
 import "graphics/image";
 import "graphics/svg";

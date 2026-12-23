@@ -18,6 +18,7 @@ import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.j
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
+import { WithConstArgs } from "./checker/const-args.js";
 import { WithComptime } from "./checker/comptime.js";
 import { WithGenMethods } from "./checker/genmethods.js";
 import { WithVariadics } from "./checker/variadics.js";
@@ -45,6 +46,7 @@ import { WithClosures } from "./checker/closures.js";
 import { WithBlocks } from "./checker/blocks.js";
 import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
+import { WithRealtime } from "./checker/realtime.js";
 
 export type {
   AssocUse,
@@ -92,6 +94,7 @@ const CheckerFull =
   WithItems(
   WithMono(
   WithComptime(
+  WithConstArgs(
   WithGenMethods(
   WithVariadics(
   WithDefaults(
@@ -118,7 +121,10 @@ const CheckerFull =
   WithBlocks(
   WithPatterns(
   WithStatements(
+  WithRealtime(
     Checker,
+  )
+  )
   )
   )
   )
@@ -283,6 +289,11 @@ export function checkModule(
   // struct-reference-cycle check reads the final field types of the whole
   // (merged) module's concrete structs.
   checker.lintStructReferenceCycles(module);
+  // The #[real_time] law: every marked function's transitive allocation
+  // proof — the call-graph fixpoint over the checked bodies' records (a
+  // compile that already failed is skipped inside; a body that errored has
+  // no trustworthy records to prove over).
+  checker.checkRealTimeFunctions(module);
 
   if (
     checker.truncated &&

@@ -51,6 +51,7 @@
               <li><a href="#match"><code>match</code></a></li>
               <li><a href="#closures">Closures and function values</a></li>
               <li><a href="#generics">Generics</a></li>
+              <li><a href="#const-generics">Const generics</a></li>
               <li><a href="#generic-methods">Methods with their own type parameters</a></li>
               <li><a href="#impl-ownership">Impl ownership and extension methods</a></li>
               <li><a href="#generic-fn-values">Generic functions as values</a></li>
@@ -658,7 +659,11 @@ fn main() -> i32 {
             anonymous value struct with positional fields <code>0..N-1</code>. The spelling is
             legal in every type position — the <code>[</code> that leads an expression stays the
             array literal, so the two never collide — with <code>N</code> a plain positive
-            integer literal; the checker refuses <code>N = 0</code> and refuses a heap-typed
+            integer literal or a constant expression over one (a <code>const</code> item, a
+            <code>const</code> parameter of the enclosing declaration — the const generics
+            section holds the fold, and the projection <code>[f32; T.CAP]</code> keeps its own
+            associated-const reading); the checker folds the expression and refuses
+            <code>N = 0</code> and refuses a heap-typed
             <code>T</code> (the eligibility law's twin, checked at every resolution site
             including each generic instantiation). Nested arrays flatten depth-first
             (<code>[[i32; 2]; 3]</code> is six i32 members, element 0's two first). Value law:
@@ -1506,6 +1511,110 @@ fn main() -> i32 {
               build's budget — rho's own check, not the engine's. Recursion that keeps
               instantiating new types is stopped by the checker at depth 64 with an error naming
               the type.
+            </li>
+          </ul>
+
+          <h3 id="const-generics">Const generics</h3>
+          <ul class="spec-list">
+            <li>
+              A type parameter may be a <code>const</code> of scalar type: the head writes
+              <code>const N: i32</code>, and the two families share one list in written order —
+              <code>struct Mat[const R: i32, const C: i32]</code>,
+              <code>fn sumTo[const N: i32](xs: [f64; N]) -&gt; f64</code>,
+              <code>fn take[const N: i32, T](r: Row[N, T]) -&gt; T</code>. The declared family is
+              checked at the declaration: the integer widths, <code>bool</code> and
+              <code>char</code> — the families whose values have compile-time identities. A float
+              refuses (its bit pattern is not its value), a string refuses (a heap reference), a
+              composite refuses (no single value to pin) — E0239. A method never declares const
+              parameters of its own (E0239): a method of an impl or ext block reads the
+              parameters its owner's pattern already names.
+            </li>
+            <li>
+              The argument is a <strong>constant expression</strong>: a literal of the parameter's
+              family, a <code>const</code> item (bare or module-qualified), a <code>const</code>
+              parameter of the enclosing declaration (<code>inner[M](xs)</code>,
+              <code>inner[M * 2](...)</code> inside <code>fn outer[const M: i32](...)</code>), or
+              arithmetic over those. The fold computes in exact integers and range-checks into
+              the declared width at the end — a constant has one value and never wraps
+              (<code>Row[300]</code> fills a <code>const N: i32</code> but refuses a
+              <code>const N: byte</code> naming the family's domain). A division by a folded zero
+              refuses at compile time, a float or string literal refuses (no compile-time
+              identity), and a call or a mutable binding refuses by name — every refusal of the
+              family is E0239.
+            </li>
+            <li>
+              The written list maps onto the parameters <strong>in written order</strong>, a
+              prefix of them, exactly the type list's positional law — each slot judged by its
+              parameter's kind. A <code>const</code> slot takes a constant expression or a bare
+              name reading a constant; a type slot takes a type; a constant expression at a type
+              slot and a type at a const slot both refuse (E0239), and a plain type parameter
+              named at a const slot refuses with the spelling that works (declare it
+              <code>const R: i32</code>).
+            </li>
+            <li>
+              A const argument is <strong>never inferred</strong>: it is a value the call must
+              spell, and nothing runtime can infer it. An unpinned const parameter at a generic
+              call refuses at the call site (E0207) naming the spelling that works; type
+              inference never fixes a const, and a const argument never infers a type parameter.
+              Where the expectation names the whole instantiation (<code>let r: Row[4, i32] =
+              ...</code>, a struct literal, an expected fn type), its const arguments pin the
+              call the way its type arguments do.
+            </li>
+            <li>
+              <strong>One compiled body per argument tuple.</strong> Each distinct tuple
+              instantiates its own monomorphic copy under the monomorphizer's budget — the same
+              law type instantiation rides, the same depth and mangled-name limits, the mangled
+              key spelling each const parameter's value in parameter order
+              (<code>sumTo__4096</code>). Two call sites with the same tuple share the ONE
+              instance body: a <code>[f64; 4096]</code> summing function compiles the loop once
+              — no unrolling — and a second <code>N</code> adds exactly one body.
+            </li>
+            <li>
+              The instance body reads its const parameters <strong>as values</strong>: each const
+              parameter becomes one immutable <code>let N = &lt;value&gt;;</code> at the
+              instance's head, an ordinary local the lowering initializes once — the declaration
+              itself stays clean. So <code>for k in 0..R</code>,
+              <code>Array.new(R * C, 0.0)</code> and <code>self.d[r * C + c]</code> are ordinary
+              reads, and the fixed-array lengths and repeat counts in the body fold to the pinned
+              numbers (<code>[i8; N * 2]</code> under <code>N = 2</code> is <code>[i8; 4]</code>).
+              The <code>[T; N]</code> type and the <code>[v; N]</code> repeat count take the same
+              grammar everywhere a type is written: <code>N</code> may be a const parameter or a
+              constant expression over them (<code>[f64; SIZE * 2]</code>), the length compare
+              sees the folded number, and zero refuses (E0239).
+            </li>
+            <li>
+              <strong>The dimensions law: nothing solves.</strong>
+              <code>fn mul[const R: i32, const C: i32, const K: i32](a: Mat[R, C], b: Mat[C, K])
+              -&gt; Mat[R, K]</code> type-checks generically — the parameter chains from one
+              argument's position to the next argument's slot, no arithmetic over parameters
+              anywhere in a signature. At the call every parameter pins to a value:
+              <code>mul(a, b)</code> with <code>a: Mat[3, 3]</code> and <code>b: Mat[3, 1]</code>
+              instantiates <code>Mat[3, 1]</code> cleanly, and <code>mul(a, bad)</code> with
+              <code>bad: Mat[2, 3]</code> refuses (E0207) naming the conflict —
+              <code>const parameter 'C' cannot be both 3 and 2</code>, the instantiation that
+              disagrees, and what pinned it first. The checker never solves for a value: the
+              only relation between parameters is the equality the positions spell.
+            </li>
+            <li>
+              An impl pattern over a const-generic type keeps the impl-ownership section's law
+              with const positions judged by value: the pattern's positions name the type's
+              parameters (<code>impl Mat[R, C]</code> — an impl head declares no parameters) or
+              fix them with folded constants (<code>impl Tile[8]</code> beside
+              <code>impl Tile[N]</code>). A call resolves to the most specific matching impl — a
+              fixed const position beats a free one, fixed positions compare by value — and two
+              equally specific impls declaring the same method, or two impls spelling the
+              identical pattern, refuse exactly as the type positions do (E0200). An ext block
+              takes the parameter form whole (<code>ext[const N: i32] Tile[N] { ... }</code>),
+              its const parameters binding the target's const positions positionally and
+              readable in the bodies; a fixed instance in an ext header is the specialization
+              the ext law already refuses (E0236).
+            </li>
+            <li>
+              Across a binary package the boundary is the packaging law's, unchanged: a
+              const-generic item is a generic item, and generics do not cross a binary
+              interface. An instantiation reaches the consumer only through the list the package
+              records — the recorded spellings carry the values (<code>Mat[3, 4]</code>), and no
+              const argument is inferable at the link.
             </li>
           </ul>
 
@@ -2601,10 +2710,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0238</code> (E0217 the top-level-constant family, E0218 the
-              mutating-methods family, E0219 the conversion impls (From, TryFrom)
-              family,
-              <code>E0241</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0245</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2626,7 +2732,7 @@ fn main() -&gt; i32 {
               naming the setting), E0239 the target-arm coverage
               family (a name whose every declaration is target-selected keeps
               no arm under this build's target and no unconditional fallback —
-              the build refuses by name),               E0240 the comptime evaluation
+              the build refuses by name), E0240 the comptime evaluation
               family (a <code>const NAME: T = comptime f(args);</code>
               evaluation the law refuses — a prefix that wraps anything
               but one call, an argument that is not a compile-time value,
@@ -2635,10 +2741,17 @@ fn main() -&gt; i32 {
               does not carry, an impure builtin, a
               <code>[build.comptime]</code> budget exceeded, or a trap
               the compile-time world has no runtime for — each refusal
-              naming the offending function or site)), and
-              naming the setting), E0241 the binary dependency link
+              naming the offending function or site), E0241 the binary dependency link
               family, E0242 the <code>[lib.instantiate]</code> instantiation
-              list family, E0243 the link door boundary family), and
+              list family, E0243 the link door boundary family, E0244 the
+              const-generic-argument family (a <code>const</code> parameter or
+              argument breaking the const-generic law: a const parameter over a
+              non-scalar type, a non-constant in a const-argument slot, a
+              constant of the wrong family or out of the declared width, a
+              constant division by zero), E0245 the real-time allocation law
+              family (a <code>#[real_time]</code> function whose body — or
+              something its call graph reaches — allocates or grows; the
+              refusal sits at the first allocating call and names the callee)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2999,6 +3112,16 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the link door boundary</td>
                   <td>a <code>[lib.instantiate]</code> key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling</td>
+                  <th scope="row"><code>E0244</code></th>
+                  <td>type checker</td>
+                  <td>const generic arguments</td>
+                  <td>a <code>const</code> parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the <code>[3, 4]</code> of <code>Mat[3, 4]</code>, the length of <code>[f64; N]</code>) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero; each distinct argument tuple instantiates its own copy (the mangled key spells the value), so the argument must fold to one number the declared width holds — a literal, a <code>const</code> item, a <code>const</code> parameter of the enclosing declaration, or arithmetic over those</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0245</code></th>
+                  <td>type checker</td>
+                  <td>the real-time allocation law</td>
+                  <td>a <code>#[real_time]</code> function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a <code>dyn</code> box, a string template or concatenation, a <code>?</code> propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

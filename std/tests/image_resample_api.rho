@@ -10,10 +10,8 @@ import "std/test";
 
 fn sumOf(pixels: Bytes) -> i64 {
   let mut acc: i64 = 0;
-  let mut i = 0;
-  while i < pixels.len() {
-    acc += pixels[i] as i64;
-    i += 1;
+  for i in 0..pixels.len() {
+    acc += pixels[i];
   }
   acc
 }
@@ -87,10 +85,10 @@ fn main() -> i32 {
       test.isTrue(s, "lanczos upscale refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "lanczos upscale cell 0", 0, out.pixels[0] as i32);
-      test.eqI32(s, "lanczos upscale cell 1", 65, out.pixels[3] as i32);
-      test.eqI32(s, "lanczos upscale cell 2", 175, out.pixels[6] as i32);
-      test.eqI32(s, "lanczos upscale cell 3", 255, out.pixels[9] as i32);
+      test.eqI32(s, "lanczos upscale cell 0", 0, out.pixels[0]);
+      test.eqI32(s, "lanczos upscale cell 1", 65, out.pixels[3]);
+      test.eqI32(s, "lanczos upscale cell 2", 175, out.pixels[6]);
+      test.eqI32(s, "lanczos upscale cell 3", 255, out.pixels[9]);
       test.eqI32(
         s,
         "lanczos upscale stays in range at 1",
@@ -119,9 +117,9 @@ fn main() -> i32 {
       test.isTrue(s, "area shrink refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "area block average r", 55, out.pixels[0] as i32);
-      test.eqI32(s, "area block average g", 65, out.pixels[1] as i32);
-      test.eqI32(s, "area block average b", 75, out.pixels[2] as i32);
+      test.eqI32(s, "area block average r", 55, out.pixels[0]);
+      test.eqI32(s, "area block average g", 65, out.pixels[1]);
+      test.eqI32(s, "area block average b", 75, out.pixels[2]);
     },
   }
   match image.resizeArea(block, 2, 2) {
@@ -161,8 +159,8 @@ fn main() -> i32 {
       test.isTrue(s, "area uneven refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "area uneven left", 40, out.pixels[0] as i32);
-      test.eqI32(s, "area uneven right", 80, out.pixels[3] as i32);
+      test.eqI32(s, "area uneven left", 40, out.pixels[0]);
+      test.eqI32(s, "area uneven right", 80, out.pixels[3]);
     },
   }
   match image.resizeArea(block, 4, 2) {

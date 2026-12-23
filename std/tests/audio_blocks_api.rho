@@ -43,7 +43,7 @@ fn main() -> i32 {
       test.isTrue(s, "stream pulls the whole block", false);
     },
     Option.Some(b) => {
-      test.eqI64(s, "stream block size", 4i64, b.len() as i64);
+      test.eqI64(s, "stream block size", 4i64, b.len());
       let mut ok = true;
       let mut i = 0;
       while i < 4 {
@@ -55,7 +55,7 @@ fn main() -> i32 {
       test.isTrue(s, "stream keeps the order", ok);
     },
   }
-  test.eqI64(s, "stream keeps the leftover", 1i64, st.pending() as i64);
+  test.eqI64(s, "stream keeps the leftover", 1i64, st.pending());
   match st.pull() {
     Option.None => {
       test.isTrue(s, "stream holds the incomplete block", true);
@@ -70,9 +70,9 @@ fn main() -> i32 {
       test.isTrue(s, "stream finish answers the tail", false);
     },
     Option.Some(b) => {
-      test.eqI64(s, "stream finish pads to the size", 4i64, b.len() as i64);
-      test.eqF64(s, "stream finish keeps the frame", 5.0, b[0] as f64);
-      test.eqF64(s, "stream finish pads silence", 0.0, b[3] as f64);
+      test.eqI64(s, "stream finish pads to the size", 4i64, b.len());
+      test.eqF64(s, "stream finish keeps the frame", 5.0, b[0]);
+      test.eqF64(s, "stream finish pads silence", 0.0, b[3]);
     },
   }
   match st.finish() {
@@ -100,7 +100,7 @@ fn main() -> i32 {
       match st2.pull() {
         Option.Some(b) => {
           expected += 1;
-          test.eqI64(s, "stream chunked block size", 3i64, b.len() as i64);
+          test.eqI64(s, "stream chunked block size", 3i64, b.len());
         },
         Option.None => {
           break;
@@ -109,8 +109,8 @@ fn main() -> i32 {
     }
     c += 1;
   }
-  test.eqI64(s, "stream chunked blocks", 2i64, expected as i64);
-  test.eqI64(s, "stream chunked leftover", 0i64, st2.pending() as i64);
+  test.eqI64(s, "stream chunked blocks", 2i64, expected);
+  test.eqI64(s, "stream chunked leftover", 0i64, st2.pending());
 
   // --- the streaming biquad: bit-exact against the whole-clip walk ---
   // A 300-sample signal cut into blocks of 37 (the ragged cut the
@@ -126,7 +126,7 @@ fn main() -> i32 {
       let mut xf: Array[f64] = Array.new();
       let mut xi = 0;
       while xi < 300 {
-        xf.push(x[xi] as f64);
+        xf.push(x[xi]);
         xi += 1;
       }
       let whole = dsp.biquadApply(f, xf);
@@ -149,17 +149,13 @@ fn main() -> i32 {
       }
       let mut proc = blocks.biquadBlock(f);
       let mut joined: Array[f32] = Array.new();
-      let mut bi = 0;
-      while bi < cut.len() {
+      for bi in 0..cut.len() {
         let out = proc.process(cut[bi]);
-        let mut i = 0;
-        while i < out.len() {
+        for i in 0..out.len() {
           joined.push(out[i]);
-          i += 1;
         }
-        bi += 1;
       }
-      test.eqI64(s, "stream biquad length", whole.len() as i64, joined.len() as i64);
+      test.eqI64(s, "stream biquad length", whole.len(), joined.len());
       let mut same = true;
       let mut i = 0;
       while i < joined.len() {
@@ -178,10 +174,10 @@ fn main() -> i32 {
       hot.push(0.6);
       let mut g = blocks.gainBlock(2.0);
       let loud = g.process(hot);
-      test.eqF64(s, "gain clamps at the ceiling", 1.0, loud[0] as f64);
+      test.eqF64(s, "gain clamps at the ceiling", 1.0, loud[0]);
       let mut quiet = blocks.gainBlock(0.0);
       let silence = quiet.process(hot);
-      test.eqF64(s, "gain 0 silences", 0.0, silence[0] as f64);
+      test.eqF64(s, "gain 0 silences", 0.0, silence[0]);
       // The chain answers the two-stage walk bit for bit — both sides
       // from their own fresh state (copies share the ONE processor, so
       // the chain's stages and the staged pair are distinct builds).
@@ -191,12 +187,10 @@ fn main() -> i32 {
       let mut fb2 = blocks.biquadBlock(f);
       let staged = fb2.process(gb2.process(x));
       let mut chainSame = true;
-      let mut i = 0;
-      while i < through.len() {
+      for i in 0..through.len() {
         if through[i] != staged[i] {
           chainSame = false;
         }
-        i += 1;
       }
       test.isTrue(s, "chain is the staged walk bit for bit", chainSame);
     },
@@ -205,33 +199,33 @@ fn main() -> i32 {
   // --- the envelope: the ADSR state machine's segment laws ---
   // Rate 1000: attack 2 frames, decay 1, sustain 0.5, release 3.
   let mut env = blocks.envelope(1000, 0.002, 0.001, 0.5, 0.003);
-  test.eqF64(s, "envelope idle is silent", 0.0, env.next() as f64);
+  test.eqF64(s, "envelope idle is silent", 0.0, env.next());
   test.isTrue(s, "envelope idle ended", env.ended());
   env.noteOn();
   // Attack walks from the level the voice sits at (0.0 here): the first
   // step is 0 + (1 - 0) * 1/2, the second reaches 1.0.
-  test.approx(s, "envelope attack step 1", 0.5, env.next() as f64, 0, 1e-12);
-  test.eqF64(s, "envelope attack lands at 1", 1.0, env.next() as f64);
+  test.approx(s, "envelope attack step 1", 0.5, env.next(), 0, 1e-12);
+  test.eqF64(s, "envelope attack lands at 1", 1.0, env.next());
   // Decay (one frame) lands on the sustain level.
-  test.eqF64(s, "envelope decay lands on sustain", 0.5, env.next() as f64);
-  test.eqF64(s, "envelope sustain holds", 0.5, env.next() as f64);
+  test.eqF64(s, "envelope decay lands on sustain", 0.5, env.next());
+  test.eqF64(s, "envelope sustain holds", 0.5, env.next());
   // The retrigger mid-note restarts the attack FROM the level: the first
   // retrigger step is 0.5 + (1 - 0.5) * 1/2 (no click — the curve is
   // continuous at the restart).
   env.noteOn();
-  test.approx(s, "envelope retrigger starts from the level", 0.75, env.next() as f64, 0, 1e-12);
-  test.eqF64(s, "envelope retrigger attack lands at 1", 1.0, env.next() as f64);
+  test.approx(s, "envelope retrigger starts from the level", 0.75, env.next(), 0, 1e-12);
+  test.eqF64(s, "envelope retrigger attack lands at 1", 1.0, env.next());
   // noteOff mid-note releases from the current level: the release walk
   // is from * (1 - step / frames) — three frames from wherever it stood
   // (the f32 store's rounding in the 1e-6 room the store's precision
   // names).
   env.noteOff();
   let level = 1.0;
-  test.approx(s, "envelope release step 1", level * (1.0 - 1.0 / 3.0), env.next() as f64, 0, 1e-06);
-  test.approx(s, "envelope release step 2", level * (1.0 - 2.0 / 3.0), env.next() as f64, 0, 1e-06);
-  test.eqF64(s, "envelope release lands silent", 0.0, env.next() as f64);
+  test.approx(s, "envelope release step 1", level * (1.0 - 1.0 / 3.0), env.next(), 0, 1e-06);
+  test.approx(s, "envelope release step 2", level * (1.0 - 2.0 / 3.0), env.next(), 0, 1e-06);
+  test.eqF64(s, "envelope release lands silent", 0.0, env.next());
   test.isTrue(s, "envelope released ended", env.ended());
-  test.eqF64(s, "envelope post-release silence", 0.0, env.next() as f64);
+  test.eqF64(s, "envelope post-release silence", 0.0, env.next());
   // fill matches next, sample for sample: one envelope fills the buffer
   // in place, its twin walks next() beside it — the same state machine
   // step, the same f32 bytes.
@@ -292,14 +286,14 @@ fn main() -> i32 {
       // behind the clip's factor at frame j (the state machine starts
       // stepping at one), so attack's second step and the decay's
       // landing pair with frames 2 and 3.
-      test.approx(s, "pair attack frame 0", 0.0, shaped.samples[0] as f64, 0, 1e-12);
-      test.approx(s, "pair attack step 1 (frame 1)", 0.5, env4.next() as f64, 0, 1e-12);
-      test.approx(s, "pair attack agrees at frame 1", 0.5, shaped.samples[1] as f64, 0, 1e-12);
-      test.approx(s, "pair attack step 2 (frame 2)", 1.0, env4.next() as f64, 0, 1e-12);
-      test.approx(s, "pair attack agrees at frame 2", 1.0, shaped.samples[2] as f64, 0, 1e-12);
+      test.approx(s, "pair attack frame 0", 0.0, shaped.samples[0], 0, 1e-12);
+      test.approx(s, "pair attack step 1 (frame 1)", 0.5, env4.next(), 0, 1e-12);
+      test.approx(s, "pair attack agrees at frame 1", 0.5, shaped.samples[1], 0, 1e-12);
+      test.approx(s, "pair attack step 2 (frame 2)", 1.0, env4.next(), 0, 1e-12);
+      test.approx(s, "pair attack agrees at frame 2", 1.0, shaped.samples[2], 0, 1e-12);
       // The one-frame decay lands on the sustain (both shapes at 3).
-      test.eqF64(s, "pair decay lands on sustain", 0.5, env4.next() as f64);
-      test.approx(s, "pair decay agrees at frame 3", 0.5, shaped.samples[3] as f64, 0, 1e-12);
+      test.eqF64(s, "pair decay lands on sustain", 0.5, env4.next());
+      test.approx(s, "pair decay agrees at frame 3", 0.5, shaped.samples[3], 0, 1e-12);
       // The sustain holds on both (frames 4..12).
       let mut holds = true;
       let mut f = 4;
@@ -310,7 +304,7 @@ fn main() -> i32 {
         f += 1;
       }
       test.isTrue(s, "pair sustain holds", holds);
-      test.eqF64(s, "pair envelope sustain agrees", 0.5, env4.next() as f64);
+      test.eqF64(s, "pair envelope sustain agrees", 0.5, env4.next());
     },
   }
 

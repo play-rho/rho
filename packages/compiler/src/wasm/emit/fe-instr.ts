@@ -1,6 +1,6 @@
 // FuncEmitter's instruction dispatcher (emitInstr) as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts; the SIMD narrowing helpers ride it as module-level functions.
 
-import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_EXTEND8_S, OP_I32_EXTEND16_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_RETURN_CALL_INDIRECT, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_ABS, SUB_F32X4_EXTRACT_LANE, SUB_F32X4_NEG, SUB_F32X4_REPLACE_LANE, SUB_F32X4_SPLAT, SUB_F32X4_SQRT, SUB_I32X4_EXTRACT_LANE, SUB_I32X4_REPLACE_LANE, SUB_I32X4_SPLAT, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, SUB_V128_CONST, binOpOpcode, loadOp, simdBinOpEnc, storeOp } from "./ops.js";
+import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_EXTEND8_S, OP_I32_EXTEND16_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_RETURN_CALL_INDIRECT, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_NEG, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, SUB_I8X16_SHUFFLE, SUB_V128_BITSELECT, SUB_V128_CONST, binOpOpcode, loadOp, simdBinOpEnc, simdLaneOpEnc, simdSplatEnc, simdUnOpEnc, storeOp } from "./ops.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
 import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, flattenWasmResults, groupTypeMembers, inlineEnumSlotSpan, isInlineEnum, isWeak } from "../../types.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
@@ -697,13 +697,15 @@ return class extends Base {
           }
           this.endDst(instr, dst);
         } else if (instr.wasm === "v128") {
-          // The v128 unops: f32x4.abs (per-lane sign-bit clear) and f32x4.sqrt
-          // (per-lane correctly rounded square root) — the float intrinsics'
-          // lane twins, each exactly one SIMD instruction.
-          const op: Record<string, number> = { sqrt: SUB_F32X4_SQRT, abs: SUB_F32X4_ABS };
+          // The v128 unops: the family-spelled abs/neg/sqrt/rounding, the
+          // trunc_sat/convert pairs, the extends and popcnt — the float
+          // intrinsics' lane twins, each exactly one SIMD instruction. The
+          // plain abs/sqrt spellings (the pre-family names) stay f32x4.
+          const enc = simdUnOpEnc(instr.op);
+          if (enc === undefined) throw new Error(`internal: no SIMD opcode for unop '${instr.op}'`);
           pushSrc();
           this.usesV128 = true;
-          w.byte(OP_PREFIX_0FD).u32(op[instr.op] ?? 0);
+          w.byte(enc.prefix).u32(enc.sub);
           this.endDst(instr, dst);
         } else if (instr.wasm === "i32" || instr.wasm === "i64") {
           // The integer bit-count intrinsics (clz/ctz/popcnt): exactly one
@@ -749,57 +751,83 @@ return class extends Base {
       }
 
       case "simdSplat": {
-        // One scalar broadcast into all four lanes (0xFD 17/19) — or, when
-        // the plan serves a constant at the operand, the whole vector as one
-        // `v128.const` literal: the lane value replicated (little-endian)
-        // across the sixteen payload bytes. The two spellings answer the
-        // same vector; the literal is one instruction instead of two and
-        // every consumer reads it as data (the engines constant-fold
-        // through it on every tier).
+        // One scalar broadcast into every lane (0xFD 15..20 per family) —
+        // or, when the plan serves a constant at the operand, the whole
+        // vector as one `v128.const` literal: the lane value replicated
+        // (little-endian) across the sixteen payload bytes. The two
+        // spellings answer the same vector; the literal is one instruction
+        // instead of two and every consumer reads it as data (the engines
+        // constant-fold through it on every tier).
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
         const use = this.constAt(instr, instr.src);
-        const scalarWasm = instr.lanes === "f32x4" ? "f32" : "i32";
+        const scalarWasm =
+          instr.lanes === "f32x4" ? "f32" : instr.lanes === "f64x2" ? "f64" : instr.lanes === "i64x2" ? "i64" : "i32";
         if (use !== undefined && use.constInstr.wasm === scalarWasm) {
           const value = use.constInstr.value;
           this.usesV128 = true;
           w.byte(OP_PREFIX_0FD).u32(SUB_V128_CONST);
-          if (instr.lanes === "f32x4") {
-            const f = Number(value);
-            w.f32(f).f32(f).f32(f).f32(f);
-          } else {
-            const bits = Number(value) >>> 0;
-            w.rawU32(bits).rawU32(bits).rawU32(bits).rawU32(bits);
+          switch (instr.lanes) {
+            case "f32x4": {
+              const f = Number(value);
+              w.f32(f).f32(f).f32(f).f32(f);
+              break;
+            }
+            case "f64x2": {
+              const f = Number(value);
+              w.f64(f).f64(f);
+              break;
+            }
+            case "i64x2": {
+              const bits = BigInt(value) & 0xffffffffffffffffn;
+              w.u64(bits).u64(bits);
+              break;
+            }
+            case "i16x8": {
+              const v = Number(value) & 0xffff;
+              for (let i = 0; i < 8; i++) w.byte(v & 0xff).byte((v >>> 8) & 0xff);
+              break;
+            }
+            case "i8x16": {
+              const v = Number(value) & 0xff;
+              for (let i = 0; i < 16; i++) w.byte(v);
+              break;
+            }
+            default: {
+              const bits = Number(value) >>> 0;
+              w.rawU32(bits).rawU32(bits).rawU32(bits).rawU32(bits);
+            }
           }
           this.endDst(instr, dst);
           return;
         }
         this.pushOperand(instr, instr.src, false);
         this.usesV128 = true;
-        w.byte(OP_PREFIX_0FD).u32(instr.lanes === "f32x4" ? SUB_F32X4_SPLAT : SUB_I32X4_SPLAT);
+        const splat = simdSplatEnc(instr.lanes);
+        w.byte(splat.prefix).u32(splat.sub);
         this.endDst(instr, dst);
         return;
       }
 
       case "simdExtractLane": {
         // One lane read as a scalar; the lane index rides the instruction
-        // (0xFD 27/31 + lane byte). The checker pinned it to 0..3.
+        // (0xFD 21..34 + lane byte per family). The checker pinned the index
+        // to the family's lane count.
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
         this.pushOperand(instr, instr.src, false);
         this.usesV128 = true;
-        w
-          .byte(OP_PREFIX_0FD)
-          .u32(instr.lanes === "f32x4" ? SUB_F32X4_EXTRACT_LANE : SUB_I32X4_EXTRACT_LANE)
-          .u32(instr.lane);
+        const enc = simdLaneOpEnc(instr.lanes, false, instr.ext);
+        w.byte(enc.prefix).u32(enc.sub).u32(instr.lane);
         this.endDst(instr, dst);
         return;
       }
 
       case "simdReplaceLane": {
-        // dst = src with one lane overwritten by a scalar (0xFD 28/32 + lane).
+        // dst = src with one lane overwritten by a scalar (0xFD + the
+        // family's replace opcode + lane byte).
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         const value = this.wIdx(instr.value);
@@ -807,10 +835,43 @@ return class extends Base {
         this.pushOperand(instr, instr.src, false);
         this.pushOperand(instr, instr.value, true);
         this.usesV128 = true;
-        w
-          .byte(OP_PREFIX_0FD)
-          .u32(instr.lanes === "f32x4" ? SUB_F32X4_REPLACE_LANE : SUB_I32X4_REPLACE_LANE)
-          .u32(instr.lane);
+        const enc = simdLaneOpEnc(instr.lanes, true);
+        w.byte(enc.prefix).u32(enc.sub).u32(instr.lane);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "simdBitSelect": {
+        // v128.bitselect (0xFD 82): (a & mask) | (b & ~mask), the lane-blind
+        // blend. The stack order is a, b, mask — the instruction pops mask
+        // first.
+        const dst = this.wIdx(instr.dst);
+        const a = this.wIdx(instr.a);
+        const b = this.wIdx(instr.b);
+        const mask = this.wIdx(instr.mask);
+        if (dst === undefined || a === undefined || b === undefined || mask === undefined) return;
+        this.pushOperand(instr, instr.a, false);
+        this.pushOperand(instr, instr.b, false);
+        this.pushOperand(instr, instr.mask, false);
+        this.usesV128 = true;
+        w.byte(OP_PREFIX_0FD).u32(SUB_V128_BITSELECT);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "simdShuffle": {
+        // i8x16.shuffle (0xFD 13): the sixteen source bytes picked by the
+        // sixteen compile-time lane immediates (the checker pinned each to
+        // 0..31).
+        const dst = this.wIdx(instr.dst);
+        const a = this.wIdx(instr.a);
+        const b = this.wIdx(instr.b);
+        if (dst === undefined || a === undefined || b === undefined) return;
+        this.pushOperand(instr, instr.a, false);
+        this.pushOperand(instr, instr.b, false);
+        this.usesV128 = true;
+        w.byte(OP_PREFIX_0FD).u32(SUB_I8X16_SHUFFLE);
+        for (const lane of instr.lanes) w.byte(lane);
         this.endDst(instr, dst);
         return;
       }

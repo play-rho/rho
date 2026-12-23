@@ -64,10 +64,12 @@ import {
   UnaryExpr,
   VariantPat,
   WhileStmt,
+  ConstParamDecl,
 } from "../ast.js";
 import { Diagnostic, DiagnosticExtra, MAX_DIAGNOSTICS, Span, makeError, makeWarning } from "../span.js";
 import {
   ArrayType,
+  ConstArgValue,
   DynType,
   EnumDef,
   EnumType,
@@ -271,6 +273,12 @@ export interface PendingFnInstance {
   decl: FnDecl;
   /** Concrete bindings for the declaration's type parameters. */
   bindings: Map<string, RhoType>;
+  /**
+   * The declaration's const-parameter bindings when it takes const
+   * parameters: parameter name -> the folded constant. Undefined when the
+   * declaration has none.
+   */
+  constBindings?: Map<string, ConstArgValue>;
   /** Set when this instance is a method: the concrete receiver type for `Self`. */
   selfType: RhoType | undefined;
   /**
@@ -799,6 +807,14 @@ export class Checker {
    * (`T` -> concrete type). Undefined outside generic instantiation contexts.
    */
   typeBindings: Map<string, RhoType> | undefined = undefined;
+  /**
+   * Const-parameter bindings of the generic body currently being resolved
+   * (`N` -> the folded constant): the same save/restore dance
+   * `typeBindings` runs, fed by the call site's explicit const arguments
+   * and by an instance's recorded const arguments at method
+   * materialization. Undefined outside generic instantiation contexts.
+   */
+  constBindings: Map<string, ConstArgValue> | undefined = undefined;
   /** Monomorphized function bodies waiting to be checked after top-level ones. */
   pendingInstances: PendingFnInstance[] = [];
   /** Nested generic-instantiation depth (types and instance bodies alike). */
@@ -1354,6 +1370,7 @@ export interface Checker {
     kind: "function" | "local" | "type" | "member",
   ): void;
   lintStructReferenceCycles(module: Module): void;
+  checkRealTimeFunctions(module: Module): void;
   pushScope(): void;
   popScope(): void;
   declareLocal(
@@ -1395,7 +1412,7 @@ export interface Checker {
   enumUnderCarryingVariant(head: string, variant: string): string | undefined;
   moduleNotAnEnumRow(name: string, variant?: string): string | undefined;
   checkGenericDecl(name: string, nameSpan: Span, typeParams: string[]): boolean;
-  validateTypeExprInScope(te: TypeExpr, params: string[], where: string, bounds?: TypeParamBound[]): void;
+  validateTypeExprInScope(te: TypeExpr, params: string[], where: string, bounds?: TypeParamBound[], constParams?: readonly string[]): void;
   requireParamsUsed(
     name: string,
     nameSpan: Span,
@@ -1475,19 +1492,19 @@ export interface Checker {
   indexEnumVariants(def: EnumDef): void;
   hasUserVariantNamed(name: string): boolean;
   variantVisibleInModule(def: EnumDef): boolean;
-  instantiateUserType(decl: StructDecl | EnumDecl, args: RhoType[], span: Span): RhoType;
+  instantiateUserType(decl: StructDecl | EnumDecl, args: RhoType[], span: Span, constArgs?: (ConstArgValue | undefined)[]): RhoType;
   fillStructInstantiation(decl: StructDecl, target: StructType, bindings: Map<string, RhoType>): void;
   fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void;
   instantiateGenericMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
   instantiateExtMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
-  matchingGenericImpls(base: string, args: RhoType[]): GenericImplEntry[];
+  matchingGenericImpls(base: string, args: RhoType[], constArgs?: (ConstArgValue | undefined)[]): GenericImplEntry[];
   declaringEntries(entries: GenericImplEntry[], methodName: string, span: Span, base: string): GenericImplEntry[];
   genericParamsOf(base: string): string[];
   materializedMethod(mangled: string, key: string, methodName: string, nameSpan: Span): FnSignature | undefined;
   ownerBoundsOf(template: MethodTemplate): { param: string; traits: { name: string; nameSpan: Span }[] }[];
   implHeaderSpelling(base: string, free: boolean[], fixed: (RhoType | undefined)[], params: string[]): string;
   implHeaderSpellingArgs(entry: GenericImplEntry, params: string[]): string;
-  validateOwnTypeParams(method: FnDecl, ownerParams: string[], ownerLabel: string): void;
+  validateOwnTypeParams(method: FnDecl, ownerParams: string[], ownerLabel: string, ownerConstParams?: readonly string[]): void;
   /** A generic method found with its own type parameters still open: the
    * call site infers them from its arguments, then materializes. */
   findMethodTemplate(
@@ -1501,8 +1518,26 @@ export interface Checker {
     span: Span,
     wantTrait?: string,
   ): FnSignature | undefined;
-  instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number): FnSignature;
+  instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number, constBindings?: Map<string, ConstArgValue>): FnSignature;
   processPendingInstances(): void;
+  /** The const-generic machinery (checker/const-args.ts): the declared
+   * scalar family of a `const` parameter, the constant-expression fold, and
+   * the positional resolution of a written argument list against a
+   * declaration's parameter list. */
+  constParamDeclOf(decl: { typeParams?: string[]; constParams?: ConstParamDecl[] }, paramName: string): ConstParamDecl | undefined;
+  constParamScalarType(declType: TypeExpr, span: Span, declName: string): PrimType | undefined;
+  foldConstArgExpr(expr: Expr, paramType: PrimType, span: Span, what: string): ConstArgValue | undefined;
+  constArgSpellable(name: string, span: Span, what: string): ConstArgValue | undefined;
+  resolveTypeArgSlots(
+    decl: { name: string; nameSpan: Span; typeParams?: string[]; constParams?: ConstParamDecl[] },
+    written: readonly TypeExpr[],
+    span: Span,
+    what: string,
+  ): { args: RhoType[]; constArgs: (ConstArgValue | undefined)[] } | undefined;
+  constParamNameSet(decl: { typeParams?: string[]; constParams?: ConstParamDecl[] }): Set<string>;
+  prependConstParamLets(clone: FnDecl, constBindings: Map<string, ConstArgValue> | undefined, constParams?: ConstParamDecl[]): void;
+  validateConstParams(decl: StructDecl | EnumDecl): void;
+  validateConstArgExpr(expr: Expr, params: string[], where: string): void;
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType;
   checkGenericFnCallInner(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType;
   variadicParamOf(params: readonly Param[]): Param | undefined;
@@ -1534,6 +1569,7 @@ export interface Checker {
   resolveTypeExprPartial(
     te: TypeExpr,
     bindings: Map<string, RhoType | undefined>,
+    constBindings?: Map<string, ConstArgValue>,
   ): RhoType | undefined;
   collectParamSignatures(params: Param[]): FnSignature["params"];
   collectExternSignature(decl: ExternDecl, ordinal: number): void;

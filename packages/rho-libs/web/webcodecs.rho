@@ -1652,13 +1652,11 @@ pub fn pipelineRun(
     return Result.Err(CodecErr.BadRequest);
   }
   let mut p = newPipeline(enc, keyEvery);
-  let mut i = 0;
-  while i < frames.len() {
+  for i in 0..frames.len() {
     match p.step(frames[i], process) {
       Result.Err(e) => return Result.Err(e),
       Result.Ok(_) => {},
     }
-    i += 1;
   }
   p.flush()
 }

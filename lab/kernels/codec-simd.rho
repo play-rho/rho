@@ -1,0 +1,33 @@
+// Lab kernel (item 96, i8x16 family): codec.rho's windowed twin.
+//
+// Sixteen bytes move per window: the mix is ONE i8x16.add_sat_u per sixteen
+// byte pairs. The checksum matches the scalar kernel bit-identically.
+
+fn main() -> i32 {
+  let n = 65536;
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
+  let mut s = 424242;
+  let mut i = 0;
+  while i < n {
+    s = s * 1664525 + 1013904223;
+    a.push((s >> 10) & 255);
+    b.push((s >> 20) & 255);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < n {
+    let va = a.loadI8x16(j);
+    let vb = b.loadI8x16(j);
+    a.storeI8x16(j, va.i8x16AddSatU(vb));
+    j += 16;
+  }
+  let mut acc = 0i64;
+  let mut k = 0;
+  while k < n {
+    acc += a.get(k) as i64;
+    k += 1;
+  }
+  println("${acc}");
+  0
+}

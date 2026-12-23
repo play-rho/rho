@@ -1,0 +1,6 @@
+// The .rho module the app imports: one pub fn whose type the app imports,
+// and whose value it never does — the bundler-shakeable glue's law (item
+// 104) says this app ships no wasm fetch.
+pub fn helper() -> i32 {
+  42
+}

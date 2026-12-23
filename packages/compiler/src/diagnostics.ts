@@ -1018,6 +1018,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0240",
+    name: "comptime-eval",
+    phase: "type checker",
+    family: "the comptime evaluation law",
+    summary:
+      "a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function), a reached construct the evaluator does not carry, an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's `[build.comptime]` steps or call-depth ceiling), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert)",
+    cause:
+      "the comptime prefix evaluates a pure function at compile time under a stated budget: the callee is a function this compile holds the source of, everything it reaches stays inside that world (no externs — the binary-package law — no I/O, no clocks), its arguments are the constant-expression family (literals, constants declared before it, the arithmetic over them), its computation runs on the language's pure data and control flow (locals, arrays, structs, tuples, enums, if/match/while/for, and the carried pure builtins), and every failure the runtime would trap on refuses instead — a constant has no runtime to trap in. Comptime constants evaluate in declaration order, so a callee reads only constants declared before its own",
+    fix:
+      "spell the callee as a plain function whose body this compile carries, keep its computation pure and inside the budgets (raise [build.comptime] max-steps or max-depth when the computation is genuinely large), pass only compile-time argument values, and replace the constructs the evaluator does not carry (closures, fn values, slices, `?`, maps and sets, string templates, variadic gathers) with the carried spellings; a call whose body is an extern or a binary package's function cannot evaluate — compute the value in source, or keep the call at runtime",
+    example:
+      "comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+    repro: {
+      source:
+        'extern "rho_clock" fn now() -> f64;\nconst T: f64 = comptime now();\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
     code: "E0241",
     name: "binary-dependency-link",
     phase: "type checker, project driver",
@@ -1037,7 +1055,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "E0241",
+    code: "E0242",
     name: "lib-instantiate-key",
     phase: "type checker",
     family: "[lib.instantiate] instantiation lists",
@@ -1055,7 +1073,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "E0242",
+    code: "E0243",
     name: "link-door-boundary",
     phase: "type checker",
     family: "the link door boundary",
@@ -1070,6 +1088,42 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source: "struct S { a: i32 }\nfn make[T](v: T) -> T { v }\nfn main() -> i32 { 0 }",
       libInstantiate: ["make[S]"],
+    },
+  },
+  {
+    code: "E0244",
+    name: "const-generic-argument",
+    phase: "type checker",
+    family: "const generic arguments",
+    summary:
+      "a `const` parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the `[3, 4]` of `Mat[3, 4]`, the length of `[f64; N]`) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero",
+    cause:
+      "a const argument is a compile-time VALUE the instantiation is built from: each distinct argument tuple is its own instance (the mangled key spells the value), so the argument must fold to one number the parameter's declared width holds — a literal, a `const` item, a `const` parameter of the enclosing declaration, or arithmetic over those. Nothing runtime-shaped can answer, a constant is never inferred from a call's arguments, and a float (or a string) has no value identity a type can pin",
+    fix:
+      "spell a constant expression of the parameter's declared type — an integer, bool or char literal, a `const` item, arithmetic over those — and declare the const parameter over an integer type, bool or char; a method takes the const parameter from the type its impl targets",
+    example:
+      "the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0244)",
+    repro: {
+      source:
+        'struct Row[const N: i32] { xs: [f64; N] }\nfn main() -> i32 {\n  let n = 4;\n  let r: Row[n] = Row { xs: [0.0; 4] };\n  return 0;\n}',
+    },
+  },
+  {
+    code: "E0245",
+    name: "real-time-allocation",
+    phase: "type checker",
+    family: "the real-time allocation law",
+    summary:
+      "a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function",
+    cause:
+      "`#[real_time]` states the audio-callback law: the audio thread runs the marked function against a deadline budget, and one allocation (or one buffer growth, or one linear-memory growth) can blow it — so the checker proves the whole transitive call graph allocation-free: every function's body is walked once for the direct heap shapes and the direct call edges (the same resolution records the lowering reads — the escape pass and the alloc-log's site table answer the same question from the IR side), dirtiness flows backwards along the edges in one bounded fixpoint, and the first site in source order that reaches an allocation is the refusal, located at that call and naming the allocating callee and the hops that reach it. An indirect call (a fn value, a dyn dispatch) refuses: the callee is a runtime choice no static proof can cover. An extern refuses: the host side is outside the proof. A clean cycle converges — recursion among allocation-free functions passes",
+    fix:
+      "make the refused callee allocate nothing (compute into preallocated buffers, return raw words, spell callbacks as named functions instead of closures), or drop the #[real_time] mark from the function that legitimately allocates — a mark that states a law the body cannot keep is the compiler's to refuse, not the reviewer's to catch",
+    example:
+      "#[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)",
+    repro: {
+      source:
+        "fn build() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs[0]\n}\n#[real_time]\nfn pull() -> i32 {\n  build()\n}\nfn main() -> i32 {\n  0\n}",
     },
   },
   {
@@ -1260,79 +1314,61 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "E0240",
-    name: "comptime-eval",
+    code: "W0211",
+    name: "redundant-widening-cast",
     phase: "type checker",
-    family: "the comptime evaluation law",
+    family: "redundant widening casts",
     summary:
-      "a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function), a reached construct the evaluator does not carry, an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's `[build.comptime]` steps or call-depth ceiling), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert)",
+      "a scalar cast the implicit widening absorbs: the value already widens to (or already carries) the cast's target where it flows, so the written `as` spells a conversion the language inserts for free",
     cause:
-      "the comptime prefix evaluates a pure function at compile time under a stated budget: the callee is a function this compile holds the source of, everything it reaches stays inside that world (no externs — the binary-package law — no I/O, no clocks), its arguments are the constant-expression family (literals, constants declared before it, the arithmetic over them), its computation runs on the language's pure data and control flow (locals, arrays, structs, tuples, enums, if/match/while/for, and the carried pure builtins), and every failure the runtime would trap on refuses instead — a constant has no runtime to trap in. Comptime constants evaluate in declaration order, so a callee reads only constants declared before its own",
+      "the program writes `expr as T` at a consumption the checker proved absorbs the removal — a slot the value flows into (a let, an assignment, an argument, a return, a struct field, an index) whose type takes the operand's type through the lossless widening lattice (byte→i32→i64, byte→i64, f32→f64), the operand of a binary operator or comparison whose common width the lattice already supplies without the cast, or an identity cast on a type the slot matches exactly. A pair of casts each redundant only while the OTHER holds the operator's width is not reported (`a as i64 + b as i64` over i32 operands runs in i64 only because both casts are written — removing both would re-type the operator, silently where the narrower form still compiles); the same holds for a cast the sibling literal's adaptation leaned on, and for a shift's width-bearing left cast. An overload call's argument never reports: there the written cast is resolution-bearing (it picks the member), so its removal changes the call",
     fix:
-      "spell the callee as a plain function whose body this compile carries, keep its computation pure and inside the budgets (raise [build.comptime] max-steps or max-depth when the computation is genuinely large), pass only compile-time argument values, and replace the constructs the evaluator does not carry (closures, fn values, slices, `?`, maps and sets, string templates, variadic gathers) with the carried spellings; a call whose body is an extern or a binary package's function cannot evaluate — compute the value in source, or keep the call at runtime",
+      "remove the cast — write the value alone; `rho lint --fix` and the LSP's quick fix delete the `as T` text (a fix whose region carries a comment is reported without one)",
     example:
-      "comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+      "cast to 'i64' is redundant: 'i32' widens to 'i64' implicitly (remove ' as i64'; the language inserts the widening where the value flows)",
     repro: {
       source:
-        'extern "rho_clock" fn now() -> f64;\nconst T: f64 = comptime now();\nfn main() -> i32 { 0 }',
+        "fn take(v: i64) -> i64 { v }\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  0\n}",
+      lint: true,
     },
   },
   {
-    code: "E0241",
-    name: "binary-dependency-link",
-    phase: "type checker, project driver",
-    family: "binary dependency link surfaces",
+    code: "W0212",
+    name: "manual-unwrap-or",
+    phase: "style lint",
+    family: "manual unwrap-or matches",
     summary:
-      "a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship",
+      "a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand",
     cause:
-      "a binary dependency offers its surface only through its own `rho_abi` section's link record — the doors it shipped, each keyed by a signature content hash — and only the instantiations its rho.toml listed under `[lib.instantiate]` exist as doors; a module without the record is not a linkable package, and a call whose instantiation was never listed has no door to bind",
+      "the checker resolved the match over the builtin Option or Result with exactly two unguarded arms — the carrying variant (`Some`/`Ok`, qualified or bare) binding its payload and answering that binding bare, the absent variant (`None`, or `Err` with a `_` payload) answering a plain-value fallback (a literal, a name read, a field read, a tuple or array of those). The method form spells the same law in one call, and the type truth is the checker's own: a user enum with `Some`-spelled variants never records, because there `unwrapOr` does not exist. A computed fallback never reports: the method evaluates its argument on every call while the match evaluates it only on the absent arm, so a call, an index, arithmetic or an early-returning block would change behavior. Guards, third arms, and an `Err(e)` payload the fallback names are not the shape and stay silent. The lint rides `rho lint` and the language server, never a plain compile",
     fix:
-      "rebuild the dependency with `rho build --lib` (a linked package always ships the section and the record), or — for a generic call — depend on the package's sources so the instantiation compiles into your program, or ask its owner to list the instantiation under `[lib.instantiate]` in its rho.toml and rebuild",
+      "write `o.unwrapOr(d)` — the method answers the payload on the carrying variant and the fallback otherwise; `rho lint --fix` rewrites the match when the fallback is a plain value (the receiver is grouped when its own top level binds looser than the method call, and a fix whose deleted region carries a comment is reported without one). A shape the fix cannot rewrite honestly is recorded as a deliberate keep in a `lint-keeps.toml` beside the linted tree — `rho lint` honors the file, refuses stale entries, and every keep is named there",
     example:
-      "the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'",
+      "match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write 'take(3).unwrapOr(d)' instead; 'rho lint --fix' rewrites it)",
     repro: {
-      source: 'import "image";\nfn main() -> i32 { 0 }',
-      files: {},
-      linkDeps: [{ name: "image", wasm: new Uint8Array(0) }],
+      source:
+        "fn take(v: i32) -> Option[i32] {\n  if v > 0 { Option.Some(v) } else { Option.None }\n}\n\nfn main() -> i32 {\n  let v = match take(3) {\n    Option.Some(x) => x,\n    Option.None => 0,\n  };\n  v\n}",
+      lint: true,
     },
   },
   {
-    code: "E0242",
-    name: "lib-instantiate-key",
+    code: "W0213",
+    name: "unknown-build-define",
     phase: "type checker",
-    family: "[lib.instantiate] instantiation lists",
+    family: "unknown build-time overrides",
     summary:
-      "a `[lib.instantiate]` key that is not an instantiation spelling of this package: not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve",
+      "a build-time constant override — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` — naming a constant the program does not declare: the value compiles nowhere, so the build silently misses what it asked for",
     cause:
-      "each listed key seeds one compiled instantiation of a generic function the package ships, marked with its `$name` link door — so a key must spell a generic item the package declares with exactly as many type arguments as it declares, each argument resolving as a rho type of the package; anything else has no instantiation to compile and no door to write",
+      "the build's override table carries a key no `const` in the compiled program answers — a typo in the name, a constant that moved or was renamed, or a constant of another module spelled without its qualified name (the merged program's key is the constant's name as the program sees it: plain in the root file, `module.Name` for an imported unit's items)",
     fix:
-      "spell the key as the item's name with its type arguments in brackets (`map[i32]`, `Pair[i32, string]`) naming a generic function of the package with the matching arity, or drop the key",
+      "check the spelling against the constant's declaration — another module's constant is spelled qualified (`vector.SCALE`) — or drop the override; the warning names the key once and the compile succeeds with every declared constant at its own value",
     example:
-      "the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key",
+      "build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override",
     repro: {
-      source: "fn main() -> i32 { 0 }",
-      libInstantiate: ["map[i32]"],
+      source: "const RELEASE: i32 = 0;\nfn main() -> i32 { RELEASE }",
+      define: { GIT_HASH: "abc1234" },
     },
   },
-  {
-    code: "E0243",
-    name: "link-door-boundary",
-    phase: "type checker",
-    family: "the link door boundary",
-    summary:
-      "a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)",
-    cause:
-      "a link door's signature is what the two modules agree on at the link (the section's signature content hash), and the boundary set is exactly the kinds a shared-heap call hands over raw; a user struct, a fn value or any other composite has no door spelling (a fn value would be called through a table the two modules do not share — the handle wave's business), so an instantiation whose parameter or return carries one cannot ship a door",
-    fix:
-      "drop the parameter (or spell the value as a boundary kind), or drop the key — the consumer that needs the composite crosses the host export surface instead, not a link door",
-    example:
-      "the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key",
-    repro: {
-      source: "struct S { a: i32 }\nfn make[T](v: T) -> T { v }\nfn main() -> i32 { 0 }",
-      libInstantiate: ["make[S]"],
-    },
-  },
-
 ];
 
 /**
@@ -1381,8 +1417,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary) and the next checker family takes the table's next code",
-    next: "E0244",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law) and the next checker family takes the table's next code",
+    next: "E0246",
   },
   {
     prefix: "E03",

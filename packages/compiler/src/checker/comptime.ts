@@ -1282,6 +1282,14 @@ class ComptimeEngine {
           "matched a slice pattern, which the compile-time evaluator does not carry — a comptime callee matches fixed shapes, variants and literals",
           span,
         );
+      case "typedBind":
+        // The downcast arm reads the box's vtable base slot — a runtime
+        // identity the evaluator carries no value of (a comptime value is
+        // never a trait object), so the answer is not a compile-time fact.
+        throw new ComptimeAbort(
+          "matched a downcast arm, which the compile-time evaluator does not carry — a dyn box's concrete type is a runtime question",
+          span,
+        );
       case "guarded":
         return this.matchPattern(info.inner, value, bindings, span);
     }

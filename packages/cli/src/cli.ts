@@ -119,7 +119,7 @@ import {
   compile as compilerCompile,
 } from "@play-rho/compiler";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
-import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
+import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
 import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
 import { manifestTextOf, writeStandaloneDeclarations } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
@@ -1435,6 +1435,7 @@ function resolveBuildOptions(
     ...(initialPages !== undefined ? { initialPages } : {}),
     ...(fixedMemory ? { fixedMemory: true } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
+    ...(base.sharedRegionBytes !== undefined ? { sharedRegionBytes: base.sharedRegionBytes } : {}),
     ...(rawStackBudget !== undefined ? { stackBudget: rawStackBudget === 0 ? false : rawStackBudget } : {}),
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
     ...(base.features !== undefined ? { features: base.features } : {}),
@@ -2514,7 +2515,21 @@ type MainRun =
       instance: WebAssembly.Instance;
     }
   | { ok: false; kind: "imports"; reason: string }
-  | { ok: false; kind: "workers"; reason: string; instance?: WebAssembly.Instance }
+  | {
+      ok: false;
+      kind: "workers";
+      reason: string;
+      instance?: WebAssembly.Instance;
+      /**
+       * The trap record each failing worker read AT TRAP TIME from its own
+       * instance (the record the lowering fills before the wasm trap
+       * unwound), carried per worker so the caller's report locates each
+       * failure the way main's traps render. A worker whose trap was not a
+       * checked failure (the engine's own stack overflow, say) carries no
+       * record, and its verdict names the engine's raw text.
+       */
+      traps?: { id: number; trap: TrapRecord }[];
+    }
   | {
       ok: false;
       kind: "trap";
@@ -3578,22 +3593,40 @@ async function runMainBytes(
   const verdicts = await Promise.all(
     pool.map(
       (w) =>
-        new Promise<{ ok: boolean; message?: string }>((resolve) => {
-          w.on("message", (m) => resolve(m));
-          w.on("error", (e) => resolve({ ok: false, message: String(e) }));
-          w.on("exit", (code) =>
-            resolve(code === 0 ? { ok: true } : { ok: false, message: `worker exited with status ${code}` }),
-          );
-        }),
+        new Promise<{ ok: boolean; message?: string; trap?: { kind: number; index: number; length: number; offset: number } }>(
+          (resolve) => {
+            w.on("message", (m) => resolve(m));
+            w.on("error", (e) => resolve({ ok: false, message: String(e) }));
+            w.on("exit", (code) =>
+              resolve(code === 0 ? { ok: true } : { ok: false, message: `worker exited with status ${code}` }),
+            );
+          },
+        ),
     ),
   );
   const failed = verdicts.filter((v) => !v.ok);
   if (failed.length > 0) {
+    // Each failing worker's own record, read at trap time (the verdict's
+    // `trap` field): the caller renders it the way main's traps render,
+    // located against the compile's sources. A verdict without a record
+    // keeps the engine's raw text — the honest answer for a trap no
+    // checked path filled.
+    const traps = failed.flatMap((v) =>
+      v.trap !== undefined && v.trap.kind !== 0
+        ? [
+            {
+              id: verdicts.indexOf(v),
+              trap: v.trap as TrapRecord,
+            },
+          ]
+        : [],
+    );
     return {
       ok: false,
       kind: "workers",
       reason: failed.map((v) => v.message ?? "worker failed").join("; "),
       instance,
+      ...(traps.length > 0 ? { traps } : {}),
     };
   }
   return mainRun;
@@ -5856,6 +5889,20 @@ async function runCommand(): Promise<void> {
         console.error("error: the compiler produced no build report");
         process.exit(1);
       }
+      // `--report=why:<symbol>` is the size analyzer's one-item question:
+      // the chain of reasons the build kept that item, nothing else. It
+      // reads the same report sink (the build itself is unchanged — the
+      // bytes, the report and every other consumer are identical), prints
+      // to stdout, and skips the whole-report render and the comparison.
+      if (reportValue.startsWith("why:")) {
+        const symbol = reportValue.slice("why:".length);
+        if (symbol === "") {
+          console.error("error: --report=why: names no symbol — spell the function's IR name (or unit/leaf form, e.g. why:std/json.parse)");
+          process.exit(1);
+        }
+        console.log(renderWhyReport(report, symbol));
+        process.exit(0);
+      }
       // The comparison reads the previous report BEFORE this build's text
       // lands (when both name the same file, the deltas are over the file's
       // old contents).
@@ -6396,9 +6443,16 @@ async function runCommand(): Promise<void> {
       } else if (run.kind === "workers") {
         // The threads pool refused or a worker failed: the reason names the
         // missing feature, the missing workerMain entry, or the worker's own
-        // trap text. Nothing else prints — the pool's stdout discipline is
-        // the main thread's, and a failed main already said its part.
-        console.error(`error: module '${label}' ${run.reason}`);
+        // trap text — and a worker whose verdict carries its own trap
+        // record renders the way main's traps render, located against the
+        // compile's sources. Nothing else prints — the pool's stdout
+        // discipline is the main thread's, and a failed main already said
+        // its part.
+        const located = (run.traps ?? [])
+          .map(({ id, trap }) => `worker ${id}: ${trapMessage(trap, project, label)}`)
+          .join("\n");
+        const suffix = located !== "" ? `\n${located}` : "";
+        console.error(`error: module '${label}' ${run.reason}${suffix}`);
         if (failedLeak !== undefined) console.error(failedLeak);
       } else {
         // The imports shortfall and the no-main case: no module ran, so no

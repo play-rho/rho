@@ -61,7 +61,7 @@ import {
   RHO_BUILTIN_TRAITS,
   RHO_BUILTIN_TYPES,
 } from "@play-rho/compiler/builtins-doc";
-import { formatConstDefault, type FnDecl } from "@play-rho/compiler";
+import { formatConstArgExpr, formatConstDefault, type FnDecl } from "@play-rho/compiler";
 import { type ResolvedBuiltinMethod } from "@play-rho/compiler/builtins-doc";
 import { existsSync, readFileSync, readdirSync, type Dirent } from "node:fs";
 import { join } from "node:path";
@@ -199,8 +199,13 @@ function typeText(t: TypeExpr): string {
     case "TupleTypeExpr":
       return `(${t.elems.map(typeText).join(", ")})`;
     case "ArrayTypeExpr":
-      // The fixed-array type prints exactly as the formatter prints it.
+      // The fixed-array type prints exactly as the formatter prints it — a
+      // constant-expression length spelling the expression back.
+      if (t.lengthExpr !== undefined) return `[${typeText(t.elem)}; ${formatConstArgExpr(t.lengthExpr)}]`;
       return `[${typeText(t.elem)}; ${t.lengthText}]`;
+    case "ConstArgTypeExpr":
+      // A constant at a type-argument slot prints its expression back.
+      return formatConstArgExpr(t.expr);
     case "ErrorType":
       return "_";
   }
