@@ -99,6 +99,37 @@ function compileReported(source: string): { wasm: Uint8Array; report: EmitReport
   return { wasm: result.wasm, report: sink.report };
 }
 
+describe("string pool: the content-keyed interning", () => {
+  it("identical literals across two units emit once", () => {
+    // Sub-item 2's law (item 104): interning is keyed by content, so the
+    // same text lowered from two units — or mentioned twice — lays one
+    // object in the pool. The walk has held this since the pool's first
+    // landing; the pin keeps it.
+    const mainSource = `import "lib" as l;\nfn main() -> i32 {\n  println(l.a());\n  println("same-literal-text");\n  l.a().len()\n}\n`;
+    const libSource = `pub fn a() -> string {\n  "same-literal-text"\n}\n`;
+    const sink: { report?: EmitReport } = {};
+    const result = compileProject(mainSource, {
+      path: "proj/main.rho",
+      resolve: (p) => (p === "lib.rho" ? libSource : null),
+      build: { onReport: (r) => (sink.report = r) },
+    });
+    assert.ok(result.result.ok, `the project must compile: ${result.result.diagnostics[0]?.message ?? ""}`);
+    assert.ok(sink.report !== undefined);
+    // Three mentions (the lib fn's, main's let and main's println would be
+    // two spellings) over ONE object: 24-byte header + 17 bytes, 4-padded.
+    assert.equal(sink.report.stringPoolEntries, 1);
+    assert.equal(sink.report.stringPoolBytes, 44);
+  });
+
+  it("identical literals within one file emit once", () => {
+    const { report } = compileReported(
+      `fn main() -> i32 {\n  let a = "same-literal-text";\n  let b = "same-literal-text";\n  a.len()\n}\n`,
+    );
+    assert.equal(report.stringPoolEntries, 1);
+    assert.equal(report.stringPoolBytes, 44);
+  });
+});
+
 describe("tree shaking: the string pool's reachability", () => {
   it("an unused import's literals are gone from the section", async () => {
     // The library unit's uncalled `pub fn` is no export root (a project's
