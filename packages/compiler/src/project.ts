@@ -2547,24 +2547,25 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       coreRanges.push({ start: info.base, end: info.base + info.source.length });
     }
   }
-  // The WASI seam's reach: the two std files whose sources declare
-  // preview1's fd and path functions (the WASI seam's host surface). The
-  // checker resolves the raw bootstrap vocabulary at these sites too, so
-  // the seam units compose iovecs and result cells over their own scratch
-  // buffers. Only those two names, only under a std root: a user file of
-  // the same basename resolves nothing raw.
+  // The WASI seam's reach: the std files whose sources declare preview1's
+  // fd and path functions (the WASI seam's host surface) and the blocking
+  // wait's own unit. The checker resolves the raw bootstrap vocabulary at
+  // these sites too, so the seam units compose iovecs, subscription and
+  // event records and result cells over their own scratch buffers. Only
+  // those names, only under a std root: a user file of the same basename
+  // resolves nothing raw.
   const seamRanges: { start: number; end: number }[] = [];
   if (stdRoots.length > 0) {
     for (const info of state.order) {
-      // The two seam file names, under a directory the std root names —
+      // The seam file names, under a directory the std root names —
       // matched by SUFFIX so the display spelling's shape (absolute,
       // relative, or through a node_modules symlink) cannot hide the file:
       // the roots normalize to their own basename, and the file must carry
       // `std/<name>.rho` as its tail. A user file of the same basename
       // under a `std`-named folder of its own resolves nothing raw — the
-      // seam law's reach is the std tree's two seam units.
+      // seam law's reach is the std tree's four seam units.
       const p = info.path.replace(/\\/g, "/");
-      const seamFile = p.endsWith("/stream.rho") || p.endsWith("/fs.rho")
+      const seamFile = p.endsWith("/stream.rho") || p.endsWith("/fs.rho") || p.endsWith("/clock.rho") || p.endsWith("/net.rho")
         ? p.slice(p.lastIndexOf("/") + 1)
         : undefined;
       if (seamFile === undefined) continue;

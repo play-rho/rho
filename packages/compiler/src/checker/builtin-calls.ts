@@ -530,15 +530,16 @@ return class extends Base {
     // stores, the trap record's writer, the RC layer's own entry points,
     // and the seam's address primitive) resolves at a site inside the core
     // route — the runtime's own rho source — or at a WASI-seam site: the
-    // two std units whose sources declare preview1's fd and path functions
-    // (std/stream and std/fs; the seam units). Everywhere else
+    // std units whose sources declare the host seam's raw functions
+    // (std/stream and std/fs's fd and path functions, std/clock's blocking
+    // wait, std/net's socket spans; the seam units). Everywhere else
     // there is no user-surface twin to name: these are implementer
     // primitives, the vocabulary the bootstrap core and the seam units are
     // spelled over, and the refusal is the plain unknown-name voice with
     // the route named.
     if (CORE_ONLY_PRIMITIVES.has(name) && !this.isCoreSite(expr.span) && !this.isSeamSite(expr.span)) {
       this.error(
-        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/) and the WASI seam units (std/stream, std/fs)`,
+        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/) and the WASI seam units (std/stream, std/fs, std/clock, std/net)`,
         expr.callee.span,
         "E0205",
       );

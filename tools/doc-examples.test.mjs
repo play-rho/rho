@@ -55,6 +55,7 @@ import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
 import { unitComposite, unitNames } from "./package-catalog.mjs";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
+import { pollOneoffShim } from "./std-test-shared.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "std");
@@ -130,6 +131,55 @@ const EXAMPLE_FILES = [
     .sort()
     .map((f) => join("lab", "kernels", "bench", f)),
 ];
+
+/**
+ * The recorded `rho_net` peer, the doc fences' scripted connection — the
+ * serial ports' recorded-replay shape, one conversation: the fence's
+ * connect to the peer succeeds (any other address answers the negated
+ * ECONNREFUSED), its send is taken whole, the receive serves the reply
+ * line then the clean end, the close answers 0. A connection is live —
+ * no host invents one — so the group binds only what a recorded peer can
+ * honestly serve, and the fences that show the error path pin the
+ * refusal's exact errno beside it. Null when the block names no rho_net
+ * function.
+ */
+function recordedNetBinding(wasm) {
+  const netImports = WebAssembly.Module.imports(
+    // The same ArrayBuffer-backed re-wrap instantiateRho does.
+    new WebAssembly.Module(new Uint8Array(wasm.buffer, wasm.byteOffset, wasm.byteLength)),
+  ).filter((imp) => imp.kind === "function" && imp.module === "rho_net");
+  if (netImports.length === 0) return null;
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let instance_ = null;
+  const memory = () => instance_.exports.memory;
+  let stage = encoder.encode("first reply line\n");
+  const table = {
+    netConnectHost: (addrPtr, addrLen, _port) => {
+      const addr = decoder.decode(new Uint8Array(memory().buffer, addrPtr, addrLen));
+      return addr === "127.0.0.1" ? 1n : -111n;
+    },
+    netSendHost: (_fd, _ptr, len) => len,
+    netRecvHost: (_fd, ptr, len) => {
+      const take = Math.min(len, stage.length);
+      new Uint8Array(memory().buffer, ptr, len).set(stage.subarray(0, take));
+      stage = stage.subarray(take);
+      return take;
+    },
+    netCloseHost: () => 0,
+  };
+  const group = {};
+  for (const imp of netImports) {
+    const plain = imp.name.slice(imp.name.lastIndexOf(".") + 1);
+    if (Object.hasOwn(table, plain)) group[imp.name] = table[plain];
+  }
+  return {
+    imports: { rho_net: group },
+    attach(instance) {
+      instance_ = instance;
+    },
+  };
+}
 
 /** One compile+run of a doc block: the block must work as written, ending leak-free. */
 async function runDocBlock(file, block) {
@@ -215,6 +265,8 @@ async function runDocBlock(file, block) {
     ...(streamBinding?.imports ?? {}),
     ...(wasiBinding?.imports ?? {}),
   };
+  const netBinding = recordedNetBinding(compiled.wasm);
+  if (netBinding !== null) groups.rho_net = netBinding.imports.rho_net;
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
     compiled.wasm.slice(),
@@ -222,6 +274,7 @@ async function runDocBlock(file, block) {
     undefined,
     imports,
   );
+  netBinding?.attach(instance);
   canvasBinding?.attach(instance);
   audioBinding?.attach(instance);
   serialBinding?.attach(instance);
@@ -393,18 +446,28 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       const webcodecsBinding = rhoWebcodecsGroupFor(project.result.wasm, replayEncoderMaker(loadWebcodecsTranscripts()));
       const webglBinding = rhoWebglGroupFor(project.result.wasm, replayContextMaker(loadWebglTranscripts()));
       const webgpuBinding = rhoWebgpuGroupFor(project.result.wasm, replayDeviceMakerForWebgpu(loadWebgpuTranscripts()));
+      // The poll tier's wait binds the way the process host does (the
+      // time suite's clock.sleep check blocks on it); the memory box
+      // fills between instantiate and main, the only moment the wait's
+      // calls can arrive. The clock group binds the same way the drivers'
+      // runner binds it — the time suite's monotonic laws read the host
+      // clock.
+      const pollMemory = { memory: undefined };
       const groups = {
+        ...(rhoClockGroupFor(project.result.wasm) ?? {}),
         ...(serialBinding?.imports ?? {}),
         ...(webcodecsBinding?.imports ?? {}),
         ...(webglBinding?.imports ?? {}),
         ...(webgpuBinding?.imports ?? {}),
+        wasi_snapshot_preview1: { poll_oneoff: pollOneoffShim(pollMemory) },
       };
       const instance = await instantiateRho(
         project.result.wasm.slice(),
         () => {},
         undefined,
-        Object.keys(groups).length > 0 ? { imports: groups } : undefined,
+        { imports: groups },
       );
+      pollMemory.memory = instance.exports.memory;
       serialBinding?.attach(instance);
       webcodecsBinding?.attach(instance);
       webglBinding?.attach(instance);
@@ -545,5 +608,67 @@ describe("the one doc example a rho test run cannot host pins its laws here", ()
       "true\ntrue\nsum\n5000\n",
       "the bench example's laws drifted — min >= 0 <= median, the name, and the requested work",
     );
+  });
+
+  it("std/net's example answers over a scripted peer: the reply line, the sent bytes, clean end", async () => {
+    // net.connect reads the rho_net group, which no plain host binds — a
+    // socket is a live connection no host invents — so the example's
+    // exact output pins here, against the scripted peer the way every
+    // recorded device pins beside the fences it serves. The fence sends
+    // one line, reads the peer's first reply line through io.readLine
+    // (the trait layer is the seam), closes, and prints what the peer
+    // answered.
+    const source = readFileSync(join(STD_DIR, "net.rho"), "utf8");
+    const blocks = docBlocksOf(source);
+    assert.equal(blocks.length, 1, "std/net carries exactly one doc example");
+    const file = { kind: "std", unit: "net", stdDir: STD_DIR, label: "std/net.rho" };
+    const plan = docCompilePlan(blocks[0], file);
+    const compiled = compile(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
+    assert.equal(compiled.ok, true, compiled.ok ? "" : compiled.diagnostics.map((d) => d.message).join("\n"));
+    const stdout = { text: "" };
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    let instance = null;
+    const memory = () => instance.exports.memory;
+    let stage = encoder.encode("first reply line\nsecond\n");
+    const sent = [];
+    const table = {
+      netConnectHost: (addrPtr, addrLen, port) => {
+        const addr = decoder.decode(new Uint8Array(memory().buffer, addrPtr, addrLen));
+        if (addr !== "127.0.0.1" || port !== 8080) return -111n;
+        return 4242n;
+      },
+      netSendHost: (_fd, ptr, len) => {
+        sent.push(decoder.decode(new Uint8Array(memory().buffer, ptr, len)));
+        return len;
+      },
+      netRecvHost: (_fd, ptr, len) => {
+        const take = Math.min(len, stage.length);
+        new Uint8Array(memory().buffer, ptr, len).set(stage.subarray(0, take));
+        stage = stage.subarray(take);
+        return take;
+      },
+      netCloseHost: () => 0,
+    };
+    const group = {};
+    for (const imp of WebAssembly.Module.imports(
+      new WebAssembly.Module(new Uint8Array(compiled.wasm.buffer, compiled.wasm.byteOffset, compiled.wasm.byteLength)),
+    )) {
+      if (imp.kind !== "function" || imp.module !== "rho_net") continue;
+      const plain = imp.name.slice(imp.name.lastIndexOf(".") + 1);
+      if (Object.hasOwn(table, plain)) group[imp.name] = table[plain];
+    }
+    instance = await instantiateRho(
+      compiled.wasm.slice(),
+      (chunk) => {
+        stdout.text += chunk;
+      },
+      undefined,
+      { imports: { rho_net: group } },
+    );
+    assert.equal(instance.exports.main(), 0, "the example's own exit status");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the run must end leak-free");
+    assert.equal(stdout.text, "peer: first reply line\n", "the example's exact output drifted");
+    assert.deepEqual(sent, ["hello\n"], "the peer received exactly the fence's line");
   });
 });

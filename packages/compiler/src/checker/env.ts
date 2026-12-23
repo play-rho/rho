@@ -100,14 +100,15 @@ return class extends Base {
    */
   refuseWasiNeed(tier: WasiTierName, fn: string, subject: string, span: Span, dropClause = "drop the use"): void {
     if (this.wasiAllows(tier)) return;
-    const tierLabel = tier === "wasi-streams" ? "streams" : "fs";
-    const raise = tier === "wasi-streams" ? "'streams', 'fs' or 'full'" : "'fs' or 'full'";
+    const tierLabel = tier === "wasi-streams" ? "streams" : tier === "wasi-poll" ? "poll" : "fs";
+    const raise =
+      tier === "wasi-streams" ? "'streams', 'fs' or 'full'" : tier === "wasi-poll" ? "'full'" : "'fs' or 'full'";
     this.error(
       `${subject} needs the WASI ${tierLabel} tier ('${fn}') and this build's [host] wasi = "${this.hostWasi}" setting does not offer it — raise the key to ${raise}, or ${dropClause}`,
       span,
       "E0238",
       {
-        help: `the [host] wasi key lives in rho.toml ([host] wasi = "none" | "streams" | "fs" | "full"; the default "full" offers every tier) or the host's EmitOptions ({ host: { wasi } }) — preview1 is declared in exactly std/stream (fd 0/1/2) and std/fs (the file functions)`,
+        help: `the [host] wasi key lives in rho.toml ([host] wasi = "none" | "streams" | "fs" | "full"; the default "full" offers every tier) or the host's EmitOptions ({ host: { wasi } }) — preview1 is declared in exactly std/stream (fd 0/1/2), std/fs (the file functions) and std/clock (the blocking wait)`,
       },
     );
   }

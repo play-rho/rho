@@ -1,0 +1,185 @@
+/// net — the socket seam: a `Socket` is a `Reader`, a `Writer` and a
+/// `Closer` over one connection the host carries, and the connection comes
+/// from the `rho_net` extern namespace — the fourth face of the host seam,
+/// beside std/stream's fd 0/1/2, std/fs's files and std/clock's blocking
+/// wait. The trait layer is the seam and does not change: every generic
+/// free function over `std/io` (`readLine`, `readLines`, `readAll`,
+/// `writeAll`, `copy`) programs a socket exactly as it programs a file or
+/// a pipe.
+///
+/// THE HOST SURFACE. Four functions, all scalar, declared HERE and nowhere
+/// else — the length-then-bytes shape the raw seam speaks, so wasmtime's
+/// fixed forwarding module could serve the group and a host shim needs
+/// nothing but the instance's memory:
+/// - `netConnectHost(addrPtr, addrLen, port) -> i64` — the address's UTF-8
+///   bytes live in the module's memory at the span the call names (a lie
+///   anywhere answers the negated `EINVAL`); the answer is the connection
+///   handle, or the NEGATED errno (`io.ofErrno(-n)` maps it).
+/// - `netSendHost(fd, ptr, len) -> i32` — one send of the span's bytes;
+///   the answer is the count the connection took (a partial send is
+///   ordinary: `io.writeAll` loops), or the negated errno.
+/// - `netRecvHost(fd, ptr, len) -> i32` — one receive into the span; the
+///   answer is the count received, the clean `0` at the peer's end
+///   (exactly fd_read's end convention), or the negated errno.
+/// - `netCloseHost(fd) -> i32` — the handle closes; the answer is 0 or
+///   the errno. Closing twice is `BadFd`, closing a dead handle the same.
+///
+/// THE HOSTS. Sockets are live connections — no host invents one, so
+/// unlike the clock or the console there is NO default binding: a host
+/// that serves the group binds it (`rho run --extern rho_net=<module>`, an
+/// import object carrying `rho_net`, a test's scripted peer), and a host
+/// that binds none refuses the module at instantiate naming `rho_net` —
+/// the named refusal every host group keeps. The browser playground binds
+/// none: a socket program refuses there by name.
+///
+/// THE BUFFERED SHAPE. Reads stage through the socket's own 4 KiB block
+/// (one host receive fills it, the cursor serves slices — the same shape
+/// std/fs's `File` and std/stream's `Stdin` keep), so a line reader's many
+/// small asks cost one host call per 4 KiB, not per line. Writes are one
+/// send per call, unbuffered — compose `io.bufWriter` when the writes are
+/// many and small.
+///
+/// Deterministic behavior: the rho side is a thin composition over the
+/// host's four answers (no allocation beyond the buffers it owns); every
+/// refusal is an `IoError`, nothing traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/io";
+/// import "std/net";
+///
+/// fn main() -> i32 {
+///   // The trait layer is the seam: a socket's reader feeds the generic
+///   /// line reader exactly as a file's or stdin's would.
+///   let mut s = match net.connect("127.0.0.1", 8080) {
+///     Result.Ok(s) => s,
+///     Result.Err(e) => {
+///       eprintln("connect: ${io.errMsg(e)}");
+///       return 1;
+///     },
+///   };
+///   match io.writeAll(s, "hello\n".intoBytes()) {
+///     Result.Err(e) => eprintln("send: ${io.errMsg(e)}"),
+///     Result.Ok(_) => {},
+///   }
+///   match io.readLine(s) {
+///     Result.Ok(Option.Some(line)) => println("peer: ${line}"),
+///     Result.Ok(Option.None) => println("peer closed"),
+///     Result.Err(e) => eprintln("recv: ${io.errMsg(e)}"),
+///   }
+///   s.close();
+///   0
+/// }
+/// ```
+///
+/// Connects to the local peer, sends one line, prints the peer's first
+/// reply line; every refusal is an `IoError` naming its errno.
+
+import "io";
+
+// The rho_net group: the socket seam's four scalar functions, declared
+// here and nowhere else. Handles are i64 (the host's connection id); the
+// byte spans are (ptr, len) pairs into the module's own memory — the host
+// reads the connect address's bytes from the span and reads and writes
+// the send/receive buffers there, under the same span law every shim
+// keeps (a lie anywhere answers the negated EINVAL, never a host-side
+// fault escaping into the module call).
+extern "rho_net" fn netConnectHost(addrPtr: i32, addrLen: i32, port: i32) -> i64;
+
+extern "rho_net" fn netSendHost(fd: i64, ptr: i32, len: i32) -> i32;
+
+extern "rho_net" fn netRecvHost(fd: i64, ptr: i32, len: i32) -> i32;
+
+extern "rho_net" fn netCloseHost(fd: i64) -> i32;
+
+/// An open connection: one handle, the scratch and stage its reads share.
+/// The value is a reference — a copy of a `Socket` names the SAME
+/// connection; closing one closes what every copy names.
+pub struct Socket {
+  fd: i64,
+  stage: Bytes,
+  fill: i32,
+  pos: i32,
+  eof: bool,
+  closed: bool,
+}
+
+/// Connect to `addr:port` — the address the host resolves (an IP literal
+/// or a name the host's resolver carries). The answer is the connected
+/// socket, or the host's errno (`Refused`, `Access`, `Other` — whatever
+/// the connection failed with).
+pub fn connect(addr: string, port: i32) -> Result[Socket, io.IoError] {
+  let bytes = string.intoBytes(addr);
+  let fd = netConnectHost(raw_bytes_ptr(bytes), bytes.len(), port);
+  if fd < 0 {
+    return Result.Err(io.ofErrno((-fd) as i32));
+  }
+  Result.Ok(Socket { fd, stage: io.buffer(4096), fill: 0, pos: 0, eof: false, closed: false })
+}
+
+/// Reads served out of the 4 KiB stage one host receive filled; the
+/// peer's clean end is the `Ok(0)` and every later read answers it again.
+impl io.Reader for Socket {
+  fn read(mut self, mut buf: Bytes) -> Result[i32, io.IoError] {
+    if self.closed {
+      return Result.Err(io.IoError.BadFd);
+    }
+    if self.pos >= self.fill {
+      if self.eof {
+        return Result.Ok(0);
+      }
+      let n = netRecvHost(self.fd, raw_bytes_ptr(self.stage), self.stage.len());
+      if n < 0 {
+        return Result.Err(io.ofErrno(-n));
+      }
+      if n == 0 {
+        self.eof = true;
+        return Result.Ok(0);
+      }
+      self.fill = n;
+      self.pos = 0;
+    }
+    let left = self.fill - self.pos;
+    let take = if buf.len() < left { buf.len() } else { left };
+    let mut i = 0;
+    while i < take {
+      buf.set(i, self.stage[self.pos + i]);
+      i += 1;
+    }
+    self.pos += take;
+    Result.Ok(take)
+  }
+}
+
+/// Every write is one host send of the whole buffer; the answer count is
+/// what the connection took (a partial send is ordinary — `io.writeAll`
+/// loops), a refusal the connection's errno.
+impl io.Writer for Socket {
+  fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
+    if self.closed {
+      return Result.Err(io.IoError.BadFd);
+    }
+    let n = netSendHost(self.fd, raw_bytes_ptr(buf), buf.len());
+    if n < 0 {
+      return Result.Err(io.ofErrno(-n));
+    }
+    Result.Ok(n)
+  }
+}
+
+/// Closing releases the connection and refuses further reads and writes
+/// with `BadFd`; a double close answers `BadFd` too.
+impl io.Closer for Socket {
+  fn close(mut self) -> Result[unit, io.IoError] {
+    if self.closed {
+      return Result.Err(io.IoError.BadFd);
+    }
+    self.closed = true;
+    let err = netCloseHost(self.fd);
+    if err != 0 {
+      return Result.Err(io.ofErrno(err));
+    }
+    Result.Ok(())
+  }
+}

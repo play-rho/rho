@@ -69,7 +69,7 @@ column is the memory of the alternative, for the implementer only.
 | Deprecations | none before the freeze: the deprecated bare constructors and their lint are removed; the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
 | Variadics | `fn f(a: i32, rest: T...)` — homogeneous, last parameter, `rest: Array[T]`; a spread `f(prefix, xs...)` at the call site; `print`/`println`/`eprint`/`eprintln` are heterogeneous builtins of any arity, each argument through its own `Show`, space-separated, newline at the end (item 73) | `...args: T[]` heterogeneous user variadics — they need the `dynamic` value type (item 132); printf-style format functions — interpolation `"${x:08.2}"` is the format string and is compile-time checked |
 | Build-time constants | `const NAME: T = …;` may be overridden at build time: `rho build --set NAME=value`, `[build.define]` in `rho.toml`, `define` on every bundler plugin; the override is checked against the declared type; `--build-id` records a build identifier in `rho_abi` (item 86) | a separate `static`/`comptime` knob — a const is exactly the thing a build knows and a source cannot (git hash, build time, version) |
-| IO seams | four layers: the host surface (WASI preview1 `fd_*`/`path_*` declared only in `std/stream` and `std/fs` — 52's `streams`/`fs` tiers), the `std/io` traits (`Reader`, `Writer`, `Closer`, `Seek` — pure rho), the sources and sinks that implement them (`std/stream`, `std/fs`, `std/env`), and later `std/net`; a virtual, in-memory or network file system is a host shim of the same functions, never a language change (item 90) | a trait declared in the compiler — the pull-closure reader `binary/io` carries today is the shape traits replace; WASI preview2 in source — a packaging target (backlog) |
+| IO seams | four layers: the host surface (WASI preview1 declared only in the seam units — `std/stream` and `std/fs`'s `fd_*`/`path_*` functions, `std/clock`'s blocking wait; the `streams`/`fs`/`poll` tiers), the `std/io` traits (`Reader`, `Writer`, `Closer`, `Seek` — pure rho), the sources and sinks that implement them (`std/stream`, `std/fs`, `std/env`, and `std/net`'s sockets over the `rho_net` group); a virtual, in-memory or network file system is a host shim of the same functions, never a language change | a trait declared in the compiler — the pull-closure reader `binary/io` carries today is the shape traits replace; WASI preview2 in source — a packaging target (backlog) |
 | The JS boundary | `#[export]` on items, the export closure automatic, explicit mode per module (item 51); the generated glue imports its types from `@play-rho/runtime` (item 78) | a manifest `[exports]` table — the name belongs to the thing it names; per-module inline converters — every export re-implements the same wire protocol |
 | The ABI | a versioned specification, `spec/abi.md`; artifacts are plain wasm loadable without rho (item 52) | the emitted runtime as an undocumented detail; a rho-specific loading protocol |
 | ABI versioning | three numbers, never one: every npm package wears the toolchain's version (`@play-rho/runtime` included); `abiMajor.abiMinor` versions the `rho_abi` section and `coreMajor.coreMinor` the runtime core; the numbering restarts at 1.0 / 1.0 when the section gains its record grammar, an addition bumps a minor and never refuses at run time, a break bumps a major and refuses naming both numbers; the build-time check is the one place a minor refuses (items 125, 78; the plugins' gate stands) | one integer for the compiler, the section and the core — every addition refused every reader; a package major per ABI major — a toolchain patch would force a major release of every package |
@@ -78,7 +78,7 @@ column is the memory of the alternative, for the implementer only.
 | Trap and exit | a trap stops the call, never the instance: memory stays valid, the leak is counted and readable, and the host decides whether to continue; unwinding (defers and drops on the trap and exit paths) is a build mode; `exit` ends the process on a process host and throws `RhoExit` on an embedder or in a browser (items 127, 128, 129) | unwinding only — it needs the exception-handling proposal, so an engine without it would lose cleanup with no fallback; abort only — a trap leaks every resource a local holds, in every host; a process exit inside a library — a library must never end its host's process |
 | Packages | `@play-rho/core`, `@play-rho/std` and `@play-rho/runtime` are the toolchain's; everything else is `@rho-libs/<name>` with no prefix — a single-module package takes its module's name, a multi-module package its need's name; versions live only in `rho.toml`, sources carry no version lines (item 55) | `std-data`-style prefixes under the toolchain scope — the package name should say what it is for, and aliases already settle any clash |
 | core vs std | what the compiler emits calls to is core; what needs no import is core.builtins (rho source); what needs an import is std; environment services are declared externs or WASI (item 52) | Map/Set methods in std — `std = false` would disable the language's builtins |
-| Host surface | `[host] wasi = "none" \| "streams" \| "fs" \| "full"`; extern groups stay in source; a host that cannot serve a tier, a group or a capability refuses it **by name** — at instantiate, or at the call — and names the alternative (items 52, 90, 127) | implicit WASI — a module's needs are invisible until instantiation fails; a silent stub — the program would run against a host that answers nothing |
+| Host surface | `[host] wasi = "none" \| "streams" \| "fs" \| "full"`; extern groups stay in source; a host that cannot serve a tier, a group or a capability refuses it **by name** — at instantiate, or at the call — and names the alternative (items 52, 127) | implicit WASI — a module's needs are invisible until instantiation fails; a silent stub — the program would run against a host that answers nothing |
 | Export names | specification names fixed; `#[export]` names verbatim; link exports `$a…` (item 52) | one rule for all three — either the spec breaks or the user's API shrinks |
 | Mode and debug | one precedence in every host; vite keys on `NODE_ENV`, then `command`; release + debug warns, `strict` errors | manifest-only debug — the web development path never gets traps or a stack |
 | std in plugins | `std: true \| false`; std is a dependency and there is no `stdRoot` | a root to point at — contradicts the package model |
@@ -181,42 +181,6 @@ library has a page on the site; the capability page's host-group rows are
 unchanged.
 
 ## Runtime and system services
-
-### 90. The seams' browser faces and the network layer (slices b–c)
-
-**Why.** The traits (`std/io`), the two seam units (`std/stream`,
-`std/fs`) and the static hosts' bindings — wasmtime's native preview1,
-the CLI's `node:fs` shim, the wasmtime preopen, the named refusal where a
-host binds no shim — leave the browser without a door: the playground
-binds no stdio shim and no file system (a `stream.stdin()` or `std/fs`
-program cannot run there), no page has an Origin-Private File System shim
-to bind, `sleep` has no door (`poll_oneoff` is undeclared), and a socket
-has no reader or writer to program against.
-
-**Change.** The standing seam's remaining faces, bottom up:
-1. *The page shims.* The browser's stdio (input through the page's input
-   door, output to the console) and the playground's in-memory file
-   system are shims of the same preview1 functions the CLI's shim serves:
-   the runtime package carries them beside its text shim, the playground's
-   run path binds them, and `fs.canonicalPath` lands here (the page roots
-   need the resolved spelling).
-2. *The OPFS shim.* Files to the Origin-Private File System: a page binds
-   one shim and the fs tier runs against it — `File`, the one-call
-   helpers and the refusals behave as under any other host.
-3. *`sleep` and `std/net`.* `std/clock` gains `sleep(ms)` under the
-   `full` tier (it needs `poll_oneoff`); a browser, which cannot block
-   its thread, refuses it by name and points at item 83's `await`.
-   `std/net` (sockets) implements `Reader` and `Writer` over a `rho_net`
-   group or the preview2 component target (backlog); the trait layer is
-   the seam and does not change.
-
-**Acceptance.** rho-written `cat`, `wc` and `grep` print byte-identical
-output in the playground (the in-memory shim) as under wasmtime and Node;
-a browser page writes and reads a file through the OPFS shim, and a page
-host binding no fs shim still refuses by name; `sleep` answers no earlier
-than its floor, and a browser refusal names `await`; a socket's reader
-feeds `io.readLines`.
-
 
 ### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
 
@@ -1535,8 +1499,7 @@ Wave 4 — performance
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
-  107 the measured scenarios · 108 the first-release library list ·
-  90 slices 2–3 ·
+  107 the measured scenarios ·
   55 the site follows the placement ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·

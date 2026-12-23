@@ -4695,5 +4695,187 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+
+// THE BLOCKING WAIT'S LAWS: a module whose sources call
+// std/clock's sleep records the `wasi-poll` tier and the wait holds its
+// floor — the host's wait runs the span the call names, a non-positive
+// span answers Ok immediately — and a host that binds no `poll_oneoff`
+// refuses the module at instantiate BY NAME, the message naming the await
+// door a page fits. The shim here is the process host's own shape: one
+// shared-array word `Atomics.wait` sleeps on, the clock subscriptions
+// blocking once for the earliest timeout, every subscription then writing
+// its event record answering errno 0.
+{
+  const name = "clock/sleep-floor-and-named-refusal";
+  const src = 'import "std/clock";\n\nfn main() -> i32 {\n  let start = clock.now();\n  match clock.sleep(15) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 1,\n  }\n  if clock.sinceMs(start) < 15.0 { return 2; }\n  match clock.sleep(0) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 3,\n  }\n  match clock.sleep(-5) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 4,\n  }\n  0\n}\n';
+  const why = [];
+  const pc = compileProject(src, {
+    path: join(claimDir, "sleep-probe.rho"),
+    resolve: diskResolver(),
+    scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+  });
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 80) : "?"));
+  } else if (!pc.result.rcVerify?.ok) {
+    why.push("rc verify failed");
+  } else {
+    const abi = readRhoAbi(pc.result.wasm);
+    if (!abi?.capabilities.includes("wasi-poll")) why.push("capabilities " + JSON.stringify(abi?.capabilities) + " lack wasi-poll");
+    const cell = new Int32Array(new SharedArrayBuffer(4));
+    let memory;
+    const shim = (inPtr, outPtr, nsubs, nevents) => {
+      if (memory === undefined) return 8;
+      const view = new DataView(memory.buffer);
+      const size = memory.buffer.byteLength;
+      if (inPtr < 0 || nsubs < 0 || nsubs > 4096 || inPtr + nsubs * 48 > size) return 28;
+      if (outPtr < 0 || outPtr + nsubs * 32 > size) return 28;
+      let clockNs = -1n;
+      for (let i = 0; i < nsubs; i++) {
+        const sub = inPtr + i * 48;
+        if (view.getUint8(sub + 8) === 1) {
+          const ns = view.getBigUint64(sub + 24, true);
+          if (clockNs < 0n || ns < clockNs) clockNs = ns;
+        }
+      }
+      if (clockNs > 0n) {
+        let ms = Math.ceil(Number(clockNs) / 1e6);
+        if (ms > 2147483647) ms = 2147483647;
+        while (Atomics.wait(cell, 0, 0, ms) === "ok") {}
+      }
+      for (let i = 0; i < nsubs; i++) {
+        const sub = inPtr + i * 48;
+        const ev = outPtr + i * 32;
+        view.setBigUint64(ev, view.getBigUint64(sub, true), true);
+        const tag = view.getUint8(sub + 8);
+        view.setUint16(ev + 8, 0, true);
+        view.setUint8(ev + 10, tag);
+        if (tag !== 1) view.setBigUint64(ev + 16, 0n, true);
+      }
+      view.setUint32(nevents, nsubs, true);
+      return 0;
+    };
+    try {
+      const inst = await instantiateRho(pc.result.wasm.slice(), () => {}, () => null, {
+        imports: { ...(rhoClockGroupFor(pc.result.wasm) ?? {}), wasi_snapshot_preview1: { poll_oneoff: shim } },
+      });
+      memory = inst.exports.memory;
+      const t0 = performance.now();
+      const ret = inst.exports.main();
+      const ran = performance.now() - t0;
+      if (ret !== 0) why.push("main()=" + ret);
+      else if (ran < 15) why.push("the wait ran short: " + ran.toFixed(2) + "ms");
+      else if (inst.exports.__rho_live_objects() !== 0) why.push("leaked objects");
+    } catch (e) {
+      why.push("runtime: " + String(e).slice(0, 100));
+    }
+    // The named refusal: no binding, the module refuses naming the tier
+    // and the await door.
+    try {
+      await instantiateRho(pc.result.wasm.slice(), () => {}, () => null);
+      why.push("a poll-tier module instantiated with no binding");
+    } catch (e) {
+      const msg = String(e?.message ?? e);
+      if (e?.name !== "RhoPollUnavailable") why.push("refusal name " + (e?.name ?? "(none)"));
+      if (!msg.includes("wasi-poll") || !msg.includes("poll_oneoff") || !msg.includes("`await`")) {
+        why.push("the refusal's message drifted: " + msg.slice(0, 90));
+      }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> sleep holds its floor and answers non-positive spans Ok (wasi-poll recorded), a host binding no poll_oneoff refuses by name naming the await door");
+  }
+}
+
+// THE SOCKET SEAM'S LAWS: std/net's Socket is a Reader,
+// a Writer and a Closer over the `rho_net` group — the module records the
+// group, a host binding none refuses at instantiate naming it (the loud
+// refusal every extern gives), and a scripted peer drives the acceptance
+// law: the socket's reader feeds io.readLine exactly as a file's or
+// stdin's would, the connect address's bytes crossing the boundary
+// through the named span, the run ending leak-free.
+{
+  const name = "net/socket-readline-and-named-refusal";
+  const src = 'import "std/io";\nimport "std/net";\n\nfn main() -> i32 {\n  let mut s = match net.connect("127.0.0.1", 8080) {\n    Result.Ok(s) => s,\n    Result.Err(_) => return 1,\n  };\n  match io.writeAll(s, "hello\\n".intoBytes()) {\n    Result.Err(_) => return 2,\n    Result.Ok(_) => {},\n  }\n  match io.readLine(s) {\n    Result.Ok(Option.Some(line)) => println("peer: ${line}"),\n    _ => return 3,\n  }\n  match s.close() {\n    Result.Err(_) => return 4,\n    Result.Ok(_) => {},\n  }\n  0\n}\n';
+  const why = [];
+  const pc = compileProject(src, {
+    path: join(claimDir, "net-probe.rho"),
+    resolve: diskResolver(),
+    scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+  });
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 80) : "?"));
+  } else if (!pc.result.rcVerify?.ok) {
+    why.push("rc verify failed");
+  } else {
+    const abi = readRhoAbi(pc.result.wasm);
+    if (!abi?.capabilities.includes("rho_net")) why.push("capabilities " + JSON.stringify(abi?.capabilities) + " lack rho_net");
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    let inst;
+    const memory = () => inst.exports.memory;
+    let stage = encoder.encode("first reply line\nsecond\n");
+    const sent = [];
+    let connectAddr = "";
+    const impl = {
+      netConnectHost: (addrPtr, addrLen, port) => {
+        connectAddr = decoder.decode(new Uint8Array(memory().buffer, addrPtr, addrLen));
+        return port === 8080 && connectAddr === "127.0.0.1" ? 4242n : -111n;
+      },
+      netSendHost: (_fd, ptr, len) => {
+        sent.push(decoder.decode(new Uint8Array(memory().buffer, ptr, len)));
+        return len;
+      },
+      netRecvHost: (_fd, ptr, len) => {
+        const take = Math.min(len, stage.length);
+        new Uint8Array(memory().buffer, ptr, len).set(stage.subarray(0, take));
+        stage = stage.subarray(take);
+        return take;
+      },
+      netCloseHost: () => 0,
+    };
+    const group = {};
+    for (const imp of WebAssembly.Module.imports(new WebAssembly.Module(pc.result.wasm))) {
+      if (imp.kind !== "function" || imp.module !== "rho_net") continue;
+      const plain = imp.name.slice(imp.name.lastIndexOf(".") + 1);
+      if (Object.hasOwn(impl, plain)) group[imp.name] = impl[plain];
+    }
+    let pout = "";
+    try {
+      inst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null, {
+        imports: { rho_net: group },
+      });
+      const ret = inst.exports.main();
+      if (ret !== 0) why.push("main()=" + ret);
+      else if (pout !== "peer: first reply line\n") why.push("stdout " + JSON.stringify(pout));
+      else if (connectAddr !== "127.0.0.1") why.push("the address bytes never crossed: " + JSON.stringify(connectAddr));
+      else if (JSON.stringify(sent) !== JSON.stringify(["hello\n"])) why.push("sent " + JSON.stringify(sent));
+      else if (inst.exports.__rho_live_objects() !== 0) why.push("leaked objects");
+    } catch (e) {
+      why.push("runtime: " + String(e).slice(0, 100));
+    }
+    // The named refusal: no rho_net binding anywhere, the engine's own
+    // missing-import error names the group.
+    try {
+      await instantiateRho(pc.result.wasm.slice(), () => {}, () => null);
+      why.push("a socket program instantiated with no rho_net binding");
+    } catch (e) {
+      if (!String(e?.message ?? e).includes("rho_net")) {
+        why.push("the refusal names no group: " + String(e?.message ?? e).slice(0, 90));
+      }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the socket's reader feeds io.readLine over a scripted peer (rho_net recorded, the address bytes cross the named span, leak-free), a host binding no rho_net refuses at instantiate naming the group");
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

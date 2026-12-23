@@ -38,6 +38,7 @@ import {
   compileProject,
   instantiateRho,
   RhoFsUnavailable,
+  RhoPollUnavailable,
   type ProjectScope,
 } from "../src/index.js";
 import { readRhoAbi } from "../src/abi.js";
@@ -272,6 +273,136 @@ describe("the [host] wasi setting: the seam units' declarations", () => {
     });
     const exit = (instance.exports["main"] as () => number)();
     assert.equal(exit, 0, "exists() on a shim with no preopen answers false");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("the poll tier: std/clock's blocking wait", () => {
+  const SLEEP_SOURCE = [
+    'import "std/clock";',
+    "",
+    "fn main() -> i32 {",
+    "  match clock.sleep(15) {",
+    "    Result.Ok(_) => {},",
+    "    Result.Err(_) => return 1,",
+    "  }",
+    "  0",
+    "}",
+  ].join("\n");
+
+  /** The process host's own wait: one shared-array word Atomics.wait sleeps on. */
+  function pollShim() {
+    const cell = new Int32Array(new SharedArrayBuffer(4));
+    let memory: WebAssembly.Memory | undefined;
+    const shim = (inPtr: number, outPtr: number, nsubs: number, nevents: number): number => {
+      if (memory === undefined) return 8;
+      const view = new DataView(memory.buffer);
+      const size = memory.buffer.byteLength;
+      if (inPtr < 0 || nsubs < 0 || nsubs > 4096 || inPtr + nsubs * 48 > size) return 28;
+      if (outPtr < 0 || outPtr + nsubs * 32 > size) return 28;
+      let clockNs = -1n;
+      for (let i = 0; i < nsubs; i++) {
+        const sub = inPtr + i * 48;
+        if (view.getUint8(sub + 8) === 1) {
+          const ns = view.getBigUint64(sub + 24, true);
+          if (clockNs < 0n || ns < clockNs) clockNs = ns;
+        }
+      }
+      if (clockNs > 0n) {
+        let ms = Math.ceil(Number(clockNs) / 1e6);
+        if (ms > 2147483647) ms = 2147483647;
+        while (Atomics.wait(cell, 0, 0, ms) === "ok") {
+          // A wake nobody could have sent: the floor is re-served whole.
+        }
+      }
+      for (let i = 0; i < nsubs; i++) {
+        const sub = inPtr + i * 48;
+        const ev = outPtr + i * 32;
+        view.setBigUint64(ev, view.getBigUint64(sub, true), true);
+        const tag = view.getUint8(sub + 8);
+        view.setUint16(ev + 8, 0, true);
+        view.setUint8(ev + 10, tag);
+        if (tag !== 1) view.setBigUint64(ev + 16, 0n, true);
+      }
+      view.setUint32(nevents, nsubs, true);
+      return 0;
+    };
+    return {
+      imports: { wasi_snapshot_preview1: { poll_oneoff: shim } },
+      attach(instance: WebAssembly.Instance): void {
+        memory = instance.exports["memory"] as WebAssembly.Memory;
+      },
+    };
+  }
+
+  it("std/clock under fs refuses at the poll declaration, naming the setting and the full raise", () => {
+    const result = checkProjectHost('import "std/clock";\nfn main() { }', "fs");
+    const errors = wasiErrors(result.diagnostics);
+    assert.ok(errors.length >= 1, JSON.stringify(result.diagnostics, null, 2));
+    for (const m of errors) {
+      assert.ok(
+        /extern '(clock\.)?poll_oneoff' needs the WASI poll tier \('poll_oneoff'\)/.test(m),
+        `the refusal names the poll tier and the wait: ${m}`,
+      );
+      assert.ok(m.includes('[host] wasi = "fs"'), `the refusal names the setting: ${m}`);
+      assert.ok(m.includes("raise the key to 'full'"), `the poll tier rides full alone: ${m}`);
+    }
+  });
+
+  it("a clock program under full compiles and records wasi-poll beside the wrapper's wasi-streams", async () => {
+    const result = checkProjectHost(SLEEP_SOURCE, "full");
+    assert.equal(
+      result.diagnostics.filter((d) => d.severity === "error").length,
+      0,
+      JSON.stringify(result.diagnostics, null, 2),
+    );
+    const project = compileProject(SLEEP_SOURCE, {
+      path: "/proj/src/main.rho",
+      resolve: resolveStd,
+      scopes: STD_SCOPES,
+      build: { host: { wasi: "full" } },
+    });
+    const abi = readRhoAbi(project.result.wasm!);
+    assert.ok(abi?.capabilities.includes("wasi-poll"), String(abi?.capabilities));
+    assert.ok(abi?.capabilities.includes("wasi-streams"), String(abi?.capabilities));
+    assert.ok(!abi!.capabilities.includes("wasi-fs"), String(abi?.capabilities));
+  });
+
+  it("a poll-tier module refuses at instantiate with no binding, naming the wait, the tier and the await door", async () => {
+    const project = compileProject(SLEEP_SOURCE, {
+      path: "/proj/src/main.rho",
+      resolve: resolveStd,
+      scopes: STD_SCOPES,
+    });
+    let refused: unknown;
+    try {
+      await instantiateRho(project.result.wasm!.slice(), () => {}, () => null);
+      assert.fail("the poll-tier module instantiated with no binding");
+    } catch (err) {
+      refused = err;
+    }
+    assert.ok(refused instanceof RhoPollUnavailable, String(refused));
+    assert.ok(refused.wanted.includes("poll_oneoff"), `wanted: ${JSON.stringify(refused.wanted)}`);
+    assert.match(refused.message, /wasi-poll/);
+    assert.match(refused.message, /poll_oneoff/);
+    assert.match(refused.message, /`await`/);
+    assert.match(refused.message, /wasi_snapshot_preview1/);
+  });
+
+  it("a blocking host's shim serves the wait: sleep answers no earlier than its floor", async () => {
+    const project = compileProject(SLEEP_SOURCE, {
+      path: "/proj/src/main.rho",
+      resolve: resolveStd,
+      scopes: STD_SCOPES,
+    });
+    const shim = pollShim();
+    const instance = await instantiateRho(project.result.wasm!.slice(), () => {}, () => null, { imports: shim.imports });
+    shim.attach(instance);
+    const start = performance.now();
+    const exit = (instance.exports["main"] as () => number)();
+    const ranMs = performance.now() - start;
+    assert.equal(exit, 0, "the wait answered Ok");
+    assert.ok(ranMs >= 15, `the wait held its floor (ran ${ranMs.toFixed(2)}ms, floor 15ms)`);
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });

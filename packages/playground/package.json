@@ -48,7 +48,8 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@play-rho/compiler": "workspace:^",
-    "@play-rho/lsp": "workspace:^"
+    "@play-rho/lsp": "workspace:^",
+    "@play-rho/runtime": "workspace:^"
   },
   "scripts": {
     "build": "tsc -b",

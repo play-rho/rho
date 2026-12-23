@@ -1256,8 +1256,15 @@ gatedDescribe("std/clock + std/bench", () => {
       "rfc p999=1970-01-01T00:00:00.999Z p1000=1970-01-01T00:00:01Z",
       "rfc y2k=1999-12-31T23:59:59.999Z y2k1=2000-01-01T00:00:00Z",
       "rfc leap=2024-02-29T23:59:59.999Z",
+      "sleep floor: true",
+      "sleep negative ok: true",
       "",
     ]);
+    // The wait's floor, recomputed where the pin's own tolerance sits: the
+    // two sleep lines are lower-bound laws (the host's wait runs the span,
+    // load only lengthens a measured span), and the runner binds the poll
+    // tier's wait the way the process host does — a page would refuse the
+    // module by name instead (the compiler suite pins that refusal).
     // The saturation law recomputed from the f64-to-i64 cast: NaN casts
     // to 0, the infinities to the i64 extremes, and ofMillis splits by
     // FLOOR seconds — the i64 maximum is 9223372036854775 s + 807000000

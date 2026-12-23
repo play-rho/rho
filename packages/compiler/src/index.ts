@@ -1445,7 +1445,7 @@ export { elideReadOnlyCallRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, RhoFsUnavailable, simdSupported, readSharedMemoryImport, readMemoryLimits, trapState, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, RhoFsUnavailable, RhoPollUnavailable, simdSupported, readSharedMemoryImport, readMemoryLimits, trapState, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports, RhoTrapState } from "./host.js";
 export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
 export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";

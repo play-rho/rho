@@ -331,6 +331,51 @@ fn pathErr(path: string, f: (i32, i32, i32) -> i32) -> Result[unit, io.IoError] 
   Result.Ok(())
 }
 
+// -------------------------------------------------------------- paths --
+
+/// The path as the host's root spells it — the resolved spelling a page
+/// root and a wasmtime preopen both answer. The root's own name comes
+/// from the prestat dance (the first preopen's `fd_prestat_dir_name`); a
+/// root spelled `.` (the shims' convention: `rho run`'s working directory,
+/// the page's seeded root) collapses to the path itself, any other root
+/// name joins ahead of it (`/preopen/greet.txt`), and the bare path
+/// answers the root's own name. The join is textual — a `..` segment
+/// rides as written, and a climb the host would refuse refuses when the
+/// name is used. A host that preopens nothing answers `BadFd`. This is
+/// the spelling a page binds its file doors under (a browser's file
+/// input, a download link) — the one resolved name for the file whichever
+/// shim sits underneath.
+pub fn canonicalPath(path: string) -> Result[string, io.IoError] {
+  let root = rootFd();
+  if root < 0 {
+    return Result.Err(io.IoError.BadFd);
+  }
+  // The root's name: the prestat struct's length cell (u32@4) first, then
+  // the name's bytes (UTF-8, the lossy decode — the shim's own spelling).
+  let cells = io.buffer(8);
+  let err = fd_prestat_get(root, raw_bytes_ptr(cells));
+  if err != 0 {
+    return Result.Err(io.ofErrno(err));
+  }
+  let nameLen = raw_load32(raw_bytes_ptr(cells) + 4);
+  let want = if nameLen < 1 { 1 } else { nameLen };
+  let nameBuf = io.buffer(want);
+  let err2 = fd_prestat_dir_name(root, raw_bytes_ptr(nameBuf), nameBuf.len());
+  if err2 != 0 {
+    return Result.Err(io.ofErrno(err2));
+  }
+  let rootName = string.fromBytesLossy(sliceOf(nameBuf, 0, nameLen));
+  // A `.` (or empty) root is the shims' convention for "the working root":
+  // the path as given is already the resolved spelling.
+  if rootName == "." || rootName == "" {
+    return Result.Ok(path);
+  }
+  if path == "" {
+    return Result.Ok(rootName);
+  }
+  Result.Ok(rootName + "/" + path)
+}
+
 // -------------------------------------------------------------- File --
 
 /// An open file: one descriptor and the scratch its calls share. The value

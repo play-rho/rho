@@ -970,13 +970,15 @@ export class Checker {
 
   /**
    * The composite-source ranges of the WASI seam units — std/stream and
-   * std/fs, the two files whose sources declare preview1's `fd_*` and
-   * `path_*` functions (the WASI seam's host surface). The core-only law's
-   * guard extends here: the raw load/store vocabulary and the seam's
+   * std/fs (preview1's `fd_*` and `path_*` functions, the WASI seam's host
+   * surface), std/clock (the blocking wait `poll_oneoff`, sleep's floor)
+   * and std/net (the `rho_net` socket group's byte spans). The core-only
+   * law's guard extends here: the raw load/store vocabulary and the seam's
    * address primitive (`raw_bytes_ptr`) resolve at a seam site too, so the
-   * two units can compose iovecs and result cells over the scratch buffers
-   * they own. No third file, no user file: everywhere else the raw names
-   * stay unknown. Undefined or empty: no std dependency named a seam file.
+   * units can compose iovecs, subscription and event records and result
+   * cells over the scratch buffers they own. No fifth file, no user file:
+   * everywhere else the raw names stay unknown. Undefined or empty: no std
+   * dependency named a seam file.
    */
   readonly seamRanges: readonly { start: number; end: number }[] | undefined;
 

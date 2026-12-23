@@ -1658,3 +1658,129 @@ gatedDescribe("std/inflate compression", () => {
 });
 
 
+
+// ---------------------------------------------------------------- net --
+//
+// std/net: the socket seam over a scripted `rho_net` peer — a host binds
+// the group or refuses the module by name (the compiler suite pins the
+// refusal; this leg is the bound shape, `rho run --extern rho_net=<module>`
+// in test form). The trait layer is the seam: readLines, readLine,
+// readAll and writeAll program the connection exactly as they program a
+// file or stdin. JS asserts the exact lines, the partial send's call
+// count (writeAll looped over the 3-bytes-per-send peer), and the
+// leak-free run.
+
+gatedDescribe("std/net", () => {
+  it("feeds a socket's reader to readLines, loops a partial send, and pins every positioned refusal", async () => {
+    const source = readFileSync(join(testsDir, "net_api.rho"), "utf8");
+    const project = compileProject(source, {
+      path: join(testsDir, "net_api.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+      resolve: diskResolver(),
+    });
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+
+    // The scripted peer: handles are i64 (BigInt across the boundary),
+    // the byte spans are (ptr, len) pairs into the module's own memory —
+    // the same span law the real host keeps. `peer` queues two reply
+    // lines then the clean end; `refused` answers the negated
+    // ECONNREFUSED; `errpeer`'s receive answers the negated EIO. Every
+    // send whose payload starts with 'P' is taken 3 bytes at a time and
+    // counted, so the partial-send loop is a recorded fact.
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    let instance;
+    let memory = () => instance.exports.memory;
+    const queues = new Map();
+    const errnoPeers = new Set();
+    let nextHandle = 100n;
+    const sendCalls = [];
+    const impl = {
+      connect(addrPtr, addrLen, port) {
+        const addr = decoder.decode(new Uint8Array(memory().buffer, addrPtr, addrLen));
+        if (addr === "refused") return -111n;
+        const handle = nextHandle;
+        nextHandle += 1n;
+        if (addr === "errpeer") errnoPeers.add(handle);
+        else queues.set(handle, [encoder.encode("first line\n"), encoder.encode("second line\n")]);
+        return handle;
+      },
+      send(fd, ptr, len) {
+        const bytes = new Uint8Array(memory().buffer, ptr, len);
+        const take = bytes[0] === 0x50 ? Math.min(3, len) : len;
+        sendCalls.push(take);
+        return take;
+      },
+      recv(fd, ptr, len) {
+        if (errnoPeers.has(fd)) return -29n;
+        const queue = queues.get(fd) ?? [];
+        if (queue.length === 0) return 0;
+        const chunk = queue[0];
+        const take = Math.min(len, chunk.length);
+        new Uint8Array(memory().buffer, ptr, len).set(chunk.subarray(0, take));
+        if (take >= chunk.length) queue.shift();
+        else queue[0] = chunk.subarray(take);
+        return take;
+      },
+      close(fd) {
+        queues.delete(fd);
+        errnoPeers.delete(fd);
+        return 0;
+      },
+    };
+    // The group keyed by the exact qualified fields the import section
+    // spells — an extern declared in an imported file arrives qualified
+    // (`net$2.netConnectHost`), the plain suffix after the last `.` picks
+    // the implementation, the same binding law `rho run` applies.
+    const group = {};
+    for (const imp of WebAssembly.Module.imports(new WebAssembly.Module(project.result.wasm))) {
+      if (imp.module !== "rho_net") continue;
+      const plain = imp.name.slice(imp.name.lastIndexOf(".") + 1);
+      assert.ok(
+        Object.hasOwn(impl, plain),
+        `the module's rho_net import '${imp.name}' has no scripted peer function`,
+      );
+      group[imp.name] = impl[plain];
+    }
+    const out = { text: "" };
+    instance = await instantiateRho(
+      project.result.wasm.slice(),
+      (chunk, fd) => {
+        if (fd === 1) out.text += chunk;
+      },
+      undefined,
+      { imports: { rho_net: group } },
+    );
+    const ret = instance.exports.main();
+    assert.equal(ret, 0, `main() must answer 0 (stdout:\n${out.text})`);
+    assert.equal(
+      out.text,
+      [
+        "refused=ERR io error@111",
+        "send=6",
+        "lines=2:first line:second line",
+        "after end=END",
+        "tail=0",
+        "partial=ok",
+        "close=ok",
+        "close twice=ERR bad file descriptor@0",
+        "read closed=ERR bad file descriptor@0",
+        "write closed=ERR bad file descriptor@0",
+        "errpeer=ERR io error@0",
+        "errpeer close=ok",
+        "",
+      ].join("\n"),
+      "the socket walk's exact stdout",
+    );
+    // The partial send really looped: "PARTIAL\n" is 8 bytes, taken 3 per
+    // send — 3, 3, 2 — and writeAll kept asking until the payload landed
+    // whole. The one-call write's count (send=6) rode the first record.
+    assert.deepEqual(sendCalls, [6, 3, 3, 2], "the peer's send record");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the socket walk must end leak-free");
+  });
+});

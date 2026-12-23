@@ -38,6 +38,8 @@ export {
   type ArrayRow,
 } from "./walk.js";
 export { wasiStreams, type WasiStreams, type WasiStreamsOptions, type WasiWrite, type WasiRead } from "./wasi.js";
+export { wasiFileRootImports, type FsSeedFiles, type FsWrite } from "./wasi-fs.js";
+export { opfsFileRootImports, type OpfsSyncAccessHandle, type OpfsFileHandle, type OpfsDirectoryHandle } from "./opfs.js";
 export { compileRhoModule, instantiateModule, type InstantiateOptions } from "./instantiate.js";
 export { defaultBinding, isBuiltinImport } from "./bindings.js";
 export { wasmBridgeFunction, bridgeValType, type BridgeValType } from "./bridges.js";

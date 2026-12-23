@@ -79,7 +79,7 @@ const SUBSET = [
   "examples/74-fixed-arrays.rho",
   "examples/76-loop-consts.rho",
   "examples/80-show-trait.rho",
-  // The file tools (item 90's acceptance): the fs tier's import set — the
+  // The file tools: the fs tier's import set — the
   // sweep binds a seeded temp root on both legs, and the same compiled
   // module must print byte-identical bytes under wasmtime's native preview1
   // and the Node shim.

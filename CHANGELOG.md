@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+<<<<<<< HEAD
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -79,6 +80,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   capture, audio alongside video, each with its reason — is on the
   site's std page, and the new modules' reference pages (audio/blocks,
   graphics/mesh) generate from their sources.
+=======
+- **the seams' browser faces and the network layer (item 90, slices b–c)** —
+  the standing seam's remaining faces, bottom up. The page shims: the
+  browser's stdio (input through the page's input door, output to the
+  console) and the playground's in-memory file system are shims of the same
+  preview1 functions the CLI's shim serves, carried in `@play-rho/runtime`
+  beside its text shim (`wasiFileRootImports` — one seeded directory, the
+  prestat dance, the same span laws, the directory namespace staying unbound
+  so a module its root cannot serve refuses by name) and re-exported through
+  the playground's run path; `std/fs.canonicalPath` lands here — the root's
+  resolved spelling a page root and a wasmtime preopen both answer. The OPFS
+  shim: `opfsFileRootImports` backs the fs tier with the Origin-Private File
+  System — the walk caches the bound directory's handles, files a run
+  creates stay pending until the flush makes them real, an unlinked name is
+  gone for the run and the flush removes the origin's copy, and the
+  access-handle door's two spellings across the engines (the handle
+  answering the call, or a promise of it — the walk is where that await
+  fits) keep every run call synchronous. `sleep` and `std/net`: std/clock
+  gains `sleep(ms)` — preview1's `poll_oneoff` with one relative monotonic
+  subscription, the records composed over a scratch buffer the call owns,
+  the floor law the host's wait serves (the call answers no earlier than
+  its floor; negative and zero answer immediately) — and the wait is the
+  `wasi-poll` tier, riding the `[host] wasi = "full"` setting alone (a
+  build under a lower setting refuses the declaration, E0238 naming the
+  raise) while a host that binds no `poll_oneoff` refuses the module at
+  instantiate (`RhoPollUnavailable`, naming the wait, the tier and the
+  cure — a browser page, which cannot block its thread at all, answers the
+  refusal and points at the language's `await`); std/net's `Socket`
+  implements `Reader`, `Writer` and `Closer` over the new `rho_net` group —
+  four scalar functions (connect/send/recv/close, negated-errno refusals,
+  the address crossing through the named span), no default binding (a
+  socket is a live connection no host invents: a host that serves the
+  group binds it — `rho run --extern rho_net=<module>`, an import object,
+  a test's scripted peer — and a host that binds none refuses the module
+  naming the group), reads staged through the socket's own 4 KiB block, the
+  trait layer unchanged: `io.readLines`, `io.readLine`, `io.readAll` and
+  `io.writeAll` program a socket exactly as they program a file. The
+  acceptance holds: rho-written cat, wc and grep print byte-identical
+  output in the page (the in-memory shim) as under Node, a page writes and
+  reads a file through the OPFS shim with the flush persisting across a
+  fresh walk, a page host binding no fs shim still refuses by name, the
+  sleep refusal names `await`, and a socket's reader feeds `io.readLines` —
+  pinned in the browser-contract suite's page-faces leg (real Chrome, the
+  OPFS run in a real worker over loopback), the compiler's host-wasi and
+  host-net suites, the runtime's shim suite, the CLI's poll leg, the
+  clock/net std drivers, and the `clock/sleep-floor-and-named-refusal` and
+  `net/socket-readline-and-named-refusal` claimcheck probes. Docs carry the
+  law: spec/abi.md's host tiers and built-in groups, docs/capabilities.md's
+  `net` and `wasi-poll` columns, the errors page's E0238 entry, and the
+  capability page's clock row naming `wasi-poll` (the badge a browser
+  playground shows).
+
+>>>>>>> lane-browseseam90
 - **source maps — the DevTools layer** — `rho build --sourcemap[=embedded|external]`
   (and the manifest's `[build] sourcemap` key, the flag overriding it)
   emits a Source Map v3 in the wasm debugging dialect the browsers'

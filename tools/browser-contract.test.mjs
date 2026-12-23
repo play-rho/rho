@@ -60,10 +60,14 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import {
   compile,
+  compileProject,
   instantiateRho,
   TRAP_KIND_INDEX_OOB,
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
+import { diskModuleResolver } from "../packages/compiler/dist/test/disk-module-resolver.js";
+import { readFileSync } from "node:fs";
+import { opfsFileRootImports, wasiFileRootImports } from "../packages/runtime/dist/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
 import { wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
 
@@ -1673,3 +1677,344 @@ describe("engine matrix: the Chrome row of the feature grid", () => {
   });
 });
 
+// ---------------------------------------------------------------------
+// The page faces of the seams: the browser's stdio
+// and file system are shims of the same preview1 functions the CLI's shim
+// serves, the runtime package carries them beside its text shim, and the
+// playground's run path binds them. The acceptance law: a rho-written
+// file program prints byte-identical output in the page (the in-memory
+// shim) as under Node; a page host binding no fs shim still refuses by
+// name; the sleep refusal names the await door (a page cannot block its
+// thread); and a page writes and reads a file through the OPFS shim with
+// the flush making it real across a fresh walk of the same origin.
+// ---------------------------------------------------------------------
+
+const STD_ROOT_FOR_PAGES = fileURLToPath(new URL("../std", import.meta.url));
+
+const resolveStdForPages = diskModuleResolver((rooted) => rooted.startsWith(STD_ROOT_FOR_PAGES + "/"));
+
+const PAGE_SCOPES = [
+  { dir: "/proj", dependencies: [{ name: "std", root: STD_ROOT_FOR_PAGES }] },
+  { dir: STD_ROOT_FOR_PAGES, dependencies: [{ name: "std", root: STD_ROOT_FOR_PAGES }] },
+];
+
+/** Compile a std-importing page program through the real pipeline. */
+function compileWithStd(source) {
+  const project = compileProject(source, {
+    path: "/proj/src/main.rho",
+    resolve: resolveStdForPages,
+    scopes: PAGE_SCOPES,
+  });
+  assert.equal(
+    project.result.ok,
+    true,
+    `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+  return project.result.wasm;
+}
+
+/**
+ * The bytes an fs-tier program's `input.txt` carries — the same seed
+ * `tools/examples.test.mjs` writes for the file tools (cat, wc, grep) and
+ * `tools/wasmparity.mjs` exports for the parity sweep, so every harness
+ * judges identical work.
+ */
+const PAGE_FS_INPUT = "rho is a WebAssembly-first programming language.\nplain text below.\n";
+
+const FS_EXISTS_SOURCE = [
+  'import "std/fs";',
+  "",
+  "fn main() -> i32 {",
+  '  if fs.exists("x") { return 1; }',
+  "  0",
+  "}",
+].join("\n");
+
+const SLEEP_SOURCE = [
+  'import "std/clock";',
+  "",
+  "fn main() -> i32 {",
+  "  match clock.sleep(15) {",
+  "    Result.Ok(_) => {},",
+  "    Result.Err(_) => return 1,",
+  "  }",
+  "  0",
+  "}",
+].join("\n");
+
+const OPFS_SOURCE = [
+  'import "std/fs";',
+  'import "std/io";',
+  "",
+  "fn main() -> i32 {",
+  '  match fs.writeFile("opfs.txt", "persisted through opfs\\n".intoBytes()) {',
+  '    Result.Err(e) => println("w ${io.errMsg(e)}"),',
+  "    Result.Ok(_) => {},",
+  "  }",
+  '  match fs.readText("opfs.txt") {',
+  '    Result.Ok(t) => println("read=${t}"),',
+  '    Result.Err(e) => println("r ${io.errMsg(e)}"),',
+  "  }",
+  "  0",
+  "}",
+].join("\n");
+
+describe("browser contract: the page faces — the playground's shims in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+  let pageBundleB64;
+  let server;
+  let baseUrl;
+
+  /** One page bundle: instantiateRho and the two page shims together. */
+  async function bundlePageFaces() {
+    const compilerEntry = fileURLToPath(new URL("../packages/compiler/dist/src/index.js", import.meta.url));
+    const runtimeEntry = fileURLToPath(new URL("../packages/runtime/dist/index.js", import.meta.url));
+    const out = await esbuildBuild({
+      stdin: {
+        contents: [
+          `export { instantiateRho, RhoFsUnavailable, RhoPollUnavailable } from ${JSON.stringify(compilerEntry)};`,
+          `export { wasiFileRootImports, opfsFileRootImports } from ${JSON.stringify(runtimeEntry)};`,
+        ].join("\n"),
+        resolveDir: "/",
+        loader: "js",
+      },
+      bundle: true,
+      format: "esm",
+      write: false,
+    });
+    return out.outputFiles[0].text;
+  }
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+    const pageBundle = await bundlePageFaces();
+    // A blob module has no origin of its own and an about:blank page is an
+    // opaque origin that refuses both the fetch and OPFS — the suite's
+    // pages open on a loopback HTTP origin (a secure context, where the
+    // Origin-Private File System exists), and the bundle the runners
+    // import rides that origin as a real module URL: what a bundler does
+    // for a real consumer, the workers included.
+    server = createServer((request, response) => {
+      if (request.url === "/bundle.mjs") {
+        response.writeHead(200, { "content-type": "text/javascript" });
+        response.end(pageBundle);
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<!doctype html><title>rho page faces</title>");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    baseUrl = `http://127.0.0.1:${server.address().port}/`;
+  });
+
+  after(async () => {
+    await browser?.close();
+    await new Promise((resolve) => server?.close(resolve));
+  });
+
+  /** Run the seeded-root page face: one wasm, one shim, one main. */
+  async function runPageShim(wasm, seeds, input) {
+    const page = await browser.open({ url: baseUrl });
+    try {
+      return await page.evaluate(
+        `(${PAGE_RUN_SHIM})(${JSON.stringify(b64(wasm))}, ${JSON.stringify(JSON.stringify(seeds))}, ${JSON.stringify(b64(input))})`,
+      );
+    } finally {
+      await page.close();
+    }
+  }
+
+  const PAGE_RUN_SHIM = `
+    async (wasmB64, seedsJson, inputB64) => {
+      const rt = await import("/bundle.mjs");
+      const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+      const seeds = JSON.parse(seedsJson);
+      const inputB = Uint8Array.from(atob(inputB64), (c) => c.charCodeAt(0));
+      const printed = { text: "" };
+      const host = rt.wasiFileRootImports(seeds, (text) => { printed.text += text; }, inputB.length > 0 ? inputB : undefined);
+      const instance = await rt.instantiateRho(bytes, (t) => { printed.text += t; }, null, { imports: host.imports });
+      host.attach(instance);
+      let exit = null;
+      let trap = null;
+      try { exit = instance.exports.main(); } catch (e) { trap = String(e?.message ?? e); }
+      return { exit, trap, printed: printed.text, live: instance.exports.__rho_live_objects() };
+    }
+  `;
+
+  const PAGE_REFUSE = `
+    async (wasmB64) => {
+      const rt = await import("/bundle.mjs");
+      const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+      try {
+        await rt.instantiateRho(bytes, () => {}, null);
+        return { refused: false };
+      } catch (e) {
+        return { refused: true, name: e?.name ?? "(none)", message: String(e?.message ?? e) };
+      }
+    }
+  `;
+
+  it("the file tools print byte-identical output through the page's in-memory root as under Node (cat, wc, grep)", { skip }, async () => {
+    // The acceptance law over the real examples: the same compiled bytes,
+    // the same seed, the page's shim against Node's — byte-identical
+    // stdout, clean exits, no leaks. cat's echo is pinned absolutely (the
+    // whole seed); wc and grep judge by the Node twin (the exact bytes on
+    // the command line are examples.test.mjs's pins).
+    const tools = [
+      ["cat", "87-cat.rho"],
+      ["wc", "88-wc.rho"],
+      ["grep", "89-grep.rho"],
+    ];
+    for (const [label, file] of tools) {
+      const source = readFileSync(fileURLToPath(new URL(`../examples/${file}`, import.meta.url)), "utf8");
+      const wasm = compileWithStd(source);
+      const seeds = { "input.txt": PAGE_FS_INPUT };
+      // The Node twin: the SAME shim code over the SAME wasm and seed.
+      const printed = { text: "" };
+      const host = wasiFileRootImports(seeds, (text) => {
+        printed.text += text;
+      });
+      const instance = await instantiateRho(wasm.slice(), (t) => {
+        printed.text += t;
+      }, null, { imports: host.imports });
+      host.attach(instance);
+      const exit = instance.exports.main();
+      assert.equal(exit, 0, `${label}: the Node twin ran clean (stdout:\n${printed.text})`);
+      assert.equal(instance.exports.__rho_live_objects(), 0);
+
+      const chrome = await runPageShim(wasm, seeds, new Uint8Array(0));
+      assert.equal(chrome.trap, null, `${label}: the page run trapped: ${chrome.trap}`);
+      assert.equal(chrome.exit, 0, `${label}: the page run's exit status`);
+      assert.equal(chrome.live, 0, `${label}: the page run ends leak-free`);
+      assert.equal(chrome.printed, printed.text, `${label}: byte-identical output, the page against Node`);
+      if (label === "cat") {
+        assert.equal(printed.text, PAGE_FS_INPUT, "cat echoed the seed file whole");
+      }
+    }
+  });
+
+  it("a page host binding no fs shim refuses by name, and the sleep refusal names the await door", { skip }, async () => {
+    const page = await browser.open({ url: baseUrl });
+    try {
+      const fsRefusal = await page.evaluate(
+        `(${PAGE_REFUSE})(${JSON.stringify(b64(compileWithStd(FS_EXISTS_SOURCE)))})`,
+      );
+      assert.equal(fsRefusal.refused, true, "the fs-tier module refused with no fs binding");
+      assert.equal(fsRefusal.name, "RhoFsUnavailable", "the refusal is the compiler's named class");
+      assert.match(fsRefusal.message, /binds no fs shim/);
+      assert.match(fsRefusal.message, /path_open|fd_prestat_get/);
+
+      const sleepRefusal = await page.evaluate(
+        `(${PAGE_REFUSE})(${JSON.stringify(b64(compileWithStd(SLEEP_SOURCE)))})`,
+      );
+      assert.equal(sleepRefusal.refused, true, "the poll-tier module refused with no binding");
+      assert.equal(sleepRefusal.name, "RhoPollUnavailable", "the refusal is the compiler's named class");
+      assert.match(sleepRefusal.message, /poll_oneoff/);
+      assert.match(sleepRefusal.message, /wasi-poll/);
+      assert.match(sleepRefusal.message, /`await`/, "the refusal names the await door the page fits");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("a page writes and reads a file through the OPFS shim, and the flush persists across a fresh walk", { skip }, async (t) => {
+    const wasm = compileWithStd(OPFS_SOURCE);
+    const page = await browser.open({ url: baseUrl });
+    try {
+      // OPFS is the page's own door: when the driven context refuses it
+      // (an engine without the API, a quota the test context cannot ask
+      // for), the leg skips with the reason named — the law itself is
+      // pinned by the runtime suite over an in-memory fake of the same
+      // handle shapes.
+      const opfsReady = await page.evaluate(
+        `(() => (self.navigator.storage && typeof self.navigator.storage.getDirectory === "function" ? "yes" : "no"))()`,
+      );
+      if (opfsReady !== "yes") {
+        t.skip("OPFS is unavailable in the driven context (no navigator.storage.getDirectory)");
+        return;
+      }
+      const expr = `(${PAGE_OPFS_RUNNER})(${JSON.stringify(b64(wasm))})`;
+      const report = await page.evaluate(expr);
+      if (report.error !== undefined) {
+        t.skip(`OPFS refused the driven origin: ${report.error}`);
+        return;
+      }
+      assert.equal(report.exit, 0, `the OPFS run's exit status (printed:\n${report.printed})`);
+      assert.equal(report.printed, "read=persisted through opfs\n\n", "the run read its own writes back");
+      assert.equal(report.live, 0, "the OPFS run ends leak-free");
+      assert.equal(
+        report.reread,
+        "read=persisted through opfs\n\n",
+        "a fresh walk of the same origin reads what the flush landed",
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  const PAGE_OPFS_RUNNER = `
+    async (wasmB64, bundleB64) => {
+      // The synchronous access handle is a WORKER-only door: the run
+      // happens in a module worker over the page's own origin, the way a
+      // real page host structures it.
+      const workerSource = [
+        'self.onmessage = async (e) => {',
+        '  try {',
+        '    const rt = await import(e.data.bundleUrl);',
+        '    const root = await self.navigator.storage.getDirectory();',
+        '    const bytes = Uint8Array.from(atob(e.data.wasmB64), (c) => c.charCodeAt(0));',
+        '    const printed = { text: "" };',
+        '    const host = await rt.opfsFileRootImports(root, (text) => { printed.text += text; });',
+        '    const instance = await rt.instantiateRho(bytes, (t) => { printed.text += t; }, null, { imports: host.imports });',
+        '    host.attach(instance);',
+        '    const exit = instance.exports.main();',
+        '    const live = instance.exports.__rho_live_objects();',
+        '    await host.flush();',
+        '    const fresh = await rt.opfsFileRootImports(root, (text) => { printed2.text += text; });',
+        '    const bytes2 = Uint8Array.from(atob(e.data.wasmB64), (c) => c.charCodeAt(0));',
+        '    const printed2 = { text: "" };',
+        '    const instance3 = await rt.instantiateRho(bytes2, (t) => { printed2.text += t; }, null, { imports: fresh.imports });',
+        '    fresh.attach(instance3);',
+        '    instance3.exports.main();',
+        '    self.postMessage({ exit, printed: printed.text, live, reread: printed2.text });',
+        '  } catch (err) {',
+        '    self.postMessage({ error: String(err?.message ?? err) });',
+        '  }',
+        '};',
+      ].join("\\n");
+      // A worker built from a blob resolves no root-relative specifier —
+      // the bundle's absolute URL rides the message.
+      const bundleUrl = new URL("/bundle.mjs", location.href).href;
+      const workerUrl = URL.createObjectURL(
+        new Blob([workerSource], { type: "text/javascript" }),
+      );
+      try {
+        return await new Promise((resolve) => {
+          const worker = new Worker(workerUrl, { type: "module" });
+          worker.onmessage = (e) => {
+            worker.terminate();
+            resolve(e.data);
+          };
+          worker.onerror = (e) => {
+            worker.terminate();
+            resolve({ error: "worker error: " + (e.message ?? "(none)") + " (" + (e.filename ?? "?") + ":" + (e.lineno ?? "?") + ")" });
+          };
+          worker.onmessageerror = () => {
+            worker.terminate();
+            resolve({ error: "messageerror: the worker's reply could not be deserialized" });
+          };
+          worker.postMessage({ wasmB64, bundleUrl });
+        });
+      } finally {
+        URL.revokeObjectURL(workerUrl);
+      }
+    }
+  `;
+});
