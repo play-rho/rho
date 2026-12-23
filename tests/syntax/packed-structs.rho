@@ -1,0 +1,64 @@
+// title: packed structs — the #[repr(packed)] layout law, sizeOf/alignOf/offsetOf, the zero-copy views, and the 16-bit float storage types
+
+import "std/test";
+
+#[repr(packed)]
+struct Vertex {
+  x: f32,
+  y: f32,
+  u: u16,
+  v: u16,
+}
+
+#[repr(packed)]
+struct Hdr {
+  a: byte,
+  b: u16,
+  c: u32,
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // The layout law: the packed byte total, alignment 1, the offsets
+  // running from 0 with no header and no padding.
+  let s = test.eqI32(s, "sizeOf answers the packed byte total", 12, sizeOf(Vertex));
+  let s = test.eqI32(s, "alignOf answers 1 for a packed struct", 1, alignOf(Vertex));
+  let s = test.eqI32(s, "offsetOf runs the packed offsets", 8, offsetOf(Vertex, "u"));
+  let s = test.eqI32(s, "offsetOf answers each field's packed offset", 4, offsetOf(Vertex, "y"));
+
+  // A packed struct is a value: stored, copied and written like the value
+  // structs chapter spells, only the memory placement packs.
+  let mut a = Hdr { a: 2, b: 513, c: 100 };
+  let b = a;
+  let s = test.eqI32(s, "a packed struct copies by value", 513, b.b);
+  a.c = 100000;
+  let s = test.eqI32(s, "a packed struct's field writes in place", 100000, a.c as i32);
+  let s = test.eqI32(s, "the copy kept its own fields", 100, b.c as i32);
+
+  // The zero-copy view: field access reads and writes the packed fields
+  // at the compile-time offsets, byte-exact against the buffer.
+  let hdr = b"\x02\x01\x02\x64\x00\x00\x00\xFF\xAB\xCD";
+  let view = Hdr.view(hdr, 0);
+  let s = test.eqI32(s, "a view reads byte fields", 2, view.a);
+  let s = test.eqI32(s, "a view reads little-endian u16", 513, view.b);
+  let s = test.eqI32(s, "a view reads little-endian u32", 100, view.c as i32);
+  let mut writer = view;
+  writer.b = 513;
+  writer.c = 100000;
+  let s = test.eqI32(s, "a view write lands in the bytes", 513, writer.b as i32);
+  let s = test.eqI32(s, "the u32 write lands little-endian", 160, hdr.get(3));
+  let s = test.eqI32(s, "the byte past the field keeps its own value", 255, hdr.get(7));
+
+  // The 16-bit float storage types: storage and conversion only, the
+  // 16-bit pattern riding an i32 word through toBits/fromBits.
+  let s = test.eqI32(s, "fromBits takes the 16-bit pattern", 15360, f16.fromBits(0x3C00).toBits());
+  let s = test.eqF64(s, "toF32 widens exactly", 1.0, f16.fromBits(0x3C00).toF32());
+  let s = test.eqF64(s, "toF32 widens 1.5 exactly", 1.5, f16.fromBits(0x3E00).toF32());
+  let s = test.eqI32(s, "fromF32 rounds to the 16-bit pattern", 15872, f16.fromF32(1.5).toBits());
+  let s = test.eqI32(s, "the pattern round-trips", 14336, f16.fromF32(0.5).toBits());
+  let s = test.eqI32(s, "bf16 carries its own width", 16384, bf16.fromF32(2.0).toBits());
+
+  println(test.report(s));
+  test.exitCode(s)
+}
