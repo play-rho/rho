@@ -674,3 +674,25 @@ export async function bundleRuntimeForPage() {
   runtimeText = out.outputFiles[0].text;
   return runtimeText;
 }
+
+export const WORKER_GLUE_RUNNER = `
+  async (wasmB64, glueUrl) => {
+    const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+    // The glue is SERVED at a real same-origin URL (the loopback server
+    // below): the worker runner imports THIS URL from inside its spawned
+    // worker, so the glue's own machinery — validation, conversion, the
+    // trap rendering, the error classes — runs in the worker. The glue's
+    // "@play-rho/runtime" import line was rewritten to a blob module of the
+    // bundled runtime before serving, what a bundler does for a consumer.
+    const mod = await import(glueUrl);
+    const m = await mod.load(bytes);
+    const value = await m.crunch(1000);
+    let trap = null;
+    try {
+      await m.explode(5);
+    } catch (err) {
+      trap = { name: err.name, message: err.message, at: err.at };
+    }
+    return { value, trap, live: m.liveObjects() };
+  }
+`;

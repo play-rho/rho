@@ -69,13 +69,16 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * host as its registration pair (the boundary thunk's table slot plus the
  * environment pointer), with the `rho_invoke` / `rho_js_release`
  * specification exports beside it, 1.5 the `handle` VALUE kind (the
- * handle face's receiver edge), and 1.6 the alphabet's next growth, the
+ * handle face's receiver edge), 1.6 the alphabet's next growth, the
  * `array-packed` kind (edge 22), the packed-element array an
  * `Array[S]` over a `#[repr(packed)]` struct crosses OUT through
- * (item 130). The numbering law is frozen at spec/abi.md's chapter 1.
+ * (item 130) — and 1.7 the docs record (the exports' attached `///`
+ * runs — the carriage to the `.d.ts` as JSDoc) and the worker-exports
+ * record (the `#[export(worker)]` marks), declaration polish's
+ * additions. The numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 6;
+export const RHO_ABI_MINOR = 7;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -120,6 +123,25 @@ export const ABI_RECORD = {
    * records are the grammar's additions at this minor.
    */
   variadicExports: 12,
+  /**
+   * The docs record (declaration polish): the exports whose declarations
+   * carry an attached `///` doc run — a u32 count, then that many (export
+   * name, run) rows, the run one `\n`-joined string. Optional: written with
+   * a CLEAR must-understand bit and only when the list is non-empty, so an
+   * undocumented module stays byte-identical and a reader that does not
+   * know the record skips it whole (the forward-compatibility law). The
+   * consumer's declaration generator renders the run as JSDoc.
+   */
+  docs: 13,
+  /**
+   * The worker-exports record (declaration polish): the exports marked
+   * `#[export(worker)]` — a u32 count, then that many export NAMES. The
+   * mark is the glue's law: the export's wrapper answers a `Promise`, the
+   * call running on a worker instance of the same module, the result
+   * crossing by value. Optional: written with a CLEAR must-understand bit
+   * and only when the list is non-empty.
+   */
+  workerExports: 14,
   /**
    * The link record (the link slices' `$name` doors): a library build's
    * cross-module surface — the doors keyed by signature content hash, the
@@ -604,6 +626,21 @@ export interface RhoAbiExport {
   paramDefaults?: (ParamDefault | undefined)[];
   /** The result's boundary value; absent for a unit result. */
   result?: RhoAbiValueType;
+  /**
+   * The export's attached `///` doc run (the docs record, abi 1.7), one
+   * `\n`-joined string; absent when the declaration carries none. A
+   * declaration generator renders it as JSDoc above the export's row, so
+   * the host's hover reads the author's words.
+   */
+  doc?: string;
+  /**
+   * True for a `#[export(worker)]` export (the worker-exports record, abi
+   * 1.7): the glue flavor's wrapper answers a `Promise` — the call running
+   * on a worker instance of the same module, the result crossing by value.
+   * The raw flavor keeps its pointer-law signature (the worker machinery is
+   * the glue's).
+   */
+  worker?: boolean;
 }
 
 /**
@@ -1781,6 +1818,55 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       lastKind = kind;
       const count = readU32();
       for (let v = 0; v < count; v++) variadicExports.push(readName());
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.docs) {
+      // The docs record (abi 1.7, declaration polish): the exports whose
+      // declarations carry an attached `///` run — (export name, run) rows,
+      // the run one `\n`-joined string. Optional (clear bit; the producer
+      // writes it only when some export carries a run). The rows attach to
+      // the export table by name: a row naming no export in the table
+      // refuses (the section's rows must agree — a declaration generator
+      // would have nowhere to render it).
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      const byName = new Map(exports.map((exp) => [exp.name, exp]));
+      for (let v = 0; v < count; v++) {
+        const name = readName();
+        const doc = readName();
+        const exp = byName.get(name);
+        if (exp === undefined) {
+          refuse(`the docs record names '${name}', which the export table carries no row for`);
+        }
+        exp!.doc = doc;
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.workerExports) {
+      // The worker-exports record (abi 1.7, declaration polish): the
+      // exports marked `#[export(worker)]` — a name list. Optional (clear
+      // bit; written only when the list is non-empty). The marks attach to
+      // the export table by name, same as the docs rows: a name the export
+      // table does not carry refuses.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      const byName = new Map(exports.map((exp) => [exp.name, exp]));
+      for (let v = 0; v < count; v++) {
+        const name = readName();
+        const exp = byName.get(name);
+        if (exp === undefined) {
+          refuse(`the worker-exports record names '${name}', which the export table carries no row for`);
+        }
+        exp!.worker = true;
+      }
       if (p !== recordEnd) {
         refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
       }

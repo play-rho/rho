@@ -109,6 +109,7 @@ import {
   trapWasm,
   TWO_INSTANCE_OPS,
   VARIADIC_GLUE_RUNNER,
+  WORKER_GLUE_RUNNER,
 } from "./browser-contract-corpus.mjs";
 
 
@@ -678,8 +679,8 @@ describe("browser contract: the variadic export's glue in Chrome", () => {
     // The glue spells the JS rest parameter; the raw d.ts keeps the
     // gathered-array row (the pointer law's row, for direct hosts).
     assert.match(generated.js, /const total = \(arg0, \.\.\.arg1\) =>/);
-    assert.match(generated.dts, /total\(a: number, \.\.\.rest: number\[\] \| Int32Array\): number;/);
-    assert.match(generated.dts, /word\(\.\.\.parts: number\[\] \| Uint32Array\): string;/);
+    assert.match(generated.dts, /total\(a: number, \.\.\.rest: readonly number\[\] \| Int32Array\): number;/);
+    assert.match(generated.dts, /word\(\.\.\.parts: readonly number\[\] \| Uint32Array\): string;/);
     const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
     // A blob module imports against a real origin, so the page opens on a
     // loopback HTTP origin (the GLUE_RUNNER test's same mechanics).
@@ -698,6 +699,90 @@ describe("browser contract: the variadic export's glue in Chrome", () => {
       assert.equal(report.typed, 106, "an Int32Array spread rides the same rest parameter");
       assert.equal(report.joined, "abc", "char rest elements cross decoded into the string result");
       assert.equal(report.live, 0, "the gathered arrays balanced");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+describe("browser contract: the worker export's glue in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it("a #[export(worker)] export answers a Promise from a worker instance; a trap rejects with the same RhoError", { skip }, async () => {
+    const source = [
+      "#[export(worker)]",
+      "pub fn crunch(n: i32) -> i32 {",
+      "  let mut acc = 0;",
+      "  let mut i = 0;",
+      "  while i < n {",
+      "    acc += i;",
+      "    i += 1;",
+      "  }",
+      "  acc",
+      "}",
+      "",
+      "#[export(worker)]",
+      "pub fn explode(n: i32) -> i32 {",
+      "  let mut a: Array[i32] = Array.new();",
+      "  a.get(n)",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const compiled = compileOk(source);
+    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
+      module: imp.module,
+      name: imp.name,
+      kind: imp.kind,
+    }));
+    const generated = generateGlue(compiled, imports);
+    assert.ok(generated !== undefined, "the glue generates");
+    // The declarations spell the Promise rows (the worker mark's shape).
+    assert.match(generated.dts, /crunch\(n: number\): Promise<number>;/);
+    assert.match(generated.dts, /explode\(n: number\): Promise<number>;/);
+    // The runtime bundle becomes its own blob module; the glue's one import
+    // line points at it (what a bundler does for a consumer), and the glue
+    // text is SERVED at a real same-origin URL — the worker runner imports
+    // THIS URL from inside its spawned worker, so the glue's machinery runs
+    // there.
+    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
+    const runtimeUrl = `data:text/javascript;base64,${runtimeB64}`;
+    const glued = generated.js.replaceAll('"@play-rho/runtime"', JSON.stringify(runtimeUrl));
+    let glueServed = "";
+    const server = createServer((request, response) => {
+      if (request.url === "/glue.mjs") {
+        response.writeHead(200, { "content-type": "text/javascript" });
+        response.end(glueServed);
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<!doctype html><title>rho worker glue</title>");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    glueServed = glued;
+    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
+    try {
+      const report = await page.evaluate(
+        `(${WORKER_GLUE_RUNNER})(${JSON.stringify(b64(compiled))}, ${JSON.stringify(`http://127.0.0.1:${server.address().port}/glue.mjs`)})`,
+      );
+      assert.equal(report.value, 499500, "the sum ran on the worker instance and crossed by value");
+      assert.equal(report.trap?.name, "RhoError", "the worker's trap rejected with the same named carrier");
+      assert.match(report.trap?.message ?? "", /index 5 out of bounds/, "the trap record's kind words");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

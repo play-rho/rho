@@ -112,12 +112,7 @@ const WASM_FRAME = /\((?:[^()]*)wasm-function\[\d+\]:0x([0-9a-fA-F]+)\)/g;
  * spellings read.
  */
 export function translateWasmStack(stack: string, table: WasmStackFrameTable): string {
-  const rows = table.frames;
-  const read = (row: WasmStackFrameTable["frames"][number]): { offset: number; source: number; line: number; column: number } =>
-    Array.isArray(row)
-      ? { offset: row[0]!, source: row[1]!, line: row[2]!, column: row[3]! }
-      : row;
-  const frames = rows.map(read);
+  const frames = frameListOf(table);
   const locate = (offset: number): { source: string; line: number; column: number } | undefined => {
     let lo = 0;
     let hi = frames.length - 1;
@@ -141,4 +136,50 @@ export function translateWasmStack(stack: string, table: WasmStackFrameTable): s
     const at = locate(parseInt(hex, 16));
     return at === undefined ? whole : `(${at.source}:${at.line}:${at.column})`;
   });
+}
+
+/** The table's mappings as parsed objects, in offset order (both row spellings read). */
+function frameListOf(table: WasmStackFrameTable): { offset: number; source: number; line: number; column: number }[] {
+  return table.frames.map((row) =>
+    Array.isArray(row)
+      ? { offset: row[0]!, source: row[1]!, line: row[2]!, column: row[3]! }
+      : row,
+  );
+}
+
+/**
+ * The rho location the stack's TOP mapped wasm frame names — the innermost
+ * frame that maps through `table` — as one `file:line:col` string, or
+ * undefined when no frame maps (a trap in the runtime helpers, a stack the
+ * engine spelled without offsets). This is the trap's `at`: the release
+ * build's source location, read off the same offset table the stack
+ * translation uses, so the structured field and the rendered stack agree
+ * frame for frame.
+ */
+export function topWasmFrameLocation(stack: string, table: WasmStackFrameTable): string | undefined {
+  const frames = frameListOf(table);
+  const locate = (offset: number): string | undefined => {
+    let lo = 0;
+    let hi = frames.length - 1;
+    let found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (frames[mid]!.offset <= offset) {
+        found = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (found < 0) return undefined;
+    const frame = frames[found]!;
+    const name = table.sources[frame.source];
+    if (name === undefined) return undefined;
+    return `${name}:${frame.line + 1}:${frame.column + 1}`;
+  };
+  for (const match of stack.matchAll(WASM_FRAME)) {
+    const at = locate(parseInt(match[1]!, 16));
+    if (at !== undefined) return at;
+  }
+  return undefined;
 }

@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbi, rhoTsPrefix } from "@play-rho/compiler";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
+import { RhoError } from "@play-rho/runtime";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
@@ -316,7 +317,7 @@ describe("web glue: the boundary mappings through load()", () => {
         [() => m.f("s", 0, 0n, 256, true, 0.0, ok), "f: parameter 'b' must be a byte (integer in [0, 255])"],
         [() => m.f("s", 0, 0n, 0, 1, 0.0, ok), "f: parameter 't' must be a boolean"],
         [() => m.f("s", 0, 0n, 0, true, "0", ok), "f: parameter 'd' must be a number (NaN and ±Infinity pass through exactly)"],
-        [() => m.f("s", 0, 0n, 0, true, 0.0, "no"), "f: parameter 'xs' must be a Uint8Array"],
+        [() => m.f("s", 0, 0n, 0, true, 0.0, "no"), "f: parameter 'xs' must be a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)"],
       ];
       for (const [call, expected] of wrong) {
         assert.throws(call, (err) => {
@@ -913,7 +914,7 @@ describe("web glue: zero-copy view mode", () => {
       // `undefined`. A live empty buffer still crosses.
       assert.throws(() => m.take(owned), (err) => {
         assert.ok(err instanceof TypeError);
-        assert.equal(err.message, "take: parameter 'b' must be a live Uint8Array (one over a detached ArrayBuffer is refused)");
+        assert.equal(err.message, "take: parameter 'b' must be a live byte view (one over a detached ArrayBuffer is refused)");
         return true;
       }, "a detached buffer is refused by name");
       assert.equal(m.take(new Uint8Array(0)), 0, "a live empty buffer crosses");
@@ -1008,7 +1009,7 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       });
       assert.throws(() => m.drive("x"), (err) => {
         assert.ok(err instanceof TypeError, `expected TypeError, got ${err?.constructor?.name}: ${err?.message}`);
-        assert.equal(err.message, "env.fetch: the result must be a Uint8Array (or null to report allocation failure)");
+        assert.equal(err.message, "env.fetch: the result must be a byte view (a Uint8Array, a Uint8ClampedArray or a DataView) (or null to report allocation failure)");
         return true;
       });
       // The module survived; a clean call still answers.
@@ -1107,8 +1108,9 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       const m = await loadGlue(dir, "undef", { imports: { env: { boom: () => undefined } } });
       // The WRAP wrapper maps null AND undefined to 0, so the module sees the
       // allocation-failure report and traps with the kind-6 record; the glue
-      // method lets that trap surface as the runtime error it is.
-      assert.throws(() => m.kick(), WebAssembly.RuntimeError);
+      // method rethrows that trap as the runtime's RhoError — the one named
+      // carrier a consumer catches, every build flavor.
+      assert.throws(() => m.kick(), RhoError);
       assert.equal(m.liveObjects(), 0, "nothing was allocated, nothing stranded");
     });
   });
@@ -1892,3 +1894,45 @@ function lebu(n) {
   } while (n > 0);
   return out;
 }
+
+describe("web glue: the byte views over the right element type", () => {
+  it("a Bytes parameter takes Uint8ClampedArray, DataView and an offset view; Int8Array is refused by name", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        "pub fn take(b: Bytes) -> i32 { b.len() }",
+        "pub fn takeBytes(a: Array[byte]) -> i32 { a.len() }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"));
+      const m = await loadGlue(dir, "mod");
+      // The two unsigned 8-bit views cross byte for byte.
+      assert.equal(m.take(new Uint8Array([1, 2, 3])), 3);
+      assert.equal(m.take(new Uint8ClampedArray([250, 4, 5])), 3);
+      // A DataView — including one over a larger buffer — crosses its
+      // wrapped region's bytes.
+      const big = new ArrayBuffer(64);
+      new Uint8Array(big, 8, 3).set([6, 7, 8]);
+      assert.equal(m.take(new DataView(big, 8, 3)), 3);
+      // The same views on the Array[byte] parameter (the byte-packed kind).
+      assert.equal(m.takeBytes(new Uint8ClampedArray([1, 2])), 2);
+      assert.equal(m.takeBytes(new DataView(big, 8, 4)), 4);
+      assert.equal(m.takeBytes(new Uint8Array(big, 8, 5)), 5, "an offset view over a larger buffer crosses");
+      // The signed view is the WRONG element type: refused with the
+      // byte-view phrase, never truncated into bytes.
+      assert.throws(
+        () => m.take(new Int8Array([1, 2, 3])),
+        /parameter 'b' must be a byte view \(a Uint8Array, a Uint8ClampedArray or a DataView\)/,
+      );
+      // A detached DataView is refused by name too — the live-view law is
+      // the byte views'.
+      const detached = new ArrayBuffer(8);
+      const view = new DataView(detached);
+      structuredClone(detached, { transfer: [detached] });
+      assert.throws(
+        () => m.take(view),
+        /parameter 'b' must be a live byte view/,
+      );
+      assert.equal(m.liveObjects(), 0, "every crossing released");
+    });
+  });
+});

@@ -18,6 +18,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { rhoTsPrefix } from "@play-rho/compiler";
+import { RhoError } from "@play-rho/runtime";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 
@@ -134,7 +135,7 @@ describe("the whole-heap reset in the web glue", () => {
       const glue = await import(pathToFileURL(join(dir, "out.js")));
       const m = await glue[`load${rhoTsPrefix("out")}`](readFileSync(join(dir, "out.wasm")));
       // The trap leaves survivors; the pair is pending.
-      assert.throws(() => m.grow(), WebAssembly.RuntimeError);
+      assert.throws(() => m.grow(), RhoError);
       const state = m.trapState();
       assert.equal(state.kind, 2);
       assert.ok(state.leaked >= 1, `the trapped call left its array behind (${state.leaked})`);
