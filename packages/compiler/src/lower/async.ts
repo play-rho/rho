@@ -1049,10 +1049,20 @@ return class extends Base {
       // The value exists from here on: the next suspension saves the slot.
       this.asyncBound.add(stmt.name);
     });
-    // The moved-slot census: a binding a capture or an await consumed never
-    // saves (its slot is dead).
-    if (this.asyncPlan!.movedSpillNodes.has(stmt)) this.asyncSkipSave.add(stmt.name);
-    else this.asyncSkipSave.delete(stmt.name);
+    // The moved-slot census: a binding a CAPTURE or an ARGUMENT move consumed
+    // never saves (its slot is dead from its declaration on — those moves
+    // have no site the await walker visits). A binding a later `await`
+    // consumes is NOT seeded here: the await's own site marks the skip at the
+    // move's program position, so a future held across an EARLIER suspension
+    // saves at that suspension and the resumed pass restores it.
+    if (
+      this.asyncPlan!.movedSpillNodes.has(stmt) &&
+      !this.asyncPlan!.awaitMovedSpillNodes.has(stmt)
+    ) {
+      this.asyncSkipSave.add(stmt.name);
+    } else {
+      this.asyncSkipSave.delete(stmt.name);
+    }
   }
 
   /** `let x = await e;` / `let x = await e?;` — the await fills the initializer. */
@@ -1076,7 +1086,16 @@ return class extends Base {
       }
       this.asyncBound.add(stmt.name);
     });
-    if (this.asyncPlan!.movedSpillNodes.has(stmt)) this.asyncSkipSave.add(stmt.name);
+    // The same census split the plain let keeps: a CAPTURE- or ARGUMENT-moved
+    // binding skips from its declaration; an AWAIT-moved binding skips from
+    // the await's own site (the delivery here binds a live value that later
+    // suspensions must save until the await consumes it).
+    if (
+      this.asyncPlan!.movedSpillNodes.has(stmt) &&
+      !this.asyncPlan!.awaitMovedSpillNodes.has(stmt)
+    ) {
+      this.asyncSkipSave.add(stmt.name);
+    }
   }
 
   /** `x = await e;` — the delivered value moves into the binding. */
@@ -1289,6 +1308,11 @@ return class extends Base {
     const frameType: RhoType = { kind: "struct", def: childPlan.valueStruct.def };
     const fut = this.newTemp(frameType, "child");
     this.emit({ k: "storeLocal", dst: fut.index, src: binding.index, wasm: "i32" });
+    // The move just consumed the slot: every suspension AFTER this point in
+    // the walk skips it (a moved slot's store would consume twice). The
+    // suspensions BEFORE this point saved the slot — the resumed pass's
+    // prologue restored it, so this read moved a real value.
+    this.asyncSkipSave.add(name);
     this.continueFutureAwait(fut, childPlan, ordinal, consume);
   }
 

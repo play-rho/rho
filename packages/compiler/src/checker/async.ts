@@ -90,6 +90,17 @@ export interface AsyncFramePlan {
    * is dead, and storing it again would consume twice.
    */
   movedSpillNodes: Set<LetStmt>;
+  /**
+   * The moved-by-AWAIT slice of that census: a future binding a later
+   * `await f` consumes. The lowerer marks the skip at the await's own site
+   * (the move's program position) rather than at the declaration — a future
+   * held across an EARLIER suspension is alive at that suspension and its
+   * slot must save, or the resumed pass reads an uninitialized slot and the
+   * later await strands the machine. A capture or an argument move has no
+   * position the await walker visits, so those keep the declaration-time
+   * skip.
+   */
+  awaitMovedSpillNodes: Set<LetStmt>;
 }
 
 /** What one await resolves from, recorded for the lowerer. */
@@ -681,6 +692,7 @@ return class extends Base {
     }
     const letBindings: { node: LetStmt; id: number }[] = [];
     const movedSpillNodes = new Set<LetStmt>();
+    const awaitMovedSpillNodes = new Set<LetStmt>();
     const forNodes: ForStmt[] = [];
     const ifNodes: IfExpr[] = [];
     const matchNodes: MatchExpr[] = [];
@@ -871,6 +883,7 @@ return class extends Base {
     for (const { node, id } of letBindings) {
       if (this.awaitedBindingIds.has(id)) {
         movedSpillNodes.add(node);
+        awaitMovedSpillNodes.add(node);
         continue;
       }
       // A binding a closure captured by MOVE is as dead as an awaited one:
@@ -952,6 +965,7 @@ return class extends Base {
       scrutFields,
       loopFields,
       movedSpillNodes,
+      awaitMovedSpillNodes,
     });
 
     // The W0214 scan: a future binding this body never awaited keeps its

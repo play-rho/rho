@@ -290,6 +290,8 @@ export const SYNTAX_INVENTORY = [
       'offsetOf(Vertex, "u")',
       "Hdr.view(hdr, 0)",
       "f16.fromF32(1.5)",
+      "f16.fromF32(0.5).toBits()",
+      "bf16.fromBits(0xC000)",
     ],
     spec: [
       "packed structs",
@@ -297,6 +299,7 @@ export const SYNTAX_INVENTORY = [
       "sizeOf",
       'offsetOf(Vertex, "u")',
       "zero-copy view",
+      "zero-copy views",
       "storage-only scalar types",
     ],
     readme: [],
@@ -331,20 +334,6 @@ export const SYNTAX_INVENTORY = [
     spec: ["value struct"],
     readme: ["value struct"],
     sections: ["Value types: `value struct`"],
-  },
-  {
-    file: "packed-structs.rho",
-    group: "types",
-    spellings: [
-      "#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }",
-      "Hdr.view(hdr, 0)",
-      "f16.fromF32(0.5).toBits()",
-      "bf16.fromBits(0xC000)",
-    ],
-    spec: ["packed structs", "#[repr(packed)]", "zero-copy views", "storage-only scalar types"],
-    sections: [
-      "Packed structs: `#[repr(packed)]`, their zero-copy views, and the 16-bit float storage types",
-    ],
   },
   {
     file: "fixed-arrays.rho",

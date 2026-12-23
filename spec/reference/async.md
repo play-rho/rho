@@ -67,14 +67,14 @@ async fn compute(n: i32) -> i32 {
 `await` is legal only as a **statement shape** inside an `async fn` —
 a `let` initializer (`let r = await e;`), an assignment, or an
 expression statement; the refusal outside one names the enclosing
-function (`E0252`). The awaited operation is an async extern's call or
+function (`E0253`). The awaited operation is an async extern's call or
 a **future** — an async fn's call value, which is an ordinary value you
 can hold, pass and move:
 
 - **one delivery per future.** The first `await` consumes the binding;
   a second `await` of the same future refuses by name (`E0208`'s move
   machinery, with the message naming the await that consumed it).
-- **a never-awaited future warns** (`W0215`): the state-machine frame
+- **a never-awaited future warns** (`W0216`): the state-machine frame
   stays alive to the run's end and the leak check reports it — await
   the binding, or let it drop.
 - **`?` crosses an await of a Result future**: `let v = await
@@ -92,7 +92,7 @@ balance checker and the leak check like any other heap object: a chain
 of awaits compiles leak-free, and a future dropped before its delivery
 frees whole (its buffered answer drops with the frame).
 
-Laws the frame's one-per-source-function shape imposes (`E0252` names
+Laws the frame's one-per-source-function shape imposes (`E0253` names
 each): no generic async fn, no `main`, no deferred statements in the
 body, and the loop forms the frame's spill layout cannot carry yet
 (`while let`, the zip `for`, an index binding).
@@ -124,7 +124,7 @@ await) fires the done call on the watch call itself.
 
 The face's answer set — the **Promise face** — is the scalars, string
 and unit: the shapes whose boundary value is one word the done call
-hands natively. Anything else refuses (`E0252` names the set); the
+hands natively. Anything else refuses (`E0253` names the set); the
 callback form stays the boundary's answer for those.
 
 `cancelled(f)` reads a future's frame: `true` while its machine is

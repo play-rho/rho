@@ -182,59 +182,6 @@ and message; a `"value"`-mode export answers both arms and its `.d.ts`
 carries the union; a host `TypeError` and a business `Err` are
 distinguishable on the JS side without parsing a message.
 
-### 83. Asynchronous calls
-
-**Why.** No host call can be asynchronous: a Promise-returning extern has
-no form, so `fetch`, a decoder's `configure`, a worklet's load are out of
-reach, and the roadmap's standing decision (callback first, Promise
-Integration where the engine has it) has no implementation. Callbacks
-alone answer the host; they do not answer the program — a sequence of
-dependent host calls written in callbacks inverts every loop and every
-`?`.
-
-**Change.** The largest item of its wave, in five slices, each green and
-reversible on its own:
-1. *Callback-form async externs.* An `async` extern returns at once and
-   delivers its `Result[T, E]` to a rho closure when the host resolves —
-   through the closure-out machinery of item 80 and the re-entrancy law
-   (callbacks run on the host's turn, never re-entrantly inside a rho
-   frame); the host-side glue drives the Promise.
-2. *`async fn` and `await`, checked.* `async fn f(x: i32) -> T` declares
-   an asynchronous function whose future `await f(x)` resolves; `await`
-   is legal only inside an `async fn` — elsewhere it is one error naming
-   the enclosing function; a future is an ordinary value (storable,
-   passable) under a stated law: a second `await` of a consumed future is
-   a compile error and a future never awaited is reported by the leak
-   check; `?` works across an `await` of a `Result`-answering future.
-3. *The lowering.* Each `async fn` becomes a state machine: locals live
-   in a heap frame, each `await` is a resume point, the frame is kept
-   alive by the pending callback's closure (item 80) and released at the
-   last step — an ordinary RC object, under the balance checker and the
-   leak check like any other; the frame budget is saved and restored
-   across the suspend.
-4. *Across to JavaScript and back.* An `async fn` exported to the host
-   answers a `Promise`; a host `Promise` awaited from rho enters through
-   slice 1; a pending future is cancellable through `cancelled()` (item
-   127), and a dropped future's cleanup follows item 129's panic mode.
-5. *The rest.* Ordering (callbacks and resumptions run in the order the
-   host resolves them, one per turn), timeouts as library functions over
-   the clock, the playground's `fetch` against a recorded response, and
-   the reference chapter.
-The `js-promise-integration` tier stays where it is — this item's optional
-fast path for slice 4 where the engine has it (its own evaluation record
-under `lab/results/` defers it until slice 4 lands); nothing here waits
-for it.
-
-**Acceptance.** A recorded-host test resolves an async extern through the
-callback form (slice 1); a program that `await`s three dependent host
-calls in a loop reads as straight-line code and its output equals the
-hand-written callback version's (slices 2–3), with the leak check at zero
-and the balance checker green; an exported `async fn` answers a `Promise`
-a browser `await`s (slice 4, the Chrome leg); a cancelled loop stops at
-its next `await`; a future awaited twice is refused by name; the engine
-matrix row records Promise Integration's floors (item 118); the security
-review (item 88) covers the future kind and the resume boundary.
-
 ### 84. Declaration polish
 
 **Why.** `///` documentation stops at the `.d.ts`'s door (the declarations
@@ -676,7 +623,8 @@ review (item 88) covers the adapters; the browsers' path is untouched
   warning, redirect anchors).
 - The WASI 0.3 import face for components (item 126 ships the export
   face): `future`/`stream`, sockets, HTTP and clocks as a component's
-  imports on the async tier of item 83 — and with them the preview2
+  imports on the async tier the async face landed (the ticket protocol,
+  the section's async records) — and with them the preview2
   sockets that preview1 does not carry.
 - Multiple hosts, backends and architectures: `[host]` grows named targets
   (`[host.browser]`, `[host.node]`, `[host.wasmtime]`), then backends beyond
@@ -881,7 +829,7 @@ Landed — 88: the boundary security review rides every new kind. The
   (the span law, the tag law) probed with hand-built modules under both
   modes and pinned in packages/cli/test/web-results.test.mjs. The record's
   dated section closes with no hole found and no new accepted risk, and
-  items 81, 83, 84 and 85 name their review extension in their own
+  items 81, 84 and 85 name their review extension in their own
   acceptance now.
 
 Landed — 117: packaging — incremental builds, API stability, publishing.
@@ -1048,7 +996,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 Wave 2 — the boundary
   80 closures, handles, extern class · 81 handles in JavaScript ·
   84 declaration polish ·
-  83 async/await · 85 TS → rho · 88 the review ·
+  85 TS → rho · 88 the review ·
   126 the component face (the landed tuple and
   collection kinds serve it; after 81 settles the handles)
 

@@ -353,6 +353,77 @@ describe("async: the await state machine (slices 2-3)", () => {
     assert.equal(cbRun.live(), 0);
   });
 
+  it("a cancelled loop stops at its next await: the poll flips, the buffered gate answer delivers, leak-free", async () => {
+    // The gate future polls through the loop's header: while its machine is
+    // suspended the loop keeps awaiting rounds; once the host answers the
+    // gate the header reads false and the loop's next await never runs. The
+    // gate's own answer delivers from the frame's buffer after the loop.
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "",
+      "async fn round(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r {",
+      "    Result.Ok(v) => v,",
+      "    Result.Err(_) => 0,",
+      "  }",
+      "}",
+      "",
+      "async fn pump() -> i32 {",
+      "  let gate = round(100);",
+      "  let mut rounds = 0;",
+      "  while cancelled(gate) {",
+      '    println("round ${rounds}");',
+      "    let r = await round(rounds);",
+      "    rounds += r;",
+      "  }",
+      "  let gateAnswer = await gate;",
+      '  println("gate ${gateAnswer}, rounds ${rounds}");',
+      "  rounds",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  pump();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsync(source);
+    run.exit();
+    const resolveJob = (job: { impIndex: number; ticket: number }, value: number): void => {
+      (run.instance.exports[`rho_async_resolve$${job.impIndex}`] as (...a: number[]) => void)(
+        job.ticket,
+        1,
+        value,
+      );
+    };
+    // Two claims after the entry: the gate's work(100) and round 0's work(0).
+    assert.equal(run.queue.length, 2, JSON.stringify(run.queue.map((j) => j.args)));
+    assert.equal(run.queue[0]!.args[0], 100, "the gate's machine claimed first");
+    assert.equal(run.queue[1]!.args[0], 0, "the loop's first round claimed second");
+    // Round 0 answers while the gate is still pending: the header re-reads
+    // cancelled(gate), true, and the loop's next await claims round 5.
+    const round0 = run.queue.splice(1, 1)[0]!;
+    resolveJob(round0, 5);
+    assert.equal(run.stdout.join("").match(/round 0/g)?.length, 1, run.stdout.join(""));
+    assert.equal(run.queue.length, 2, "the next await claimed while the gate stayed pending");
+    assert.equal(run.queue[0]!.args[0], 100, "the gate's claim still waits");
+    assert.equal(run.queue[1]!.args[0], 5, "round 5's work claim carries the running rounds");
+    // The gate's answer lands BEFORE round 5's: the machine buffers it, the
+    // pump stays suspended on round 5, and nothing new claims.
+    const gateJob = run.queue.shift()!;
+    resolveJob(gateJob, 9);
+    assert.equal(run.queue.length, 1, "the gate's completion claims nothing new");
+    // Round 5 answers: rounds becomes 7, the header reads the gate completed,
+    // and the loop stops — no work(7) claim ever lands.
+    const round5 = run.queue.shift()!;
+    assert.equal(round5.args[0], 5);
+    resolveJob(round5, 2);
+    assert.equal(run.queue.length, 0, "the loop stopped: no work(7) claim ever landed");
+    assert.equal(run.stdout.join("").match(/round 5/g)?.length, 1, run.stdout.join(""));
+    assert.ok(run.stdout.join("").includes("gate 9, rounds 7"), run.stdout.join(""));
+    assert.equal(run.live(), 0, "the leak check answers zero");
+  });
+
   it("a chain of dependent awaits outside a loop resumes in order, leak-free", async () => {
     const source = [
       'extern "host" async fn work(n: i32) -> i32;',

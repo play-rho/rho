@@ -710,7 +710,7 @@ exports).
 
 ## The async surface (2026-12-24)
 
-Item 83's wave added the asynchronous kinds to the boundary: the async
+The async surface landed the asynchronous kinds on the boundary: the async
 extern (the declared import grows a trailing `i32` ticket and answers
 nothing; the module exports one `rho_async_resolve$<ordinal>` per extern,
 the section's async-imports record naming the `(module, field, ordinal)`

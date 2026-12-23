@@ -181,9 +181,13 @@ describe("the split packages' layout law", () => {
           // handle wave (item 81) grew items.ts with the export-face law —
           // exportFaceOf's handle/value resolution and the
           // hasPubInherentMethod default (2570 lines measured on this
-          // union).
-          lines <= 2600,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2600; the monolith is reforming`,
+          // union). +20 more (2600 → 2620): the async surface's
+          // registration laws (the async extern's optional/throws/unit
+          // refusals, the generic-async, async-main and Promise-face
+          // checks) share checker/mono.ts with the worker export's module
+          // law on the merged tree (2616 lines measured on that union).
+          lines <= 2620,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2620; the monolith is reforming`,
         );
       }
     }

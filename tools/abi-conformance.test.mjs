@@ -436,11 +436,13 @@ function parseRhoAbiPayload(wasm, start, end) {
       lastKind = kind;
       seenKinds.add(kind);
       records.set(kind, { start: p, end: recordEnd });
-    } else if (kind === 11 || kind === 12 || kind === 13 || kind === 14) {
+    } else if (kind === 11 || kind === 12 || kind === 13 || kind === 14 || kind === 15 || kind === 16) {
       // The optional records (written with a CLEAR must-understand bit —
       // chapter 2's exception): 11 the panic-hook flag (1.1), 12 the
-      // variadic exports' names (1.1), 13 the docs rows (1.4 — declaration
-      // polish), 14 the worker exports' names (1.4). A 1.0 reader of this
+      // variadic exports' names (1.1), 13 the docs rows (1.7 — declaration
+      // polish), 14 the worker exports' names (1.7), 15 the async-exports
+      // ordinals (1.8 — the Promise face), 16 the async-imports ordinals
+      // (1.8 — the async externs' resolve rows). A 1.0 reader of this
       // parser's shape skips each whole, this one reads them. Optional,
       // order-checked, payload consumed exactly.
       if (kind <= lastKind) {
@@ -766,6 +768,43 @@ function parseRhoAbiPayload(wasm, start, end) {
       if (p !== recordEnd) fail("the worker-exports record's payload was not consumed exactly");
     });
   }
+  // The async-exports record (15, abi 1.8), when the build wrote it: a
+  // u32 count, then that many (export name, ordinal) rows — the exported
+  // async fns whose Promise face the watch/done plumbing drives, the
+  // export names joined to the export table like the docs rows.
+  const asyncExports = records.has(15)
+    ? inRecord(15, (recordEnd) => {
+        const n = u32();
+        const rows = [];
+        const exportRows = new Map(exports.map((e) => [e.name, e]));
+        for (let i = 0; i < n; i++) {
+          const exportName = name();
+          const ordinal = u32();
+          if (!exportRows.has(exportName)) fail(`the async-exports record names '${exportName}', which the export table carries no row for`);
+          rows.push({ export: exportName, ordinal });
+        }
+        if (p !== recordEnd) fail("the async-exports record's payload was not consumed exactly");
+        return rows;
+      })
+    : [];
+  // The async-imports record (16, abi 1.8), when the build wrote it: a
+  // u32 count, then that many (module, field, ordinal) rows — the async
+  // externs whose `rho_async_resolve$<ordinal>` export the host driver
+  // calls to deliver the Result on its own turn.
+  const asyncImports = records.has(16)
+    ? inRecord(16, (recordEnd) => {
+        const n = u32();
+        const rows = [];
+        for (let i = 0; i < n; i++) {
+          const moduleName = name();
+          const fieldName = name();
+          const ordinal = u32();
+          rows.push({ module: moduleName, name: fieldName, ordinal });
+        }
+        if (p !== recordEnd) fail("the async-imports record's payload was not consumed exactly");
+        return rows;
+      })
+    : [];
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
   // The handle faces: pair each face row's method names with their
   // export-table signature rows (the methods ARE exports; the pairing is
@@ -794,6 +833,8 @@ function parseRhoAbiPayload(wasm, start, end) {
     coreVersion,
     hookPath,
     variadicExports,
+    asyncExports,
+    asyncImports,
   };
 }
 

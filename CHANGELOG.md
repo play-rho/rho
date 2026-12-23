@@ -8,6 +8,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **asynchronous calls** — a host call can answer later. An `async`
+  extern returns at once and delivers its `Result[T, JsError]` to the
+  completion closure the call spells, on the host's turn (never
+  re-entrantly inside a rho frame; the raw protocol is a trailing i32
+  ticket plus one `rho_async_resolve$<ordinal>` export per extern, the
+  section's async-imports record naming the rows). `async fn` + `await`
+  spells a chain of dependent host calls as straight-line code: each
+  `async fn` compiles to a state machine — one heap frame per source fn
+  (the state word, the parent delivery closure, the buffered answer and
+  one field per local that crosses an await), under the RC balance
+  checker and the leak check like any other heap object — and each
+  `await` suspends the step and resumes at its delivery, in statement
+  position inside an `async fn` (`await` elsewhere is one error naming
+  the enclosing function, E0253, the async marks' laws family that also
+  refuses the shapes the frame cannot carry: a generic, exported,
+  `main` or value-struct-returning async fn, an `async` extern paired
+  with `optional` or `throws` or returning unit, and a `defer` inside
+  the body). A future is an ordinary value: storable and passable, one
+  delivery per binding (a second `await` refuses by name — the first
+  consumed it), a never-awaited future warns (W0216, the leak check
+  counts its frame), and a future held across an unrelated await saves
+  with every other local and restores whole on the resumed pass, so the
+  await of a machine that completed unsupervised answers from the
+  frame's buffer. `cancelled(f)` reads the frame — true while
+  suspended, false once completed — so a loop polling it stops at its
+  next await. An exported `pub async fn` answers the host with a
+  `Promise`: the entry returns the frame, the
+  `rho_async_watch$<ordinal>` plumbing export registers the ticket, and
+  the per-ordinal `rho_async_done$<ordinal>` import settles on the
+  machine's completion turn — the generated glue binds the settle
+  handler and awaits the Promise (a string answer decoded from the
+  host-owned pointer and released; the Promise face carries the
+  scalars, string and unit, the shapes one done word crosses
+  natively). `std/future` carries the library face — the awaited clock
+  sleep and `withTimeout`, the race spelled as a library function over
+  the completion form, the losing delivery's turn a no-op — the
+  playground's recorded net answers `fetch` against a recorded table,
+  and the laws live in spec/reference/async.md. ABI 1.8: the
+  async-exports and async-imports records (kinds 15 and 16), the async
+  face's addition over declaration polish's 1.7.
+
 - **`#[export(worker)]`, the long-export mark** (declaration polish,
   item 84's slice 2) — an exported `pub fn` marked worker (or
   `#[export("jsName", worker)]`) answers the call with a `Promise`: the
