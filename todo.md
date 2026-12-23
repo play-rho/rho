@@ -1282,7 +1282,7 @@ Wave 2 — the boundary
 
 Wave 3 — the language
   61 the trait system · 63 inline
-  collections · 73 variadics ·
+  collections ·
   129 unwinding traps (after 74) ·
   130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)
