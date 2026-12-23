@@ -435,7 +435,10 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
 
   it("--workers 0 refuses the flag with the constraint named", () => {
     const run = runCli(["run", "--workers", "0", join(proofsDir, "workers-add.rho")]);
-    assert.equal(run.status, 1);
+    // Exit 2 per item 116's exit-code law: a bad flag value is a usage
+    // refusal, distinct from a compile failure's 1. This pin carried the
+    // old shared code and missed that law's re-record.
+    assert.equal(run.status, 2);
     assert.match(run.stderr, /--workers expects an integer in 1..64/);
   });
 
