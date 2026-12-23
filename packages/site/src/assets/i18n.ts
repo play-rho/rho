@@ -115,6 +115,17 @@ export const SHARED_COPY: Copy = {
     "card.copy": "Copy",
     "card.copied": "Copied",
     "card.copy.manual": "Selected — copy it from the card",
+    // The interactive lesson's two stdin doors: the pre-filled form's label
+    // and the terminal line's placeholder and EOF affordance (the terminal
+    // line shows only while a suspended run is asking for input).
+    "card.stdin.label": "stdin",
+    "card.stdin.placeholder": "type a line, press Enter",
+    "card.stdin.eof": "EOF",
+    // The guide's quiz verdicts: the choices' copy lives in the guide's own
+    // layer (guide-copy.ts); the answer itself lives in guide-blocks.ts.
+    "quiz.idle": "Pick an answer.",
+    "quiz.right": "Correct.",
+    "quiz.wrong": "Not this one — try again.",
     "common.error": "error",
     "common.warning": "warning",
     "common.objectsAlive": "{count} objects alive",
@@ -194,6 +205,14 @@ export const SHARED_COPY: Copy = {
     "card.copy": "复制",
     "card.copied": "已复制",
     "card.copy.manual": "已选中，请从卡片中复制",
+    // The interactive lesson's stdin doors, zh mirror of the en keys above.
+    "card.stdin.label": "stdin",
+    "card.stdin.placeholder": "输入一行，按回车",
+    "card.stdin.eof": "EOF",
+    // The guide's quiz verdicts, zh mirror of the en keys above.
+    "quiz.idle": "选一个答案。",
+    "quiz.right": "答对了。",
+    "quiz.wrong": "不对——再试一次。",
     "common.error": "错误",
     "common.warning": "警告",
     "common.objectsAlive": "{count} 个对象存活",

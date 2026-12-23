@@ -66,12 +66,13 @@ function compiler(): Promise<CompilerApi> {
   return loading;
 }
 
-/** Compile here, execute in a worker: a program that never returns cannot freeze the page. */
-async function run(source: string, fsFiles?: Record<string, string>): Promise<RunResult> {
+/** Compile here, execute in a worker: a program that never returns cannot freeze the page.
+ * `input`, when given, is the program's stdin (the interactive lesson's form bytes). */
+async function run(source: string, fsFiles?: Record<string, string>, input?: Uint8Array): Promise<RunResult> {
   const compiled = compileProgram(await compiler(), source);
   return withExecution(
     compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, source, fsFiles) : undefined,
+    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, input, source, fsFiles) : undefined,
   );
 }
 
@@ -84,7 +85,12 @@ async function run(source: string, fsFiles?: Record<string, string>): Promise<Ru
  * (the card's `data-fs-input`), so a file-reading card runs against the
  * same bytes here that `rho run` answers over its own root.
  */
-async function runWithStd(source: string, needs: string[], fsFiles?: Record<string, string>): Promise<RunResult> {
+async function runWithStd(
+  source: string,
+  needs: string[],
+  fsFiles?: Record<string, string>,
+  input?: Uint8Array,
+): Promise<RunResult> {
   const files = new Map<string, string>([["main.rho", source]]);
   for (const unit of needs) {
     await fetchStdUnit(unit, files);
@@ -93,7 +99,7 @@ async function runWithStd(source: string, needs: string[], fsFiles?: Record<stri
   const compiled = project.outcome;
   return withExecution(
     compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, project.composite, fsFiles) : undefined,
+    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, input, project.composite, fsFiles) : undefined,
   );
 }
 
@@ -121,6 +127,18 @@ async function runProject(files: Map<string, string>): Promise<RunResult> {
     compiled,
     compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, project.composite) : undefined,
   );
+}
+
+/**
+ * The interactive lesson's input: the pre-filled form's bytes, exactly as
+ * the visitor sees them (the fallback door — the whole of stdin served as
+ * one chunk, then end of input). Present only on a card the build rendered
+ * with a `data-stdin` sample.
+ */
+function lessonInput(card: HTMLElement): Uint8Array | undefined {
+  if (card.dataset["stdin"] === undefined) return undefined;
+  const form = card.querySelector<HTMLTextAreaElement>("textarea.stdin-form");
+  return new TextEncoder().encode(form?.value ?? "");
 }
 
 const ms = (value: number): string => `${value.toFixed(2)} ms`;
@@ -215,6 +233,35 @@ function cardProgram(card: HTMLElement): string | undefined {
 /** The latest result of each card, so a language switch can re-render them. */
 const cardResults = new Map<HTMLElement, RunResult>();
 
+/** The latest verdict of each quiz, so a language switch can re-render them. */
+const quizVerdicts = new Map<HTMLElement, boolean>();
+
+/**
+ * Wire the page's quizzes: each choice button grades its click against the
+ * keyed answers the page route passed in (from the typed block model — the
+ * answer never rode the HTML). The verdict line reads the shared copy, so
+ * a language switch rewrites it like every other dynamic strip.
+ */
+function wireQuizzes(quizzes: Map<string, number> | undefined): void {
+  if (quizzes === undefined || quizzes.size === 0) return;
+  for (const quiz of document.querySelectorAll<HTMLElement>("figure.quiz-card[data-quiz]")) {
+    const id = quiz.dataset["quiz"] ?? "";
+    const answer = quizzes.get(id);
+    if (answer === undefined) continue;
+    const verdict = quiz.querySelector<HTMLElement>(".quiz-verdict");
+    if (verdict === null) continue;
+    for (const choice of quiz.querySelectorAll<HTMLButtonElement>(".quiz-choice")) {
+      choice.addEventListener("click", () => {
+        const pick = Number(choice.dataset["choice"]);
+        const right = pick === answer;
+        quizVerdicts.set(quiz, right);
+        verdict.dataset.state = right ? "right" : "wrong";
+        setDynamic(verdict, t(right ? "quiz.right" : "quiz.wrong"));
+      });
+    }
+  }
+}
+
 async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
   const output = card.querySelector<HTMLElement>(".run-output");
   const button = card.querySelector<HTMLButtonElement>(".btn-run");
@@ -239,7 +286,10 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
       const program = cardProgram(card);
       if (program === undefined) return undefined;
       const needs = (card.dataset["needs"] ?? "").split(/\s+/).filter((unit) => unit !== "");
-      result = needs.length > 0 ? await runWithStd(program, needs, fsFiles) : await run(program, fsFiles);
+      // The interactive lesson's door: the form's bytes (the sample, or
+      // whatever the visitor edited it to) ride the run as its stdin.
+      const input = lessonInput(card);
+      result = needs.length > 0 ? await runWithStd(program, needs, fsFiles, input) : await run(program, fsFiles, input);
     }
     cardResults.set(card, result);
     showRun(output, result);
@@ -256,10 +306,12 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
 /**
  * Boot a docs page: register its copy, wire every card's Run button and the
  * language-sensitive headings, and warm the compiler once the page is done.
- * The React i18n provider owns the language state, `<html>` attributes and
+ * `quizzes`, when given, is the page's quiz answers keyed in code (the
+ * guide passes its model's); the verdict strips grade against it. The
+ * React i18n provider owns the language state, `<html>` attributes and
  * the document title (through `titleKey`); this mount only feeds it.
  */
-export function mountDocsPage(copy: Copy, titleKey: string): void {
+export function mountDocsPage(copy: Copy, titleKey: string, quizzes?: Map<string, number>): void {
   registerCopy(copy);
   registerPageTitle(titleKey);
 
@@ -282,6 +334,7 @@ export function mountDocsPage(copy: Copy, titleKey: string): void {
     wireApiDocCode();
   };
   wireCards();
+  wireQuizzes(quizzes);
 
   // The examples gallery's headings carry the file's own English title in
   // the HTML (the build wrote it from the example's `// title:` header);
@@ -313,6 +366,10 @@ export function mountDocsPage(copy: Copy, titleKey: string): void {
     for (const [card, result] of cardResults) {
       const output = card.querySelector<HTMLElement>(".run-output");
       if (output !== null) showRun(output, result);
+    }
+    for (const [quiz, right] of quizVerdicts) {
+      const verdict = quiz.querySelector<HTMLElement>(".quiz-verdict");
+      if (verdict !== null) setDynamic(verdict, t(right ? "quiz.right" : "quiz.wrong"));
     }
   });
 

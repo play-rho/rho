@@ -441,16 +441,18 @@ describe("built website", () => {
       );
 
     // Per-page link counts, so a page losing its affordances fails loudly.
-    // guide's 43 = its 42 single-file cards + the project card; interop's 3
-    // are the vite-project trio (the figures have no Run button — the link
-    // is their run affordance); the extern-carrying src/app.rho card and
-    // every non-rho figure (TypeScript, glue, terminal demos) carry none.
+    // guide's 44 = its 41 single-file cards + the project card + the
+    // interactive lesson card (which renders as an inline card beside its
+    // stdin doors); interop's 3 are the vite-project trio (the figures have
+    // no Run button — the link is their run affordance); the extern-carrying
+    // src/app.rho card and every non-rho figure (TypeScript, glue, terminal
+    // demos) carry none.
     const counts = {
       "index.html": 5,
       // One linked card per guide stop's example card: every example card
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
-      "docs/guide/index.html": 43,
+      "docs/guide/index.html": 44,
       // One linked card per ported rho card: the three origins' ports plus
       // the after-the-port suite card. The source-language cards
       // (TypeScript, Rust, AssemblyScript) carry no Run button and no link.
@@ -3188,9 +3190,11 @@ describe("website in a real browser", () => {
       // Every card the guide page teaches runs in the browser: example
       // cards compile their own file, project cards compile a directory as
       // one project (main.rho + geometry.rho, like the CLI compiles a
-      // directory), and test cards run std/test.rho's Suite through
-      // data-needs. Raise the count when the guide teaches a new card.
-      assert.equal(report.cards.length, 43, "every guide card runs");
+      // directory), test cards run std/test.rho's Suite through
+      // data-needs, and the interactive lesson card runs against its
+      // pre-filled stdin form. Raise the count when the guide teaches a new
+      // card.
+      assert.equal(report.cards.length, 44, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);

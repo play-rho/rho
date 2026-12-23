@@ -77,6 +77,8 @@ import { LANDING_COPY } from "./src/assets/landing-copy.ts";
 import { PG_COPY } from "./src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "./src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "./src/assets/guide-copy.ts";
+import { GUIDE_SECTIONS } from "./src/assets/guide-blocks.ts";
+import { renderGuideSections } from "./src/assets/guide-render.ts";
 import { MIGRATION_COPY } from "./src/assets/migration-copy.ts";
 import { CHEATSHEET_COPY } from "./src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "./src/assets/examples-copy.ts";
@@ -2182,6 +2184,20 @@ const inlineSources = new Map();
     throw new Error("the cheat sheet still carries an unexpanded @cheat marker");
   }
   pages.set("cheatsheet", { ...data, body });
+}
+/* The guide page's sections, rendered from the typed block model
+   (src/assets/guide-blocks.ts — h, p, list, code, table, note, rho, quiz)
+   before decoration, so the cards fill and link exactly as the
+   hand-authored markup used to. The model is the one copy of the page's
+   structure; the corpus test (test/guide-corpus.test.mjs) walks the same
+   model and holds every rho block and prose-quoted number honest. */
+{
+  const data = pages.get("guide");
+  const body = data.body.replace("<!-- @guide-blocks -->", () => renderGuideSections(GUIDE_SECTIONS, GUIDE_COPY.en));
+  if (body.includes("<!-- @guide-blocks")) {
+    throw new Error("the guide still carries an unexpanded @guide-blocks marker");
+  }
+  pages.set("guide", { ...data, body });
 }
 // The docs section's pages: two directories under the site root
 // (/docs/<page>/), so their affordances reach the playground through
