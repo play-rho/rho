@@ -558,6 +558,77 @@ fn main() -> i32 {
   });
 });
 
+describe("constprop: the arm-count sharing law (the copy-on-write views)", () => {
+  // The optsurvey's finding 2 (lab/notes/optsurvey-2026-12-24.md): the per-arm
+  // table clones were the top compile phase — 1753ms of ~4843ms phase totals,
+  // 51% of the match-20000 wall (lab/results/compspeed-after.json) — because
+  // every arm cloned the entry tables and the joins re-walked them. The tables
+  // are now shared copy-on-write across arms (constprop.ts's Layer): an arm
+  // split is O(1) and copies no entries, whatever the arm count, and the joins
+  // decide per key over the arms' own writes only. `clonedEntries` is the
+  // pass's own counter for exactly this (the entries copied at splits and
+  // joins), so the law pins to zero — including across the BLOCKING_TABLE_CAP
+  // clears a long match fires (the clears forget knowledge; they must not
+  // start copying).
+  /** The stack-safety.test.ts generator: a match with literal arms in a loop. */
+  function loopMatchSource(arms: number): string {
+    let src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  a.push(7);
+  let mut t = 0;
+  let x = 0;
+  let mut i = 0;
+  let n = a.len();
+  while i < n {
+    t += match x {
+`;
+    for (let k = 0; k < arms; k++) {
+      src += `      ${k} => ${k % 100 === 0 ? "a.get(i)" : "t"},\n`;
+    }
+    src += `      _ => 0,
+    };
+    i += 1;
+  }
+  t
+}
+`;
+    return src;
+  }
+
+  it("clonedEntries stays 0 for 3 and 3000 arms, and both answer the same", async () => {
+    // x is 0, so arm 0 matches in every shape. Arm 0 is one of the
+    // a.get(i) arms (0 % 100 === 0), so the loop adds a[0] = 7 once and
+    // the program answers 7 for EVERY arm count — the pass's per-arm
+    // behavior must be identical, only the compile cost may differ.
+    for (const arms of [3, 3000]) {
+      const source = loopMatchSource(arms);
+      const result = compile(source);
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+      assert.ok(result.rcVerify?.ok, "RC balance must verify");
+      assert.equal(result.constProp!.clonedEntries, 0, `${arms} arms copy no table entries`);
+      assert.equal(await runMain(source), 7, `${arms} arms answer 7`);
+    }
+  });
+
+  it("clonedEntries stays 0 across a real switch dispatch (the switchMerge path)", async () => {
+    const source = `fn main() -> i32 {
+  let mut t = 0;
+  let x = 2;
+  for k in 0..10 {
+    t += match x {
+${Array.from({ length: 500 }, (_, k) => `      ${k} => ${k} * 2,`).join("\n")}
+      _ => 0,
+    };
+  }
+  t
+}`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.equal(result.constProp!.clonedEntries, 0, "the switch arms copy no table entries");
+    assert.equal(await runMain(source), 40, "x = 2 folds to arm 2's 4, ten loop rounds");
+  });
+});
+
 describe("constprop: the perf pin (the survey's t3/t4 law)", () => {
   // The survey measured `x += k()` where k() = 360*pi/180 at a ~35% tax over
   // the literal spelling over 200M iterations. The pass must keep the
