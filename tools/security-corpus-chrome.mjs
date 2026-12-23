@@ -1,5 +1,5 @@
 /**
- * The security corpus leg (todo item 119): the boundary fuzz's recorded
+ * The security corpus leg: the boundary fuzz's recorded
  * adversarial corpus, run through the PRODUCTION glue in headless Chrome,
  * asserting the same refusals Node answers — the re-probe that closes
  * docs/security-review.md's risk 6 ("the browser legs were reviewed by

@@ -375,7 +375,7 @@ refuse at the return-type law.
 
 Risk 6's gap — the browser paths were reviewed by reading, never probed
 where users run them — is closed by a standing leg,
-`tools/security-corpus-chrome.mjs` (item 119, riding `pnpm test:browser`,
+`tools/security-corpus-chrome.mjs` (riding `pnpm test:browser`,
 which skips cleanly with a named reason when no Chrome or Chromium is
 found). The leg is the boundary fuzz's recorded corpus, not a new corpus:
 it regenerates `tools/boundary-fuzz.test.mjs`'s own seeded workloads (the
@@ -475,7 +475,7 @@ Each with the reason accepting it is the right call.
    re-run for the original review — they are the pre-existing slow legs
    and their surface (the same APIs, a different event loop) gained
    nothing the review changed without pinning in-process first. The gap
-   is closed by `tools/security-corpus-chrome.mjs` (item 119), which
+   is closed by `tools/security-corpus-chrome.mjs`, which
    re-probes the boundary under Chrome the way the review probed it in
    process — see "Re-probe under Chrome" below.
 7. **(Resolved by the stack budget.)** The call-depth record was

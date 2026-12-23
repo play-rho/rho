@@ -1537,8 +1537,8 @@ fn main() -> i32 {
               checked at the declaration: the integer widths, <code>bool</code> and
               <code>char</code> — the families whose values have compile-time identities. A float
               refuses (its bit pattern is not its value), a string refuses (a heap reference), a
-              composite refuses (no single value to pin) — E0239. A method never declares const
-              parameters of its own (E0239): a method of an impl or ext block reads the
+              composite refuses (no single value to pin) — E0244. A method never declares const
+              parameters of its own (E0244): a method of an impl or ext block reads the
               parameters its owner's pattern already names.
             </li>
             <li>
@@ -1552,14 +1552,14 @@ fn main() -> i32 {
               <code>const N: byte</code> naming the family's domain). A division by a folded zero
               refuses at compile time, a float or string literal refuses (no compile-time
               identity), and a call or a mutable binding refuses by name — every refusal of the
-              family is E0239.
+              family is E0244.
             </li>
             <li>
               The written list maps onto the parameters <strong>in written order</strong>, a
               prefix of them, exactly the type list's positional law — each slot judged by its
               parameter's kind. A <code>const</code> slot takes a constant expression or a bare
               name reading a constant; a type slot takes a type; a constant expression at a type
-              slot and a type at a const slot both refuse (E0239), and a plain type parameter
+              slot and a type at a const slot both refuse (E0244), and a plain type parameter
               named at a const slot refuses with the spelling that works (declare it
               <code>const R: i32</code>).
             </li>
@@ -1592,7 +1592,7 @@ fn main() -> i32 {
               The <code>[T; N]</code> type and the <code>[v; N]</code> repeat count take the same
               grammar everywhere a type is written: <code>N</code> may be a const parameter or a
               constant expression over them (<code>[f64; SIZE * 2]</code>), the length compare
-              sees the folded number, and zero refuses (E0239).
+              sees the folded number, and zero refuses (E0244).
             </li>
             <li>
               <strong>The dimensions law: nothing solves.</strong>
