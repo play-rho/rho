@@ -437,8 +437,12 @@ export const SUB_ATOMIC_WAIT64 = 0x02; // (addr, expected i64, timeout i64) -> i
 export const SUB_ATOMIC_FENCE = 0x03; // one reserved zero byte, no memarg
 export const SUB_ATOMIC_I32_LOAD = 0x10;
 export const SUB_ATOMIC_I64_LOAD = 0x11;
+export const SUB_ATOMIC_I32_LOAD8_U = 0x12;
+export const SUB_ATOMIC_I32_LOAD16_U = 0x13;
 export const SUB_ATOMIC_I32_STORE = 0x17;
 export const SUB_ATOMIC_I64_STORE = 0x18;
+export const SUB_ATOMIC_I32_STORE8 = 0x19;
+export const SUB_ATOMIC_I32_STORE16 = 0x1a;
 export const SUB_ATOMIC_I32_RMW_ADD = 0x1e;
 export const SUB_ATOMIC_I64_RMW_ADD = 0x1f;
 // The rest of the rmw family (item 96's atomic additions): each operator
