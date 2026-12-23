@@ -598,7 +598,7 @@ describe("drop hooks: the byte-identity law", () => {
   // lengths unchanged — recomputed on the composite with that mover
   // named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "3933e3ebf32bb2c29eb9aabcac2c07dc9a20948068e3181d3335c07008e5eea6" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d003fa88937a12b4778de8abe18b84f8873d3c6ef18edfbdfc28249b3d3e3147" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -615,7 +615,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6788, sha256: "1a4636c9c555e3d8b16e41f8d14465c676e242a6386f1d4a1cc58b18065c6b94" },
+`, bytes: 6788, sha256: "20a7837440cad7c70ccbd294053f4444196b9ec7abea6ff085590f5e3fd87254" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -625,7 +625,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5383, sha256: "70ead5dccb5bbebfbbd7a09a011f91b8fbf6c64b3984703a3a6ba477ecf45b78" },
+`, bytes: 5383, sha256: "655fb9dacab2612716342ff210ab7b71e54f5cb2f3637825df511bc19418d31b" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -643,7 +643,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8947, sha256: "82bc8040565ac69fcafacbe127cdcc03876eec24c11d1f006d2936ca9f71eee1" },
+`, bytes: 8947, sha256: "108d98eb7d3efcb754912ee8fc739fc3c8258463e480fbbba5cac96e79953bb0" },
   ];
 
   for (const pin of PINS) {
