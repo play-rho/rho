@@ -1,7 +1,7 @@
 {
   "name": "@rho-libs/binary",
   "version": "0.1.0",
-  "description": "The byte-level kit: the pure Bytes Reader/Writer cursors, the wire-format codec (varints, tagged fields, COBS, CRC-32) and the DEFLATE/GZIP inflate.",
+  "description": "The byte-level kit: the pure Bytes Reader/Writer cursors, the wire-format codec (varints, tagged fields, COBS, CRC-32), the session kit (the pending-request table and the resynchronizing stream reassembler) and the DEFLATE/GZIP inflate.",
   "keywords": [
     "rho",
     "webassembly",
@@ -29,9 +29,14 @@
     "./*": "./*"
   },
   "files": [
-    "io.rho",
     "codec.rho",
-    "inflate.rho",
+    "inflate/blocks.rho",
+    "inflate/deflate.rho",
+    "inflate/dynamic.rho",
+    "inflate/mod.rho",
+    "inflate/wrap.rho",
+    "io.rho",
+    "protocol.rho",
     "README.md",
     "LICENSE"
   ],

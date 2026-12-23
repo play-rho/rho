@@ -54,11 +54,13 @@ import {
   RHO_DEBUG_NAMESPACE,
   RHO_ENV_NAMESPACE,
   RHO_PROCESS_NAMESPACE,
+  RHO_MIDI_NAMESPACE,
   RHO_SERIAL_NAMESPACE,
   RHO_WEBAUDIO_NAMESPACE,
   RHO_WEBCODECS_NAMESPACE,
   RHO_WEBGL_NAMESPACE,
   RHO_WEBGPU_NAMESPACE,
+  parseMidiTranscript,
   parseSerialTranscript,
   parseWebcodecsTranscript,
   parseWebglTranscript,
@@ -70,16 +72,19 @@ import {
   rhoClockImports,
   rhoEnvGroupFor,
   rhoProcessGroupFor,
+  rhoMidiGroupFor,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
   rhoWebglGroupFor,
   rhoWebgpuGroupFor,
   replayDeviceMaker,
+  replayDeviceMakerForMidi,
   replayDeviceMakerForWebgpu,
   replayEncoderMaker,
   replayContextMaker,
   type EncoderTranscript,
+  type MidiTranscript,
   type RhoEnvSnapshot,
   type SerialTranscript,
   type WebglTranscript,
@@ -1995,6 +2000,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
           imp.module === RHO_WEBCODECS_NAMESPACE ||
           imp.module === RHO_WEBGL_NAMESPACE ||
           imp.module === RHO_WEBGPU_NAMESPACE ||
+          imp.module === RHO_MIDI_NAMESPACE ||
           imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
@@ -2020,6 +2026,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
   const webcodecsWanted = wanted.some((name) => name.startsWith(`${RHO_WEBCODECS_NAMESPACE}.`));
   const webglWanted = wanted.some((name) => name.startsWith(`${RHO_WEBGL_NAMESPACE}.`));
   const webgpuWanted = wanted.some((name) => name.startsWith(`${RHO_WEBGPU_NAMESPACE}.`));
+  const midiWanted = wanted.some((name) => name.startsWith(`${RHO_MIDI_NAMESPACE}.`));
   const group = clockWanted
     ? "clock"
     : audioWanted
@@ -2034,7 +2041,9 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
               ? "replay contexts"
               : webgpuWanted
                 ? "WebGPU devices"
-                : "canvas";
+                : midiWanted
+                  ? "MIDI devices"
+                  : "canvas";
   console.error(
     `error: module '${label}' imports the host ${group} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${group === "step hook" ? "engine (the hook binds as a no-op unless a debugger drives it)" : group}`,
   );
@@ -3461,6 +3470,10 @@ function processEnvVars(): [string, string][] {
  * transcripts `rho test --webgpu-transcripts` loaded — the replay devices
  * the rho_webgpu group answers creates with (an absent set is the empty
  * recorded farm: every create refuses with the no-such-adapter condition).
+ * `midi` carries the recorded MIDI transcripts `rho test
+ * --midi-transcripts` loaded — the replay devices the rho_midi group
+ * answers opens with (an absent set is the empty recorded farm: every
+ * open refuses with the no-such-device condition).
  */
 /** The lossy UTF-8 decode the text-mode host paths keep (one U+FFFD per
  * maximal malformed subpart — the same law the compiler's own text shim). */
@@ -3479,6 +3492,7 @@ async function runMainText(
   webcodecs?: EncoderTranscript[],
   webgl?: WebglTranscript[],
   webgpu?: WebgpuTranscript[],
+  midi?: MidiTranscript[],
   root?: string,
   env?: RhoEnvSnapshot,
   timings?: RunTimings,
@@ -3532,6 +3546,7 @@ async function runMainText(
   const webcodecsGroup = rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? []));
   const webglGroup = rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? []));
   const webgpuGroup = rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(webgpu ?? []));
+  const midiGroup = rhoMidiGroupFor(wasm, replayDeviceMakerForMidi(midi ?? []));
   const envGroup = env !== undefined ? rhoEnvGroupFor(wasm, env) : undefined;
   // The built-in process surface (std/process's group) binds under the
   // same law: exit ends the run (the caller reads the relayed status off
@@ -3548,6 +3563,7 @@ async function runMainText(
     webcodecsGroup !== undefined ||
     webglGroup !== undefined ||
     webgpuGroup !== undefined ||
+    midiGroup !== undefined ||
     envGroup !== undefined ||
     procGroup !== undefined ||
     stepImports !== undefined
@@ -3560,6 +3576,7 @@ async function runMainText(
             ...(webcodecsGroup?.imports ?? {}),
             ...(webglGroup?.imports ?? {}),
             ...(webgpuGroup?.imports ?? {}),
+            ...(midiGroup?.imports ?? {}),
             ...(envGroup ?? {}),
             ...(procGroup ?? {}),
             ...(stepImports ?? {}),
@@ -3608,6 +3625,7 @@ async function runMainText(
     webcodecsGroup?.attach(instance);
     webglGroup?.attach(instance);
     webgpuGroup?.attach(instance);
+    midiGroup?.attach(instance);
     // The fs host's own attach: its byte shim reads the instance's memory
     // through views it binds here — without it every fd_write answers
     // EBADF and the run's own prints trap.
@@ -3633,15 +3651,16 @@ async function runMainText(
  * every plain run (merged by the caller), the
  * built-in `rho_canvas` canvas, `rho_webaudio` audio graph, `rho_serial`
  * replay ports, `rho_webcodecs` frames-and-encoders, `rho_webgl` replay
- * contexts and `rho_webgpu` WebGPU devices bound HERE for exactly the
- * modules that declare them (their surfaces and engines are per-run state
- * the binding attaches to the instance; `serial` carries the recorded
- * transcripts `--serial-transcripts` loaded, the empty recorded farm
- * without it; `webcodecs` carries the recorded encoder transcripts
- * `--webcodecs-transcripts` loaded — frames and pools need no recordings;
- * `webgl` and `webgpu` carry the recorded transcripts `--webgl-transcripts`
- * and `--webgpu-transcripts` loaded — the empty recorded farm without
- * either), plus one group per
+ * contexts, `rho_webgpu` WebGPU devices and `rho_midi` MIDI devices bound
+ * HERE for exactly the modules that declare them (their surfaces and
+ * engines are per-run state the binding attaches to the instance;
+ * `serial` carries the recorded transcripts `--serial-transcripts` loaded,
+ * the empty recorded farm without it; `webcodecs` carries the recorded
+ * encoder transcripts `--webcodecs-transcripts` loaded — frames and pools
+ * need no recordings; `webgl`, `webgpu` and `midi` carry the recorded
+ * transcripts `--webgl-transcripts`, `--webgpu-transcripts` and
+ * `--midi-transcripts` loaded — the empty recorded farm without any),
+ * plus one group per
  * `--extern` spec (see `externShims`); a caller-provided namespace
  * replaces the built-in group wholesale, the same law the clock keeps.
  * `externed` says whether the user named any
@@ -3659,6 +3678,7 @@ async function runMainBytes(
   webcodecs?: EncoderTranscript[],
   webgl?: WebglTranscript[],
   webgpu?: WebgpuTranscript[],
+  midi?: MidiTranscript[],
   workers = 0,
   root?: string,
   /** The chain's own printed flag: a linked app's prints flow through the CORE instance's fd_write (rho_print is the core's helper), so the quiet-status law reads this too. */
@@ -3703,13 +3723,17 @@ async function runMainBytes(
   const userProvidesWebgpu = externs?.[RHO_WEBGPU_NAMESPACE] !== undefined;
   const webgpuAttach =
     webgpuBinding !== undefined && !userProvidesWebgpu ? webgpuBinding.attach : undefined;
+  const midiBinding = rhoMidiGroupFor(wasm, replayDeviceMakerForMidi(midi ?? []));
+  const userProvidesMidi = externs?.[RHO_MIDI_NAMESPACE] !== undefined;
+  const midiAttach = midiBinding !== undefined && !userProvidesMidi ? midiBinding.attach : undefined;
   const builtInHost =
     canvasAttach === undefined &&
     audioAttach === undefined &&
     serialAttach === undefined &&
     webcodecsAttach === undefined &&
     webglAttach === undefined &&
-    webgpuAttach === undefined
+    webgpuAttach === undefined &&
+    midiAttach === undefined
       ? undefined
       : {
           imports: {
@@ -3719,6 +3743,7 @@ async function runMainBytes(
             ...(webcodecsAttach !== undefined ? webcodecsBinding!.imports : {}),
             ...(webglAttach !== undefined ? webglBinding!.imports : {}),
             ...(webgpuAttach !== undefined ? webgpuBinding!.imports : {}),
+            ...(midiAttach !== undefined ? midiBinding!.imports : {}),
           },
         };
   const effectiveExterns =
@@ -3801,6 +3826,7 @@ async function runMainBytes(
   webcodecsAttach?.(instance);
   webglAttach?.(instance);
   webgpuAttach?.(instance);
+  midiAttach?.(instance);
   // The threads tier's worker pool (the host glue — never rho source):
   // N worker threads, each instantiating the SAME module against the SAME
   // shared memory and running the designated `workerMain(workerId: i32)`
@@ -4097,7 +4123,7 @@ function externGroupsFor(
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_env program environment, the built-in rho_process surface (exit, the cancellation poll) and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_midi replay devices, the built-in rho_env program environment, the built-in rho_process surface (exit, the cancellation poll) and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }
@@ -4111,6 +4137,28 @@ function externShortfallMessage(missing: string[], externed: boolean): string {
  * (the group answers every open with the no-such-device condition), and a
  * path that is not a directory is the same clean error.
  */
+function loadMidiTranscripts(dir: string): MidiTranscript[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    console.error(`error: --midi-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(USAGE_EXIT);
+  }
+  const transcripts: MidiTranscript[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    const file = join(dir, entry.name);
+    const parsed = parseMidiTranscript(readFileSync(file, "utf8"));
+    if (!parsed.ok) {
+      console.error(`error: ${displayPath(file)}: ${parsed.error}`);
+      process.exit(USAGE_EXIT);
+    }
+    transcripts.push(parsed.transcript);
+  }
+  return transcripts;
+}
+
 function loadSerialTranscripts(dir: string): SerialTranscript[] {
   let entries;
   try {
@@ -4673,9 +4721,11 @@ export async function runOneTest(
     webglTranscripts?: WebglTranscript[];
     /** The recorded WebGPU transcripts `--webgpu-transcripts` loaded. */
     webgpuTranscripts?: WebgpuTranscript[];
+    /** The recorded MIDI transcripts `--midi-transcripts` loaded. */
+    midiTranscripts?: MidiTranscript[];
   },
 ): Promise<TestOutcome> {
-  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, resolve, unitFeatures } = options ?? {};
+  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, midiTranscripts, resolve, unitFeatures } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -4829,6 +4879,7 @@ export async function runOneTest(
       webcodecsTranscripts,
       webglTranscripts,
       webgpuTranscripts,
+      midiTranscripts,
       fileRoot,
       // The suite's own program environment: its path as argv[0] — the
       // program's own name, the convention every host keeps (the file, never
@@ -5035,6 +5086,8 @@ interface TestTask {
   webglTranscripts?: WebglTranscript[];
   /** The recorded WebGPU transcripts `--webgpu-transcripts` loaded, shared by every task. */
   webgpuTranscripts?: WebgpuTranscript[];
+  /** The recorded MIDI transcripts `--midi-transcripts` loaded, shared by every task. */
+  midiTranscripts?: MidiTranscript[];
 }
 
 /** The per-file `--timeout` default, in seconds: one minute, then it fails. */
@@ -5133,6 +5186,7 @@ async function runTestInWorker(worker: Worker, task: TestTask): Promise<{ outcom
         webcodecsTranscripts: task.webcodecsTranscripts,
         webglTranscripts: task.webglTranscripts,
         webgpuTranscripts: task.webgpuTranscripts,
+        midiTranscripts: task.midiTranscripts,
       },
     });
   });
@@ -6253,9 +6307,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", "--no-cache", "--features", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --no-cache, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
-      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", "--features", ...COMPILE_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--midi-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", "--no-cache", "--features", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --midi-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --no-cache, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--midi-transcripts", "--profile", "--workers", "--set", "--build-id", "--features", ...COMPILE_VALUE_FLAGS],
       false,
       true,
       ["--extern", "--set"],
@@ -6361,6 +6415,19 @@ async function runCommand(): Promise<void> {
       process.exit(USAGE_EXIT);
     }
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
+    // The recorded MIDI devices the rho_midi group replays — the same law
+    // the serial ports keep: a directory of JSON transcripts, loaded up
+    // front so a bad fixture is a clean error before any build; without
+    // the flag the group replays the empty recorded farm, and a midi
+    // module still runs.
+    const midiFlag = values.get("--midi-transcripts");
+    if (useWasmtime && midiFlag !== undefined) {
+      console.error(
+        "error: --midi-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
+      );
+      process.exit(USAGE_EXIT);
+    }
+    const midiTranscripts = midiFlag !== undefined ? loadMidiTranscripts(midiFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
     const featureOverride = featuresFlagValue(values);
     // The shared compile cache serves a plain run's compile (the same law
@@ -6863,6 +6930,7 @@ async function runCommand(): Promise<void> {
       webcodecsTranscripts,
       webglTranscripts,
       webgpuTranscripts,
+      midiTranscripts,
       workers,
       // The fs tier's root is the process's working directory: the paths a
       // std/fs program names resolve from where the run was launched.
@@ -7058,9 +7126,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "--reporter", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", "--features", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, --reporter <human|junit|json>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --features <a,b>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--reporter", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", "--features", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "--reporter", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--midi-transcripts", "--profile", "--debug", "--set", "--features", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, --reporter <human|junit|json>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --midi-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --features <a,b>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--reporter", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--midi-transcripts", "--profile", "--set", "--features", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter", "--set"],
@@ -7167,6 +7235,18 @@ async function runCommand(): Promise<void> {
     }
     const webgpuFlag = values.get("--webgpu-transcripts");
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
+    // The recorded MIDI devices the rho_midi group replays — the same
+    // law, one namespace over: a directory of JSON transcripts, loaded up
+    // front and shared by every task; without the flag the group replays
+    // the empty recorded farm, and a midi module still runs.
+    if (useWasmtime && values.get("--midi-transcripts") !== undefined) {
+      console.error(
+        "error: --midi-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
+      );
+      process.exit(USAGE_EXIT);
+    }
+    const midiFlag = values.get("--midi-transcripts");
+    const midiTranscripts = midiFlag !== undefined ? loadMidiTranscripts(midiFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
     const featureOverride = featuresFlagValue(values);
 
@@ -7354,6 +7434,7 @@ async function runCommand(): Promise<void> {
           ...(webcodecsTranscripts !== undefined ? { webcodecsTranscripts } : {}),
           ...(webglTranscripts !== undefined ? { webglTranscripts } : {}),
           ...(webgpuTranscripts !== undefined ? { webgpuTranscripts } : {}),
+          ...(midiTranscripts !== undefined ? { midiTranscripts } : {}),
         });
       }
     }
@@ -7725,6 +7806,7 @@ async function runCommand(): Promise<void> {
             },
             () => null,
             oomHook,
+            undefined,
             undefined,
             undefined,
             undefined,
