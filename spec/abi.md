@@ -675,13 +675,30 @@ round-trip-tested by the glue's suite:
 | struct S | plain object, field by field, nested included | interface S |
 | enum E | payload-less variant: the variant name as a string; payload variant: a tagged object `{ tag: "name", f0, f1 }` (payload fields are positional — rho payloads carry no names) | discriminated union |
 | Option[T] | Some → T, None → null | T \| null |
-| Result[T, E] | Ok → T, Err → throws RhoError (runtime `name` "RhoError", payload the converted E); a parameter takes T or a RhoError handing an Err arm back | T (`@throws`); param T \| RhoError\<E\> |
+| Result[T, E] | Ok → T, Err → throws RhoError (runtime `name` "RhoError", payload the converted E); a parameter takes T or a RhoError handing an Err arm back — or, under the export's `[web.results]` `"value"` row, both arms answer as the union `{ ok: true, value: T } \| { ok: false, error: RhoError<E> }` | T (`@throws`); param T \| RhoError\<E\>; the value mode's union `{ ok: true; value: T } \| { ok: false; error: RhoError\<E\> }` |
 
 The unsigned readings are the boundary's law, not a convenience: a `u32`
 result reads back 4294967295 for the all-ones word, never -1, and the
 validation refuses the signed spelling on the way in. An i64 parameter
 accepts a safe integer number (inside the i64 range by construction) and
 the glue converts with `BigInt(v)` before anything crosses.
+
+**The Result mode law.** An export's `Result` answers the throw law by
+default — the Err tag throws the `RhoError`, its `payload` the converted
+Err value. The manifest's `[web.results]` table moves a named export's
+Err to the value channel: `[web.results] name = "value"` (the only mode;
+the default stays `"throw"`) makes that export answer the value union
+`{ ok: true, value: T } | { ok: false, error: RhoError<E> }` — both arms
+release the result object first, the Err arm riding the SAME `RhoError`
+carrier the throw law uses (`error.payload` is the converted Err value),
+so the arm's shape does not depend on the mode. An expected failure (a
+parse miss in a hot loop) reads as a value, and the boundary's own
+`TypeError` (a caller mistake, thrown before the module runs) stays on
+the throw channel — the two distinguishable by `instanceof` without
+parsing a message. The declarations spell the union in the export's
+signature and drop the `@throws`. The configuration is strict: a key
+naming no exported function, naming an export whose result is not a
+`Result`, or spelling any mode but `"value"` refuses the build by name.
 
 **The composite law.** A struct, enum, Option or Result crosses as ONE i32 —
 the heap-object pointer it already is. On the way in, the host allocates

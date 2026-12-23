@@ -3391,6 +3391,32 @@ fn main() -&gt; i32 {
             <code>pub</code> marks exports from the root file only.
           </p>
 
+          <h3 id="modules-js-errors">Exceptions and results as values</h3>
+          <p>
+            Expected failures stop riding the throw channel in both directions. An
+            extern group may be <code>throws</code>-marked (<code>extern "dom" throws fn
+            parse(s: string) -&gt; i32;</code>): the boundary catches the host function's
+            exception and answers the extern's own <code>Result[T, JsError]</code>, the Err
+            arm built from <code>JsError { name, message }</code> — the thrown Error's
+            constructor name and message text, the two facts a rho <code>match</code>
+            tells apart without parsing anything; a group without the mark keeps the
+            default law (the exception propagates uncaptured), and the mark refuses
+            beside <code>optional</code> (E0247), beside a source-declared <code>Result</code>
+            return (E0246) and on a unit return (E0248). On the export side, the
+            manifest's <code>[web.results]</code> table moves a named export's Err off
+            the throw channel: <code>[web.results] name = "value"</code> (the only
+            mode; the default stays the throw law) makes that export answer the
+            value union <code>{ ok: true, value: T } | { ok: false, error:
+            RhoError&lt;E&gt; }</code> — the Err arm riding the same <code>RhoError</code>
+            carrier (<code>error.payload</code> is the converted Err value), so an
+            expected failure reads as a value while the boundary's own
+            <code>TypeError</code> (a caller mistake) stays on the throw channel, the
+            two distinguishable by <code>instanceof</code> without parsing a message.
+            The configuration is strict: a key naming no exported function, an
+            export whose result is not a <code>Result</code>, or any mode but
+            <code>"value"</code> refuses the build by name.
+          </p>
+
           <h3 id="modules-export">The host boundary's own marker: <code>#[export]</code></h3>
           <p>
             <code>pub</code> serves three audiences (importers, the wasm export set, the

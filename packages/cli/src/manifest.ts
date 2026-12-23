@@ -340,6 +340,18 @@ export interface WebConfig {
    * only value is `"string"`.
    */
   chars?: Record<string, string>;
+  /**
+   * The `[web.results]` table: exports whose `Result` answers the value
+   * union `{ ok: true, value } | { ok: false, error }` on the JavaScript
+   * boundary instead of throwing the `RhoError` — an expected failure (a
+   * parse miss in a hot loop) reads as a value, and a caller mistake (the
+   * boundary's TypeError) stays on the throw channel, the two channels
+   * distinguishable without parsing a message. The only value is
+   * `"value"`; the default stays the throw law. The Err arm rides the
+   * same `RhoError` carrier either way (`error.payload` is the converted
+   * Err value), so the arm's shape does not depend on the mode.
+   */
+  results?: Record<string, string>;
 }
 
 /**
@@ -1293,9 +1305,26 @@ function parseWebSection(filePath: string, table: Record<string, TomlValue | und
         chars[name] = mapping;
       }
       web.chars = chars;
+    } else if (key === "results") {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new ManifestError(`${disp(filePath)}: 'web.results' must be a table keyed by export name`);
+      }
+      const results: Record<string, string> = {};
+      for (const [name, mode] of Object.entries(value)) {
+        if (typeof mode !== "string") {
+          throw new ManifestError(
+            `${disp(filePath)}: 'web.results.${name}' must be the quoted string "value", found ${typeName(mode)}`,
+          );
+        }
+        if (mode !== "value") {
+          throw new ManifestError(`${disp(filePath)}: invalid 'web.results.${name}' '${mode}' — use "value"`);
+        }
+        results[name] = mode;
+      }
+      web.results = results;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars`,
+        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars, results`,
       );
     }
   }
