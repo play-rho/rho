@@ -17,8 +17,10 @@
  *   a plain folder of file modules (`src/geom/vec.rho` stays
  *   `import "geom/vec"`). The files of a directory module share ONE
  *   namespace — a split is cut and paste, no import edits, call sites
- *   unchanged — and a duplicate top-level name across two of its files is
- *   an error naming both files. Diagnostics keep per-file positions.
+ *   unchanged — and two declarations of one name that this build KEEPS are
+ *   an error naming both files: the selection law runs first, so opposite
+ *   cfg variants across the files are one definition per build, and only
+ *   co-selected duplicates refuse. Diagnostics keep per-file positions.
  *   A directory module's sibling units include its SUB-MODULES, the `s/`
  *   directories holding an entry `mod.rho`: their files join the same
  *   namespace (the split stays cut and paste), and a sub-module imports as
@@ -969,11 +971,34 @@ function loadModuleFile(
   // name without an import (a split is cut and paste). A name a LATER file
   // declares again is the cross-file duplicate law: E0200 naming both files
   // with their per-file positions, the later declaration dropped so the
-  // checker sees one definition.
+  // checker sees one definition — the law reading only what this build
+  // keeps, so opposite cfg variants across the files are one definition
+  // per build, never a duplicate.
   for (const item of ast.items) {
     const name = selectionItemName(item);
     const nameSpan = topLevelNameSpan(item);
     if (name === undefined || nameSpan === undefined) continue;
+    // The namespace registration runs for every named declaration, the
+    // selection not yet applied: the rewriter mangles references to any
+    // name the module's files spell, and a dropped variant's reference
+    // resolves against the checker's dropped-variant table (the ordinary
+    // undefined-name error naming the variant). Only the DUPLICATE law
+    // waits for the selection: a declaration this build drops is a variant
+    // that never reaches the merge, so it cannot collide with another
+    // file's declaration — two files spelling opposite variants of one
+    // shared name are one definition per build (the same cut-and-paste
+    // namespace that shows exactly one declaration per build), while two
+    // declarations the build keeps still refuse as the cross-file
+    // duplicate.
+    const selects = attributesSelect(item.attributes, state.features, state.target);
+    if (!selects) {
+      if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(name);
+      else if (item.kind === "FnDecl") scope.fns.add(name);
+      else if (item.kind === "ExternDecl") scope.fns.add(name);
+      else if (item.kind === "ConstDecl") scope.consts.add(name);
+      else if (item.kind === "TraitDecl") scope.traits.add(name);
+      continue;
+    }
     const earlier = record.firstDecl.get(name);
     if (earlier !== undefined && earlier.file !== info) {
       const here = lineColOf(source, base, nameSpan);
@@ -1073,7 +1098,13 @@ function loadModuleFile(
     if (linkDep !== undefined) {
       let surface = state.linkDepSurfaces.get(linkDep.name);
       if (surface === undefined) {
-        const generated = generateLinkDepSurface(linkDep);
+        // No bytes, no section to read — the same refusal a section-less
+        // module answers (a host that hands the API undefined bytes is the
+        // missing-package shape, not a crash).
+        const generated =
+          linkDep.wasm !== undefined && linkDep.wasm.length > 0
+            ? generateLinkDepSurface(linkDep)
+            : undefined;
         if (generated === undefined) {
           errorAt(
             state.diagnostics,
@@ -2559,7 +2590,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         state.diagnostics,
         `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${state.target}' — add an unconditional fallback declaration, or an arm for target '${state.target}' (the manifest's [host].target names the build's target)`,
         entry.span,
-        "E0238",
+        "E0239",
       );
     }
   }
