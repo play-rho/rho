@@ -23,10 +23,12 @@ import {
   type CheckResult,
   type Diagnostic,
   type FnDecl,
+  type ImplDecl,
   type ProjectCheck,
   type ProjectModuleInfo,
   type ProjectOptions,
   type ProjectScope,
+  type RhoType,
   type Span,
   type TraitDecl,
   type TraitMethodSig,
@@ -104,6 +106,8 @@ import {
   validateRenameName,
   workspaceSymbolsOf,
   comparePositions,
+  formatTypeExpr,
+  baseTypeName,
   SEMANTIC_TOKEN_MODIFIERS,
   SEMANTIC_TOKEN_TYPES,
   type AstContext,
@@ -136,6 +140,7 @@ import {
   type SignatureHelp,
   SymbolKind,
 } from "./analysis/index.js";
+import { moduleBaseOf, moduleIndexForSpan } from "./analysis/rename.js";
 import {
   JSON_RPC_ERROR_CODES,
   isJsonRpcNotification,
@@ -228,6 +233,25 @@ export {
   RHO_KEYWORDS,
   SymbolKind,
 } from "./analysis/index.js";
+
+/**
+ * The user-declared type name one checker-resolved type carries, as the
+ * merged tables key it (`Point`, `vec.Cell`, a trait's name for a `dyn`).
+ * Primitives, builtin generics (`Option`, `Map`), fn types and error types
+ * carry no user declaration and answer undefined.
+ */
+function mergedTypeNameOf(type: RhoType | undefined): string | undefined {
+  if (type === undefined) return undefined;
+  switch (type.kind) {
+    case "struct":
+    case "enum":
+      return type.def.name;
+    case "dyn":
+      return type.traitName;
+    default:
+      return undefined;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // LSP Protocol Data Structures (server-owned)
@@ -351,7 +375,10 @@ export interface InitializeResult {
     };
     referencesProvider: true;
     implementationProvider: true;
+    declarationProvider: true;
+    typeDefinitionProvider: true;
     callHierarchyProvider: true;
+    typeHierarchyProvider: true;
     documentFormattingProvider: true;
     documentRangeFormattingProvider: true;
     codeActionProvider: {
@@ -441,6 +468,23 @@ interface ReferenceParams extends TextDocumentPositionParams {
 /** `textDocument/callHierarchy/incomingCalls` and `.../outgoingCalls`. */
 interface CallHierarchyCallsParams {
   item: CallHierarchyItem;
+}
+
+/** LSP 3.17 `TypeHierarchyItem`: the same shape a call-hierarchy item has. */
+export interface TypeHierarchyItem {
+  name: string;
+  kind: number;
+  uri: string;
+  /** The whole declaration, in the item's file. */
+  range: LspRange;
+  /** The name token, in the item's file. */
+  selectionRange: LspRange;
+  detail?: string;
+}
+
+/** `textDocument/typeHierarchy/supertypes` and `.../subtypes`. */
+interface TypeHierarchyCallsParams {
+  item: TypeHierarchyItem;
 }
 
 interface DocumentFormattingParams {
@@ -1098,6 +1142,19 @@ export class LspServer {
    * every project query needs an open document to anchor on.
    */
   private readonly callHierarchyAnchors = new Map<string, CallHierarchySymbol>();
+  /**
+   * The resolved type-hierarchy anchors the server handed out, keyed by the
+   * item's URI plus a monotonic stamp the item's selection range carries
+   * back: `supertypes` and `subtypes` resolve their item to the type's
+   * merged name and kind. A client-built item re-resolves from its own
+   * selection range in the open document, exactly as the call hierarchy's
+   * does.
+   */
+  private readonly typeHierarchyAnchors = new Map<
+    string,
+    { doc: DocumentState; name: string; kind: "struct" | "enum" | "trait"; selection: LspRange }
+  >();
+  private typeAnchorKey = 0;
   private readonly sendNotification: (method: string, params?: unknown) => void;
   private readonly sendRequestToClient: ((request: JsonRpcRequest) => void) | undefined;
   private readonly onExit: ((exitCode: number) => void) | undefined;
@@ -1372,6 +1429,46 @@ export class LspServer {
               request.params as TextDocumentPositionParams,
             ),
           };
+        case "textDocument/declaration":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onDeclaration(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "textDocument/typeDefinition":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onTypeDefinition(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "textDocument/prepareTypeHierarchy":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onPrepareTypeHierarchy(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "textDocument/typeHierarchy/supertypes":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onTypeHierarchySupertypes(
+              request.params as TypeHierarchyCallsParams,
+            ),
+          };
+        case "textDocument/typeHierarchy/subtypes":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onTypeHierarchySubtypes(
+              request.params as TypeHierarchyCallsParams,
+            ),
+          };
         case "textDocument/prepareCallHierarchy":
           return {
             jsonrpc: "2.0",
@@ -1601,7 +1698,10 @@ export class LspServer {
         },
         referencesProvider: true,
         implementationProvider: true,
+        declarationProvider: true,
+        typeDefinitionProvider: true,
         callHierarchyProvider: true,
+        typeHierarchyProvider: true,
         documentFormattingProvider: true,
         documentRangeFormattingProvider: true,
         codeActionProvider: {
@@ -3706,6 +3806,137 @@ export class LspServer {
     });
   }
 
+  // -------------------------------------------------------------------------
+  // Go to Declaration / Go to Type Definition
+  // -------------------------------------------------------------------------
+
+  /**
+   * Go to Declaration: rho has no forward declarations — every declaration
+   * is its own definition — so the honest answer is exactly the definition
+   * answer. The capability exists so the editor's Go to Declaration command
+   * works instead of falling back to nothing.
+   */
+  private onDeclaration(params: TextDocumentPositionParams | undefined): LspLocation | null {
+    return this.onDefinition(params);
+  }
+
+  /**
+   * Go to Type Definition: the declaration of the TYPE the position's symbol
+   * carries. A binding (let, parameter, pattern, loop or closure variable)
+   * answers from the checker's own resolved type — the same table the hover
+   * reads, so an inferred generic instance answers its concrete base; a
+   * function or method answers its return type; a constant answers its
+   * declared type; a type name in a type position, a struct literal's name
+   * or a field's use answers the field's declared type; a trait name (a
+   * `dyn` bound) answers the trait itself. A primitive, a builtin generic
+   * (`Option` and kin), a fn-typed value or an unresolved symbol answer
+   * null — no user declaration exists to open.
+   */
+  private onTypeDefinition(params: TextDocumentPositionParams | undefined): LspLocation | null {
+    if (params?.textDocument === undefined || params.position === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const offset = positionToOffset(doc.text, params.position);
+
+    const typeName = this.typeNameAt(doc, offset);
+    if (typeName !== undefined) return this.locationForTypeName(doc, typeName);
+
+    // No rename target (a field access, a type position): the AST context
+    // names the shapes the target walk cannot.
+    const ctx = findAstContext(doc.module, offset);
+    if (ctx !== undefined) {
+      if (ctx.kind === "type") {
+        return this.locationForTypeName(doc, ctx.name);
+      }
+      if (ctx.kind === "structLitName") {
+        return this.locationForTypeName(doc, ctx.structName);
+      }
+      if (ctx.kind === "fieldAccess") {
+        const objType = doc.analysis?.typeOf.get(ctx.object);
+        if (objType !== undefined && objType.kind === "struct") {
+          const structDecl = findStructDecl(doc.module, objType.def.name);
+          const field = structDecl?.fields.find((f) => f.name === ctx.field);
+          if (field !== undefined) {
+            return this.locationForTypeName(doc, baseTypeName(formatTypeExpr(field.type)));
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The merged type name the position's symbol carries (`Point`,
+   * `vec.Cell`, a trait's merged name for a `dyn` use), read off the same
+   * resolution rename uses. Undefined when the symbol carries no
+   * user-declared type.
+   */
+  private typeNameAt(doc: DocumentState, offset: number): string | undefined {
+    const at = spanToRange(doc.text, { start: offset, end: offset }).start;
+    const target = resolveRenameTargetAt(doc, at);
+    if (target !== null && target !== undefined) {
+      switch (target.kind) {
+        case "local": {
+          const fn = findEnclosingFn(doc.module, offset);
+          if (fn === undefined) return undefined;
+          const word = doc.text.slice(target.siteSpan?.start ?? target.nameSpan.start, target.siteSpan?.end ?? target.nameSpan.end);
+          const local = visibleLocalAt(fn, offset, word, doc.analysis);
+          return local?.resolvedType !== undefined ? mergedTypeNameOf(local.resolvedType) : undefined;
+        }
+        case "fn":
+        case "method": {
+          const sig = doc.analysis?.functions.get(target.qualifiedName ?? target.name);
+          return sig !== undefined ? mergedTypeNameOf(sig.returnType) : undefined;
+        }
+        case "const": {
+          const def = doc.analysis?.consts.get(target.qualifiedName ?? target.name);
+          return def !== undefined ? mergedTypeNameOf(def.type) : undefined;
+        }
+        case "trait":
+          // A trait name in a `dyn` bound is itself the type definition.
+          return target.qualifiedName ?? target.name;
+        case "struct":
+        case "enum":
+          // A type's own name: the type definition is the declaration.
+          return target.qualifiedName ?? target.name;
+        case "variant":
+          return target.variantName !== undefined
+            ? (target.qualifiedName ?? target.name)
+            : undefined;
+        default:
+          return undefined;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * The location of a type by its merged name: a qualified name resolves
+   * through the imported item's own file, a plain name through this
+   * document's structs, enums and traits. A primitive or builtin generic
+   * name finds no declaration and answers null.
+   */
+  private locationForTypeName(doc: DocumentState, name: string): LspLocation | null {
+    if (name.includes(".")) {
+      const parts = name.split(".");
+      if (parts.length !== 2) return null;
+      return this.locationForImportedItem(doc, parts[0]!, parts[1]!);
+    }
+    const structDecl = findStructDecl(doc.module, name);
+    if (structDecl !== undefined) {
+      return { uri: doc.uri, range: spanToRange(doc.text, structDecl.nameSpan) };
+    }
+    const enumDecl = findEnumDecl(doc.module, name);
+    if (enumDecl !== undefined) {
+      return { uri: doc.uri, range: spanToRange(doc.text, enumDecl.nameSpan) };
+    }
+    const traitDecl = findTraitDecl(doc.module, name);
+    if (traitDecl !== undefined) {
+      return { uri: doc.uri, range: spanToRange(doc.text, traitDecl.nameSpan) };
+    }
+    return null;
+  }
+
   /**
    * The callable the position names, as a call-hierarchy item: the item is
    * always the declaration, whether the caret sat on it or on a use site —
@@ -3819,6 +4050,178 @@ export class LspServer {
         ? { detail: symbol.target.qualifiedName }
         : {}),
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // Type Hierarchy
+  // -------------------------------------------------------------------------
+
+  /**
+   * The type the position resolves to, as a hierarchy item: a struct, an
+   * enum or a trait — the item is always the declaration, whether the caret
+   * sat on the declaration or on any use site the rename resolution names.
+   * Null off a type (a fn, a local, a field — the hierarchy has no root
+   * there).
+   */
+  private onPrepareTypeHierarchy(params: TextDocumentPositionParams | undefined): TypeHierarchyItem[] | null {
+    if (params?.textDocument === undefined || params.position === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const target = resolveRenameTargetAt(doc, params.position);
+    if (target === null || target === undefined) return null;
+    if (target.kind !== "struct" && target.kind !== "enum" && target.kind !== "trait") return null;
+    const item = this.typeHierarchyItemFor(doc, target.qualifiedName ?? target.name);
+    return item !== null ? [item] : null;
+  }
+
+  /**
+   * The supertypes of the prepared type — the traits its impl blocks
+   * satisfy, the rho reading of the hierarchy's upper half (rho has no
+   * trait inheritance and no structural supertypes, so a trait itself has
+   * none above it). Each item is the trait's declaration, in its own file.
+   */
+  private onTypeHierarchySupertypes(params: { item: TypeHierarchyItem } | undefined): TypeHierarchyItem[] | null {
+    const resolved = params?.item !== undefined ? this.typeAnchorForItem(params.item) : null;
+    if (resolved === null) return null;
+    const { doc, name } = resolved;
+    const plain = name.split(".").pop()!;
+    const items: TypeHierarchyItem[] = [];
+    const seen = new Set<string>();
+    for (const item of doc.module.items) {
+      if (item.kind !== "ImplDecl" || item.traitName === undefined || item.traitName === "<error>") continue;
+      if (!this.implTargets(doc, item, plain, name)) continue;
+      const traitDecl = findTraitDecl(doc.module, item.traitName);
+      if (traitDecl === undefined) continue;
+      const traitItem = this.typeHierarchyItemForNode(doc, traitDecl, "trait");
+      if (traitItem !== null && !seen.has(`${traitItem.uri}#${traitItem.selectionRange.start.line}:${traitItem.selectionRange.start.character}`)) {
+        seen.add(`${traitItem.uri}#${traitItem.selectionRange.start.line}:${traitItem.selectionRange.start.character}`);
+        items.push(traitItem);
+      }
+    }
+    return items;
+  }
+
+  /**
+   * The subtypes of the prepared trait — the types whose impl blocks
+   * satisfy it, the hierarchy's lower half (a struct or enum has no
+   * subtypes: rho has no inheritance between types). Each item is the
+   * implementing type's declaration, in its own file — the merged tables
+   * key it, so an imported implementor answers its own file's coordinates.
+   */
+  private onTypeHierarchySubtypes(params: { item: TypeHierarchyItem } | undefined): TypeHierarchyItem[] | null {
+    const resolved = params?.item !== undefined ? this.typeAnchorForItem(params.item) : null;
+    if (resolved === null) return null;
+    const { doc, name, kind } = resolved;
+    if (kind !== "trait") return [];
+    const items: TypeHierarchyItem[] = [];
+    const seen = new Set<string>();
+    for (const item of doc.module.items) {
+      if (item.kind !== "ImplDecl" || item.traitName !== name) continue;
+      const base = baseTypeName(formatTypeExpr(item.targetType));
+      if (base === "<error>" || base === "") continue;
+      // The impl's own module prefixes the merged name; a cross-module impl
+      // spelling the qualified name answers as written.
+      const implModule = moduleIndexForSpan(doc, item.span);
+      const internal = implModule === 0 ? "" : `${doc.project?.modules[implModule]?.name ?? ""}.`;
+      const merged = base.includes(".") ? base : `${internal}${base}`;
+      const typeItem = this.typeHierarchyItemFor(doc, merged);
+      if (typeItem !== null && !seen.has(`${typeItem.uri}#${typeItem.selectionRange.start.line}:${typeItem.selectionRange.start.character}`)) {
+        seen.add(`${typeItem.uri}#${typeItem.selectionRange.start.line}:${typeItem.selectionRange.start.character}`);
+        items.push(typeItem);
+      }
+    }
+    return items;
+  }
+
+  /** Whether one impl block targets the named type (its own module's plain
+   * spelling, or the qualified spelling a cross-module impl writes). */
+  private implTargets(doc: DocumentState, impl: ImplDecl, plain: string, qualified: string): boolean {
+    const base = baseTypeName(formatTypeExpr(impl.targetType));
+    if (base === qualified) return true;
+    if (base !== plain) return false;
+    // A plain spelling only names this type inside the type's own module.
+    const implModule = moduleIndexForSpan(doc, impl.span);
+    const typeModule = moduleIndexForSpan(doc, findStructDecl(doc.module, qualified)?.nameSpan ?? findEnumDecl(doc.module, qualified)?.nameSpan ?? { start: -1, end: -1 });
+    return implModule === typeModule;
+  }
+
+  /** The prepared type by its item: the stash first, then the open file. */
+  private typeAnchorForItem(item: TypeHierarchyItem): { doc: DocumentState; name: string; kind: "struct" | "enum" | "trait" } | null {
+    for (const [key, anchor] of this.typeHierarchyAnchors) {
+      if (!key.startsWith(`${item.uri}|`)) continue;
+      if (sameRange(anchor.selection, item.selectionRange)) {
+        return { doc: anchor.doc, name: anchor.name, kind: anchor.kind };
+      }
+    }
+    // A client-built item: the selection names the declaration in an open
+    // file — re-resolve it the way prepare would.
+    const doc = this.documents.get(item.uri);
+    if (doc === undefined) return null;
+    const target = resolveRenameTargetAt(doc, item.selectionRange.start);
+    if (target === null || target === undefined) return null;
+    if (target.kind !== "struct" && target.kind !== "enum" && target.kind !== "trait") return null;
+    return { doc, name: target.qualifiedName ?? target.name, kind: target.kind };
+  }
+
+  /** The hierarchy item for a type by its merged name, stashing the anchor. */
+  private typeHierarchyItemFor(doc: DocumentState, name: string): TypeHierarchyItem | null {
+    const structDecl = findStructDecl(doc.module, name);
+    if (structDecl !== undefined) return this.typeHierarchyItemForNode(doc, structDecl, "struct");
+    const enumDecl = findEnumDecl(doc.module, name);
+    if (enumDecl !== undefined) return this.typeHierarchyItemForNode(doc, enumDecl, "enum");
+    const traitDecl = findTraitDecl(doc.module, name);
+    if (traitDecl !== undefined) return this.typeHierarchyItemForNode(doc, traitDecl, "trait");
+    return null;
+  }
+
+  /** The item for one merged declaration node, mapped into its own file. */
+  private typeHierarchyItemForNode(
+    doc: DocumentState,
+    decl: { name: string; nameSpan: Span; span: Span },
+    kind: "struct" | "enum" | "trait",
+  ): TypeHierarchyItem | null {
+    const moduleIndex = moduleIndexForSpan(doc, decl.nameSpan);
+    const base = moduleBaseOf(doc, moduleIndex);
+    const localName: Span = { start: decl.nameSpan.start - base, end: decl.nameSpan.end - base };
+    const localDecl: Span = { start: decl.span.start - base, end: decl.span.end - base };
+    let uri: string;
+    let source: string;
+    if (moduleIndex === 0) {
+      uri = doc.uri;
+      source = doc.text;
+    } else {
+      const module = doc.project?.modules[moduleIndex];
+      if (module === undefined) return null;
+      uri = filePathToUri(module.path);
+      source = module.source;
+    }
+    const selectionRange = spanToRange(source, localName);
+    const item: TypeHierarchyItem = {
+      name: decl.name.split(".").pop()!,
+      kind:
+        kind === "struct"
+          ? SymbolKind.Struct
+          : kind === "enum"
+            ? SymbolKind.Enum
+            : SymbolKind.Interface,
+      uri,
+      range: spanToRange(source, localDecl),
+      selectionRange,
+      ...(kind === "trait" ? { detail: "trait" } : {}),
+    };
+    const key = `${uri}|${this.typeAnchorKey}`;
+    this.typeHierarchyAnchors.set(key, {
+      doc,
+      name: decl.name,
+      kind,
+      selection: item.selectionRange,
+    });
+    this.typeAnchorKey += 1;
+    if (this.typeHierarchyAnchors.size > 256) {
+      const oldest = this.typeHierarchyAnchors.keys().next();
+      if (!oldest.done) this.typeHierarchyAnchors.delete(oldest.value);
+    }
+    return item;
   }
 
   /** The stashed anchor for an item, re-resolving a client-built item when its file is open. */

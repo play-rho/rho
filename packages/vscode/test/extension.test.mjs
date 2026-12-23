@@ -137,6 +137,12 @@ function fakeVscode() {
       Object.assign(this, { kind, name, detail, uri, range, selectionRange });
     }
   }
+  // VS Code's constructor order differs here: kind first, detail third.
+  class TypeHierarchyItem {
+    constructor(kind, name, detail, uri, range, selectionRange) {
+      Object.assign(this, { kind, name, detail, uri, range, selectionRange });
+    }
+  }
   class CallHierarchyIncomingCall {
     constructor(item, fromRanges) {
       Object.assign(this, { item, fromRanges });
@@ -220,6 +226,9 @@ function fakeVscode() {
     documentLinks: [],
     foldingRanges: [],
     definition: [],
+    declaration: [],
+    typeDefinition: [],
+    typeHierarchy: [],
     documentHighlight: [],
     rename: [],
     references: [],
@@ -294,6 +303,7 @@ function fakeVscode() {
     CodeAction,
     CodeActionKind,
     CallHierarchyItem,
+    TypeHierarchyItem,
     CallHierarchyIncomingCall,
     CallHierarchyOutgoingCall,
     InlayHint: class InlayHint {
@@ -425,6 +435,18 @@ function fakeVscode() {
       },
       registerDefinitionProvider: (_selector, provider) => {
         providers.definition.push(provider);
+        return disposable();
+      },
+      registerDeclarationProvider: (_selector, provider) => {
+        providers.declaration.push(provider);
+        return disposable();
+      },
+      registerTypeDefinitionProvider: (_selector, provider) => {
+        providers.typeDefinition.push(provider);
+        return disposable();
+      },
+      registerTypeHierarchyProvider: (_selector, provider) => {
+        providers.typeHierarchy.push(provider);
         return disposable();
       },
       registerDocumentHighlightProvider: (_selector, provider) => {
@@ -561,6 +583,9 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.documentLinks.length, 1, "document links are registered");
     assert.equal(fake.providers.foldingRanges.length, 1, "folding ranges are registered");
     assert.equal(fake.providers.definition.length, 1);
+    assert.equal(fake.providers.declaration.length, 1, "Go to Declaration is registered");
+    assert.equal(fake.providers.typeDefinition.length, 1, "Go to Type Definition is registered");
+    assert.equal(fake.providers.typeHierarchy.length, 1, "the Type Hierarchy provider is registered");
     assert.equal(fake.providers.completion.length, 1);
     assert.equal(fake.providers.documentHighlight.length, 1);
     assert.equal(fake.providers.rename.length, 1);
@@ -736,6 +761,68 @@ describe("VS Code extension against the real language server", () => {
       [1, 6],
       "the range should start at `x` in `let x`",
     );
+  });
+
+  it("answers type definition and the type hierarchy through the real server", async () => {
+    const tUri = "file:///workspace/examples/typedir.rho";
+    const tSource = [
+      "trait Render {",
+      "  fn draw(self) -> i32;",
+      "}",
+      "",
+      "struct Sprite {",
+      "  id: i32,",
+      "}",
+      "",
+      "impl Render for Sprite {",
+      "  fn draw(self) -> i32 {",
+      "    self.id",
+      "  }",
+      "}",
+      "",
+      "fn paint(s: Sprite) -> i32 {",
+      "  s.id",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let sp = Sprite { id: 1 };",
+      "  paint(sp)",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(tUri, tSource));
+    await waitFor(() => fake.diagnostics.has(tUri), "the type-surface document's diagnostics");
+
+    // Go to Type Definition from the binding's use: the Sprite declaration.
+    const typeDef = await fake.providers.typeDefinition[0].provideTypeDefinition(
+      document(tUri, tSource),
+      new fake.vscode.Position(20, 8), // the `sp` inside paint(sp)
+      {},
+    );
+    assert.ok(typeDef !== undefined, "the type definition answers");
+    assert.deepEqual(
+      [typeDef.range.start.line, typeDef.range.start.character],
+      [4, 7],
+      "the Sprite struct's name",
+    );
+
+    // The Type Hierarchy: Sprite prepares, its supertypes answer Render,
+    // and Render's subtypes answer Sprite back.
+    // The hierarchy roots on types, not variables: prepare from the struct
+    // literal's type name, not from the `sp` use.
+    const prepared = await fake.providers.typeHierarchy[0].prepareTypeHierarchy(
+      document(tUri, tSource),
+      new fake.vscode.Position(19, 11), // the `Sprite` of the literal
+      {},
+    );
+    assert.ok(Array.isArray(prepared) && prepared.length === 1, "the sprite prepares as the entry");
+    assert.equal(prepared[0].name, "Sprite");
+    const supers = await fake.providers.typeHierarchy[0].provideTypeHierarchySupertypes(prepared[0], {});
+    assert.ok(supers !== undefined && supers.length === 1, "one trait satisfies the struct");
+    assert.equal(supers[0].name, "Render");
+    const subs = await fake.providers.typeHierarchy[0].provideTypeHierarchySubtypes(supers[0], {});
+    assert.ok(subs !== undefined && subs.some((entry) => entry.name === "Sprite"), "the trait answers its implementor back");
+    fake.diagnostics.delete(tUri);
   });
 
   it("highlights every occurrence of the symbol under the cursor, reads and writes apart", async () => {

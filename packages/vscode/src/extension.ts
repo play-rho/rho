@@ -272,6 +272,47 @@ interface LspCallHierarchyOutgoingCall {
   fromRanges?: LspRange[];
 }
 
+/** The wire shape of one type-hierarchy item (the server's answer). */
+interface LspTypeHierarchyItem {
+  name: string;
+  kind: number;
+  uri: string;
+  range: LspRange;
+  selectionRange: LspRange;
+  detail?: string;
+}
+
+/** One wire type-hierarchy item onto VS Code's (the tree's node shape). */
+function toVscodeTypeHierarchyItem(item: LspTypeHierarchyItem): vscode.TypeHierarchyItem {
+  return new vscode.TypeHierarchyItem(
+    toVscodeSymbolKind(item.kind),
+    item.name,
+    item.detail ?? "",
+    vscode.Uri.parse(item.uri),
+    toVscodeRange(item.range),
+    toVscodeRange(item.selectionRange),
+  );
+}
+
+/** One VS Code hierarchy item back onto the wire (the supertypes/subtypes
+ * requests carry the client's item verbatim). */
+function toWireTypeHierarchyItem(item: vscode.TypeHierarchyItem): LspTypeHierarchyItem {
+  return {
+    name: item.name,
+    kind: toLspSymbolKind(item.kind),
+    uri: item.uri.toString(),
+    range: {
+      start: { line: item.range.start.line, character: item.range.start.character },
+      end: { line: item.range.end.line, character: item.range.end.character },
+    },
+    selectionRange: {
+      start: { line: item.selectionRange.start.line, character: item.selectionRange.start.character },
+      end: { line: item.selectionRange.end.line, character: item.selectionRange.end.character },
+    },
+    ...(item.detail !== undefined && item.detail.length > 0 ? { detail: item.detail } : {}),
+  };
+}
+
 /**
  * LSP's SymbolKind values (1-based, EnumMember 22, Struct 23) onto VS Code's
  * (0-based, EnumMember 21, Struct 22): the two enumerations agree on order
@@ -831,6 +872,24 @@ class RhoLspClient implements vscode.Disposable {
       vscode.languages.registerDefinitionProvider(selector, {
         provideDefinition: (doc, pos) => this.provideDefinition(doc, pos),
       }),
+      // Go to Declaration: rho has no forward declarations, so the server
+      // answers the definition's location — the command works, not falls
+      // back to nothing.
+      vscode.languages.registerDeclarationProvider(selector, {
+        provideDeclaration: (doc, pos) => this.provideDefinition(doc, pos),
+      }),
+      // Go to Type Definition: the declared type behind the symbol under the
+      // cursor, resolved from the checker's own tables.
+      vscode.languages.registerTypeDefinitionProvider(selector, {
+        provideTypeDefinition: (doc, pos) => this.provideDefinition(doc, pos, "textDocument/typeDefinition"),
+      }),
+      // Type Hierarchy: a type's supertypes are the traits its impls
+      // satisfy; a trait's subtypes are the implementing types.
+      vscode.languages.registerTypeHierarchyProvider(selector, {
+        prepareTypeHierarchy: (doc, pos) => this.providePrepareTypeHierarchy(doc, pos),
+        provideTypeHierarchySupertypes: (item) => this.provideTypeHierarchyDirection(item, "supertypes"),
+        provideTypeHierarchySubtypes: (item) => this.provideTypeHierarchyDirection(item, "subtypes"),
+      }),
       vscode.languages.registerDocumentHighlightProvider(selector, {
         provideDocumentHighlights: (doc, pos) => this.provideDocumentHighlights(doc, pos),
       }),
@@ -1376,10 +1435,11 @@ class RhoLspClient implements vscode.Disposable {
   private async provideDefinition(
     doc: vscode.TextDocument,
     position: vscode.Position,
+    method: "textDocument/definition" | "textDocument/typeDefinition" = "textDocument/definition",
   ): Promise<vscode.Location | vscode.Location[] | undefined> {
     if (!this.initialized) return undefined;
     try {
-      const result = (await this.sendRequest("textDocument/definition", {
+      const result = (await this.sendRequest(method, {
         textDocument: { uri: doc.uri.toString() },
         position: { line: position.line, character: position.character },
       })) as LspLocation | LspLocation[] | null;
@@ -1393,6 +1453,54 @@ class RhoLspClient implements vscode.Disposable {
         );
       }
       return new vscode.Location(vscode.Uri.parse(result.uri), toVscodeRange(result.range));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The type at the position (the hierarchy's entry): an array because LSP
+   * says so, empty when the position names no type.
+   */
+  private async providePrepareTypeHierarchy(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.TypeHierarchyItem[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/prepareTypeHierarchy", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspTypeHierarchyItem[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(toVscodeTypeHierarchyItem);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * One direction of the prepared type: a struct or enum answers the traits
+   * its impls satisfy upward; a trait answers the implementing types
+   * downward. undefined keeps the editor quiet when nothing resolves.
+   */
+  private async provideTypeHierarchyDirection(
+    item: vscode.TypeHierarchyItem,
+    direction: "supertypes" | "subtypes",
+  ): Promise<vscode.TypeHierarchyItem[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest(`textDocument/typeHierarchy/${direction}`, {
+        item: toWireTypeHierarchyItem(item),
+      })) as LspTypeHierarchyItem[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(toVscodeTypeHierarchyItem);
     } catch {
       return undefined;
     }
