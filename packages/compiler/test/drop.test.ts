@@ -567,8 +567,15 @@ describe("drop hooks: the byte-identity law", () => {
   // wrapper's `proc_exit` — one count byte plus the 12-char
   // `wasi-streams` name — the same +13 on all four, hashes recomputed on
   // the composite with that mover named.
+ // +4 on the closures-out landing (1374 → 1378 and its three twins):
+ // the entry-context law saves and restores per entry depth, and the
+ // entry wrapper now clears the boundary region's save-state store —
+ // one global.get/const/store/global.set quartet folded to a const+store
+ // pair plus the cleared counter, four bytes in the `_start` body every
+ // module carries. Hashes recomputed on the composite with that mover
+ // named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "136f78785ad2e39c4a7c951549c9e3ac688d078155b24c15eddaf5a7ffe0d2d9" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "0bf0c82ced68be00d9f5a2c2d2e81b21c5ba8938e9e9774736827f67bdf1a050" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -585,7 +592,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6699, sha256: "f246759f3dc2ac66941b19b0ce097236fb7c5d61b6e9aff950ae55954b02d78f" },
+`, bytes: 6703, sha256: "84a6fc61916b19ddd371239355ceaea27fc5a3a34d5c2bb72f8aaca65c286398" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -595,7 +602,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5291, sha256: "d155b3aa99b83b5c81cda3197d6a01b2682bca0dbf0ce981e5911f198feac95e" },
+`, bytes: 5295, sha256: "cb0fabbc3f58753fc7eb020123f565987c1b10cf3d1f7065ba02f33fbaf413dc" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -613,7 +620,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8844, sha256: "5b0b8994c973d3232b54dfa51c515eaafb01471ba358d195a76f8ae8a9df931b" },
+`, bytes: 8848, sha256: "19d2b5b3c0c02fe33b2dcbc35d0f136e6f25815d16fa694958429fc7b23e354b" },
   ];
 
   for (const pin of PINS) {
