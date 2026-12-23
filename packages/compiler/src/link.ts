@@ -134,6 +134,11 @@ export function structuralSpelling(value: RhoAbiValueType): string {
       // local tag excluded, like every composite's): two modules that name
       // one extern handle type agree byte for byte.
       return `extern-handle ${JSON.stringify(value.ns)}:${JSON.stringify(value.name)}`;
+    case "dynamic":
+      // The builtin dynamic's identity is its namespace alone — the type is
+      // the language's (one def per module, item 132), so `js` is the whole
+      // agreement (the module-local tag excluded, like every composite's).
+      return `dynamic ${JSON.stringify(value.ns)}`;
     case "array-ref":
       return `array-ref(${structuralSpelling(value.elem)})`;
     case "map":

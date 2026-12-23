@@ -54,6 +54,41 @@ Working rules for every item:
 
 
 
+### 132. `dynamic`: JavaScript values without a declaration
+
+**Why.** Split from item 82. Code with no declaration to write against — a
+JSON-shaped host object, an untyped event payload — has no rho type:
+`extern "ns" class` (item 80) and the generated `.d.ts` declarations cover
+the typed host, not the untyped one.
+
+**Change.** Slices, each green and merged in order. Slices 1–2 are in
+(the changelog's Unreleased bullet names them; the item leaves when the
+last slice lands):
+
+- Slice 1 — the cheaper answer, tried and recorded: a JSON-shaped host
+  value converted at the boundary into `std/json`'s `JsonValue` through
+  the boundary's landed element-walking kinds answers most of the need
+  with no new type; the record (`lab/results/jsonvalue-boundary.json`)
+  states what it answers and what it cannot.
+- Slice 2 — the `dynamic` value type for what remains: a JS value held
+  opaque, with `dyn.get("x")`, `dyn.set("x", v)`, `dyn.call("m", args)`,
+  `dyn.index(i)`, `dyn.has("x")`, the kind taking its number from the
+  record grammar's reserved range (item 125) and the security review
+  (item 88) covering it. The checker's door set is the surface's law:
+  the leaf conversion (`to`) is cut — the fuzz battery exposed
+  corruption under its Err-arm build that was not root-caused inside
+  the lane's budget — so what remains after this slice is the leaf
+  conversion (`dyn.as(T) -> Result[T, …]`, its root cause named in the
+  security review's F11), iteration over a JS iterable under `for` (the
+  streaming walk), and rho values exposed as JS iterables through the
+  runtime package; `Show` for `dynamic` prints the JSON form.
+
+**Acceptance.** A record states what the `JsonValue` boundary did not
+answer (slice 1's record); a `dynamic` reads a nested host object,
+calls a method and iterates an array in a recorded-host test (the
+reads and the call are pinned; the iteration rides the last slice); the
+fuzz covers the kind's type tests; the security review names the kind.
+
 ## The standard library and the platform libraries
 
 ### 118. The engine matrix's first green composite run

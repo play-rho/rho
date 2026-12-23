@@ -310,6 +310,17 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  last drop fires the `rho.js_release(id)` import — one release per");
   lines.push("  object death, so the host's table stays bounded (the count the release");
   lines.push("  answers is the table's live entries).");
+
+  lines.push("- `dynamic` — the bare `dynamic` type name appears in a signature (item");
+  lines.push("  132's JavaScript values held opaque, spec/abi.md chapter 5): a");
+  lines.push("  JavaScript value crosses as a `[RC header][namespace][id]` record over");
+  lines.push("  the extern handles' own object table and release law, the module");
+  lines.push("  drives it through the synthesized `rho_extern_js` doors (`get`,");
+  lines.push("  `has`, `index`, `set`, `call` — the runtime's own bridge, never a");
+  lines.push("  user binding), and the shell's last drop fires the same");
+  lines.push("  `rho.js_release(id)` import. The doors keep the value opaque: a leaf");
+  lines.push("  conversion and iteration are not on the surface yet.");
+  lines.push("");
   lines.push('- `target-wasm` / `target-browser` / `target-node` — the manifest named');
   lines.push("  the build target (`[host] target = \"browser\"`), and the");
   lines.push("  conditional-compilation grammar's `#[cfg(target(…))]` arms were");

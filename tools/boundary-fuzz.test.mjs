@@ -1071,6 +1071,145 @@ describe("boundary fuzz: the extern-handle doors' materialization under seeded g
 });
 
 // ---------------------------------------------------------------------------
+// The builtin dynamic's doors (item 132): the materialization law under
+// seeded garbage. The dynamic result's binding accepts ANY JavaScript
+// value — primitives included (a dynamic is "held opaque", not "held
+// reference-shaped", the one law that separates it from the extern
+// handles) — and every door crossing hands the value back as itself,
+// never a copy, never a trap. The leak law holds across the whole run:
+// every dynamic shell is a module object the drop walk releases.
+// ---------------------------------------------------------------------------
+
+const DYNAMIC_MODULE_SOURCE = [
+  'extern "host" fn load() -> dynamic;',
+  'extern "host" fn bounce(v: dynamic) -> i32;',
+  "pub fn readName() -> i32 {",
+  '  let name = load().get("name");',
+  "  return bounce(name);",
+  "}",
+  "pub fn holdThrough(v: dynamic) -> i32 {",
+  "  return bounce(v);",
+  "}",
+  "fn main() -> i32 { 0 }",
+  "",
+].join("\n");
+
+// The dynamic battery's garbage: every value here must ride the doors
+// opaquely — held, bounced, released — with no trap and no conversion
+// (the leaf-conversion door is a later slice). The primitives among them
+// pin the law that separates a dynamic from an extern handle: ANY value
+// materializes.
+const DYNAMIC_GARBAGE = [42, -0, NaN, Infinity, 7n, true, false, Symbol("fuzz"), { a: 1 }, [1], () => 1, null, undefined];
+const DYNAMIC_VALID_STRINGS = ["ada", "", "a longer value"];
+
+let dynamicGlue = null;
+let dynamicBytes = null;
+const dynamicDir = mkdtempSync(join(SCRATCH_ROOT, "rho-dynamic-fuzz-"));
+let dm;
+const dynamicObserved = [];
+try {
+  const rhoFile = join(dynamicDir, "dynmod.rho");
+  writeFileSync(rhoFile, DYNAMIC_MODULE_SOURCE);
+  const build = spawnSync(process.execPath, [CLI, "build", rhoFile, "-o", join(dynamicDir, "dynmod.wasm"), "--web"], {
+    encoding: "utf8",
+  });
+  assert.equal(build.status, 0, `dynamic fuzz build failed: ${build.stderr}`);
+  dynamicGlue = await import(pathToFileURL(join(dynamicDir, "dynmod.js")));
+  const wasmBytes = readFileSync(join(dynamicDir, "dynmod.wasm"));
+  dynamicBytes = () => wasmBytes;
+  const HOST_VALUE = { name: "ada", n: 42, b: true };
+  dm = await dynamicGlue.loadDynmod(wasmBytes, {
+    imports: {
+      host: {
+        load: () => (dynamicOverride.value !== undefined ? dynamicOverride.value : HOST_VALUE),
+        bounce: (v) => {
+          dynamicObserved.push(v);
+          return 0;
+        },
+      },
+    },
+  });
+} finally {
+  rmSync(dynamicDir, { recursive: true, force: true });
+}
+
+/** The per-call override: the host answers load() with this value (undefined = the honest host object). */
+const dynamicOverride = { value: undefined };
+
+describe("boundary fuzz: the dynamic doors' materialization under seeded garbage", () => {
+  /** The canonical drive, re-pinned around the fuzz. */
+  function assertDynamicCanonical(where) {
+    dynamicOverride.value = undefined;
+    dynamicObserved.length = 0;
+    assert.equal(dm.readName(), 0, `${where}: the nested read drives the doors`);
+    assert.equal(dynamicObserved.length, 1, `${where}: one observation crossed`);
+    assert.equal(dynamicObserved[0], "ada", `${where}: the nested read answers the host's own value`);
+    assert.equal(dm.liveObjects(), 0, `${where}: the drives leave nothing live`);
+  }
+
+  it("pins the any-value materialization law before the fuzz", () => {
+    assertDynamicCanonical("before");
+    // The law that separates a dynamic from an extern handle: PRIMITIVES
+    // materialize. Each valid string round-trips through the doors.
+    for (const v of DYNAMIC_VALID_STRINGS) {
+      dynamicOverride.value = v;
+      dynamicObserved.length = 0;
+      assert.equal(dm.holdThrough(v), 0, `a string value (${JSON.stringify(v)}) materializes`);
+      assert.equal(dynamicObserved.length, 1);
+      assert.ok(Object.is(dynamicObserved[0], v), `a string value (${JSON.stringify(v)}) crosses as itself`);
+      assert.equal(dm.liveObjects(), 0, "the round trip stays balanced");
+    }
+    // An object and a function wrap too — held, bounced, released.
+    const obj = { not: "a string" };
+    const fn = () => 1;
+    dynamicObserved.length = 0;
+    assert.equal(dm.holdThrough(obj), 0, "an object value wraps");
+    assert.equal(dynamicObserved[0], obj, "the object crosses as itself");
+    assert.equal(dm.holdThrough(fn), 0, "a function value wraps");
+    assert.equal(dynamicObserved[1], fn, "the function crosses as itself");
+    assert.equal(dm.holdThrough(7), 0, "a number value wraps");
+    assert.ok(Object.is(dynamicObserved[2], 7), "the number crosses as itself");
+    assert.equal(dm.liveObjects(), 0, "the wrapped non-strings release cleanly");
+  });
+
+  it("seeds 1..200: any host value under the doors rides opaque — no trap, identity intact", () => {
+    assertDynamicCanonical("before fuzz");
+    const t0 = Date.now();
+    let calls = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      const poison = r.pick(DYNAMIC_GARBAGE);
+      // The host answers load() with an object carrying the poison under
+      // "name" — the get door must fetch it and the bounce must hand the
+      // value back as itself: no trap, no copy, no conversion.
+      dynamicOverride.value = { name: poison };
+      dynamicObserved.length = 0;
+      let outcome;
+      try {
+        calls++;
+        outcome = dm.readName();
+      } catch (e) {
+        assert.fail(`seed ${seed}: the ${String(poison)} value must ride the doors opaquely, not raise: ${e}`);
+      }
+      assert.equal(outcome, 0, `seed ${seed}: the drive completes`);
+      assert.equal(dynamicObserved.length, 1, `seed ${seed}: the leaf bounced back once`);
+      assert.ok(Object.is(dynamicObserved[0], poison), `seed ${seed}: a ${String(poison)} value crosses as itself`);
+      assert.equal(dm.liveObjects(), 0, `seed ${seed}: the shells release cleanly`);
+      dynamicOverride.value = undefined;
+      dynamicObserved.length = 0;
+      calls++;
+      assert.equal(dm.readName(), 0, `seed ${seed}: recovery call`);
+      assert.equal(dynamicObserved[0], "ada", `seed ${seed}: recovery reads the honest host`);
+      assert.equal(dm.liveObjects(), 0, `seed ${seed}: recovery leaves nothing live`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertDynamicCanonical("after fuzz");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`DYNAMIC FUZZ OK — 200 seeds, ${calls} door calls, ${seconds}s`);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The `throws` extern (item 82): the boundary's catch law under seeded
 // garbage. The wrapper catches the host's exception and answers the auto
 // `Result[i32, JsError]` — the module never sees the throw, only the Err

@@ -77,14 +77,16 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * record (the `#[export(worker)]` marks) — declaration polish's
  * additions — and the `extern-handle` VALUE kind (code 23 — the
  * `extern "ns" type/class` declarations' opaque host-object
- * references, the `rho.js_release` import the drop walk fires) — and
- * 1.8 the async face's records: the async-exports
- * ordinals (the exported async fn's `rho_async_watch` / `rho_async_done`
- * pair) and the async-imports ordinals (the async extern's
- * `rho_async_resolve` export), kinds 15 and 16. The numbering law is
- * frozen at spec/abi.md's chapter 1. */
+ * references, the `rho.js_release` import the drop walk fires) — 1.8
+ * the async face's records (the async-exports ordinals — the exported
+ * async fn's `rho_async_watch` / `rho_async_done` pair — and the
+ * async-imports ordinals — the async extern's `rho_async_resolve`
+ * export, kinds 15 and 16) — and 1.9 the `dynamic` VALUE kind (code
+ * 24 — the builtin `dynamic` type, a JavaScript value held opaque;
+ * item 132). The numbering law is frozen at spec/abi.md's chapter 1.
+ */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 8;
+export const RHO_ABI_MINOR = 9;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -359,6 +361,22 @@ export const ABI_VALUE_KIND_CODES = {
    * while this lane was in flight), refused by name on an older reader.
    */
   "extern-handle": 23,
+  /**
+   * A DYNAMIC — the builtin `dynamic` type (item 132): a JavaScript value
+   * held opaque. The wasm wire rides ONE i32 slot — the module-side handle
+   * object's pointer, the extern-handle object's exact shape
+   * (`[RC header][ns][id]`, the host's object-table id at +16) — but no
+   * declaration stands behind the position: the value is any host value
+   * (an object, an array, a function, a primitive), the doors it carries
+   * are the synthesized `dynamic.get/set/call/index/as/has` imports the
+   * host's dynamic bridge serves, and `rho.js_release` fires on the drop
+   * exactly like the extern-handle's. The payload spells the object's
+   * runtime type tag and the namespace (`js`, length-prefixed) plus its
+   * table rank, self-delimiting like the extern-handle kind: signature
+   * position only, never a pool node. 1.8's addition, refused by name on
+   * an older reader.
+   */
+  dynamic: 24,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -567,6 +585,24 @@ export type RhoAbiValueType =
       nsIndex: number;
       /** The declared type name (the refusals' noun). */
       name: string;
+    }
+  | {
+      /**
+       * A DYNAMIC position (the builtin `dynamic` type, item 132). The wire
+       * is ONE i32 — the module-side handle object's pointer, the
+       * extern-handle shape (`rho_abi_alloc_obj(size, tag)`, the id at +16,
+       * the namespace rank at +12); no declaration stands behind the
+       * position, and the doors are the synthesized `dynamic.*` imports.
+       */
+      kind: "dynamic";
+      /** The object's byte size (always 20: header 16 + namespace + id). */
+      size: number;
+      /** The object's runtime type tag (the `rho_abi_alloc_obj` tag argument). */
+      tag: number;
+      /** The namespace, fixed `js` (the dynamic bridge's import namespace). */
+      ns: string;
+      /** The namespace's rank in the section's namespace table. */
+      nsIndex: number;
     };
 
 /** The object-shaped kinds, which carry a size and a runtime type tag. */
@@ -1078,6 +1114,10 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
   }
   // The composite kinds: the raw pointer law. The glue's declarations name
   // them through their shape records, never through this function.
+  // A dynamic (item 132) spells `unknown`: the value is ANY JavaScript
+  // value held opaque — the host hands its own value over and receives it
+  // back, with no shape the declarations could name.
+  if (value.kind === "dynamic") return "unknown";
   return "number";
 }
 
@@ -1190,7 +1230,17 @@ function boundaryAbiValueWalk(
   // self-contained, and the drop walk releases the host table's row — no
   // invoke-area involvement, no nested-shape walk. The nsIndex is not
   // known here (module assembly ranks the namespaces); the section writer
-  // fills it.
+  // fills it. The builtin `dynamic` handle (item 132) rides the same
+  // object wire but its OWN kind (code 24): no declaration stands behind
+  // the position, and the doors are the synthesized `dynamic.*` doors.
+  // The dynamic kind crosses at a signature's OWN position only — inside
+  // a composite it stays refused (the walk trio reads composites by
+  // shape records, and the dynamic's identity is the host table's row,
+  // not a shape a descriptor can spell; E0202's wording names it).
+  if (type.kind === "handle" && type.def.dynamic === true) {
+    if (nested) return undefined;
+    return { kind: "dynamic", size: type.def.size, tag: type.def.typeId, ns: type.def.ns, nsIndex: -1 };
+  }
   if (type.kind === "handle") {
     return {
       kind: "extern-handle",
@@ -2445,6 +2495,15 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       const handleName = readName();
       return { kind: "extern-handle", size: 20, tag, ns, nsIndex, name: handleName };
     }
+    if (name === "dynamic") {
+      // Self-delimiting like the extern-handle kind: tag, namespace rank,
+      // then the length-prefixed namespace — the declared name is the kind's
+      // own constant (`dynamic`), the object size its own (20).
+      const tag = readU32();
+      const nsIndex = readU32();
+      const ns = readName();
+      return { kind: "dynamic", size: 20, tag, ns, nsIndex };
+    }
     if (name === "type-ref") {
       const id = readU32();
       if (id >= pool.length) refuse(`a signature references pool node ${id}, past the pool's end`);
@@ -2461,7 +2520,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     }
     if (name === undefined) {
       if (code >= 128) refuse(`boundary value kind ${code} is in the refused range (128..255)`);
-      refuse(`reserved boundary value kind ${code} (24..127 is reserved)`);
+      refuse(`reserved boundary value kind ${code} (25..127 is reserved)`);
     }
     refuse(`boundary value kind ${code} is a pool node kind — a signature carries it through 'type-ref'`);
   }

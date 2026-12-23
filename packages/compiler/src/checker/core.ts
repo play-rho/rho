@@ -75,6 +75,7 @@ import {
   EnumType,
   FnSignature,
   FnType,
+  HandleType,
   MapType,
   ParamDefault,
   PrimType,
@@ -1617,6 +1618,8 @@ export interface Checker {
   collectExternSignature(decl: ExternDecl, ordinal: number): void;
   // The extern class member doors (item 80), declared for the mixin composition.
   collectExternTypeSignature(decl: ExternTypeDecl, nextOrdinal: (mangled: string) => number): void;
+  // The builtin dynamic surface (item 132), declared for the mixin composition.
+  checkDynamicMethodCall(expr: CallExpr, callee: FieldExpr, recvType: HandleType, expected: RhoType | undefined): RhoType;
   collectFnSignatures(module: Module): void;
   collectConsts(module: Module): void;
   runComptimeEvals(): void;

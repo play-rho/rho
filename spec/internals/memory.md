@@ -210,7 +210,14 @@ indices); the function stays out of line. The plumbing doors' wrappers
 carry a typed catch for the trap tag — a trap inside a door's own work
 terminates there with an honest record — and no hook fire and no restore
 (they are not instance entries). A trap inside a function pad's own work
-escapes to the next enclosing handler; nothing runs it twice.
+escapes to the next enclosing handler; nothing runs it twice. The
+boundary is the last handler, so its landing's own work runs guarded:
+a trap tag raised by the pad's replays or drops — or by the hook's
+fire — writes the inner payload's record (the kind word stays the
+trapping operation's own, the abort build's natural-replay answer) and
+restores the entry state before the ordinary trap, an exit tag raised
+by a deferred `std/process` exit hands its status to the same host
+import, and the hook never fires twice.
 
 **The happy path and the abort build.** A function without cleanup emits
 no wrapper and no pad — its bytes are the abort build's; a

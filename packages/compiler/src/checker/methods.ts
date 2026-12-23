@@ -191,6 +191,13 @@ return class extends Base {
       if (cls !== undefined) {
         return this.checkHandleMethodCall(expr, callee, cls, recvType, expected);
       }
+      // The builtin `dynamic` (item 132): no class stands behind the
+      // receiver — the surface is the language's own door set, resolved by
+      // name and shape here (the same extern-call lowering the class
+      // members ride).
+      if (recvType.def.dynamic === true) {
+        return this.checkDynamicMethodCall(expr, callee, recvType, expected);
+      }
     }
 
     if (recvFrozen !== undefined && !this.isObservingReadCall(recvType, methodName)) {
@@ -2400,6 +2407,16 @@ return class extends Base {
    * other name names the surface.
    */
   checkHandleGetter(expr: FieldExpr, recvType: RhoType): RhoType {
+    // The builtin `dynamic` (item 132) carries no property surface — every
+    // read goes through `get`, and the refusal names it.
+    if (recvType.kind === "handle" && recvType.def.dynamic === true) {
+      this.error(
+        `type 'dynamic' has no property '${expr.field}' — the value is held opaque; read through the surface ('d.get("${expr.field}")')`,
+        expr.fieldSpan,
+        "E0200",
+      );
+      return { kind: "error" };
+    }
     const cls = this.externClassOfType(recvType);
     if (cls === undefined) return { kind: "error" };
     const getter = cls.members.find((m) => m.kind === "getter" && m.name === expr.field);

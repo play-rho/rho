@@ -31,6 +31,7 @@ tree disagree, so the page cannot drift from the sources.
 | `error` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fmt` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fs` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · |
+| `future` | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `hash` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `hex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
@@ -234,6 +235,16 @@ the host groups. Eight exist today:
   last drop fires the `rho.js_release(id)` import — one release per
   object death, so the host's table stays bounded (the count the release
   answers is the table's live entries).
+- `dynamic` — the bare `dynamic` type name appears in a signature (item
+  132's JavaScript values held opaque, spec/abi.md chapter 5): a
+  JavaScript value crosses as a `[RC header][namespace][id]` record over
+  the extern handles' own object table and release law, the module
+  drives it through the synthesized `rho_extern_js` doors (`get`,
+  `has`, `index`, `set`, `call` — the runtime's own bridge, never a
+  user binding), and the shell's last drop fires the same
+  `rho.js_release(id)` import. The doors keep the value opaque: a leaf
+  conversion and iteration are not on the surface yet.
+
 - `target-wasm` / `target-browser` / `target-node` — the manifest named
   the build target (`[host] target = "browser"`), and the
   conditional-compilation grammar's `#[cfg(target(…))]` arms were

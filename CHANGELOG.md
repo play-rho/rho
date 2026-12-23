@@ -1584,6 +1584,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `instantiate_ms` and `first_call_ms`) in the `--json` record and a
   start-up line under each file's kernel lines.
 
+- **`dynamic`, JavaScript values without a declaration** (item 132's
+  landed slice) — the bare `dynamic` type name resolves in any signature
+  with no declaration written: a JavaScript value crosses the boundary as
+  the `[RC header][namespace][id]` record the extern handles ride (rho_abi
+  1.9, wire code 24, taken from the record grammar's reserved range — the
+  addition over the async face's 1.8),
+  materialized through the same object table and released through the same
+  `rho.js_release` law, and the module drives it through the synthesized
+  `rho_extern_js` doors — `get`, `has`, `index`, `set.<V>`, `call.<tok>`,
+  one import per value shape, implemented by the generated web glue's own
+  bridge (never a user binding; the declarations name no host group and
+  spell the type `unknown`). The slice's cheaper answer is recorded first:
+  `lab/results/jsonvalue-boundary.json` states what the `JsonValue`
+  boundary answers (flat homogeneous documents through the element-walking
+  kinds, any document through text + `json.parse`) and what only a dynamic
+  answers (identity, behavior, non-JSON values, live iteration, the result
+  side). The doors keep the value opaque — a leaf conversion (`to`), `for`
+  iteration, `Show`'s JSON form and rho values as JS iterables are later
+  slices — and the checker holds the surface: clone refuses with the
+  capability law (E0253), composites refuse with the member law (E0228),
+  non-boundary set values with the boundary voice (E0202). The section
+  records the `dynamic` build policy; a module that never writes the type
+  compiles byte-identical. The boundary fuzz's dynamic battery rides the
+  kind's type tests (any value materializes, identity intact, no trap,
+  200 seeds) and the 2026-12-24 security-review extension names the kind
+  (F11: the leaf-conversion door cut, not shipped broken; F12: the
+  export-result shell drop fixed).
+
 ### Fixed
 
 - **`std/fs`'s `FileKind` answered a different kind per host — the same
@@ -1710,6 +1738,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and a link dependency handed to the embedding API with no bytes
   crashed the ABI reader with a raw `TypeError` instead of the
   instantiation refusal naming the two fixes.
+
+- **two unwind-build defects the trap-in-cleanup audit cured** — an
+  `unwind` build whose `defer` calls a user function the inliner folded
+  away at the natural-replay site crashed emission with `internal: call
+  to 'fn' has no function index` (the landing pad's replay was the
+  callee's only remaining voucher and the reachability walk scanned
+  bodies alone; the walk drains the pads beside the bodies now), and a
+  rho tag raised INSIDE the export boundary's own landing — a deferred
+  action trapping during the pad replay, a `Drop` hook failing mid-walk,
+  a panic hook that traps or exits while it fires — escaped the module
+  as an uncaught `WebAssembly.Exception` with no record written and no
+  state restored, today's-trap contract broken at exactly the frame
+  that promises it; the landing's work runs guarded now (the trap tag
+  writes the inner payload's record — the kind word stays the trapping
+  operation's own — and restores the entry state, the exit tag hands its
+  status to the same host import, the hook never fires twice), and the
+  edge rows pin every answer: the trap-in-defer matrix, the exit
+  landing's own cleanup, the hook's failure, loops whose slots hold
+  heap values, the instrumented builds, and the E0901 refusal ladder's
+  four named refusals.
 
 - **the negative/combination audit over the newest language surfaces
   found and fixed four compiler bugs** (the slices, const generics, packed

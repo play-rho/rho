@@ -509,10 +509,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       }
     }
   };
-  while (reachWorklist.length > 0) {
-    const next = reachWorklist.pop()!;
-    scanReachability(next.body, next.name);
-  }
+  // The landing pads are real call edges (item 129): the pad is a defer
+  // callee's sole voucher once the inliner takes the natural-replay site.
+  const drainReachWorklist = (): void => {
+    while (reachWorklist.length > 0) {
+      const next = reachWorklist.pop()!;
+      scanReachability(next.body, next.name);
+      if (next.pad !== undefined) scanReachability(next.pad, next.name);
+    }
+  };
+  drainReachWorklist();
   // The two hook families the IR walk cannot reach — the disposal walk's
   // drop hooks (constructed-objects root them) and the panic hook's fire
   // path (a reachable registration roots it) — root here, and the walk
@@ -542,10 +548,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       reachWorklist.push(hook);
     }
   }
-  while (reachWorklist.length > 0) {
-    const next = reachWorklist.pop()!;
-    scanReachability(next.body, next.name);
-  }
+  drainReachWorklist();
   // An `externBound` probe keeps the module's OPTIONAL externs whole (see
   // moduleProbesExternBound — without the edge a probe would compile
   // against a table missing the very row it names).
@@ -911,11 +914,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     value.kind === "result" ||
     value.kind === "tuple" ||
     // An extern handle materializes through the same shell allocator (item
-    // 80): the host builds the [RC][ns][id] object with rho_abi_alloc_obj
-    // and writes the two words, exactly like a host-built struct's shell.
-    // The handle face's kind (code 21) is NOT here — its instance pointer
-    // is forwarded live, never built.
-    value.kind === "extern-handle";
+    // 80): the host builds the [RC][ns][id] object with rho_abi_alloc_obj,
+    // exactly like a host-built struct's shell. The handle face's kind
+    // (code 21) is NOT here — its pointer forwards live; the dynamic too.
+    value.kind === "extern-handle" ||
+    value.kind === "dynamic";
   /** True when a value or anything it reaches carries a table kind (map/set). */
   const reachesTable = (value: RhoAbiValueType): boolean => {
     switch (value.kind) {
