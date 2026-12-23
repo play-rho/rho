@@ -8,6 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the security report policy and the Chrome re-probe** (item 119) —
+  `SECURITY.md` beside the changelog: the private reporting channel (the
+  repository's own GitHub vulnerability-reporting flow; public reporting
+  refused outright), the supported-versions law (pre-0.1.0: `master`
+  only — there are no release lines to support yet), the response
+  windows (acknowledgment in 5 business days, a verdict within 90) and
+  the coordinated-disclosure law (details private until a fix lands; a
+  fix carries a pinned test, a changelog entry and, on the host
+  boundary, a `docs/security-review.md` update). The release checklist
+  names it: the fast `security-policy` gate
+  (`tools/security-policy.test.mjs`) joins the runner and the doc's gate
+  table in lockstep. The security review's risk 6 closes: the boundary
+  fuzz's recorded adversarial corpus — the same seeded workloads over a
+  fixed slice of each battery — runs through the production
+  `rho build --web` glue in headless Chrome
+  (`tools/security-corpus-chrome.mjs`, riding `pnpm test:browser`,
+  skipped with a named reason when no browser is found) and must answer
+  every refusal byte-for-byte as Node answers it (2,088 refusals and
+  1,352 valid calls in the corpus's first green run, zero live objects
+  on either side); `docs/security-review.md` carries the dated re-probe
+  record.
+
 - **inline collections: inline enums and value structs as elements, captures
   and exports** (item 63) — the inline group layout becomes a first-class
   element layout: an inline enum rides `Array[T]` and fixed-array slots

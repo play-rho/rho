@@ -1,0 +1,60 @@
+/**
+ * The security-policy gate: SECURITY.md exists beside the CHANGELOG and
+ * carries the four things todo item 119 names — the private reporting
+ * channel (the repository's own, never a public issue), the supported-
+ * versions statement (pre-0.1.0: master only), the response window and
+ * the coordinated-disclosure law — and the release checklist
+ * (docs/release-gates.md) names the file.
+ *
+ * Deliberately a content check, not a render check: the policy is a
+ * human document, and this gate fails only when a stated fact disappears
+ * (the channel, the master-only support, the windows, the disclosure
+ * law, the checklist row) — rewording stays free.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const POLICY = join(ROOT, "SECURITY.md");
+const CHECKLIST = join(ROOT, "docs", "release-gates.md");
+
+describe("security policy: the gate", () => {
+  const text = readFileSync(POLICY, "utf8");
+
+  it("SECURITY.md exists beside the CHANGELOG and names the repository's private channel", () => {
+    // The channel is the repository's own GitHub security flow — the one
+    // contact shape the repository's docs already carry (package.json's
+    // bugs field) — and the doc must refuse public reporting outright.
+    assert.match(text, /github\.com\/play-rho\/rho\/security\//, "the private reporting URL");
+    assert.match(text, /Never open a public issue/, "the no-public-reporting law");
+  });
+
+  it("states the supported-versions law: pre-0.1.0, master only", () => {
+    assert.match(text, /pre-0\.1\.0/, "the pre-release statement");
+    assert.match(text, /`master`/, "master as the only supported configuration");
+  });
+
+  it("states the response window", () => {
+    assert.match(text, /acknowledgment within \d+ business day/, "the acknowledgment window");
+    assert.match(text, /within \d+ days/, "the verdict window");
+  });
+
+  it("states the coordinated-disclosure law", () => {
+    assert.match(text, /Coordinated/, "the disclosure law's name");
+    assert.match(text, /stay private until a fix/, "the publication condition");
+    assert.match(text, /docs\/security-review\.md/, "the review document the law updates");
+  });
+
+  it("the release checklist names SECURITY.md", () => {
+    const gates = readFileSync(CHECKLIST, "utf8");
+    assert.match(
+      gates,
+      /\| `security-policy` \| gate \| `node --test tools\/security-policy\.test\.mjs` \|[^|]*`SECURITY\.md`/,
+      "the gate-table row naming SECURITY.md",
+    );
+  });
+});
