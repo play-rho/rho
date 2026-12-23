@@ -708,7 +708,7 @@ function compileChecked(
   // The unwind build's landing pads (item 129): composed after the balance
   // verifier (the pad's drop walk is the recorded frames' walk; the pad's
   // defer bodies were rc-inserted as a second body) and verified — the
-  // composition's own law, E0910. An abort build never reaches this: no
+  // composition's own law, E0901. An abort build never reaches this: no
   // function carries pad facts, and today's bytes stand.
   let unwindPads: UnwindPadResult | undefined;
   if (opts?.build?.panic === "unwind") {
@@ -721,7 +721,7 @@ function compileChecked(
         diagnostics: [
           ...checked.diagnostics,
           ...unwindPads.diagnostics.map((d) =>
-            makeError(`unwind landing pad in '${d.func}': ${d.message}`, makeSpan(0, 0), "E0910"),
+            makeError(`unwind landing pad in '${d.func}': ${d.message}`, makeSpan(0, 0), "E0901"),
           ),
         ],
       };
