@@ -1264,7 +1264,12 @@ return class extends Base {
    * declaration index. `borrowEnv` selects the BORROWED-ENV convention of a
    * fn-value call (the callee object is passed as a read — zero RC
    * operations at the site, the hoisted body never releases `$env`);
-   * trait-object dispatch keeps the consumed-box law and leaves it false.
+   * trait-object dispatch passes true for a MUT requirement — the call
+   * reads the box and the vtable thunk is built borrowedRecv — whether
+   * the receiver was a borrowable place (evalBorrowedReceiver's dup/drop
+   * pair) or a fallback temp (lower/calls.ts marks the mut dispatch
+   * borrowed); a plain requirement keeps the consumed-box law and leaves
+   * it false.
    */
   emitCallIndirect(
     callee: IrLocal,
