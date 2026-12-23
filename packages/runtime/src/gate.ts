@@ -36,10 +36,12 @@ export interface AbiIdentity {
  * face's method exports, the exported-type rows' face bytes and the
  * `rho_release` specification export): records this reader's fast path
  * never parses, the generic-machinery layers they serve being exactly
- * what the kinds' crossings ride.
+ * what the kinds' crossings ride. Minor 6 is the `array-packed` kind
+ * (edge 22), the packed-element array crossing OUT through (item 130):
+ * an edge this reader's prologue-only fast path never parses.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 5;
+export const RHO_ABI_MINOR = 6;
 
 /**
  * The ABI identity a compiled module carries, or undefined when the bytes

@@ -16,6 +16,7 @@
 
 import {
   ARRAY_BYTE_TYPE_TAG,
+  ARRAY_HALF_TYPE_TAG,
   ARRAY_HEAP_TYPE_TAG,
   ARRAY_TYPE_TAG,
   PrimType,
@@ -23,6 +24,7 @@ import {
   alignTo,
   groupTypeMembers,
   inlineEnumSlotSpan,
+  isHalfFloat,
   isHeap,
   sizeOfType,
   wasmOf,
@@ -170,7 +172,7 @@ class ConstPoolBuilder {
     const stride = group !== undefined ? group.stride : slotSize(elemType);
     const dataRel = alignTo(ARRAY_OBJ_WORDS, elemAlign);
     const tag =
-      isHeap(elemType) ? ARRAY_HEAP_TYPE_TAG : isByteType(elemType) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG;
+      isHeap(elemType) ? ARRAY_HEAP_TYPE_TAG : isHalfFloat(elemType) ? ARRAY_HALF_TYPE_TAG : isByteType(elemType) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG;
     const { addr, offset } = this.place(Math.max(8, elemAlign), dataRel + stride * n);
     const self: ConstPoolObject = { offset, deps: [], bytes: [] };
     parent.deps.push(this.objects.push(self) - 1);

@@ -3,9 +3,9 @@
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
-import { F32_SLOT, F64_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore } from "./collections.js";
+import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
-import { GroupArrayLayout, layoutFromWidths, parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
+import { GroupArrayLayout, GroupArrayMember, layoutFromWidths, parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
 import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
 import { emitBoundsCheck } from "./traps.js";
 import { encodeLocals } from "./typetable.js";
@@ -31,9 +31,26 @@ import { rt } from "./state.js";
 // only forbids overstating).
 // ---------------------------------------------------------------------------
 
-/** The load/store width one group member's wasm type speaks (f32 keeps its real width in the group family). */
-export function groupMemberSlot(wasm: WasmVal): SlotWidth {
-  switch (wasm) {
+/**
+ * The load/store width one group member speaks: the MEMORY byte width picks
+ * the packed forms (1 byte BYTE_SLOT, 2 bytes HALF_SLOT) when the member is
+ * narrower than its wasm lane; the word-slot widths keep their real scalar
+ * ops (f32 keeps its real width in the group family).
+ */
+export function groupMemberSlot(member: {
+  wasm: WasmVal;
+  bytes?: number;
+  size?: number;
+  signed?: boolean;
+  type?: { kind: string; name?: string };
+}): SlotWidth {
+  const bytes = member.bytes ?? member.size ?? 4;
+  const signed =
+    (member as { signed?: boolean }).signed === true ||
+    (member.type !== undefined && (member.type.name === "i8" || member.type.name === "i16"));
+  if (bytes === 1) return signed ? { size: 1, wasm: "i32", byte: true, signed: true } : BYTE_SLOT;
+  if (bytes === 2) return signed ? { size: 2, wasm: "i32", half: true, signed: true } : HALF_SLOT;
+  switch (member.wasm) {
     case "i64":
       return WIDE_SLOT;
     case "f32":
@@ -43,6 +60,37 @@ export function groupMemberSlot(wasm: WasmVal): SlotWidth {
     default:
       return WORD_SLOT;
   }
+}
+
+/**
+ * One group member's load out of a base-address local: the direct form when
+ * the layout proves every element address aligned (the word-slot layouts
+ * always do), the byte-assembly otherwise — the packed families' law.
+ * `pushAddr` re-materializes the base local; the ANSWER lands on the stack.
+ */
+function emitGroupMemLoad(w: ByteWriter, baseLocal: number, member: GroupArrayMember, aligned: boolean): void {
+  const slot = groupMemberSlot(member);
+  const pushAddr = (): void => {
+    w.byte(OP_LOCAL_GET).u32(baseLocal);
+  };
+  emitPackedLoadInto(w, pushAddr, slot, aligned, member.offset);
+}
+
+/** One group member's store into a base-address local from a value local. */
+function emitGroupMemStore(w: ByteWriter, baseLocal: number, valueLocal: number, member: GroupArrayMember, aligned: boolean): void {
+  const slot = groupMemberSlot(member);
+  const pushAddr = (): void => {
+    w.byte(OP_LOCAL_GET).u32(baseLocal);
+  };
+  const pushValue = (): void => {
+    w.byte(OP_LOCAL_GET).u32(valueLocal);
+  };
+  emitPackedStoreFrom(w, pushAddr, pushValue, slot, aligned, member.offset);
+}
+
+/** The group family's alignment predicate: the data buffer is an 8-aligned raw allocation, so the member offset and the stride decide it. */
+function groupLayoutAligned(layout: GroupArrayLayout, member: GroupArrayMember): boolean {
+  return packedMemberAligned(member.offset, layout.stride, member.bytes);
 }
 
 /** Emit `rho_array_newg<sig>(tag: i32) -> i32` — the scalar object law at the group stride. */
@@ -89,10 +137,22 @@ export function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(I).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
   for (const m of layout.members) {
-    w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
-    w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
-    emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
-    emitSlotStore(w, groupMemberSlot(m.wasm), m.offset);
+    if (groupLayoutAligned(layout, m)) {
+      w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+      w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+      emitSlotLoad(w, groupMemberSlot(m), m.offset);
+      emitSlotStore(w, groupMemberSlot(m), m.offset);
+    } else {
+      // The copy needs no re-materializable value: byte moves in lockstep,
+      // one load and one store per byte (the member spans match byte for
+      // byte — the layout is the same on both buffers).
+      for (let b = 0; b < m.bytes; b++) {
+        w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+        w.byte(OP_I32_LOAD8_U).u32(0).u32((m.offset + b) >>> 0);
+        w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+        w.byte(OP_I32_STORE8).u32(0).u32((m.offset + b) >>> 0);
+      }
+    }
   }
   w.byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(I);
   w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
@@ -108,10 +168,7 @@ export function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
   for (let k = 0; k < n; k++) {
     const m = layout.members[k]!;
-    const slot = groupMemberSlot(m.wasm);
-    w.byte(OP_LOCAL_GET).u32(BASE);
-    w.byte(OP_LOCAL_GET).u32(k + 1);
-    emitSlotStore(w, slot, m.offset);
+    emitGroupMemStore(w, BASE, k + 1, m, groupLayoutAligned(layout, m));
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(12);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
@@ -136,8 +193,7 @@ export function emitGroupArrayPopBody(layout: GroupArrayLayout, checked = true):
   // Member 0 first: the multi-value collect pops the LAST member first, so
   // member 0 must sit at the bottom of the operand frame (the call law).
   for (const m of layout.members) {
-    w.byte(OP_LOCAL_GET).u32(2);
-    emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
+    emitGroupMemLoad(w, 2, m, groupLayoutAligned(layout, m));
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_END);
@@ -181,9 +237,7 @@ export function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array 
   w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
   for (let k = 0; k < n; k++) {
     const m = layout.members[k]!;
-    w.byte(OP_LOCAL_GET).u32(BASE);
-    w.byte(OP_LOCAL_GET).u32(k + 1);
-    emitSlotStore(w, groupMemberSlot(m.wasm), m.offset);
+    emitGroupMemStore(w, BASE, k + 1, m, groupLayoutAligned(layout, m));
   }
   w.byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(I);
   w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
@@ -206,8 +260,7 @@ export function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
   for (const m of layout.members) {
-    w.byte(OP_LOCAL_GET).u32(2);
-    emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
+    emitGroupMemLoad(w, 2, m, groupLayoutAligned(layout, m));
   }
   // The owned-call law: the caller transferred a dup'd receiver reference and
   // the body releases it (the scalar twins do this at the expansion site).
@@ -229,9 +282,7 @@ export function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
   for (let k = 0; k < n; k++) {
     const m = layout.members[k]!;
-    w.byte(OP_LOCAL_GET).u32(BASE);
-    w.byte(OP_LOCAL_GET).u32(k + 2);
-    emitSlotStore(w, groupMemberSlot(m.wasm), m.offset);
+    emitGroupMemStore(w, BASE, k + 2, m, groupLayoutAligned(layout, m));
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_END);
@@ -256,7 +307,7 @@ export const GROUP_I32 = ValType.I32;
 // ---------------------------------------------------------------------------
 
 /** Emit `rho_fix_getg<sig>(obj, off, idx, len, stride) -> <members>` (the `_b` twin skips the release). */
-export function emitFixArrayGetBody(layout: GroupArrayLayout, dropReceiver: boolean): Uint8Array {
+export function emitFixArrayGetBody(layout: GroupArrayLayout, dropReceiver: boolean, safe = false): Uint8Array {
   const w = new ByteWriter();
   // params: 0 = obj, 1 = off, 2 = idx, 3 = len, 4 = stride; local: 5 = base
   w.raw(encodeLocals([ValType.I32]));
@@ -270,8 +321,10 @@ export function emitFixArrayGetBody(layout: GroupArrayLayout, dropReceiver: bool
   w.byte(OP_I32_ADD);
   w.byte(OP_LOCAL_SET).u32(5);
   for (const m of layout.members) {
-    w.byte(OP_LOCAL_GET).u32(5);
-    emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
+    // The safe twin (the site's static proof failed — a packed chain whose
+    // offsets break the member's natural alignment) assembles bytes; the
+    // direct form keeps the word ops the aligned layouts always speak.
+    emitGroupMemLoad(w, 5, m, !safe);
   }
   if (dropReceiver) {
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
@@ -281,7 +334,7 @@ export function emitFixArrayGetBody(layout: GroupArrayLayout, dropReceiver: bool
 }
 
 /** Emit `rho_fix_setg<sig>(obj, off, idx, len, stride, <members>)` (the `_b` twin skips the release). */
-export function emitFixArraySetBody(layout: GroupArrayLayout, dropReceiver: boolean): Uint8Array {
+export function emitFixArraySetBody(layout: GroupArrayLayout, dropReceiver: boolean, safe = false): Uint8Array {
   const n = layout.members.length;
   // params: 0 = obj, 1 = off, 2 = idx, 3 = len, 4 = stride, 5..5+n = members; local: 5+n = base
   const BASE = n + 5;
@@ -298,9 +351,7 @@ export function emitFixArraySetBody(layout: GroupArrayLayout, dropReceiver: bool
   w.byte(OP_LOCAL_SET).u32(BASE);
   for (let k = 0; k < n; k++) {
     const m = layout.members[k]!;
-    w.byte(OP_LOCAL_GET).u32(BASE);
-    w.byte(OP_LOCAL_GET).u32(k + 5);
-    emitSlotStore(w, groupMemberSlot(m.wasm), m.offset);
+    emitGroupMemStore(w, BASE, k + 5, m, !safe);
   }
   if (dropReceiver) {
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
@@ -324,7 +375,10 @@ export function buildFixArrayHelper(name: string): {
   body: (indexOf: (name: string) => number) => Uint8Array;
 } {
   const parsed = parseFixArrayHelper(name)!;
-  const layout = layoutFromWidths(parsed.widths);
+  // The parsed suffix IS the layout — `g` re-derives the word-slotted law,
+  // `p` the packed one — so the name carries everything the body needs, the
+  // safe marker included.
+  const layout = parsed.layout;
   const memberParams = parsed.widths.map((wasm) => valTypeByte(wasm));
   const calls = parsed.borrowed ? ["__rho_trap"] : ["rho_drop", "__rho_trap"];
   if (parsed.kind === "get") {
@@ -333,7 +387,7 @@ export function buildFixArrayHelper(name: string): {
       params: [GROUP_I32, GROUP_I32, GROUP_I32, GROUP_I32, GROUP_I32],
       results: memberParams,
       calls,
-      body: () => emitFixArrayGetBody(layout, !parsed.borrowed),
+      body: () => emitFixArrayGetBody(layout, !parsed.borrowed, parsed.safe),
     };
   }
   return {
@@ -341,7 +395,7 @@ export function buildFixArrayHelper(name: string): {
     params: [GROUP_I32, GROUP_I32, GROUP_I32, GROUP_I32, GROUP_I32, ...memberParams],
     results: [],
     calls,
-    body: () => emitFixArraySetBody(layout, !parsed.borrowed),
+    body: () => emitFixArraySetBody(layout, !parsed.borrowed, parsed.safe),
   };
 }
 
@@ -359,7 +413,7 @@ export function buildGroupArrayHelper(name: string): {
   body: (indexOf: (name: string) => number) => Uint8Array;
 } {
   const parsed = parseGroupArrayHelper(name)!;
-  const layout = layoutFromWidths(parsed.widths);
+  const layout = parsed.layout ?? layoutFromWidths(parsed.widths);
   const memberParams = parsed.widths.map((wasm) => valTypeByte(wasm));
   switch (parsed.kind) {
     case "new":

@@ -122,6 +122,11 @@ export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "unwrap
 
 export interface BuiltinCallInfo {
   kind:
+    | "layout_const"
+    | "half_to_f32"
+    | "half_to_bits"
+    | "half_from_f32"
+    | "half_from_bits"
     | "weak_new"
     | "weak_upgrade"
     | "array_new"
@@ -266,6 +271,10 @@ export interface BuiltinCallInfo {
   | "unreachable"
   | "extern_bound"
   | "enum_method";
+  /** The compile-time i32 answer a `layout_const` call resolved to. */
+  value?: number;
+  /** Which 16-bit float storage type a conversion rides (f16 or bf16 — the widths share one law). */
+  halfKind?: "f16" | "bf16";
   /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
   isMethod: boolean;
   /** Type arguments / metadata needed by lowering. */
@@ -759,6 +768,8 @@ export interface CheckResult {
   mutMethodCalls: Set<CallExpr>;
   /** Resolved builtin call info. */
   builtinCalls: Map<CallExpr, BuiltinCallInfo>;
+  /** The packed-struct view creations resolved to their `View[S]` types, keyed by the call node (the lowering's bounds check and data-pointer word read the elem's packed layout through it). */
+  viewCreations: Map<CallExpr, RhoType>;
   /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
   indexSites: Map<IndexExpr, BuiltinCallInfo>;
   /**

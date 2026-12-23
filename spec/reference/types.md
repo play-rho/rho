@@ -1149,6 +1149,87 @@ element-walking collections over group elements (`Array[Option[i32]]`
 stays off the boundary; the array rides the packed element layout the
 record does not spell yet).
 
+### Packed structs: `#[repr(packed)]`, their zero-copy views, and the 16-bit float storage types
+
+*Landed 2026-12-23 (item 130; the compiler suite's `packed-structs.test.ts`
+and `halffloats.test.ts` pins and the boundary leg's 1,000-entry acceptance
+hold the laws below. The two zero-copy extras — the byte-total constants and
+the views — share the packed struct's record; the float storage types share
+its two-byte member law.)*
+
+`#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }` is a
+value type whose layout is the compiler's promise, not the platform's
+default: `size = 12`, `align = 1` — the fields in declaration order, no
+padding, little-endian (the wasm memory law; `std/bits` holds the byte-order
+tools). The packed law implies the value law (the value rides the same flat
+scalar locals a `value struct` uses; only the MEMORY placement packs), so a
+packed struct is stored, copied, captured, embedded and returned exactly
+like the value struct chapter spells — with the field offsets byte-packed
+instead of word-aligned. The eligibility law tightens the value struct's:
+a field is a scalar, a fixed array over packed-legal elements, or another
+`#[repr(packed)]` struct — never a heap type (an RC-managed value has no
+byte width), never a plain value struct (the word-slot group has no byte
+offsets to embed — mark it packed), never an inline enum, never the struct
+itself. E0214 names each refusal, the family's own code.
+
+Three compile-time constants read the layout — `sizeOf(T)`,
+`alignOf(T)` and `offsetOf(T, "field")` — each folding to one `i32` at the
+call (the constant pool carries packed tables): a packed struct answers its
+packed byte total and 1; `offsetOf(Vertex, "u")` is 8 in the item's
+example, the packed offsets running from 0 with no header and no padding. A
+heap struct answers its object size (the 12-byte header included) and its
+recorded absolute offsets; a primitive its byte width. A refused shape — a
+type argument that is not a type name, an arity off the law, a field name
+that is not a string literal — is E0251, the layout family's own code.
+
+`Array[Vertex]` stores its elements INLINE and tightly: the stride is the
+packed size, no header, no RC word per element — the GPU-upload path. The
+backing buffer crosses to the host as ONE typed-array view with no
+serialization: the `array-packed` boundary kind (chapter 5's table; the
+section's edge spells the stride), whose host face is a `Uint8Array` of
+`len * size` bytes equal to the field-by-field encoding — 1,000 vertices
+hand the host one 12,000-byte view. The kind crosses OUT of a module only
+(export results and extern parameters), a direction the checker refuses
+naming the cure, because the receiving side has no builder door for the
+packed-element shape.
+
+`Vertex.view(bytes, byteOffset)` is the zero-copy view: a two-word value
+(owner, byte offset) whose FIELD ACCESS reads and writes the packed fields
+at the compile-time offsets — the protocol header, the video frame block —
+bounds-checked at creation (`offset + size <= bytes.len()`, the
+index-out-of-bounds trap record naming the window). The field surface is
+the element struct's own: reads and writes (compound included) lower to
+the packed loads and stores; `==` refuses (E0206, the view is not a value),
+returning or capturing one refuses (E0216, the view's life is the
+`Bytes`'s), and creation moves the `Bytes` binding under the same
+move-and-silence law the slices chapter spells (the observing reads stay
+legal; the freeze ends at the view's scope).
+
+`f16` and `bf16` are storage-only scalar types (IEEE binary16 and
+bfloat16): `sizeOf` 2, `alignOf` 2, riding the i32 lane as the bit pattern.
+No arithmetic, no literals, no ordering, no formatting, no casts, no
+hashing — storage and conversion only, each refusal naming the conversion
+cure. The conversion surface is one law for both widths and for the vector
+path: `toF32()` is exact (every 16-bit value is a binary32 value); the
+static `fromF32(x)` rounds to nearest with ties to even, answers an
+infinity of the argument's sign on overflow, reaches zero through the
+subnormals on underflow, and answers the canonical quiet NaN of the target
+width for a NaN input (sign kept, no payload); `toBits()` / `fromBits(b)`
+move the 16-bit pattern as an i32 word without conversion. Every one of
+the 65,536 f16 patterns round-trips through `toF32` and `fromF32` to
+itself, the NaNs excepted, and the vector path agrees bit for bit: item
+96's `i16x8` load, store and shuffle act on `Array[f16]` (and
+`Array[bf16]`) directly — the element slot is 2 bytes, eight lanes
+contiguous — because the standard SIMD proposal has no `f16x8`; the
+conversion is software, scalar or four lanes at a time through
+`i16x8`/`i32x4`, one inline expansion shared by both paths. An
+`Array[f16]`/`Array[bf16]` carries its own runtime tag (11 — the
+half-packed array) so the disposal walk recycles the buffer at cap * 2;
+a packed struct's `f16`/`bf16` field is a two-byte member at its packed
+offset, read and written through the packed 16-bit forms. Bit fields are
+not in this item. A packed struct crosses to JavaScript field by field
+like any struct; the views are rho's own.
+
 ### Mutating methods: `mut self`
 
 *Designed 2026-12-17; LANDED — everything in this section compiles and runs.
