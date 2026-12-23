@@ -287,8 +287,77 @@ describe("the acceptance projects", () => {
       assert.equal(instance.exports.main(), 0, "the program must answer 0");
       assert.match(out.text, /\[2\] total: 400 at \d+;/, "the log line must carry the rank, the sum and the clock");
       assert.equal(instance.exports.__rho_live_objects(), 0, "leak-free");
+      // The acceptance's placement law (todo 55): the dependency set the
+      // compile actually walks is std alone — no host binding's sources
+      // (@rho-libs/web's among them) load into a std-only project.
+      const loaded = project.modules.filter((m) => m.path.includes("/packages/rho-libs/")).map((m) => m.path);
+      assert.deepEqual(
+        loaded,
+        [],
+        `a std-only project must install no host binding's sources, loaded: ${loaded.join(", ")}`,
+      );
     } finally {
       rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("the web package's manifest names its units, and a web program loads web and std alone", async () => {
+    // The manifest law (todo 55's acceptance): the web package's
+    // package.json files list names every unit the catalog gives it — the
+    // three host bindings (webgl, webcodecs, webgpu) beside canvas,
+    // webaudio and serial — so an install lays down exactly the modules
+    // the imports spell. The compile leg mirrors the graphics one: a
+    // program importing web/webgl rides the web scope, and the dependency
+    // set the compile walks is std + web, nothing else — the moved
+    // bindings compile from their own package, not from a std tree that no
+    // longer carries them.
+    const webRoot = libRoot("web");
+    const manifest = JSON.parse(readFileSync(join(webRoot, "package.json"), "utf8"));
+    const catalog = LIBRARIES.find((lib) => lib.pkg === "web").modules;
+    const files = manifest.files.filter((name) => name.endsWith(".rho")).sort();
+    assert.deepEqual(
+      files,
+      [...catalog].sort().map((mod) => `${mod}.rho`),
+      "@rho-libs/web's files list must name exactly the catalog's modules",
+    );
+    const source = [
+      'import "web/webgl";',
+      "",
+      "fn main() -> i32 {",
+      "  // The recorded surface reads its facts; the compile needs no host",
+      "  // group bound — the run answers per the host's own binding set.",
+      "  0",
+      "}",
+      "",
+    ].join("\n");
+    const entry = join(webRoot, ".rho-probe-webgl.rho");
+    writeFileSync(entry, source);
+    try {
+      const project = compileProject(source, {
+        path: entry,
+        scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
+        resolve: diskResolver(),
+      });
+      assert.equal(
+        project.result.ok,
+        true,
+        `the web/webgl program must compile through the catalog's graph:\n${project.result.diagnostics
+          .map((d) => `${d.severity}: ${d.message}`)
+          .join("\n")}`,
+      );
+      const loaded = new Set(
+        project.modules
+          .map((m) => m.path)
+          .filter((p) => p.includes("/packages/rho-libs/"))
+          .map((p) => p.split("/packages/rho-libs/")[1].split("/")[0]),
+      );
+      assert.deepEqual(
+        [...loaded].sort(),
+        ["web"],
+        `a web program must load web alone beside std, loaded: ${[...loaded].join(", ")}`,
+      );
+    } finally {
+      rmSync(entry, { force: true });
     }
   });
 

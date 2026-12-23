@@ -297,4 +297,38 @@ describe("the std layer", () => {
     assert.equal(outcome.ok, false);
     assert.match(outcome.main[0]!.message, /cannot resolve import/);
   });
+
+  it("offers a @rho-libs module as a dependency: a project importing web/webgl compiles", async () => {
+    // The placement's playground face (todo 55): the embedded layer keys
+    // the library modules by their import routes (`web/webgl.rho`), so a
+    // program importing `web/webgl` resolves, checks and COMPILES without
+    // the module becoming a tab — exactly like a std import does. The
+    // source here is the package's own file, byte for byte what the site's
+    // barrel embeds. The module declares the rho_webgl group, so a RUN
+    // answers per the run path's own binding set (the browser playground
+    // binds no webgl group) — this pin holds the compile, which is what
+    // the libs pages' door needs from it.
+    // The compiled test runs from dist/test/, so the repo root is three
+    // levels up from this module's directory at runtime.
+    const webglSource = readFileSync(
+      fileURLToPath(new URL("../../../rho-libs/web/webgl.rho", import.meta.url)),
+      "utf8",
+    );
+    const layer = new Map<string, string>([["web/webgl.rho", webglSource]]);
+    const project: PlaygroundProject = {
+      files: new Map([["main.rho", 'import "web/webgl";\n\nfn main() -> i32 {\n  0\n}\n']]),
+      main: "main.rho",
+      std: layer,
+    };
+    const checked = checkProjectProgram(api, project);
+    assert.equal(checked.ok, true, JSON.stringify(checked.main));
+    assert.equal(
+      checked.infos.some((info) => info.path === "web/webgl.rho"),
+      true,
+      "the module must load under its route path without becoming a tab",
+    );
+    const compiled = compileProjectProgram(api, project);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.main));
+    assert.ok(compiled.outcome.ok && compiled.outcome.wasm !== undefined, "the project compiles to a module");
+  });
 });

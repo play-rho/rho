@@ -64,6 +64,9 @@ export const SHARED_COPY: Copy = {
     // ABI52 lane: the ABI spec page joins the docs panel after style.
     "nav.abi": "ABI",
     "nav.std": "Std",
+    // SITEPLACE lane: the @rho-libs packages' pages join the Lib group
+    // after std (the libraries' module pages, todos 51 and 55).
+    "nav.libs": "Libs",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
     // SITEDOCS lane: the two keys below were appended as one contiguous block
@@ -151,6 +154,8 @@ export const SHARED_COPY: Copy = {
     // ABI52 lane: appended as one contiguous block, matching the en key above.
     "nav.abi": "ABI 规范",
     "nav.std": "标准库",
+    // SITEPLACE lane: appended as one contiguous block, matching the en key above.
+    "nav.libs": "扩展库",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
     // SITEDOCS lane: appended as one contiguous block, matching the en keys above.

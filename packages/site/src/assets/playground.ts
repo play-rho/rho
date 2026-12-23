@@ -1157,12 +1157,17 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
   stdFilter.addEventListener("input", () => renderStdList());
 
   /**
-   * Open one std unit as its own project: a main.rho that imports the unit
+   * Open one std unit — or one @rho-libs module, spelled as its import
+   * route (`web/webgl`) — as its own project: a main.rho that imports it
    * (a bare unit as the root would compile its pub fns as exports, E0201),
    * the unit's tab showing, the unit's own imports resolving against the
-   * embedded layer — the `?std=` door, one click deep from the sidebar.
-   * Returns false when the sources do not carry the stem (the caller
-   * decides what stands then); a failed chunk load is a status note.
+   * embedded layer — the `?std=` door, one click deep from the sidebar
+   * (the picker's rows carry bare std stems; the libraries' pages' source
+   * panels carry the routes). Returns false when the sources do not carry
+   * the name (the caller decides what stands then); a failed chunk load is
+   * a status note. A module whose host group the playground cannot bind
+   * (webgl, webgpu, webcodecs, serial, net) compiles and its source reads;
+   * the run names the group it would need, per the run path's own answer.
    */
   async function openStdUnit(unit: string): Promise<boolean> {
     try {
@@ -1171,8 +1176,9 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       if (source === undefined) return false;
       stdSources = sources;
       stdLayer = stdLayerOf(sources);
-      resetProject(`import "std/${unit}";\n\nfn main() -> i32 {\n  0\n}\n`);
-      const unitPath = `std/${unit}.rho`;
+      const route = unit.includes("/") ? unit : `std/${unit}`;
+      resetProject(`import "${route}";\n\nfn main() -> i32 {\n  0\n}\n`);
+      const unitPath = `${route}.rho`;
       files.set(unitPath, source);
       renderTabs();
       switchToFile(unitPath);
