@@ -6,8 +6,10 @@
  * spawn; these legs drive the runner's BODY seam in-process — the same
  * protocol (import the glue at its URL, load the compiled module, answer
  * call messages, post results by value, post a trap's RhoError facts) —
- * beside the checker's laws: E0252 (a required extern beside the mark),
- * W0215 (the discarded stdout a direct print rides), the Promise rows in
+ * beside the checker's laws: E0252 (a required extern beside the mark, an
+ * optional one accepted), W0215 (the discarded stdout a direct print rides),
+ * the comma rename form's rows, the optional extern's worker-side
+ * absent-binding trap (the record naming the extern), the Promise rows in
  * the declarations, and the view configuration's refusal.
  */
 
@@ -137,6 +139,68 @@ describe("web glue: the worker export's runner protocol", () => {
       assert.equal(posted?.ok, false, "the trap failed the call");
       assert.equal(posted?.error?.name, "RhoError", "the worker's rethrow named the same carrier");
       assert.match(posted?.error?.message ?? "", /index 5 out of bounds/, "the kind words");
+    });
+  });
+
+  it("an optional extern's worker-side slot stays null: the call traps naming the extern", async () => {
+    await inScratch(async (dir) => {
+      // The E0252 law's other half: an optional extern compiles beside the
+      // mark (the checker accepts it), but the worker instance binds no
+      // host functions — the optional's dispatch slot stays null — so the
+      // call traps with the declaration's own words naming the extern.
+      await buildAndGlue(
+        dir,
+        [
+          'extern "env" optional fn fetch(s: string) -> i32;',
+          "#[export(worker)]",
+          "pub fn useit() -> i32 {",
+          '  fetch("x")',
+          "}",
+          "",
+          "pub fn main() -> i32 { 0 }",
+          "",
+        ].join("\n"),
+      );
+      const bytes = readFileSync(join(dir, "mod.wasm"));
+      const compiled = await WebAssembly.compile(bytes);
+      const session = await bodyOver(pathToFileURL(join(dir, "mod.js")).href, `load${rhoTsPrefix("mod")}`, compiled);
+      assert.deepEqual(session.posts[0], { kind: "ready" });
+      session.dispatch({ kind: "call", id: 1, name: "useit", args: [] });
+      await new Promise((resolve) => setImmediate(resolve));
+      const posted = session.result(1);
+      assert.equal(posted?.ok, false, "the unbound optional call failed");
+      assert.equal(posted?.error?.name, "RhoError", "the trap crossed as the module's own carrier");
+      assert.match(
+        posted?.error?.message ?? "",
+        /unbound optional extern 'env\.fetch'/,
+        `the absent-binding law names the extern:\n${posted?.error?.message}`,
+      );
+    });
+  });
+
+  it("a string result crosses by value, and the one worker answers call after call", async () => {
+    await inScratch(async (dir) => {
+      await buildAndGlue(
+        dir,
+        [
+          "#[export(worker)]",
+          "pub fn greet(n: i32) -> string {",
+          '  "call-${n}"',
+          "}",
+          "",
+          "pub fn main() -> i32 { 0 }",
+          "",
+        ].join("\n"),
+      );
+      const bytes = readFileSync(join(dir, "mod.wasm"));
+      const compiled = await WebAssembly.compile(bytes);
+      const session = await bodyOver(pathToFileURL(join(dir, "mod.js")).href, `load${rhoTsPrefix("mod")}`, compiled);
+      assert.deepEqual(session.posts[0], { kind: "ready" });
+      session.dispatch({ kind: "call", id: 0, name: "greet", args: [1] });
+      session.dispatch({ kind: "call", id: 1, name: "greet", args: [2] });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(session.result(0), { kind: "result", id: 0, ok: true, value: "call-1" }, "the string crossed by value");
+      assert.deepEqual(session.result(1), { kind: "result", id: 1, ok: true, value: "call-2" }, "the same worker served the second call");
     });
   });
 
@@ -272,6 +336,43 @@ describe("web glue: the worker mark's checker laws", () => {
     assert.equal(result.ok, true);
     const ws = result.diagnostics.filter((d) => d.code === "W0215");
     assert.equal(ws.length, 2, `one warning per print call site in the worker export: ${ws.length}`);
+  });
+
+  it('the comma form #[export("jsName", worker)] renames the row, keeps the mark, and the worker answers under the JS name', async () => {
+    await inScratch(async (dir) => {
+      writeFileSync(
+        join(dir, "mod.rho"),
+        [
+          '#[export("crunchLong", worker)]',
+          "pub fn crunch(n: i32) -> i32 {",
+          "  n * 2",
+          "}",
+          "",
+          "pub fn main() -> i32 { 0 }",
+          "",
+        ].join("\n"),
+      );
+      const build = rho("build", join(dir, "mod.rho"), "-o", join(dir, "mod.wasm"), "--web");
+      assert.equal(build.status, 0, build.stderr);
+      // The section: the export row carries the JS-facing name AND the
+      // worker mark; the worker-exports record names the renamed row.
+      const { readRhoAbi } = await import("@play-rho/compiler");
+      const abi = readRhoAbi(readFileSync(join(dir, "mod.wasm")));
+      assert.equal(abi.exports.find((e) => e.name === "crunchLong")?.worker, true, "the renamed row carries the mark");
+      assert.equal(abi.exports.find((e) => e.name === "crunch"), undefined, "the rho-side name never rides the wasm surface");
+      // The declarations spell the renamed Promise row.
+      const dts = readFileSync(join(dir, "mod.d.ts"), "utf8");
+      assert.match(dts, /crunchLong\(n: number\): Promise<number>;/);
+      // The worker answers a call dispatched under the JS-facing name, the
+      // result crossing by value.
+      const bytes = readFileSync(join(dir, "mod.wasm"));
+      const compiled = await WebAssembly.compile(bytes);
+      const session = await bodyOver(pathToFileURL(join(dir, "mod.js")).href, `load${rhoTsPrefix("mod")}`, compiled);
+      assert.deepEqual(session.posts[0], { kind: "ready" });
+      session.dispatch({ kind: "call", id: 0, name: "crunchLong", args: [21] });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(session.result(0), { kind: "result", id: 0, ok: true, value: 42 }, "the renamed export answered on the worker");
+    });
   });
 
   it("the worker mark refuses on a type, and the section records the marks (abi 1.4's worker-exports record)", () => {

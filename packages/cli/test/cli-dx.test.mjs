@@ -511,7 +511,7 @@ describe("help names the new verbs", () => {
   it("the pages carry --filter, --timeout, -q and --diff with their laws", () => {
     const testPage = rho("help", "test");
     assert.ok(
-      testPage.stdout.includes("test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [--reporter human|junit|json] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--wasmtime]"),
+      testPage.stdout.includes("test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [--reporter human|junit|json] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--midi-transcripts dir] [--wasmtime]"),
       testPage.stdout,
     );
     assert.match(testPage.stdout, /--reporter <human\|junit\|json>.*JUnit XML/);
@@ -599,7 +599,7 @@ describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () =>
     const unknown = rho("help", "frobnicate");
     assert.equal(unknown.status, 2);
     assert.equal(unknown.stdout, "");
-    assert.match(unknown.stderr, /error: unknown command 'frobnicate' — 'rho help' knows: build, api, abi, check, dts, run, watch, test, bench, fmt, lint, doc, init, new, package, help/);
+    assert.match(unknown.stderr, /error: unknown command 'frobnicate' — 'rho help' knows: build, api, abi, check, dts, run, watch, test, bench, fmt, lint, doc, externs, init, new, package, help/);
   });
 
   it("an unknown command points at help on stderr and keeps stdout clean", () => {

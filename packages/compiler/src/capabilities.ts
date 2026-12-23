@@ -20,7 +20,8 @@
  *   `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
  *   `rho_serial` (serial ports), `rho_webcodecs` (video frames and
  *   encoders), `rho_webgl` (WebGL contexts), `rho_webgpu` (WebGPU devices
- *   over the recorded replay engine), `rho_securerandom` (crypto),
+ *   over the recorded replay engine), `rho_midi` (MIDI devices over the
+ *   recorded replay engine), `rho_securerandom` (crypto),
  *   `rho_log` (console), `rho_stream` (stream input), `rho_env` (the
  *   program's arguments and environment), `rho_process` (the process
  *   surface — the cancellation poll and the interrupt registration),
@@ -82,6 +83,7 @@ export const HOST_GROUP_NAMES = [
   "rho_webcodecs",
   "rho_webgl",
   "rho_webgpu",
+  "rho_midi",
   "rho_securerandom",
   "rho_log",
   "rho_stream",
@@ -231,6 +233,8 @@ export const BUILD_POLICY_NAMES = [
   "canonical-flat",
   "fn-values",
   "handles",
+  "component",
+  "extern-handles",
   "target-wasm",
   "target-browser",
   "target-node",
@@ -299,6 +303,23 @@ export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
  */
 export const HANDLES_POLICY: BuildPolicyName = "handles";
 
+/** The component face (item 126): the canonical wire speaks the component model. */
+export const COMPONENT_POLICY: BuildPolicyName = "component";
+
+/**
+ * The build-policy name a build whose boundary carries an EXTERN HANDLE
+ * records (item 80's opaque references): an `extern "ns" type/class`
+ * declaration's value crosses a signature — the module holds the host's
+ * object as a `[RC header][namespace][id]` record, its member calls go
+ * through the `rho_extern_<ns>` doors the host binding implements, and the
+ * record's last drop fires the `rho.js_release(id)` import — the one
+ * release per object death that keeps the host's table bounded (the count
+ * `rho.js_release` answers is the table's live entries). A host reading
+ * the list knows the module expects its extern-handle parameters answered
+ * with its own objects and binds the release door.
+ */
+export const EXTERN_HANDLES_POLICY: BuildPolicyName = "extern-handles";
+
 /**
  * The build-policy name a build whose manifest names a target records (`[host]
  * target = "browser"` records `target-browser`): the target the `cfg(target(…))`
@@ -334,6 +355,8 @@ export function hostGroupLabel(name: string): string {
       return "webgl";
     case "rho_webgpu":
       return "webgpu";
+    case "rho_midi":
+      return "midi";
     case "rho_securerandom":
       return "crypto";
     case "rho_log":
@@ -626,6 +649,15 @@ export function inferSourceCapabilities(
           features.add("handles");
         }
       }
+      continue;
+    }
+    if (item.kind === "ExternTypeDecl") {
+      // The extern handles (item 80): the declaration itself states the
+      // policy — its values cross as the opaque host-object records and the
+      // module imports the `rho.js_release` door (see
+      // EXTERN_HANDLES_POLICY). The textual walk answers here: the
+      // inference reads the declarations, not resolutions.
+      features.add("extern-handles");
       continue;
     }
     if (item.kind === "FnDecl") {

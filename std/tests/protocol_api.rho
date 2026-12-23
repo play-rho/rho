@@ -1,0 +1,349 @@
+// binary/protocol test driver: the request table's out-of-order match,
+// the by-name timeout, the duplicate/unknown/negative-ttl refusals and
+// the counter laws; the reassembler's chunked round trips over a
+// recorded stream, the mid-stream join at every byte position, and the
+// break sweep — a break injected at EVERY byte position (byte corrupted,
+// then byte removed), the recovery always an in-order subsequence of the
+// recorded payloads missing one contiguous window of at most two frames.
+// JS asserts the exact lines.
+import "binary/codec";
+import "binary/io";
+import "binary/protocol";
+import "std/bytesio";
+import "std/hex";
+
+// The recorded payload sequence: four small tagged records, the shape a
+// sensor conversation carries.
+fn payload(kind: i64, value: i64) -> Bytes {
+  let mut e = codec.encoder();
+  let _ = e.varint(1, kind);
+  let _ = e.varint(2, value);
+  e.intoBytes()
+}
+
+fn expected() -> Array[Bytes] {
+  let out: Array[Bytes] = [
+    payload(1, 1337),
+    payload(2, 3300),
+    payload(3, 0 - 1),
+    payload(4, 65535),
+  ];
+  out
+}
+
+// The whole recorded stream: the four payloads framed and concatenated.
+fn recordedStream() -> Bytes {
+  let mut wire = codec.frameCrc32(payload(1, 1337));
+  bytesio.extendFrom(wire, codec.frameCrc32(payload(2, 3300)));
+  bytesio.extendFrom(wire, codec.frameCrc32(payload(3, 0 - 1)));
+  bytesio.extendFrom(wire, codec.frameCrc32(payload(4, 65535)));
+  wire
+}
+
+// The recorded stream's frame starts: one flag per wire byte, true when
+// that byte begins a frame — the ground truth the join sweep reads its
+// per-position expectations from.
+fn frameStarts() -> Array[bool] {
+  let wire = recordedStream();
+  let mut starts: Array[bool] = Array.new();
+  let mut i = 0;
+  while i < wire.len() {
+    starts.push(false);
+    i += 1;
+  }
+  let mut at = 0;
+  while at < wire.len() {
+    starts[at] = true;
+    let mut r = io.overBytes(wire);
+    let _ = r.seek(at);
+    // The frame spanning [at, d]: its payload's length plus the framing
+    // the codec adds — the walk the stream's sender already paid for.
+    let frame = r.readUntil(0).unwrapOr(Bytes.new());
+    at += frame.len();
+  }
+  starts
+}
+
+fn sliceBytes(b: Bytes, at: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(n);
+  let mut k = 0;
+  while k < n {
+    out.push(b[at + k]);
+    k += 1;
+  }
+  out
+}
+
+fn take(w: Bytes, from: i32, to: i32) -> Bytes {
+  sliceBytes(w, from, to - from)
+}
+
+fn hexJoin(xs: Array[Bytes]) -> string {
+  let mut out = "";
+  for x in xs {
+    if out.len() > 0 {
+      out += ",";
+    }
+    out += hex.encode(x, false);
+  }
+  out
+}
+
+fn show(r: Result[unit, protocol.ProtErr]) -> string {
+  match r {
+    Result.Ok(_) => "ok",
+    Result.Err(e) => protocol.errMsg(e),
+  }
+}
+
+fn showBytes(r: Result[Bytes, protocol.ProtErr]) -> string {
+  match r {
+    Result.Ok(p) => hex.encode(p, false),
+    Result.Err(e) => protocol.errMsg(e),
+  }
+}
+
+// The break sweep's law, checked for one damaged stream: every emitted
+// payload equals the expected sequence IN ORDER (an in-order
+// subsequence), the skipped window is contiguous, one to two frames
+// wide, and the frames after it all survived. `Ok` carries the report
+// line; `Err` carries the failure line (a non-zero main exits the
+// driver red).
+// The break sweep's law, checked for one damaged stream: every emitted
+// payload equals the expected sequence IN ORDER (an in-order
+// subsequence), the lost window is contiguous, one to two frames wide
+// (leading, middle or trailing), and exactly one failed candidate paid
+// for it — except a break on the stream's FINAL delimiter, which ends
+// the stream mid-frame and pays with silence (no candidate, no resync).
+// `Ok` carries the report line; `Err` carries the failure line (a
+// non-zero main exits the driver red). `isLast` says the break sits on
+// the wire's last byte.
+fn sweepVerdict(
+  s: protocol.Stream,
+  got: Array[Bytes],
+  want: Array[Bytes],
+  tag: string,
+  k: i32,
+  isLast: bool,
+) -> Result[string, string] {
+  let mut wi = 0;
+  let mut gapStart = 0 - 1;
+  let mut gapEnd = 0 - 1;
+  for p in got {
+    let mut hit = 0 - 1;
+    let mut j = wi;
+    while j < want.len() {
+      if want[j] == p {
+        hit = j;
+        break;
+      }
+      j += 1;
+    }
+    if hit < 0 {
+      return Result.Err("FAIL ${tag} ${k}: stray payload");
+    }
+    if hit > wi {
+      gapStart = wi;
+      gapEnd = hit;
+    }
+    wi = hit + 1;
+  }
+  // The trailing window: the walk stopped short of the recorded list.
+  if wi < want.len() && gapStart < 0 {
+    gapStart = wi;
+    gapEnd = want.len();
+  }
+  if gapStart >= 0 {
+    let gapLen = gapEnd - gapStart;
+    if gapLen < 1 || gapLen > 2 {
+      return Result.Err("FAIL ${tag} ${k}: window ${gapLen}");
+    }
+    if got.len() != want.len() - gapLen {
+      return Result.Err("FAIL ${tag} ${k}: count ${got.len()}");
+    }
+    let wantResyncs = if isLast { 0 } else { 1 };
+    if s.resyncs() != wantResyncs {
+      return Result.Err("FAIL ${tag} ${k}: resyncs ${s.resyncs()} want ${wantResyncs}");
+    }
+  } else {
+    if got.len() != want.len() {
+      return Result.Err("FAIL ${tag} ${k}: count ${got.len()}");
+    }
+    if s.resyncs() != 0 {
+      return Result.Err("FAIL ${tag} ${k}: resyncs ${s.resyncs()}");
+    }
+  }
+  Result.Ok("lost ${gapEnd - gapStart} kept ${got.len()} resyncs ${s.resyncs()}")
+}
+
+fn main() -> i32 {
+  let want = expected();
+
+  // --- the request table: the out-of-order match, the by-name timeout ---
+  let mut t = protocol.table();
+  let _ = t.send(1, "read-temp", 100, 50);
+  let _ = t.send(2, "read-mv", 100, 50);
+  let _ = t.send(3, "read-id", 100, 50);
+  println("sent ${t.sent()} pending ${t.pending()} seqs ${t.seqs().len()}");
+  let dup = t.send(2, "again", 100, 50);
+  let badTtl = t.send(4, "negative", 100, 0 - 1);
+  let noName = t.send(4, "", 100, 50);
+  println("dup ${show(dup)} / ${show(badTtl)} / ${show(noName)}");
+
+  // The replies land 3, 1 — out of order — and 2 times out by name.
+  let mut pA = Bytes.new();
+  pA.push(0x0C);
+  pA.push(0x40);
+  let mut pC = Bytes.new();
+  pC.push(0x55);
+  println("settle3 ${showBytes(t.settle(3, pC))} pending ${t.pending()}");
+  println("settle1 ${showBytes(t.settle(1, pA))} pending ${t.pending()}");
+  println("late3 ${showBytes(t.settle(3, pC))}");
+  let atDeadline = t.tick(150);
+  let below = t.tick(149);
+  let gone = t.tick(150);
+  let mut names = "";
+  for name in gone {
+    names = names + name + ";";
+  }
+  println("at 149 ${below.len()} gone; at the deadline 150 ${names} timedOut ${t.timedOut()} pending ${t.pending()}");
+  println("after ${showBytes(t.settle(2, pA))}");
+
+  // A second conversation on the same table: the counters accumulate.
+  let _ = t.send(9, "reboot", 200, 10);
+  let _ = t.settle(9, pA);
+  println("totals ${t.sent()} sent ${t.settled()} settled ${t.timedOut()} timed out");
+  println("names ${t.names().len()} isPending7 ${t.isPending(7)} isPending2 ${t.isPending(2)}");
+
+  // --- the reassembler: chunked round trips over the recorded stream ---
+  let wire = recordedStream();
+  println("stream ${wire.len()} bytes want ${hexJoin(want)}");
+  // Every chunking reassembles to the recorded payloads exactly, no
+  // resyncs: chunk sizes 1..=7 plus the whole-stream feed.
+  let mut size = 1;
+  while size <= 7 {
+    let mut s = protocol.stream();
+    let mut got: Array[Bytes] = Array.new();
+    let mut at = 0;
+    while at < wire.len() {
+      let end = if at + size > wire.len() { wire.len() } else { at + size };
+      for p in s.feed(take(wire, at, end)) {
+        got.push(p);
+      }
+      at += size;
+    }
+    println("size ${size} ${hexJoin(got)} frames ${s.frames()} resyncs ${s.resyncs()} buffered ${s.buffered()}");
+    size += 1;
+  }
+  let mut whole = protocol.stream();
+  let mut gotWhole: Array[Bytes] = Array.new();
+  for p in whole.feed(wire) {
+    gotWhole.push(p);
+  }
+  println("whole ${hexJoin(gotWhole)} frames ${whole.frames()} resyncs ${whole.resyncs()}");
+
+  // --- the mid-stream join, at every byte position ---
+  // A reader joining at byte k holds every frame from the one covering
+  // k on: at a frame's first byte the frame itself is complete (no
+  // resync); anywhere inside it, its tail is the one lost candidate
+  // (one resync) and the frames after it all surface exact — got is
+  // always the contiguous tail of the recorded list.
+  let starts = frameStarts();
+  let mut k = 0;
+  while k < wire.len() {
+    let mut s = protocol.stream();
+    let mut got: Array[Bytes] = Array.new();
+    for p in s.feed(take(wire, k, wire.len())) {
+      got.push(p);
+    }
+    // The frame covering k: the last start at or before k.
+    let mut first = 0 - 1;
+    let mut i = 0;
+    while i <= k {
+      if starts[i] {
+        first += 1;
+      }
+      i += 1;
+    }
+    // At a start the frame is whole; inside it the partial tail drops.
+    let wantResyncs = if starts[k] { 0 } else { 1 };
+    if !starts[k] {
+      first += 1;
+    }
+    if got.len() != want.len() - first {
+      println("JOIN FAIL at ${k}: count ${got.len()} want ${want.len() - first}");
+      return 1;
+    }
+    for j in 0..got.len() {
+      if want[first + j] != got[j] {
+        println("JOIN FAIL at ${k}: record ${j} is not want[${first + j}]");
+        return 1;
+      }
+    }
+    if s.resyncs() != wantResyncs {
+      println("JOIN FAIL at ${k}: resyncs ${s.resyncs()} want ${wantResyncs}");
+      return 1;
+    }
+    k += 1;
+  }
+  println("join sweep ${wire.len()} positions: every tail recovered");
+
+  // --- the break sweep, at every byte position ---
+  // A break at position k (the byte corrupted, then the byte removed)
+  // is injected at EVERY position of the recorded stream: the recovered
+  // payloads are always an in-order subsequence of the recorded ones
+  // missing one contiguous window of one to two frames, and the window
+  // is always paid for by at least one resync.
+  let mut corruptLine = "";
+  let mut removeLine = "";
+  let mut k2 = 0;
+  while k2 < wire.len() {
+    // The corrupted byte: 0x5A replaces the recorded byte at k2 —
+    // stuffing, checksum or delimiter law refuses whatever it lands in.
+    let mut damaged = Bytes.new();
+    for i in 0..wire.len() {
+      damaged.push(if i == k2 { 0x5A } else { wire[i] });
+    }
+    let mut s = protocol.stream();
+    let mut got: Array[Bytes] = Array.new();
+    for p in s.feed(damaged) {
+      got.push(p);
+    }
+    let v = sweepVerdict(s, got, want, "corrupt", k2, k2 == wire.len() - 1);
+    if let Result.Err(line) = v {
+      println(line);
+      return 1;
+    }
+    if let Result.Ok(line) = v {
+      corruptLine = line;
+    }
+
+    // The removed byte: the same sweep with the byte dropped whole.
+    let mut dropped = Bytes.new();
+    for d in 0..wire.len() {
+      if d != k2 {
+        dropped.push(wire[d]);
+      }
+    }
+    let mut s2 = protocol.stream();
+    let mut got2: Array[Bytes] = Array.new();
+    for p in s2.feed(dropped) {
+      got2.push(p);
+    }
+    let v2 = sweepVerdict(s2, got2, want, "drop", k2, k2 == wire.len() - 1);
+    if let Result.Err(line) = v2 {
+      println(line);
+      return 1;
+    }
+    if let Result.Ok(line) = v2 {
+      removeLine = line;
+    }
+    k2 += 1;
+  }
+  println("corrupt sweep ${wire.len()} positions, last ${corruptLine}");
+  println("drop sweep ${wire.len()} positions, last ${removeLine}");
+
+  // The unchanged stream's exact payloads, for the record.
+  println("expected ${hexJoin(want)}");
+  0
+}

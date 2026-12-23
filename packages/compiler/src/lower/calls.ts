@@ -4,10 +4,6 @@ import { CallExpr, Expr, FieldExpr, IdentExpr, SpreadExpr } from "../ast.js";
 import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB } from "../ir.js";
 import { groupArrayLayout } from "../grouparray.js";
 import {
-  ARRAY_BYTE_TYPE_TAG,
-  ARRAY_HALF_TYPE_TAG,
-  ARRAY_HEAP_TYPE_TAG,
-  ARRAY_TYPE_TAG,
   FnSignature,
   RhoType,
   WasmVal,
@@ -25,6 +21,7 @@ import {
   BOOL_TYPE,
   I32_TYPE,
   arrayElemSuffix,
+  arrayElemTag,
   isByteType,
   richExternResult,
 } from "./shared.js";
@@ -60,6 +57,20 @@ return class extends Base {
     if (builtin !== undefined) {
       this.lowerBuiltinCall(expr, builtin, dst);
       return;
+    }
+
+    // An extern class member call (item 80): constructor/static (no
+    // receiver) or method (receiver borrowed first), lowered exactly like
+    // the extern call path — the arguments borrow for the call, an fn
+    // parameter keeps its two-word crossing, and the checker's resolution
+    // names the synthesized import.
+    const handleMangled = this.check.handleCalls.get(expr);
+    if (handleMangled !== undefined) {
+      const sig = this.check.functions.get(handleMangled);
+      if (sig !== undefined) {
+        this.lowerHandleMemberCall(expr, sig, dst);
+        return;
+      }
     }
 
     // User-defined method call: receiver.method(args...)
@@ -217,6 +228,18 @@ return class extends Base {
       if (recvTemp === undefined) {
         recvTemp = this.newTemp(this.typeOf(object), "dynRecv");
         this.evalExpr(object, recvTemp);
+        // A mut dispatch is ALWAYS the borrowed shape, even when the receiver
+        // is not a borrowable place (a closure-env capture read, a field hop
+        // the borrowed walk refuses): the mut thunk's `$box` is built
+        // borrowedRecv — it never releases the box — so a consumed dispatch
+        // here would hand the thunk a reference nobody drops, and the box
+        // (with its payload chain) would outlive every owner. The temp this
+        // fallback materialized is the caller's own reference (the dup/drop
+        // pair evalBorrowedReceiver's doc promises): the call reads it, and
+        // the frame-end drop releases it after the thunk has finished.
+        if (dynCall.mutDispatch === true) {
+          borrowed = true;
+        }
       }
       const args: number[] = [];
       const count = Math.min(expr.args.length, dynCall.paramTypes.length);
@@ -554,6 +577,83 @@ return class extends Base {
   }
 
   /**
+   * One extern class member call (item 80): a method's receiver evaluates
+   * as a BORROWED place (the host reads the handle for the call; the
+   * caller's binding stays owned and usable), every argument borrows
+   * exactly like a free extern call's (`borrowArgs` — the RC pass keeps
+   * the slots' ownership as it found it), and an fn-typed parameter keeps
+   * its two-word crossing with the keep-alive first. A constructor or
+   * static carries no receiver. The checker resolved the member; the
+   * synthesized import's name is the call's target.
+   */
+  lowerHandleMemberCall(expr: CallExpr, sig: FnSignature, dst: IrLocal | undefined): void {
+    const isMethod = sig.params[0]?.name === "self";
+    const argOffset = isMethod ? 1 : 0;
+    // The arguments evaluate first (each into its parameter-typed temp) —
+    // the keep-alive then reads the ALREADY-evaluated temps, the same
+    // order the free extern path keeps: one strong reference into the
+    // registration table per fn crossing, before any frame law can drop
+    // the value.
+    const argTemps: number[] = [];
+    for (let i = 0; i < expr.args.length; i++) {
+      const paramType = sig.params[i + argOffset]!.type;
+      const argTemp = this.newTemp(paramType, `arg${i}`);
+      this.evalExpr(expr.args[i]!, argTemp);
+      argTemps.push(argTemp.index);
+    }
+    let fnSlots: (number | undefined)[] | undefined;
+    if (sig.extern !== undefined) {
+      // The slots align with instr.args — the FULL argument list, the
+      // receiver first — the same index space the emitter's argument walk
+      // reads (an explicit-arg index would hang the fn pair on the
+      // receiver's position: the door read the slot word as the object and
+      // the object as the slot, and the host table answered the mismatch).
+      for (let i = 0; i < expr.args.length; i++) {
+        const paramType = sig.params[i + argOffset]!.type;
+        if (paramType.kind !== "fn") continue;
+        this.emit({ k: "closureKeepAlive", src: argTemps[i]! });
+        (fnSlots ??= new Array(expr.args.length + argOffset))[i + argOffset] = this.boundaryThunkSlot(paramType).slot;
+      }
+    }
+    const args: number[] = [];
+    if (isMethod) {
+      const recvExpr = (expr.callee as FieldExpr).object;
+      const recvArg = this.evalBorrowedReceiver(recvExpr);
+      if (recvArg !== undefined) {
+        args.push(recvArg);
+      } else {
+        // Unreachable for every place the checker admits (a handle
+        // receiver is always a borrowable place); the owned read keeps the
+        // module valid should recovery ever land here.
+        const recvTemp = this.newTemp(sig.params[0]!.type, "selfArg");
+        this.evalExpr(recvExpr, recvTemp);
+        args.push(recvTemp.index);
+      }
+    }
+    args.push(...argTemps);
+    if (dst !== undefined && dst.wasm !== "none") {
+      this.emit({
+        k: "call",
+        dst: dst.index,
+        func: sig.name,
+        args,
+        ...(sig.extern !== undefined ? { borrowArgs: true } : {}),
+        ...(fnSlots !== undefined ? { fnSlots } : {}),
+        span: expr.span,
+      });
+    } else {
+      this.emit({
+        k: "call",
+        func: sig.name,
+        args,
+        ...(sig.extern !== undefined ? { borrowArgs: true } : {}),
+        ...(fnSlots !== undefined ? { fnSlots } : {}),
+        span: expr.span,
+      });
+    }
+  }
+
+  /**
    * A mut call on a VALUE-STRUCT receiver (`v.bump()` over `value struct V`):
    * the receiver rides the group ABI field-wise, with no pointer anywhere —
    *
@@ -821,7 +921,7 @@ return class extends Base {
   emitRestArrayBuild(tail: Expr[], spreadPos: number, elem: RhoType, span: { start: number; end: number }): IrLocal {
     const arrType: RhoType = { kind: "array", elem };
     const tag = this.emitConstI32(
-      isHeap(elem) ? ARRAY_HEAP_TYPE_TAG : isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+      arrayElemTag(elem, isHeap(elem)),
       "restTag",
     );
     let countT: IrLocal;

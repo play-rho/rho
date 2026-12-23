@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0252` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0254` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the conversion impls (From, TryFrom) family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -96,8 +96,8 @@ The allocation policy:
   of the wrong family or out of the declared width, a constant division by
   zero), E0245 the real-time allocation law family (a `#[real_time]` function
   whose body — or something its call graph reaches — allocates or grows: the
-  refusal sits at the first allocating call and names the callee), E0246 the
-  throws extern's Result wrap family (a `throws`-marked extern group —
+  refusal sits at the first allocating call and names the callee), E0246
+  the throws extern's Result wrap family (a `throws`-marked extern group —
   `extern "ns" throws fn …;`, the boundary catch law whose declared return
   wraps into `Result[T, JsError]` — whose declared return is already a
   `Result`: the mark wraps it itself, a double wrap refuses), E0247 the
@@ -116,8 +116,12 @@ The allocation policy:
   type name, an arity off the law, or an offsetOf whose field name is not
   a string literal), E0252 the worker export's module family (a
   `#[export(worker)]` export beside a required extern — a worker instance
-  binds no host function, and a JS function cannot cross postMessage), E0253
-  the async marks' laws family (an
+  binds no host function, and a JS function cannot cross postMessage),
+  E0253 the handle capability family (a use breaking the opaque handle's
+  capability law — no clone, no export-side mark, a host-object namespace
+  of the host's own), E0254 the extern class member law (one host door
+  per declared shape: the accessor pair, the receiver-first method, the
+  name-arity law), E0255 the async marks' laws family (an
   `await` outside an `async fn` or outside a statement's own shape, an
   await operand that cannot prove single delivery, an `async fn` that is
   generic, exported, `main` or value-struct-returning, an `async` extern
@@ -211,7 +215,9 @@ The allocation policy:
 | `E0250` | type checker | the fn invoke set | a member of an `fn` parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — `rho_invoke` reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape |
 | `E0251` | type checker | the layout constants (sizeOf / alignOf / offsetOf) | a sizeOf, alignOf or offsetOf call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an `offsetOf` whose field name is not a string literal; write the type name in the argument and spell the field name as a literal (`offsetOf(Vertex, "u")`) |
 | `E0252` | type checker | the worker export's module law | a `#[export(worker)]` export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage; drop the worker mark, or make the extern(s) optional (`extern "ns" optional fn …;`) so the worker instance leaves their slots null |
-| `E0253` | type checker | the async marks' laws | an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async fn` that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn` — each refusal names the law that shape breaks; follow the message's named fix |
+| `E0253` | type checker | the handle capability law | a use breaking the opaque handle's capability law (item 80): `.clone()` over an `extern` handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a `#[export]` or `pub` mark on the declaration (an extern declaration is import-side), an empty or `wasi_snapshot_preview1` namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members |
+| `E0254` | type checker | the extern class member law | a member of an `extern "ns" class` breaking the member law (item 80): a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without `self` first (or twice), a static carrying a receiver, a constructor carrying `self`, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one `rho_extern_<ns>` import the host binding implements, so the declared shape IS the door's signature |
+| `E0255` | type checker | the async marks' laws | an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async fn` that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn` — each refusal names the law that shape breaks; follow the message's named fix |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `E0901` | emit | unwind landing pad verification | internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |

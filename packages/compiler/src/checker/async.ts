@@ -396,7 +396,7 @@ return class extends Base {
       this.error(
         `'await' outside an async fn — 'await' suspends the enclosing function's state machine, and ${where} is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells`,
         expr.span,
-        "E0253",
+        "E0255",
       );
       return this.ctx.unit;
     }
@@ -404,7 +404,7 @@ return class extends Base {
       this.error(
         `'await' fills a statement — it is legal as a whole 'let' initializer ('let x = await f();'), a whole expression statement ('await f();'), or a whole assignment right side ('x = await f();'), each optionally under '?' ('await f()?'); spell it there instead of inside a larger expression`,
         expr.span,
-        "E0253",
+        "E0255",
       );
       return this.ctx.unit;
     }
@@ -463,7 +463,7 @@ return class extends Base {
         this.error(
           `this await's operand shape cannot prove single delivery — a future read out of a field, an index or a call result may have copies elsewhere, and a second delivery would silently drop the first awaiter; await a binding ('let f = fetch(); await f;'), an async fn call ('await fetch(u)'), or an async extern call ('await fetch(u)')`,
           operand.span,
-          "E0253",
+          "E0255",
         );
         return this.ctx.unit;
       }
@@ -478,7 +478,7 @@ return class extends Base {
           operandType,
         )}'`,
         operand.span,
-        "E0253",
+        "E0255",
       );
     }
     return this.ctx.unit;
@@ -700,7 +700,7 @@ return class extends Base {
       this.error(
         `${what} has no form inside an async fn yet — the state machine splits the body at each await, and ${what} splits it in ways the first cut does not lower; ${fix}`,
         span,
-        "E0253",
+        "E0255",
       );
     };
     const walkBlock = (block: BlockExpr, inMatchArm: boolean, inLoopExpr: boolean): void => {

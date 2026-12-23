@@ -533,12 +533,15 @@ export class FuncEmitter {
       } else if (this.resetStackBytes) {
         // The instance-entry reset (see resetStackBytes): a trap unwinds the
         // whole wasm stack without running any return path, so the counter
-        // would stay wherever the trap found it. The unwind build saves the
-        // counter FIRST (item 129): the entry's boundary restores THIS value
-        // when its unwinding terminates — the pre-entry counter, whose
-        // surviving callers' exit discharges still count on their own
-        // charges — not 0 (see ENTRY_SAVED_STACK). One straight-line store,
-        // unwind builds only; abort builds keep today's bytes.
+        // would stay wherever the trap found it. A module whose surface
+        // carries no fn value has no save stack (nothing can ever re-enter
+        // through rho_invoke), so the plain reset stands — byte-identical
+        // to the pre-slice law. The unwind build saves the counter FIRST
+        // (item 129): the entry's boundary restores THIS value when its
+        // unwinding terminates — the pre-entry counter, whose surviving
+        // callers' exit discharges still count on their own charges — not 0
+        // (see ENTRY_SAVED_STACK). One straight-line store, unwind builds
+        // only; abort builds keep today's bytes.
         if (unwindEmit) {
           this.w.byte(OP_I32_CONST).s32(ENTRY_SAVED_STACK).byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES).byte(OP_I32_STORE).u32(2).u32(0);
         }
@@ -1040,7 +1043,7 @@ export interface FuncEmitter {
   emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void;
   emitRawInline(
     instr: Extract<IrInstr, { k: "call" }>,
-    op: { op: "load" | "store"; width: "i32" | "i64" | "byte" } | { op: "size" | "grow" },
+    op: { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte" } | { op: "size" | "grow" },
     fail: (what: string) => never,
   ): void;
   calleeResultSlots(name: string): number;

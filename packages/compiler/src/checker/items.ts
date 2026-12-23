@@ -17,8 +17,7 @@ import {
   StructDecl,
   TraitDecl,
   TypeExpr,
-  TypeParamBound,
-} from "../ast.js";
+  TypeParamBound, ExternTypeDecl } from "../ast.js";
 import { statedRequires } from "../capabilities.js";
 import { Span } from "../span.js";
 import {
@@ -45,6 +44,7 @@ import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
+import { registerExternTypeDecl } from "./extern-class.js";
 import { exportClosureWalk, exportedTypeClosureVoice } from "./signatures.js";
 import {
   OPERATOR_TRAIT_NAMES,
@@ -271,6 +271,8 @@ return class extends Base {
         }
         const registered = this.ctx.defineEnum(item.name, item.nameSpan, []);
         if (exportFace !== undefined) registered.def.exported = true;
+      } else if (item.kind === "ExternTypeDecl") {
+        registerExternTypeDecl(this, item);
       }
     }
 

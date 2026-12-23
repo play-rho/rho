@@ -177,6 +177,16 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 | 100 | `__rho_closure_register` | (i32) -> () | `rho_dup`, `rho_raw_alloc` |
 | 101 | `rho_js_release` | (i32) -> i32 | `rho_drop` |
 | 102 | `rho_invoke` | (i32, i32) -> i32 | — |
+| 103 | `__rho_handle_drop` | (i32) -> () | — |
+| 104 | `rho_cabi_realloc` | (i32, i32, i32, i32) -> i32 | `rho_raw_alloc`, `__rho_class_index` |
+| 105 | `__rho_raw_memcpy` | (i32, i32, i32) -> () | — |
+| 106 | `__rho_bytes_from_raw` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| 107 | `__rho_bytes_array_from_raw` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| 108 | `__rho_word_array_from_raw` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| 109 | `__rho_wide_array_from_raw` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| 110 | `__rho_f64_array_from_raw` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| 111 | `__rho_async_push` | (i32) -> i32 | `rho_raw_alloc` |
+| 112 | `__rho_async_take` | (i32) -> i32 | — |
 
 ### The demand-included families
 

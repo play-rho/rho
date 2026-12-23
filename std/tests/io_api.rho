@@ -5,8 +5,16 @@
 // the negative-length refusals, the Writer's append order, and the bulk
 // writeBytes append. JS asserts the exact lines and cross-checks the
 // byte spellings against its own DataView encodings.
+//
+// The overReader leg: the trait seam's source. The pull closure reads
+// through the trait object, and the allocator's own census
+// (memory.liveObjects) answers zero after every scope ends — the first
+// read, the drained read-to-end, the loop — the whole box chain
+// (the dyn box, its cursor, the source bytes) dies with its last owner.
 import "../bytesio";
 import "../hex";
+import "../io" as sio;
+import "../memory";
 import "binary/io";
 
 // A read's text for the law table: the value, or ERR(reason) — the
@@ -44,6 +52,68 @@ fn showBytes(b: Bytes) -> string {
     out += "${b[i]}";
   }
   out
+}
+
+// The trait-seam round trip: the Writer builds the bytes, an overReader
+// over the same bytes as a std/io trait object reads them back through
+// the typed widths, and the drain hands out the tail. The stage's own
+// locals all die at its return — main reads the census after.
+fn orRoundTripScope() {
+  let mut w = io.writer();
+  w.writeU16LE(0x0102);
+  w.writeU32BE(0 - 559038737);
+  w.writeStr("seam");
+  let src = sio.bytesReader(w.intoBytes());
+  let mut r = io.overReader(src);
+  let a = match r.readU16LE() {
+    Result.Ok(v) => v,
+    Result.Err(_) => 0 - 1,
+  };
+  let b = match r.readU32BE() {
+    Result.Ok(v) => v,
+    Result.Err(_) => 0 - 1,
+  };
+  let tail = match r.readAll() {
+    Result.Ok(x) => string.fromBytesLossy(x),
+    Result.Err(_) => "?",
+  };
+  println("ortrip=${a}:${b}:${tail} left=${r.remaining()}");
+}
+
+// The first read through the trait seam: one pull, one scope, then the
+// census — the leak oracle's own shape (the overReader over the trait
+// object dies whole with its source).
+fn orFirstReadScope() {
+  let src = sio.bytesReader("overReader seam bytes".intoBytes());
+  let mut r = io.overReader(src);
+  match r.readByte() {
+    Result.Ok(v) => println("orfirst=${v}"),
+    Result.Err(e) => println("orfirst=BAD ${io.errMsg(e)}"),
+  }
+}
+
+// The drained read-to-end: readAll pulls until the trait source says the
+// end (a short stream asks twice — the second pull answers empty), and
+// the scope still dies at zero.
+fn orDrainScope() {
+  let src = sio.bytesReader("drain me to the very end".intoBytes());
+  let mut r = io.overReader(src);
+  match r.readAll() {
+    Result.Ok(b) => println("ordrain=${b.len()}:${string.fromBytesLossy(b)}"),
+    Result.Err(e) => println("ordrain=BAD ${io.errMsg(e)}"),
+  }
+}
+
+// The loop: three overReaders built and dropped inside one stage — the
+// census must not grow with the iterations (no per-pull reference lag).
+fn orLoopScope() -> i32 {
+  let mut total = 0;
+  for k in 0..3 {
+    let src = sio.bytesReader("iter ${k} x".intoBytes());
+    let mut r = io.overReader(src);
+    total += r.readByte().unwrapOr(0);
+  }
+  total
 }
 
 fn main() -> i32 {
@@ -294,5 +364,19 @@ fn main() -> i32 {
   w4.writeByte(4);
   w4.writeBytes(bulk);
   println("wb=${w4.len()} " + hex.encode(w4.intoBytes(), false));
+  // The overReader leg: every stage builds the trait-seam source, reads,
+  // and dies whole — the census delta after each stage is the leak pin
+  // (zero after the first read, after the drained read-to-end, and
+  // across the loop; one baseline for all four, so a stray from any
+  // stage shows in every later reading too).
+  let orb = memory.liveObjects();
+  orRoundTripScope();
+  println("orleak0=${memory.liveObjects() - orb}");
+  orFirstReadScope();
+  println("orleak1=${memory.liveObjects() - orb}");
+  orDrainScope();
+  println("orleak2=${memory.liveObjects() - orb}");
+  println("orloop=${orLoopScope()}");
+  println("orleak3=${memory.liveObjects() - orb}");
   0
 }

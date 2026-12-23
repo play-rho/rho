@@ -283,6 +283,102 @@ describe("drop hooks: the release law", () => {
   });
 });
 
+describe("the disposal walk's buffer recycling: the wide-array strand", () => {
+  // The walk recycles an array's element buffer by the width the object's
+  // tag names. The wide scalar arrays (Array[i64]/Array[u64]/Array[f64],
+  // tag 12) were once recycled at cap * 4 — one class below the block's
+  // bump reservation — and the exact-class free lists (no split) stranded
+  // the block there: a 20k create+fill+drop loop grew 818 pages while the
+  // Array[i32] twin held flat 0 (live_objects 0 both sides — a free-list
+  // mis-listing, not an RC leak). These pins hold the churn shapes to the
+  // twin's flat line through the deterministic page-delta channel.
+  async function runPages(
+    source: string,
+  ): Promise<{ ret: unknown; pagesBefore: number; pagesAfter: number; liveObjects: number }> {
+    const compiled = compile(source);
+    assert.equal(
+      compiled.ok,
+      true,
+      `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    assert.ok(compiled.wasm);
+    assert.equal(
+      compiled.rcVerify?.ok,
+      true,
+      `RC balance failed: ${JSON.stringify(compiled.rcVerify?.diagnostics)}`,
+    );
+    const instance = await instantiateRho(compiled.wasm.slice(), () => {});
+    const memory = instance.exports.memory as WebAssembly.Memory;
+    const pagesBefore = memory.buffer.byteLength / 65536;
+    const ret = (instance.exports.main as () => unknown)();
+    const pagesAfter = memory.buffer.byteLength / 65536;
+    const live = instance.exports["__rho_live_objects"] as () => number;
+    return { ret, pagesBefore, pagesAfter, liveObjects: live() };
+  }
+
+  /** The churn shape the strand probe measured: one 256-slot array created, filled and dropped per iteration, after a one-iteration warm so the growth reallocs' one-time recycle effects cannot mask the shape. */
+  const churn = (elem: string, lit: string) => `
+    fn churn(n: i32) -> i32 {
+      let mut sink = 0;
+      let mut i = 0;
+      while i < n {
+        let mut a: Array[${elem}] = Array.new();
+        let mut j = 0;
+        while j < 256 { a.push(${lit}); j += 1; }
+        sink += a.len();
+        i += 1;
+      }
+      sink
+    }
+    fn main() -> i32 {
+      let warm = churn(1);
+      let churned = churn(20000);
+      warm + churned
+    }
+  `;
+
+  it("a 20k create+fill+drop churn of Array[f64] holds the page counter flat, exactly like the Array[i32] twin", async () => {
+    const wide = await runPages(churn("f64", "1.5"));
+    const word = await runPages(churn("i32", "7"));
+    assert.equal(wide.ret, word.ret);
+    assert.equal(wide.pagesAfter, wide.pagesBefore, "the f64 churn grew linear memory");
+    assert.equal(word.pagesAfter, word.pagesBefore, "the i32 twin grew linear memory");
+    assert.equal(wide.liveObjects, 0);
+    assert.equal(word.liveObjects, 0);
+  });
+
+  it("Array[i64] and Array[u64] churn flat the same way", async () => {
+    const word = await runPages(churn("i64", "7i64"));
+    const unsigned = await runPages(churn("u64", "7u64"));
+    assert.equal(word.pagesAfter, word.pagesBefore, "the i64 churn grew linear memory");
+    assert.equal(unsigned.pagesAfter, unsigned.pagesBefore, "the u64 churn grew linear memory");
+    assert.equal(word.liveObjects, 0);
+    assert.equal(unsigned.liveObjects, 0);
+  });
+
+  it("grown-then-dropped wide arrays free their final buffers: three grown arrays in sequence reuse the classes and stay at the start page", async () => {
+    const { ret, pagesBefore, pagesAfter, liveObjects } = await runPages(`
+      fn grow300(f: f64) -> f64 {
+        let mut a: Array[f64] = Array.new();
+        let mut i = 0;
+        while i < 300 { a.push(f); i += 1; }
+        let last = a.get(299);
+        last
+      }
+      fn main() -> i32 {
+        let first = grow300(1.5);
+        let second = grow300(2.5);
+        let third = grow300(3.5);
+        if first != 1.5 || second != 2.5 || third != 3.5 { return 1; }
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    assert.equal(pagesAfter, pagesBefore, "the grown arrays' buffers were not recycled");
+    assert.equal(liveObjects, 0);
+  });
+});
+
 describe("drop impl refusals: the E0221 header law", () => {
   it("refuses a value struct — no heap identity, no death to hook", () => {
     expectError(
@@ -588,17 +684,25 @@ describe("drop hooks: the byte-identity law", () => {
   // disposal walk
   // and holds), the object size recovery's tag-10 range check widening to
   // cover 10..11 as part of the same mover, hashes recomputed on the
-  // composite with that mover named. The kind's landing rides the ABI
+  // composite with that mover named. The wide-array strand's heal then
+  // extended the walk the same way — the wide tag's compare-and-push
+  // (Array[i64]/Array[u64]/Array[f64] recycling at cap * 8), +82 on every
+  // module that carries the walk (structs 6788 → 6870, weak 5383 → 5465,
+  // strings 8947 → 9029; trivial holds), the object size recovery's
+  // tag-10 range check widening to cover 10..12 as part of the same
+  // mover, hashes recomputed on the composite with that mover named. The
+  // kind's landing rides the ABI
   // pair's sixth addition (1.6, beside master's 1.4 `fn` and 1.5
   // `handle` kinds): the prologue's trailing u16 carries the new minor
   // value in the same two bytes, the byte lengths unchanged, the four
-  // hashes re-captured beside the abi-1.3 freeze's. The declaration
-  // polish merge then rode the seventh addition alone (1.7, the docs and
-  // worker-exports records — both written only when the module carries
-  // them, and absent here), and the async face's records ride the eighth
-  // (1.8, the async-exports and async-imports ordinals — absent here for
-  // the same only-when-carried law): every length holds — the mover is
-  // the prologue's minor half-word's low byte — and the four hashes
+  // hashes re-captured beside the abi-1.3 freeze's. The seventh addition
+  // (1.7) carried BOTH movers at once — the declaration polish merge's
+  // docs and worker-exports records and the externs lane's extern-handle
+  // kind (code 23; both written only when the module carries them, and
+  // absent here) — and the async face's records ride the eighth (1.8, the
+  // async-exports and async-imports ordinals, absent here for the same
+  // only-when-carried law): every length holds — the mover is the
+  // prologue's minor half-word's low byte — and the four hashes
   // re-recorded on the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "10a93aeddf54e6f84dc1463d65cf3256ddd0e8f848fba202674bc33e776ff149" },
@@ -618,7 +722,8 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6788, sha256: "0a9806bc7e56ac0cffb184c7ce747992057e9f0cc1cdbe0a779696d793f7e66a" },
+
+`, bytes: 6870, sha256: "48989512ac1004638269f1131487edc31ea44fae02d0c0ab240f8189e447c28f" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -628,7 +733,8 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5383, sha256: "55f894818df99b740530fdb80a28e838fe5aa0738950e57f77e7af9db8b37f1a" },
+
+`, bytes: 5465, sha256: "7115d775a3df3982f1a25dd9ae22c4bcd5ade52f20f8ca88049dae15dbee7313" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -646,7 +752,8 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8947, sha256: "755b0ebf50ca2245888cb573ea81f45a2f65410e643a046449b515382ca25a90" },
+
+`, bytes: 9029, sha256: "227fb43b0899550612a7a16f39dd6f5b3273c13cc67b75000557ac5898d05a20" },
   ];
 
   for (const pin of PINS) {

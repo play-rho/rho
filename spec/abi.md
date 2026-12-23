@@ -127,11 +127,13 @@ two), 1.6 the alphabet's next growth, the `array-packed` kind (edge 22 —
 the packed-element array an `Array[S]` over a `#[repr(packed)]` struct
 crosses OUT through, chapter 5's collection law), 1.7 the docs and
 worker-exports records (the exports' attached `///` runs and the
-`#[export(worker)]` marks — declaration polish), and 1.8 the async
+`#[export(worker)]` marks — declaration polish) beside the
+`extern-handle` VALUE kind (code 23 — chapter 5's alphabet row, the
+`extern "ns" type/class` declarations' opaque host-object references,
+the `rho.js_release` import the drop walk fires), and 1.8 the async
 face's records (the async-exports and async-imports ordinals, kinds 15
 and 16 below — the exported async fn's Promise face and the async
 extern's resolve, spec/reference/async.md's async laws).
-
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law).
 The runtime package this ABI's core layer documents (`@play-rho/core`,
@@ -327,9 +329,13 @@ a tuple interned once would deduplicate an anonymous shape the source
 spells fresh at every site, and the walking kinds' inner `type-ref`s
 still obey the pool's smaller-id law through the pool node whose body
 they ride in. The VALUE-kind alphabet is frozen at this ABI major:
-0..22 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21, 1.6 added 22), 23..127 reserved, 128..255 refused;
-a reader meeting a reserved or refused code in edge position refuses
-naming the number, because an unframed edge cannot be skipped.
+0..23 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21, 1.6 added
+22 — the `array-packed` kind, the packed-element array — and 1.7 added
+23, the `extern-handle` kind, the `extern "ns" type/class`
+declarations' opaque host-object references), 24..127 reserved,
+128..255 refused; a reader meeting a reserved or refused code in edge
+position refuses naming the number, because an unframed edge cannot be
+skipped.
 
 **The DAG law.** Node id = index in the pool. A by-value edge — a struct
 field, an enum payload slot, an option's inner, a result's ok or err, a
@@ -739,7 +745,10 @@ checker refuses a signature that carries one. A **function type** is a
 boundary value at an EXTERN's parameter position only (the fn kind, the
 law below — an export position refuses naming the cure); a **handle**
 is a boundary value where the handle face spells it (the handle kind,
-the law below); a **value struct** and an
+the law below); an **extern handle** — the `extern "ns" type/class`
+declaration's opaque host-object reference — is a boundary value at any
+signature position of an extern door (the extern-handle kind, the law
+below); a **value struct** and an
 **inline enum** are boundary values under the flat wire only (the flat
 boundary below — the default pointer wire refuses the signature, its
 wording naming the flat cure; a group whose members reach another group
@@ -877,6 +886,23 @@ crossed — one class, both spellings. An undisposed instance the host
 drops is the registry's business, and a leak it misses shows in
 `__rho_live_objects`; the capability list records `handles` when any
 type carries the face.
+
+**The extern-handle kind — the host's own objects crossing IN.** An
+`extern "ns" type/class` declaration's value is a reference to ONE host
+object: the module holds it as a `[RC header][namespace][id]` record
+(the host's object-table id at +16, the section's namespace rank at
++12) whose last reference's drop fires the `rho.js_release(id)` import —
+one release per object death, so the host table stays bounded and a
+host GC sees the object exactly as long as rho does. The VALUE kind is
+`extern-handle` (code 22), a signature node carrying the namespace, the
+declared name, the object's runtime tag and the namespace's rank,
+self-delimiting like the fn kind — a host materializes the record with
+`rho_abi_alloc_obj(20, tag)` and writes the two words. The record is
+distinct from the handle face's code 21: that kind's payload is a
+pool-node edge into the module's own type pool (a shape this record has
+no need to name — the object lives on the host side). The kind crosses
+at any extern signature position, nested included; the capability list
+records `extern-handles` when any declaration carries one.
 
 **The composite law.** A struct, enum, Option or Result crosses as ONE i32 —
 the heap-object pointer it already is. On the way in, the host allocates
@@ -1338,7 +1364,7 @@ The export surface has three classes, and the law separates them:
   no host function — its import table carries the WASI shims (whose
   writes discard) and the built-in groups' defaults, and a JavaScript
   function cannot cross postMessage — so an export marked worker beside
-  a REQUIRED extern refuses at the checker (E0251); an `optional` extern
+  a REQUIRED extern refuses at the checker (E0252); an `optional` extern
   stays legal, its worker-side slot null (the documented absent-binding
   law: an optional call in the worker traps naming the extern). A direct
   print in the worker-marked body warns (W0215) — the worker's stdout is
@@ -1446,10 +1472,8 @@ group without the mark keeps the default law, the exception propagating
 out of the export call uncaptured. The mark refuses beside `optional`
 (the optional dispatch runs inside the module, no boundary to catch at)
 and beside a source-declared Result return (the wrap is the mark's own
-doing — a double wrap refuses, E0245). An extern's PARAMETERS carry the
-
-produce through `rho_abi_alloc` alone (an `fn` value refuses here with
-the position law, E0249 — the kind rides a PARAMETER only). An extern's
+doing — a double wrap refuses, E0246). An `fn` value refuses here with
+the position law, E0249 — the kind rides a PARAMETER only. An extern's
 PARAMETERS carry the
 export side's set (chapter 5's table): the flat kinds, the typed scalar
 arrays, and the composite kinds — structs, enums, Option, the tuples
@@ -1463,7 +1487,13 @@ boundary thunk's table slot, then the closure object pointer), the host
 receives a callable that enters `rho_invoke`, and the module-side
 registration table keeps the environment alive until the host calls
 `rho_js_release`. The fn kind's own slots keep to the invoke set (the
-checkered refusal names it, E0250). The
+checkered refusal names it, E0250). And, since abi 1.6, the
+`extern-handle` kind: a parameter whose rho type is an `extern "ns"
+type/class` declaration's value crosses as the opaque module-side
+record chapter 5 spells (the `[RC header][namespace][id]` pointer), the
+host binding answers the declared member through the `rho_extern_<ns>`
+doors, and the record's last drop fires the `rho.js_release` import.
+The
 checker refuses the rest with the path named: a parameter's shape whose
 boundary closure reaches a private type or a boundary-crossing shape
 refuses like an export's (the privacy voice and the boundary voice), and

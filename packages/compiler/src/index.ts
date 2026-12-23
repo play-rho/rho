@@ -15,6 +15,7 @@ import { inlineFunctions } from "./inline.js";
 import { devirtualizeCalls } from "./devirt.js";
 import { devirtualizeAcrossCalls } from "./devirt-inter.js";
 import { propagateConstants } from "./constprop.js";
+import type { ConstPropResult } from "./constprop.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
 import { rewriteBulkCopies } from "./bulkcopy.js";
@@ -34,6 +35,7 @@ import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { injectCanonicalThunks } from "./canonical.js";
+import { injectComponentThunks } from "./componentthunks.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
 import {
   IrModule,
@@ -89,6 +91,14 @@ export interface CompileResult {
   wasm?: Uint8Array;
   ir?: IrModule;
   rcVerify?: RcVerifyResult;
+  /**
+   * The scalar constant-folding pass's own counts (constprop.ts), present on
+   * optimized builds. `clonedEntries` counts constant-table entries COPIED
+   * at control-flow splits and joins: the tables are shared copy-on-write
+   * across arms, so it stays zero for every arm count — the arm-count
+   * sharing law's pinnable number (constprop.test.ts).
+   */
+  constProp?: ConstPropResult;
   diagnostics: Diagnostic[];
   /**
    * The build's Source Map v3 JSON (`build.sourcemap`): the wasm debugging
@@ -586,6 +596,21 @@ function compileChecked(
     for (const [name, decl] of checked.fnDecls) declOffsets.set(name, decl.span.start);
     injectCanonicalThunks(ir, "flat", declOffsets);
   }
+  // The component face's core exports (componentthunks.ts): the canonical
+  // lift/lower adapters, injected at the same pre-pass position the flat
+  // wire's thunks take — the whole pass chain and the RC balance check see
+  // ordinary IR. The kind-13 records name the boundary declarations; the
+  // core export names spell the build's WIT identity.
+  if (opts?.build?.component === true && opts.build.componentPackageId !== undefined && opts.build.componentInterface !== undefined) {
+    const declOffsets = new Map<string, number>();
+    for (const [name, decl] of checked.fnDecls) declOffsets.set(name, decl.span.start);
+    injectComponentThunks(ir, {
+      packageId: opts.build.componentPackageId,
+      interfaceName: opts.build.componentInterface,
+      ...(opts.build.componentMainName !== undefined ? { mainExportName: opts.build.componentMainName } : {}),
+      declOffsets,
+    });
+  }
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
   }
@@ -631,9 +656,7 @@ function compileChecked(
   // the range analysis that reads folded producers) and the safety laws
   // (trap shapes never fold; only non-heap scalars are rewritten; the
   // balance verifier re-checks the module after it, like after every IR pass).
-  if (!skipOpts) {
-    propagateConstants(ir);
-  }
+  const constProp = skipOpts ? undefined : propagateConstants(ir);
   // Elision runs before rc-insert: the shapes it matches are the lowerer's,
   // and rc-insert treats the renamed `*_unchecked` calls like any other
   // element access when picking borrowed variants. The bulk-fill rewrite
@@ -795,6 +818,7 @@ function compileChecked(
     wasm,
     ir,
     rcVerify,
+    ...(constProp !== undefined ? { constProp } : {}),
     diagnostics: checked.diagnostics,
     ...(sourceMap !== undefined ? { sourceMap } : {}),
   };
@@ -1592,10 +1616,12 @@ export { RHO_WEBAUDIO_NAMESPACE, AUDIO_MIN_RATE, AUDIO_MAX_RATE, AUDIO_MAX_FRAME
 export type { AudioEngine, AudioEngineMaker } from "./webaudio.js";
 export { RHO_SERIAL_NAMESPACE, SERIAL_MIN_BAUD, PARITY_NONE, PARITY_EVEN, PARITY_ODD, FLOW_NONE, FLOW_HARDWARE, SERIAL_ENOENT, SERIAL_EBUSY, SERIAL_EBADF, SERIAL_EINVAL, SERIAL_EIO, SERIAL_EWOULDBLOCK, SerialReplay, rhoSerialGroupFor, replayDeviceMaker, emptyDeviceMaker, parseSerialTranscript, legalOpenRequest } from "./serial.js";
 export type { SerialExchange, SerialTranscript, SerialSettings, SerialDevice, SerialDeviceMaker } from "./serial.js";
+export type { MidiExchange, MidiTranscript, MidiDevice, MidiDeviceMaker } from "./midi.js";
 export { RHO_WEBCODECS_NAMESPACE, PIXELFORMAT_RGBA, PIXELFORMAT_BGRA, PIXELFORMAT_I420, WC_EBADF, WC_ENOENT, WC_EINVAL, WC_E2BIG, WC_ECANVAS, WC_EKEY, WC_EEOF, WC_EBUSY, rhoWebcodecsGroupFor, replayEncoderMaker, emptyEncoderMaker, parseWebcodecsTranscript, legalFrameLayout, packedLayout, frameLayoutBytes, framePlaneBytes, chromaSize } from "./webcodecs.js";
 export type { RecordedChunk, EncoderTranscript, FrameLayout, EncoderTranscriptMaker } from "./webcodecs.js";
 export { RHO_WEBGL_NAMESPACE, WEBGL_MAX_SIDE, WEBGL_MAX_AREA, WEBGL_ENOENT, WEBGL_EBUSY, WEBGL_EBADF, WEBGL_EINVAL, WEBGL_EIO, GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_ARRAY_BUFFER, GL_ELEMENT_ARRAY_BUFFER, GL_TEXTURE_2D, GL_FLOAT, GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT, GL_DEPTH_TEST, GL_BLEND, GL_CULL_FACE, GL_SCISSOR_TEST, GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_STENCIL_BUFFER_BIT, GL_COLOR_CLEAR_VALUE, GL_VIEWPORT, WebglReplay, rhoWebglGroupFor, replayContextMaker, emptyContextMaker, parseWebglTranscript, legalCreateRequest, webglRegionBytes } from "./webgl.js";
 export type { RecordedCall, WebglTranscript, WebglContext, WebglContextMaker } from "./webgl.js";
+export { RHO_MIDI_NAMESPACE, MIDI_ENOENT, MIDI_EBADF, MIDI_EINVAL, MIDI_EIO, MIDI_EWOULDBLOCK, MidiReplay, rhoMidiGroupFor, replayDeviceMakerForMidi, emptyMidiDeviceMaker, parseMidiTranscript } from "./midi.js";
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
@@ -1617,6 +1643,12 @@ export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
 export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, CORE_REGISTRY_EXPORT, CORE_TYPE_ID_BASE, CORE_REGISTRY_MAX_ENTRIES, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_COUNT_ADDR, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix, jsDocComment } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
+export { generateWit, toWitName, isWitName, WIT_KEYWORDS } from "./wit.js";
+export type { WitOptions, WitGeneration } from "./wit.js";
+export { injectComponentThunks } from "./componentthunks.js";
+export type { ComponentThunkOptions, ComponentInjection } from "./componentthunks.js";
+export { planSignature, memLayout, variantLayout, flattenType, discriminantSize, componentRefusal, MAX_FLAT_PARAMS } from "./componentabi.js";
+export type { CoreSig, CVal, ComponentRefusal } from "./componentabi.js";
 export {
   emitMinimalModule,
   encodeU32,

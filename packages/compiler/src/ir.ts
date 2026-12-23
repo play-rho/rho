@@ -21,7 +21,7 @@
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 
-import { ClosureDef, EnumDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
+import { ClosureDef, EnumDef, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
 import { Span } from "./span.js";
 
 export type IrWasmType = WasmVal;
@@ -1364,6 +1364,15 @@ export interface IrModule {
   asyncExports?: { export: string; ordinal: number; word?: WasmVal }[];
   /** Closure capture layouts referenced by this module (drop dispatch). */
   closures?: ClosureDef[];
+  /**
+   * The extern handle declarations (item 80): the opaque host-object
+   * records whose drop path releases the host table's id. The drop walk
+   * emits one branch per def (the tag dispatch calling the module's
+   * `rho.js_release` import), the GC shape table records each tag's plain
+   * no-slots record, and the ABI section writes the namespace rank into
+   * every handle edge.
+   */
+  handles?: HandleDef[];
   /**
    * Heap cell layouts for mutably captured variables (one-field structs).
    * Like closures, they are invisible to the type system but their boxed

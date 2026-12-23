@@ -29,9 +29,13 @@
  * results on fresh instances, honest recovery and round-trip calls on a
  * pristine one) over module `impmod`, the throws extern's catch law (the
  * Err arm's two facts, the poisoned Ok arm's fresh-instance refusal) over
- * the same module, and the [web.results] value mode (both arms as values,
- * the caller mistake staying a TypeError) over module `resmod` — the kinds
- * the 2026-12-23 review extension added to the fuzz and this corpus alike.
+ * the same module, the [web.results] value mode (both arms as values, the
+ * caller mistake staying a TypeError) over module `resmod`, and the
+ * extern-handle doors' materialization law (a non-reference-shaped twin
+ * answer refuses naming the door, before anything materializes; the honest
+ * round trip balances) over the same `impmod` — the kinds the 2026-12-23
+ * review extension added to the fuzz and this corpus alike, plus the
+ * extern-handle kind the 2026-12-24 extension added.
  * All three modules build through the real CLI (`rho build --web`, the
  * value mode through its project manifest), so the glue the page imports
  * is the production artifact — the blob-module + bundled-runtime delivery
@@ -246,8 +250,8 @@ function tagResult(v, res) {
  *                  instance is discarded after its call)
  * "fresh" and "host" entries set the state first and reset it after
  * (null = the honest answer: an empty buffer, flip mirroring its argument,
- * parse answering its input's length). The host array's slots: [fetch,
- * rows, flip, parseThrow, parseOk].
+ * parse answering its input's length, twin answering a fresh host object).
+ * The host array's slots: [fetch, rows, flip, parseThrow, parseOk, twin].
  */
 async function runCorpus(env, corpus) {
   const report = [];
@@ -265,6 +269,9 @@ async function runCorpus(env, corpus) {
       state.parseOk = call.host[4] === undefined || call.host[4] === null
         ? null
         : decodeTagged(call.host[4], cls);
+      state.twin = call.host[5] === undefined || call.host[5] === null
+        ? null
+        : decodeTagged(call.host[5], cls);
       ns = call.k === "fresh" ? await env.freshImp() : env.nsOf(call.mod);
     } else {
       ns = env.nsOf(call.mod);
@@ -290,6 +297,7 @@ async function runCorpus(env, corpus) {
       state.flip = undefined;
       state.parseThrow = null;
       state.parseOk = null;
+      state.twin = null;
     }
     report.push(outcome);
   }
@@ -521,10 +529,25 @@ const IMPORT_MODULE_SOURCE = [
   'extern "env" fn flip(t: bool) -> bool;',
   'extern "env" fn note(n: i32);',
   'extern "dom" throws fn parse(s: string) -> i32;',
+  // The extern-handle doors (item 80), verbatim with the fuzz's battery:
+  // one materializing door (twin), one identity door (adopt), one plain
+  // door (label).
+  'extern "dom" class Panel {',
+  '  new(label: string);',
+  '  fn adopt(self, other: Panel);',
+  '  fn twin(self) -> Panel;',
+  '  fn label(self) -> string;',
+  '}',
   "pub fn drive(s: string, b: Bytes, t: bool, n: i32) -> i32 {",
   "  let f = fetch(b);",
   "  let mut total = shout(s) + f.len() + rows().len() + n + (if flip(t) { 1 } else { 0 });",
   "  total",
+  "}",
+  "pub fn probePanel(s: string) -> i32 {",
+  "  let p = Panel.new(s);",
+  "  let t = p.twin();",
+  "  p.adopt(t);",
+  "  p.label().len()",
   "}",
   "pub fn probeParse(s: string) -> string {",
   "  let r = parse(s);",
@@ -722,6 +745,11 @@ function shadowedTable(t) {
 const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("fuzz"), 7n, true, false,
   new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
 const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
+
+// The extern-handle door's garbage: every entry that is not reference-shaped
+// must raise (the fuzz's pool verbatim) — objects/arrays/functions are the
+// VALID pool (the object table's law), never garbage here.
+const EXTERN_HANDLE_GARBAGE = [42, -0, NaN, Infinity, "str", "", 7n, true, false, Symbol("fuzz")];
 
 // The throws extern's Ok-arm garbage: the rich-result garbage audited
 // against the declared return's i32 law (42 and -0 are VALID answers), the
@@ -1220,6 +1248,25 @@ function buildImportBattery(calls) {
       audit: "valid",
       expect: ["str", "ok"],
     });
+    // (6) The extern-handle door's poison (item 80): a non-reference-shaped
+    // twin answer must raise TypeError naming the door BEFORE anything
+    // materializes — the fresh-instance unwind law holds the strand.
+    const poison = enc(r.pick(EXTERN_HANDLE_GARBAGE));
+    calls.push({
+      k: "fresh", mod: "impmod",
+      host: [null, null, null, null, null, poison],
+      ...{ exp: "probePanel", args: [enc("x")], res: "i32" },
+      audit: "hostile",
+    });
+    // (7) The recovery row on the pristine instance: the honest twin
+    // materializes, adopt crosses the handle back, the drive answers the
+    // label's length and nothing stays live.
+    calls.push({
+      k: "host", mod: "impmod", host: [null, null, null, null, null, null],
+      ...{ exp: "probePanel", args: [enc("box")], res: "i32" },
+      audit: "valid",
+      expect: ["n", 3],
+    });
   }
 }
 
@@ -1387,6 +1434,14 @@ function makeHostImports(state) {
           return s.length;
         },
       },
+      rho_extern_dom: {
+        "Panel.new": (label) => ({ label }),
+        "Panel.adopt": (self, other) => {
+          self.other = other;
+        },
+        "Panel.twin": (self) => (state.twin !== null ? state.twin : { label: `${self.label}-twin` }),
+        "Panel.label": (self) => self.label,
+      },
     },
   };
 }
@@ -1444,7 +1499,7 @@ const PAGE_RUNNER = `(async (args) => {
   const glueNs = {};
   for (const k of Object.keys(args.glues)) glueNs[k] = await loadGlue(args.glues[k]);
   const bytesOf = (k) => Uint8Array.from(atob(args.glues[k].wasm), (c) => c.charCodeAt(0));
-  const state = { fetch: null, rows: null, flip: undefined, parseThrow: null, parseOk: null };
+  const state = { fetch: null, rows: null, flip: undefined, parseThrow: null, parseOk: null, twin: null };
   const importsFor = (st) => ({ imports: {
     env: {
       shout: (s) => new TextEncoder().encode(s).length,
@@ -1459,6 +1514,14 @@ const PAGE_RUNNER = `(async (args) => {
         if (st.parseOk !== null) return st.parseOk;
         return s.length;
       },
+    },
+    rho_extern_dom: {
+      "Panel.new": (label) => ({ label }),
+      "Panel.adopt": (self, other) => {
+        self.other = other;
+      },
+      "Panel.twin": (self) => (st.twin !== null ? st.twin : { label: \`\${self.label}-twin\` }),
+      "Panel.label": (self) => self.label,
     },
   } });
   const instances = {};

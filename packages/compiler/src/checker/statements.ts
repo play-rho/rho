@@ -118,7 +118,7 @@ return class extends Base {
       this.error(
         "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
         stmt.span,
-        "E0253",
+        "E0255",
       );
       return this.ctx.unit;
     }
@@ -1136,6 +1136,12 @@ return class extends Base {
     if (fieldTarget.field === RECOVERY_NAME) {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
+    }
+    // An extern handle's property write (item 80): the class's declared
+    // setters — resolved and recorded for the lowerer's extern path, the
+    // write carrying the receiver borrowed and the value moved.
+    if (objectType.kind === "handle") {
+      return this.checkHandleSetter(stmt, objectType);
     }
     // Tuples are immutable: no field-by-field assignment, even on a `let mut`
     // tuple. A new tuple replaces the old one whole.

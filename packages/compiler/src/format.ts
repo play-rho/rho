@@ -54,8 +54,7 @@ import {
   StructPatField,
   TraitDecl,
   TypeExpr,
-  TypeParamBound,
-} from "./ast.js";
+  TypeParamBound, ExternTypeDecl } from "./ast.js";
 import { scanComments, tokenize, type CommentToken, type Token } from "./lexer.js";
 import { parse } from "./parser.js";
 import { Diagnostic, Span } from "./span.js";
@@ -1662,6 +1661,27 @@ function printImportRun(ctx: FormatContext, run: (ImportDecl | UseDecl)[]): stri
     .join("\n");
 }
 
+function formatExternTypeDecl(ex: ExternTypeDecl): string {
+  if (!ex.isClass) return `extern "${ex.ns}" type ${ex.name};`;
+  const members = ex.members
+    .map((m) => {
+      switch (m.kind) {
+        case "constructor":
+          return `  new(${formatParams(m.params)});`;
+        case "static":
+          return `  static fn ${m.name}(${formatParams(m.params)})${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
+        case "method":
+          return `  fn ${m.name}(${formatParams(m.params)})${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
+        case "getter":
+          return `  get ${m.name}()${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
+        case "setter":
+          return `  set ${m.name}(${formatParams([m.param])});`;
+      }
+    })
+    .join("\n");
+  return `extern "${ex.ns}" class ${ex.name} {\n${members}${members.length > 0 ? "\n" : ""}}`;
+}
+
 function formatExternDecl(ex: ExternDecl): string {
   // Type parameters print when present: only a checker-rejected extern can
   // carry them, and formatting never rewrites a declaration's tokens.
@@ -1698,6 +1718,8 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl | Use
       return formatExtDecl(ctx, item);
     case "ExternDecl":
       return formatExternDecl(item);
+    case "ExternTypeDecl":
+      return formatExternTypeDecl(item);
     case "ConstDecl":
       return formatConstDecl(ctx, item);
   }

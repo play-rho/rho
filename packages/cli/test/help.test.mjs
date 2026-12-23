@@ -62,7 +62,7 @@ import { fileURLToPath } from "node:url";
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
 /** The commands with a per-command manual, in help order. */
-const COMMANDS = ["build", "api", "abi", "check", "dts", "run", "watch", "test", "bench", "fmt", "lint", "doc", "init", "new", "package", "help"];
+const COMMANDS = ["build", "api", "abi", "check", "dts", "run", "watch", "test", "bench", "fmt", "lint", "doc", "externs", "init", "new", "package", "help"];
 
 /**
  * The one-screen budget for a page. Measured from this implementation: the
@@ -71,9 +71,9 @@ const COMMANDS = ["build", "api", "abi", "check", "dts", "run", "watch", "test",
  * --set, --build-id), the memory-statistics landing's --mem-report row,
  * item 100's --opt row, item 104's why-analyzer row
  * (`rho build --report=why:std/json.parse`, the keep chain of one item)),
- * and item 116's global output flags' row — appended to every page by the
- * renderer — took the one after it — so the pin trips only when a page
- * stops being a page.
+ * and the global output flags' row (`-q/--quiet, --verbose`, appended to
+ * every page by the renderer) took the one after it — so the pin trips
+ * only when a page stops being a page.
  */
 const PAGE_LINE_CEILING = 48;
 
@@ -87,8 +87,10 @@ const FLAGS = [
   "--diagnostics",
   "--dts",
   "--web",
+  "--component",
   "--lib",
   "--out",
+  "--ns",
   "--report",
   "--compare",
   "--profile",
@@ -111,6 +113,7 @@ const FLAGS = [
   "--extern",
   "--serial-transcripts",
   "--webcodecs-transcripts",
+  "--midi-transcripts",
   "--webgl-transcripts",
   "--webgpu-transcripts",
   "--leak-report",

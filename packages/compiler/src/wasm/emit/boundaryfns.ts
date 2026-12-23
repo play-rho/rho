@@ -18,6 +18,15 @@ import {
   BOUNDARY_SAVE_SLOTS,
   BOUNDARY_SAVE_STACK,
 } from "./layout.js";
+/**
+ * The helper names the module's export seeding adds when the module carries
+ * handle declarations (module.ts reads this list): the drop walk's per-tag
+ * branch calls the one release helper, which hands the host table's id back
+ * through the module's `rho.js_release` import — the host entry's lifetime
+ * mirrors the module-side references exactly.
+ */
+export const HANDLE_RUNTIME_SEEDS: readonly string[] = ["__rho_handle_drop", "rho_drop"];
+
 import { boundaryRegionEmit } from "./state.js";
 
 const I = ValType.I32;
@@ -231,6 +240,27 @@ export function emitRhoInvokeBody(intern: (params: number[], results: number[]) 
   w.byte(OP_I32_CONST).s32(region(0)); // the invoke area's base
   w.byte(OP_LOCAL_GET).u32(0); // slot
   w.byte(OP_CALL_INDIRECT).u32(intern([I, I], [I])).byte(0x00); // table 0
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_handle_drop(ptr)`: the drop walk's per-tag branch for one
+ * dying handle object — the host table's id crosses back through the
+ * module's `rho.js_release` import (one call per module-side reference
+ * death; the host decrements the entry and drops its strong reference at
+ * zero, answering the table's live entries, which this body ignores).
+ */
+export function emitHandleDropBody(resolve: (name: string) => number): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  // rho.js_release(load(ptr + 16)) — the id word the host wrote at
+  // materialization; the answer is the table's live count, dropped (the
+  // helper's own signature answers nothing).
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(16);
+  w.byte(OP_CALL).u32(resolve("rho.js_release"));
+  w.byte(0x1a); // drop: the live-count answer is nobody's value
   w.byte(OP_END);
   return w.bytes;
 }

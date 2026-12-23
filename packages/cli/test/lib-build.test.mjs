@@ -150,7 +150,7 @@ describe("rho build --lib", () => {
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
       assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-      assert.equal(RHO_ABI_MINOR, 8, "abiMinor 8: the async face's records (the async-exports and async-imports ordinals) ride beside 1.7's docs and worker-exports records (declaration polish), 1.6's array-packed kind (edge 22, the packed-element array crossing OUT through), 1.5's handle kind (code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door), 1.4's fn value kind (code 20, the closures-out slice), 1.3's link and core records, 1.2's tuple and element-walking collection kinds and 1.1's panic-hook and variadic-exports records");
+      assert.equal(RHO_ABI_MINOR, 8, "abiMinor 8: the async face's records (the async-exports and async-imports ordinals) ride beside the docs and worker-exports records (declaration polish) and the extern-handle kind (code 23, the extern \"ns\" type/class declarations' opaque host-object references) ride beside 1.6's array-packed kind (edge 22, the packed-element array crossing OUT through, item 130), 1.5's handle kind (code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door), 1.4's fn value kind (code 20, the closures-out slice), 1.3's link and core records, 1.2's tuple and element-walking collection kinds and 1.1's panic-hook and variadic-exports records");
       assert.equal(RHO_CORE_MAJOR, 1, "core 1.0: the core counter restarts beside it");
     });
   });

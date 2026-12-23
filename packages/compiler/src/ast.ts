@@ -41,7 +41,7 @@ export interface Module {
  * construct), and `#[export("jsName")]` renames the JS-facing export;
  * `#[real_time]` marks a function whose body — and everything it calls —
  * must allocate nothing and grow nothing (the audio-callback law; the
- * checker's transitive proof refuses the first allocating call, E0244). The
+ * checker's transitive proof refuses the first allocating call, E0245). The
  * name inside cfg/requires' parentheses is one of the build's wasm feature
  * names — or, spelled `cfg(target(name))`, one of the build's targets (`wasm`,
  * `browser`, `node`, the manifest's `[host].target` names it); an unknown
@@ -111,6 +111,7 @@ export type Item =
   | ImplDecl
   | ExtDecl
   | ExternDecl
+  | ExternTypeDecl
   | ConstDecl;
 
 /**
@@ -660,6 +661,81 @@ export interface ExternDecl {
   typeParamBounds?: TypeParamBound[];
   params: Param[];
   returnType?: TypeExpr;
+  span: Span;
+}
+
+/**
+ * One member of an `extern "ns" class` body (item 80's third piece): the
+ * host-side surface a declared opaque handle carries. A member lowers to
+ * one wasm import the host binding implements — `rho_extern_<ns>` imports
+ * whose field names the class and the member — with the receiver (for the
+ * instance shapes) riding the handle object pointer the import already
+ * receives. Overloads of one name live at distinct arities (the language's
+ * resolution law); two members at the same name and arity refuse.
+ */
+export type ExternTypeMember =
+  | {
+      /** `new(params);` — the constructor: the host builds the object. */
+      kind: "constructor";
+      params: Param[];
+      span: Span;
+    }
+  | {
+      /** `static fn name(params) -> T;` — a static: no receiver. */
+      kind: "static";
+      name: string;
+      nameSpan: Span;
+      params: Param[];
+      returnType?: TypeExpr;
+      span: Span;
+    }
+  | {
+      /** `fn name(self, params) -> T;` — a method: the receiver first. */
+      kind: "method";
+      name: string;
+      nameSpan: Span;
+      params: Param[];
+      returnType?: TypeExpr;
+      span: Span;
+    }
+  | {
+      /** `get name() -> T;` — the accessor read. */
+      kind: "getter";
+      name: string;
+      nameSpan: Span;
+      returnType?: TypeExpr;
+      span: Span;
+    }
+  | {
+      /** `set name(value: T);` — the accessor write. */
+      kind: "setter";
+      name: string;
+      nameSpan: Span;
+      param: Param;
+      span: Span;
+    };
+
+/**
+ * An opaque host-object declaration (item 80's second and third pieces):
+ * `extern "ns" type Name;` — the bare handle, usable only as a value —
+ * and `extern "ns" class Name { members }` — the same handle with its
+ * host-side member surface spelled in rho. The declared type is a
+ * reference-counted heap object holding an id into the host's object
+ * table (the `[RC header][namespace][id]` record spec/abi.md chapter 5
+ * spells); `ns` is the wasm import's module name for the member doors,
+ * exactly as written between the quotes.
+ */
+export interface ExternTypeDecl {
+  kind: "ExternTypeDecl";
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
+  /** The namespace, as written between the quotes (the member doors' module). */
+  ns: string;
+  /** Whether the `class` spelling (members follow) or the bare `type` form. */
+  isClass: boolean;
+  name: string;
+  nameSpan: Span;
+  members: ExternTypeMember[];
   span: Span;
 }
 

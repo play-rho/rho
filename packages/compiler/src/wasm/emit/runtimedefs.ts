@@ -12,7 +12,7 @@ import { emitFmtIntBody, emitRhoAllocStringBody, emitRhoBytesCmpBorrowBody, emit
 import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody, emitGcPushBody, emitGcResetBody, emitGcTrailerBody, emitGcWalkBody } from "./gc.js";
 import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBody, emitHtSlotLoad, emitRhoHashBody, emitRhoMapGetBody, emitRhoMapGetInlineBody, emitRhoMapHasBody, emitRhoMapRemoveBody, emitRhoMapSetBody, emitRhoSetAddBody, emitRhoSetHasBody, emitRhoSetRemoveBody } from "./hashtable.js";
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody, emitRhoAbiTableInsertBody, emitRhoAbiTableNewBody } from "../abiwrappers.js";
-import { emitClosureRegisterBody, emitJsReleaseBody, emitRhoInvokeBody } from "./boundaryfns.js";
+import { emitClosureRegisterBody, emitHandleDropBody, emitJsReleaseBody, emitRhoInvokeBody } from "./boundaryfns.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
 import { emitRhoStatsAllocBody, emitRhoStatsAllocsBody, emitRhoStatsFreeBody, emitRhoStatsFreesBody, emitRhoStatsHighWaterBody, emitRhoStatsHistBody, emitRhoStatsLiveBytesBody, emitRhoStatsPagesBody } from "./stats.js";
 import { emitRhoAssertTemplateBody, emitRhoPanicDispatchBody, emitRhoPanicHookSetBody, emitRhoTrapBody, emitRhoTrapLeakedBody, emitRhoTrapReadBody } from "./traps.js";
@@ -20,6 +20,15 @@ import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitR
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
 import { emitRhoLiveObjectsBody, emitRhoPrintBody, emitRhoPrintCharBody, emitRhoPrintIntBody, emitRhoReadLineBody } from "./io.js";
 import { emitRhoRawAllocBody, emitRhoWeakDropBody, emitRhoWeakDupBody, emitRhoWeakNewBody, emitRhoWeakUpgradeBody } from "./objects.js";
+import {
+  emitRhoBytesArrayFromRawBody,
+  emitRhoBytesFromRawBody,
+  emitRhoCabiReallocBody,
+  emitRhoF64ArrayFromRawBody,
+  emitRhoRawMemcpyBody,
+  emitRhoWideArrayFromRawBody,
+  emitRhoWordArrayFromRawBody,
+} from "./componentruntime.js";
 import { emitRhoStrByteAtBody, emitRhoStrCharAtBody, emitRhoStrCharAtInlineBody, emitRhoStrCharIndexAtBody, emitRhoStrCharsCountBody, emitRhoStrDecodeAtBody, emitRhoStrFromBytesBody, emitRhoStrIndexBuildBody, emitRhoStrIntoBytesBody, emitRhoStrSliceBytesBody } from "./strbytes.js";
 import { emitRhoTracePushBody } from "./trace.js";
 import { floatHelpers } from "../fmt_float.js";
@@ -266,7 +275,25 @@ export function buildRuntimeDefs() {
     ["__rho_closure_register", [I], [], false],
     ["rho_js_release", [I], [I], true],
     ["rho_invoke", [I, I], [I], true],
-    // The async completion registry (ordinals 103/104, appended so the
+    // The handles' release helper (ordinal 103, appended so the existing
+    // ordinals never move): the drop walk's per-tag branch calls it with
+    // the dying handle object; the body hands the host table's id back
+    // through the module's `rho.js_release` import. Included exactly when
+    // the module carries handle declarations (the emitWasm seeding).
+    ["__rho_handle_drop", [I], [], false],
+    // The component face (ordinals 104..110, appended so the existing
+    // ordinals never move): the canonical ABI's allocator and the raw-memory
+    // primitives the lift/lower adapters build on. Included when the
+    // component face is on (the adapters call them; the engine lowers
+    // through the exported realloc), never otherwise.
+    ["rho_cabi_realloc", [I, I, I, I], [I], true],
+    ["__rho_raw_memcpy", [I, I, I], [], false],
+    ["__rho_bytes_from_raw", [I, I], [I], true],
+    ["__rho_bytes_array_from_raw", [I, I], [I], true],
+    ["__rho_word_array_from_raw", [I, I], [I], true],
+    ["__rho_wide_array_from_raw", [I, I], [I], true],
+    ["__rho_f64_array_from_raw", [I, I], [I], true],
+    // The async completion registry (ordinals 111/112, appended so the
     // existing ordinals never move): the push registers a delivery closure
     // and answers its ticket (the slot index); the take claims it back when
     // the host resolves — the claim clears the slot, so a stale or doubled
@@ -800,7 +827,7 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
   const fixedBodyEmitters: (() => Uint8Array)[] = [
     emitRhoAllocBody,
     emitRhoDupBody,
-    () => emitRhoDropBody(module),
+    () => emitRhoDropBody(module, (name) => funcIndices.get(name)!),
     emitRhoAllocStringBody,
     emitRhoLiveObjectsBody,
     emitRhoRawAllocBody,
@@ -944,7 +971,22 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     () => emitClosureRegisterBody((name) => funcIndices.get(name)!),
     () => emitJsReleaseBody((name) => funcIndices.get(name)!),
     () => emitRhoInvokeBody((params, results) => types.intern(params, results)),
-    // The async completion registry (ordinals 103/104, order-matched with
+    // The handles' release (ordinal 103, order-matched with the defs row):
+    // the id crosses to the host, the answer (the table's live entries)
+    // drops — the walk ignores it.
+    () => emitHandleDropBody((name) => funcIndices.get(name)!),
+    // The component face (ordinals 104..110, order-matched with the
+    // runtimeDefs entries above): the canonical ABI's allocator, the raw
+    // memcpy, and the four from-raw array builders plus the Bytes twin
+    // (componentruntime.ts carries the bodies).
+    () => emitRhoCabiReallocBody(),
+    () => emitRhoRawMemcpyBody(),
+    () => emitRhoBytesFromRawBody(),
+    () => emitRhoBytesArrayFromRawBody(),
+    () => emitRhoWordArrayFromRawBody(),
+    () => emitRhoWideArrayFromRawBody(),
+    () => emitRhoF64ArrayFromRawBody(),
+    // The async completion registry (ordinals 111/112, order-matched with
     // the runtimeDefs entries above).
     emitAsyncPushBody,
     emitAsyncTakeBody,
@@ -1081,8 +1123,16 @@ export const RUNTIME_DEPS: number[][] = [
   /* 100 __rho_closure_register */ [1, 5], // rho_dup (the table's reference) + rho_raw_alloc (the block's growth)
   /* 101 rho_js_release */ [2], // rho_drop: the released row's reference dies through the ordinary walk
   /* 102 rho_invoke */ [], // one call_indirect: the thunk's own body serves every dependency
-  /* 103 __rho_async_push */ [5], // the first push reserves the registry block (rho_raw_alloc), each doubling reserves the next
-  /* 104 __rho_async_take */ [], // two cell loads, one slot read/clear; calls nothing
+  /* 103 __rho_handle_drop */ [], // the `rho.js_release` import call — outside the fixed-helper model, validated as an import
+  /* 104 rho_cabi_realloc */ [5, 49], // rho_raw_alloc: the fresh block; the free push classifies through __rho_class_index
+  /* 105 __rho_raw_memcpy */ [], // memory.copy and the byte loop; calls no fixed helper
+  /* 106 __rho_bytes_from_raw */ [0, 5], // rho_alloc (the object shell) + rho_raw_alloc (the byte buffer)
+  /* 107 __rho_bytes_array_from_raw */ [0, 5],
+  /* 108 __rho_word_array_from_raw */ [0, 5],
+  /* 109 __rho_wide_array_from_raw */ [0, 5],
+  /* 110 __rho_f64_array_from_raw */ [0, 5],
+  /* 111 __rho_async_push */ [5], // the first push reserves the registry block (rho_raw_alloc), each doubling reserves the next
+  /* 112 __rho_async_take */ [], // two cell loads, one slot read/clear; calls nothing
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

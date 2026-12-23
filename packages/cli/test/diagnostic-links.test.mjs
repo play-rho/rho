@@ -179,12 +179,14 @@ describe("rho check's code notes", () => {
       // the diagnostic's snippet, never restating the file:line:col header
       // a problem matcher keys on.
       const file = join(dir, "reserved.rho");
-      writeFileSync(file, "fn main() -> i32 {\n  let async = 1;\n  async\n}\n");
+      writeFileSync(file, "fn main() -> i32 {\n  let derive = 1;\n  derive\n}\n");
       const r = rho("check", file);
       assert.equal(r.status, 1);
+      // 'async' stopped being a pin when the async wave wired the construct;
+      // 'derive' still refuses with the reserved-word shape.
       assert.match(
         r.stderr,
-        /error\[E0100\]: 'async' is a reserved word — reserved for a future 'async fn' declaration/,
+        /error\[E0100\]: 'derive' is a reserved word — reserved for a future '#\[derive\]' pin/,
       );
       assert.match(r.stderr, /help: rename the binding/);
       // The footer line never restates the file:line:col header, so a

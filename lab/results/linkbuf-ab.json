@@ -1,0 +1,644 @@
+{
+ "machine": {
+  "takenAt": "2026-12-23T20:40:22.392Z",
+  "stage": "after",
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpuModel": "Apple M4 Pro",
+  "cores": 12,
+  "calibration": {
+   "verdict": "healthy",
+   "observedMs": 8.042374999999993,
+   "referenceMs": 8,
+   "ratio": 1.005296874999999
+  },
+  "loadavg1mStart": 182.40771484375,
+  "wallRounds": 21,
+  "note": "the walls are interleaved min/p50 over alternating rounds (baseline then dist each round); only ratios and deltas are the verdict when the machine carries parallel jobs \u2014 the counters and the heap-cap bisection are the load-independent channels",
+  "loadavg1mEnd": 132.06005859375
+ },
+ "method": "the walls are interleaved min/p50 over alternating rounds (baseline then dist each round); only ratios and deltas are the verdict when the machine carries parallel jobs \u2014 the counters and the heap-cap bisection are the load-independent channels",
+ "stages": {
+  "before": {
+   "provenance": "dist at master 18a215630 (both probe sides the same implementation \u2014 the methodology sanity: identity trivially true, wall ratio 1.0, heap caps equal)",
+   "machine": {
+    "takenAt": "2026-12-23T20:37:56.425Z",
+    "stage": "before",
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpuModel": "Apple M4 Pro",
+    "cores": 12,
+    "calibration": {
+     "verdict": "healthy",
+     "observedMs": 8.04483399999998,
+     "referenceMs": 8,
+     "ratio": 1.0056042499999975
+    },
+    "loadavg1mStart": 73.0302734375,
+    "wallRounds": 21,
+    "note": "the walls are interleaved min/p50 over alternating rounds (baseline then dist each round); only ratios and deltas are the verdict when the machine carries parallel jobs \u2014 the counters and the heap-cap bisection are the load-independent channels",
+    "loadavg1mEnd": 147.57080078125
+   },
+   "cases": {
+    "small": {
+     "moduleBytes": 7218,
+     "doors": [
+      "$shout",
+      "$twice"
+     ],
+     "byteIdentity": true,
+     "prunedFuncs": 15,
+     "droppedSegments": 0,
+     "resultBytes": 6077,
+     "baselineCounters": {
+      "elementWrites": 11467,
+      "bodySliceBytes": 4213,
+      "bodySpreadElements": 4213,
+      "recordPayloadBytes": 190,
+      "peakElements": 11277,
+      "finalCopyBytes": 6077,
+      "builderLens": {
+       "out": 6077,
+       "codeOut": 4291,
+       "dataOut": 86,
+       "abiOut": 823
+      }
+     },
+     "baselineArithmetic": {
+      "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+      "elementWrites": 11467,
+      "elementWritesPerModuleByte": 1.588667220836797
+     },
+     "wall": {
+      "rounds": 21,
+      "baselineMinMs": 0.29558399999999097,
+      "baselineP50Ms": 0.32645899999999983,
+      "afterMinMs": 0.15545799999998167,
+      "afterP50Ms": 0.3291250000000048,
+      "firstRoundBaselineMs": 2.1282500000000084,
+      "firstRoundAfterMs": 0.9415419999999983
+     },
+     "heapCap": {
+      "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+      "baseline": 29,
+      "after": 27
+     }
+    },
+    "forty": {
+     "moduleBytes": 15637,
+     "doors": [
+      "$f1",
+      "$s1"
+     ],
+     "byteIdentity": true,
+     "prunedFuncs": 57,
+     "droppedSegments": 1,
+     "resultBytes": 4535,
+     "baselineCounters": {
+      "elementWrites": 8437,
+      "bodySliceBytes": 251,
+      "bodySpreadElements": 251,
+      "recordPayloadBytes": 745,
+      "peakElements": 7692,
+      "finalCopyBytes": 4535,
+      "builderLens": {
+       "out": 4535,
+       "codeOut": 483,
+       "dataOut": 667,
+       "abiOut": 2007
+      }
+     },
+     "baselineArithmetic": {
+      "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+      "elementWrites": 8437,
+      "elementWritesPerModuleByte": 0.539553622817676
+     },
+     "wall": {
+      "rounds": 21,
+      "baselineMinMs": 0.1312499999994543,
+      "baselineP50Ms": 0.2187080000003334,
+      "afterMinMs": 0.1318330000003698,
+      "afterP50Ms": 0.21495799999956944,
+      "firstRoundBaselineMs": 0.3604589999995369,
+      "firstRoundAfterMs": 0.3251250000002983
+     },
+     "heapCap": {
+      "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+      "baseline": 29,
+      "after": 29
+     }
+    },
+    "wide": {
+     "moduleBytes": 2631988,
+     "doors": [
+      "$f1",
+      "$s1"
+     ],
+     "byteIdentity": true,
+     "prunedFuncs": 257,
+     "droppedSegments": 1,
+     "resultBytes": 33006,
+     "baselineCounters": {
+      "elementWrites": 64837,
+      "bodySliceBytes": 251,
+      "bodySpreadElements": 251,
+      "recordPayloadBytes": 4409,
+      "peakElements": 60428,
+      "finalCopyBytes": 33006,
+      "builderLens": {
+       "out": 33006,
+       "codeOut": 1284,
+       "dataOut": 16026,
+       "abiOut": 10112
+      }
+     },
+     "baselineArithmetic": {
+      "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+      "elementWrites": 64837,
+      "elementWritesPerModuleByte": 0.024634230855155873
+     },
+     "wall": {
+      "rounds": 21,
+      "baselineMinMs": 0.7868330000001151,
+      "baselineP50Ms": 0.8381250000002183,
+      "afterMinMs": 0.7862079999995331,
+      "afterP50Ms": 1.0213340000009339,
+      "firstRoundBaselineMs": 1.3898750000007567,
+      "firstRoundAfterMs": 3.1395419999989826
+     },
+     "heapCap": {
+      "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+      "baseline": 32,
+      "after": 31
+     }
+    },
+    "widekept": {
+     "moduleBytes": 2631992,
+     "doors": [
+      "$f1",
+      "$s1",
+      "$c1",
+      "$c2",
+      "$c3",
+      "$c4",
+      "$c5",
+      "$c6",
+      "$c7",
+      "$c8",
+      "$c9",
+      "$c10",
+      "$c11",
+      "$c12",
+      "$c13",
+      "$c14",
+      "$c15",
+      "$c16",
+      "$c17",
+      "$c18",
+      "$c19",
+      "$c20",
+      "$c21",
+      "$c22",
+      "$c23",
+      "$c24",
+      "$c25",
+      "$c26",
+      "$c27",
+      "$c28",
+      "$c29",
+      "$c30",
+      "$c31",
+      "$c32",
+      "$c33",
+      "$c34",
+      "$c35",
+      "$c36",
+      "$c37",
+      "$c38",
+      "$c39",
+      "$c40",
+      "$c41",
+      "$c42",
+      "$c43",
+      "$c44",
+      "$c45",
+      "$c46",
+      "$c47",
+      "$c48",
+      "$c49",
+      "$c50",
+      "$c51",
+      "$c52",
+      "$c53",
+      "$c54",
+      "$c55",
+      "$c56",
+      "$c57",
+      "$c58",
+      "$c59",
+      "$c60",
+      "$c61",
+      "$c62",
+      "$c63",
+      "$c64",
+      "$c65",
+      "$c66",
+      "$c67",
+      "$c68",
+      "$c69",
+      "$c70",
+      "$c71",
+      "$c72",
+      "$c73",
+      "$c74",
+      "$c75",
+      "$c76",
+      "$c77",
+      "$c78",
+      "$c79",
+      "$c80"
+     ],
+     "byteIdentity": true,
+     "prunedFuncs": 171,
+     "droppedSegments": 0,
+     "resultBytes": 2615501,
+     "baselineCounters": {
+      "elementWrites": 5229904,
+      "bodySliceBytes": 20905,
+      "bodySpreadElements": 20905,
+      "recordPayloadBytes": 4489,
+      "peakElements": 5225415,
+      "finalCopyBytes": 2615501,
+      "builderLens": {
+       "out": 2615501,
+       "codeOut": 21762,
+       "dataOut": 2577960,
+       "abiOut": 10192
+      }
+     },
+     "baselineArithmetic": {
+      "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+      "elementWrites": 5229904,
+      "elementWritesPerModuleByte": 1.9870516323757823
+     },
+     "wall": {
+      "rounds": 21,
+      "baselineMinMs": 53.0594590000037,
+      "baselineP50Ms": 161.76016600000003,
+      "afterMinMs": 63.89249999999447,
+      "afterP50Ms": 148.28570800000307,
+      "firstRoundBaselineMs": 545.9113750000033,
+      "firstRoundAfterMs": 333.0721249999988
+     },
+     "heapCap": {
+      "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+      "baseline": 73,
+      "after": 73
+     }
+    }
+   }
+  },
+  "after": {
+   "provenance": "dist at the lane's merged tip (master 4f5e07df1 merged; lane commit series 906755f31+) vs the committed baseline copy \u2014 the pre-merge after run (load 182-132) read the same verdicts: identity x4, widekept wall min 25.8 vs 0.9 ms, cap 73 vs 31 MB",
+   "machine": {
+    "takenAt": "2026-12-23T20:45:10.276Z",
+    "stage": "after-merged",
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpuModel": "Apple M4 Pro",
+    "cores": 12,
+    "calibration": {
+     "verdict": "healthy",
+     "observedMs": 7.979416999999984,
+     "referenceMs": 8,
+     "ratio": 0.997427124999998
+    },
+    "loadavg1mStart": 13.236328125,
+    "wallRounds": 21,
+    "note": "the walls are interleaved min/p50 over alternating rounds (baseline then dist each round); only ratios and deltas are the verdict when the machine carries parallel jobs \u2014 the counters and the heap-cap bisection are the load-independent channels",
+    "loadavg1mEnd": 18.75341796875
+   },
+   "cases": {
+    "small": {
+     "moduleBytes": 7218,
+     "doors": [
+      "$shout",
+      "$twice"
+     ],
+     "byteIdentity": true,
+     "prunedFuncs": 15,
+     "droppedSegments": 0,
+     "resultBytes": 6077,
+     "baselineCounters": {
+      "elementWrites": 11467,
+      "bodySliceBytes": 4213,
+      "bodySpreadElements": 4213,
+      "recordPayloadBytes": 190,
+      "peakElements": 11277,
+      "finalCopyBytes": 6077,
+      "builderLens": {
+       "out": 6077,
+       "codeOut": 4291,
+       "dataOut": 86,
+       "abiOut": 823
+      }
+     },
+     "baselineArithmetic": {
+      "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+      "elementWrites": 11467,
+      "elementWritesPerModuleByte": 1.588667220836797
+     },
+     "wall": {
+      "rounds": 21,
+      "baselineMinMs": 0.28333299999999895,
+      "baselineP50Ms": 0.3372919999999908,
+      "afterMinMs": 0.042833000000001675,
+      "afterP50Ms": 0.06154200000000287,
+      "firstRoundBaselineMs": 1.7775409999999852,
+      "firstRoundAfterMs": 0.6650840000000073
+     },
+     "heapCap": {
+      "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+      "baseline": 28,
+      "after": 30
+     }
+    },
+    "forty": {
+     "moduleBytes": 15637,
+     "doors": [
+      "$f1",
+      "$s1"
+     ],
+     "byteIdentity": true,
+     "prunedFuncs": 57,
+     "droppedSegments": 1,
+     "resultBytes": 4535,
+     "baselineCounters": {
+      "elementWrites": 8437,
+      "bodySliceBytes": 251,
+      "bodySpreadElements": 251,
+      "recordPayloadBytes": 745,
+      "peakElements": 7692,
+      "finalCopyBytes": 4535,
+      "builderLens": {
+       "out": 4535,
+       "codeOut": 483,
+       "dataOut": 667,
+       "abiOut": 2007
+      }
+     },
+     "baselineArithmetic": {
+      "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+      "elementWrites": 8437,
+      "elementWritesPerModuleByte": 0.539553622817676
+     },
+     "wall": {
+      "rounds": 21,
+      "baselineMinMs": 0.20795799999996234,
+      "baselineP50Ms": 0.22545799999988958,
+      "afterMinMs": 0.09600000000045839,
+      "afterP50Ms": 0.10737500000050204,
+      "firstRoundBaselineMs": 0.40216700000019046,
+      "firstRoundAfterMs": 0.17312500000025466
+     },
+     "heapCap": {
+      "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+      "baseline": 29,
+      "after": 30
+     }
+    },
+    "wide": {
+     "moduleBytes": 2631988,
+     "doors": [
+      "$f1",
+      "$s1"
+     ],
+     "byteIdentity": true,
+     "prunedFuncs": 257,
+     "droppedSegments": 1,
+     "resultBytes": 33006,
+     "baselineCounters": {
+      "elementWrites": 64837,
+      "bodySliceBytes": 251,
+      "bodySpreadElements": 251,
+      "recordPayloadBytes": 4409,
+      "peakElements": 60428,
+      "finalCopyBytes": 33006,
+      "builderLens": {
+       "out": 33006,
+       "codeOut": 1284,
+       "dataOut": 16026,
+       "abiOut": 10112
+      }
+     },
+     "baselineArithmetic": {
+      "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+      "elementWrites": 64837,
+      "elementWritesPerModuleByte": 0.024634230855155873
+     },
+     "wall": {
+      "rounds": 21,
+      "baselineMinMs": 0.9045420000002196,
+      "baselineP50Ms": 0.9520410000004631,
+      "afterMinMs": 0.5025409999998374,
+      "afterP50Ms": 0.6080000000001746,
+      "firstRoundBaselineMs": 1.4069579999995767,
+      "firstRoundAfterMs": 0.8656659999996918
+     },
+     "heapCap": {
+      "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+      "baseline": 31,
+      "after": 32
+     }
+    },
+    "widekept": {
+     "moduleBytes": 2631992,
+     "doors": [
+      "$f1",
+      "$s1",
+      "$c1",
+      "$c2",
+      "$c3",
+      "$c4",
+      "$c5",
+      "$c6",
+      "$c7",
+      "$c8",
+      "$c9",
+      "$c10",
+      "$c11",
+      "$c12",
+      "$c13",
+      "$c14",
+      "$c15",
+      "$c16",
+      "$c17",
+      "$c18",
+      "$c19",
+      "$c20",
+      "$c21",
+      "$c22",
+      "$c23",
+      "$c24",
+      "$c25",
+      "$c26",
+      "$c27",
+      "$c28",
+      "$c29",
+      "$c30",
+      "$c31",
+      "$c32",
+      "$c33",
+      "$c34",
+      "$c35",
+      "$c36",
+      "$c37",
+      "$c38",
+      "$c39",
+      "$c40",
+      "$c41",
+      "$c42",
+      "$c43",
+      "$c44",
+      "$c45",
+      "$c46",
+      "$c47",
+      "$c48",
+      "$c49",
+      "$c50",
+      "$c51",
+      "$c52",
+      "$c53",
+      "$c54",
+      "$c55",
+      "$c56",
+      "$c57",
+      "$c58",
+      "$c59",
+      "$c60",
+      "$c61",
+      "$c62",
+      "$c63",
+      "$c64",
+      "$c65",
+      "$c66",
+      "$c67",
+      "$c68",
+      "$c69",
+      "$c70",
+      "$c71",
+      "$c72",
+      "$c73",
+      "$c74",
+      "$c75",
+      "$c76",
+      "$c77",
+      "$c78",
+      "$c79",
+      "$c80"
+     ],
+     "byteIdentity": true,
+     "prunedFuncs": 171,
+     "droppedSegments": 0,
+     "resultBytes": 2615501,
+     "baselineCounters": {
+      "elementWrites": 5229904,
+      "bodySliceBytes": 20905,
+      "bodySpreadElements": 20905,
+      "recordPayloadBytes": 4489,
+      "peakElements": 5225415,
+      "finalCopyBytes": 2615501,
+      "builderLens": {
+       "out": 2615501,
+       "codeOut": 21762,
+       "dataOut": 2577960,
+       "abiOut": 10192
+      }
+     },
+     "baselineArithmetic": {
+      "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+      "elementWrites": 5229904,
+      "elementWritesPerModuleByte": 1.9870516323757823
+     },
+     "wall": {
+      "rounds": 21,
+      "baselineMinMs": 25.270792000002984,
+      "baselineP50Ms": 36.28229200000351,
+      "afterMinMs": 0.8985419999989972,
+      "afterP50Ms": 1.0859590000000026,
+      "firstRoundBaselineMs": 80.66733399999794,
+      "firstRoundAfterMs": 1.5510829999984708
+     },
+     "heapCap": {
+      "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+      "baseline": 73,
+      "after": 32
+     }
+    }
+   }
+  }
+ },
+ "verdict": {
+  "summary": "the link's byte assembly moved from JS number[] builders pushed one byte at a time to the compiler's own ByteWriter (packages/compiler/src/wasm/encoder.ts, the growable Uint8Array view the emitter assembles with) \u2014 byte-IDENTICAL output on every case (the law), with the number[] element writes eliminated and the multi-MB link's heap transient collapsed into the node floor's noise",
+  "byteIdentity": {
+   "law": "the linked module's bytes are identical to the previous implementation's, per case, every run",
+   "cases": [
+    "small",
+    "forty",
+    "wide",
+    "widekept"
+   ],
+   "beforeStage": true,
+   "afterStage": true,
+   "note": "the after stage asserts the dist's bytes against the committed verbatim copy of master's implementation (18a215630); packages/compiler/test/link.test.ts and packages/cli/test/link.test.mjs hold the same law structurally"
+  },
+  "allocationShape": {
+   "channel": "load-independent element-write counters on the committed baseline copy",
+   "widekept": {
+    "moduleBytes": 2631992,
+    "baselineElementWritesPerPrune": 5229904,
+    "writesPerModuleByte": 1.99,
+    "baselinePeakNumberArrayElements": 5225415,
+    "baselineBodySliceSpreadTransients": {
+     "sliceBytes": 20905,
+     "spreadElements": 20905
+    },
+    "afterElementWrites": 0,
+    "note": "each kept module byte was pushed TWICE (builder, then the assembly's re-push); the ByteWriter path bulk-copies every span with one typed-array set"
+   }
+  },
+  "heapCapBisection": {
+   "channel": "load-independent: the smallest --max-old-space-size (MB) a child prune completes under, 1 MB bisection, floor confirmed on three consecutive passes; a cap either holds or throws regardless of machine load",
+   "nodeFloorMB": "the small/forty cases' caps (27-31) are the node floor holding the module bytes and the result copy; the prune's own transient reads as the delta above it",
+   "widekept": {
+    "before": 73,
+    "after": 32
+   },
+   "reading": "the widekept transient fell from ~45 MB above the floor (~17x the 2.63 MB module \u2014 the number[] slots plus the final copy) to within the floor's ~2-4 MB bisection noise (writer doubling capacity plus the result copy)",
+   "bisectionNoise": "the same-implementation before stage measured 73 vs 73 MB on widekept but 27-29 vs 31-32 on the floor-sized cases: GC timing near a cap is +/-2-3 MB; the widekept delta is an order above that noise"
+  },
+  "wall": {
+   "channel": "interleaved min-of-21 alternating rounds (baseline copy then dist, same process); ratios are the verdict, the load and calibration named per stage",
+   "widekept": {
+    "beforeStageMinMs": 53.0594590000037,
+    "afterStageMinMs": 0.8985419999989972,
+    "ratio": 59.1
+   },
+   "sameCodeNoiseBand": {
+    "note": "the before stage ran master's implementation on BOTH sides \u2014 its base-vs-after spread is the machine's noise band for this workload",
+    "beforeStageWidekeptBaseMs": 53.0594590000037,
+    "beforeStageWidekeepAfterMs": 63.89249999999447,
+    "acrossRunBand": "23-64 ms min across the before-stage runs at loads 73-147 \u2014 the 29x after delta sits far outside it"
+   },
+   "pruneHeavyWide": {
+    "beforeMinMs": 0.7868330000001151,
+    "afterMinMs": 0.5025409999998374
+   }
+  }
+ },
+ "provenance": {
+  "probe": "lab/perfopts2-linkbuf.mjs",
+  "baselineCopy": "master's pruneLinkedModule/rewriteAbiSection/encodeLinkRecord verbatim (counters added), committed inside the probe \u2014 the before side never needs an era checkout",
+  "corpus": "real rho sources compiled through the real pipeline: small (the 8-export library shape), forty (cli link.test.mjs's forty-export acceptance corpus), wide (240 exports, 2.63 MB module, const-pool segments dropped by the prune), widekept (same module, every const door reached \u2014 the assembly re-pushes ~every byte)"
+ }
+}

@@ -90,6 +90,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--report[=file]",
         text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report; --report=why:<symbol> prints only the chain of reasons the build kept that one item — a kept function's IR name (the unit/leaf spelling works: why:std/json.parse), a tree-shaken one, or a data block through its roots",
       },
+      {
+        flag: "--component",
+        text: "build the component-model face: the core module carries the canonical adapters and cabi_realloc, the WIT world beside the artifact spells the #[export] surface, and the offline wasm-tools embed wraps the pair — <out>.wasm + <out>.wit (RHO_WASM_TOOLS names a path; [build] component spells it, [package] namespace names the namespace)",
+      },
       { flag: "--diagnostics json", text: "on failure print the diagnostics as a JSON array on stdout" },
       { flag: "--debug", text: "the debug build for this one command (the overflow traps and the shadow call stack), over the manifest and every profile" },
       {
@@ -123,7 +127,6 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho build", comment: "build the enclosing project" },
       { line: "rho build src/main.rho -o app.wasm", comment: "one file, explicit output" },
       { line: "rho build --lib --out dist", comment: "the library artifact set" },
-      { line: "rho build --report --compare prev.txt", comment: "per-function byte deltas over a previous report" },
       { line: "rho build --report=why:std/json.parse", comment: "the keep chain of one item — function or data block" },
     ],
     exit: "Exit status: 0 the module emitted; 1 a compile failure, an unreadable file, or a module-content refusal; 2 a usage refusal — an unknown flag, a bad flag value, an input or project that does not resolve.",
@@ -233,20 +236,8 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "the heap statistics' totals on stderr after the run — allocations, deallocations, live objects and bytes, the high-water mark; a trapped run prints too",
       },
       {
-        flag: "--serial-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_serial group replays; without it the recorded farm is empty (every open refuses with no-such-device)",
-      },
-      {
-        flag: "--webcodecs-transcripts",
-        text: "the directory of recorded JSON encoder transcripts the rho_webcodecs group replays; without it the recorded farm is empty (every create refuses with no-such-encoder; frames and pools are unaffected)",
-      },
-      {
-        flag: "--webgl-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_webgl group replays; without it the recorded farm is empty (every create refuses with no-such-context)",
-      },
-      {
-        flag: "--webgpu-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_webgpu group replays; without it the recorded farm is empty (every create refuses with no-such-adapter)",
+        flag: "--serial-transcripts <dir>",
+        text: "the directory of recorded JSON transcripts a recorded host group replays: serial's ports, webcodecs' encoders (--webcodecs-transcripts), webgl's contexts (--webgl-transcripts), webgpu's devices (--webgpu-transcripts), midi's devices (--midi-transcripts); without the flag the recorded farm is empty (every open/create refuses with its no-such condition; frames and pools are unaffected)",
       },
       {
         flag: "--workers <N>",
@@ -272,7 +263,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "Leaks fail the run by default: a main that returns but leaves heap objects alive exits 1, with the leak report — the type and the allocation site per object — printed under the failing line, and the fix note names the weak reference ('Weak.new' / '.upgrade()') that breaks a cycle. '[build] allow-leaks = true' turns the check off (the setting rides the module's rho_abi record, so a prebuilt module keeps its opt-out); a .wasm build without the log reports the bare count.",
-      "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input. The program's argv: the input's name as spelled is args()[0] (std/env's law — the program's own name first), every argument after it follows; under --wasmtime the same snapshot rides wasmtime's WASI argv, with the environment inherited either way. Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, rho_serial, rho_webcodecs, rho_webgl and rho_webgpu the @rho-libs/web modules web/serial, web/webcodecs, web/webgl and web/webgpu wrap, and rho_env the program environment std/env wraps, and rho_process the process surface std/process wraps — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays. An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
+      "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input. The program's argv: the input's name as spelled is args()[0] (std/env's law — the program's own name first), every argument after it follows; under --wasmtime the same snapshot rides wasmtime's WASI argv, with the environment inherited either way. Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, rho_serial, rho_webcodecs, rho_webgl, rho_webgpu and rho_midi the @rho-libs/web modules web/serial, web/webcodecs, web/webgl, web/webgpu and web/midi wrap, and rho_env the program environment std/env wraps, and rho_process the process surface std/process wraps — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays; --midi-transcripts <dir> names the recorded devices web/midi's group replays. An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run. run defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line); a file argument honors the manifest found walking up from the file, or compiles standalone when there is none.",
     ],
     examples: [
@@ -308,7 +299,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [--reporter human|junit|json] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--wasmtime] [--debug]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [--reporter human|junit|json] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--midi-transcripts dir] [--wasmtime] [--debug]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     options: [
       {
@@ -344,7 +335,11 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--webgpu-transcripts",
         text: "the directory of recorded JSON transcripts the rho_webgpu group replays in every file's run; without it the recorded farm is empty (every create refuses with no-such-adapter)",
       },
-      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage, --lcov, --serial-transcripts, --webcodecs-transcripts, --webgl-transcripts and --webgpu-transcripts)" },
+      {
+        flag: "--midi-transcripts",
+        text: "the directory of recorded JSON transcripts the rho_midi group replays in every file's run; without it the recorded farm is empty (every open refuses with no-such-device)",
+      },
+      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage, --lcov, --serial-transcripts, --webcodecs-transcripts, --webgl-transcripts, --webgpu-transcripts and --midi-transcripts)" },
       { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile" },
       { flag: "--set NAME=value", text: "override a const's value for this test run (repeatable; over [build.define], checked against the declared type)" },
       ...BUILD_OVERRIDES,
@@ -495,6 +490,30 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho doc --out api.md src/json.rho", comment: "write one module's reference" },
     ],
     exit: "Exit status: 0 the markdown printed; 1 the source did not parse; 2 a usage refusal (the --builtins/--capabilities conflict, an input that does not exist among them).",
+  },
+  {
+    name: "externs",
+    usage: "externs from <pkg> [-- members …] [--ns <name>] [--out <file>]",
+    summary: "Generate extern class declarations from a package's .d.ts",
+    options: [
+      { flag: "from <pkg>", text: "a .d.ts path, a package directory, or a package name under node_modules" },
+      { flag: "[-- members …]", text: "generate only the named classes, functions, vars or namespaces; nothing means every exported one" },
+      { flag: "--ns <name>", text: 'the extern namespace (default the package name)' },
+      { flag: "--out <file>", text: "write there (default src/externs/<pkg>.rho in a project, ./<pkg>.rho outside one)" },
+    ],
+    notes: [
+      "Emits `extern \"ns\" class …` declarations (item 80): one class per host object, constructors, methods, accessors and statics — a package's top-level functions ride a module-object class's statics.",
+      "The types map onto the boundary value table's kinds: numbers to f64, bigint to i64, Uint8Array to Bytes, the typed arrays to their Array[T] rows, `T | null` to Option[T], a callback to an fn value, a class or interface reference to a handle.",
+      "Members the mapping cannot carry are skipped and named on stdout, never guessed at; a referenced class or interface that is not selected is emitted as a bare `extern \"ns\" type Name;` handle.",
+      "The output is an ordinary .rho file the project edits and commits; it is written in the formatter's own shape.",
+    ],
+    examples: [
+      { line: "rho externs from ./demo.d.ts", comment: "generate everything the file exports" },
+      { line: "rho externs from canvas-kit -- Canvas Context", comment: "only the named classes" },
+      { line: "rho externs from demo --ns demo --out src/demo.rho", comment: "spell the namespace and the destination" },
+    ],
+    exit:
+      "Exit status: 0 the file written; 1 the declarations did not resolve or nothing generated (the skips are named); 2 a usage refusal — a form or selection that names nothing, an unknown flag.",
   },
   {
     name: "init",

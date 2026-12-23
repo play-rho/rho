@@ -46,7 +46,10 @@ import {
   CellSlot,
   DeferFrame,
   DeferReg,
+  F32_TYPE,
+  F64_TYPE,
   I32_TYPE,
+  I64_TYPE,
   PendingClosure,
   cellDefOf,
   isUnitType,
@@ -1182,7 +1185,14 @@ return class extends Base {
           : width === 4 && value.kind === "scalar" && value.name === "f32"
             ? "f32"
             : "i32";
-      const raw = this.newTemp(I32_TYPE, "invArg");
+      // The raw temp carries the slot's OWN width: the raw read lands in a
+      // matching local, and the dispatch's argument types line up with the
+      // fn signature's (an i64/f64 slot load into an i32 local is the
+      // validation error the engine names).
+      const raw = this.newTemp(
+        wasm === "i64" ? I64_TYPE : wasm === "f64" ? F64_TYPE : wasm === "f32" ? F32_TYPE : I32_TYPE,
+        "invArg",
+      );
       // A RAW read: every invoke slot is an untracked word — a scalar's own
       // width or the pointer a rich kind crosses by. The callee's frame owns
       // whatever the pointer names from the dispatch on (its ordinary
@@ -1264,7 +1274,12 @@ return class extends Base {
    * declaration index. `borrowEnv` selects the BORROWED-ENV convention of a
    * fn-value call (the callee object is passed as a read — zero RC
    * operations at the site, the hoisted body never releases `$env`);
-   * trait-object dispatch keeps the consumed-box law and leaves it false.
+   * trait-object dispatch passes true for a MUT requirement — the call
+   * reads the box and the vtable thunk is built borrowedRecv — whether
+   * the receiver was a borrowable place (evalBorrowedReceiver's dup/drop
+   * pair) or a fallback temp (lower/calls.ts marks the mut dispatch
+   * borrowed); a plain requirement keeps the consumed-box law and leaves
+   * it false.
    */
   emitCallIndirect(
     callee: IrLocal,

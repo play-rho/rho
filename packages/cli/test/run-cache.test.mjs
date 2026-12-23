@@ -4,8 +4,12 @@
  * from the cache on a no-change rerun, any edit in the import closure
  * recompiles, a `--set` override moves the key both ways, `--no-cache`
  * compiles fresh and records nothing, and a cached run's output — traps
- * included — is byte-identical to the fresh run's. Each run starts the built
- * CLI as a new process, exactly the way a user does.
+ * included — is byte-identical to the fresh run's. Every identity input the
+ * key law names gets its own row: the optimization level, the features
+ * selection, the module identity path (file-mode builds keep the spelling as
+ * typed), the host mode, and the warning-bearing compiles that are never
+ * recorded at all. Each run starts the built CLI as a new process, exactly
+ * the way a user does.
  */
 
 import { describe, it } from "node:test";
@@ -54,6 +58,11 @@ const LIB = "pub fn twice(n: i32) -> i32 {\n  n * 2\n}\n";
 /** The one .wasm file a warm cache directory holds (a single compiled unit). */
 function cacheWasm(dir) {
   return join(dir, ".rho-cache", readdirSync(join(dir, ".rho-cache")).find((f) => f.endsWith(".wasm")));
+}
+
+/** How many compiled entries a cache directory holds (the key-law tests read it). */
+function cacheWasmCount(dir) {
+  return readdirSync(join(dir, ".rho-cache")).filter((f) => f.endsWith(".wasm")).length;
 }
 
 describe("rho run rides the shared compile cache", { skip: loadSkip }, () => {
@@ -200,6 +209,210 @@ describe("rho run rides the shared compile cache", { skip: loadSkip }, () => {
       assert.notEqual(refused.status, 0);
       assert.match(refused.stderr, /math/, "the binary dependency's own refusal names it");
       assert.ok(!existsSync(join(app, ".rho-cache")), "the link shape never reaches the cache");
+    });
+  });
+});
+
+describe("the run cache's key law: every identity input moves the key", { skip: loadSkip }, () => {
+  it("an optimization level moves the key: a --opt none run compiles its own entry, never the plain run's bytes", async () => {
+    await inScratch(async (dir) => {
+      // The program's none-optimized bytes differ from the default build's
+      // (the inliner runs at the default level only), so a served wrong
+      // entry would be visible in the artifact the run writes.
+      const main = [
+        "fn square(x: i32) -> i32 {",
+        "  x * x",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  let mut acc = 0;",
+        "  let mut i = 0;",
+        "  while i < 40 {",
+        "    acc += square(i) + square(i + 1);",
+        "    i += 1;",
+        "  }",
+        "  println(acc);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      const project = makeProject(dir, main, LIB);
+      const plain = rhoIn(project, "run");
+      assert.equal(plain.status, 0, plain.stderr);
+      assert.equal(plain.stdout, "42680\n");
+      const plainArtifact = readFileSync(join(project, "target", "app", "app.wasm"));
+      assert.equal(cacheWasmCount(project), 1, "the plain run recorded exactly one entry");
+      // The none run: the key moves (opt rides it), the compile runs, and
+      // the artifact carries the none-optimized bytes — the healed hole's
+      // shape (an opt run serving the plain build's entry) would land here
+      // with the plain bytes and a single cache entry.
+      const none = rhoIn(project, "run", "--opt", "none");
+      assert.equal(none.status, 0, none.stderr);
+      assert.equal(none.stdout, "42680\n", "the level changes the bytes, never the program");
+      const noneArtifact = readFileSync(join(project, "target", "app", "app.wasm"));
+      assert.notDeepEqual(noneArtifact, plainArtifact, "the none artifact is its own compile, not the plain entry");
+      assert.equal(cacheWasmCount(project), 2, "the two levels hold two entries");
+      // The plain spelling lands back on its own entry: the key moves both
+      // ways, and the plain artifact is byte-identical to the first run's.
+      const back = rhoIn(project, "run");
+      assert.equal(back.status, 0, back.stderr);
+      assert.deepEqual(readFileSync(join(project, "target", "app", "app.wasm")), plainArtifact);
+      assert.equal(cacheWasmCount(project), 2, "no third entry appeared");
+    });
+  });
+
+  it("a --features run compiles its own program: the selection rides the key both ways", async () => {
+    await inScratch(async (dir) => {
+      // cfg-gated code: the featured compile answers different bytes from
+      // the plain one, so a hit on the plain entry would print the plain
+      // program's words — the wrong-bytes shape, visible in the run's own
+      // output.
+      const main = [
+        "#[cfg(png)]",
+        'fn label() -> string { "featured" }',
+        "",
+        "#[cfg(not(png))]",
+        'fn label() -> string { "plain" }',
+        "",
+        "fn main() -> i32 {",
+        "  println(label());",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      const project = join(dir, "app");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "app"\n\n[features]\npng = false\n');
+      writeFileSync(join(project, "src", "main.rho"), main);
+      const plain = rhoIn(project, "run");
+      assert.equal(plain.status, 0, plain.stderr);
+      assert.equal(plain.stdout, "plain\n");
+      // The featured run: its own compile, the gated code included.
+      const featured = rhoIn(project, "run", "--features", "png");
+      assert.equal(featured.status, 0, featured.stderr);
+      assert.equal(featured.stdout, "featured\n", "the featured run must not serve the plain entry's bytes");
+      // Back to plain: the plain entry answers again.
+      const back = rhoIn(project, "run");
+      assert.equal(back.status, 0, back.stderr);
+      assert.equal(back.stdout, "plain\n");
+      assert.equal(cacheWasmCount(project), 2, "the two selections hold two entries");
+    });
+  });
+
+  it("a --features file run above a manifest moves the key the same way", async () => {
+    await inScratch(async (dir) => {
+      const project = join(dir, "app");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "app"\n\n[features]\npng = false\n');
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        [
+          "#[cfg(png)]",
+          'fn label() -> string { "featured" }',
+          "",
+          "#[cfg(not(png))]",
+          'fn label() -> string { "plain" }',
+          "",
+          "fn main() -> i32 {",
+          "  println(label());",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const plain = rhoIn(project, "run", "src/main.rho");
+      assert.equal(plain.status, 0, plain.stderr);
+      assert.equal(plain.stdout, "plain\n");
+      assert.equal(cacheWasmCount(project), 1);
+      const featured = rhoIn(project, "run", "src/main.rho", "--features", "png");
+      assert.equal(featured.status, 0, featured.stderr);
+      assert.equal(featured.stdout, "featured\n", "the file run's featured compile must not serve the plain entry");
+      const back = rhoIn(project, "run", "src/main.rho");
+      assert.equal(back.status, 0, back.stderr);
+      assert.equal(back.stdout, "plain\n");
+      assert.equal(cacheWasmCount(project), 2, "the file run's key carries the selection too");
+    });
+  });
+
+  it("two spellings of one file hold two build entries, each artifact carrying its own module identity", async () => {
+    await inScratch(async (dir) => {
+      // File-mode builds key the module identity path AS TYPED (`./x.rho`
+      // is not `x.rho`): the two spellings compile to different modules —
+      // the trap source-name region carries the spelling — so a shared
+      // entry would serve one spelling's bytes under the other's key. The
+      // healed hole's shape: the second build's artifact would be
+      // byte-identical to the first's.
+      const home = join(dir, "solo");
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, "x.rho"), 'fn main() -> i32 {\n  println("identity");\n  0\n}\n');
+      const bare = rhoIn(home, "build", "x.rho", "-o", join(home, "bare.wasm"));
+      assert.equal(bare.status, 0, bare.stderr);
+      const dotted = rhoIn(home, "build", "./x.rho", "-o", join(home, "dotted.wasm"));
+      assert.equal(dotted.status, 0, dotted.stderr);
+      assert.equal(cacheWasmCount(home), 2, "each spelling holds its own entry");
+      const bareBytes = readFileSync(join(home, "bare.wasm"));
+      const dottedBytes = readFileSync(join(home, "dotted.wasm"));
+      assert.notDeepEqual(dottedBytes, bareBytes, "the dotted build wrote its own module, not the bare spelling's entry");
+      // Both artifacts run the same program.
+      for (const artifact of ["bare.wasm", "dotted.wasm"]) {
+        const run = rhoIn(home, "run", artifact);
+        assert.equal(run.status, 0, run.stderr);
+        assert.equal(run.stdout, "identity\n");
+      }
+    });
+  });
+
+  it("a run and a build never share an entry: the host mode rides the key", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const run = rhoIn(project, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(cacheWasmCount(project), 1);
+      const build = rhoIn(project, "build", "-o", join(project, "target", "out.wasm"));
+      assert.equal(build.status, 0, build.stderr);
+      // The mode is a key input: the build compiled its own entry even
+      // though every other identity input (sources, manifest, options)
+      // matched the run's.
+      assert.equal(cacheWasmCount(project), 2, "the build recorded its own entry beside the run's");
+      // And the run's entry still answers the plain spelling.
+      const again = rhoIn(project, "run");
+      assert.equal(again.status, 0, again.stderr);
+      assert.equal(again.stdout, "42\n");
+      assert.equal(cacheWasmCount(project), 2, "no third entry appeared");
+    });
+  });
+
+  it("a warning-bearing compile is never recorded: every run recompiles and reprints the warning", async () => {
+    await inScratch(async (dir) => {
+      // W0215's print-in-a-worker-export warning: a successful compile with
+      // diagnostics must never memoize — a hit carries no diagnostics, so
+      // serving one would silence a warning the run owes its caller on
+      // every invocation.
+      const main = [
+        "#[export(worker)]",
+        "pub fn w(n: i32) -> i32 {",
+        '  print("tick", n);',
+        "  n",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  println(w(3));",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      const project = makeProject(dir, main, LIB);
+      const warning = /warning\[W0215\].*print/;
+      const first = rhoIn(project, "run");
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(first.stdout, "tick 33\n", "the print's words and the returned value both reached stdout");
+      assert.match(first.stderr, warning, "the first run compiles and warns");
+      assert.ok(!existsSync(join(project, ".rho-cache")), "the warning-bearing compile recorded no entry");
+      const second = rhoIn(project, "run");
+      assert.equal(second.status, 0, second.stderr);
+      assert.equal(second.stdout, "tick 33\n");
+      assert.match(second.stderr, warning, "the second run recompiled and warned again");
+      assert.ok(!existsSync(join(project, ".rho-cache")), "still no entry after the second run");
     });
   });
 });

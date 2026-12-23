@@ -54,7 +54,15 @@ Every entry is one of three classes, and the class decides what a red means:
 CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
 `master` and every pull request —
 build, typecheck, the fast suite (`pnpm test`), the claim probes and
-`lab/bench-run.mjs`. The slow
+`lab/bench-run.mjs`. The machine reporters have their own CI leg
+(`.github/workflows/reporters.yml`, the same triggers): it runs the
+compiled CLI over the repo's own surfaces — the example project's test
+suite, its files under lint — writing the JUnit and JSON test documents
+and the SARIF and JSON lint documents, structurally checks the four
+documents with `tools/reporter-docs.mjs` (they parse, the shapes the
+schemas promise hold, the declared counts agree with the elements) and
+uploads the JUnit and SARIF as artifacts for a consumer workflow to pick
+up. The slow
 gates (`suite` with long soaks, `pack`, `consumer`, `site`, `fuzz`) are the
 pre-release local pass the runner exists for, with the `freeze` gate beside
 them (it reads the changelog's local git history, so CI's shallow checkout
@@ -180,6 +188,23 @@ the generated glue; the artifact set's proof is the `consumer` gate
 (`node --test tools/libpack.test.mjs`) — two sets packed and installed
 together, accepted by `tsc --strict`, run by Node with values crossing both
 boundaries.
+
+The *component* distribution is the third artifact set: `rho build
+--component` (or `[build] component = true`) writes the component pair —
+the binary component at the output path and its world beside it (one
+`.wit` file on a library build, the `deps/` layout on a
+`wasi:cli/command` build) — the artifact the rest of the component-model
+world (wasmtime, Spin, wasmCloud, hosts and components in any
+component-model language) loads. The embed is an offline tool step like
+`--wasm-opt`: it resolves `wasm-tools` (`RHO_WASM_TOOLS`, `$PATH`, the
+Homebrew locations) and refuses with the install hint when absent — the
+component IS the artifact, there is no plain shape to fall back to. The
+world's namespace is a producer convention the manifest owns
+(`[package] namespace`, default `rho`); the carried set and the refusal
+laws are the capability page's `component` row, and the adapters' trust
+facts are the security review's component section. Two builds of one
+module are byte-identical (the pair's pin,
+`packages/cli/test/component.test.mjs`).
 
 ### Runbook 2 — the toolchain: the npm packages and the dist-tag law
 

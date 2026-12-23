@@ -50,6 +50,8 @@ export const LIBS_COPY: Copy = {
       "the byte-cursor objects: a `Reader` whose source is a `Bytes`, an `Array[byte]` or any pull function, and a `Writer` over a growable `Bytes`.",
     "lib.tagline.binary/codec":
       "the wire-format kit: LEB128 varints signed and unsigned, tagged fields, COBS byte stuffing and CRC-32 checksum framing, decoding through binary/io's `Reader`.",
+    "lib.tagline.binary/protocol":
+      "the session kit over binary/codec's framing: the pending-request table that matches replies to their requests out of order and times them out by name, and the stream reassembler that rebuilds a framed stream from arbitrary chunks and resynchronizes past damage to its next boundary.",
     "lib.tagline.binary/inflate": "the complete DEFLATE codec, written in rho.",
     "lib.tagline.crypto/crypto": "SHA-256 and SHA-512, their HMACs, and the constant-time byte compare, written in rho.",
     "lib.tagline.decimal/decimal":
@@ -93,6 +95,8 @@ export const LIBS_COPY: Copy = {
       "the host's offline audio graph: open a context, wire oscillators, noise and gains into it, and render the destination mix out as plain f32 samples in `Bytes`.",
     "lib.tagline.web/serial":
       "the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.",
+    "lib.tagline.web/midi":
+      "the host's MIDI devices: open the recorded device session, send messages to its output side, read its recorded answers off the input side, and speak the message law — the channel voice messages and the SysEx envelope, their byte spellings and their range laws — that the Standard MIDI File (web/midi/smf) rides.",
     "lib.tagline.web/webgl":
       "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pinned pixels and state back.",
     "lib.tagline.web/webcodecs":
@@ -117,6 +121,23 @@ export const LIBS_COPY: Copy = {
       "the quaternion: the rotation carrier that never gimbal-locks, its operators, and the identity and axis-angle constructors.",
     "lib.tagline.graphics/linalg/transform":
       "the transform constructors: translate, scale, the three rotation axes, the euler and axis-angle builders, lookAt, perspective, ortho, and the quaternion and Mat3 conversions.",
+
+    "libs.deferred.title": "Deferred, recorded with the reason",
+    "libs.deferred.lede":
+      "The host APIs and codec shapes named in the roadmap's item 108 that the first release did not take. Each is recorded here with its reason; each returns as its own item when a program asks for it.",
+    "libs.deferred.reason.schema-codecs":
+      "a schema producing the rho encoder/decoder and the TypeScript types is a code generator, not a library unit — it wants its own design pass.",
+    "libs.deferred.reason.web-hosts":
+      "the Bluetooth attribute layouts and the HID report descriptors are recorded device grammars of their own — each host returns over its own extern group with the replay discipline where a recording exists.",
+    "libs.deferred.reason.binary-hosts":
+      "binary WebSocket/WebTransport frames ride the transport's own handshake and lifecycle — the replay discipline needs a recording shape of its own first.",
+    "libs.deferred.reason.fs-access": "streaming files from the File System Access API wants the fs seam's WASI tiers, not a web module alone.",
+    "libs.deferred.reason.compression":
+      "the browser's compression streams over the recorded replay engine — binary/inflate already decodes the byte law; the host seam returns when a program asks for it.",
+    "libs.deferred.reason.web-crypto":
+      "Web Crypto where the host is faster — the pure-rho crypto unit carries the byte law today, and the host group returns as its own item.",
+    "libs.deferred.reason.structured-clone":
+      "structured clone for IndexedDB rides the host's own value grammar — it returns over its own extern group.",
   },
 
   zh: {
@@ -147,6 +168,8 @@ export const LIBS_COPY: Copy = {
       "字节游标对象：源为 `Bytes`、`Array[byte]` 或任意拉取函数的 `Reader`，以及架在可增长 `Bytes` 之上的 `Writer`。",
     "lib.tagline.binary/codec":
       "线格式工具箱：带符号与无符号的 LEB128 varint、带标签字段、COBS 字节填充与 CRC-32 校验和成帧，解码骑在 binary/io 的 `Reader` 上。用 rho 写成。",
+    "lib.tagline.binary/protocol":
+      "架在 binary/codec 成帧之上的会话工具箱：把回复按序号错序匹配、按名字超时的待决请求表，以及从任意分块重建帧流、在损坏之后重新同步到下一边界的流重组器。",
     "lib.tagline.binary/inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "lib.tagline.crypto/crypto": "SHA-256 与 SHA-512、它们的 HMAC，以及常数时间字节比较，用 rho 写成。",
     "lib.tagline.decimal/decimal":
@@ -186,6 +209,8 @@ export const LIBS_COPY: Copy = {
       "经 rho_canvas extern 打开的宿主二维画布：开一块离屏画布，填充与描边矩形，并在所述生命周期规则下把 ImageData 作为普通 `Bytes` 双向搬运——`rho run` 上是确定性软件画布，worker 里是真正的 OffscreenCanvas。",
     "lib.tagline.web/webaudio": "宿主的离线音频图——源、增益与渲染出的目标混音，用 rho 包成。",
     "lib.tagline.web/serial": "宿主的串行端口：按线路设置打开端口，写请求帧，读回答，驱动 DTR/RTS/break 信号线。",
+    "lib.tagline.web/midi":
+      "宿主的 MIDI 设备：打开录制的设备会话，向输出侧发送消息，从输入侧读回答，并说出消息法则——通道语音消息与 SysEx 包络、它们的字节拼写与范围法则——标准 MIDI 文件骑在其上。",
     "lib.tagline.web/webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并读回钉住的像素与状态。",
     "lib.tagline.web/webcodecs":
       "视频帧的进出：用 rho 内存构建帧——尺寸、步长、像素格式与 64 位微秒时间戳在构造时声明，读回平面字节，查看 i420 帧的 YUV 平面，经严格持有权的池回收帧，运行顺序的解码 -> 处理 -> 编码管线，通过录制好的编码器编码。",
@@ -209,5 +234,22 @@ export const LIBS_COPY: Copy = {
       "the quaternion: the rotation carrier that never gimbal-locks, its operators, and the identity and axis-angle constructors.",
     "lib.tagline.graphics/linalg/transform":
       "the transform constructors: translate, scale, the three rotation axes, the euler and axis-angle builders, lookAt, perspective, ortho, and the quaternion and Mat3 conversions.",
+
+    "libs.deferred.title": "已延期，连同原因一并记录",
+    "libs.deferred.lede":
+      "路线图第 108 项点名、但首个版本未收下的宿主 API 与编解码形态。每一项连同原因记录在此；当有程序需要时，各自作为独立条目回归。",
+    "libs.deferred.reason.schema-codecs":
+      "由 schema 生成 rho 编解码器与 TypeScript 类型的是代码生成器，不是库单元——它需要自己的一次设计。",
+    "libs.deferred.reason.web-hosts":
+      "Bluetooth 属性布局与 HID 报告描述符各自是一门录制的设备语法——每个宿主带着自己的 extern 组回归，存在录制的地方遵循重放纪律。",
+    "libs.deferred.reason.binary-hosts":
+      "二进制 WebSocket/WebTransport 帧骑在传输自身的握手与生命周期上——重放纪律需要先有自己的录制形态。",
+    "libs.deferred.reason.fs-access": "从 File System Access API 流式读文件需要 fs 缝隙的 WASI 层级，而不只是一个 web 模块。",
+    "libs.deferred.reason.compression":
+      "浏览器压缩流骑在录制的重放引擎上——字节法则 binary/inflate 已经解码；有程序需要时宿主缝隙回归。",
+    "libs.deferred.reason.web-crypto":
+      "宿主更快的 Web Crypto——纯 rho 的 crypto 单元今天承载字节法则；宿主组作为独立条目回归。",
+    "libs.deferred.reason.structured-clone":
+      "面向 IndexedDB 的 structured clone 骑在宿主自身的值语法上——它带着自己的 extern 组回归。",
   },
 };

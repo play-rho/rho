@@ -219,6 +219,7 @@ import {
   TRAP_KIND_ASSERT,
   TRAP_KIND_BOUNDARY_SPAN,
   TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_EXTERN_BOUND,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_MAP_MUTATED,
@@ -497,6 +498,9 @@ function expectedOf(value: RhoAbiValueType): string {
     const ret = value.result === undefined ? "void" : expectedOf(value.result);
     return `a function of (${parts.join(", ")}) => ${ret}`;
   }
+  if (value.kind === "extern-handle") {
+    return `a ${value.name} host object (an opaque ${value.ns} handle)`;
+  }
   // The byte kinds (bytes, array-byte): the byte views over the right
   // element type — the same phrase the runtime walk's table names, so a
   // composite field and a top-level parameter refuse with the same words.
@@ -546,6 +550,12 @@ function checkExpr(
     return SCALAR_CHECKS[value.name ?? ""]?.(arg);
   }
   if (value.kind === "string") return `typeof ${arg} === "string"`;
+  if (value.kind === "extern-handle") {
+    // An extern handle is the host's own object (item 80): anything
+    // reference-shaped passes — the module names no fields, the object's
+    // face is the host's.
+    return `(${arg} !== null && ${arg} !== undefined && (typeof ${arg} === "object" || typeof ${arg} === "function"))`;
+  }
   // The byte kinds: every ArrayBufferView over the right element type —
   // the unsigned 8-bit views and DataView (byte granularity). An Int8Array
   // is the WRONG element type (signed) and stays refused, like every view
@@ -713,6 +723,9 @@ function descExpected(value: RhoAbiValueType): string {
   if (value.kind === "set") {
     return `a Set whose elements are each ${descExpected(value.elem)}`;
   }
+  if (value.kind === "extern-handle") {
+    return `a ${value.name} host object (the module holds it as an opaque ${value.ns} handle; the same object you passed in answers identity)`;
+  }
   return "a value this module's boundary table maps";
 }
 
@@ -854,6 +867,21 @@ function descNode(value: RhoAbiValueType): unknown {
     // The fn kind: the callable the wrapper builds — no shape walk, the
     // descriptor carries only the expected-phrase the refusals name.
     return { k: "fn", x: descExpected(value) };
+  }
+  if (value.kind === "extern-handle") {
+    // The extern-handle kind (item 80): the host table's row answers the
+    // reads — the descriptor carries the door facts (the materialization
+    // tag and namespace rank the alloc_obj + writes need) and the refusal
+    // phrase.
+    return {
+      k: "extern-handle",
+      n: value.name,
+      s: value.size,
+      t: value.tag,
+      ns: value.ns,
+      nsi: value.nsIndex,
+      x: descExpected(value),
+    };
   }
   return {
     k: "result",
@@ -1311,6 +1339,8 @@ class CompositeTsTypes {
   private readonly byKey = new Map<string, string>();
   /** The `export interface`/`export type` lines, in first-use order. */
   readonly decls: string[] = [];
+  /** The opaque handle interfaces (item 80): one named empty face per declared class. */
+  readonly namedInterfaces = new Set<string>();
   /** True once a Result-shaped value crossed (the error class is emitted). */
   hasResult = false;
 
@@ -1459,6 +1489,15 @@ class CompositeTsTypes {
       // The callable the wrapper builds: the invoke-set parameters in
       // order, the result (unit reads void) — rhoValueTsType's fn row.
       return rhoValueTsType(value) ?? "unknown";
+    }
+    if (value.kind === "extern-handle") {
+      // An opaque host handle (item 80): the declaration's own nominal
+      // interface — the module stores and passes the value, the object's
+      // usable face is the host's own. One empty interface per declared
+      // name, emitted beside the other named shapes.
+      const name = this.typeClassName(value.name, value, "obj");
+      this.namedInterfaces.add(name);
+      return name;
     }
     // result: the Err arm rides the module's error class, its payload the type arg.
     // (A parameter's Err arm is handed back as a value — the parameter side's
@@ -1748,6 +1787,9 @@ export function generateGlueDeclarations(
       "// variants are their name strings), Option as `T | null`, and a Result's Err",
     );
     lines.push(`// arm as the ${names.error} class below.`);
+    for (const name of types.namedInterfaces) {
+      lines.push(`export interface ${name} {}`);
+    }
     lines.push(...types.decls);
     if (types.hasResult) {
       lines.push(
@@ -2564,12 +2606,16 @@ export function generateGlue(
         | "array-ref"
         | "map"
         | "set"
-        | "handle";
+        | "handle"
+        | "extern-handle";
     };
   }
-  /** True when the value crosses as ONE pointer the shape records describe (the shape kinds, the collections, and the handle face's kind). */
+  /** True when the value crosses as ONE pointer the shape records describe (the shape kinds, the collections, and both handle kinds). */
   const isShapeValue = (value: RhoAbiValueType): boolean =>
-    isObjectValue(value) || isCollectionValue(value) || value.kind === "handle";
+    value.kind === "handle" ||
+    value.kind === "extern-handle" ||
+    isObjectValue(value) ||
+    isCollectionValue(value);
   const compositeInfo = new Map<string, CompositeInfo>();
   /** The import side's composite parameters — and, on a `throws` row, its composite RESULT — keyed "module.field". */
   const importCompositeInfo = new Map<
@@ -3350,6 +3396,14 @@ export function generateGlue(
           callArgs.push(`t${i}`);
           return;
         }
+        if (param.kind === "extern-handle") {
+          // The extern handle crosses IN as the module object's pointer;
+          // the id word resolves to the host object the table holds.
+          const desc = JSON.stringify({ n: param.name, x: expectedOf(param) });
+          emit(`      const t${i} = __externHandleIn(${arg}, ${desc});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
         if (param.kind === "scalar") {
           callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
           return;
@@ -3425,6 +3479,26 @@ export function generateGlue(
         emit("      return r ? 1 : 0;");
       } else if (result.kind === "scalar") {
         emit(`      return ${call};`);
+      } else if (result.kind === "extern-handle") {
+        // The host answers the door with the object; the module receives
+        // its materialized handle (one table reference per crossing — the
+        // drop walk's release pays it back). The refusal names the door
+        // first, like every result refusal: the TypeError here means the
+        // BINDING answered off-law, and the caller reads the door's name.
+        const desc = JSON.stringify({
+          n: result.name,
+          s: result.size,
+          t: result.tag,
+          ns: result.ns,
+          nsi: result.nsIndex,
+          x: expectedOf(result),
+        });
+        const refusal = `${imp.module}.${imp.name}: the result must be ${expectedOf(result)}`;
+        emit(`      const r = ${call};`);
+        emit(
+          `      if (r === null || r === undefined || (typeof r !== "object" && typeof r !== "function")) throw new TypeError(${JSON.stringify(refusal)});`,
+        );
+        emit(`      return __externHandleOut(r, ${desc});`);
       } else if (result.kind === "string") {
         emit(`      return __codec.storeString(${key}, ${call});`);
       } else {
@@ -3616,6 +3690,24 @@ export function generateGlue(
   // the interrupt registration refuses by name on every host. A host
   // table for the namespace replaces the group wholesale.
   const hasProcImports = importPairs.some(([m]) => m === "rho_process");
+  // The extern-handle machinery (item 80): one row when any signature
+  // carries the kind — the host table (id -> { obj, count }), the two
+  // crossing helpers (materialize on the way in, resolve on the way out),
+  // and the release the module's `rho.js_release` import lands on. The id
+  // space is this instance's own (a monotonic counter): a stale id can
+  // never alias a fresh row, and the count the release answers is the pin.
+  const hasExternHandles =
+    abi.imports.some(
+      (imp) =>
+        imp.params.some((p) => p.kind === "extern-handle") ||
+        imp.result?.kind === "extern-handle",
+    ) ||
+    abi.exports.some(
+      (e) =>
+        e.kind === "fn" &&
+        (e.params.some((p) => p.kind === "extern-handle") ||
+          e.result?.kind === "extern-handle"),
+    );
   if (hasProcImports) {
     emit("  let PROC_CANCELLED = false;");
     emit("  const PROC_FNS = {");
@@ -3630,6 +3722,67 @@ export function generateGlue(
     emit('      refused.name = "RhoRefused";');
     emit("      throw refused;");
     emit("    },");
+    emit("  };");
+    emit("");
+  }
+  if (hasExternHandles) {
+    emit(
+      "  // The extern-handle door's shell allocator: the module exports it for",
+    );
+    emit("  // every object-shaped boundary (the exportsurface law), so a");
+    emit(
+      "  // signature carrying one can always name it. Lazy — M exists after",
+    );
+    emit("  // the instantiate, the first call is a crossing.");
+    emit("  const __ALLOC_OBJ = (s, t) => M.rho_abi_alloc_obj(s, t);");
+    emit(
+      "  // The host object table (item 80): one entry per crossing-in, the",
+    );
+    emit("  // count mirroring the module-side references exactly (one per");
+    emit(
+      "  // materialization, one per drop). A host GC sees the object exactly",
+    );
+    emit("  // as long as rho does.");
+    emit("  const __externHandles = new Map();");
+    emit("  let __nextExternHandleId = 1;");
+    emit("  const __externHandleOut = (obj, d) => {");
+    emit(
+      '    if (obj === null || obj === undefined || (typeof obj !== "object" && typeof obj !== "function")) {',
+    );
+    emit("      throw new TypeError(`the handle value must be ${d.x}`);");
+    emit("    }");
+    emit("    let id = 0;");
+    emit(
+      "    for (const [k, row] of __externHandles) { if (row.obj === obj) { id = k; break; } }",
+    );
+    emit(
+      "    if (id === 0) { id = __nextExternHandleId++; __externHandles.set(id, { obj, count: 0 }); }",
+    );
+    emit("    const row = __externHandles.get(id);");
+    emit("    row.count += 1;");
+    emit("    const ptr = __ALLOC_OBJ(d.s, d.t);");
+    emit("    const v = V();");
+    emit("    v.view.setUint32(ptr + 12, d.nsi, true);");
+    emit("    v.view.setInt32(ptr + 16, id, true);");
+    emit("    return ptr;");
+    emit("  };");
+    emit("  const __externHandleIn = (ptr, d) => {");
+    emit("    const { view } = V();");
+    emit("    const id = view.getInt32(ptr + 16, true);");
+    emit("    const row = __externHandles.get(id);");
+    emit("    if (row === undefined) {");
+    emit(
+      "      throw new Error(`the module handed back an unknown ${d.n} handle (id ${id}) — the host table has no such entry`);",
+    );
+    emit("    }");
+    emit("    return row.obj;");
+    emit("  };");
+    emit("  const __externHandleRelease = (id) => {");
+    emit("    const row = __externHandles.get(id);");
+    emit("    if (row === undefined) return __externHandles.size;");
+    emit("    row.count -= 1;");
+    emit("    if (row.count <= 0) __externHandles.delete(id);");
+    emit("    return __externHandles.size;");
     emit("  };");
     emit("");
   }
@@ -3778,6 +3931,28 @@ export function generateGlue(
     emit("        }");
     emit("        imports.rho_process[field] = fallback;");
     emit("      }");
+  }
+  if (hasExternHandles) {
+    emit('    } else if (module === "rho" && field === "js_release") {');
+    emit(
+      "      // The handles' release door (item 80): the drop walk's branch",
+    );
+    emit(
+      "      // answers it with the dying handle's id — the entry's module-side",
+    );
+    emit(
+      "      // count decrements, at zero the host drops its strong reference",
+    );
+    emit(
+      "      // (a later GC collects the object), and the answer is the table's",
+    );
+    emit(
+      "      // live entries. An unknown id answers the count unchanged: the",
+    );
+    emit("      // release is idempotent, exactly like the closure door's.");
+    emit("      imports.rho = imports.rho ?? {};");
+    emit("      imports.rho.js_release = __externHandleRelease;");
+    emit("      continue;");
   }
   emit("    } else {");
   emit(
@@ -4116,6 +4291,21 @@ export function generateGlue(
     emit(
       `      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`,
     );
+    emit(`      case ${TRAP_KIND_EXTERN_BOUND}: {`);
+    emit(
+      `        // An optional extern's unbound-call guard: the record's message`,
+    );
+    emit(
+      `        // words carry the declaration's pool literal naming the extern.`,
+    );
+    emit(`        const p = view.getUint32(${TRAP_RECORD_ADDR} + 16, true);`);
+    emit(`        const l = view.getUint32(${TRAP_RECORD_ADDR} + 20, true);`);
+    emit(
+      `        const msg = p > 0 && l > 0 ? __DEC.decode(V().bytes.subarray(p, p + l)) : undefined;`,
+    );
+    emit(`        what = msg ?? "unbound optional extern";`);
+    emit(`        break;`);
+    emit(`      }`);
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
     emit(`    const at = offset > 0 ? __LOC(offset) : undefined;`);
@@ -4318,6 +4508,21 @@ export function generateGlue(
     emit(
       `      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`,
     );
+    emit(`      case ${TRAP_KIND_EXTERN_BOUND}: {`);
+    emit(
+      `        // An optional extern's unbound-call guard: the record's message`,
+    );
+    emit(
+      `        // words carry the declaration's pool literal naming the extern.`,
+    );
+    emit(`        const p = view.getUint32(${TRAP_RECORD_ADDR} + 16, true);`);
+    emit(`        const l = view.getUint32(${TRAP_RECORD_ADDR} + 20, true);`);
+    emit(
+      `        const msg = p > 0 && l > 0 ? new TextDecoder().decode(V().bytes.subarray(p, p + l)) : undefined;`,
+    );
+    emit(`        what = msg ?? "unbound optional extern";`);
+    emit(`        break;`);
+    emit(`      }`);
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
     emit(`    return { text: what };`);
@@ -5049,6 +5254,22 @@ export function generateGlue(
         compositePtrs.set(i, `b${i}`);
         return;
       }
+      if (param.kind === "extern-handle") {
+        // The extern handle materializes at the encode step (the table
+        // keeps one reference per crossing; the module object carries the
+        // id). The pointer joins the call arguments directly.
+        const desc = JSON.stringify({
+          n: param.name,
+          s: param.size,
+          t: param.tag,
+          ns: param.ns,
+          nsi: param.nsIndex,
+          x: expectedOf(param),
+        });
+        emit(`    const b${i} = __externHandleOut(arg${i}, ${desc});`);
+        compositePtrs.set(i, `b${i}`);
+        return;
+      }
       if (param.kind === "scalar") return;
       const encoded = `b${i}`;
       if (param.kind === "string") {
@@ -5207,279 +5428,284 @@ export function generateGlue(
       emit(
         `    return __rhoAsyncWatch(${asyncRow.ordinal}, frame, ${JSON.stringify(kindTag)});`,
       );
-    } else {
-      if (flatResult !== undefined) {
-        // The flat wire's result: the module's thunk read the object out slot
-        // by slot, released it, and returned the slots — the wasm multi-value
-        // answer arrives as one JS array (a single-slot group as the value
-        // itself, normalized here). The tag law is the module's to enforce
-        // (the thunk checked it in wasm); the wrapper still refuses a tag
-        // outside the declared set rather than reading one of the arms.
-        emit(`    const r = ${call};`);
-        emit("    const s = Array.isArray(r) ? r : [r];");
-        if (flatResult.kind === "struct") {
-          const fields = flatResult.fields.map(
-            (f, j) =>
-              `${JSON.stringify(f.name)}: ${flatConvResult(f.scalar, `s[${j}]`)}`,
-          );
-          emit(`    return { ${fields.join(", ")} };`);
-        } else {
-          flatResult.variants.forEach((v, vi) => {
-            const words: string[] = [];
-            for (let j = 0; j < v.payloads.length; j++) {
-              words.push(flatConvResult(v.payloads[j]!.scalar, `s[${j + 1}]`));
-            }
-            const value =
-              v.payloads.length === 0
-                ? JSON.stringify(v.name)
-                : `{ tag: ${JSON.stringify(v.name)}, ${v.payloads.map((_, j) => `f${j}: ${words[j]}`).join(", ")} }`;
-            emit(`    if (s[0] === ${vi}) return ${value};`);
-          });
-          emit(
-            `    throw new Error("rho ${flatResult.kind === "enum" ? flatResultEnumName : "enum"}: variant tag " + s[0] + " is outside the declared set — refused at export '${exp.name}'");`,
-          );
-        }
-      } else if (resultInfo !== undefined && resultInfo.kind === "handle") {
-        // A HANDLE result (the handle wave): the returned pointer wraps LIVE —
-        // the instance owns the reference from here (the held-longer class),
-        // so nothing is released and the finalizer is the fallback release.
-        // The instance joins the module's live-handle table (the wrap does).
-        emit(`    const r = ${call};`);
-        emit(`    return readObj(${resultInfo.name}, r);`);
-      } else if (resultInfo !== undefined) {
-        // A composite result is read through its shape record, then the root
-        // object is released once — the module's disposal walk frees the
-        // nested objects with it. The span law runs first: the pointer the
-        // module handed back must hold the whole object the shape's own size
-        // names, checked before the first byte moves, naming the export.
-        // A Result throws on the Err tag (payload converted first, release
-        // before the throw: no leak on either arm) — under the tag law: the
-        // high half carries exactly Ok (0) or Err (1), and any other word
-        // refuses naming it instead of silently reading as either arm.
-        // The section guarantees a shape-backed result here (the composite
-        // boundary kinds carry `size`); the narrow spells it for the checker.
-        const shape = exp.result!;
-        const shownName =
-          shape.kind === "struct" ||
-          shape.kind === "enum" ||
-          shape.kind === "tuple"
-            ? shape.name
-            : shape.kind === "option"
-              ? "Option"
-              : shape.kind === "result"
-                ? "Result"
-                : shape.kind;
-        const what = JSON.stringify(
-          `${exp.name}: the returned ${shownName} object at `,
+    } else if (flatResult !== undefined) {
+      // The flat wire's result: the module's thunk read the object out slot
+      // by slot, released it, and returned the slots — the wasm multi-value
+      // answer arrives as one JS array (a single-slot group as the value
+      // itself, normalized here). The tag law is the module's to enforce
+      // (the thunk checked it in wasm); the wrapper still refuses a tag
+      // outside the declared set rather than reading one of the arms.
+      emit(`    const r = ${call};`);
+      emit("    const s = Array.isArray(r) ? r : [r];");
+      if (flatResult.kind === "struct") {
+        const fields = flatResult.fields.map(
+          (f, j) =>
+            `${JSON.stringify(f.name)}: ${flatConvResult(f.scalar, `s[${j}]`)}`,
         );
-        const spanBytes = shapeSpanBytes(shape);
-        if (resultInfo.kind === "result") {
-          // The export's Result mode ([web.results]): the default throws the
-          // RhoError on the Err tag; a "value" export answers the union
-          // `{ ok: true, value } | { ok: false, error }` — the Err arm riding
-          // the SAME RhoError carrier (`error.payload` is the converted Err
-          // value), so an expected failure reads as a value while the
-          // boundary's own TypeError (a caller mistake, thrown before the
-          // module runs) stays on the throw channel, the two distinguishable
-          // by instanceof without parsing a message. Both arms release the
-          // result object first: no leak on either side.
-          const valueMode = resultValues.has(exp.name);
-          emit(`    const r = ${call};`);
-          emit("    const { view: rv, size: rs } = V();");
-          emit(`    checkSpan(rs, r, ${spanBytes}, ${what} + r);`);
-          emit("    const tag = rv.getUint32(r + 8, true) >>> 16;");
-          emit("    if (tag === 1) {");
-          emit(
-            `      const payload = readSlot(${resultInfo.name}.err, r, ${resultInfo.name}.ero);`,
-          );
-          emit("      FREE(r);");
-          if (valueMode) {
-            emit(
-              `      return { ok: false, error: new ${names.error}(payload) };`,
-            );
-          } else {
-            emit(`      throw new ${names.error}(payload);`);
+        emit(`    return { ${fields.join(", ")} };`);
+      } else {
+        flatResult.variants.forEach((v, vi) => {
+          const words: string[] = [];
+          for (let j = 0; j < v.payloads.length; j++) {
+            words.push(flatConvResult(v.payloads[j]!.scalar, `s[${j + 1}]`));
           }
-          emit("    }");
-          emit("    if (tag !== 0) {");
+          const value =
+            v.payloads.length === 0
+              ? JSON.stringify(v.name)
+              : `{ tag: ${JSON.stringify(v.name)}, ${v.payloads.map((_, j) => `f${j}: ${words[j]}`).join(", ")} }`;
+          emit(`    if (s[0] === ${vi}) return ${value};`);
+        });
+        emit(
+          `    throw new Error("rho ${flatResult.kind === "enum" ? flatResultEnumName : "enum"}: variant tag " + s[0] + " is outside the declared set — refused at export '${exp.name}'");`,
+        );
+      }
+    } else if (resultInfo !== undefined && resultInfo.kind === "handle") {
+      // A HANDLE result (the handle wave): the returned pointer wraps LIVE —
+      // the instance owns the reference from here (the held-longer class),
+      // so nothing is released and the finalizer is the fallback release.
+      // The instance joins the module's live-handle table (the wrap does).
+      emit(`    const r = ${call};`);
+      emit(`    return readObj(${resultInfo.name}, r);`);
+    } else if (resultInfo !== undefined) {
+      // A composite result is read through its shape record, then the root
+      // object is released once — the module's disposal walk frees the
+      // nested objects with it. The span law runs first: the pointer the
+      // module handed back must hold the whole object the shape's own size
+      // names, checked before the first byte moves, naming the export.
+      // A Result throws on the Err tag (payload converted first, release
+      // before the throw: no leak on either arm) — under the tag law: the
+      // high half carries exactly Ok (0) or Err (1), and any other word
+      // refuses naming it instead of silently reading as either arm.
+      // The section guarantees a shape-backed result here (the composite
+      // boundary kinds carry `size`); the narrow spells it for the checker.
+      const shape = exp.result!;
+      const shownName =
+        shape.kind === "struct" ||
+        shape.kind === "enum" ||
+        shape.kind === "tuple"
+          ? shape.name
+          : shape.kind === "option"
+            ? "Option"
+            : shape.kind === "result"
+              ? "Result"
+              : shape.kind;
+      const what = JSON.stringify(
+        `${exp.name}: the returned ${shownName} object at `,
+      );
+      const spanBytes = shapeSpanBytes(shape);
+      if (resultInfo.kind === "result") {
+        // The export's Result mode ([web.results]): the default throws the
+        // RhoError on the Err tag; a "value" export answers the union
+        // `{ ok: true, value } | { ok: false, error }` — the Err arm riding
+        // the SAME RhoError carrier (`error.payload` is the converted Err
+        // value), so an expected failure reads as a value while the
+        // boundary's own TypeError (a caller mistake, thrown before the
+        // module runs) stays on the throw channel, the two distinguishable
+        // by instanceof without parsing a message. Both arms release the
+        // result object first: no leak on either side.
+        const valueMode = resultValues.has(exp.name);
+        emit(`    const r = ${call};`);
+        emit("    const { view: rv, size: rs } = V();");
+        emit(`    checkSpan(rs, r, ${spanBytes}, ${what} + r);`);
+        emit("    const tag = rv.getUint32(r + 8, true) >>> 16;");
+        emit("    if (tag === 1) {");
+        emit(
+          `      const payload = readSlot(${resultInfo.name}.err, r, ${resultInfo.name}.ero);`,
+        );
+        emit("      FREE(r);");
+        if (valueMode) {
           emit(
-            `      throw new Error("rho Result: variant tag " + tag + " is outside the declared set (0 Ok, 1 Err) — refused at export '${exp.name}'");`,
+            `      return { ok: false, error: new ${names.error}(payload) };`,
           );
-          emit("    }");
-          emit(
-            `    const out = readSlot(${resultInfo.name}.ok, r, ${resultInfo.name}.oko);`,
-          );
-          emit("    FREE(r);");
-          if (valueMode) {
-            emit("    return { ok: true, value: out };");
-          } else {
-            emit("    return out;");
-          }
         } else {
-          emit(`    const r = ${call};`);
-          emit("    const { size: rs } = V();");
-          emit(`    checkSpan(rs, r, ${spanBytes}, ${what} + r);`);
-          emit(`    const out = readObj(${resultInfo.name}, r);`);
-          emit("    FREE(r);");
-          emit("    return out;");
+          emit(`      throw new ${names.error}(payload);`);
         }
-      } else if (!richResult) {
-        if (
-          exp.result !== undefined &&
-          exp.result.kind === "scalar" &&
-          exp.result.name === "char" &&
-          charString
-        ) {
-          // A char in the string mapping converts back to a one-character
-          // string; a value outside the scalar range reads as U+FFFD, the same
-          // non-fatal law the string decode has (only a hand-built module can
-          // produce one — rho's own char law keeps its values scalar).
-          emit(`    const cp = ${call};`);
-          emit(
-            `    return cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : "\\uFFFD";`,
-          );
-        } else if (
-          exp.result !== undefined &&
-          exp.result.kind === "scalar" &&
-          exp.result.name === "bool"
-        ) {
-          // A bool rides a wasm i32; expose the boolean the declarations spell.
-          emit(`    return ${call} !== 0;`);
+        emit("    }");
+        emit("    if (tag !== 0) {");
+        emit(
+          `      throw new Error("rho Result: variant tag " + tag + " is outside the declared set (0 Ok, 1 Err) — refused at export '${exp.name}'");`,
+        );
+        emit("    }");
+        emit(
+          `    const out = readSlot(${resultInfo.name}.ok, r, ${resultInfo.name}.oko);`,
+        );
+        emit("    FREE(r);");
+        if (valueMode) {
+          emit("    return { ok: true, value: out };");
         } else {
-          emit(`    return ${call};`);
+          emit("    return out;");
         }
       } else {
-        // A rich result is the object's pointer; its length sits in the
-        // header at +12 (the one offset every boundary shape shares). The
-        // span law runs before the first byte moves: the object header and
-        // the payload span the header names are checked against the memory's
-        // size, the refusal naming the export and the numbers — a corrupt
-        // length never truncates silently and never throws the engine's bare
-        // RangeError. In view mode the payload is NOT copied out and the
-        // object is NOT released: the host reads it through a real typed
-        // array over module memory and releases the object with
-        // release(view). Views are refreshed after the call, which may have
-        // grown memory, so the view is always created over the buffer
-        // current at the call's end.
         emit(`    const r = ${call};`);
-        if (exp.result!.kind === "string") {
-          emit("    const { view: rv, bytes: rb, size: rs } = V();");
-          emit(
-            `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned string object at `)} + r);`,
-          );
-          emit("    const len = rv.getUint32(r + 12, true);");
-          emit(
-            `    checkSpan(rs, r + 24, len, ${JSON.stringify(`${exp.name}: the returned string's payload`)});`,
-          );
-          emit(
-            "    const text = DEC.decode(rb.subarray(r + 24, r + 24 + len));",
-          );
-          emit("    FREE(r);");
-          emit("    return text;");
-        } else if (conf?.result === true) {
-          // Zero-copy view mode: the payload region of the host-owned result
-          // object, no copy out, no release — release(view) frees it. A view
-          // is valid until a call that may grow memory (a growth detaches it)
-          // or until its release. The view's shape is the payload's own law:
-          // byte-packed Bytes and Array[byte] hand a Uint8Array over the
-          // region (one byte per element), a typed scalar array hands the
-          // exact class at its slot width — Int32Array, BigInt64Array,
-          // Float32Array, Float64Array, and Uint32Array for the char code
-          // points (the allocator's data buffers are 8-byte aligned, so every
-          // slot width views legal); Array[bool] cannot view and the config
-          // refuses it, so this branch never sees one. A packed-element array
-          // views as a Uint8Array of len * size bytes — the stride is the
-          // element's packed size the result's own record carries.
-          const viewCtor = VIEW_RESULT_CTORS[exp.result!.kind]!;
-          const packedView = exp.result!.kind === "array-packed";
-          const unit = packedView
-            ? (exp.result! as { size: number }).size
-            : VIEW_SLOT_WIDTH[exp.result!.kind]!;
-          const viewLen = packedView ? `len * ${unit}` : "len";
-          emit("    const { view: rv, size: rs } = V();");
-          emit(
-            `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind} object at `)} + r);`,
-          );
-          emit("    const len = rv.getUint32(r + 12, true);");
-          emit("    const data = rv.getUint32(r + 20, true);");
-          emit(
-            `    checkSpan(rs, data, len * ${unit}, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind}'s payload`)});`,
-          );
-          emit(
-            `    const out = new ${viewCtor}(MEM.buffer, data, ${viewLen});`,
-          );
-          emit("    VIEWS.set(out, r);");
-          emit("    return out;");
-        } else if (exp.result !== undefined && isArrayValue(exp.result)) {
-          // Copy mode for a typed scalar array, the default: the elements
-          // gather out of the region the result object owns — element i at
-          // data + width*i — into a fresh typed array the HOST owns (a
-          // [web.views] opt-in hands the region itself instead, above), then
-          // the object is released. bool gathers word by word into a plain
-          // boolean[] (no JS boolean typed array — and no view either, the
-          // one array kind the view mode cannot spell).
-          const ctor = ARRAY_ELEM_INFO[exp.result.kind].ctor;
-          const unit = VIEW_SLOT_WIDTH[exp.result.kind]!;
-          emit("    const { view: rv, bytes: rb, size: rs } = V();");
-          emit(
-            `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result.kind} object at `)} + r);`,
-          );
-          emit("    const len = rv.getUint32(r + 12, true);");
-          emit("    const data = rv.getUint32(r + 20, true);");
-          emit(
-            `    checkSpan(rs, data, len * ${unit}, ${JSON.stringify(`${exp.name}: the returned ${exp.result.kind}'s payload`)});`,
-          );
-          if (ctor !== null) {
-            emit(`    const out = new ${ctor}(rb.buffer, data, len).slice();`);
-          } else {
-            emit("    const out = new Array(len);");
-            emit(
-              "    for (let j = 0; j < len; j++) out[j] = rv.getUint32(data + 4 * j, true) !== 0;",
-            );
-          }
-          emit("    FREE(r);");
-          emit("    return out;");
-        } else if (
-          exp.result !== undefined &&
-          exp.result.kind === "array-packed"
-        ) {
-          // Copy mode for a packed-element array, the default: the whole
-          // element region — len elements at the element's packed byte size,
-          // the raw field-by-field encoding — slices out as one fresh
-          // Uint8Array the host owns (the [web.views] opt-in hands the
-          // region itself instead, above); then the object is released.
-          const elemSize = exp.result.size;
-          emit("    const { view: rv, bytes: rb, size: rs } = V();");
-          emit(
-            `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned array object at `)} + r);`,
-          );
-          emit("    const len = rv.getUint32(r + 12, true);");
-          emit("    const data = rv.getUint32(r + 20, true);");
-          emit(
-            `    checkSpan(rs, data, len * ${elemSize}, ${JSON.stringify(`${exp.name}: the returned array's elements`)});`,
-          );
-          emit(
-            "    const out = rb.slice(data, data + len * " + elemSize + ");",
-          );
-          emit("    FREE(r);");
-          emit("    return out;");
+        emit("    const { size: rs } = V();");
+        emit(`    checkSpan(rs, r, ${spanBytes}, ${what} + r);`);
+        emit(`    const out = readObj(${resultInfo.name}, r);`);
+        emit("    FREE(r);");
+        emit("    return out;");
+      }
+    } else if (
+      exp.result !== undefined &&
+      exp.result.kind === "extern-handle"
+    ) {
+      // An extern-handle result (item 80): the module hands back its
+      // object's pointer; the id word resolves through the host table (the
+      // entry lives while any module-side reference does). The table's OWN
+      // reference count is untouched — the host receiving the object holds
+      // its own JS reference, exactly like any return value.
+      emit(`    const r = ${call};`);
+      emit(
+        `    return __externHandleIn(r, ${JSON.stringify({ n: exp.result.name, x: expectedOf(exp.result) })});`,
+      );
+    } else if (!richResult) {
+      if (
+        exp.result !== undefined &&
+        exp.result.kind === "scalar" &&
+        exp.result.name === "char" &&
+        charString
+      ) {
+        // A char in the string mapping converts back to a one-character
+        // string; a value outside the scalar range reads as U+FFFD, the same
+        // non-fatal law the string decode has (only a hand-built module can
+        // produce one — rho's own char law keeps its values scalar).
+        emit(`    const cp = ${call};`);
+        emit(
+          `    return cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : "\\uFFFD";`,
+        );
+      } else if (
+        exp.result !== undefined &&
+        exp.result.kind === "scalar" &&
+        exp.result.name === "bool"
+      ) {
+        // A bool rides a wasm i32; expose the boolean the declarations spell.
+        emit(`    return ${call} !== 0;`);
+      } else {
+        emit(`    return ${call};`);
+      }
+    } else {
+      // A rich result is the object's pointer; its length sits in the
+      // header at +12 (the one offset every boundary shape shares). The
+      // span law runs before the first byte moves: the object header and
+      // the payload span the header names are checked against the memory's
+      // size, the refusal naming the export and the numbers — a corrupt
+      // length never truncates silently and never throws the engine's bare
+      // RangeError. In view mode the payload is NOT copied out and the
+      // object is NOT released: the host reads it through a real typed
+      // array over module memory and releases the object with
+      // release(view). Views are refreshed after the call, which may have
+      // grown memory, so the view is always created over the buffer
+      // current at the call's end.
+      emit(`    const r = ${call};`);
+      if (exp.result!.kind === "string") {
+        emit("    const { view: rv, bytes: rb, size: rs } = V();");
+        emit(
+          `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned string object at `)} + r);`,
+        );
+        emit("    const len = rv.getUint32(r + 12, true);");
+        emit(
+          `    checkSpan(rs, r + 24, len, ${JSON.stringify(`${exp.name}: the returned string's payload`)});`,
+        );
+        emit("    const text = DEC.decode(rb.subarray(r + 24, r + 24 + len));");
+        emit("    FREE(r);");
+        emit("    return text;");
+      } else if (conf?.result === true) {
+        // Zero-copy view mode: the payload region of the host-owned result
+        // object, no copy out, no release — release(view) frees it. A view
+        // is valid until a call that may grow memory (a growth detaches it)
+        // or until its release. The view's shape is the payload's own law:
+        // byte-packed Bytes and Array[byte] hand a Uint8Array over the
+        // region (one byte per element), a typed scalar array hands the
+        // exact class at its slot width — Int32Array, BigInt64Array,
+        // Float32Array, Float64Array, and Uint32Array for the char code
+        // points (the allocator's data buffers are 8-byte aligned, so every
+        // slot width views legal); Array[bool] cannot view and the config
+        // refuses it, so this branch never sees one. A packed-element array
+        // views as a Uint8Array of len * size bytes — the stride is the
+        // element's packed size the result's own record carries.
+        const viewCtor = VIEW_RESULT_CTORS[exp.result!.kind]!;
+        const packedView = exp.result!.kind === "array-packed";
+        const unit = packedView
+          ? (exp.result! as { size: number }).size
+          : VIEW_SLOT_WIDTH[exp.result!.kind]!;
+        const viewLen = packedView ? `len * ${unit}` : "len";
+        emit("    const { view: rv, size: rs } = V();");
+        emit(
+          `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind} object at `)} + r);`,
+        );
+        emit("    const len = rv.getUint32(r + 12, true);");
+        emit("    const data = rv.getUint32(r + 20, true);");
+        emit(
+          `    checkSpan(rs, data, len * ${unit}, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind}'s payload`)});`,
+        );
+        emit(`    const out = new ${viewCtor}(MEM.buffer, data, ${viewLen});`);
+        emit("    VIEWS.set(out, r);");
+        emit("    return out;");
+      } else if (exp.result !== undefined && isArrayValue(exp.result)) {
+        // Copy mode for a typed scalar array, the default: the elements
+        // gather out of the region the result object owns — element i at
+        // data + width*i — into a fresh typed array the HOST owns (a
+        // [web.views] opt-in hands the region itself instead, above), then
+        // the object is released. bool gathers word by word into a plain
+        // boolean[] (no JS boolean typed array — and no view either, the
+        // one array kind the view mode cannot spell).
+        const ctor = ARRAY_ELEM_INFO[exp.result.kind].ctor;
+        const unit = VIEW_SLOT_WIDTH[exp.result.kind]!;
+        emit("    const { view: rv, bytes: rb, size: rs } = V();");
+        emit(
+          `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result.kind} object at `)} + r);`,
+        );
+        emit("    const len = rv.getUint32(r + 12, true);");
+        emit("    const data = rv.getUint32(r + 20, true);");
+        emit(
+          `    checkSpan(rs, data, len * ${unit}, ${JSON.stringify(`${exp.name}: the returned ${exp.result.kind}'s payload`)});`,
+        );
+        if (ctor !== null) {
+          emit(`    const out = new ${ctor}(rb.buffer, data, len).slice();`);
         } else {
-          // Copy mode: the payload is gathered out of the region the result
-          // object owns, then the object is released. A Bytes payload and an
-          // Array[byte] payload are both byte-packed — one contiguous slice.
-          emit("    const { view: rv, bytes: rb, size: rs } = V();");
+          emit("    const out = new Array(len);");
           emit(
-            `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind} object at `)} + r);`,
+            "    for (let j = 0; j < len; j++) out[j] = rv.getUint32(data + 4 * j, true) !== 0;",
           );
-          emit("    const len = rv.getUint32(r + 12, true);");
-          emit("    const data = rv.getUint32(r + 20, true);");
-          emit(
-            `    checkSpan(rs, data, len, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind}'s payload`)});`,
-          );
-          emit("    const out = rb.slice(data, data + len);");
-          emit("    FREE(r);");
-          emit("    return out;");
         }
+        emit("    FREE(r);");
+        emit("    return out;");
+      } else if (
+        exp.result !== undefined &&
+        exp.result.kind === "array-packed"
+      ) {
+        // Copy mode for a packed-element array, the default: the whole
+        // element region — len elements at the element's packed byte size,
+        // the raw field-by-field encoding — slices out as one fresh
+        // Uint8Array the host owns (the [web.views] opt-in hands the
+        // region itself instead, above); then the object is released.
+        const elemSize = exp.result.size;
+        emit("    const { view: rv, bytes: rb, size: rs } = V();");
+        emit(
+          `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned array object at `)} + r);`,
+        );
+        emit("    const len = rv.getUint32(r + 12, true);");
+        emit("    const data = rv.getUint32(r + 20, true);");
+        emit(
+          `    checkSpan(rs, data, len * ${elemSize}, ${JSON.stringify(`${exp.name}: the returned array's elements`)});`,
+        );
+        emit("    const out = rb.slice(data, data + len * " + elemSize + ");");
+        emit("    FREE(r);");
+        emit("    return out;");
+      } else {
+        // Copy mode: the payload is gathered out of the region the result
+        // object owns, then the object is released. A Bytes payload and an
+        // Array[byte] payload are both byte-packed — one contiguous slice.
+        emit("    const { view: rv, bytes: rb, size: rs } = V();");
+        emit(
+          `    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind} object at `)} + r);`,
+        );
+        emit("    const len = rv.getUint32(r + 12, true);");
+        emit("    const data = rv.getUint32(r + 20, true);");
+        emit(
+          `    checkSpan(rs, data, len, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind}'s payload`)});`,
+        );
+        emit("    const out = rb.slice(data, data + len);");
+        emit("    FREE(r);");
+        emit("    return out;");
       }
     }
     emit("    } catch (err) { throw __rhoRethrow(err); }");

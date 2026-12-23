@@ -15,6 +15,8 @@ import { CORE_GLOBAL_NAMES, CORE_PROVIDER_DATA_LIMIT, CORE_REGISTRY_COUNT_ADDR, 
 import { RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { rootHookFamilies } from "./hooksroot.js";
 import { AbiExportEntry, ExportSig, LinkPlan, emitAbiSection } from "./abisection.js";
+import { COMPONENT_RUNTIME_SEEDS } from "./componentruntime.js";
+import { HANDLE_RUNTIME_SEEDS } from "./boundaryfns.js";
 import { buildLinkPlan } from "./linkplan.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
@@ -907,7 +909,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     value.kind === "enum" ||
     value.kind === "option" ||
     value.kind === "result" ||
-    value.kind === "tuple";
+    value.kind === "tuple" ||
+    // An extern handle materializes through the same shell allocator (item
+    // 80): the host builds the [RC][ns][id] object with rho_abi_alloc_obj
+    // and writes the two words, exactly like a host-built struct's shell.
+    // The handle face's kind (code 21) is NOT here — its instance pointer
+    // is forwarded live, never built.
+    value.kind === "extern-handle";
   /** True when a value or anything it reaches carries a table kind (map/set). */
   const reachesTable = (value: RhoAbiValueType): boolean => {
     switch (value.kind) {
@@ -1012,14 +1020,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       hasRichBoundary = true;
       hasRichExternResult = true;
     }
-    // A `throws` extern's auto Result result is a COMPOSITE the boundary's
-    // wrapper builds host-side (the Ok arm and the caught Err arm both go
-    // through `rho_abi_alloc_obj` shells), so its import pulls the shell
-    // allocator beside the plain one — the same law an export's composite
-    // crossing lives by.
-    const extResult =
-      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
-    if (fn.extern?.throws === true && extResult !== undefined && isComposite(extResult)) {
+    // An IMPORT row carrying an object shape (a composite, or a handle —
+    // item 80's [RC][ns][id] record) has the host BUILD the value on the
+    // way in: the shell allocator exports beside the boundary, the same
+    // law an export-side composite keeps (a throws extern's auto Result
+    // result is itself a composite, and rides the same arm).
+    const resultValue = fn.wasmRet === "none" ? undefined : boundaryAbiValue(fn.retType);
+    if (
+      fn.params.some((p) => {
+        const v = boundaryAbiValue(p.type);
+        return v !== undefined && isComposite(v);
+      }) ||
+      (resultValue !== undefined && isComposite(resultValue))
+    ) {
       hasObjBoundary = true;
     }
   }
@@ -1053,6 +1066,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.add("rho_js_release");
     called.add("rho_invoke");
   }
+  // The face runtimes seed whole when the face is on (each list's own header carries the law).
+  if (opts?.component === true) for (const name of COMPONENT_RUNTIME_SEEDS) called.add(name);
+  if ((module.handles?.length ?? 0) > 0) for (const name of HANDLE_RUNTIME_SEEDS) called.add(name);
   if (hasTableBoundary) {
     // The table doors (see wasm/abiwrappers.ts): the fresh-table door and
     // the insert door, plus the borrowed insert family the insert door's
@@ -1242,8 +1258,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.has("rho_print_char");
   const wantsRead = called.has("rho_read_line");
   // A library build has no `_start` wrapper, so a `main` defined in the
-  // source is inert: no proc_exit import may ride on it.
-  const mainFunc = libraryBuild ? undefined : module.funcs.find((fn) => fn.name === "main");
+  // source is inert: no proc_exit import may ride on it. The component face
+  // is the same shape one door over: the injection's run door replaces the
+  // WASI-command face — main's wrapper and its proc_exit import stay off.
+  const mainFunc = libraryBuild || opts?.component === true ? undefined : module.funcs.find((fn) => fn.name === "main");
   // proc_exit is only called by the `_start` wrapper of a status-returning
   // main (i32 or i64); a unit main's wrapper returns to the engine, so a
   // quiet unit-main program imports nothing at all.
@@ -1337,6 +1355,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   // A called optional extern's guard traps through `__rho_trap`.
   if (optionalExterns.some((fn) => called.has(fn.name))) called.add("__rho_trap");
+  // The handles' release import (item 80): one door, module `rho`, field
+  // `js_release` — the drop walk's handle branch answers it with the host
+  // table's id (the entry's module-side count decrements; at zero the host
+  // drops its strong reference and a later GC can collect). An import and
+  // an export may share a spelling: the export `rho_js_release` is the
+  // closure registrations' release (host → module); this import is the
+  // handle release (module → host). Both answer the live count.
+  if ((module.handles?.length ?? 0) > 0) {
+    funcIndices.set("rho.js_release", imports.length);
+    imports.push({ module: "rho", name: "js_release", typeIndex: types.intern([I], [I]) });
+  }
   // The dynamic-core shape's rho.core imports: one entry per importable
   // runtime helper the inclusion set reached, module name `rho.core`, field
   // = the registry name verbatim (the spec names — never shortened), in the
@@ -1852,6 +1881,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       gcShapeInfo.words[patch.wordIndex] = table.length - 1;
     }
   }
+  // rho_invoke's dispatch reads table 0. A module whose surface carries no
+  // fn value creates no slots of its own — the CORE PROVIDER is exactly
+  // that shape — so the filler keeps the dispatch body valid: a dispatch
+  // into an empty table traps, the same filler law the gc hooks keep.
+  if (called.has("rho_invoke") && table.length === 0) {
+    table.push("__rho_live_objects");
+  }
   // The table + element sections' payloads: the closures'/vtables' own
   // funcref table as table 0, the OPTIONAL externs' dispatch table as
   // table 1 (see buildTablePayloads — the two never mix).
@@ -1902,6 +1938,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the wrapped body.
   const exports = buildExportSurface({
     funcIndices,
+    ...(opts?.component === true ? { componentArms: true } : {}),
+    ...(opts?.component === true ? { componentFace: true } : {}),
     hasRichBoundary,
     hasAnnotatedTypeFree,
     hasObjBoundary,

@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0216 for warnings, E0253 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0216 for warnings, E0255 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -127,9 +127,9 @@ describe("diagnostics numbering law", () => {
     // fallback), the comptime evaluation law (E0240 — the compile-time
     // evaluation's refusals), E0241 the binary dependency link surfaces,
     // E0242 the [lib.instantiate] instantiation lists, E0243 the link
-    // door boundary and E0244 the const-generic-argument family (the
-    // const parameter's law), and E0245 the real-time allocation law (the
-    // #[real_time] transitive proof's refusal), and E0246-E0248 the throws
+    // door boundary, E0244 the const-generic-argument family (the const
+    // parameter's law), E0245 the real-time allocation law (the
+    // #[real_time] transitive proof's refusal), E0246-E0248 the throws
     // extern's wrap families (the boundary catch law's double wrap, its
     // optional-dispatch and its unit-return refusals), E0249 the fn-value
     // position family (an fn value crosses OUT only as an extern's
@@ -137,11 +137,13 @@ describe("diagnostics numbering law", () => {
     // signature carries the invoke set within the area bound), E0251 the
     // layout constants' shape family (sizeOf / alignOf / offsetOf asked
     // off the law — a type argument that is not a type name, an arity off
-    // the law, an offsetOf whose field name is not a string literal) and
+    // the law, an offsetOf whose field name is not a string literal),
     // E0252 the worker export's module law (a worker-marked export beside
-    // a required extern), and E0253 the async marks' laws (the await and
-    // registration laws the async surface spells) — so the next family takes
-    // E0254 —
+    // a required extern), E0253 the handle capability law (an extern
+    // handle is a capability: no clone, no export-side mark) and E0254
+    // the extern class member law (one host door per declared shape),
+    // and E0255 the async marks' laws (the await and registration laws
+    // the async surface spells) — so the next family takes E0256 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -168,7 +170,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0217");
-    assert.equal(documented.get("E02"), "E0254");
+    assert.equal(documented.get("E02"), "E0256");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

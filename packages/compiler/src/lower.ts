@@ -229,6 +229,7 @@ export function lowerModule(
           ...(opts?.sourcemap !== undefined ? { sourcemap: opts.sourcemap } : {}),
           ...(opts?.poolBase !== undefined ? { poolBase: opts.poolBase } : {}),
           ...(opts?.strengthDivRem !== undefined ? { strengthDivRem: opts.strengthDivRem } : {}),
+          ...(opts?.panic === true ? { panic: true } : {}),
         } satisfies ReuseLowerOptions)
       : null;
   const lowerer = new LowererFull(
@@ -338,6 +339,12 @@ export function lowerModule(
   }
   funcs.push(...lowerer.hoistedFuncs);
 
+  // The build is complete: every unit has lowered or replayed, so the
+  // session's recorded file hashes, dependency graph and digest become the
+  // next build's dirty-law comparison state. A lowering that throws above
+  // this line never reaches it, leaving the cache at its previous state.
+  session?.finishBuild();
+
   // The debug build's shadow call stack names every frame: intern each
   // lowered function's name as a pool literal (deduplicated — same-string
   // names share one object, and a name that collides with a source literal
@@ -439,11 +446,20 @@ export function lowerModule(
   // heap-shaped constant builds no pool and keeps the exact no-pool layout.
   const constPool = buildConstPool(lowerer);
 
+  // The handle defs (item 80): the namespace table ranks here — the sorted
+  // set of the module's handle namespaces decides each object's namespace
+  // word and the section's edge ranks. A module with no handle declaration
+  // carries no rows.
+  const handleDefs = check.ctx.handleDefs();
+  const handleNsList = [...new Set(handleDefs.map((d) => d.ns))].sort();
+  const handles = handleDefs.map((d) => ({ ...d, nsIndex: handleNsList.indexOf(d.ns) }));
+
   return {
     structs: check.ctx.structDefs(),
     enums: check.ctx.enumDefs(),
     closures: check.ctx.closureDefs(),
     cells: check.ctx.cellDefs(),
+    handles,
     funcs,
     table: lowerer.table,
     ...(lowerer.boundaryThunkNames.length > 0 ? { boundaryThunks: [...lowerer.boundaryThunkNames] } : {}),

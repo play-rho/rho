@@ -1,6 +1,6 @@
 # @rho-libs/binary
 
-The byte-level kit: the pure Bytes Reader/Writer cursors, the wire-format codec (varints, tagged fields, COBS, CRC-32) and the DEFLATE/GZIP inflate.
+The byte-level kit: the pure Bytes Reader/Writer cursors, the wire-format codec (varints, tagged fields, COBS, CRC-32), the session kit (the pending-request table that matches replies out of order and times them out by name, and the stream reassembler that rebuilds a framed stream from arbitrary chunks and resynchronizes past damage) and the DEFLATE/GZIP inflate.
 
 The package ships rho sources at its root: a project depending on it
 with

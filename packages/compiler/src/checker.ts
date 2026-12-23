@@ -18,6 +18,7 @@ import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.j
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
+import { WithExternClass } from "./checker/extern-class.js";
 import { WithConstArgs } from "./checker/const-args.js";
 import { WithComptime } from "./checker/comptime.js";
 import { WithGenMethods } from "./checker/genmethods.js";
@@ -95,8 +96,9 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
-  WithConstArgs(
+  WithExternClass(
   WithComptime(
+  WithConstArgs(
   WithGenMethods(
   WithVariadics(
   WithDefaults(
@@ -127,6 +129,7 @@ const CheckerFull =
   WithAsync(
   WithRealtime(
     Checker,
+  )
   )
   )
   )
@@ -332,6 +335,10 @@ export function checkModule(
     enumCtors: checker.enumCtors,
     patternInfo: checker.patternInfo,
     methodCalls: checker.methodCalls,
+    externClasses: checker.externClasses,
+    handleCalls: checker.handleCalls,
+    handlePropReads: checker.handlePropReads,
+    handlePropWrites: checker.handlePropWrites,
     assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,

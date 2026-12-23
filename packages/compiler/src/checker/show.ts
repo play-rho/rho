@@ -35,8 +35,7 @@ import {
   RhoType,
   SetType,
   StructType,
-  typeName,
-} from "../types.js";
+  typeName, EnumDef } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { resultMainShape } from "./coverage.js";
@@ -137,13 +136,16 @@ return class extends Base {
     if (type.kind === "prim") return type.name !== "unit" && type.name !== "v128";
     if (type.kind === "dyn") return type.traitName === "Show";
     if (type.kind === "weak" || type.kind === "fn" || type.kind === "error") return false;
+    // An opaque handle prints no tree (item 80): the id is the host's, not
+    // the value's face — the print gates refuse and name Show.
+    if (type.kind === "handle") return false;
     if (type.kind === "bytes") return true; // the hex printer needs no condition
     if (type.kind === "array") return this.canShow(type.elem, visiting);
     if (type.kind === "map") return this.canShow(type.key, visiting) && this.canShow(type.val, visiting);
     if (type.kind === "set") return this.canShow(type.elem, visiting);
     const impl = this.methods.get(typeName(type))?.get("show");
     if (impl !== undefined && impl.traitName === "Show") return true;
-    const base = type.def.genericBase;
+    const base = (type.def as { genericBase?: string }).genericBase;
     if (base !== undefined && this.genericTraitImpls.get(base)?.has("Show")) return true;
     const tName = typeName(type);
     if (visiting.has(tName)) return true; // break the recursion; bodies resolve by name
@@ -158,7 +160,7 @@ return class extends Base {
         ok = type.def.fields.every((f) => this.canShow(f.type, visiting));
       }
     } else {
-      ok = type.def.variants.every((v) => v.payloads.every((p) => this.canShow(p, visiting)));
+      ok = (type.def as EnumDef).variants.every((v) => v.payloads.every((p) => this.canShow(p, visiting)));
     }
     visiting.delete(tName);
     return ok;
