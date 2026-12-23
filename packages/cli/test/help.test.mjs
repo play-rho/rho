@@ -113,6 +113,7 @@ const FLAGS = [
   "--extern",
   "--serial-transcripts",
   "--webcodecs-transcripts",
+  "--midi-transcripts",
   "--webgl-transcripts",
   "--webgpu-transcripts",
   "--leak-report",

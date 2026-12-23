@@ -236,20 +236,8 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "the heap statistics' totals on stderr after the run — allocations, deallocations, live objects and bytes, the high-water mark; a trapped run prints too",
       },
       {
-        flag: "--serial-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_serial group replays; without it the recorded farm is empty (every open refuses with no-such-device)",
-      },
-      {
-        flag: "--webcodecs-transcripts",
-        text: "the directory of recorded JSON encoder transcripts the rho_webcodecs group replays; without it the recorded farm is empty (every create refuses with no-such-encoder; frames and pools are unaffected)",
-      },
-      {
-        flag: "--webgl-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_webgl group replays; without it the recorded farm is empty (every create refuses with no-such-context)",
-      },
-      {
-        flag: "--webgpu-transcripts",
-        text: "the directory of recorded JSON transcripts the rho_webgpu group replays; without it the recorded farm is empty (every create refuses with no-such-adapter)",
+        flag: "--serial-transcripts <dir>",
+        text: "the directory of recorded JSON transcripts a recorded host group replays: serial's ports, webcodecs' encoders (--webcodecs-transcripts), webgl's contexts (--webgl-transcripts), webgpu's devices (--webgpu-transcripts), midi's devices (--midi-transcripts); without the flag the recorded farm is empty (every open/create refuses with its no-such condition; frames and pools are unaffected)",
       },
       {
         flag: "--workers <N>",
@@ -275,7 +263,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "Leaks fail the run by default: a main that returns but leaves heap objects alive exits 1, with the leak report — the type and the allocation site per object — printed under the failing line, and the fix note names the weak reference ('Weak.new' / '.upgrade()') that breaks a cycle. '[build] allow-leaks = true' turns the check off (the setting rides the module's rho_abi record, so a prebuilt module keeps its opt-out); a .wasm build without the log reports the bare count.",
-      "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input. The program's argv: the input's name as spelled is args()[0] (std/env's law — the program's own name first), every argument after it follows; under --wasmtime the same snapshot rides wasmtime's WASI argv, with the environment inherited either way. Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, rho_serial, rho_webcodecs, rho_webgl and rho_webgpu the @rho-libs/web modules web/serial, web/webcodecs, web/webgl and web/webgpu wrap, and rho_env the program environment std/env wraps, and rho_process the process surface std/process wraps — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays. An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
+      "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input. The program's argv: the input's name as spelled is args()[0] (std/env's law — the program's own name first), every argument after it follows; under --wasmtime the same snapshot rides wasmtime's WASI argv, with the environment inherited either way. Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, rho_serial, rho_webcodecs, rho_webgl, rho_webgpu and rho_midi the @rho-libs/web modules web/serial, web/webcodecs, web/webgl, web/webgpu and web/midi wrap, and rho_env the program environment std/env wraps, and rho_process the process surface std/process wraps — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays; --midi-transcripts <dir> names the recorded devices web/midi's group replays. An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run. run defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line); a file argument honors the manifest found walking up from the file, or compiles standalone when there is none.",
     ],
     examples: [
@@ -311,7 +299,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [--reporter human|junit|json] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--wasmtime] [--debug]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [--reporter human|junit|json] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--midi-transcripts dir] [--wasmtime] [--debug]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     options: [
       {
@@ -347,7 +335,11 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--webgpu-transcripts",
         text: "the directory of recorded JSON transcripts the rho_webgpu group replays in every file's run; without it the recorded farm is empty (every create refuses with no-such-adapter)",
       },
-      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage, --lcov, --serial-transcripts, --webcodecs-transcripts, --webgl-transcripts and --webgpu-transcripts)" },
+      {
+        flag: "--midi-transcripts",
+        text: "the directory of recorded JSON transcripts the rho_midi group replays in every file's run; without it the recorded farm is empty (every open refuses with no-such-device)",
+      },
+      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage, --lcov, --serial-transcripts, --webcodecs-transcripts, --webgl-transcripts, --webgpu-transcripts and --midi-transcripts)" },
       { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile" },
       { flag: "--set NAME=value", text: "override a const's value for this test run (repeatable; over [build.define], checked against the declared type)" },
       ...BUILD_OVERRIDES,

@@ -20,7 +20,8 @@
  *   `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
  *   `rho_serial` (serial ports), `rho_webcodecs` (video frames and
  *   encoders), `rho_webgl` (WebGL contexts), `rho_webgpu` (WebGPU devices
- *   over the recorded replay engine), `rho_securerandom` (crypto),
+ *   over the recorded replay engine), `rho_midi` (MIDI devices over the
+ *   recorded replay engine), `rho_securerandom` (crypto),
  *   `rho_log` (console), `rho_stream` (stream input), `rho_env` (the
  *   program's arguments and environment), `rho_process` (the process
  *   surface — the cancellation poll and the interrupt registration),
@@ -82,6 +83,7 @@ export const HOST_GROUP_NAMES = [
   "rho_webcodecs",
   "rho_webgl",
   "rho_webgpu",
+  "rho_midi",
   "rho_securerandom",
   "rho_log",
   "rho_stream",
@@ -353,6 +355,8 @@ export function hostGroupLabel(name: string): string {
       return "webgl";
     case "rho_webgpu":
       return "webgpu";
+    case "rho_midi":
+      return "midi";
     case "rho_securerandom":
       return "crypto";
     case "rho_log":
