@@ -22,8 +22,7 @@ import {
   StructDecl,
   TraitDecl,
   TypeExpr,
-  UnaryExpr,
-} from "../ast.js";
+  UnaryExpr, ExternTypeDecl, ExternTypeMember, RECOVERY_NAME } from "../ast.js";
 import { statedRequires, wasiTierForFunction } from "../capabilities.js";
 
 /**
@@ -54,7 +53,7 @@ export function isTypelessCollectionCtor(expr: Expr): boolean {
 }
 import { formatConstDefault } from "../format.js";
 import { parse } from "../parser.js";
-import { flatDoorValue } from "../abi.js";
+import { flatDoorValue, boundaryAbiValue } from "../abi.js";
 import { Span, makeSpan, mergeSpans } from "../span.js";
 import {
   EnumType,
@@ -72,8 +71,7 @@ import {
   layoutStructFields,
   typeName,
   typesEqual,
-  wideningTarget,
-} from "../types.js";
+  wideningTarget, HandleType } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { mainStatusShape, resultMainShape } from "./coverage.js";
@@ -88,11 +86,11 @@ import {
   pubOverloadMessage,
 } from "./names.js";
 import { OverloadMember, overloadMangledName } from "./overload-types.js";
-import { ConstValue, GenericImplEntry, MethodTemplate, moduleOfName } from "./records.js";
+import { ConstValue, GenericImplEntry, MethodTemplate, moduleOfName, ExternClassInfo, ExternClassMemberSig } from "./records.js";
 import { CONST_INIT_LAW_MESSAGE, foldConstInit } from "./const-fold.js";
 import { DEFINE_MISMATCH_CODE, DEFINE_UNKNOWN_CODE, overrideLiteral } from "./builddefine.js";
 import { COMPTIME_CODE } from "./comptime.js";
-import { exportSignatureDiagnostics, externSignatureDiagnostics } from "./signatures.js";
+import { exportSignatureDiagnostics, externSignatureDiagnostics, exportClosureWalk, externClosureVoice, fnInvokeDiagnostics, isClosureComposite } from "./signatures.js";
 
 /**
  * The `#[export]` attribute a declaration carries, if any — the only form
@@ -1688,6 +1686,7 @@ return class extends Base {
     this.fnOrder.push(decl.name);
   }
 
+
   /**
    * Whether the compiled module's export law puts this top-level function
    * in: the root module's items only (an imported module's `#[export]` names
@@ -1846,6 +1845,13 @@ return class extends Base {
     for (const item of module.items) {
       if (item.kind === "ExternDecl") {
         this.collectExternSignature(item, externOrdinal++);
+        continue;
+      }
+      if (item.kind === "ExternTypeDecl") {
+        this.collectExternTypeSignature(item, (mangled) => {
+          // An ordinal per declared door, ordered like the declarations.
+          return externOrdinal++;
+        });
         continue;
       }
       if (item.kind !== "FnDecl") continue;

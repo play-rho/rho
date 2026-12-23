@@ -258,8 +258,11 @@ describe("const-at-use: the measured size pin", () => {
     // next entry assumes (`i32.const 0` + `global.set g_stack`). Item
     // 130's half-array disposal branch then added its +85 (the tag
     // compare-and-push every walk-carrying module carries,
-    // Array[f16]/Array[bf16] recycling at cap * 2).
-    assert.equal(wasm.length, 6073);
+    // Array[f16]/Array[bf16] recycling at cap * 2). The wide-array
+    // strand's heal added its +82 (the same compare-and-push shape, the
+    // wide tag recycling Array[i64]/Array[u64]/Array[f64] buffers at
+    // cap * 8).
+    assert.equal(wasm.length, 6155);
   });
 });
 
@@ -561,8 +564,10 @@ describe("set-value reposition: the measured size pin", () => {
     // mover the luma pin above carries). Item 130's half-array disposal
     // branch then added its +85 (the tag compare-and-push every
     // walk-carrying module carries, Array[f16]/Array[bf16] recycling at
-    // cap * 2).
-    assert.equal(wasm.length, 5752);
+    // cap * 2). The wide-array strand's heal added its +82 (the same
+    // compare-and-push shape, the wide tag recycling
+    // Array[i64]/Array[u64]/Array[f64] buffers at cap * 8).
+    assert.equal(wasm.length, 5834);
   });
 });
 

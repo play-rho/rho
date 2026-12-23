@@ -3,9 +3,22 @@
 
 // -------------------------------------------------------------- search --
 //
-// The Pike VM. One Scratch per public call; the dense arrays are reused
-// across every list rebuild inside it (generation stamps), so a search
-// pass allocates nothing but the matches it returns.
+// The Pike VM. One Scratch per Regex: compile builds it and the Regex
+// carries it, so every public call — isMatch, find, findAll,
+// replaceFirst, and split/replaceAll through findAll — runs its whole
+// simulation on that one allocation instead of paying a fresh build per
+// call. The dense arrays are reused across every list rebuild inside it
+// (generation stamps), so a search pass allocates nothing but the
+// matches it returns.
+//
+// Why one carried Scratch is sound: a scan is the only observer of the
+// scratch while it runs. The engine never calls user code — a
+// replacement is a string, not a callable — so no public call can
+// re-enter another while a scan holds the scratch, and the only nested
+// public calls (split and replaceAll into findAll) run strictly
+// sequentially, the scratch living entirely inside the callee. rho heap
+// values never cross a thread, so one Regex is at most one thread's
+// business and the scratch has no second driver to race.
 
 struct Scratch {
   gen: Array[i32],
@@ -17,9 +30,9 @@ struct Scratch {
   cell: Array[i32],
 }
 
-fn newScratch(re: Regex) -> Scratch {
-  let plen = re.prog.len();
-  let nslots = re.nGroups * 2 + 2;
+fn newScratch(progLen: i32, nGroups: i32) -> Scratch {
+  let plen = progLen;
+  let nslots = nGroups * 2 + 2;
   let mut gen: Array[i32] = Array.new(plen);
   let mut i = 0;
   while i < plen {

@@ -18,8 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module posted once and every call reusing it. The module-level law:
   a worker instance binds no host function (a JS function cannot cross
   postMessage), so a worker-marked export beside a REQUIRED extern
-  refuses at the checker (E0252, the checker block's next family after
-  master's fn-value, fn-invoke-set and layout-constants rows); an
+  refuses at the checker (E0252, the worker family row); an
   `optional` extern stays
   legal with its worker-side slot null. A direct print in the
   worker-marked body warns (W0215 — the worker's stdout discards), a
@@ -66,6 +65,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`failNextAnalysesFor`) drives the laws' suite, and the stdio wire
   test carries the two initialized announcements and the single-skip
   size law end to end.
+
+- **externs from: TypeScript → rho declarations** (item 85) —
+  `rho externs from <pkg> [-- members …]` reads a package's `.d.ts` (a
+  path, a directory, or a node_modules name through its types entry) and
+  emits `extern "ns" class …` declarations for the members the project
+  uses: constructors, methods, accessors (a data property maps as the
+  accessor pair, a readonly as the getter), statics, and a package's
+  top-level functions as a PascalCase module-object class's statics. The
+  types map onto the boundary table's kinds (numbers f64, bigint i64,
+  `Uint8Array` Bytes, the typed arrays their `Array[T]` rows, `T | null`
+  `Option[T]` on parameters, callbacks `fn` values guarded to the invoke
+  set, class and interface references extern handles); members outside
+  the set are skipped and NAMED (a `Promise` result, a nullish RESULT —
+  Option crosses as a parameter only, a function-typed property and
+  setter, keyword-collision names); unselected references emit as bare
+  extern types; the file is formatter-shaped (`rho fmt --check` holds)
+  and lands in a project's `src/externs/` by default. The generated
+  declarations compile against item 80's test host and round-trip their
+  members leak-free (the extern class round trip drives a recorded host
+  object through methods, accessors, a static, a constructor and a
+  callback); the extern-handle kind rides ABI minor 1.7 (wire code 23 —
+  the opaque host-object reference, distinct from the handle face's code
+  21), records the `extern-handles` build policy in the capability list,
+  and rides the boundary fuzz and the security corpus (the 2026-12-24
+  review extension: 3,569 → 3,609 calls, the materialization law's
+  refusals byte-identical in Node and headless Chrome, F10's door-naming
+  fix pinned).
 
 - **several entry points over one runtime module: two entries share one
   core instance** — the last tree-shaking slice closes the dynamic shape's
@@ -800,6 +826,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hoisted read counts `bad`, and the run is deterministic across rounds;
   the std/atomic API driver exercises the narrow widths at their
   documented truncation/zero-extension boundary.
+- **the protocol toolkit's first cut and Web MIDI** (item 108) — the
+  device-protocol session layer over the codec's framing, and the MIDI
+  host seam. `@rho-libs/binary/protocol` is new: the pending-request
+  table (`send` arms a request with its sequence number and ttl,
+  `settle` matches a reply to its request OUT of order by sequence,
+  the deadline tick expires the aged requests by name, the duplicate
+  sequence, unknown-sequence re-settle and negative-ttl refusals, the
+  pending/settled/expired counters) and the stream reassembler (arbitrary
+  chunk cuts rebuild the framed stream, a stream joined mid-frame finds
+  its next boundary, and resynchronization walks past damage to the
+  next frame start — the driver injects a break at EVERY byte position
+  of a recorded stream, byte corrupted and byte removed, and the
+  recovery is always an in-order subsequence of the recorded payloads
+  missing one contiguous window). `@rho-libs/web/midi` is new on the
+  recorded-transcript pattern: the device session over the `rho_midi`
+  extern group (the shared input and output pair, the spontaneous
+  delivery, the prefix-matched send, the completed exchange, the empty
+  recorded farm answering every open with no-such-device), the message
+  law (the channel voice messages and the SysEx envelope, their byte
+  spellings and range laws, decode and encode) and the Standard MIDI
+  File reader and writer (format 0/1, the header and track chunks,
+  running status, SysEx events, the tempo and time-signature metas,
+  the end-of-track; a recorded file round-trips byte-exact). The
+  compiler carries `rho_midi` beside the other recorded groups (the
+  replay devices over a JSON transcript directory, the same shape
+  rho_serial keeps), `rho run` and `rho test` accept
+  `--midi-transcripts <dir>`, and the capability page, the CLI manuals
+  and the site's library pages (binary/protocol, web/midi) follow. The
+  deferred list — schema-first codecs, Web Bluetooth, WebHID, binary
+  WebSocket/WebTransport frames, the File System Access API, the
+  compression streams, the Web Crypto host seam, structured clone,
+  each with its reason — is on the site's library pages. Drivers:
+  `std/tests/protocol_api.rho` and `midi_api.rho` (the exit-code
+  suites whose JS oracles in `tools/std-tests-protocol.test.mjs`,
+  `tools/std-tests-midi.test.mjs` and `packages/cli/test/midi.test.mjs`
+  pin the exact lines and host laws), and the new modules' reference
+  pages generate from their sources.
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -1387,8 +1450,89 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `instantiate_ms` and `first_call_ms`) in the `--json` record and a
   start-up line under each file's kernel lines.
 
+### Fixed
+
+- **binary/io's `overReader` leaked its whole source chain per
+  construction** — `overReader(r)` over any std/io trait object left the
+  dyn box, its concrete cursor and the source bytes alive past every
+  scope (3 stray live objects per overReader at the exit census, 3 more
+  for every further construction). Two compiler halves on the mut dyn
+  dispatch's fallback path — the receiver that is not a borrowable
+  place, here the pull closure's capture of the dyn parameter. The
+  lowering materialized an owned receiver temp and still dispatched
+  under the consumed-box law, so the reference-count insert transferred
+  the temp to the vtable thunk and the thunk (built for the borrowed
+  convention, which never releases the box) dropped it never; and the
+  `call_indirect` emitter cleared the callee slot unconditionally where
+  the plain-call and tail-call paths already skip the clear for a
+  borrowed receiver — with the borrowed spelling in place the clear
+  zeroed the slot before its frame-end drop could fire. A mut dispatch
+  now always takes the borrowed shape at every receiver (the call reads
+  the box; the caller's own reference drops at the frame end), and the
+  indirect dispatch skips the clear exactly as the other two paths
+  spell. Programs end with zero live objects again; the leak oracle
+  (std/memory.liveObjects) rides the binary/io battery
+  (`std/tests/io_api.rho`) with one baseline across four stages — the
+  first read, the typed round trip, the drained read-to-end, and a
+  three-iteration construction loop — each pinned at zero.
+
 ### Changed
 
+- **the incremental lowering's rebuild short-circuits fingerprinting by
+  file** (the compile-cache layer's own next lever, `ProjectOptions.reuse`):
+  before any per-function fingerprint walk, the session computes the dirty
+  file set — a file is dirty when its content hash moved (source text plus
+  the `place` string the fingerprints bind), when the compile-wide
+  name-keyed tables moved (the resolution index's `globalDigest`), or when a
+  file in its recorded external dependency set is dirty (the worklist
+  fixpoint over the recorded graph, cycles included). The recorded
+  dependencies are exactly the file-external inputs a fingerprint reads:
+  every callee's declaring file (externs included, attributed through the
+  callee signature's `nameSpan`) and the declaring file of every struct,
+  enum or constant whose content a resolved view or a signature embeds. A
+  clean file's functions admit their recorded fingerprints without the walk,
+  and a dirty walk mixes a clean callee's RECORDED fingerprint instead of
+  re-walking its subtree (a deterministic hash of proven-unchanged inputs is
+  the recorded value), so a hot caller costs one lookup per clean callee.
+  The rebuilt module stays pinned byte-identical to a from-scratch compile;
+  `RHO_INCREMENTAL_DIRTY=0` restores the every-function walk, and
+  `lab/incremental-dirty.mjs` records the A/B (`lab/results/
+  incremental-dirty.json` carries it: the leaf-edit rebuild's fingerprint
+  phase drops from all 22,002 functions to the touched files' 12; the pins
+  count them, load-immune, in `incremental.test.ts` and the scaling gate).
+  A panic-mode
+  flip between rebuilds now drops every cache entry: the unwind lowering's
+  pads ride the reuse options key, which they did not before (a flip used to
+  replay the abort-mode bodies).
+
+- **the constant-folding pass shares its per-arm tables copy-on-write** —
+  compile speed on match-heavy and machine-generated code (the
+  optimization survey's finding 2, `lab/notes/optsurvey-2026-12-24.md`):
+  a lowered match nested one `if` per arm and every arm CLONED the
+  entry tables, so a 20,000-arm match copied up to 512 entries 20,000
+  times and the pass was the top compile phase (1753 ms of ~4843 ms
+  phase totals, 51% of that fixture's wall). The arms now read the
+  parent's tables through O(1) copy-on-write views (`constprop.ts`'s
+  Layer: a split allocates one small object, an arm's own writes land
+  in its own delta maps, a lazy per-layer resolve cache keeps deep
+  reads O(1) amortized) and the joins decide per key over the arms'
+  own writes only — the merge law unchanged (a local stays constant
+  only when every arm still holds the same value, a binding an arm
+  KILLED joins as killed, and the table cap clears on the same shapes,
+  now reading the exact effective size). The A/B record
+  (`lab/results/constprop-cow.json`) proves the sharing observationally
+  identical: the emitted wasm is byte-identical to the flat walk's
+  (sha256 recorded beside the numbers), the pass folded the
+  20,000-arm match with ZERO table entries copied where the old walk
+  copied 24,738,176, and the pass itself runs ~2.5x faster on that
+  shape (612.7 ms vs 1555.1 ms, min-of-5 interleaved, taken at a
+  1-minute load average of 51.8 on 12 cores — the ratio is the verdict,
+  never an absolute wall; the clone counts are the load-independent
+  measure). `CompileResult.constProp.clonedEntries` carries the counter
+  the compiler suite's sharing pin reads: an arm split copies none,
+  whatever the arm count, and the one deliberate copy the law keeps
+  (the blockScope multi-exit snapshot's own-delta copy) lands in the
+  same counter, never hidden.
 - **std/math's exact-op family reads subnormal operands whole** — the
   coverage audit's new battery (std/tests/math_round.rho, the RoundMode
   law table in printed form, riding
@@ -9463,6 +9607,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   keeps translating every page's chrome and copy layer; those three bodies
   now stay English under either chrome, and the heading-hash, slug-parity
   and bullet-count pins that held the twins together leave with them.
+
+### Changed
+
+- **std/regex's search scratch is built once per `Regex`** — the Pike
+  VM's scratch (the prog-x-slots working memory) rides on the compiled
+  `Regex` instead of being rebuilt by every public call: `isMatch` pays
+  1 allocation per call instead of 9, `find` 4 instead of 12, `findAll`
+  8 instead of 16, `replaceAll` 38 instead of 46 (std/memory's allocator
+  counters, deterministic and engine-independent). Correctness is
+  unchanged — every battery row is byte-identical; the engine never
+  calls user code, so one `Regex` has at most one driver and the reuse
+  needs no pool.
+
+### Fixed
+
+- **the wide-array disposal walk leaked its element buffers** — an
+  `Array[f64]`/`Array[i64]` (and the other wide-element arrays) grown to
+  its large-class capacity leaked its buffer on drop: the walk stated
+  the small class's byte width, so the exact-class free lists never saw
+  the block back (818 pages leaked per 20,000 create/fill/drop cycles
+  against the `Array[i32]` twin's 0). The disposal walk now names each
+  array's element width through the one tag function every
+  array-building site shares, the GC shape table carries the wide tag,
+  and the leak probe's 20k churn cycle reports 0 pages.
 
 ## [0.1.0] - 2026-12-11
 

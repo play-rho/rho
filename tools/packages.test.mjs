@@ -36,6 +36,19 @@ import { LIBRARIES, STD_ROOT, libRoot, repoDependencyTable, unitNames } from "./
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_PKG = join(ROOT, "packages", "std");
 
+/** Every .rho file under `dir`, as its path relative to `dir`, sorted. */
+function walkRho(dir) {
+  const found = [];
+  const walk = (base, prefix) => {
+    for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (item.isDirectory()) walk(join(base, item.name), `${prefix}${item.name}/`);
+      else if (item.name.endsWith(".rho")) found.push(`${prefix}${item.name}`);
+    }
+  };
+  walk(dir, "");
+  return found;
+}
+
 describe("the packages law: every unit in exactly one package", () => {
   it("the disk answers the catalog, set-equal both ways", () => {
     // The std tree: every unit stem the catalog's std side must carry. The
@@ -314,10 +327,21 @@ describe("the acceptance projects", () => {
     const webRoot = libRoot("web");
     const manifest = JSON.parse(readFileSync(join(webRoot, "package.json"), "utf8"));
     const catalog = LIBRARIES.find((lib) => lib.pkg === "web").modules;
+    // A file module lays down as `<mod>.rho`; a directory module lays
+    // down its whole folder — every .rho under `<mod>/`, the module
+    // directory's own layout (web/midi's smf sibling rides beside
+    // midi/mod.rho exactly as the imports resolve it).
+    const expected = [...catalog]
+      .sort()
+      .flatMap((mod) => {
+        if (existsSync(join(webRoot, `${mod}.rho`))) return [`${mod}.rho`];
+        return walkRho(join(webRoot, mod)).map((file) => `${mod}/${file}`);
+      })
+      .sort();
     const files = manifest.files.filter((name) => name.endsWith(".rho")).sort();
     assert.deepEqual(
       files,
-      [...catalog].sort().map((mod) => `${mod}.rho`),
+      expected,
       "@rho-libs/web's files list must name exactly the catalog's modules",
     );
     const source = [

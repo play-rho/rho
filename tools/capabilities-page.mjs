@@ -293,6 +293,15 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  `[Symbol.dispose]()` and the finalizer fallback drive. A handle");
   lines.push("  parameter is answered with the class's own live instance and checked");
   lines.push("  against it; a handle result wraps, never copies.");
+  lines.push("- `extern-handles` — an `extern \"ns\" type/class` declaration's value");
+  lines.push("  crosses a signature (item 80's opaque references, spec/abi.md chapter");
+  lines.push("  5): the module holds the host's object as a");
+  lines.push("  `[RC header][namespace][id]` record, its member calls go through the");
+  lines.push("  `rho_extern_<ns>` doors the host binding implements, and the record's");
+  lines.push("  last drop fires the `rho.js_release(id)` import — one release per");
+  lines.push("  object death, so the host's table stays bounded (the count the release");
+  lines.push("  answers is the table's live entries).");
+
   lines.push('- `target-wasm` / `target-browser` / `target-node` — the manifest named');
   lines.push("  the build target (`[host] target = \"browser\"`), and the");
   lines.push("  conditional-compilation grammar's `#[cfg(target(…))]` arms were");

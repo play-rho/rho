@@ -260,8 +260,9 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
       cwd: ROOT,
       encoding: "utf8",
       // Hermetic like the std recipe's run: npm keeps its cache under the
-      // test's scratch dir, and nothing here needs the registry — every
-      // dependency the four tarballs name is one of the tarballs.
+      // test's scratch dir. One third-party name rides beside the tarballs:
+      // the cli's externs-from generator reads .d.ts files through
+      // typescript, a registry dependency npm resolves on its own.
       env: { ...process.env, npm_config_cache: join(s.dir, "npm-cache") },
     });
     assert.equal(run.status, 0, `the tarball recipe failed:\n${run.stderr || run.stdout}`);
@@ -285,7 +286,11 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
     const cli = JSON.parse(
       readFileSync(join(consumer, "node_modules/@play-rho/cli/package.json"), "utf8"),
     );
-    assert.deepEqual(cli.dependencies, { "@play-rho/compiler": "^0.1.0", "@play-rho/runtime": "^0.1.0" });
+    assert.deepEqual(cli.dependencies, {
+      "@play-rho/compiler": "^0.1.0",
+      "@play-rho/runtime": "^0.1.0",
+      typescript: "^5.8.0",
+    });
     // ESM-only, driven against the installed tree: require() is refused by
     // the exports map (import conditions only), the import answers.
     const requireRun = spawnSync(

@@ -122,6 +122,17 @@ export function structuralSpelling(value: RhoAbiValueType): string {
       // on the element byte size alone (the tag-free encoding, like the
       // other element kinds).
       return `array-packed ${value.size}`;
+    case "handle":
+      // The handle position spells its REFERENT (the struct shape whole) —
+      // the wire word is the same pointer either face spells, and two
+      // modules that name one struct must agree on the signature hash
+      // whichever face they cross it by.
+      return `handle(${structuralSpelling(value.type)})`;
+    case "extern-handle":
+      // The namespace and the declared name spell the identity (the module-
+      // local tag excluded, like every composite's): two modules that name
+      // one extern handle type agree byte for byte.
+      return `extern-handle ${JSON.stringify(value.ns)}:${JSON.stringify(value.name)}`;
     case "array-ref":
       return `array-ref(${structuralSpelling(value.elem)})`;
     case "map":

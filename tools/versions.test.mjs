@@ -290,11 +290,30 @@ describe("the package sources carry no version lines", () => {
   });
 
   it("every library package's manifest files list matches its catalog modules", () => {
+    // A file module lays down as `<mod>.rho`; a directory module lays
+    // down its whole folder — every .rho under `<mod>/`, the files an
+    // install really ships (web/midi's smf sibling rides beside
+    // midi/mod.rho exactly as the imports resolve it).
+    const walkRho = (dir, prefix = "") => {
+      const found = [];
+      for (const item of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        if (item.isDirectory()) found.push(...walkRho(join(dir, item.name), `${prefix}${item.name}/`));
+        else if (item.name.endsWith(".rho")) found.push(`${prefix}${item.name}`);
+      }
+      return found;
+    };
     for (const lib of LIBRARIES) {
-      const manifest_ = JSON.parse(
-        readFileSync(join(ROOT, "packages", "rho-libs", lib.pkg, "package.json"), "utf8"),
-      );
-      const expected = [...lib.modules.map((m) => `${m}.rho`), "README.md", "LICENSE"].sort();
+      const pkgDir = join(ROOT, "packages", "rho-libs", lib.pkg);
+      const manifest_ = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
+      const expected = [
+        ...lib.modules.flatMap((m) =>
+          readdirSync(pkgDir, { withFileTypes: true }).some((e) => e.name === `${m}.rho`)
+            ? [`${m}.rho`]
+            : walkRho(join(pkgDir, m)).map((file) => `${m}/${file}`),
+        ),
+        "README.md",
+        "LICENSE",
+      ].sort();
       assert.deepEqual(
         [...manifest_.files].sort(),
         expected,

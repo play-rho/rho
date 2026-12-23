@@ -1,0 +1,815 @@
+/// midi — the host's MIDI devices: open the recorded device session,
+/// send messages to its output side, read its recorded answers off the
+/// input side, and speak the message law — the channel voice messages
+/// and the SysEx envelope, their byte spellings and their range laws —
+/// that the Standard MIDI File (web/midi/smf) rides.
+///
+/// THE EXTERN SURFACE. Seven functions under the `rho_midi` namespace,
+/// all supplied by the host — `rho run` and `rho test` carry the built-in
+/// group by default (the deterministic replay engine over recorded
+/// transcripts; `--midi-transcripts <dir>` names the fixture directory it
+/// replays, and without one every open answers "no such device"), a
+/// browser embedder binds the Web MIDI API behind the same group, and
+/// `--extern rho_midi=<module.mjs>` replaces the group wholesale:
+/// - `midiOpenInputHost(name)` / `midiOpenOutputHost(name)` /
+///   `midiCloseHost(h)` — the device session's lifetime on the host
+///   side; both opens name the SAME recorded device (a real synth is an
+///   input and an output at once), and the handles refcount it.
+/// - `midiSendHost(h, data)` / `midiReadHost(h, dst, max)` — the
+///   exchange: bytes out on the output side, bytes in on the input side.
+/// - `midiErrPosHost(h)` / `midiIsOpenHost(h)` — the positioned error's
+///   exchange point, and the handle's liveness.
+///
+/// THE REPLAY LAW. On the built-in group the devices are recorded
+/// transcripts: a fixture directory carries one JSON transcript per name
+/// (its exchanges — a `sent` byte sequence the device answers with a
+/// `reply`, or a bare `reply` the device speaks the moment the session
+/// opens; hex — the format the group's header spells). A send
+/// accumulates against the transcript's `sent` sequences by prefix; a
+/// send that completes one queues its reply on the device's shared
+/// inbox, where every open handle — input or output — reads it; a send
+/// matching none is the `IoError` refusal and commits nothing; a read
+/// with nothing queued is `WouldBlock`. The session releases when the
+/// LAST handle closes (the handles refcount the device), so a fresh open
+/// re-arms the transcript from the start — the same program shape
+/// replays identically every run.
+///
+/// THE ERROR SURFACE — the recorded-ports law (web/serial), one
+/// namespace over. Every refusal is a positioned `MidiErr` naming the
+/// condition: `NoSuchDevice` ("no such device" — the name is in no
+/// transcript), `NotOpen` ("port not open" — every call on a closed or
+/// never-opened handle, closing twice included), `InvalidArgument`
+/// ("invalid argument" — a negative or oversized read), `IoError`
+/// ("input/output error" — the bytes sent match no recorded exchange)
+/// and `WouldBlock` ("would block" — a read with nothing queued), plus
+/// the message law's own refusals (`Truncated`, `BadStatus`, `BadData`,
+/// `Trailing`, `Range` — the spellings and ranges encode and decode
+/// refuse). `errMsg`/`errPos` read a failure's text and position without
+/// a `match`. THE POSITION is the device's exchange counter — the bytes
+/// that had crossed it, sends plus reads, when the call was refused — a
+/// refused call moves nothing, and a codec refusal is positioned at the
+/// offending byte. An open refusal carries position 0; a refusal on a
+/// handle closed since is positioned at the counter as of the close.
+///
+/// THE LIFETIME RULE — the law this unit exists to state. An `Input` and
+/// an `Output` wrap the i32 handle the host issued; rho values are
+/// references, so copies of one value share the ONE port, and
+/// `impl Drop for Input` / `impl Drop for Output` release the handle
+/// when the value's strong count reaches zero — the device releases when
+/// its last handle goes, and a finished run leaves zero live objects. An
+/// explicit `close` answers `Ok` once and then `NotOpen` — closing twice
+/// is an error naming the state — and every later call on that handle
+/// refuses with the positioned error. Nothing on this module ever traps;
+/// a refusal is an answer.
+///
+/// THE MESSAGE LAW. A MIDI message is one status byte and its data
+/// bytes: the seven channel voice messages (note off, note on, poly key
+/// pressure, control change, program change, channel pressure, pitch
+/// bend) carry one to two 7-bit data bytes and a channel in the status
+/// byte's low nibble; a SysEx rides the `F0` envelope with every payload
+/// byte 7-bit and the `F7` terminator closing it. `encode` states the
+/// ranges (channel 0..=15, data 0..=127, bend 0..=16383, SysEx bytes
+/// 7-bit) and refuses the rest as `Range` — nothing clamps; `decode`
+/// reads exactly ONE message out of a byte buffer and refuses a short
+/// read (`Truncated`), a data byte carrying bit 7 (`BadData`), a status
+/// this unit does not speak (`BadStatus`) and bytes left after the
+/// message (`Trailing`). A note-on of velocity 0 decodes AS a note-on —
+/// the note-off convention stays the caller's call.
+///
+/// HOSTS WITHOUT THE GROUP. `rho run` and `rho test` bind the group on
+/// every run (empty by default — every open refuses with `NoSuchDevice`
+/// until `--midi-transcripts` names recordings), a browser embedder
+/// binds it where the platform carries Web MIDI, and a host that
+/// supplies no `rho_midi` group fails a MIDI module at instantiate with
+/// the engine's missing-import error naming the pair — the loud refusal
+/// every extern gives. A module that imports this unit but never opens a
+/// device carries no MIDI import at all (dead externs are eliminated
+/// like dead code).
+///
+/// Deterministic behavior: on the replay engine every function is a pure
+/// function of the calls made and the transcripts bound (the matching,
+/// the queuing and the counters included), no function allocates on the
+/// host's behalf, and a finished run leaves zero live objects — the drop
+/// hooks released every handle the program opened.
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+///
+/// fn main() -> i32 {
+///   // A name no transcript records: the open refuses with the OS
+///   // condition named, positioned at 0 — no exchange had begun.
+///   match midi.openInput("absent-synth") {
+///     Result.Err(e) => {
+///       println("refused: ${midi.errMsg(e)} at ${midi.errPos(e)}");
+///     },
+///     Result.Ok(_) => {
+///       println("opened");
+///     },
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `refused: no such device at 0` under the built-in group's empty
+/// default — and under any host whose port set lacks the name.
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   // Note on, channel 0, middle C, velocity 64: the wire spelling and
+///   // the decode back.
+///   let wire = midi.encode(midi.Msg.NoteOn(0, 60, 64)).unwrapOr(Bytes.new());
+///   println("note on is ${hex.encode(wire, false)}");
+///   match midi.decode(wire) {
+///     Result.Ok(midi.Msg.NoteOn(ch, note, vel)) => {
+///       println("ch ${ch} note ${note} vel ${vel}");
+///     },
+///     Result.Ok(_) => println("other"),
+///     Result.Err(e) => println("refused ${midi.errMsg(e)}"),
+///   }
+///   // The SysEx envelope: the payload rides F0..F7, 7-bit inside.
+///   let mut p = Bytes.new();
+///   p.push(0x7E);
+///   p.push(0x7F);
+///   p.push(0x09);
+///   p.push(0x01);
+///   let sysex = midi.encode(midi.Msg.SysEx(p)).unwrapOr(Bytes.new());
+///   println("sysex is ${hex.encode(sysex, false)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `note on is 903c40`, then `ch 0 note 60 vel 64`, then
+/// `sysex is f07e7f0901f7` — the message law's two halves, byte for
+/// byte.
+///
+/// HOSTS: `rho run` and `rho test` provide the group by default (the
+/// replay engine; `--midi-transcripts <dir>` names its recordings), the
+/// site's run paths bind the same engine, and a host without the group
+/// refuses the module at instantiation, naming the import.
+
+// The device session's open and close: open answers the handle, or the
+// negative OS condition the request earned (the group applies the name's
+// recorded farm's existence; a shared device joins an open session);
+// close answers 0 once, then the closed-state condition — the lifetime
+// law's closing-twice error. Declared by this unit, bound by the host —
+// never implemented in rho.
+extern "rho_midi" fn midiOpenInputHost(name: string) -> i32;
+
+extern "rho_midi" fn midiOpenOutputHost(name: string) -> i32;
+
+extern "rho_midi" fn midiCloseHost(h: i32) -> i32;
+
+// The exchange: send answers the bytes committed (the whole `data` — the
+// replay has no partial sends), read up to `max` bytes into the FRONT of
+// `dst` and answers the count. Both answer the negative OS condition on
+// a refusal, and a refused call moves nothing.
+extern "rho_midi" fn midiSendHost(h: i32, data: Bytes) -> i32;
+
+extern "rho_midi" fn midiReadHost(h: i32, dst: Bytes, max: i32) -> i32;
+
+// The exchange counter — the bytes that crossed the device, sends plus
+// reads — the position every error carries. Answers 0 for a handle the
+// host never opened.
+extern "rho_midi" fn midiErrPosHost(h: i32) -> i32;
+
+// The handle's liveness: 1 while the handle names an open port, 0 after
+// its close — explicit or the drop hook's.
+extern "rho_midi" fn midiIsOpenHost(h: i32) -> i32;
+
+// ------------------------------------------------------------- errors --
+
+/// One refused call, decode or encode. Call refusals are positioned at
+/// the device's exchange counter (0 for an open refusal, the tombstoned
+/// counter as of the close for a call on a closed handle); the message
+/// law's refusals are positioned at the offending byte.
+pub enum MidiErr {
+  /// The name is in no port set the host carries — the ENOENT condition
+  /// ("no such device").
+  NoSuchDevice(i32),
+  /// The handle names no open port — the EBADF condition ("port not
+  /// open"): every call after a close, closing twice included.
+  NotOpen(i32),
+  /// The request is out of law — the EINVAL condition ("invalid
+  /// argument"): a read asking past its buffer.
+  InvalidArgument(i32),
+  /// The bytes sent match no exchange the device knows — the EIO
+  /// condition ("input/output error"). The send committed nothing; the
+  /// reset is releasing the session.
+  IoError(i32),
+  /// Nothing is queued to read — the EWOULDBLOCK condition ("would
+  /// block"): a replayed device answers when its exchange completes, not
+  /// on a clock.
+  WouldBlock(i32),
+  /// A message ran past the end of the input: the position is where the
+  /// message started (a SysEx searching for its terminator reports at
+  /// the F0).
+  Truncated(i32),
+  /// A byte where the law wants a status this unit speaks: a data byte
+  /// where a status must open, or a system-real-time/common status the
+  /// unit's surface does not carry. The position is the offending byte.
+  BadStatus(i32),
+  /// A data byte carrying bit 7 — channel data and SysEx payloads are
+  /// 7-bit. The position is the offending byte.
+  BadData(i32),
+  /// Bytes left after one complete message — `decode` reads exactly
+  /// one. The position is the first trailing byte.
+  Trailing(i32),
+  /// A value outside its range at encode: a channel past 15, a data
+  /// value past 127, a bend past 16383, a SysEx payload byte with bit 7.
+  /// The position is the value's place in the message (the SysEx byte's
+  /// index inside the payload).
+  Range(i32),
+  /// A container the SMF framing refuses: a bad `MThd` or `MTrk` magic,
+  /// or a header length that is not 6 (the position is the magic's
+  /// first byte; the type rides web/midi/smf's walk).
+  BadContainer(i32),
+}
+
+/// The failure's short text: the OS condition, lowercased — "no such
+/// device", "port not open", "invalid argument", "input/output error",
+/// "would block" — or the message law's refusal ("truncated", "bad
+/// status", "bad data", "trailing bytes", "out of range"). Display
+/// text, not an API; match the variants.
+pub fn errMsg(e: MidiErr) -> string {
+  match e {
+    MidiErr.NoSuchDevice(_) => "no such device",
+    MidiErr.NotOpen(_) => "port not open",
+    MidiErr.InvalidArgument(_) => "invalid argument",
+    MidiErr.IoError(_) => "input/output error",
+    MidiErr.WouldBlock(_) => "would block",
+    MidiErr.Truncated(_) => "truncated",
+    MidiErr.BadStatus(_) => "bad status",
+    MidiErr.BadData(_) => "bad data",
+    MidiErr.Trailing(_) => "trailing bytes",
+    MidiErr.Range(_) => "out of range",
+    MidiErr.BadContainer(_) => "bad container",
+  }
+}
+
+/// The position the failure was refused at: the device's exchange
+/// counter for a port refusal, the offending byte for a message refusal.
+pub fn errPos(e: MidiErr) -> i32 {
+  match e {
+    MidiErr.NoSuchDevice(p) => p,
+    MidiErr.NotOpen(p) => p,
+    MidiErr.InvalidArgument(p) => p,
+    MidiErr.IoError(p) => p,
+    MidiErr.WouldBlock(p) => p,
+    MidiErr.Truncated(p) => p,
+    MidiErr.BadStatus(p) => p,
+    MidiErr.BadData(p) => p,
+    MidiErr.Trailing(p) => p,
+    MidiErr.Range(p) => p,
+    MidiErr.BadContainer(p) => p,
+  }
+}
+
+// ------------------------------------------------------------ ports --
+
+/// One open input port: the value form of the handle the host issued for
+/// the device's reading side. Build one with `openInput`; copies share
+/// the ONE port (rho values are references), and the host handle closes
+/// when the value's strong count reaches zero — the device itself
+/// releases when its last handle (input or output) goes. The field is
+/// private by convention — the `impl Input` methods are the whole
+/// surface.
+pub struct Input {
+  h: i32,
+}
+
+/// The destructor hook: the host handle releases when the value's strong
+/// count reaches zero (the device releases with its last handle; the
+/// host keeps no port a rho program has stopped holding).
+impl Drop for Input {
+  fn drop(mut self) {
+    let _ = midiCloseHost(self.h);
+  }
+}
+
+/// One open output port: the value form of the handle the host issued
+/// for the device's sending side. Build one with `openOutput`; the
+/// sharing and the lifetime are `Input`'s — both sides name the same
+/// recorded device.
+pub struct Output {
+  h: i32,
+}
+
+/// The destructor hook: `Input`'s, one namespace over.
+impl Drop for Output {
+  fn drop(mut self) {
+    let _ = midiCloseHost(self.h);
+  }
+}
+
+/// Open the device named `name` for reading. A refusal answers the
+/// positioned error: `NoSuchDevice` for a name the host's port set does
+/// not carry (the built-in group's empty default answers this for every
+/// name, until `--midi-transcripts` names recordings). Opening the same
+/// name twice — as an input and an output, or as two inputs — is NOT a
+/// refusal: the handles share the one recorded device and its inbox,
+/// the way a real synth's two ports share the link. Nothing traps either
+/// way.
+///
+/// # Params
+///
+/// - name: the device's name, exactly as the host's port set names it
+///
+/// # Returns
+///
+/// - the open input, or the positioned refusal
+pub fn openInput(name: string) -> Result[Input, MidiErr] {
+  let h = midiOpenInputHost(name);
+  if h > 0 {
+    Result.Ok(Input { h: h })
+  } else {
+    Result.Err(failOpen(0 - h))
+  }
+}
+
+/// Open the device named `name` for sending: `openInput`'s law, one
+/// side over.
+///
+/// # Params
+///
+/// - name: the device's name, exactly as the host's port set names it
+///
+/// # Returns
+///
+/// - the open output, or the positioned refusal
+pub fn openOutput(name: string) -> Result[Output, MidiErr] {
+  let h = midiOpenOutputHost(name);
+  if h > 0 {
+    Result.Ok(Output { h: h })
+  } else {
+    Result.Err(failOpen(0 - h))
+  }
+}
+
+/// The `Input` methods are the whole surface: the liveness read, the
+/// explicit close, and the reads. A method on a closed handle refuses
+/// with the positioned error — the `NotOpen` state — never a trap.
+impl Input {
+  /// True exactly when the handle names an open host port — false after
+  /// the explicit close and false after the drop hook ran; a refused
+  /// `openInput` produces no `Input` at all.
+  pub fn isOpen(self) -> bool {
+    midiIsOpenHost(self.h) != 0
+  }
+
+  /// Close this port now: the handle releases, and — when it was the
+  /// device's last — the session ends, the inbox empties and the name
+  /// frees for a fresh open that re-arms the transcript. The exchange
+  /// counter tombstones so a later error on this handle is still
+  /// positioned. Answers `Ok` once; a second close — the port not open
+  /// any more — answers `NotOpen`, the state named. The drop hook
+  /// closes too, so an explicit close is about the timing, not the
+  /// necessity.
+  pub fn close(mut self) -> Result[unit, MidiErr] {
+    if midiCloseHost(self.h) == 0 {
+      Result.Ok(())
+    } else {
+      Result.Err(fail(self.h, 3))
+    }
+  }
+
+  /// Read up to `max` bytes into the FRONT of `dst` — the module's own
+  /// buffer, filled during the call, no host-side allocation — and
+  /// answer the count. `max` must sit inside `dst` (no silent clip: past
+  /// it is `InvalidArgument`). With nothing queued the answer is
+  /// `WouldBlock`: a replayed device answers when its exchange
+  /// completes, not on a clock. A refused read consumes nothing.
+  pub fn read(self, dst: Bytes, max: i32) -> Result[i32, MidiErr] {
+    let n = midiReadHost(self.h, dst, max);
+    if n >= 0 {
+      Result.Ok(n)
+    } else {
+      Result.Err(fail(self.h, 0 - n))
+    }
+  }
+
+  /// Read whatever the device holds now, up to `max` bytes, as a fresh
+  /// `Bytes` — the shape `decode` takes (one message per buffer). `max`
+  /// at or below zero is `InvalidArgument`; with nothing queued the
+  /// answer is `WouldBlock`.
+  pub fn readAll(self, max: i32) -> Result[Bytes, MidiErr] {
+    if max <= 0 {
+      return Result.Err(fail(self.h, 4));
+    }
+    let mut scratch = Bytes.new(max, 0);
+    match self.read(scratch, max) {
+      Result.Err(e) => Result.Err(e),
+      Result.Ok(n) => {
+        let mut out = Bytes.new(n);
+        let mut i = 0;
+        while i < n {
+          out.push(scratch[i]);
+          i += 1;
+        }
+        Result.Ok(out)
+      },
+    }
+  }
+}
+
+/// The `Output` methods: the liveness read, the explicit close, and the
+/// sends. A method on a closed handle refuses with the positioned error,
+/// never a trap.
+impl Output {
+  /// True exactly while the handle names an open host port.
+  pub fn isOpen(self) -> bool {
+    midiIsOpenHost(self.h) != 0
+  }
+
+  /// Close this port now: `Input`'s law — the session ends when this
+  /// was the device's last handle, the counter tombstones, the second
+  /// close names the state.
+  pub fn close(mut self) -> Result[unit, MidiErr] {
+    if midiCloseHost(self.h) == 0 {
+      Result.Ok(())
+    } else {
+      Result.Err(fail(self.h, 3))
+    }
+  }
+
+  /// Send `data` to the device: the replay accumulates it against the
+  /// transcript's recorded `sent` sequences by prefix — a send that
+  /// completes one queues that exchange's reply on the device's shared
+  /// inbox, a send that keeps one pending succeeds and waits, a send
+  /// matching none answers `IoError` and commits nothing. The answer is
+  /// the byte count committed.
+  pub fn send(self, data: Bytes) -> Result[i32, MidiErr] {
+    let n = midiSendHost(self.h, data);
+    if n >= 0 {
+      Result.Ok(n)
+    } else {
+      Result.Err(fail(self.h, 0 - n))
+    }
+  }
+}
+
+// The error a refused call on a live-or-closed handle carries: the OS
+// condition code mapped onto its variant, positioned at the handle's
+// exchange counter (the tombstoned one after a close — the lifetime
+// law's positioned read-after-close error).
+fn fail(h: i32, code: i32) -> MidiErr {
+  let pos = midiErrPosHost(h);
+  match code {
+    3 => MidiErr.NotOpen(pos),
+    4 => MidiErr.InvalidArgument(pos),
+    5 => MidiErr.IoError(pos),
+    6 => MidiErr.WouldBlock(pos),
+    _ => MidiErr.NotOpen(pos),
+  }
+}
+
+// The error an open refusal carries: no handle exists, so the position
+// is 0 — no exchange had begun on the device that never opened.
+fn failOpen(code: i32) -> MidiErr {
+  match code {
+    1 => MidiErr.NoSuchDevice(0),
+    _ => MidiErr.InvalidArgument(0),
+  }
+}
+
+// ---------------------------------------------------------- messages --
+
+/// One MIDI message: the seven channel voice messages and the SysEx
+/// envelope. The variants are the constructors — `Msg.NoteOn(0, 60, 64)`
+/// is channel 0's middle C at velocity 64 — and `encode`/`decode` are
+/// the byte law both directions.
+pub enum Msg {
+  /// Note off: channel, note, release velocity — status 0x80.
+  NoteOff(i32, i32, i32),
+  /// Note on: channel, note, attack velocity — status 0x90.
+  NoteOn(i32, i32, i32),
+  /// Polyphonic key pressure: channel, note, value — status 0xA0.
+  PolyKey(i32, i32, i32),
+  /// Control change: channel, controller, value — status 0xB0.
+  ControlChange(i32, i32, i32),
+  /// Program change: channel, program — status 0xC0.
+  ProgramChange(i32, i32),
+  /// Channel pressure: channel, value — status 0xD0.
+  ChannelPressure(i32, i32),
+  /// Pitch bend: channel and the 14-bit bend, 0..=16383 (8192 is
+  /// center) — status 0xE0, the value's low seven bits first.
+  PitchBend(i32, i32),
+  /// A SysEx message: the payload between `F0` and `F7`, every byte
+  /// 7-bit. `encode` adds the envelope, `decode` strips it.
+  SysEx(Bytes),
+}
+
+// The channel message's data-byte count for a status byte, 0 for a
+// status outside 0x80..=0xEF.
+fn dataBytes(status: i32) -> i32 {
+  let high = status & 0xF0;
+  if high == 0xC0 || high == 0xD0 {
+    1
+  } else if high == 0x80 || high == 0x90 || high == 0xA0 || high == 0xB0 || high == 0xE0 {
+    2
+  } else {
+    0
+  }
+}
+
+// True when a value sits in the 7-bit data range.
+fn data7(v: i32) -> bool {
+  v >= 0 && v <= 127
+}
+
+/// The wire bytes of one message, or the range refusal: a channel past
+/// 15, a data value past 127, a bend past 16383, or a SysEx payload byte
+/// with bit 7 set (the position is that byte's index inside the
+/// payload). Nothing clamps — the ranges ARE the law.
+///
+/// # Params
+///
+/// - m: the message to spell
+///
+/// # Returns
+///
+/// - the wire bytes, or the positioned refusal
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   let ok = midi.encode(midi.Msg.ProgramChange(3, 41)).unwrapOr(Bytes.new());
+///   println("pc is ${hex.encode(ok, false)}");
+///   let bend = midi.encode(midi.Msg.PitchBend(0, 8192)).unwrapOr(Bytes.new());
+///   println("center bend is ${hex.encode(bend, false)}");
+///   match midi.encode(midi.Msg.NoteOn(0, 60, 200)) {
+///     Result.Ok(_) => println("encoded"),
+///     Result.Err(e) => println("refused ${midi.errMsg(e)}"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `pc is c329`, then `center bend is e00000`, then
+/// `refused out of range` — the spellings, then the velocity past 127
+/// named.
+pub fn encode(m: Msg) -> Result[Bytes, MidiErr] {
+  let mut status = 0;
+  let mut d1 = 0;
+  let mut d2 = 0 - 1;
+  match m {
+    Msg.NoteOff(ch, note, vel) => {
+      checkChannel(ch)?;
+      checkData(note, 1)?;
+      checkData(vel, 2)?;
+      status = 0x80 | ch;
+      d1 = note;
+      d2 = vel;
+    },
+    Msg.NoteOn(ch, note, vel) => {
+      checkChannel(ch)?;
+      checkData(note, 1)?;
+      checkData(vel, 2)?;
+      status = 0x90 | ch;
+      d1 = note;
+      d2 = vel;
+    },
+    Msg.PolyKey(ch, note, value) => {
+      checkChannel(ch)?;
+      checkData(note, 1)?;
+      checkData(value, 2)?;
+      status = 0xA0 | ch;
+      d1 = note;
+      d2 = value;
+    },
+    Msg.ControlChange(ch, ctrl, value) => {
+      checkChannel(ch)?;
+      checkData(ctrl, 1)?;
+      checkData(value, 2)?;
+      status = 0xB0 | ch;
+      d1 = ctrl;
+      d2 = value;
+    },
+    Msg.ProgramChange(ch, prog) => {
+      checkChannel(ch)?;
+      checkData(prog, 1)?;
+      status = 0xC0 | ch;
+      d1 = prog;
+    },
+    Msg.ChannelPressure(ch, value) => {
+      checkChannel(ch)?;
+      checkData(value, 1)?;
+      status = 0xD0 | ch;
+      d1 = value;
+    },
+    Msg.PitchBend(ch, value) => {
+      checkChannel(ch)?;
+      if value < 0 || value > 16383 {
+        return Result.Err(MidiErr.Range(1));
+      }
+      status = 0xE0 | ch;
+      d1 = value & 0x7F;
+      d2 = value >> 7;
+    },
+    Msg.SysEx(payload) => {
+      let mut out = Bytes.new(payload.len() + 2);
+      out.push(0xF0);
+      for i in 0..payload.len() {
+        if payload[i] > 127 {
+          return Result.Err(MidiErr.Range(i));
+        }
+        out.push(payload[i]);
+      }
+      out.push(0xF7);
+      return Result.Ok(out);
+    },
+  }
+  let mut out = Bytes.new(3);
+  out.push(status);
+  out.push(d1);
+  if d2 >= 0 {
+    out.push(d2);
+  }
+  Result.Ok(out)
+}
+
+// The encode law's two range checks, positioned: the channel at 0, the
+// first data byte at 1, the second at 2.
+fn checkChannel(ch: i32) -> Result[unit, MidiErr] {
+  if ch7(ch) {
+    Result.Ok(())
+  } else {
+    Result.Err(MidiErr.Range(0))
+  }
+}
+
+fn checkData(v: i32, at: i32) -> Result[unit, MidiErr] {
+  if data7(v) {
+    Result.Ok(())
+  } else {
+    Result.Err(MidiErr.Range(at))
+  }
+}
+
+// True for a channel in 0..=15.
+fn ch7(ch: i32) -> bool {
+  ch >= 0 && ch <= 15
+}
+
+/// The one message a byte buffer spells, or the positioned refusal:
+/// `Truncated` when the bytes run out mid-message, `BadData` for a data
+/// byte carrying bit 7, `BadStatus` for a data byte where a status must
+/// open or a system status the unit's surface does not carry, and
+/// `Trailing` for bytes left after the message — `decode` reads exactly
+/// one.
+///
+/// # Params
+///
+/// - b: the buffer, exactly one message
+///
+/// # Returns
+///
+/// - the message, or the positioned refusal
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+///
+/// fn show(b: Bytes) -> string {
+///   match midi.decode(b) {
+///     Result.Ok(midi.Msg.ControlChange(ch, ctrl, value)) => "cc ${ctrl} = ${value} on ${ch}",
+///     Result.Ok(_) => "other",
+///     Result.Err(e) => midi.errMsg(e),
+///   }
+/// }
+///
+/// fn main() -> i32 {
+///   // Control change 7 (volume) to 100 on channel 1, then the refusal
+///   // laws: a data byte where a status must open, and a trailing byte.
+///   println(show(midi.spell(0xB1, 7, 100)));
+///   let mut bad = Bytes.new();
+///   bad.push(0x00);
+///   bad.push(0x7F);
+///   println(show(bad));
+///   let mut extra = midi.spell(0xB1, 7, 100);
+///   extra.push(0x01);
+///   println(show(extra));
+///   0
+/// }
+/// ```
+///
+/// Prints `cc 7 = 100 on 1`, then `bad status`, then `trailing bytes`
+/// — the typed answer, then the two refusals named.
+pub fn decode(b: Bytes) -> Result[Msg, MidiErr] {
+  if b.len() == 0 {
+    return Result.Err(MidiErr.Truncated(0));
+  }
+  let st = b[0];
+  if st < 0x80 {
+    return Result.Err(MidiErr.BadStatus(0));
+  }
+  if st == 0xF0 {
+    // The SysEx envelope: the payload runs to the F7, 7-bit inside.
+    let mut i = 1;
+    while i < b.len() {
+      if b[i] == 0xF7 {
+        let mut payload = Bytes.new(i - 1);
+        let mut k = 1;
+        while k < i {
+          if b[k] > 127 {
+            return Result.Err(MidiErr.BadData(k));
+          }
+          payload.push(b[k]);
+          k += 1;
+        }
+        if i + 1 < b.len() {
+          return Result.Err(MidiErr.Trailing(i + 1));
+        }
+        return Result.Ok(Msg.SysEx(payload));
+      }
+      i += 1;
+    }
+    return Result.Err(MidiErr.Truncated(0));
+  }
+  if st >= 0xF1 {
+    // F1..F6, F7..FF: the system statuses this unit's surface does not
+    // carry (an F7 escape is the SMF's shape, web/midi/smf's).
+    return Result.Err(MidiErr.BadStatus(0));
+  }
+  let n = dataBytes(st);
+  if n == 0 {
+    return Result.Err(MidiErr.BadStatus(0));
+  }
+  if b.len() < 1 + n {
+    return Result.Err(MidiErr.Truncated(0));
+  }
+  if b.len() > 1 + n {
+    return Result.Err(MidiErr.Trailing(1 + n));
+  }
+  if b[1] > 127 {
+    return Result.Err(MidiErr.BadData(1));
+  }
+  if n == 2 && b[2] > 127 {
+    return Result.Err(MidiErr.BadData(2));
+  }
+  let ch = st & 0x0F;
+  let high = st & 0xF0;
+  if high == 0x80 {
+    Result.Ok(Msg.NoteOff(ch, b[1], b[2]))
+  } else if high == 0x90 {
+    Result.Ok(Msg.NoteOn(ch, b[1], b[2]))
+  } else if high == 0xA0 {
+    Result.Ok(Msg.PolyKey(ch, b[1], b[2]))
+  } else if high == 0xB0 {
+    Result.Ok(Msg.ControlChange(ch, b[1], b[2]))
+  } else if high == 0xC0 {
+    Result.Ok(Msg.ProgramChange(ch, b[1]))
+  } else if high == 0xD0 {
+    Result.Ok(Msg.ChannelPressure(ch, b[1]))
+  } else {
+    Result.Ok(Msg.PitchBend(ch, b[2] << 7 | b[1] as i32))
+  }
+}
+
+/// The three bytes of a channel message spelled from its parts — the
+/// helper the examples and the pins use to build decode inputs without
+/// hand-writing hex: `spell(status, d1, d2)` spells the status and two
+/// data bytes (a one-data-byte message passes 0 - 1 for `d2` and the
+/// helper spells two bytes anyway, so prefer `encode` for those).
+///
+/// # Params
+///
+/// - status: the status byte, 0x80..=0xEF
+/// - d1: the first data byte, 0..=127
+/// - d2: the second data byte, 0..=127
+///
+/// # Returns
+///
+/// - the three wire bytes
+///
+/// # Example
+///
+/// ```rho
+/// import "web/midi";
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   println(hex.encode(midi.spell(0xB1, 7, 100), false));
+///   0
+/// }
+/// ```
+///
+/// Prints `b10764` — status, controller, value.
+pub fn spell(status: i32, d1: i32, d2: i32) -> Bytes {
+  let mut out = Bytes.new(3);
+  out.push(status);
+  out.push(d1);
+  out.push(d2);
+  out
+}
