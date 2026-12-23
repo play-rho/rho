@@ -140,7 +140,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho api dist/app-0.1.0.wasm dist/app-0.2.0.wasm", comment: "classify the release-to-release surface changes" },
       { line: "rho api old.wasm new.wasm", comment: "exit 0 only when nothing broke" },
     ],
-    exit: "Exit status: 0 only additive/patch changes; 1 a breaking change (or a refusal — an unreadable file, no section — spelled on stderr).",
+    exit: "Exit status: 0 only additive/patch changes; 1 a breaking change or a module without a readable rho_abi section (named on stderr); 2 a usage refusal — an unknown flag, a missing or extra module, an unreadable file.",
   },
   {
     name: "abi",

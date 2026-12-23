@@ -12,8 +12,12 @@
 // - patch     — a trailing parameter's default value changed: exit 0.
 //
 // The combined pair pins the summary tally and the exit law end to end:
-// exit 0 only additive/patch, exit 1 breaking. Each run starts the built
-// CLI as a new process, exactly the way a release checklist would run it.
+// exit 0 only additive/patch, exit 1 breaking. The usage refusals ride the
+// global exit-code law: 2 for an unknown flag, a missing or extra module,
+// an unreadable file — against 1 for the command's own refusals (a module
+// without a readable section) and the breaking verdict. Each run starts
+// the built CLI as a new process, exactly the way a release checklist
+// would run it.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -236,6 +240,33 @@ describe("rho api diff: the versioning policy's classes", { skip: loadGateSkip()
       const run = spawnSync(process.execPath, [CLI, "api", "diff", from, junk], { encoding: "utf8" });
       assert.equal(run.status, 1);
       assert.ok(run.stderr.includes("no readable rho_abi section"), run.stderr);
+    });
+  });
+
+  it("a usage refusal — an unknown flag, missing or extra modules, an unreadable file — exits 2", async () => {
+    await inScratch((dir) => {
+      const from = build(dir, "base", BASE);
+      const to = build(dir, "same", BASE);
+      const flag = spawnSync(process.execPath, [CLI, "api", "--verbose"], { encoding: "utf8" });
+      assert.equal(flag.status, 2, `exit 2 expected, got ${flag.status}\n${flag.stdout}${flag.stderr}`);
+      assert.ok(flag.stderr.startsWith("error: unknown flag '--verbose' for 'rho api'"), flag.stderr);
+      assert.ok(flag.stderr.includes("run 'rho help api' for this command's manual"), flag.stderr);
+
+      const bare = spawnSync(process.execPath, [CLI, "api"], { encoding: "utf8" });
+      assert.equal(bare.status, 2, `exit 2 expected, got ${bare.status}\n${bare.stdout}${bare.stderr}`);
+      assert.ok(bare.stderr.includes("spells one subcommand"), bare.stderr);
+
+      const lone = spawnSync(process.execPath, [CLI, "api", "diff", from], { encoding: "utf8" });
+      assert.equal(lone.status, 2, `exit 2 expected, got ${lone.status}\n${lone.stdout}${lone.stderr}`);
+      assert.ok(lone.stderr.includes("needs two modules"), lone.stderr);
+
+      const extra = spawnSync(process.execPath, [CLI, "api", "diff", from, to, from], { encoding: "utf8" });
+      assert.equal(extra.status, 2, `exit 2 expected, got ${extra.status}\n${extra.stdout}${extra.stderr}`);
+      assert.ok(extra.stderr.includes("unexpected argument"), extra.stderr);
+
+      const missing = spawnSync(process.execPath, [CLI, "api", "diff", from, join(dir, "no-such.wasm")], { encoding: "utf8" });
+      assert.equal(missing.status, 2, `exit 2 expected, got ${missing.status}\n${missing.stdout}${missing.stderr}`);
+      assert.ok(missing.stderr.startsWith("error: failed to read"), missing.stderr);
     });
   });
 });

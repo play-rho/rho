@@ -8492,16 +8492,31 @@ async function runCommand(): Promise<void> {
     // `rho api diff <from.wasm> <to.wasm>` — the API stability tool
     // spec/versions.md's "tooling tomorrow" names: two builds' public
     // surfaces, every change classified against the versioning policy's
-    // classes. Exit 0 only additive/patch; exit 1 breaking (or a refusal).
+    // classes. Exit 0 only additive/patch; exit 1 breaking (or a module
+    // without a readable section); 2 a usage refusal, the global shape —
+    // the command takes exactly the subcommand and two positional modules,
+    // so a flag-shaped argument is refused in the standard spelling.
+    for (const arg of args.slice(1)) {
+      if (arg.startsWith("-") && arg !== "-" && arg !== "--") {
+        console.error(`error: unknown flag '${arg}' for 'rho api'`);
+        console.error("accepted flags: none — 'rho api diff' takes two positional modules");
+        console.error("run 'rho help api' for this command's manual");
+        process.exit(USAGE_EXIT);
+      }
+    }
     if (args[1] !== "diff") {
       console.error("error: 'rho api' spells one subcommand — rho api diff <from.wasm> <to.wasm>");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const from = args[2];
     const to = args[3];
     if (from === undefined || to === undefined) {
       console.error("error: 'rho api diff' needs two modules — rho api diff <from.wasm> <to.wasm>");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
+    }
+    if (args[4] !== undefined) {
+      console.error(`error: unexpected argument '${args[4]}' — rho api diff <from.wasm> <to.wasm> takes two modules`);
+      process.exit(USAGE_EXIT);
     }
     const readSide = (input: string) => {
       const wasmPath = resolve(process.cwd(), input);
@@ -8511,7 +8526,7 @@ async function runCommand(): Promise<void> {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`error: failed to read '${displayPath(wasmPath)}': ${msg}`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       let refusal: string | undefined;
       const abi = readRhoAbi(bytes, { refuse: (reason) => (refusal = reason) });
