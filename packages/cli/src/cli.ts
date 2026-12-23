@@ -119,7 +119,7 @@ import {
   compile as compilerCompile,
 } from "@play-rho/compiler";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
-import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
+import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
 import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
 import { manifestTextOf, writeStandaloneDeclarations } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
@@ -5888,6 +5888,20 @@ async function runCommand(): Promise<void> {
       if (report === undefined) {
         console.error("error: the compiler produced no build report");
         process.exit(1);
+      }
+      // `--report=why:<symbol>` is the size analyzer's one-item question:
+      // the chain of reasons the build kept that item, nothing else. It
+      // reads the same report sink (the build itself is unchanged — the
+      // bytes, the report and every other consumer are identical), prints
+      // to stdout, and skips the whole-report render and the comparison.
+      if (reportValue.startsWith("why:")) {
+        const symbol = reportValue.slice("why:".length);
+        if (symbol === "") {
+          console.error("error: --report=why: names no symbol — spell the function's IR name (or unit/leaf form, e.g. why:std/json.parse)");
+          process.exit(1);
+        }
+        console.log(renderWhyReport(report, symbol));
+        process.exit(0);
       }
       // The comparison reads the previous report BEFORE this build's text
       // lands (when both name the same file, the deltas are over the file's

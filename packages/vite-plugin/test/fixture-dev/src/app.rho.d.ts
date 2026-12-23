@@ -3,15 +3,15 @@
 // rho ABI 1.3.
 // This file's type names (AppRhoImports) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions.
 
-export declare const main: () => number;
-export declare const overflow: (x: number) => number;
-export declare const leak: (n: number) => number;
+export declare const main: () => Promise<number>;
+export declare const overflow: (x: number) => Promise<number>;
+export declare const leak: (n: number) => Promise<number>;
 /** The trap law's answer after a trapped call: the trap record's kind
  *  (0 = none pending; the record stays pending across clean calls and a
  *  fresh main run clears it) and the trapped call's surviving
  *  allocations — exact when read right after the trap. */
-export declare const trapState: () => { kind: number; leaked: number };
+export declare const trapState: () => Promise<{ kind: number; leaked: number }>;
 /** Live heap objects — the module's leak counter. */
-export declare const liveObjects: () => number;
+export declare const liveObjects: () => Promise<number>;
 /** Points the program's output (fd_write) somewhere else. */
 export declare function setWrite(write: (text: string, fd: number) => void): void;

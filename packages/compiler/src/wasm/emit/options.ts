@@ -652,6 +652,27 @@ export interface ReportFunction {
   declOffset?: number;
 }
 
+/** One data section block's line of the build report (see `EmitReport`). */
+export interface ReportDataBlock {
+  /** The block's kind: which builder produced the segment. */
+  kind: "string pool" | "constant pool" | "closure pool" | "source name" | "gc shapes";
+  /** The segment's linear-memory address. */
+  addr: number;
+  /** The segment's payload bytes (the section also spends its own framing). */
+  bytes: number;
+  /**
+   * The kept functions that root the block — the chain of reasons an item
+   * was kept starts at one of them. A string-pool run names the functions
+   * whose bodies mention its literals (a literal kept by a live aggregate
+   * constant names that constant's mentioning function); a constant-pool
+   * run names the functions whose bodies mention its objects; a closure
+   * pool names the functions creating its sites. A block no function roots
+   * (the source name, a gc build's shape table) names none — the build's
+   * own law keeps it, not a reachability edge.
+   */
+  roots: string[];
+}
+
 /**
  * The build report `EmitOptions.onReport` receives: measurement over the
  * finished module, byte-exact against the emitted section sizes.
@@ -669,9 +690,30 @@ export interface EmitReport {
   dataSectionBytes: number;
   /** The whole module's byte length. */
   moduleBytes: number;
-  /** Distinct string literals and their total weight in the static data. */
+  /**
+   * Distinct string literals and their total weight in the static data —
+   * the EMITTED ones: the string pool prunes with the tree shaking (item
+   * 104's reachability walk), so a dropped function's literals leave the
+   * section and these answer what the binary actually carries. The
+   * lowering's whole-pool weight rides `stringPoolPruned` when it differs.
+   */
   stringPoolEntries: number;
   stringPoolBytes: number;
+  /**
+   * What the tree shaking pruned out of the string pool: the dropped
+   * literals' count and byte weight (the pool's reservation below
+   * `heapStart` keeps its upper bound — the pruned tail stays zero memory).
+   * Absent when every interned literal stayed live.
+   */
+  stringPoolPruned?: { entries: number; bytes: number };
+  /**
+   * The data section's blocks, in section order, with the kept functions
+   * that root each — the size analyzer's per-data-block view (item 104's
+   * `rho build --report=why:<symbol>` follows a block's roots to the same
+   * keep chains the functions carry). Every build reports the list; a
+   * module without a data section carries none.
+   */
+  dataBlocks: ReportDataBlock[];
   /**
    * The aggregate-constant pool's total weight when the program mentions at
    * least one heap-shaped `const` (an `Array`, a heap struct or tuple, a

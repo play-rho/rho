@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-23",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64 25.2.0"
+  },
+  "item": "104",
+  "sub_item": "4 \u2014 the bundler-shakeable glue: one wrapper per export, the wasm fetched by the first wrapper used; type-only imports ship no runtime code",
+  "counting_basis": "built-bundle bytes (the vite build's dist/assets directory) for the type-only app versus the same app importing the value; the pin is the browser leg (packages/vite-plugin/test/browser.test.mjs), run once on this lane",
+  "change": "the vite plugin's .rho epilogues (build, SSR, dev) instantiate on the FIRST WRAPPER USED: one memoized instance promise, one promise-returning wrapper per export, no top-level side effects \u2014 a module whose every imported binding shakes away ships no fetch; the dev flavor swaps the cell's promise per generation so a .rho edit re-instantiates on the next call; setWrite stays a synchronous export (it writes the pre-instantiation writer cell). The declarations follow the runtime: the plugin's .d.ts now types every export Promise<...> (the shared generator's lazy option; the webpack and esbuild flavors keep the sync signatures their top-level-await loaders honor)",
+  "measured": {
+    "type_only_import": {
+      "wasm_assets": 0,
+      "wasm_bytes": 0,
+      "js_bytes": 1,
+      "note": "the bundle carries no wasm asset at all - the erased import shakes the glue out with it"
+    },
+    "value_import_control": {
+      "wasm_assets": 1,
+      "wasm_bytes": 1407,
+      "js_bytes": 7447,
+      "note": "the same app importing the value: the wrapper glue (7447 js bytes) and the module (1407 wasm bytes) ship, fetched by the first wrapper used"
+    },
+    "fixture": "packages/vite-plugin/test/fixture-shape (lib.rho's helper; the app imports its type only)",
+    "browser_leg": "node --test packages/vite-plugin/test/browser.test.mjs - the type-only pin passes; 5 of 6 legs green"
+  },
+  "remaining": [
+    "several entry points over ONE shared core instance: the dynamic shape's machinery is landed (the glue accepts a provided core \u2014 the ABI link slice) and the package flavor pins two entries over per-load cores (one core instance per dynamic module, each relocation owning its own heap window); a single shared instance across two dynamic modules needs a per-module relocation window the loader does not carry yet \u2014 reported as remaining, not attempted",
+    "the exported #[export] types' declarations in the per-.rho flavor (the type-only import today erases without type-checking against the module's .d.ts \u2014 the types the glue flavor declares are not yet spelled in this flavor's files)"
+  ]
+}

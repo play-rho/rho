@@ -85,7 +85,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--web", text: "write the browser ES-module glue (out.js) and its declarations" },
       {
         flag: "--report[=file]",
-        text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report",
+        text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report; --report=why:<symbol> prints only the chain of reasons the build kept that one item — a kept function's IR name (the unit/leaf spelling works: why:std/json.parse), a tree-shaken one, or a data block through its roots",
       },
       { flag: "--diagnostics json", text: "on failure print the diagnostics as a JSON array on stdout" },
       { flag: "--debug", text: "the debug build for this one command (the overflow traps and the shadow call stack), over the manifest and every profile" },
@@ -121,6 +121,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho build src/main.rho -o app.wasm", comment: "one file, explicit output" },
       { line: "rho build --lib --out dist", comment: "the library artifact set" },
       { line: "rho build --report --compare prev.txt", comment: "per-function byte deltas over a previous report" },
+      { line: "rho build --report=why:std/json.parse", comment: "the keep chain of one item — function or data block" },
     ],
     exit: "Exit status: 0 the module emitted; 1 on every refusal — an unknown flag, an unreadable file, a compile failure.",
   },

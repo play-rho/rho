@@ -9,15 +9,18 @@ setWrite((text) => {
 });
 
 // JavaScript calls rho's pub fns: the wasm exports, with every argument
-// validated on the JavaScript side of the boundary.
-const doubled = twice(21); // scale(21) = 42 in the JS host, doubled again: 84
-const hello = greet("vite"); // rho calls back into JS (env.tag): "<<rho:vite>>"
-const summed = total(10n); // an i64 export crosses exactly, as a bigint
+// validated on the JavaScript side of the boundary. The wrappers answer
+// promises (the wasm loads on the first wrapper used — item 104's lazy
+// glue), so the app awaits each call; this entry's own awaits are what
+// first trigger the fetch.
+const doubled = await twice(21); // scale(21) = 42 in the JS host, doubled again: 84
+const hello = await greet("vite"); // rho calls back into JS (env.tag): "<<rho:vite>>"
+const summed = await total(10n); // an i64 export crosses exactly, as a bigint
 
 // Running the program: it prints and returns its status. A second run
 // would return the same value — the module keeps no global state a clean
 // call disturbs.
-const status = main();
+const status = await main();
 
 export const results = {
   doubled,
@@ -25,7 +28,7 @@ export const results = {
   summed,
   status,
   printed,
-  leaks: liveObjects(),
+  leaks: await liveObjects(),
 };
 
 // The app exposes the module's whole surface, as a host that hands the
