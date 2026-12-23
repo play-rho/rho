@@ -1276,6 +1276,30 @@ The export surface has three classes, and the law separates them:
   and a method's parameters keep the fn kind's laws: an `fn` parameter
   refuses at the position law (E0249; the callable is the extern side's
   kind, the invoke set E0250's alone).
+- **The worker mark** — `#[export(worker)]` on an exported `pub fn`
+  (or the second argument of a rename, `#[export("jsName", worker)]`) —
+  is the long-export law: the generated glue answers the export's call
+  with a `Promise`, the call running on a worker instance of the same
+  module (its own linear memory, its own heap, its own trap records),
+  the result crossing by value through the worker runner's postMessage
+  protocol (the runtime package's; the compiled module posts once and
+  every call reuses the one worker the glue spawns lazily at the first
+  worker-marked call). The mark rides the section as the worker-exports
+  record (chapter 2's kind 14) and the declarations spell the row
+  `Promise<T>`. The mark is a module-level law: a worker instance binds
+  no host function — its import table carries the WASI shims (whose
+  writes discard) and the built-in groups' defaults, and a JavaScript
+  function cannot cross postMessage — so an export marked worker beside
+  a REQUIRED extern refuses at the checker (E0251); an `optional` extern
+  stays legal, its worker-side slot null (the documented absent-binding
+  law: an optional call in the worker traps naming the extern). A direct
+  print in the worker-marked body warns (W0215) — the worker's stdout is
+  discarded, the main thread owns the program's output channel — and a
+  `[web.views]` entry naming a worker-marked export refuses the build
+  (a view wraps the main instance's memory; the worker instance's
+  regions cross no postMessage). A build with the threads feature
+  refuses the spawn at run time by name: a worker instance shares no
+  memory pool with the page.
 - **Source names** — the default mode's exports: a module that carries no
   `#[export]` keeps the entry-file rule — every root-module `pub fn` exports
   under its own name, verbatim. `main` is the program entry: a unit `main`

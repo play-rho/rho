@@ -708,6 +708,96 @@ E0246 refusal) and `packages/cli/test/web-results.test.mjs`'s original
 battery (the strict manifest configuration, the throw law on unnamed
 exports).
 
+## The worker-export surface (2026-12-24)
+
+The `#[export(worker)]` mark (rho_abi 1.6, the long-export law) is a new
+boundary surface, so this review extends over it before the slice
+lands: the worker script the runtime spawns (a fixed Blob-URL module
+worker), the postMessage protocol's two directions (the init boot and
+the call/result pairs), the worker instance's import table, and the
+main-thread error revival. No new hole was found; the review names the
+surface's trust facts and their pins.
+
+**The worker script is fixed source, and its one import rides the
+glue's own identity.** The Blob the runtime builds carries a constant
+string (`workerSource()`): no page data is interpolated into the
+script, so a caller cannot shape the worker's code — the script's only
+freedom is the boot message, whose `url` field the GLUE fills with its
+own `import.meta.url` (the glue calls the spawn lazily at the first
+worker-marked export call, with its own URL; a page cannot redirect the
+worker at another module without replacing the glue itself, which is
+the ordinary trusted-module decision every rho embed already makes). A
+cross-origin glue URL runs under the module script's own CORS rules —
+the same reach the page's own `import` of that glue already had.
+
+**Nothing host-supplied crosses into the worker: the worker instance
+binds no host function.** The compile-time law (E0251) refuses a
+worker-marked export beside a REQUIRED extern, because the worker
+instance's import table carries only the WASI shims (whose writes
+discard — the main thread owns the output channel, the W0215 warning
+names the discarded print) and the built-in groups' defaults; an
+`optional` extern's slot stays null and its worker-side call traps
+naming the extern. The consequence the review cares about: a worker
+instance is capability-poor by construction — no page object, no
+storage, no network, no host function the module did not statically
+declare and the defaults did not bind. The optional-extern shape is
+pinned (`packages/cli/test/web-worker.test.mjs`, "E0251 accepts an
+optional extern: the worker leaves its slot null").
+
+**The protocol crosses plain data in both directions, by value.** The
+init boot posts the compiled `WebAssembly.Module` (structured-cloneable
+per the spec; cloning compiles nothing and runs nothing) and two
+strings. Every call posts the argument list AFTER the main-side
+wrapper's full validation (nothing crosses on a wrong call — the
+validation law's pin "the wrapper answers a Promise and validates
+before anything crosses"); a function or proxy argument cannot reach
+the postMessage at all, the boundary's TypeError refusing it at the
+parameter. The result posts the module's return value — a boundary kind
+by the section's own grammar, so a hostile module cannot post a crafted
+callback across. An error posts the fact triple `{name, message, at}`
+(string-typed, checked at post), and the main side revives it as
+`RhoError` or a bare named `Error` — never the engine's object, never a
+revived function; a hostile worker's posted facts can only choose the
+words a consumer reads, the same exposure the boundary already extends
+to every record's kind words — a module chooses its own record's words
+today, and the carry renders them; this surface adds no authority the
+module's own messages do not already have.
+
+**The worker instance is memory-isolated, and a shared-memory module
+refuses the spawn by name.** The worker's load instantiates its own
+linear memory and heap; the main instance's memory, view registry and
+trap records are never posted (a `[web.views]` entry naming a
+worker-marked export refuses the build at compile time — a view wraps
+the main instance's memory, whose regions cross no postMessage; pinned
+in `web-worker.test.mjs`'s declaration rows leg). A threads build
+declares a shared `rho.memory` import, and the runner refuses the spawn
+naming the build before any worker exists (pinned:
+`web-worker.test.mjs`'s threads-refusal leg) — the threads pool hosts
+run shared-memory modules under their own supervision, not through this
+runner.
+
+**The resource shape is one worker per glue, and termination is the
+host's word.** The glue spawns its worker lazily at the first
+worker-marked call and reuses it for every such call afterwards — a
+hostile caller cannot fan out workers through the glue, the spawn is
+one Blob URL and one worker per loaded glue, and the in-worker
+bindings run the full wrapper machinery with the worker flag set so a
+worker-side call never delegates again (no regress: one worker per
+glue). `terminate()` rejects every pending call with the named error,
+stops the worker and revokes the Blob URL; the leak law's shape holds
+(the worker instance's heap dies with the worker — the main instance's
+`liveObjects()` never counts worker-side objects, and the browser
+contract's worker leg asserts the main instance's live count at zero
+after the answered call and the rejected trap).
+
+Pins: `packages/cli/test/web-worker.test.mjs` (the body-seam protocol
+legs, the E0251 module law, the W0215 discarded-output warning, the
+Promise rows, the view refusal, the threads refusal, the Node-side
+embedding refusal) and `tools/browser-contract.test.mjs`'s worker leg
+(the real-Chrome spawn: a worker-marked call answers by value, a trap
+rejects with the same named RhoError carrying the record's kind words,
+and the page stays clean of problems).
+
 ## Accepted risks
 
 Each with the reason accepting it is the right call.

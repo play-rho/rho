@@ -15,7 +15,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { compile } from "@play-rho/compiler";
-import { rhoGlueWorkerBody } from "@play-rho/runtime";
+import { rhoGlueWorkerBody, spawnRhoGlueWorker } from "@play-rho/runtime";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -173,6 +173,30 @@ describe("web glue: the worker export's runner protocol", () => {
         /spawnRhoGlueWorker: this host offers no module-worker embedding/,
       );
     });
+  });
+
+  it("a threads build refuses the worker spawn by name before any worker exists", () => {
+    // A worker instance shares no memory pool: a module built with the
+    // threads feature (its shared rho.memory import) refuses the spawn —
+    // the runner's named-refusal law, checked before the embedding probe.
+    const result = compile(
+      [
+        "#[export(worker)]",
+        "pub fn crunch(n: i32) -> i32 {",
+        "  n * 2",
+        "}",
+        "",
+        "pub fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
+      { build: { features: ["threads"] } },
+    );
+    assert.equal(result.ok, true, `compile failed: ${result.diagnostics.map((d) => `${d.code ?? ""} ${d.message}`).join("; ")}`);
+    const module = new WebAssembly.Module(Buffer.from(result.wasm));
+    assert.throws(
+      () => spawnRhoGlueWorker("https://example.test/mod.js", { loadName: "loadMod", module }),
+      /spawnRhoGlueWorker: the module was built with the threads feature/,
+    );
   });
 });
 

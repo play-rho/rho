@@ -79,7 +79,7 @@ type WorkerInbound =
 
 /** True on a host that offers the module-worker embedding the spawn needs. */
 function hasWorkerEmbedding(): boolean {
-  return typeof Worker === "undefined" ? false : typeof Blob === "undefined" ? false : typeof URL?.createObjectURL !== "function";
+  return typeof Worker === "undefined" ? false : typeof Blob === "undefined" ? false : typeof URL?.createObjectURL === "function";
 }
 
 /**

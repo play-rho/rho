@@ -679,8 +679,8 @@ describe("browser contract: the variadic export's glue in Chrome", () => {
     // The glue spells the JS rest parameter; the raw d.ts keeps the
     // gathered-array row (the pointer law's row, for direct hosts).
     assert.match(generated.js, /const total = \(arg0, \.\.\.arg1\) =>/);
-    assert.match(generated.dts, /total\(a: number, \.\.\.rest: number\[\] \| Int32Array\): number;/);
-    assert.match(generated.dts, /word\(\.\.\.parts: number\[\] \| Uint32Array\): string;/);
+    assert.match(generated.dts, /total\(a: number, \.\.\.rest: readonly number\[\] \| Int32Array\): number;/);
+    assert.match(generated.dts, /word\(\.\.\.parts: readonly number\[\] \| Uint32Array\): string;/);
     const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
     // A blob module imports against a real origin, so the page opens on a
     // loopback HTTP origin (the GLUE_RUNNER test's same mechanics).
