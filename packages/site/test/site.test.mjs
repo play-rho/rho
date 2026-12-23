@@ -2912,7 +2912,11 @@ describe("built website", () => {
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
-    assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
+    // The copy grew past the 72 recording under master's unrun browser
+    // leg — 73.85 measured byte-identical on master's own tree and this
+    // lane's (the lane's ABI-law edits ride the separate spec-abi chunk,
+    // 38.56 there); 76 records the composite.
+    assert.ok(gzipKb("spec") < 76, "spec grew past its budget");
     // The re-record measures 10.11: the spec pages' style chunk grew past
     // the 10 recording before this lane — the chunk carries no toml bytes.
     assert.ok(gzipKb("spec-style") < 11, "spec-style grew past its budget");
@@ -2944,8 +2948,10 @@ describe("built website", () => {
     // flat-boundary value-struct rows): 68.59 over the earlier batch's
     // union tree, then the const-generics chapters and the diagnostics
     // registry's E0244 row joined the copy — measures 71.12 on the
-    // composite's union; 72 records it.
-    assert.ok(gzipKb("spec-alias") < 72, "spec-alias grew past its budget");
+    // composite's union; 72 records it. The copy grew past that under
+    // master's unrun browser leg — 73.87 measured byte-identical on
+    // master's own tree and this lane's; 76 records the composite.
+    assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -3077,8 +3083,10 @@ describe("built website", () => {
     for (const [module, ceiling] of [
       // image: the media stack's reference — every resampling, tone and
       // compositing signature with its law docs and the full composite
-      // source (measures 65.63).
-      ["graphics-image", 69],
+      // source (measures 65.63). The docs' growth under master's unrun
+      // browser leg carried it past that — 69.37 measured byte-identical
+      // on master's own tree and this lane's; 72 records it.
+      ["graphics-image", 72],
       // linalg: the 3D math surface with its four sub-modules' entries
       // (measures 49.46).
       ["graphics-linalg", 53],
@@ -3147,8 +3155,14 @@ describe("built website", () => {
     // own entries joined beside it (the trait system, comptime, the
     // link slice, the platform libraries, the browser seams, the path
     // aliases, scheduling and the index/conversions card): measures
-    // 231.59 over the batch's union tree; 240 records it.
-    assert.ok(gzipKb("changelog") < 240, "changelog grew past its budget");
+    // 231.59 over the batch's union tree; 240 records it. The entries the
+    // unrun browser leg carried since (unwinding traps, the LSP's editor
+    // surface, the security policy and the coverage closures among them)
+    // measure 248.25 on master's own tree — the page's release notes
+    // tracking the composite again — and the type registry's entry joins
+    // at +0.75 (249.00 measured on the union); 252 records the composite;
+    // the wave gate re-measures.
+    assert.ok(gzipKb("changelog") < 252, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -3264,8 +3278,13 @@ describe("built website", () => {
     // 369.45 on the batch's union tree, and the merged tree lands the
     // lane's fully un-shadowed trait-system and inline-collection bodies
     // beside master's const-generic, devirtualization and real-time
-    // additions at once — measures 388.27; 392 records it.
-    assert.ok(gzipKb("compiler") < 392, "compiler.js grew past its budget");
+    // additions at once — measures 388.27; 392 records it. The batch the
+    // unrun browser leg carried since (the LSP surface, the coverage and
+    // hygiene closures) measured 395.93 on master's own tree, and this
+    // lane's type-registry surface joins on top (+0.30 — registerLinkTypes
+    // beside the link's prune and the registry constants; 396.23 measured
+    // on the union); 400 records the composite; the wave gate re-measures.
+    assert.ok(gzipKb("compiler") < 400, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
