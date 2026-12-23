@@ -1330,6 +1330,30 @@
    },
    "note": "the vectorizer's widened-ops A/B (todo 96's vectorizer remainder, the lane-simd96 landing): the same scalar element-wise kernel compiled twice by the current compiler — the len-bound spelling (the shifts and the rounding family the pass now maps onto the lane instructions) against the const-bound spelling (refused, stays scalar) — era-free, so the quiet re-take re-runs both arms; the landing run's after-calibration breached the trust band on the loaded lane machine and the record names walls re-take owed for absolute walls, the within-record interleaved ratios standing"
   },
+ {
+  "record": "incremental-dirty.json",
+  "kind": "ab-eras",
+  "harness": "lab/incremental-dirty.mjs",
+  "engines": "rho on V8 (both sides in one process: the short-circuit switched by RHO_INCREMENTAL_DIRTY, one shared cache)",
+  "retake": {
+   "command": [
+    "node",
+    "lab/incremental-dirty.mjs",
+    "--out",
+    "{out}"
+   ],
+   "cwd": "repo",
+   "out": "results/walls-retake/incremental-dirty.json",
+   "headlines": [
+    "wallMs.dirtyOff",
+    "wallMs.dirtyOn",
+    "fingerprintPhase.dirtyOff.computed",
+    "fingerprintPhase.dirtyOn.computed",
+    "fingerprintPhase.dirtyOn.ms"
+   ]
+  },
+  "note": "the file-hash dirty short-circuit's A/B over the incremental-scaling 2,000-file shape: the off side re-fingerprints every function (the pre-short-circuit law), the on side fingerprints the touched files' only; the fingerprintPhase block is the load-fair reading (count + phase ms off the session's counters), the walls want the quiet re-take"
+ },
   {
    "record": "wide-drop-strand.json",
    "kind": "census",

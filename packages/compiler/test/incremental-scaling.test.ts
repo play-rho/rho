@@ -179,6 +179,15 @@ describe("incremental lowering scaling", () => {
       assert.equal(cache.last?.stats.lowered, 3, `the edit re-lowers the leaf, its entry and main; lowered ${JSON.stringify(cache.last?.names.lowered)}`);
       assert.ok((cache.last?.stats.reused ?? 0) > FILE_COUNT * FUNCS_PER_FILE - 10, "every other function replays");
       assert.equal(cache.last?.stats.fellBack, 0);
+      // The file-hash short-circuit: the second build fingerprints only the
+      // touched files' functions (the edited mod0's eleven — ten helpers and
+      // the entry — plus main) — every other file admits its recorded
+      // fingerprints without the walk.
+      assert.equal(
+        cache.last?.stats.fingerprintsComputed,
+        FUNCS_PER_FILE + 2,
+        `the edit must fingerprint mod0's functions and main only; computed ${cache.last?.stats.fingerprintsComputed}`,
+      );
       assert.ok(
         Buffer.from(warm.wasm).equals(Buffer.from(full.wasm)),
         "the incremental rebuild must be byte-identical to a from-scratch compile",
