@@ -51,7 +51,7 @@ describe("CLI refusal paths", () => {
       const file = join(dir, "ok.rho");
       writeFileSync(file, OK_MAIN);
       const result = rho("run", "--stack-budget", "99999999999", file);
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /error: --stack-budget must be at most 2147483647, found 99999999999/);
       assert.equal(rho("run", "--stack-budget", "abc", file).stderr, "error: --stack-budget must be an integer, found 'abc'\n");
       // The boundary values themselves are legal.
@@ -171,18 +171,15 @@ describe("CLI refusal paths", () => {
       assert.match(result.stdout, /failed to run wasmtime|wasmtime/);
     }));
 
-  it("a nonexistent input path refuses with exit 1 and the exact read error", () =>
+  it("a nonexistent input path refuses with exit 2 (a usage refusal) and the exact wording", () =>
     inScratch((dir) => {
-      // A missing-input refusal had no test before this one. The
-      // bare "missing input file" guard inside parseArgs is dormant today —
-      // every command either falls back to project mode without a file or
-      // takes a path list — so the refusal a user actually meets for a
-      // missing input is this read error, naming the file the same words
-      // `rho test` and `rho fmt` use for a missing path.
+      // A missing input does not resolve: the invocation is wrong, so the
+      // exit-code law gives it 2 — the same refusal a path-searching
+      // command names, the file and the reason on stderr.
       const ghost = join(dir, "ghost.rho");
       for (const cmd of ["build", "check", "run", "doc"]) {
         const result = rho(cmd, ghost);
-        assert.equal(result.status, 1, `${cmd} must exit 1 on a missing file`);
+        assert.equal(result.status, 2, `${cmd} must exit 2 on a missing file`);
         assert.equal(
           result.stderr,
           `error: '${ghost}' does not exist\n`,
@@ -253,15 +250,15 @@ describe("CLI refusal paths", () => {
       assert.match(ok.stdout, /wrote .*out\.wasm/);
       // An attached --extern value keeps its own '=': namespace=path.
       const extern = rho("run", file, "--extern=env=missing-shim.mjs");
-      assert.equal(extern.status, 1);
+      assert.equal(extern.status, 2);
       assert.match(extern.stderr, /failed to load 'missing-shim\.mjs'/);
       // A no-value flag refuses an attached value, naming the flag.
       const dts = rho("build", file, "--dts=1");
-      assert.equal(dts.status, 1);
+      assert.equal(dts.status, 2);
       assert.match(dts.stderr, /error: flag '--dts' takes no value/);
       // An unknown flag still names the token as typed.
       const unknown = rho("build", file, "--out=x.wasm");
-      assert.equal(unknown.status, 1);
+      assert.equal(unknown.status, 2);
       assert.match(unknown.stderr, /error: unknown flag '--out=x\.wasm' for 'rho build'/);
     }));
 
@@ -270,7 +267,7 @@ describe("CLI refusal paths", () => {
       const file = join(dir, "ok.rho");
       writeFileSync(file, OK_MAIN);
       const twice = rho("build", file, "-o", join(dir, "a.wasm"), "-o", join(dir, "b.wasm"));
-      assert.equal(twice.status, 1);
+      assert.equal(twice.status, 2);
       assert.match(twice.stderr, /error: flag '-o' is given twice \('.*a\.wasm', then '.*b\.wasm'\) — one value only/);
       assert.equal(existsSync(join(dir, "a.wasm")), false);
       assert.equal(existsSync(join(dir, "b.wasm")), false);
@@ -290,7 +287,7 @@ describe("CLI refusal paths", () => {
       const run = rho("run", file, "extra");
       assert.equal(run.status, 0, run.stderr);
       const check = rho("check", file, "other.rho");
-      assert.equal(check.status, 1);
+      assert.equal(check.status, 2);
       assert.match(check.stderr, /error: unexpected argument 'other\.rho' for 'rho check' — it takes one input file/);
       // The accepted-flags hint closes the refusal, like the unknown-flag errors do.
       assert.match(check.stderr, /accepted flags: --diagnostics json/);

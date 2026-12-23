@@ -405,7 +405,7 @@ function diagnosticsMode(cmd: string, values: Map<string, string>): "json" | und
   if (format === undefined) return undefined;
   if (format !== "json") {
     console.error(`error: unknown diagnostics format '${format}' for 'rho ${cmd}' (accepted: json)`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return "json";
 }
@@ -429,15 +429,21 @@ function readSource(input: string): string {
     const code = (err as NodeJS.ErrnoException | null)?.code;
     if (code === "ENOENT") {
       // The words the path-searching commands (`rho test`, `rho fmt`) use,
-      // so one failure class reads the same everywhere.
+      // so one failure class reads the same everywhere. The path does not
+      // resolve — a usage refusal.
       console.error(`error: '${input}' does not exist`);
+      process.exit(USAGE_EXIT);
     } else if (code === "EISDIR") {
+      // The path's kind is known from the name alone — a usage refusal too.
       console.error(`error: '${input}' is a directory, not a rho source file`);
+      process.exit(USAGE_EXIT);
     } else {
+      // The file exists and could not be read — an operational failure,
+      // the compile lane's 1, not the invocation's 2.
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`error: failed to read '${input}': ${msg}`);
+      process.exit(1);
     }
-    process.exit(1);
   }
   return source;
 }
@@ -464,13 +470,15 @@ function readModuleBytes(input: string): Uint8Array<ArrayBuffer> {
     const code = (err as NodeJS.ErrnoException | null)?.code;
     if (code === "ENOENT") {
       console.error(`error: '${input}' does not exist`);
+      process.exit(USAGE_EXIT);
     } else if (code === "EISDIR") {
       console.error(`error: '${input}' is a directory, not a WebAssembly module`);
+      process.exit(USAGE_EXIT);
     } else {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`error: failed to read '${input}': ${msg}`);
+      process.exit(1);
     }
-    process.exit(1);
   }
   // A plain copy onto its own ArrayBuffer: the run paths slice and hand the
   // bytes to the engine, and a Node Buffer rides a pooled backing buffer.
@@ -783,7 +791,7 @@ function enclosingManifest(cmd: string): Manifest {
     console.error(
       `error: no rho.toml found in this directory or above — 'rho ${cmd}' works inside a rho project; 'rho init' scaffolds one`,
     );
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return withManifestErrors(() => loadManifest(found));
 }
@@ -817,7 +825,7 @@ function manifestFromInput(cmd: string, input: string): Manifest {
     console.error(
       `error: no rho.toml found in '${input}' or above — 'rho ${cmd}' works on a rho project directory, and a project needs a rho.toml manifest; 'rho init' scaffolds one`,
     );
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return withManifestErrors(() => loadManifest(found));
 }
@@ -1076,7 +1084,7 @@ function refuseWasmInput(cmd: string, input: string): void {
   console.error(
     `error: '${displayPath(input)}' is a compiled module, not a rho source — 'rho ${cmd}' works on rho sources (*.rho); run the module with 'rho run ${displayPath(input)}'`,
   );
-  process.exit(1);
+  process.exit(USAGE_EXIT);
 }
 
 /** Run a manifest step, turning its `ManifestError` into one clean exit-1 line. */
@@ -1146,12 +1154,12 @@ function pagesFlagValue(flag: string, values: Map<string, string>): number | und
   if (raw === undefined) return undefined;
   if (!/^[0-9]+$/.test(raw)) {
     console.error(`error: ${flag} must be an integer, found '${raw}'`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const pages = parseInt(raw, 10);
   if (pages < 1 || pages > 65536) {
     console.error(`error: ${flag} must be between 1 and 65536, found ${raw}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return pages;
 }
@@ -1166,12 +1174,12 @@ function stackBudgetFlagValue(flag: string, values: Map<string, string>): number
   if (raw === undefined) return undefined;
   if (!/^[0-9]+$/.test(raw)) {
     console.error(`error: ${flag} must be an integer, found '${raw}'`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const budget = parseInt(raw, 10);
   if (budget > 0x7fffffff) {
     console.error(`error: ${flag} must be at most 2147483647, found ${raw}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return budget;
 }
@@ -1188,7 +1196,7 @@ function timeoutFlagValue(values: Map<string, string>): number | undefined {
   const seconds = Number(raw);
   if (raw === "" || !Number.isFinite(seconds) || seconds < 0) {
     console.error(`error: --timeout must be a non-negative number of seconds, found '${raw}'`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return seconds;
 }
@@ -1230,11 +1238,11 @@ function setFlagValues(multiValues: Map<string, string[]>): Record<string, strin
       console.error(
         `error: --set expects NAME=value — an override name, an '=', and the value ('${entry}' does not spell one)`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (define[name] !== undefined) {
       console.error(`error: --set names '${name}' twice — one value per constant`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     define[name] = value;
   }
@@ -1256,7 +1264,7 @@ function buildIdFlagValue(values: Map<string, string>): string | undefined {
   if (raw === "content" || raw === "module-hash") return raw;
   if (raw === "") {
     console.error(`error: --build-id expects none, content, hash, or a literal identity string`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return raw;
 }
@@ -1274,7 +1282,7 @@ function optLevelFlagValue(values: Map<string, string>): "none" | "size" | "spee
   if (raw === undefined) return undefined;
   if (raw === "none" || raw === "size" || raw === "speed") return raw;
   console.error(`error: --opt expects none, size, or speed, found '${raw === "" ? "no value" : raw}'`);
-  process.exit(1);
+  process.exit(USAGE_EXIT);
 }
 
 /** Read the command's build-option flags out of a parsed argument set. */
@@ -1305,7 +1313,7 @@ function buildFlagOverrides(
   if (sourcemap !== undefined) {
     if (sourcemap !== "external" && sourcemap !== "embedded") {
       console.error(`error: --sourcemap expects 'external' or 'embedded' (bare means external), found '${sourcemap}'`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     overrides.sourcemap = sourcemap;
   }
@@ -1351,8 +1359,8 @@ function printModeLines(lines: HostLogLine[]): void {
  * `cmd` names the command (`rho run`) and its default mode; `fileMode` adds
  * the note that the manifest above a named FILE shaped this compile — the
  * honoring the line names. Profile errors (an unknown name, a layer
- * conflict, `--profile` without a manifest) are clean exit-1 errors,
- * exactly the shape the flag validators keep.
+ * conflict, `--profile` without a manifest) are clean usage-refusal
+ * errors (exit 2), exactly the shape the flag validators keep.
  */
 function activeBuildBase(
   manifest: Manifest | undefined,
@@ -1371,7 +1379,7 @@ function activeBuildBase(
     } catch (err) {
       if (err instanceof ProfileError) {
         console.error(`error: ${err.message}`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       throw err;
     }
@@ -1430,7 +1438,7 @@ function resolveBuildOptions(
     maxPages = undefined;
   } else if (maxPages !== undefined && initialPages !== undefined && maxPages < initialPages) {
     console.error(`error: --max-pages (${maxPages}) must be at least --initial-pages (${initialPages})`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const rawStackBudget = overrides.stackBudget ?? base.stackBudget;
   const allocLog = base.debug === true || base.debug === "full" || base.allocLog === true;
@@ -1845,7 +1853,7 @@ function refuseWasmtimeOomHook(): never {
   console.error(
     'error: module built with oom = "hook" needs the in-process engine; wasmtime cannot provide the hook',
   );
-  process.exit(1);
+  process.exit(USAGE_EXIT);
 }
 
 /**
@@ -2400,7 +2408,7 @@ function parseArgs(
         console.error(`error: unknown flag '${arg}' for 'rho ${cmd}'${near !== undefined ? ` — did you mean '${near}'?` : ""}`);
         console.error(hint);
         console.error(`run 'rho help ${cmd}' for this command's manual`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       if (valueFlags.includes(flag)) {
         let value: string | undefined = attached;
@@ -2408,7 +2416,7 @@ function parseArgs(
           value = args[++i];
           if (value === undefined) {
             console.error(`error: flag '${flag}' needs a value (${hint})`);
-            process.exit(1);
+            process.exit(USAGE_EXIT);
           }
         }
         if (multiValueFlags.includes(flag)) {
@@ -2421,14 +2429,14 @@ function parseArgs(
           const previous = values.get(flag);
           if (previous !== undefined) {
             console.error(`error: flag '${flag}' is given twice ('${previous}', then '${value}') — one value only`);
-            process.exit(1);
+            process.exit(USAGE_EXIT);
           }
           values.set(flag, value);
         }
       } else {
         if (attached !== undefined) {
           console.error(`error: flag '${flag}' takes no value (${hint})`);
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
         flags.add(flag);
       }
@@ -2442,7 +2450,7 @@ function parseArgs(
     console.error("error: missing input file");
     console.error(hint);
     console.error(`run 'rho help ${cmd}' for this command's manual`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   if (positional.length > 1 && !multipleInputs && !programArgs) {
     // The pointed fix: a path list where one input was wanted — say what the
@@ -2451,7 +2459,7 @@ function parseArgs(
     console.error(`error: unexpected argument '${positional[1]}' for 'rho ${cmd}' — ${note}`);
     console.error(hint);
     console.error(`run 'rho help ${cmd}' for this command's manual`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   return {
     input: positional[0] ?? "",
@@ -3728,18 +3736,18 @@ function parseExternSpecs(values: string[]): ExternSpec[] {
     const path = eq < 0 ? value : value.slice(eq + 1);
     if (namespace.length === 0 || path.length === 0) {
       console.error(`error: --extern: expected [<namespace>=]<module.mjs>, found '${value}'`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (HOST_PROVIDED_NAMESPACES.has(namespace)) {
       console.error(
         `error: --extern: '${namespace}' is provided by rho run itself (${namespace === "rho" ? "the oom-hook namespace" : "the WASI shims"}); externs cannot override it`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const previous = seen.get(namespace);
     if (previous !== undefined) {
       console.error(`error: --extern: namespace '${namespace}' is provided twice ('${previous}' and '${path}')`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     seen.set(namespace, path);
     specs.push({ namespace, path });
@@ -3779,7 +3787,7 @@ async function externShims(specs: ExternSpec[]): Promise<WebAssembly.Imports> {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`error: --extern: failed to load '${spec.path}': ${msg}`);
       }
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const table: Record<string, unknown> =
       mod.default !== null && typeof mod.default === "object"
@@ -3881,7 +3889,7 @@ function loadSerialTranscripts(dir: string): SerialTranscript[] {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
     console.error(`error: --serial-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const transcripts: SerialTranscript[] = [];
   for (const entry of entries) {
@@ -3890,7 +3898,7 @@ function loadSerialTranscripts(dir: string): SerialTranscript[] {
     const parsed = parseSerialTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     transcripts.push(parsed.transcript);
   }
@@ -3913,7 +3921,7 @@ function loadWebcodecsTranscripts(dir: string): EncoderTranscript[] {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
     console.error(`error: --webcodecs-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const transcripts: EncoderTranscript[] = [];
   for (const entry of entries) {
@@ -3922,7 +3930,7 @@ function loadWebcodecsTranscripts(dir: string): EncoderTranscript[] {
     const parsed = parseWebcodecsTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     transcripts.push(parsed.transcript);
   }
@@ -3944,7 +3952,7 @@ function loadWebglTranscripts(dir: string): WebglTranscript[] {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
     console.error(`error: --webgl-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const transcripts: WebglTranscript[] = [];
   for (const entry of entries) {
@@ -3953,7 +3961,7 @@ function loadWebglTranscripts(dir: string): WebglTranscript[] {
     const parsed = parseWebglTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     transcripts.push(parsed.transcript);
   }
@@ -3973,7 +3981,7 @@ function loadWebgpuTranscripts(dir: string): WebgpuTranscript[] {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
     console.error(`error: --webgpu-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT);
   }
   const transcripts: WebgpuTranscript[] = [];
   for (const entry of entries) {
@@ -3982,7 +3990,7 @@ function loadWebgpuTranscripts(dir: string): WebgpuTranscript[] {
     const parsed = parseWebgpuTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     transcripts.push(parsed.transcript);
   }
@@ -4981,7 +4989,7 @@ async function runCommand(): Promise<void> {
       console.error(
         `error: unexpected argument '${extra}' for 'rho help' — it takes one command name; 'rho help' with none prints the command list`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const manual = commandManual(topic);
     if (manual === undefined) {
@@ -4991,7 +4999,7 @@ async function runCommand(): Promise<void> {
           near !== undefined ? `did you mean '${near}'?` : `'rho help' knows: ${commandNames().join(", ")}`
         }`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     console.log(renderCommandManual(manual));
     process.exit(0);
@@ -5010,11 +5018,11 @@ async function runCommand(): Promise<void> {
         process.exit(0);
       }
       console.error("error: 'rho --explain' needs a diagnostic code — try 'rho --explain E0200'");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (args.length > 2) {
       console.error(`error: unexpected argument '${args[2]}' for 'rho --explain' — it takes one code`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const normalized = code.toUpperCase();
     const entry = registryEntry(normalized);
@@ -5033,7 +5041,7 @@ async function runCommand(): Promise<void> {
         }`,
       );
       console.error(`allocated codes: ${allocated}${reserved !== "" ? `; reserved blocks: ${reserved}` : ""}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     console.log(`${entry.code} — ${entry.name}`);
     console.log(`${entry.phase} · family: ${entry.family}`);
@@ -5187,14 +5195,14 @@ async function runCommand(): Promise<void> {
     let markdown: string;
     if (flags.has("--builtins") && flags.has("--capabilities")) {
       console.error("error: 'rho doc --builtins' and 'rho doc --capabilities' name different documents — spell one");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (flags.has("--builtins")) {
       // The builtin surface comes from the compiler's tables; a file argument
       // has nothing to say to it.
       if (input !== "") {
         console.error("error: 'rho doc --builtins' documents the builtin surface and takes no file");
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       markdown = renderBuiltinsMarkdown(generateBuiltinsDoc());
     } else if (flags.has("--capabilities")) {
@@ -5246,7 +5254,7 @@ async function runCommand(): Promise<void> {
         const mods = modulesUnder(listDir);
         if (mods.length === 0) {
           console.error(`error: no .rho units directly under '${displayPath(listDir)}'`);
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
         for (const mod of mods) {
           units.push({
@@ -5463,7 +5471,7 @@ async function runCommand(): Promise<void> {
     // this build is reporting in the first place.
     if (comparePath !== undefined && reportValue === undefined) {
       console.error("error: --compare reads a previous --report — pass --report[=file] beside it");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     // --lib is the library-packaging shape: an artifact SET in a directory,
     // never a single output file, so the single-output flags contradict it
@@ -5480,7 +5488,7 @@ async function runCommand(): Promise<void> {
         console.error(
           `error: --lib writes an artifact set into --out <dir>; ${clashes.join(", ")} cannot combine with it`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
     // Project mode: no file named — compile the manifest's entry into the
@@ -5535,7 +5543,7 @@ async function runCommand(): Promise<void> {
         // composition walls.
         if (wasmOptExplicit || base.wasmOpt === true) {
           console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
         buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
       }
@@ -5680,7 +5688,7 @@ async function runCommand(): Promise<void> {
         // optimizer rewrites the offsets the map names.
         if (wasmOptExplicit) {
           console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
       }
       const source = readSource(input);
@@ -5957,7 +5965,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --report reads the in-process engine's counter table after the run — --wasmtime runs the module externally and cannot provide it",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     // The threads tier's worker pool size: 1..64 workers, each one thread
     // running the module's workerMain entry against the shared memory.
@@ -5967,14 +5975,14 @@ async function runCommand(): Promise<void> {
       const parsed = Number(workersSpec);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 64) {
         console.error(`error: --workers expects an integer in 1..64, found '${workersSpec}'`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       workers = parsed;
       if (useWasmtime) {
         console.error(
           "error: --workers runs the pool on this process's worker threads — --wasmtime runs the module externally and cannot provide them (a plain wasmtime refuses a shared memory besides; see docs/engine-matrix.md's threads row)",
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
     const leakReport = flags.has("--leak-report");
@@ -5983,20 +5991,20 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --mem-report reads the in-process engine's statistics exports after the run — --wasmtime runs the module externally and cannot provide them",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
     if (useWasmtime && externSpecs.length > 0) {
       console.error(
         "error: --extern applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (useWasmtime && leakReport) {
       console.error(
         "error: --leak-report applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot read the allocation log afterwards",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     // The recorded serial ports the rho_serial group replays: a directory
     // of JSON transcripts (the format the group's header spells), loaded
@@ -6008,7 +6016,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --serial-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
     // The recorded webcodecs encoders the rho_webcodecs group replays —
@@ -6022,7 +6030,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webcodecs-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webcodecsTranscripts = webcodecsFlag !== undefined ? loadWebcodecsTranscripts(webcodecsFlag) : undefined;
     // The recorded WebGL contexts the rho_webgl group replays — the same
@@ -6035,7 +6043,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webgl-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webglTranscripts = webglFlag !== undefined ? loadWebglTranscripts(webglFlag) : undefined;
     // The recorded WebGPU devices the rho_webgpu group replays — the same
@@ -6048,7 +6056,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webgpu-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
@@ -6136,7 +6144,7 @@ async function runCommand(): Promise<void> {
           console.error(
             `error: ${flag} shapes compilation — '${displayPath(input)}' is already compiled; build with the flag first ('rho build'), then pass the module`,
           );
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
       }
       const bytes = readModuleBytes(input);
@@ -6515,7 +6523,7 @@ async function runCommand(): Promise<void> {
       console.error(
         `error: '${displayPath(input)}' is a compiled module — 'rho watch' recompiles rho sources, and a module's bytes never change with a save; run it with 'rho run'`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     // The startup resolution: the same source-or-project law `rho run`
     // keeps, and the one place watch refuses — a target with no manifest
@@ -6579,7 +6587,7 @@ async function runCommand(): Promise<void> {
     const filters = multiValues.get("--filter") ?? [];
     if (filters.some((f) => f.length === 0)) {
       console.error("error: --filter needs a non-empty substring");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const timeoutSec = timeoutFlagValue(values) ?? DEFAULT_TEST_TIMEOUT_SEC;
     // Coverage (`--coverage`): every file compiles as the coverage build and
@@ -6591,7 +6599,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --coverage reads the in-process engine's counter table after each run — --wasmtime runs the files externally and cannot provide it",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const lcovPath = values.get("--lcov");
     if (lcovPath !== undefined) {
@@ -6599,11 +6607,11 @@ async function runCommand(): Promise<void> {
       // --lcov without --coverage would write a file nobody instrumented for.
       if (!wantCoverage) {
         console.error("error: --lcov writes the coverage counters' LCOV tracefile — pass --coverage beside it");
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       if (lcovPath.length === 0) {
         console.error("error: --lcov needs a file path");
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       // One document owns stdout: a `-` tracefile and a machine reporter
       // cannot both write the channel.
@@ -6623,7 +6631,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --serial-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const serialFlag = values.get("--serial-transcripts");
     const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
@@ -6636,7 +6644,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webcodecs-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webcodecsFlag = values.get("--webcodecs-transcripts");
     const webcodecsTranscripts = webcodecsFlag !== undefined ? loadWebcodecsTranscripts(webcodecsFlag) : undefined;
@@ -6649,7 +6657,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webgl-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webglFlag = values.get("--webgl-transcripts");
     const webglTranscripts = webglFlag !== undefined ? loadWebglTranscripts(webglFlag) : undefined;
@@ -6661,7 +6669,7 @@ async function runCommand(): Promise<void> {
       console.error(
         "error: --webgpu-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const webgpuFlag = values.get("--webgpu-transcripts");
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
@@ -6677,7 +6685,7 @@ async function runCommand(): Promise<void> {
         console.error(
           `error: '${displayPath(input)}' is a compiled module — compiled modules are not test sources: 'rho test' compiles *.test.rho files every run; run a module with 'rho run'`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
 
@@ -6707,7 +6715,7 @@ async function runCommand(): Promise<void> {
         stats = statSync(root);
       } catch {
         console.error(`error: '${root}' does not exist`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       // Roots are taken through realpath, so a path spelled through a symlink
       // (/tmp for /private/tmp on macOS, say) displays and dedupes as the
@@ -6775,7 +6783,7 @@ async function runCommand(): Promise<void> {
             ? `error: no '*.test.rho' test files found under the project at ${displayPath(defaultRoot)}`
             : "error: no '*.test.rho' test files found under the current directory",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
 
     // Name-based selection: `--filter S` keeps the tests whose path relative
@@ -6803,7 +6811,7 @@ async function runCommand(): Promise<void> {
         const listed = filters.map((f) => `--filter '${f}'`).join(", ");
         const searched = `${ordered.length} test file${ordered.length === 1 ? "" : "s"} searched`;
         console.error(`error: no test name or path matches ${listed} (${searched})`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
     const filteredOut = ordered.length - selected.length;
@@ -6977,7 +6985,7 @@ async function runCommand(): Promise<void> {
     const jsonPath = values.get("--json");
     if (allowLoaded && baselinePath === undefined) {
       console.error("error: --allow-loaded only means something beside --baseline <record.json>");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const overrides = buildFlagOverrides(flags, values);
 
@@ -7014,7 +7022,7 @@ async function runCommand(): Promise<void> {
         stats = statSync(root);
       } catch {
         console.error(`error: '${root}' does not exist`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       let base: string;
       try {
@@ -7074,7 +7082,7 @@ async function runCommand(): Promise<void> {
             ? `error: no '*.bench.rho' bench files found under the project at ${displayPath(defaultRoot)}`
             : "error: no '*.bench.rho' bench files found under the current directory",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
 
     if (listOnly) {
@@ -7519,7 +7527,7 @@ async function runCommand(): Promise<void> {
         stats = statSync(root);
       } catch {
         console.error(`error: '${root}' does not exist`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       // Roots are taken through realpath, the way `rho test` takes them, so a
       // path spelled through a symlink displays and dedupes as the path
@@ -7551,7 +7559,7 @@ async function runCommand(): Promise<void> {
           ? `error: no '*.rho' files found under ${inputs.join(", ")}`
           : "error: no '*.rho' files found under the current directory",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
 
     // One explicitly named file keeps the single-file behavior: quiet, its
@@ -7770,7 +7778,7 @@ async function runCommand(): Promise<void> {
         stats = statSync(root);
       } catch {
         console.error(`error: '${root}' does not exist`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       let base: string;
       try {
@@ -7797,7 +7805,7 @@ async function runCommand(): Promise<void> {
           ? `error: no '*.rho' files found under ${inputs.join(", ")}`
           : "error: no '*.rho' files found under the current directory",
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const fixMode = flags.has("--fix");
 
@@ -8183,7 +8191,7 @@ async function runCommand(): Promise<void> {
     }
     if (existsSync(target) && !targetIsDir) {
       console.error(`error: '${displayPath(target)}' exists and is not a directory`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     if (targetIsDir) {
       const contents = readdirSync(target);
@@ -8191,7 +8199,7 @@ async function runCommand(): Promise<void> {
         console.error(
           `error: refusing to scaffold into non-empty '${displayPath(target)}' — pass --force to add only the missing scaffold files`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
 
@@ -8239,7 +8247,7 @@ async function runCommand(): Promise<void> {
       console.error(
         `error: '${input}' is not a project directory or a rho.toml — 'rho package' zips a rho project (the enclosing one when no argument is given)`,
       );
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const base = activeBuildBase(manifest, values, flags, { name: "package" });
@@ -8389,7 +8397,7 @@ async function runCommand(): Promise<void> {
     const input = args[1];
     if (input === undefined) {
       console.error("error: 'rho abi' needs a module file — rho abi <file.wasm>");
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const wasmPath = resolve(process.cwd(), input);
     let wasm: Uint8Array;
@@ -8459,7 +8467,7 @@ async function runCommand(): Promise<void> {
         targetStat = statSync(target);
       } catch {
         console.error(`error: --project '${projectValue}' names nothing on disk`);
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       const manifestPath = targetStat.isDirectory()
         ? findManifest(target)
@@ -8470,7 +8478,7 @@ async function runCommand(): Promise<void> {
         console.error(
           `error: --project '${projectValue}' names no rho.toml — a directory with a rho.toml at or above it, or the rho.toml itself`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
       manifest = withManifestErrors(() => loadManifest(manifestPath));
       root = manifest.dir;
@@ -8514,7 +8522,7 @@ async function runCommand(): Promise<void> {
   console.error("run 'rho help <command>' for a command's manual, or 'rho --help' for the command list");
   console.error("");
   console.error(renderCommandList());
-  process.exit(1);
+  process.exit(USAGE_EXIT);
 }
 
 // The command runs only when this file IS the entry script. The test

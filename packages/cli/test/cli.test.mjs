@@ -81,15 +81,17 @@ describe("rho CLI", () => {
 
   it("rejects an unknown command, a missing file argument and a missing file", () => {
     const unknown = rho("frobnicate");
-    assert.equal(unknown.status, 1);
+    assert.equal(unknown.status, 2);
     assert.match(unknown.stderr, /unknown command 'frobnicate'/);
 
-    assert.equal(rho("check").status, 1);
-    assert.equal(rho("build").status, 1);
-    assert.equal(rho("run").status, 1);
+    // No manifest in the scratch directory: the project does not resolve —
+    // a usage refusal under the exit-code law.
+    assert.equal(rho("check").status, 2);
+    assert.equal(rho("build").status, 2);
+    assert.equal(rho("run").status, 2);
 
     const missing = rho("check", join(tmpdir(), "rho-does-not-exist.rho"));
-    assert.equal(missing.status, 1);
+    assert.equal(missing.status, 2);
     assert.match(missing.stderr, /does not exist/);
   });
 
@@ -102,27 +104,27 @@ describe("rho CLI", () => {
       // wrote out.wasm as if no flag had been given.
       const out = join(dir, "out.wasm");
       const build = rho("build", file, "--out", out);
-      assert.equal(build.status, 1);
+      assert.equal(build.status, 2);
       assert.match(build.stderr, /error: unknown flag '--out' for 'rho build'/);
       assert.match(build.stderr, /accepted flags: -o <out\.wasm>/);
       assert.equal(existsSync(out), false, "nothing should be written");
 
       const check = rho("check", file, "--strict");
-      assert.equal(check.status, 1);
+      assert.equal(check.status, 2);
       assert.match(check.stderr, /error: unknown flag '--strict' for 'rho check'/);
 
       const run = rho("run", file, "--jit");
-      assert.equal(run.status, 1);
+      assert.equal(run.status, 2);
       assert.match(run.stderr, /error: unknown flag '--jit' for 'rho run'/);
       assert.match(run.stderr, /accepted flags: --wasmtime/);
 
       const fmt = rho("fmt", file, "--in-place");
-      assert.equal(fmt.status, 1);
+      assert.equal(fmt.status, 2);
       assert.match(fmt.stderr, /error: unknown flag '--in-place' for 'rho fmt'/);
       assert.match(fmt.stderr, /accepted flags: --check/);
 
       const test = rho("test", file, "--parallel");
-      assert.equal(test.status, 1);
+      assert.equal(test.status, 2);
       assert.match(test.stderr, /error: unknown flag '--parallel' for 'rho test'/);
       assert.match(test.stderr, /accepted flags: --wasmtime, --list/);
     }));
@@ -135,18 +137,18 @@ describe("rho CLI", () => {
       writeFileSync(other, "fn main() -> i32 { 1 }\n");
 
       const noValue = rho("build", file, "-o");
-      assert.equal(noValue.status, 1);
+      assert.equal(noValue.status, 2);
       assert.match(noValue.stderr, /error: flag '-o' needs a value/);
 
       const twoChecked = rho("check", file, other);
-      assert.equal(twoChecked.status, 1);
+      assert.equal(twoChecked.status, 2);
       assert.ok(
         twoChecked.stderr.includes(`error: unexpected argument '${other}'`),
         twoChecked.stderr,
       );
 
       const twoBuilt = rho("build", file, other);
-      assert.equal(twoBuilt.status, 1);
+      assert.equal(twoBuilt.status, 2);
       assert.match(twoBuilt.stderr, /error: unexpected argument/);
     }));
 
@@ -432,7 +434,7 @@ describe("rho CLI", () => {
       assert.doesNotMatch(off.stderr, /stack budget exceeded/);
       // A bad value is a clean error.
       const bad = rho("run", file, "--stack-budget", "x");
-      assert.equal(bad.status, 1);
+      assert.equal(bad.status, 2);
       assert.match(bad.stderr, /--stack-budget must be an integer/);
     }));
 
@@ -843,17 +845,17 @@ describe("rho CLI", () => {
   it("fmt: finding nothing says so and exits 1, a missing path is a clean error", () =>
     inScratch((dir) => {
       const empty = rhoIn(dir, "fmt");
-      assert.equal(empty.status, 1);
+      assert.equal(empty.status, 2);
       assert.match(empty.stderr, /error: no '\*\.rho' files found under the current directory/);
 
       mkdirSync(join(dir, "only-notes"));
       writeFileSync(join(dir, "only-notes", "notes.txt"), "not rho\n");
       const noRho = rhoIn(dir, "fmt", "only-notes");
-      assert.equal(noRho.status, 1);
+      assert.equal(noRho.status, 2);
       assert.match(noRho.stderr, /error: no '\*\.rho' files found under/);
 
       const missing = rhoIn(dir, "fmt", "no-such.rho");
-      assert.equal(missing.status, 1);
+      assert.equal(missing.status, 2);
       assert.match(missing.stderr, /error: 'no-such\.rho' does not exist/);
     }));
 
@@ -1080,7 +1082,7 @@ describe("rho CLI", () => {
 
   it("test: a missing path is a clean error", () => {
     const result = rho("test", join(tmpdir(), "rho-no-such-path"));
-    assert.equal(result.status, 1);
+    assert.equal(result.status, 2);
     assert.match(result.stderr, /error: '.*' does not exist/);
     assert.equal(result.stdout, "");
   });
@@ -1098,7 +1100,7 @@ describe("rho CLI", () => {
       // stands in front of --list — listing is not reading, either.
       for (const extra of [[], ["--list"]]) {
         const result = rhoIn(dir, "test", "hello.wasm", ...extra);
-        assert.equal(result.status, 1, result.stderr);
+        assert.equal(result.status, 2, result.stderr);
         assert.equal(
           result.stderr,
           "error: 'hello.wasm' is a compiled module — compiled modules are not test sources: " +
@@ -1111,7 +1113,7 @@ describe("rho CLI", () => {
       // The gate is the extension alone, spoken before existence: a .wasm
       // path that is not even there refuses the same way, not as a read error.
       const missing = rhoIn(dir, "test", "no-such.wasm");
-      assert.equal(missing.status, 1);
+      assert.equal(missing.status, 2);
       assert.match(missing.stderr, /compiled modules are not test sources/);
       assert.doesNotMatch(missing.stderr, /does not exist/);
     }));
@@ -1132,17 +1134,17 @@ describe("rho CLI", () => {
   it("test: finding nothing says so and exits 1", () =>
     inScratch((dir) => {
       const empty = rhoIn(dir, "test");
-      assert.equal(empty.status, 1);
+      assert.equal(empty.status, 2);
       assert.match(empty.stderr, /error: no '\*\.test\.rho' test files found under the current directory/);
 
       const emptyDir = rhoIn(dir, "test", join(dir, "also-nothing"));
-      assert.equal(emptyDir.status, 1);
+      assert.equal(emptyDir.status, 2);
       assert.equal(existsSync(join(dir, "also-nothing")), false);
 
       mkdirSync(join(dir, "only-plain"));
       writeFileSync(join(dir, "only-plain", "plain.rho"), "fn main() -> i32 {\n  0\n}\n");
       const noTestsInside = rhoIn(dir, "test", join(dir, "only-plain"));
-      assert.equal(noTestsInside.status, 1);
+      assert.equal(noTestsInside.status, 2);
       assert.match(noTestsInside.stderr, /error: no '\*\.test\.rho' test files found under/);
     }));
 
@@ -1574,7 +1576,7 @@ describe("rho CLI", () => {
 
       // Only 'json' is accepted.
       const bad = rho("check", good, "--diagnostics", "yaml");
-      assert.equal(bad.status, 1);
+      assert.equal(bad.status, 2);
       assert.match(bad.stderr, /error: unknown diagnostics format 'yaml' for 'rho check' \(accepted: json\)/);
     }));
 
