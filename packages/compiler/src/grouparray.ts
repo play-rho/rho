@@ -330,10 +330,16 @@ export type GroupArrayHelperKind =
 
 export function parseGroupArrayHelper(
   name: string,
-): { kind: GroupArrayHelperKind; widths: WasmVal[]; unchecked: boolean; layout?: GroupArrayLayout } | undefined {
+): { kind: GroupArrayHelperKind; widths: WasmVal[]; unchecked: boolean; borrowed: boolean; layout?: GroupArrayLayout } | undefined {
   const rest = name.startsWith("rho_array_") ? name.slice("rho_array_".length) : undefined;
   if (rest === undefined) return undefined;
   let body = rest;
+  // The get family's borrowed twin (`_b`): the same body minus the receiver
+  // release — the scalar `_b` twins' law. Only `get` carries it (a read;
+  // push/pop/set keep their ownership stories). The `_b` marker strips
+  // first: the combined spelling is `..._unchecked_b`.
+  const borrowed = body.endsWith("_b");
+  if (borrowed) body = body.slice(0, -"_b".length);
   const unchecked = body.endsWith("_unchecked");
   if (unchecked) body = body.slice(0, -"_unchecked".length);
   const matched: { kind: GroupArrayHelperKind; spelling: string } | undefined =
@@ -350,7 +356,7 @@ export function parseGroupArrayHelper(
   const suffix = body.slice(matched.spelling.length);
   if (suffix === "") return undefined; // the scalar families carry no letter suffix
   const widths = parseGroupArraySuffix(suffix);
-  if (widths !== undefined) return { kind: head, widths, unchecked };
+  if (widths !== undefined) return { kind: head, widths, unchecked, borrowed: borrowed && head === "get" };
   // The packed family: `p` + byte-width letters. The parse answers the
   // whole packed LAYOUT (offsets and stride derived from the letters) so
   // the body builder never re-derives it — the same law
@@ -362,6 +368,7 @@ export function parseGroupArrayHelper(
         kind: head,
         widths: layout.members.map((m) => m.wasm),
         unchecked,
+        borrowed: borrowed && head === "get",
         layout,
       };
     }

@@ -205,7 +205,12 @@ default-on feature off is the manifest's edit). This is the
 size-for-capability trade a library's optional surface rides: a compiled-out
 item's code and literals never reach the module (the drop happens before
 anything type-checks, so nothing about the dropped surface can leak — the
-tree-shaking law holds ahead of the walk). The two vocabularies stay
+tree-shaking law holds ahead of the walk). A name's variants split across
+the files of one module exactly as they split within one file: the shared
+namespace sees exactly the declarations this build selects, so two files
+spelling opposite variants of one name are one definition per build, and
+two declarations the build keeps still refuse as the cross-file duplicate
+naming both files. The two vocabularies stay
 distinct: a `[features]` name is never a wasm tier's name, a `#[requires]`
 contract still spells a tier alone (a contract states an engine capability
 the module's wire records), and no project name records into the module's

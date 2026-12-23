@@ -1013,9 +1013,11 @@ refusal, and a temporary owner argument refuses at the call site, whose
 region would die inside the call); as a closure capture or method-value
 receiver (the env object may outlive the owner's scope); a `dyn Trait`
 box; an `Array`/`Map`/`Set` element (a key is refused by the key law instead,
-E0231, naming the view's own reason); an enum payload
-(Option/Result included); a `Weak[T]` inner; a struct or tuple field (a
-box; an `Array`/`Map`/`Set` element or key; an enum payload
+E0231, naming the view's own reason); a fixed-array element (the array is an
+inline value that copies by assignment — a return, a capture or a struct
+embedding would carry the view past the owner's scope; the packed-struct
+views refuse the same carrier, beside the heap-`Array` and tuple element
+positions); an enum payload
 (Option/Result included); a `Weak[T]` inner; a struct or tuple field (a
 field lives as long as its containing object, which no one scope
 protects); `Slice[T]` itself as a slice element (an `Array[Slice[T]]` is

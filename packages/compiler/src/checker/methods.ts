@@ -613,11 +613,14 @@ return class extends Base {
         const wantElem = simdArrayElemOf(shape.lanes);
         const byteView = elem.kind === "prim" && elem.name === "byte";
         if (!byteView && (wantElem === undefined || !(elem.kind === "prim" && elem.name === wantElem))) {
-          this.error(
-            `SIMD method '${methodName}' is only defined on Slice[${wantElem ?? "byte"}] (and on Slice[byte], which reinterprets every lane family), found '${typeName(recvType)}'`,
-            expr.span,
-            "E0206",
-          );
+          // The extended loads have no element family of their own — their
+          // carrier is the byte view alone — so the message names just that
+          // instead of spelling "Slice[byte] (and on Slice[byte], ...)".
+          const carrierVoice =
+            wantElem === undefined
+              ? `SIMD method '${methodName}' is only defined on Slice[byte] (the byte view reinterprets every lane family), found '${typeName(recvType)}'`
+              : `SIMD method '${methodName}' is only defined on Slice[${wantElem}] (and on Slice[byte], which reinterprets every lane family), found '${typeName(recvType)}'`;
+          this.error(carrierVoice, expr.span, "E0206");
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
