@@ -1344,13 +1344,14 @@ gatedDescribe("std/clock + std/bench", () => {
 // audio_fx_api.rho), the dsp extensions (the RBJ biquad family in full,
 // the FFT convolution, the STFT — dsp_filters_api.rho) and the streaming
 // block interface (the adapter, the stateful processors, the envelope —
-// audio_blocks_api.rho). Each suite judges its own laws by its exit
+// audio_blocks_api.rho), plus the item-103 SIMD twins' bit-exactness pins
+// (the FIR — dsp_simd_api.rho). Each suite judges its own laws by its exit
 // code; this leg is their wiring (rc 0, leak-free) and carries the JS
 // oracles the coefficients name — the same formulas in TypeScript, held
 // to the same doubles.
 
 gatedDescribe("std/audio + std/dsp platform additions (std/tests drivers)", () => {
-  for (const name of ["audio_fx_api.rho", "dsp_filters_api.rho", "audio_blocks_api.rho"]) {
+  for (const name of ["audio_fx_api.rho", "dsp_filters_api.rho", "audio_blocks_api.rho", "dsp_simd_api.rho"]) {
     it(`${name}: every check passes, leaks nothing`, async () => {
       const { rc, live } = await suiteDriver(name);
       assert.equal(rc, 0, `${name}: test.exitCode must be 0 — a check failed`);
