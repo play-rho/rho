@@ -219,6 +219,7 @@ import {
   TRAP_KIND_ASSERT,
   TRAP_KIND_BOUNDARY_SPAN,
   TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_EXTERN_BOUND,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_MAP_MUTATED,
@@ -3295,6 +3296,15 @@ export function generateGlue(
     emit(`      case ${TRAP_KIND_NEG_LEN}: what = "negative length (count " + index + ")"; break;`);
     emit(`      case ${TRAP_KIND_MAP_MUTATED}: what = "map changed during iteration"; break;`);
     emit(`      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`);
+    emit(`      case ${TRAP_KIND_EXTERN_BOUND}: {`);
+    emit(`        // An optional extern's unbound-call guard: the record's message`);
+    emit(`        // words carry the declaration's pool literal naming the extern.`);
+    emit(`        const p = view.getUint32(${TRAP_RECORD_ADDR} + 16, true);`);
+    emit(`        const l = view.getUint32(${TRAP_RECORD_ADDR} + 20, true);`);
+    emit(`        const msg = p > 0 && l > 0 ? __DEC.decode(V().bytes.subarray(p, p + l)) : undefined;`);
+    emit(`        what = msg ?? "unbound optional extern";`);
+    emit(`        break;`);
+    emit(`      }`);
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
     emit(`    const at = offset > 0 ? __LOC(offset) : undefined;`);
@@ -3441,6 +3451,15 @@ export function generateGlue(
     emit(`      case ${TRAP_KIND_NEG_LEN}: what = "negative length (count " + index + ")"; break;`);
     emit(`      case ${TRAP_KIND_MAP_MUTATED}: what = "map changed during iteration"; break;`);
     emit(`      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`);
+    emit(`      case ${TRAP_KIND_EXTERN_BOUND}: {`);
+    emit(`        // An optional extern's unbound-call guard: the record's message`);
+    emit(`        // words carry the declaration's pool literal naming the extern.`);
+    emit(`        const p = view.getUint32(${TRAP_RECORD_ADDR} + 16, true);`);
+    emit(`        const l = view.getUint32(${TRAP_RECORD_ADDR} + 20, true);`);
+    emit(`        const msg = p > 0 && l > 0 ? new TextDecoder().decode(V().bytes.subarray(p, p + l)) : undefined;`);
+    emit(`        what = msg ?? "unbound optional extern";`);
+    emit(`        break;`);
+    emit(`      }`);
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
     emit(`    return { text: what };`);

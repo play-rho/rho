@@ -94,6 +94,7 @@ import {
   rhoTsNames,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_EXTERN_BOUND,
   TRAP_KIND_STACK,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NEG_LEN,
@@ -2825,7 +2826,7 @@ function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined 
   const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
   let msg: string | undefined;
   if (
-    (kind === TRAP_KIND_ASSERT || kind === TRAP_KIND_OPTION_NONE) &&
+    (kind === TRAP_KIND_ASSERT || kind === TRAP_KIND_OPTION_NONE || kind === TRAP_KIND_EXTERN_BOUND) &&
     msgLen > 0 &&
     msgPtr + msgLen <= memory.buffer.byteLength
   ) {
@@ -2883,6 +2884,11 @@ function trapWhat(trap: TrapRecord): string {
       // A Result main's Err: the module printed the diagnostic line itself,
       // so a host that reaches the generic path still names the family.
       return "main returned Err";
+    case TRAP_KIND_EXTERN_BOUND:
+      // An optional extern's unbound-call guard: the record's message words
+      // carry the declaration's own pool literal ("unbound optional extern
+      // 'ns.name'") — the run names the extern, never a bare kind.
+      return trap.msg ?? "unbound optional extern";
     default:
       return `runtime failure (kind ${trap.kind})`;
   }
