@@ -184,33 +184,6 @@ unchanged.
 
 ## Runtime and system services
 
-### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
-
-**Why.** With `abort` as the only panic mode a trap leaks every resource a
-local holds — an open file, a lock, a host handle — in every host, and
-`defer` cannot keep its promise on the one path that needs it most.
-
-**Change.** `[build] panic = "unwind" | "abort"`. The default follows the
-build's browser floors: `unwind` where every target engine carries the
-exception-handling proposal, `abort` otherwise — the floors are item
-118's to measure, and until they are measured the default is `abort`.
-Under `unwind` a trap unwinds through the proposal's `try_table`: there
-is no user-visible catch, the only landing pad is the export boundary,
-and every `defer` and `Drop` between the trap and it runs in reverse
-order; `exit` (item 127) unwinds the same way. The trap record, the
-shadow stack and the trap-parity and RC-balance verifiers keep their
-laws; only the functions with cleanup carry a landing pad, and the size
-cost is recorded once under `lab/results/`. Under `abort` today's
-behaviour stands. The law lands in `spec/internals/memory.md`.
-
-**Acceptance.** Under `unwind`: a trap below three nested scopes runs
-their defers and drops in reverse order and the exit check reads zero
-live objects; `exit` inside a `defer`-guarded block runs the defers; a
-trap in a callback re-entered from a host call unwinds to the correct
-boundary and restores the frame budget; under `abort` the bytes and the
-behaviour are today's; the size record states the landing pads' cost;
-item 118's matrix names the engines whose default is `unwind`.
-
 ## Language
 
 
@@ -1120,6 +1093,33 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 129: unwinding traps — `[build] panic = "abort" | "unwind"`
+  joins the manifest and the profiles, `abort` the default (the floor
+  measurement, lab/results/exception-handling.json, found wasmtime 40
+  refusing the proposal's bytes; docs/engine-matrix.md carries the
+  decision and names the engines whose default is `unwind` the day every
+  floor answers yes). Under `unwind` a trap — and a `std/process` exit —
+  throws the module's tags and unwinds through the exception-handling
+  proposal's `try_table`: every cleanup-carrying function carries a
+  landing pad that replays its not-yet-run defers (flag-guarded, reverse
+  registration order) and drops its frames' slots (reverse
+  initialization order, replay-safe by the slot discipline) before
+  rethrowing outward; the unwinding terminates at the instance entries
+  (the trap landing writes the record, fires the hook, and restores the
+  frame budget to the pre-entry value the entry's prologue saved) and at
+  the plumbing doors' typed catch; `std/process`'s exit throws the
+  module's exit tag at the call site and the boundary's exit landing
+  hands the status to the host import after the pads, so `RhoExit`
+  surfaces with the record clean and the instance usable. Under `abort`
+  today's bytes stand (unset/abort agreement pinned). The law lives in
+  spec/internals/memory.md, the pins in the compiler suite's
+  unwind.test.ts plus the CLI wasmopt suite's composition leg (Binaryen
+  125, --all-features -O2, the optimized trap run's audit byte-equal),
+  the pads' verifier refuses with E0901 (the emit block's next code,
+  gap-free), and the size cost is recorded once in
+  lab/results/unwind-pads.json (116 bytes one-time, 546 over nine
+  cleanup-carrying functions, 8.3%).
+
 Landed — 103: the real-time, atomics, queue, cancellation and
   SIMD-library rows. `#[real_time]` proves a callback and its whole call
   graph allocation-free before the program runs (E0245, the first
@@ -1205,7 +1205,6 @@ Wave 2 — the boundary
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  129 unwinding traps (after 74) ·
   130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)
 

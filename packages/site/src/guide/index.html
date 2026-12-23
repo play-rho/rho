@@ -1492,11 +1492,26 @@ simd = false</code></pre>
             data, so <strong>re-instantiate a stateful kernel after a trap; a stateless
             one may continue</strong>. The leak is readable: <code>trapState()</code> on the
             generated module answers the trap's kind and the trapped call's surviving
-            allocations (an upper bound — resources held only by locals, like open
-            files, leak until unwinding lands), and <code>liveObjects()</code> counts
+            allocations (an upper bound — under the default abort mode, resources held
+            only by locals, like open files, leave with the trapped call; the unwind mode
+            below runs the cleanup), and <code>liveObjects()</code> counts
             everything that survived. Read the pair right after the trap — the record
             stays pending across clean calls on the same instance, and only a fresh
             <code>main</code> run clears it.
+          </p>
+          <p data-i18n-html="guide.debugging.panic">
+            The panic mode is a build choice: <code>[build] panic = "abort" |
+            "unwind"</code>. Under the default <code>abort</code> a trap stops the call
+            with no cleanup — the leak law above. <code>unwind</code> lowers traps and
+            <code>std/process</code> exits to throws that unwind through the WebAssembly
+            exception-handling proposal's landing pads: every <code>defer</code> and
+            every reference-counted drop between the failure and the export boundary runs
+            in reverse order before the host sees the trap or the exit status, so the
+            exit check reads zero live objects after an unwound failure. The mode is
+            opt-in because the pads need the exception-handling tier on every engine the
+            module runs under — the build records the tier in its ABI section, a host
+            probes before instantiate and refuses by name, and the engine floor
+            measurement (not preference) decides the default.
           </p>
           <p data-i18n-html="guide.debugging.hook">
             A program can meet every trap itself:

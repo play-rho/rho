@@ -158,11 +158,11 @@ export interface DiagnosticCodeInfo {
   example: string;
   /**
    * A minimal rho program that raises the code; the census compiles it.
-   * Present on every compiler row except the internal one — no rho program
-   * raises E0900, so there is nothing a reproducer could pin there. The
-   * language server's lint rows carry none either: their lints ride the
-   * open buffer's analysis, not a compile, and the server's own suites pin
-   * where they fire.
+   * Present on every compiler row except the internal ones — no rho program
+   * raises E0900 or E0901, so there is nothing a reproducer could pin
+   * there. The language server's lint rows carry none either: their lints
+   * ride the open buffer's analysis, not a compile, and the server's own
+   * suites pin where they fire.
    */
   repro?: DiagnosticRepro;
   /**
@@ -174,7 +174,8 @@ export interface DiagnosticCodeInfo {
    */
   exampleNotes?: readonly string[];
   /**
-   * True only for compiler-internal codes no user input can raise (E0900):
+   * True only for compiler-internal codes no user input can raise (E0900
+   * the RC balance tripwire, E0901 the unwind landing pad verification):
    * the census exempts exactly these from the reproducer compile, and no
    * other row may carry the flag.
    */
@@ -1140,6 +1141,19 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     internal: true,
   },
   {
+    code: "E0901",
+    name: "unwind-pad-verification",
+    phase: "emit",
+    family: "unwind landing pad verification",
+    summary:
+      "internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts — a compiler bug, never caused by user input",
+    cause:
+      "an internal invariant broke: the pads are composed after RC insert from facts the lowering and rc-insert recorded on the IR (the flag-guarded defer replays, the frame-end drop walk), and the verifier holds the pad defers as a second body over a maybe-seeded state and the walk structurally — every pad drop names a heap slot some completed frame homed, and no slot drops twice in one pad. No rho program can cause this — it is a compiler bug",
+    fix: "report it to the compiler's maintainers with the program that tripped it; a user workaround does not exist",
+    example: "unwind landing pad in 'f': pad drops 'b' twice",
+    internal: true,
+  },
+  {
     code: "W0200",
     name: "checker-warning",
     phase: "type checker",
@@ -1437,8 +1451,9 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
   {
     prefix: "E09",
     phase: "emit",
-    purpose: "emission: the RC balance tripwire",
-    next: "E0901",
+    purpose:
+      "emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause",
+    next: "E0902",
   },
   {
     prefix: "W02",

@@ -136,13 +136,16 @@ describe("diagnostics code census", () => {
     }
   });
 
-  it("every row has a reproducer, except the internal row and the server's lint rows", () => {
+  it("every row has a reproducer, except the internal rows and the server's lint rows", () => {
+    // The internal set is exactly the emit block's two verifier tripwires —
+    // both compiler bugs no rho program can raise, both exempt from the
+    // reproducer compile.
+    const INTERNAL_CODES = new Set(["E0900", "E0901"]);
     for (const row of DIAGNOSTIC_CODES) {
       if (row.internal === true) {
-        assert.equal(
-          row.code,
-          "E0900",
-          `only E0900 (the RC balance tripwire) is internal; ${row.code} claimed it`,
+        assert.ok(
+          INTERNAL_CODES.has(row.code),
+          `only E0900 (the RC balance tripwire) and E0901 (the unwind landing pad verification) are internal; ${row.code} claimed it`,
         );
         assert.equal(
           row.repro,

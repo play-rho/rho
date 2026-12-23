@@ -3142,6 +3142,12 @@ fn main() -&gt; i32 {
                   <td>internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input</td>
                 </tr>
                 <tr>
+                  <th scope="row"><code>E0901</code></th>
+                  <td>emit</td>
+                  <td>unwind landing pad verification</td>
+                  <td>internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input</td>
+                </tr>
+                <tr>
                   <th scope="row"><code>W0200</code></th>
                   <td>type checker</td>
                   <td>warnings (fallback)</td>
@@ -3292,6 +3298,17 @@ fn main() -&gt; i32 {
               (<code>__rho_live_objects()</code>).
             </li>
             <li>
+              <strong>An unwind build cleans up on the trap and exit paths.</strong> With
+              <code>[build] panic = "unwind"</code> a trap — and a <code>std/process</code>
+              exit — unwinds through the WebAssembly exception-handling proposal's landing
+              pads: every <code>defer</code> and every reference-counted drop between the
+              failure and the export boundary runs in reverse order before the host sees the
+              trap or the exit status, so the exit check reads zero live objects after an
+              unwound failure. The mode is opt-in because it needs the exception-handling
+              tier on every engine the module runs under — the default stays
+              <code>"abort"</code>, whose law is the stranded-objects edge below.
+            </li>
+            <li>
               <strong>Builds are reproducible.</strong> The same sources compile to byte-identical
               wasm, metadata included.
             </li>
@@ -3320,8 +3337,10 @@ fn main() -&gt; i32 {
             </li>
             <li>
               <strong>A trapped exported call leaves the instance reusable but never
-              pristine.</strong> The record stays pending and the trapped call's objects stay
-              stranded for the life of the instance.
+              pristine.</strong> The record stays pending and — under the default
+              <code>"abort"</code> panic mode — the trapped call's objects stay stranded for
+              the life of the instance; the <code>"unwind"</code> build mode runs the defers
+              and drops instead (the guarantee above) and its exit check reads zero.
             </li>
             <li>
               <strong>Integers wrap silently on overflow.</strong> A plain release build keeps the
