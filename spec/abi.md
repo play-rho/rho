@@ -123,8 +123,11 @@ crossing, the `rho_invoke` / `rho_js_release` specification exports
 beside it — the spec's frozen export list grows by two names), 1.5 the
 `handle` VALUE kind (chapter 5's handle face — the exported types' face
 bytes and the `rho_release` specification export beside the fn kind's
-two), 1.6 the docs and worker-exports records (the exports' attached
-`///` runs and the `#[export(worker)]` marks — declaration polish).
+two), 1.6 the alphabet's next growth, the `array-packed` kind (edge 22 —
+the packed-element array an `Array[S]` over a `#[repr(packed)]` struct
+crosses OUT through, chapter 5's collection law), 1.7 the docs and
+worker-exports records (the exports' attached `///` runs and the
+`#[export(worker)]` marks — declaration polish).
 
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law).

@@ -118,6 +118,7 @@ const EXEMPT_SECTIONS = new Map([
   ["The leak report, the exit check and the cycle lint", "tooling, not a construct — the side table's laws are pinned end-to-end by the compiler's alloc-log suite and the alloclog/ claimcheck probes (including the byte-identical off build), the leak exit check's failing verdicts by the CLI's leak-fail suite, the W0206 fire/silence laws by the compiler's cycle-lint suite, and the host histogram by the CLI's leak-report suite"],
   ["Runtime failures", "runtime trap records, not a construct — the kinds, their operands and their reported positions are pinned by the trap-record and located-error probes and the CLI's testrun suite"],
   ["The formatter (`rho fmt`)", "a tool, not a construct — the formatter's laws (idempotence, meaning preservation, never lose a comment) are pinned by the compiler's format suite and the fuzz formatter invariant"],
+  ["The panic mode", "a build mode, not a construct — the unwinding build's laws (the landing pads' defers and drops, the recovery boundary restoring the fuel budget, the abort default's byte identity) are pinned by the compiler's unwind suite and the CLI's wasmopt/unwind tests"],
 ]);
 
 /** Backtick-stripped, whitespace-collapsed, lowercased text for prose search. */

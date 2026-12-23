@@ -710,7 +710,7 @@ exports).
 
 ## The worker-export surface (2026-12-24)
 
-The `#[export(worker)]` mark (rho_abi 1.6, the long-export law) is a new
+The `#[export(worker)]` mark (rho_abi 1.7, the long-export law) is a new
 boundary surface, so this review extends over it before the slice
 lands: the worker script the runtime spawns (a fixed Blob-URL module
 worker), the postMessage protocol's two directions (the init boot and

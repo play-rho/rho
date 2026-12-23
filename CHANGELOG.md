@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a threads build refuses the spawn by name, and a trap in the worker
   rejects the Promise with the same named RhoError (the record's kind
   words and the source location riding the posted facts). The section
-  carries the marks as the worker-exports record (rho_abi 1.6, chapter
+  carries the marks as the worker-exports record (rho_abi 1.7, chapter
   2's kind 14) and the declarations spell the `Promise<T>` rows. Pins:
   the body-seam legs and the checker laws in
   `packages/cli/test/web-worker.test.mjs`, and the real-Chrome spawn in

@@ -1401,6 +1401,33 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             if r.failed || id >= nodeCount || !knownNodes[id] {
               return Option.None;
             }
+            // The face byte (abi 1.5): 0 the value face, 1 the handle face
+            // with its method table — one name per method, each naming the
+            // wasm export whose signature row spells the method whole. The
+            // payload must consume exactly, so the reader walks both
+            // spellings; the rho surface models the types, the face's
+            // method table stays the host classes' law.
+            let face = r.byte();
+            if r.failed {
+              return Option.None;
+            }
+            if face == 1 {
+              let methodCount = r.u32() as i32;
+              if r.failed {
+                return Option.None;
+              }
+              let mut m = 0;
+              while m < methodCount {
+                r.name();
+                if r.failed {
+                  return Option.None;
+                }
+                m += 1;
+              }
+            } else if face != 0 {
+              r.failed = true;
+              return Option.None;
+            }
             let resolved = materialize(sectionPool, nodeRows[id], active, nodeRows, pool);
             if resolved == -1 {
               r.failed = true;
