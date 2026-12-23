@@ -112,9 +112,13 @@ page are the sources of truth.
   reserved for 0.1.0), the freeze criterion (the `freeze` gate above
   computes it) and the 0.1.0 stability statement. It is enforced
   mechanically where it can be (`tools/versions.test.mjs`, the pack gate,
-  the ABI-mismatch tests, `tools/freeze-check.mjs`); the API-stability
-  tooling (a diff of a package's public API between releases, classified
-  against semver) remains open work.
+  the ABI-mismatch tests, `tools/freeze-check.mjs`) — and the API-stability
+  tooling is in: `rho api diff <from.wasm> <to.wasm>` diffs two builds'
+  public surfaces (the `rho_abi` section's export, type and import tables)
+  and classifies every change against this policy's classes — breaking,
+  additive, patch — exiting 0 only additive/patch and 1 breaking
+  (`packages/cli/test/api-diff.test.mjs` pins the classification on real
+  modules).
 
 ## The owner's steps
 
@@ -138,6 +142,107 @@ header is the per-release checklist):
    minimums once the matrix legs are measured, the support window for old
    versions (`spec/versions.md` proposes), and the word to actually
    publish.
+
+## The publishing runbooks
+
+Three artifacts publish, each with its own runbook. Every step names the
+workflow or command that runs it — the steps here are the ones
+`.github/workflows/release.yml` executes, not a parallel fiction. The gate
+run (`node tools/release-gate.mjs`) precedes all three; its `pack` and
+`consumer` rows are the tarball laws these runbooks cite.
+
+### Runbook 1 — a program: `rho package`'s zip
+
+For shipping a rho *program* (sources a consumer runs), the artifact is the
+project zip `rho package` writes, and the flow is:
+
+1. From the project root (or naming it): `rho package [<dir>]`. The command
+   writes `target/package/<name>-<version>.zip` — `<name>`/`<version>` from
+   the manifest's `[package]`.
+2. The zip's shape is fixed and pinned by the CLI's own pins
+   (`packages/cli/test/cli-dx.test.mjs`): the built module, the project's
+   sources, the manifest, and **only the used** `[dependencies]` sources at
+   their project-relative paths — a dependency file no import reaches stays
+   out. There is no registry resolution, no git resolution and no lockfile
+   in the archive: installing dependencies is npm's job and stays there.
+3. Ship the declarations with it when the manifest's `[build] dts = true`
+   says so; `package` defaults to the release profile when the manifest
+   defines `[profiles.release]`.
+4. A consumer unpacks it anywhere and `rho run`s the project it becomes —
+   or runs the shipped module as it stands (`rho run <name>.wasm`). The
+   command's own last line announces exactly that; the pin holds the
+   announcement to the run law.
+
+A *binary* distribution (a compiled `*.wasm` and its `rho_abi` section — no
+intermediate form ships) is the library artifact set's runbook:
+`rho build --lib` writes the module, the declarations, the `abi.json` and
+the generated glue; the artifact set's proof is the `consumer` gate
+(`node --test tools/libpack.test.mjs`) — two sets packed and installed
+together, accepted by `tsc --strict`, run by Node with values crossing both
+boundaries.
+
+### Runbook 2 — the toolchain: the npm packages and the dist-tag law
+
+The npm publication is `.github/workflows/release.yml`, and it runs on the
+tag push. Its steps, in order — the runbook is the workflow's own
+checklist, kept in its header:
+
+1. The workflow builds and tests the tagged tree on the supported Node
+   lines (`pnpm build`, `pnpm typecheck`, `pnpm test`,
+   `node tools/claimcheck.mjs`), then the publish job verifies **every
+   package.json version and the compiler's `VERSION` against the tag** and
+   stops on any mismatch (the one-version law,
+   `spec/versions.md`; `tools/versions.test.mjs` pins the alignment at
+   test time).
+2. **The dist-tag law** (`spec/versions.md`, "Publication and the
+   dist-tags"): the publish job derives the dist-tag from the version it
+   publishes — a version carrying a prerelease identifier (the hyphen,
+   `0.1.0-alpha.N`) publishes with `pnpm publish --tag alpha`; a plain
+   version publishes under npm's default `latest`. **`latest` is reserved
+   for 0.1.0**: no prerelease ever takes it. A consumer opts into the alpha
+   line with `@play-rho/<pkg>@alpha`; nothing installs a prerelease by
+   accident.
+3. The eight public packages publish with `pnpm publish --access public`
+   (`@play-rho/compiler`, `cli`, `std`, `lsp`, `playground`,
+   `vite-plugin`, `register`, `esbuild-plugin`). pnpm substitutes the
+   `workspace:^` ranges — plain `npm pack` does not, so release tarballs
+   are always pnpm-built; that is the `pack` gate's law
+   (`node --test tools/publish.test.mjs`): published semver, no
+   `workspace:` surviving, resolvable `exports`/`bin`, README and LICENSE
+   aboard, and a tarball install into a bare prefix serving the shipped
+   std.
+4. The workflow collects the same eight tarballs with `pnpm pack`, packages
+   the editor extension (runbook 3), and creates the GitHub Release with
+   the `.vsix` and the tarballs attached.
+
+Before the tag: the freeze criterion (`spec/versions.md`) holds — the
+`freeze` gate computes it — the changelog's `[Unreleased]` moves into the
+release's section, and `rho api diff <previous> <candidate>` reads clean:
+exit 0 (only additive/patch changes) unless the release is the minor (or,
+after 1.0, the major) that owns a breaking change, in which case the
+changelog's `### Breaking` entry with its migration note is the
+classification of record and the diff's output is its evidence.
+
+### Runbook 3 — the editor: the Marketplace package
+
+The editor extension lives at `packages/vscode` — `publisher: play-rho`,
+`name: rho`, `private: true` (it never joins the npm publication; the
+`pack` gate's law keeps the website and the extension out of the
+registry). The flow:
+
+1. The Release workflow packages it: from `packages/vscode`,
+   `npx --yes @vscode/vsce package --no-dependencies` — the extension
+   carries no dependencies in its payload — and copies the `.vsix` into the
+   release artifacts. The artifact lands on the GitHub Release the workflow
+   creates (`.github/workflows/release.yml`, the "Package the VS Code
+   extension" step).
+2. The Marketplace publish is the owner's manual step: `npx --yes
+   @vscode/vsce publish` from `packages/vscode` (the `vsce` personal-access
+   token for the `play-rho` publisher configured once), or the same
+   release-built `.vsix` uploaded through the publisher's dashboard. The
+   version published to the Marketplace is the tag's version — the same
+   one-version law the workflow verifies — and the extension's version
+   moves with the toolchain's on every release.
 
 ## Maintenance rules
 
