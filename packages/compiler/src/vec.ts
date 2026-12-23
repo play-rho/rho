@@ -33,33 +33,50 @@
  *   then proves every window it executes in range, and the tail (`i < end`)
  *   is the original body with the original check profile — the proof
  *   transfers because the tail's counter range is a subset of the original's.
- * - Every OTHER receiver Y in the body needs `len(Y) >= end`. The only proof
- *   this pass takes is the build law: Y was produced by `rho_array_fill_val`
+ * - Every OTHER receiver Y in the body needs every window the main loop
+ *   executes in range for Y. Two proofs, in the order they are taken:
+ *   the BUILD law — Y was produced by `rho_array_fill_val`
  *   (Array.new(count, value)) whose count traces — through write-once copies
  *   — to the same constant or the same source local as X's own build's count
  *   (X must be build-proven too: a parameter's length is known only equal to
- *   the bound, never to Y's). Two parameters could alias, so a body whose
- *   receivers are two parameters never fires. The same-window argument
- *   (same-index windows, loads before stores) would keep even aliased
- *   receivers' VALUES equal, but the windowed stores' bounds need the length
- *   law regardless, so the build law is carried in full.
+ *   the bound, never to Y's) — keeps the exact pre-widening rewrite; and the
+ *   MIN-BOUND law (the item-99 widening) for everything the build law cannot
+ *   prove: the rewrite hoists one `len(Y)` read of its own into a prelude
+ *   immediately before the main loop and conjuncts the main condition with
+ *   `i + step <= len(Y)`, so every window it executes is in range for Y by
+ *   the same argument X's own bound gives. Aliased receivers fire under it
+ *   (same-index windows with loads before stores keep aliased receivers'
+ *   values equal; the conjunct carries the bounds), and so do two-parameter
+ *   bodies the old alias refusal turned away. A build-proven receiver never
+ *   gains the prelude, so every shape that fired before the widening keeps
+ *   its exact rewrite.
  * - Every access site's index is EXACTLY the counter — no offsets, no second
  *   induction — and every get precedes every set (the map shape; a body that
  *   reads a slot it already wrote this iteration refuses). The body writes
- *   nothing but the counter's step: an accumulator (`total += a[i]`) is a
- *   cross-iteration reduction the lane vocabulary cannot express without a
- *   horizontal add std/simd does not have, so it refuses.
+ *   nothing but the counter's step — and, under the item-99 REDUCTION
+ *   widening, the one accumulator: a final image whose four lanes add onto
+ *   the accumulator in the exact scalar order (`total += a[i]`), replacing
+ *   the horizontal add the lane vocabulary lacks with four lane extracts
+ *   chained in the scalar association (bit-identical for IEEE add and
+ *   wrapping i32 add; Bytes refuses — its lanes are packed 4-byte groups —
+ *   and the debug build's overflow-stamped add refuses with the lane ops).
  *
  * THE SCANS. Both the stretch before the loop (every executed prefix down
  * the container chain, the knowledge-walk's regions) and the loop's own body
  * are the elision's exhaustiveness argument, re-derived: plain scalar
  * computation, the length-preserving element accesses (reads, writes, length
  * reads — any receiver: they never change any length), the builds and the
- * negative-count trap guards, and nothing else. Pushes, pops, user calls,
- * allocations, field stores all refuse: rho has no mutable globals, but the
- * scan refuses anything that could reach a candidate through an alias rather
- * than track aliases. A grow-by-push kernel therefore keeps its scalar loop
- * (its pushes sit in the scanned stretch) — the honest ceiling of this pass,
+ * negative-count trap guards, the pre-sizing constructors (`rho_array_new*`
+ * / `rho_bytes_new*` — a FRESH object is length-neutral for every existing
+ * one) and the pre-sized builder's one post-loop length write (presize's
+ * storeField at the length word; any other field store refuses) — and
+ * nothing else. Pushes, pops, user calls and other field stores refuse: rho
+ * has no mutable globals, but the scan refuses anything that could reach a
+ * candidate through an alias rather than track aliases. A push-built
+ * receiver fires through presize's rewrite (its builder call, unchecked
+ * store loop and length write all sit in the scanned stretch, and the
+ * min-bound prelude re-reads its final length at the loop); a raw push left
+ * in the stretch (a shape presize refuses) still keeps the scalar loop —
  * pinned in the tests. The instrumented debug build's step calls and the
  * overflow-stamped add/sub/mul refuse the same way: their per-statement
  * effects must stay with the statement.
@@ -247,6 +264,20 @@ interface Plan {
   vectors: Map<number, VectorPlan>;
   /** The window stores, in body order: receiver slot + value slot + span. */
   stores: { recv: number; value: number; span: { start: number; end: number } | undefined }[];
+  /**
+   * The widened receivers (the item-99 min-bound law): each one hoists its
+   * own length read before the main loop and adds one `i + step <= len(Y)`
+   * conjunct to the main condition, which proves every window in range for
+   * it without any build proof. A build-law receiver never lands here, so
+   * every shape that fires before the widening keeps its exact rewrite.
+   */
+  minBound: number[];
+  /**
+   * The reduction shape (the item-99 horizontal add): the accumulator slot
+   * and the slot of the final image whose four lanes add onto it in exact
+   * scalar order. Undefined on the store shapes.
+   */
+  reduce: { acc: number; root: number } | undefined;
 }
 
 function rewriteFunc(fn: IrFunc): void {
@@ -535,15 +566,80 @@ function recognize(
   if (body.length > MAX_BODY) return undefined;
 
   // -- the body: flat, gets before sets, every site's index exactly the
-  //    counter, no local written but the step, every op lane-mappable, every
-  //    operand rooted in recognized dataflow. The vector plan builds here;
-  //    any surprise refuses.
+  //    counter, no local written but the step (or, in the reduction shape,
+  //    the one accumulator), every op lane-mappable, every operand rooted in
+  //    recognized dataflow. The vector plan builds here; any surprise
+  //    refuses.
+  //
+  //    The reduction pre-detect (the item-99 horizontal add): the body's
+  //    last write before the STEP CHAIN is a storeLocal to a scalar
+  //    accumulator whose source is one `add` — one side chases (through
+  //    write-once loads) to the accumulator itself, the other is the
+  //    iteration's image root. The main loop replaces the add with four lane
+  //    extracts chained onto the accumulator in the scalar order
+  //    (bit-identical for IEEE add and wrapping i32 add); Bytes refuses (the
+  //    bytes window's lanes are packed 4-byte groups, not elements), and the
+  //    debug build's overflow-stamped add refuses with the lane ops.
+  //    `total = total + a.get(j)` lowers with the step's own load/const/add
+  //    sitting between the accumulator's store and the step's store, so the
+  //    scan skips exactly the step's producer chain (the slots its binop
+  //    reads) before looking for the accumulator's store; anything else in
+  //    between means no reduction.
+  const stepChain = new Set<number>([stepWrite.src]);
+  if (stepBin.k === "binop") {
+    stepChain.add(stepBin.lhs);
+    stepChain.add(stepBin.rhs);
+  }
+  let accStore: Extract<IrInstr, { k: "storeLocal" }> | undefined;
+  for (let p = stepPos - 1; p >= 0; p--) {
+    const ins = body[p]!;
+    if (ins.k === "storeLocal" && ins.dst !== k) {
+      accStore = ins;
+      break;
+    }
+    if (ins.dst !== undefined && stepChain.has(ins.dst)) continue;
+    break; // an instruction outside the step's chain: the shape is not a
+    // pure accumulate-then-step body
+  }
+  let reduce: { acc: number; root: number; add: Extract<IrInstr, { k: "binop" }> } | undefined;
+  if (accStore?.k === "storeLocal") {
+    const src = accStore.src;
+    const p = producerOfSlot(src);
+    if (
+      p?.k === "binop" &&
+      p.op === "add" &&
+      (p.wasm === "f32" || p.wasm === "i32") &&
+      !isOverflowCheckedBinop(p)
+    ) {
+      const acc = accStore.dst;
+      const chasesToAcc = (slot: number): boolean => {
+        let node = slot;
+        for (let d = 0; d < 8; d++) {
+          if (node === acc) return true;
+          const prod = producerOfSlot(node);
+          if (prod === undefined || prod.k !== "loadLocal") return false;
+          node = prod.src;
+        }
+        return false;
+      };
+      const lhsIsAcc = chasesToAcc(p.lhs);
+      const rhsIsAcc = chasesToAcc(p.rhs);
+      if (lhsIsAcc !== rhsIsAcc) {
+        const accLocal = fn.locals[acc];
+        if (accLocal !== undefined && !accLocal.heap && (accLocal.wasm === "f32" || accLocal.wasm === "i32")) {
+          reduce = { acc, root: lhsIsAcc ? p.rhs : p.lhs, add: p };
+        }
+      }
+    }
+  }
   const vectors = new Map<number, VectorPlan>();
   const stores: Plan["stores"] = [];
   let sawSet = false;
   for (let p = 0; p < body.length; p++) {
     const ins = body[p]!;
     if (p === stepPos) continue;
+    if (reduce !== undefined && ins === reduce.add) continue; // the horizontal add: rewritten, not planned
+    if (reduce !== undefined && ins === accStore) continue; // the accumulator store: rewritten
     switch (ins.k) {
       case "call": {
         const getFlavor = flavorOfGet(ins);
@@ -573,6 +669,8 @@ function recognize(
       case "unop": {
         // An op nobody consumes is dead pure computation — it stays scalar
         // in the tail; the main loop's dataflow carries only consumed values.
+        // (The horizontal add itself is skipped above; every op it transitively
+        // reads is consumed by it right here.)
         if (!consumedInBody(ins.dst, body, stepPos)) continue;
         const flavor = flavorFromOperands(ins, vectors);
         if (flavor === undefined) return undefined; // no load underneath: an
@@ -609,7 +707,14 @@ function recognize(
         return undefined;
     }
   }
-  if (stores.length === 0) return undefined;
+  if (reduce !== undefined) {
+    // The reduction carries no stores; its root must plan to a window.
+    if (stores.length > 0) return undefined;
+    if (vectors.get(reduce.root) === undefined) return undefined;
+    if (overBytes) return undefined; // byte windows' lanes are packed groups
+  } else {
+    if (stores.length === 0) return undefined;
+  }
   if (![...vectors.values()].some((v) => v.kind === "load") && ![...vectors.values()].some((v) => v.kind === "op")) {
     return undefined; // pure per-iteration stores carry no computation to widen
   }
@@ -649,20 +754,28 @@ function recognize(
   //    runs for EVERY candidate: the counting law needs len(X) stable from
   //    the len call to the loop (else `end` over-shoots and an unchecked
   //    window traps), and the chase needs every other length stable too.
+  //    The item-99 widening: a receiver the build law cannot prove does not
+  //    refuse any more — it rides the min-bound law, hoisting its own
+  //    length read and conjuncting the main condition with `i + step <= ny`
+  //    so every window it executes is in range by the same argument X's
+  //    own bound gives (aliased or not: same-index windows with loads
+  //    before stores keep the values equal even when the receivers are one
+  //    object; the conjunct is what carries the bounds). A build-proven
+  //    receiver keeps the exact pre-widening shape.
   const receivers = new Set<number>([x]);
   for (const plan of vectors.values()) {
     if (plan.kind === "load") receivers.add(plan.recv);
   }
   for (const store of stores) receivers.add(store.recv);
   if (!gapClean(list, pos, path, receivers)) return undefined;
-  const proven = new Set<number>(receivers);
+  const minBound: number[] = [];
   for (const recv of receivers) {
     if (recv === x) continue;
-    if (!proveReceiver(fn, recv, x, overBytes, producerOfSlot)) return undefined;
-    proven.add(recv);
+    if (proveReceiver(fn, recv, x, overBytes, producerOfSlot)) continue;
+    minBound.push(recv);
   }
 
-  return { loop, list, k, end, step: overBytes ? 16 : 4, flavor, vectors, stores };
+  return { loop, list, k, end, step: overBytes ? 16 : 4, flavor, vectors, stores, minBound, reduce };
 }
 
 function isHeapRecv(fn: IrFunc, local: number): boolean {
@@ -900,8 +1013,21 @@ function gapClean(
             if (ins.func === "__rho_trap") break;
             if (BUILD_FILL.test(ins.func) && ins.args.length === 3) break;
             if (LENGTH_PRESERVING.test(ins.func)) break;
+            // The item-99 widening: the pre-sizing constructors allocate a
+            // FRESH object (a push-built receiver's builder — length-neutral
+            // for every existing object), so the builder call and the
+            // fill loop it heads stay in the scanned stretch. The builder's
+            // length write below is the one storeField the scan admits.
+            if (/^rho_(array|bytes)_new(_cap(8|8f|1)?)?$/.test(ins.func)) break;
             return false;
           }
+          case "storeField":
+            // offset 12 is the length word of a pre-sized builder (presize's
+            // own post-loop write) — or the first field of a struct, which
+            // is field data, never a length. Either way no candidate's
+            // length moves; anything else refuses.
+            if (ins.offset === 12) break;
+            return false;
           default:
             return false;
         }
@@ -928,7 +1054,7 @@ function gapClean(
  * and debug stamps are the original loop's own.
  */
 function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
-  const { k, end, step, flavor, vectors, stores } = plan;
+  const { k, end, step, flavor, vectors, stores, minBound, reduce } = plan;
   const lanes: SimdLanes = flavor === "f32" ? "f32x4" : "i32x4";
   const loadName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}load_${lanes}_unchecked`;
   const storeName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}store_${lanes}_unchecked`;
@@ -952,6 +1078,27 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
     if (span === undefined) return instr;
     return { ...instr, span } as IrInstr;
   };
+
+  // -- the min-bound prelude: one length read per widened receiver, spliced
+  //    before the main loop (immediately after the scanned stretch — nothing
+  //    sits between the read and the loop). The owned helper names go out
+  //    (rc-insert sits downstream and renames the receiver-borrowed twins
+  //    itself, the same rename every `a.len()` read gets; a pre-named `_b`
+  //   call here would take the owning dup path and strand the dup).
+  const prelude: IrInstr[] = [];
+  const boundSlots: number[] = [];
+  for (const recv of minBound) {
+    const rT = newLocal("$vec.r", "i32");
+    const nT = newLocal("$vec.n", "i32");
+    prelude.push({ k: "loadLocal", dst: rT, src: recv, wasm: "i32" });
+    prelude.push({
+      k: "call",
+      dst: nT,
+      func: flavor === "bytes" ? "rho_bytes_len" : "rho_array_len",
+      args: [rT],
+    });
+    boundSlots.push(nT);
+  }
 
   const body: IrInstr[] = [];
   /** The v128 slot each planned scalar slot's image landed in (memoized —
@@ -1017,7 +1164,9 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
   };
 
   // -- the window loads first, then the lane ops (vectors maps preserve the
-  //    body's producer order), then the window stores.
+  //    body's producer order), then the window stores — or, in the reduction
+  //    shape, the four lane extracts chained onto the accumulator in the
+  //    scalar order.
   for (const [slot, p] of vectors) {
     if (p.kind !== "load") continue;
     if (imageOf(slot) === undefined) return [plan.loop]; // unreachable
@@ -1026,11 +1175,29 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
     if (p.kind !== "op") continue;
     if (imageOf(slot) === undefined) return [plan.loop]; // unreachable
   }
-  for (const store of stores) {
-    const v = imageOf(store.value);
+  if (reduce !== undefined) {
+    const v = imageOf(reduce.root);
     if (v === undefined) return [plan.loop]; // unreachable
-    const [rT, iT] = recvIdxArgs(store.recv);
-    body.push(withSpan({ k: "call", func: storeName, args: [rT, iT, v] }, store.span));
+    // acc + l0 + l1 + l2 + l3 — exactly the scalar loop's association, so
+    // the accumulation is bit-identical (IEEE add is commutative per pair
+    // and wrapping i32 add is associative-free here: the order is the
+    // scalar one).
+    let sum = reduce.acc;
+    for (let lane = 0; lane < 4; lane++) {
+      const lT = newLocal("$vec.lane", flavor === "f32" ? "f32" : "i32");
+      body.push({ k: "simdExtractLane", dst: lT, src: v, lane, lanes });
+      const sT = newLocal("$vec.sum", flavor === "f32" ? "f32" : "i32");
+      body.push({ k: "binop", dst: sT, op: "add", wasm: flavor === "f32" ? "f32" : "i32", lhs: sum, rhs: lT });
+      sum = sT;
+    }
+    body.push({ k: "storeLocal", dst: reduce.acc, src: sum, wasm: flavor === "f32" ? "f32" : "i32" });
+  } else {
+    for (const store of stores) {
+      const v = imageOf(store.value);
+      if (v === undefined) return [plan.loop]; // unreachable
+      const [rT, iT] = recvIdxArgs(store.recv);
+      body.push(withSpan({ k: "call", func: storeName, args: [rT, iT, v] }, store.span));
+    }
   }
 
   // -- the step: k += step.
@@ -1044,22 +1211,35 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
     body.push({ k: "storeLocal", dst: k, src: sumT, wasm: "i32" });
   }
 
-  // -- the main loop: while k + step <= end.
+  // -- the main loop: while k + step <= end (&& k + step <= ny for every
+  //    min-bound receiver — the widened law's conjuncts). The conjuncts
+  //    chain onto the bound comparison with `and`, and the while's condition
+  //    names the chain's final local.
   const kT = newLocal("$vec.k", "i32");
   const stepT = newLocal("$vec.s", "i32");
   const sumT = newLocal("$vec.k3", "i32");
   const endT = newLocal("$vec.n", "i32");
-  const condT = newLocal("$vec.c", "i32");
+  let cond = newLocal("$vec.c", "i32");
+  const condInstrs: IrInstr[] = [
+    { k: "loadLocal", dst: kT, src: k, wasm: "i32" },
+    { k: "const", dst: stepT, wasm: "i32", value: step },
+    { k: "binop", dst: sumT, op: "add", wasm: "i32", lhs: kT, rhs: stepT },
+    { k: "loadLocal", dst: endT, src: end, wasm: "i32" },
+    { k: "binop", dst: cond, op: "le", wasm: "i32", lhs: sumT, rhs: endT },
+  ];
+  for (const nT of boundSlots) {
+    const bT = newLocal("$vec.n", "i32");
+    const cT = newLocal("$vec.c2", "i32");
+    condInstrs.push({ k: "loadLocal", dst: bT, src: nT, wasm: "i32" });
+    condInstrs.push({ k: "binop", dst: cT, op: "le", wasm: "i32", lhs: sumT, rhs: bT });
+    const andT = newLocal("$vec.c", "i32");
+    condInstrs.push({ k: "binop", dst: andT, op: "and", wasm: "i32", lhs: cond, rhs: cT });
+    cond = andT;
+  }
   const main: Extract<IrInstr, { k: "while" }> = {
     k: "while",
-    condInstrs: [
-      { k: "loadLocal", dst: kT, src: k, wasm: "i32" },
-      { k: "const", dst: stepT, wasm: "i32", value: step },
-      { k: "binop", dst: sumT, op: "add", wasm: "i32", lhs: kT, rhs: stepT },
-      { k: "loadLocal", dst: endT, src: end, wasm: "i32" },
-      { k: "binop", dst: condT, op: "le", wasm: "i32", lhs: sumT, rhs: endT },
-    ],
-    cond: condT,
+    condInstrs,
+    cond,
     body,
   };
 
@@ -1072,5 +1252,5 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
     cond: plan.loop.cond,
     body: plan.loop.body,
   };
-  return [main, tail];
+  return [...prelude, main, tail];
 }
