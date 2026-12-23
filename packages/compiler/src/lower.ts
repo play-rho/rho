@@ -376,13 +376,23 @@ export function lowerModule(
   // heap-shaped constant builds no pool and keeps the exact no-pool layout.
   const constPool = buildConstPool(lowerer);
 
+  // The handle defs (item 80): the namespace table ranks here — the sorted
+  // set of the module's handle namespaces decides each object's namespace
+  // word and the section's edge ranks. A module with no handle declaration
+  // carries no rows.
+  const handleDefs = check.ctx.handleDefs();
+  const handleNsList = [...new Set(handleDefs.map((d) => d.ns))].sort();
+  const handles = handleDefs.map((d) => ({ ...d, nsIndex: handleNsList.indexOf(d.ns) }));
+
   return {
     structs: check.ctx.structDefs(),
     enums: check.ctx.enumDefs(),
     closures: check.ctx.closureDefs(),
     cells: check.ctx.cellDefs(),
+    handles,
     funcs,
     table: lowerer.table,
+    ...(lowerer.boundaryThunkNames.length > 0 ? { boundaryThunks: [...lowerer.boundaryThunkNames] } : {}),
     stringPool: {
       bytes: lowerer.poolBytes,
       entries: new Map(

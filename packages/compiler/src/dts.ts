@@ -491,7 +491,7 @@ export function generateDeclarations(
   const declared = walked.methods.map((method) => {
     const paramTaken = new Set<string>();
     const params = method.rawParams
-      .map((raw, i) => {
+      .flatMap((raw, i) => {
         // ABI v4's trailing default: the parameter is optional in the rho
         // source, so the declaration spells `width?: number`. The wasm export
         // still takes every slot — the module's header note names that law,
@@ -501,7 +501,16 @@ export function generateDeclarations(
         // array itself (one pointer), and the JS rest parameter is the GLUE
         // flavor's spelling, where a wrapper does the packing.
         const optional = method.paramDefaults?.[i] !== undefined ? "?" : "";
-        return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${rawTsType(raw)}`;
+        // An fn value rides TWO raw words at its position (the boundary
+        // thunk's table slot, then the closure object pointer): the raw
+        // flavor's host receives the pair the registration machinery
+        // serves, spelled as two positional parameters.
+        if (raw.kind === "fn") {
+          const slotName = tsParamName(method.paramNames[i] !== undefined ? `${method.paramNames[i]}Slot` : undefined, i, paramTaken);
+          const envName = tsParamName(method.paramNames[i] !== undefined ? `${method.paramNames[i]}Env` : undefined, i, paramTaken);
+          return [`${slotName}: number`, `${envName}: number`];
+        }
+        return [`${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${rawTsType(raw)}`];
       })
       .join(", ");
     const result = method.rawResult === undefined ? "void" : rawTsType(method.rawResult);

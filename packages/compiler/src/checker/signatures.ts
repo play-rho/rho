@@ -1,6 +1,16 @@
 // Export and extern signature diagnostics plus the value-struct carrier types — moved verbatim from checker.ts.
 
-import { ARRAY_ELEMENT_KINDS, boundaryAbiValue, isArrayValue, isCollectionValue, isObjectValue } from "../abi.js";
+import {
+  ARRAY_ELEMENT_KINDS,
+  INVOKE_AREA_BYTES,
+  boundaryAbiValue,
+  fnInvokeLayout,
+  invokeSetValue,
+  isArrayValue,
+  isCollectionValue,
+  isObjectValue,
+  type RhoAbiValueType,
+} from "../abi.js";
 import { RECOVERY_NAME } from "../ast.js";
 import { Span } from "../span.js";
 import { RhoType, isGroupType, isSlice, isV128, typeName } from "../types.js";
@@ -32,6 +42,59 @@ import { inlineGroupNoun } from "./overload-types.js";
  */
 function isBoundaryArrayElem(name: string): boolean {
   return name === "byte" || name in ARRAY_ELEMENT_KINDS;
+}
+
+/**
+ * The fn-value boundary's invoke-set diagnostics: one fn parameter's own
+ * signature stays inside the invoke set (the boundary scalars, `string`,
+ * `Bytes`, `Array[byte]` and the typed scalar arrays — the kinds a host
+ * builds and reads through `rho_abi_alloc` alone) and its packed layout
+ * fits the module's fixed invoke area (`INVOKE_AREA_BYTES`). A member
+ * outside the set, or a layout past the area, refuses at the declaration
+ * with the set named — E0250, the invoke door has no other spelling.
+ */
+export function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extract<RhoType, { kind: "fn" }>, span: Span): void {
+  const refuseMember = (what: string, member: RhoType): void => {
+    checker.error(
+      externRestriction(
+        externName,
+        `carries a callback whose ${what} is a '${typeName(member)}' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure`,
+      ),
+      span,
+      "E0250",
+    );
+  };
+  const values: RhoAbiValueType[] = [];
+  for (const param of fnType.params) {
+    if (param.kind === "error") continue;
+    const value = invokeSetValue(param);
+    if (value === undefined) {
+      refuseMember("parameter", param);
+      return;
+    }
+    values.push(value);
+  }
+  const retUnit = fnType.ret.kind === "prim" && fnType.ret.name === "unit";
+  let result: RhoAbiValueType | undefined;
+  if (!retUnit) {
+    if (fnType.ret.kind === "error") return;
+    result = invokeSetValue(fnType.ret);
+    if (result === undefined) {
+      refuseMember("result", fnType.ret);
+      return;
+    }
+  }
+  const layout = fnInvokeLayout(values, result);
+  if (layout.total > INVOKE_AREA_BYTES) {
+    checker.error(
+      externRestriction(
+        externName,
+        `carries a callback whose packed arguments need ${layout.total} bytes — the invoke area holds ${INVOKE_AREA_BYTES}: shorten the callback's parameter list (the area is a fixed region, never grown)`,
+      ),
+      span,
+      "E0250",
+    );
+  }
 }
 
 /**
@@ -303,6 +366,10 @@ export function exportClosureWalk(
     // refuses with its kind's clause.
     if (type.kind === "prim") return false; // the scalars and string cross; V128 never reaches a field
     if (type.kind === "bytes") return false;
+    // A handle is a leaf crossing at any depth (item 80): the wire is the
+    // module-side object's pointer, the edge is self-contained, and the
+    // drop walk releases the host table's row — no shape to walk.
+    if (type.kind === "handle") return false;
     if (type.kind === "array") {
       const elem = type.elem;
       // The element kinds the boundary carries: byte-packed, the typed
@@ -329,7 +396,7 @@ export function exportClosureWalk(
  * before this runs), a boxed enum, or the Option/Result generics over them.
  * Every other kind is one leaf judgement the boundary set settles.
  */
-function isClosureComposite(type: RhoType): boolean {
+export function isClosureComposite(type: RhoType): boolean {
   if (type.kind === "struct") return type.def.value !== true;
   if (type.kind === "enum") return type.def.inline !== true;
   // A table kind walks its key/value edges through the closure walk (the
@@ -359,6 +426,20 @@ export function exportSignatureDiagnostics(
   }
   for (const param of params) {
     if (param.type.kind === "error") continue;
+    // An fn value at an EXPORT position refuses (E0249): the closure-out
+    // door — the registration table and `rho_invoke` — serves the extern
+    // (import) side only today; an export's surface has no fn-value door.
+    if (param.type.kind === "fn") {
+      checker.error(
+        exportRestriction(
+          name,
+          `takes an 'fn' parameter — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or change the parameter to a boundary kind`,
+        ),
+        param.nameSpan,
+        "E0249",
+      );
+      continue;
+    }
     // A value struct, a slice view and an inline enum never cross the host
     // boundary (E0214/E0216/E0223): inline groups and borrowing views, and
     // the ABI carries single values and heap pointers. Checked first so the
@@ -400,6 +481,19 @@ export function exportSignatureDiagnostics(
     // The direct placements refuse first with their own wording, then the
     // closure walk takes composites (the same law the parameters run).
     if (!checker.refuseValueStructPlacement(returnType, nameSpan, "export boundary")) {
+      return;
+    }
+    // The fn-value position law on the result side (E0249), before the
+    // closure walk: an export's surface has no fn-value door yet.
+    if (returnType.kind === "fn") {
+      checker.error(
+        exportRestriction(
+          name,
+          `returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind`,
+        ),
+        nameSpan,
+        "E0249",
+      );
       return;
     }
     if (returnType.kind !== "prim" && isClosureComposite(returnType)) {
@@ -471,6 +565,15 @@ export function externSignatureDiagnostics(
 ): void {
   for (const param of params) {
     if (param.type.kind === "error") continue;
+    // An fn PARAMETER is the closures-out crossing (the item-80 law): the
+    // module registers the closure and the host receives a callable that
+    // enters `rho_invoke`. Its own signature stays in the invoke set —
+    // checked here with its located voice; everything else about the
+    // parameter is legal by construction.
+    if (param.type.kind === "fn") {
+      fnInvokeDiagnostics(checker, name, param.type, param.nameSpan);
+      continue;
+    }
     // A value struct never crosses the host boundary (E0214) — checked
     // first so the diagnostic names the value-type law.
     if (!checker.refuseValueStructPlacement(param.type, param.nameSpan, "extern boundary")) {
@@ -533,10 +636,24 @@ export function externSignatureDiagnostics(
     }
     const value =
       returnType.kind === "prim" && returnType.name === "unit" ? undefined : boundaryAbiValue(returnType);
+    // An fn result refuses with the position law (E0249): the fn kind rides
+    // a PARAMETER of an extern — the result side's flat set has no fn door.
+    if (value !== undefined && value.kind === "fn") {
+      checker.error(
+        externRestriction(
+          name,
+          `returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the parameter side); return a boundary kind, or take a callback parameter instead`,
+        ),
+        returnSpan,
+        "E0249",
+      );
+      return;
+    }
     const ok =
       value === undefined
         ? returnType.kind === "prim" && returnType.name === "unit"
-        : !isObjectValue(value) && !isArrayValue(value) && !isCollectionValue(value);
+        : value.kind === "handle" ||
+          (!isObjectValue(value) && !isArrayValue(value) && !isCollectionValue(value));
     if (!ok) {
       checker.error(
         externRestriction(
@@ -558,7 +675,7 @@ export function externSignatureDiagnostics(
  * the section's import row spells the shape exactly like an export's does,
  * so the law (pub in public, members inside the boundary set) is one law.
  */
-function externClosureVoice(
+export function externClosureVoice(
   checker: Checker,
   fnName: string,
   root: RhoType,

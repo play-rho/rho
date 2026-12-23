@@ -85,6 +85,11 @@ return class extends Base {
       }
       return field.type;
     }
+    // An extern handle's property read (item 80): the class's declared
+    // getters — resolved and recorded for the lowerer's extern path.
+    if (objectType.kind === "handle") {
+      return this.checkHandleGetter(expr, objectType);
+    }
     if (objectType.kind !== "struct") {
       // A user impl method (inherent or trait) on a primitive, enum, array,
       // ... receiver becomes a method value over a by-value receiver copy.

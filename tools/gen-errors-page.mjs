@@ -190,7 +190,8 @@ export function renderErrorsPage() {
     const hits = compiled.diagnostics.filter((d) => d.code === row.code);
     if (hits.length === 0) {
       throw new Error(
-        `registry reproducer for ${row.code} raised nothing — ` +
+        `registry reproducer for ${row.code} raised nothing (raised: ` +
+          `${[...new Set(compiled.diagnostics.map((d) => d.code))].join(", ") || "no diagnostics"}) — ` +
           `the census (packages/compiler/test/diagnostics-codes.test.ts) pins every row's reproducer; fix the row`,
       );
     }

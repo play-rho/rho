@@ -1206,6 +1206,23 @@ return class extends Base {
         return;
       }
     }
+    // An extern class setter (item 80): the write lowers to the setter
+    // door — the value evaluates first (the door's second argument), the
+    // receiver borrows, and no place is written at all. Only the plain `=`
+    // resolves here (a compound form was refused at checking).
+    const setterMangled = this.check.handlePropWrites.get(stmt);
+    if (setterMangled !== undefined && stmt.op === "=" && stmt.target.kind === "FieldTarget") {
+      const sig = this.check.functions.get(setterMangled);
+      if (sig !== undefined) {
+        const valueTemp = this.newTemp(sig.params[1]!.type, "setVal");
+        this.evalExpr(stmt.value, valueTemp);
+        const recvArg = this.evalBorrowedReceiver(stmt.target.object);
+        if (recvArg !== undefined) {
+          this.emit({ k: "call", func: sig.name, args: [recvArg, valueTemp.index], borrowArgs: true, span: stmt.span });
+        }
+        return;
+      }
+    }
     const resolved = this.resolveTarget(stmt.target);
     if (resolved === undefined) {
       // Invalid target (compile already failed); evaluate for completeness.

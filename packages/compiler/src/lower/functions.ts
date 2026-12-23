@@ -19,7 +19,13 @@ import {
 import type { Span } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE } from "./shared.js";
+import { BOOL_TYPE, STRING_TYPE } from "./shared.js";
+import {
+  fnInvokeLayout,
+  invokeSetValue,
+  invokeSlotWidth,
+  type RhoAbiValueType,
+} from "../abi.js";
 import {
   ClosureDef,
   DynType,
@@ -321,8 +327,7 @@ return class extends Base {
    * consumes it; the built enum is returned. Like the other thunks, this can
    * be built while another function is being lowered, so the per-function
    * lowering state is saved and restored around the build.
-   */
-  buildVariantCtorThunk(name: string, info: VariantCtorValueInfo): IrFunc {
+   */  buildVariantCtorThunk(name: string, info: VariantCtorValueInfo): IrFunc {
     const saved = {
       locals: this.locals,
       emitList: this.emitList,
@@ -1053,6 +1058,174 @@ return class extends Base {
       wasm: wasm as WasmVal,
       heap: isHeap(valueType),
     });
+  }
+
+  /**
+   * The boundary thunk's funcref slot for one fn type: the shared
+   * `(env, argsPtr) -> i32` trampoline every closures-out crossing of the
+   * signature dispatches through. Keyed by the invoke spelling (the
+   * parameters' and result's invoke values and their recorded offsets —
+   * two structurally identical signatures share one trampoline whatever
+   * their spelled generic names were).
+   */
+  boundaryThunkSlot(fnType: FnType): { slot: number; name: string } {
+    const key = this.boundaryThunkKey(fnType);
+    const existing = this.boundaryThunkSlots.get(key);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const thunkName = `bndry$${slot}`;
+    this.table.push(thunkName);
+    this.boundaryThunkNames.push(thunkName);
+    this.hoistedFuncs.push(this.buildBoundaryThunk(thunkName, fnType));
+    const entry = { slot, name: thunkName };
+    this.boundaryThunkSlots.set(key, entry);
+    return entry;
+  }
+
+  /** The dedup key of one fn type's invoke spelling: the invoke values' canonical text. */
+  boundaryThunkKey(fnType: FnType): string {
+    const parts = fnType.params.map((p) => {
+      const value = invokeSetValue(p);
+      return value === undefined ? `!${typeName(p)}` : JSON.stringify(value);
+    });
+    const ret = fnType.ret.kind === "prim" && fnType.ret.name === "unit" ? "" : JSON.stringify(invokeSetValue(fnType.ret));
+    return `${parts.join(";")}=>${ret}`;
+  }
+
+  /**
+   * `bndry$N(env, args) { p0 = load args+off0; ...; r = call_indirect
+   * env+12(env, p0, ...); store args+retOff <- r; return 0; }`: the uniform
+   * trampoline behind the fn-value kind. `rho_invoke(slot, env)` lands here
+   * with `args` naming the module's invoke area; the body reads every
+   * parameter at its recorded offset (raw words — the RC-untracked widths
+   * the caller's invoke spelling defines), dispatches through the
+   * environment object's own table slot (+12, the borrowed-env convention
+   * every fn-value call uses), writes the answer at the recorded result
+   * offset (a heap answer transfers its one reference to the slot for the
+   * host to read and free), and answers 0 — the constant the uniform
+   * signature returns so `rho_invoke` has a shape no fn signature changes.
+   *
+   * The parameter reads happen before the dispatch and the answer store
+   * after it, so one shared area serves nested entries: an inner invoke
+   * rewrites the area only while the outer body runs (its parameters are
+   * already in locals), and the outer answer lands after the inner one was
+   * read — single-threaded, the two can never interleave.
+   */
+  buildBoundaryThunk(name: string, fnType: FnType): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: fnType.ret,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const envLocal = this.makeLocal(fnType, "$env", true, false);
+    // Borrowed-env convention: the registration table holds the reference,
+    // the trampoline reads through it and never releases it.
+    envLocal.borrowedRecv = true;
+    // The area pointer rides a STRING-typed borrowed param: the verifier's
+    // storeField base must be an initialized (borrowed) heap slot, and a
+    // borrowed param's frame end releases nothing — the area is the
+    // boundary region's immortal block, never an owned object.
+    const argsLocal = this.makeLocal(STRING_TYPE, "$args", true, false);
+    argsLocal.borrowedRecv = true;
+
+    const values: RhoAbiValueType[] = [];
+    const rawTemps: number[] = [];
+    for (const param of fnType.params) {
+      const value = invokeSetValue(param);
+      if (value === undefined) {
+        // The checker refuses this shape (E0245); the lowering still builds
+        // a body the walk keeps whole — read the parameter as its plain
+        // wasm width so every later stage sees a consistent function.
+        values.push({ kind: "scalar", name: "i32" });
+      } else {
+        values.push(value);
+      }
+    }
+    const retUnit = fnType.ret.kind === "prim" && fnType.ret.name === "unit";
+    const resultValue = retUnit ? undefined : (invokeSetValue(fnType.ret) ?? { kind: "scalar" as const, name: "i32" });
+    const layout = fnInvokeLayout(values, resultValue);
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i]!;
+      const { width } = invokeSlotWidth(value);
+      const wasm: WasmVal = width === 8 && value.kind === "scalar" && (value.name === "i64" || value.name === "u64")
+        ? "i64"
+        : width === 8 && value.kind === "scalar" && value.name === "f64"
+          ? "f64"
+          : width === 4 && value.kind === "scalar" && value.name === "f32"
+            ? "f32"
+            : "i32";
+      const raw = this.newTemp(I32_TYPE, "invArg");
+      // A RAW read: every invoke slot is an untracked word — a scalar's own
+      // width or the pointer a rich kind crosses by. The callee's frame owns
+      // whatever the pointer names from the dispatch on (its ordinary
+      // parameter law releases it; the trampoline never touches RC).
+      this.emit({ k: "loadField", dst: raw.index, local: argsLocal.index, offset: layout.slots[i]!.offset, wasm, heap: false });
+      rawTemps.push(raw.index);
+    }
+    const retRaw = retUnit ? undefined : this.newTemp(fnType.ret, "invRet");
+    this.emitCallIndirect(
+      envLocal,
+      rawTemps,
+      fnType.params,
+      fnType.ret,
+      retRaw,
+      0,
+      undefined,
+      true,
+    );
+    if (retRaw !== undefined && layout.resultOffset !== undefined && resultValue !== undefined) {
+      const { width } = invokeSlotWidth(resultValue);
+      const wasm: WasmVal =
+        resultValue.kind === "scalar" && (resultValue.name === "i64" || resultValue.name === "u64")
+          ? "i64"
+          : resultValue.kind === "scalar" && resultValue.name === "f64"
+            ? "f64"
+            : resultValue.kind === "scalar" && resultValue.name === "f32"
+              ? "f32"
+              : "i32";
+      // The answer's one reference transfers to the slot (a heap answer:
+      // the host reads it through the section's record and frees it with
+      // `rho_abi_free`; a scalar answer is a plain word).
+      this.emit({ k: "storeField", local: argsLocal.index, offset: layout.resultOffset, wasm, src: retRaw.index });
+    }
+    const zero = this.newTemp(I32_TYPE, "invZero");
+    this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+    this.emit({ k: "return", src: zero.index });
+
+    const thunk: IrFunc = {
+      name,
+      params: [envLocal, argsLocal],
+      locals: this.locals,
+      retType: I32_TYPE,
+      wasmRet: "i32",
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
   }
 
   /** The fn-value allocation behind a variant constructor (`E.V` as a value). */

@@ -194,6 +194,7 @@ import {
   isArrayValue,
   isCollectionValue,
   isObjectValue,
+  invokeSlotWidth,
   RHO_ARRAY_TS_TYPES,
   RHO_SCALAR_TS_TYPES,
   readRhoAbi,
@@ -481,6 +482,14 @@ function expectedOf(value: RhoAbiValueType): string {
   }
   if (value.kind === "string") return "a string";
   if (isArrayValue(value)) return arrayExpectedOf(value.kind);
+  if (value.kind === "fn") {
+    const parts = value.slots.map((slot, i) => `p${i}: ${expectedOf(slot.value)}`);
+    const ret = value.result === undefined ? "void" : expectedOf(value.result);
+    return `a function of (${parts.join(", ")}) => ${ret}`;
+  }
+  if (value.kind === "handle") {
+    return `a ${value.name} host object (an opaque ${value.ns} handle)`;
+  }
   return "a Uint8Array";
 }
 
@@ -522,6 +531,12 @@ function checkExpr(value: RhoAbiValueType, arg: string, charStringMode: boolean)
     return SCALAR_CHECKS[value.name ?? ""]?.(arg);
   }
   if (value.kind === "string") return `typeof ${arg} === "string"`;
+  if (value.kind === "handle") {
+    // A handle is the host's own object (item 80): anything reference-
+    // shaped passes — the module names no fields, the object's face is
+    // the host's.
+    return `(${arg} !== null && ${arg} !== undefined && (typeof ${arg} === "object" || typeof ${arg} === "function"))`;
+  }
   return `${arg} instanceof Uint8Array`;
 }
 
@@ -656,6 +671,9 @@ function descExpected(value: RhoAbiValueType): string {
   if (value.kind === "set") {
     return `a Set whose elements are each ${descExpected(value.elem)}`;
   }
+  if (value.kind === "handle") {
+    return `a ${value.name} host object (the module holds it as an opaque ${value.ns} handle; the same object you passed in answers identity)`;
+  }
   return "a value this module's boundary table maps";
 }
 
@@ -753,6 +771,17 @@ function descNode(value: RhoAbiValueType): unknown {
   if (value.kind === "set") {
     return { k: "set", t: tableTagOf(value), x: descExpected(value), e: descNode(value.elem) };
   }
+  if (value.kind === "fn") {
+    // The fn kind: the callable the wrapper builds — no shape walk, the
+    // descriptor carries only the expected-phrase the refusals name.
+    return { k: "fn", x: descExpected(value) };
+  }
+  if (value.kind === "handle") {
+    // The handle kind (item 80): the host table's row answers the reads —
+    // the descriptor carries the door facts (the materialization tag and
+    // namespace rank the alloc_obj + writes need) and the refusal phrase.
+    return { k: "handle", n: value.name, s: value.size, t: value.tag, ns: value.ns, nsi: value.nsIndex, x: descExpected(value) };
+  }
   return {
     k: "result",
     n: "Result",
@@ -842,6 +871,29 @@ function containsArrayValue(value: RhoAbiValueType): boolean {
  * rho_abi_alloc) or a bool cell (the JS boolean <-> wasm i32 conversion the
  * declarations spell). An extern with neither passes through untouched.
  */
+/**
+ * The invoke descriptor one fn-kind parameter carries into the generated
+ * `__mkFn` machinery: the invoke area's absolute address, the packed
+ * argument slots (offset, kind, scalar name, byte width) and the optional
+ * result slot — everything a callable needs to write the packed words,
+ * enter `rho_invoke` and decode the answer, spelled from the section's
+ * own fn record (the offsets are recorded, never re-derived).
+ */
+function fnDescLiteral(value: Extract<RhoAbiValueType, { kind: "fn" }>): string {
+  const slotRow = (slot: { offset: number; value: RhoAbiValueType }): string => {
+    const k = slot.value.kind;
+    const scalar = k === "scalar" ? JSON.stringify(slot.value.name ?? "") : "undefined";
+    const width = invokeSlotWidth(slot.value).width;
+    return `{ o: ${slot.offset}, k: ${JSON.stringify(k)}, s: ${scalar}, w: ${width} }`;
+  };
+  const slots = value.slots.map(slotRow).join(", ");
+  const result =
+    value.result !== undefined
+      ? slotRow({ offset: value.resultOffset ?? 0, value: value.result })
+      : "undefined";
+  return `{ area: ${value.area}, slots: [${slots}], r: ${result} }`;
+}
+
 function needsImportWrapper(imp: RhoAbiImport): boolean {
   const hasBool = (v: RhoAbiValueType | undefined): boolean =>
     v !== undefined && v.kind === "scalar" && v.name === "bool";
@@ -1100,6 +1152,8 @@ class CompositeTsTypes {
   private readonly byKey = new Map<string, string>();
   /** The `export interface`/`export type` lines, in first-use order. */
   readonly decls: string[] = [];
+  /** The opaque handle interfaces (item 80): one named empty face per declared class. */
+  readonly namedInterfaces = new Set<string>();
   /** True once a Result-shaped value crossed (the error class is emitted). */
   hasResult = false;
 
@@ -1216,6 +1270,20 @@ class CompositeTsTypes {
       // uncallable and never reaches the declarations, but the walk stays
       // total — spell the raw pointer law's row.
       return "number";
+    }
+    if (value.kind === "fn") {
+      // The callable the wrapper builds: the invoke-set parameters in
+      // order, the result (unit reads void) — rhoValueTsType's fn row.
+      return rhoValueTsType(value) ?? "unknown";
+    }
+    if (value.kind === "handle") {
+      // An opaque host handle (item 80): the declaration's own nominal
+      // interface — the module stores and passes the value, the object's
+      // usable face is the host's own. One empty interface per declared
+      // name, emitted beside the other named shapes.
+      const name = this.typeClassName(value.name, value, "obj");
+      this.namedInterfaces.add(name);
+      return name;
     }
     // result: the Err arm rides the module's error class, its payload the type arg.
     // (A parameter's Err arm is handed back as a value — the parameter side's
@@ -1439,6 +1507,9 @@ export function generateGlueDeclarations(
     lines.push("// a struct as an interface, an enum as a discriminated union (payload-less");
     lines.push("// variants are their name strings), Option as `T | null`, and a Result's Err");
     lines.push(`// arm as the ${names.error} class below.`);
+    for (const name of types.namedInterfaces) {
+      lines.push(`export interface ${name} {}`);
+    }
     lines.push(...types.decls);
     if (types.hasResult) {
       lines.push(
@@ -2084,6 +2155,20 @@ export function generateGlue(
   const hasProcExit = wasiFields.has("proc_exit");
   const hasFeatureProbes = abi.features.length > 0;
   const hasWrappedImports = [...importByKey.values()].some((imp) => needsImportWrapper(imp));
+  // The closures-out imports: any import whose signature carries an fn
+  // kind (the callable the host receives; the __mkFn machinery below).
+  const hasFnImports = [...importByKey.values()].some((imp) => imp.params.some((p) => p.kind === "fn"));
+  // The fn machinery's rich side: a callable whose slots or result carry a
+  // string/buffer (the invoke area's packed objects) — the codec and the
+  // alloc/free pair join for these alone, even with no other rich crossing.
+  const hasRichFnSlots = [...importByKey.values()].some((imp) =>
+    imp.params.some(
+      (p) =>
+        p.kind === "fn" &&
+        (p.slots.some((s) => s.value.kind !== "scalar") ||
+          (p.result !== undefined && p.result.kind !== "scalar")),
+    ),
+  );
   // The OPTIONAL externs: no wasm import exists for them — the
   // loader writes the provided pairs into the module's exported
   // `rho_optional` table after instantiation, and a JS function crosses the
@@ -2101,9 +2186,9 @@ export function generateGlue(
   const runtimeNames: string[] = [];
   if (hasWasiStreams || hasProcExit) runtimeNames.push("wasiStreams");
   runtimeNames.push("makeViews"); // the linear-memory view cache, always bound
-  if (hasWrappedImports) runtimeNames.push("makeImportCodec");
-  if (hasBuffers || hasTypeClasses) runtimeNames.push("isDetached");
-  if (hasBuffers || hasTypeClasses) runtimeNames.push("checkSpan"); // the reads' span law
+  if (hasWrappedImports || hasRichFnSlots) runtimeNames.push("makeImportCodec");
+  if (hasBuffers || hasTypeClasses || hasRichFnSlots) runtimeNames.push("isDetached");
+  if (hasBuffers || hasTypeClasses || hasRichFnSlots) runtimeNames.push("checkSpan"); // the reads' span law
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
   if (hasOptionalImports) runtimeNames.push("wasmBridgeFunction", "bridgeValType");
   if (opts?.debug !== undefined) runtimeNames.push("RhoRuntimeError");
@@ -2317,11 +2402,39 @@ export function generateGlue(
       if (!needsImportWrapper(imp)) continue;
       const key = JSON.stringify(`${imp.module}.${imp.name}`);
       const plainKey = `${imp.module}.${imp.name}`;
-      const args = imp.params.map((_, i) => `arg${i}`).join(", ");
+      // The RAW wasm arguments: an fn-typed parameter rides TWO i32 words at
+      // its position (the boundary thunk's table slot, then the closure
+      // object pointer), every other parameter one — the host calls the
+      // wrapper with the raw arity, the provided function receives the
+      // logical one.
+      const rawIndexOf: number[] = [];
+      let rawCount = 0;
+      for (const param of imp.params) {
+        rawIndexOf.push(rawCount);
+        rawCount += param.kind === "fn" ? 2 : 1;
+      }
+      const args = Array.from({ length: rawCount }, (_, i) => `arg${i}`).join(", ");
       emit(`    ${key}: (provided) => (${args}) => {`);
       const callArgs: string[] = [];
       imp.params.forEach((param, i) => {
-        const arg = `arg${i}`;
+        const arg = `arg${rawIndexOf[i]}`;
+        // An fn parameter: the callable built over the invoke door (the
+        // __mkFn machinery emitted beside the codec) — the descriptor's
+        // recorded area and offsets tell it where the packed words live.
+        if (param.kind === "fn") {
+          const desc = fnDescLiteral(param);
+          emit(`      const t${i} = __mkFn(${arg}, arg${rawIndexOf[i]! + 1}, ${desc});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        if (param.kind === "handle") {
+          // The handle crosses IN as the module object's pointer; the id
+          // word resolves to the host object the table holds.
+          const desc = JSON.stringify({ n: param.name, x: expectedOf(param) });
+          emit(`      const t${i} = __handleIn(${arg}, ${desc});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
         if (param.kind === "scalar") {
           callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
           return;
@@ -2386,6 +2499,12 @@ export function generateGlue(
         emit("      return r ? 1 : 0;");
       } else if (result.kind === "scalar") {
         emit(`      return ${call};`);
+      } else if (result.kind === "handle") {
+        // The host answers the door with the object; the module receives
+        // its materialized handle (one table reference per crossing — the
+        // drop walk's release pays it back).
+        const desc = JSON.stringify({ n: result.name, s: result.size, t: result.tag, ns: result.ns, nsi: result.nsIndex, x: expectedOf(result) });
+        emit(`      return __handleOut(${call}, ${desc});`);
       } else if (result.kind === "string") {
         emit(`      return __codec.storeString(${key}, ${call});`);
       } else {
@@ -2514,6 +2633,17 @@ export function generateGlue(
   // the interrupt registration refuses by name on every host. A host
   // table for the namespace replaces the group wholesale.
   const hasProcImports = importPairs.some(([m]) => m === "rho_process");
+  // The handle machinery (item 80): one row when any signature carries the
+  // kind — the host table (id -> { obj, count }), the two crossing helpers
+  // (materialize on the way in, resolve on the way out), and the release
+  // the module's `rho.js_release` import lands on. The id space is this
+  // instance's own (a monotonic counter): a stale id can never alias a
+  // fresh row, and the count the release answers is the pin.
+  const hasHandles =
+    abi.imports.some((imp) => imp.params.some((p) => p.kind === "handle") || imp.result?.kind === "handle") ||
+    abi.exports.some(
+      (e) => e.kind === "fn" && (e.params.some((p) => p.kind === "handle") || e.result?.kind === "handle"),
+    );
   if (hasProcImports) {
     emit("  let PROC_CANCELLED = false;");
     emit("  const PROC_FNS = {");
@@ -2524,6 +2654,51 @@ export function generateGlue(
     emit('      refused.name = "RhoRefused";');
     emit("      throw refused;");
     emit("    },");
+    emit("  };");
+    emit("");
+  }
+  if (hasHandles) {
+    emit("  // The handle door's shell allocator: the module exports it for every");
+    emit("  // object-shaped boundary (the exportsurface law), so a signature");
+    emit("  // carrying a handle can always name it. Lazy — M exists after the");
+    emit("  // instantiate, the first call is a crossing.");
+    emit("  const __ALLOC_OBJ = (s, t) => M.rho_abi_alloc_obj(s, t);");
+    emit("  // The host object table (item 80): one entry per crossing-in, the");
+    emit("  // count mirroring the module-side references exactly (one per");
+    emit("  // materialization, one per drop). A host GC sees the object exactly");
+    emit("  // as long as rho does.");
+    emit("  const __handles = new Map();");
+    emit("  let __nextHandleId = 1;");
+    emit("  const __handleOut = (obj, d) => {");
+    emit("    if (obj === null || obj === undefined || (typeof obj !== \"object\" && typeof obj !== \"function\")) {");
+    emit("      throw new TypeError(`the handle value must be ${d.x}`);");
+    emit("    }");
+    emit("    let id = 0;");
+    emit("    for (const [k, row] of __handles) { if (row.obj === obj) { id = k; break; } }");
+    emit("    if (id === 0) { id = __nextHandleId++; __handles.set(id, { obj, count: 0 }); }");
+    emit("    const row = __handles.get(id);");
+    emit("    row.count += 1;");
+    emit("    const ptr = __ALLOC_OBJ(d.s, d.t);");
+    emit("    const v = V();");
+    emit("    v.view.setUint32(ptr + 12, d.nsi, true);");
+    emit("    v.view.setInt32(ptr + 16, id, true);");
+    emit("    return ptr;");
+    emit("  };");
+    emit("  const __handleIn = (ptr, d) => {");
+    emit("    const { view } = V();");
+    emit("    const id = view.getInt32(ptr + 16, true);");
+    emit("    const row = __handles.get(id);");
+    emit("    if (row === undefined) {");
+    emit("      throw new Error(`the module handed back an unknown ${d.n} handle (id ${id}) — the host table has no such entry`);");
+    emit("    }");
+    emit("    return row.obj;");
+    emit("  };");
+    emit("  const __handleRelease = (id) => {");
+    emit("    const row = __handles.get(id);");
+    emit("    if (row === undefined) return __handles.size;");
+    emit("    row.count -= 1;");
+    emit("    if (row.count <= 0) __handles.delete(id);");
+    emit("    return __handles.size;");
     emit("  };");
     emit("");
   }
@@ -2611,6 +2786,18 @@ export function generateGlue(
     emit("        }");
     emit("        imports.rho_process[field] = fallback;");
     emit("      }");
+  }
+  if (hasHandles) {
+    emit("    } else if (module === \"rho\" && field === \"js_release\") {");
+    emit("      // The handles' release door (item 80): the drop walk's branch");
+    emit("      // answers it with the dying handle's id — the entry's module-side");
+    emit("      // count decrements, at zero the host drops its strong reference");
+    emit("      // (a later GC collects the object), and the answer is the table's");
+    emit("      // live entries. An unknown id answers the count unchanged: the");
+    emit("      // release is idempotent, exactly like the closure door's.");
+    emit("      imports.rho = imports.rho ?? {};");
+    emit("      imports.rho.js_release = __handleRelease;");
+    emit("      continue;");
   }
   emit("    } else {");
   emit("      // std's system-service groups carry defaults in the runtime: a library");
@@ -2954,21 +3141,140 @@ export function generateGlue(
     emit("    return false;");
     emit("  };");
   }
-  if (hasBuffers || hasTypeClasses) {
+  if (hasBuffers || hasTypeClasses || hasRichFnSlots) {
     // The class surface releases its constructed values through the
     // boundary free, so the pair joins whenever a type class rides (the
     // emitter exports `rho_abi_free` for every module with annotated
-    // types — see module.ts's exported-types boundary law).
+    // types — see module.ts's exported-types boundary law). The fn
+    // machinery's rich invoke slots ride the same pair (a callable's
+    // string argument is a module allocation the callable releases).
     emit("  const ALLOC = M.rho_abi_alloc;");
     emit("  const FREE = M.rho_abi_free;");
     emit("  const ENC = new TextEncoder();");
     emit("  const DEC = new TextDecoder(); // non-fatal: invalid UTF-8 reads as U+FFFD");
-    if (hasWrappedImports) {
+    if (hasWrappedImports || hasRichFnSlots) {
       emit("  // The runtime import codec the WRAP wrappers ride: the rich halves of");
       emit("  // the extern boundary (decode a string/buffer parameter out, validate");
       emit("  // and store a rich result through rho_abi_alloc) written once there.");
       emit("  const __codec = makeImportCodec({ views: V, alloc: ALLOC, enc: ENC });");
     }
+    emit("");
+  }
+  if (hasFnImports) {
+    // The closures-out machinery (spec/abi.md chapter 5's fn kind): one
+    // factory per glue, building the callable an fn-kind parameter hands
+    // the host. The callable writes its arguments into the module's invoke
+    // area at the record's offsets (rich arguments stored through the
+    // module's own allocator), enters rho_invoke with the registration
+    // pair the import handed over, and decodes the answer at the recorded
+    // result offset — freeing the module-owned object it read. The
+    // callable carries release() (drops the registration now) and rides a
+    // FinalizationRegistry (the drop-everything fallback).
+    emit("  const __fnRegistry = new FinalizationRegistry((env) => { try { M.rho_js_release(env); } catch {} });");
+    emit("  const __mkFn = (slot, env, d) => {");
+    emit("    const cb = (...args) => {");
+    emit("      const { view: dv } = V();");
+    emit("      // Pass 1 — validate everything, allocate nothing: the boundary's");
+    emit("      // rejected-call law (a refusal leaves no object stranded, nothing");
+    emit("      // crossed). Rich arguments type-check here too; their stores re-");
+    emit("      // validate in pass 2 before the first byte moves.");
+    emit("      for (let i = 0; i < d.slots.length; i++) {");
+    emit("        const s = d.slots[i];");
+    emit("        const v = args[i];");
+    emit(`        if (s.k === "string") {`);
+    emit(`          if (typeof v !== "string") fail("the callback", "argument " + i, "a string");`);
+    emit(`          if (ENC.encode(v).length > ${MAX_BYTES}) fail("the callback", "argument " + i, "a string of at most ${MAX_BYTES} bytes");`);
+    emit("          continue;");
+    emit("        }");
+    emit(`        if (s.k === "bytes" || s.k === "array-byte") {`);
+    emit(`          if (!(v instanceof Uint8Array)) fail("the callback", "argument " + i, "a Uint8Array");`);
+    emit(`          if (v.length > ${MAX_BYTES}) fail("the callback", "argument " + i, "a Uint8Array of at most ${MAX_BYTES} " + (s.k === "array-byte" ? "elements" : "bytes"));`);
+    emit(`          if (v.byteLength === 0 && isDetached(v)) fail("the callback", "argument " + i, "a live Uint8Array (one over a detached ArrayBuffer is refused)");`);
+    emit("          continue;");
+    emit("        }");
+    emit("        switch (s.s) {");
+    emit(`          case "i32":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < -2147483648 || v > 2147483647) fail("the callback", "argument " + i, "an i32 (integer in [-2147483648, 2147483647])");`);
+    emit("            break;");
+    emit(`          case "i64":`);
+    emit(`            if (typeof v !== "bigint" && !(typeof v === "number" && Number.isSafeInteger(v))) fail("the callback", "argument " + i, "an i64 (bigint, or a safe integer number)");`);
+    emit("            break;");
+    emit(`          case "u64":`);
+    emit(`            if (typeof v !== "bigint" && !(typeof v === "number" && Number.isSafeInteger(v))) fail("the callback", "argument " + i, "a u64 (bigint in [0, 18446744073709551615], or a safe integer number)");`);
+    emit("            break;");
+    emit(`          case "f32":`);
+    emit(`            if (typeof v !== "number") fail("the callback", "argument " + i, "a number");`);
+    emit("            break;");
+    emit(`          case "f64":`);
+    emit(`            if (typeof v !== "number") fail("the callback", "argument " + i, "a number");`);
+    emit("            break;");
+    emit(`          case "bool":`);
+    emit(`            if (typeof v !== "boolean") fail("the callback", "argument " + i, "a boolean");`);
+    emit("            break;");
+    emit(`          case "byte":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < 0 || v > 255) fail("the callback", "argument " + i, "a byte (integer in [0, 255])");`);
+    emit("            break;");
+    emit(`          case "u32":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < 0 || v > 4294967295) fail("the callback", "argument " + i, "a u32 (integer in [0, 4294967295])");`);
+    emit("            break;");
+    emit(`          case "u16":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < 0 || v > 65535) fail("the callback", "argument " + i, "a u16 (integer in [0, 65535])");`);
+    emit("            break;");
+    emit(`          case "i8":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < -128 || v > 127) fail("the callback", "argument " + i, "an i8 (integer in [-128, 127])");`);
+    emit("            break;");
+    emit(`          case "i16":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < -32768 || v > 32767) fail("the callback", "argument " + i, "an i16 (integer in [-32768, 32767])");`);
+    emit("            break;");
+    emit(`          case "char":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < 0 || v > 1114111 || (v >= 0xd800 && v <= 0xdfff)) fail("the callback", "argument " + i, "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)");`);
+    emit("            break;");
+    emit("          default:");
+    emit(`            throw new TypeError("the callback: argument " + i + " carries kind " + s.k + ", outside the invoke set");`);
+    emit("        }");
+    emit("      }");
+    emit("      // Pass 2 — store (rich arguments allocate here), then enter.");
+    emit("      const rich = [];");
+    emit("      for (let i = 0; i < d.slots.length; i++) {");
+    emit("        const s = d.slots[i];");
+    emit("        const v = args[i];");
+    emit("        const at = d.area + s.o;");
+    emit(`        if (s.k === "string") { const p = __codec.storeString("the callback's argument " + i, v); dv.setUint32(at, p, true); if (p !== 0) rich.push(p); continue; }`);
+    emit(`        if (s.k === "bytes" || s.k === "array-byte") { const p = __codec.storeBytes("the callback's argument " + i, v, s.k); dv.setUint32(at, p, true); if (p !== 0) rich.push(p); continue; }`);
+    emit("        switch (s.s) {");
+    emit(`          case "i32": dv.setInt32(at, v, true); break;`);
+    emit(`          case "i64": dv.setBigInt64(at, BigInt(v), true); break;`);
+    emit(`          case "u64": dv.setBigUint64(at, BigInt.asUintN(64, BigInt(v)), true); break;`);
+    emit(`          case "f32": dv.setFloat32(at, v, true); break;`);
+    emit(`          case "f64": dv.setFloat64(at, v, true); break;`);
+    emit(`          case "bool": dv.setInt32(at, v ? 1 : 0, true); break;`);
+    emit(`          case "byte": case "u32": case "u16": case "char": dv.setUint32(at, v, true); break;`);
+    emit(`          case "i8": case "i16": dv.setInt32(at, v, true); break;`);
+    emit("        }");
+    emit("      }");
+    emit("      rho_invoke(slot, env);");
+    emit("      // The packed rich arguments were the invoke's transient inputs:");
+    emit("      // the closure borrowed them for the call, so they release now —");
+    emit("      // parameters balance across the boundary, nothing stays live.");
+    emit("      for (let i = 0; i < rich.length; i++) FREE(rich[i]);");
+    emit("      if (d.r === undefined) return;");
+    emit("      const ro = d.area + d.r.o;");
+    emit(`      if (d.r.k === "string") { const p = dv.getUint32(ro, true); const t = __codec.readString("the callback's result", p); FREE(p); return t; }`);
+    emit(`      if (d.r.k === "bytes" || d.r.k === "array-byte") { const p = dv.getUint32(ro, true); const b = __codec.readBytes("the callback's result", p); FREE(p); return b; }`);
+    emit("      switch (d.r.s) {");
+    emit(`        case "i64": return dv.getBigInt64(ro, true);`);
+    emit(`        case "u64": return dv.getBigUint64(ro, true);`);
+    emit(`        case "f32": return dv.getFloat32(ro, true);`);
+    emit(`        case "f64": return dv.getFloat64(ro, true);`);
+    emit(`        case "bool": return dv.getInt32(ro, true) !== 0;`);
+    emit(`        case "u32": case "u16": case "byte": case "char": return dv.getUint32(ro, true);`);
+    emit("        default: return dv.getInt32(ro, true);");
+    emit("      }");
+    emit("    };");
+    emit("    cb.release = () => { __fnRegistry.unregister(cb); return rho_js_release(env); };");
+    emit("    __fnRegistry.register(cb, env, cb);");
+    emit("    return cb;");
+    emit("  };");
     emit("");
   }
   if (hasViews) {
@@ -3247,6 +3553,15 @@ export function generateGlue(
         compositePtrs.set(i, `b${i}`);
         return;
       }
+      if (param.kind === "handle") {
+        // The handle materializes at the encode step (the table keeps one
+        // reference per crossing; the module object carries the id). The
+        // pointer joins the call arguments directly.
+        const desc = JSON.stringify({ n: param.name, s: param.size, t: param.tag, ns: param.ns, nsi: param.nsIndex, x: expectedOf(param) });
+        emit(`    const b${i} = __handleOut(arg${i}, ${desc});`);
+        compositePtrs.set(i, `b${i}`);
+        return;
+      }
       if (param.kind === "scalar") return;
       const encoded = `b${i}`;
       if (param.kind === "string") {
@@ -3447,6 +3762,14 @@ export function generateGlue(
         emit("    FREE(r);");
         emit("    return out;");
       }
+    } else if (exp.result !== undefined && exp.result.kind === "handle") {
+      // A handle result (item 80): the module hands back its object's
+      // pointer; the id word resolves through the host table (the entry
+      // lives while any module-side reference does). The table's OWN
+      // reference count is untouched — the host receiving the object holds
+      // its own JS reference, exactly like any return value.
+      emit(`    const r = ${call};`);
+      emit(`    return __handleIn(r, ${JSON.stringify({ n: exp.result.name, x: expectedOf(exp.result) })});`);
     } else if (!richResult) {
       if (exp.result !== undefined && exp.result.kind === "scalar" && exp.result.name === "char" && charString) {
         // A char in the string mapping converts back to a one-character

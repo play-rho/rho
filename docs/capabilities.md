@@ -171,7 +171,7 @@ declaring the package.
 
 The section's capability list also carries the *build-policy names* —
 not needs but decisions stated about the build itself, appended after
-the host groups. Seven exist today:
+the host groups. Eight exist today:
 
 - `allow-leaks` — the build opted out of the hosts' exit-time
   live-objects check (`[build] allow-leaks = true`); a conforming host
@@ -196,6 +196,16 @@ the host groups. Seven exist today:
   wire is their flat expansion. A host that does not implement the
   flat wire refuses a module carrying the name — calling the flat
   wire with the heap convention corrupts the crossing.
+- `fn-values` — the boundary carries an `fn` value (the closures-out
+  crossing, spec/abi.md chapter 5): a signature hands the host a
+  callable built over the module's own `rho_invoke` export, and the
+  module-side registration table keeps the closure's environment
+  alive until the host releases it through `rho_js_release` — whose
+  answer is the table's remaining entries, the pin a test reads. The
+  module also carries the boundary region (the invoke area, the
+  entry-context save stack, the registration table), and its entries
+  save and restore the frame budget per entry depth (chapter 3's
+  entry law).
 - `target-wasm` / `target-browser` / `target-node` — the manifest named
   the build target (`[host] target = "browser"`), and the
   conditional-compilation grammar's `#[cfg(target(…))]` arms were
@@ -208,7 +218,9 @@ the host groups. Seven exist today:
 
 The first two are the manifest's decisions; the third rides the
 source's own `optional` spelling on an extern declaration; the
-fourth is the manifest's `[abi]` table; the target names are the
+fourth is the manifest's `[abi]` table, the fifth the boundary's own
+shape (an `fn`-typed parameter is the source's word, like
+`optional-externs`); the target names are the
 manifest's `[host]` table. The section records all of them so every
 host that runs the module sees them — which checks it may skip, which
 wire it must speak, and which arm of every target group compiled.

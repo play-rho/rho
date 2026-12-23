@@ -251,8 +251,12 @@ describe("const-at-use: the measured size pin", () => {
     // (5980 → 5993 on its union): the capability list records the tiers
     // the import section carries, and this module's status main carries
     // the `_start` wrapper's `proc_exit` — one count byte plus the
-    // 12-char `wasi-streams` name.
-    assert.equal(wasm.length, 5984);
+    // 12-char `wasi-streams` name. +4 more on the closures-out slice's
+    // trap reset (5984 → 5988): `__rho_trap` zeroes the frame-budget
+    // counter itself now — the trap unwinds the whole wasm stack without
+    // running any return path, so the helper restores the clean state the
+    // next entry assumes (`i32.const 0` + `global.set g_stack`).
+    assert.equal(wasm.length, 5988);
   });
 });
 
@@ -546,8 +550,13 @@ describe("set-value reposition: the measured size pin", () => {
     // (5656 → 5669 on its union): the capability list records the tiers
     // the import section carries, and this module's status main carries
     // the `_start` wrapper's `proc_exit` — one count byte plus the
-    // 12-char `wasi-streams` name.
-    assert.equal(wasm.length, 5663);
+    // 12-char `wasi-streams` name. +4 more on the closures-out slice's
+    // trap reset (5663 → 5667): `__rho_trap` zeroes the frame-budget
+    // counter itself now — the trap unwinds the whole wasm stack without
+    // running any return path, so the helper restores the clean state the
+    // next entry assumes (`i32.const 0` + `global.set g_stack`, the same
+    // mover the luma pin above carries).
+    assert.equal(wasm.length, 5667);
   });
 });
 
@@ -578,6 +587,7 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
       enumInit: { instr: { k: "enumInit", dst: 9, tag: 0, payloads: [{ src: 3, wasm: "i32" }] }, reads: [3] },
       allocClosure: { instr: { k: "allocClosure", dst: 9, typeId: 1, size: 24, fnSlot: 0, captures: [{ offset: 16, src: 4, wasm: "i32" }] }, reads: [4] },
       allocDyn: { instr: { k: "allocDyn", dst: 9, typeId: 1, size: 24, vtableSlot: 0, vtableCount: 1, payloadOffset: 16, payload: 5, payloadWasm: "i32" }, reads: [5] },
+      closureKeepAlive: { instr: { k: "closureKeepAlive", src: 3 }, reads: [3] },
       loadLocal: { instr: { k: "loadLocal", dst: 9, src: 1, wasm: "i32" }, reads: [1] },
       storeLocal: { instr: { k: "storeLocal", dst: 8, src: 1, wasm: "i32" }, reads: [1] },
       declareLocal: { instr: { k: "declareLocal", local: 9, init: 2 }, reads: [2] },

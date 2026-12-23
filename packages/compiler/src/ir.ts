@@ -21,7 +21,7 @@
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 
-import { ClosureDef, EnumDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
+import { ClosureDef, EnumDef, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
 import { Span } from "./span.js";
 
 export type IrWasmType = WasmVal;
@@ -564,6 +564,16 @@ export type IrInstr =
    * member never touches the others and never touches memory.
    */
   | { k: "groupSet"; dst: number; member: number; src: number; wasm: WasmVal }
+  /**
+   * Register a closure object with the module-side boundary registration
+   * table: the keep-alive the closures-out crossing performs before an
+   * extern call hands the host the callable (`__rho_closure_register(env)`,
+   * one strong reference into the table per crossing). The read is BORROWED
+   * — the caller keeps its own reference, the table's reference is the
+   * helper's own doing, and `rho_js_release` drops it when the host is done
+   * — so the RC passes see nothing: no dup, no drop, no ownership move.
+   */
+  | { k: "closureKeepAlive"; src: number }
   /** Bump-copy a heap local into a new owned slot (inserted by rc-insert). */
   | { k: "dup"; dst: number; src: number }
   /** Transfer a value into a user local (assignment); src consumed. */
@@ -696,6 +706,19 @@ export type IrInstr =
    * slots are untracked). The two flags never combine.
    */
   | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean; borrowArgs?: boolean;
+  /**
+   * The closures-out expansion of an EXTERN call: one entry per argument
+   * position whose declared parameter is an `fn` value (the wire's first
+   * word), carrying the boundary thunk's funcref-table slot for that
+   * parameter's signature. The emitter pushes `i32.const slot; local.get
+   * env` for such a position — the two i32 words the import row spells —
+   * instead of the one operand every other position pushes; the slot
+   * constant rides the table compaction's remap at emit time (the same map
+   * `allocClosure`'s stored slots read). Undefined for every other build
+   * (no fn-typed extern parameter in the signature): the field is absent
+   * and the bytes are exactly the plain shape's.
+   */
+      fnSlots?: (number | undefined)[];
   /**
    * The step-site marker of the instrumented build's debug hook
    * (`EmitOptions.debug === "full"`): the lowering inserts one zero-argument
@@ -1251,6 +1274,15 @@ export interface IrModule {
   /** Closure capture layouts referenced by this module (drop dispatch). */
   closures?: ClosureDef[];
   /**
+   * The extern handle declarations (item 80): the opaque host-object
+   * records whose drop path releases the host table's id. The drop walk
+   * emits one branch per def (the tag dispatch calling the module's
+   * `rho.js_release` import), the GC shape table records each tag's plain
+   * no-slots record, and the ABI section writes the namespace rank into
+   * every handle edge.
+   */
+  handles?: HandleDef[];
+  /**
    * Heap cell layouts for mutably captured variables (one-field structs).
    * Like closures, they are invisible to the type system but their boxed
    * values must be released by `rho_drop`, so they take part in the drop
@@ -1265,6 +1297,14 @@ export interface IrModule {
    * Empty (or omitted) when the program has no function values.
    */
   table?: string[];
+  /**
+   * The boundary thunks' names (`bndry$<slot>` — the uniform `(env, argsPtr)
+   * -> i32` trampolines behind the fn-value kind): hoisted bodies no IR call
+   * names, kept only through this list (the reachability walk roots them;
+   * the table compaction keeps their slots). Absent when no fn value
+   * crossed to the host.
+   */
+  boundaryThunks?: string[];
   /** Concatenated UTF-8 bytes of all string literals (offsets are pool-relative). */
   stringPool: {
     bytes: number[];

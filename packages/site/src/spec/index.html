@@ -2785,7 +2785,14 @@ fn main() -&gt; i32 {
               optional dispatch runs inside the module, where no JavaScript
               boundary exists to catch a host exception at; and the unit
               return — a unit-returning <code>throws</code> extern, a unit Ok
-              arm has no boundary spelling)), and
+              arm has no boundary spelling), E0249 the fn-value position
+              family (an <code>fn</code> value at an export position — an fn
+              value crosses OUT only as an extern's parameter), E0250 the fn
+              invoke set family (a callback signature outside the invoke set,
+              or packed past the area bound), E0251 the handle capability law
+              (an extern handle is a capability: no clone, no export-side
+              mark), E0252 the extern class member law (one host door per
+              declared shape)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -3174,6 +3181,30 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the throws extern (the unit return)</td>
                   <td>a unit-returning <code>throws</code> extern — the wrap's Ok arm has no boundary spelling on the section's edge alphabet (nothing crosses for <code>()</code>), so the wrapped shape could not be recorded; declare a value return (<code>-&gt; bool</code>, answering true), or drop the mark</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0249</code></th>
+                  <td>type checker</td>
+                  <td>the fn-value boundary</td>
+                  <td>an <code>fn</code> value at an export's parameter or result — the closures-out door (the registration table and <code>rho_invoke</code>) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0250</code></th>
+                  <td>type checker</td>
+                  <td>the fn invoke set</td>
+                  <td>a member of an <code>fn</code> parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — <code>rho_invoke</code> reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0251</code></th>
+                  <td>type checker</td>
+                  <td>the handle capability law</td>
+                  <td>a use breaking the opaque handle's capability law (item 80): <code>.clone()</code> over an <code>extern</code> handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a <code>#[export]</code> or <code>pub</code> mark on the declaration (an extern declaration is import-side), an empty or <code>wasi_snapshot_preview1</code> namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0252</code></th>
+                  <td>type checker</td>
+                  <td>the extern class member law</td>
+                  <td>a member of an <code>extern "ns" class</code> breaking the member law (item 80): a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without <code>self</code> first (or twice), a static carrying a receiver, a constructor carrying <code>self</code>, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one <code>rho_extern_&lt;ns&gt;</code> import the host binding implements, so the declared shape IS the door's signature</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

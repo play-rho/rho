@@ -1181,6 +1181,77 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0249",
+    name: "fn-value-position",
+    phase: "type checker",
+    family: "the fn-value boundary",
+    summary:
+      "an `fn` value at a host-boundary position that cannot carry one: an export's parameter or result. An fn value crosses OUT to the host only as an extern declaration's parameter",
+    cause:
+      "a closure that crosses to the host is retained by the module's registration table and invoked through the `rho_invoke` specification export — a door only the extern (import) side spells today; an export's surface has no fn-value door yet, so a signature position there cannot carry one",
+    fix:
+      "hand the closure to the host through a declared extern (`extern \"env\" fn onEvent(cb: (i32) -> unit);`) instead of an export, or change the export's signature to a boundary kind",
+    example:
+      "exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind",
+    repro: {
+      source:
+        'extern "env" fn fire(cb: (i32) -> unit);\npub fn make() -> (i32) -> unit {\n  fn(cb: i32) -> unit {}\n}\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
+    code: "E0250",
+    name: "fn-invoke-set",
+    phase: "type checker",
+    family: "the fn invoke set",
+    summary:
+      "a member of an `fn` parameter's signature is outside the invoke set, or the packed signature passes the invoke area: an fn value's parameters and result carry the boundary scalars, string, Bytes and Array[byte] only, packed within 512 bytes",
+    cause:
+      "a closure the host calls runs through `rho_invoke`, which reads its arguments from the module's fixed invoke area — the kinds a host builds and reads through `rho_abi_alloc` alone (the scalars, string, Bytes, Array[byte]); a composite, a collection, a typed scalar array, a nested fn value, or a signature too wide to pack has no invoke-area spelling",
+    fix: "keep the callback's parameters and result to the invoke set (the scalars, string, Bytes, Array[byte]), or carry the richer shape in the closure's captures instead of its signature",
+    example:
+      "extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure",
+    repro: {
+      source:
+        'struct Point { x: i32, y: i32 }\nextern "env" fn fire(cb: (Point) -> i32);\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
+    code: "E0251",
+    name: "handle-capability",
+    phase: "type checker",
+    family: "the handle capability law",
+    summary:
+      "a use that breaks the opaque handle's capability law (item 80): `.clone()` (or a `Clone` impl) over an `extern` handle type, a handle at a position the host ABI cannot carry it (V128's word slots, a slice view's owner word — the placements the group laws already name), a `#[export]` or `pub` mark on the declaration, an empty or preview1 namespace, or a Json/Show synthesis over a member whose tree the host side holds",
+    cause:
+      "an `extern \"ns\" type/class` value is a reference to ONE host object — a `[RC header][namespace][id]` record whose id names the host's object table — so copying the VALUE would name the object twice (two module references, one host object, one release at the first drop), while the host object's shape lives on the host side and no rho-side walk can read or print it. The declaration is import-side: `pub` and `#[export]` name this module's own surface, and the namespace is a host module the binding owns (preview1's vocabulary is the fixed WASI seam)",
+    fix:
+      "pass the handle (an assignment copies the reference, one more module-side reference on the same host object), or clone the DATA you need out of the host object through its declared members instead of the handle itself; drop the `pub`/`#[export]` mark, spell a namespace of the host's own, and keep handles out of types a `toJson`/`show` synthesis must walk",
+    example:
+      "cannot clone a value of type 'Element' — an extern handle is a capability: the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
+    repro: {
+      source:
+        'extern "dom" class Element {\n  new();\n  get tag() -> string;\n}\nfn main() -> i32 {\n  let a = Element.new();\n  let b = a.clone();\n  return 0;\n}',
+    },
+  },
+  {
+    code: "E0252",
+    name: "extern-class-member",
+    phase: "type checker",
+    family: "the extern class member law",
+    summary:
+      "a member of an `extern \"ns\" class` breaking the member law (item 80): a getter with parameters or without a result type, a setter without exactly one parameter or with a result type, a method without `self` first (or a second `self`), a static carrying a receiver, a constructor carrying `self`, a compound assignment (`op=`) over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or the same name across kinds)",
+    cause:
+      "each member lowers to ONE wasm import the host binding implements — `rho_extern_<ns>` with a field naming the class and the member — so a member's declared shape IS a door's signature: the accessor pair splits read from write (a getter takes the receiver only, a setter takes the receiver and one value), a method's receiver rides first, a static and a constructor carry no receiver at all, and a name that spelled two doors would bind one host function to two shapes",
+    fix:
+      "spell each member exactly as its door reads — `get name() -> T;`, `set name(v: T);`, `fn name(self, ...)`, `static fn name(...)`, `new(...)` — keep overloads at distinct arities of the same kind, and give every name one shape; a read-only property stays read-only",
+    example:
+      "class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind",
+    repro: {
+      source:
+        'extern "dom" class Element {\n  get tag() -> string;\n  get tag() -> string;\n}\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1484,8 +1555,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return) and the next checker family takes the table's next code",
-    next: "E0249",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0252 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the handle capability law, E0252 the extern class member law) and the next checker family takes the table's next code",
+    next: "E0253",
   },
   {
     prefix: "E03",

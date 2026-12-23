@@ -2,7 +2,7 @@
 
 import { Expr, FnDecl, MatchArm, Pattern, Stmt, TypeExpr } from "../ast.js";
 import { Span } from "../span.js";
-import { DynType, EnumType, FnSignature, RhoType, StructDef, StructType, isSlice, typeName } from "../types.js";
+import { DynType, EnumType, FnSignature, RhoType, StructDef, StructType, isSlice, typeName, EnumDef } from "../types.js";
 import { Checker, CheckerCtor } from "./core.js";
 import {
   jArm,
@@ -57,6 +57,11 @@ return class extends Base {
       case "dyn":
       case "error":
         return false;
+      case "handle":
+        // A handle is a capability (item 80): one id names one host object,
+        // and a copy would name it twice — the Clone walk refuses, the
+        // call site's wording says so.
+        return false;
       case "struct":
       case "enum":
         break;
@@ -64,7 +69,7 @@ return class extends Base {
     const tName = typeName(type);
     const impl = this.methods.get(tName)?.get("clone");
     if (impl !== undefined && impl.traitName === "Clone" && !this.cloneDefaults.has(tName)) return true;
-    const base = type.def.genericBase;
+    const base = (type.def as StructDef | EnumDef).genericBase;
     if (base !== undefined && this.genericTraitImpls.get(base)?.has("Clone")) return true;
     if (visiting.has(tName)) return true; // break the recursion; bodies resolve by name
     visiting.add(tName);
@@ -80,7 +85,9 @@ return class extends Base {
         ok = type.def.fields.every((f) => this.canClone(f.type, visiting));
       }
     } else {
-      ok = type.def.variants.every((v) => v.payloads.every((p) => this.canClone(p, visiting)));
+      ok = (type.def as EnumDef).variants.every((v) =>
+        (v.payloads as RhoType[]).every((p) => this.canClone(p, visiting)),
+      );
     }
     visiting.delete(tName);
     return ok;
@@ -148,6 +155,11 @@ return class extends Base {
    * member-naming refusal) speaks for those.
    */
   cloneReceiverNote(recvType: RhoType): string | undefined {
+    // The handle's own voice (item 084's sibling law): a handle is a
+    // capability — the E0251 code, the wording naming the one-object law.
+    if (recvType.kind === "handle") {
+      return `an extern handle is a capability (E0251): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`;
+    }
     if (recvType.kind === "fn") {
       return "closures and function values never copy — the value is its environment, and assignment already shares it; write the closure you mean at the use site";
     }

@@ -249,7 +249,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("");
   lines.push("The section's capability list also carries the *build-policy names* —");
   lines.push("not needs but decisions stated about the build itself, appended after");
-  lines.push("the host groups. Seven exist today:");
+  lines.push("the host groups. Eight exist today:");
   lines.push("");
   lines.push("- `allow-leaks` — the build opted out of the hosts' exit-time");
   lines.push("  live-objects check (`[build] allow-leaks = true`); a conforming host");
@@ -274,6 +274,16 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  wire is their flat expansion. A host that does not implement the");
   lines.push("  flat wire refuses a module carrying the name — calling the flat");
   lines.push("  wire with the heap convention corrupts the crossing.");
+  lines.push("- `fn-values` — the boundary carries an `fn` value (the closures-out");
+  lines.push("  crossing, spec/abi.md chapter 5): a signature hands the host a");
+  lines.push("  callable built over the module's own `rho_invoke` export, and the");
+  lines.push("  module-side registration table keeps the closure's environment");
+  lines.push("  alive until the host releases it through `rho_js_release` — whose");
+  lines.push("  answer is the table's remaining entries, the pin a test reads. The");
+  lines.push("  module also carries the boundary region (the invoke area, the");
+  lines.push("  entry-context save stack, the registration table), and its entries");
+  lines.push("  save and restore the frame budget per entry depth (chapter 3's");
+  lines.push("  entry law).");
   lines.push('- `target-wasm` / `target-browser` / `target-node` — the manifest named');
   lines.push("  the build target (`[host] target = \"browser\"`), and the");
   lines.push("  conditional-compilation grammar's `#[cfg(target(…))]` arms were");
@@ -286,7 +296,9 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("");
   lines.push("The first two are the manifest's decisions; the third rides the");
   lines.push("source's own `optional` spelling on an extern declaration; the");
-  lines.push("fourth is the manifest's `[abi]` table; the target names are the");
+  lines.push("fourth is the manifest's `[abi]` table, the fifth the boundary's own");
+  lines.push("shape (an `fn`-typed parameter is the source's word, like");
+  lines.push("`optional-externs`); the target names are the");
   lines.push("manifest's `[host]` table. The section records all of them so every");
   lines.push("host that runs the module sees them — which checks it may skip, which");
   lines.push("wire it must speak, and which arm of every target group compiled.");

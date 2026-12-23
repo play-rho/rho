@@ -284,6 +284,7 @@ export type RhoType =
   | PrimType
   | StructType
   | EnumType
+  | HandleType
   | WeakType
   | ArrayType
   | BytesType
@@ -292,6 +293,51 @@ export type RhoType =
   | FnType
   | DynType
   | ErrorRhoType;
+
+/**
+ * An opaque host-object handle: the value of an `extern "ns" type Name;`
+ * or `extern "ns" class Name { ... }` declaration (item 80's opaque
+ * JavaScript references). A value is one reference-counted heap object —
+ * strong/weak RC at +0/+4, the runtime type tag at +8, the namespace
+ * index at +12, the host's object-table id at +16 (size 20) — holding an
+ * id into the host's object table, so a host GC sees the JS object for
+ * exactly as long as some rho binding does. The type is nominal (interned
+ * per declaration), its values cross the host boundary as the object
+ * pointer everywhere (the wire is the id word the host reads at +16), and
+ * it is a capability: no `clone`, equality by the (namespace, id) pair
+ * — one word compare on the id, since a declaration is one namespace —
+ * and members only through the class's declared surface.
+ */
+export interface HandleType {
+  kind: "handle";
+  def: HandleDef;
+}
+
+/**
+ * The runtime def behind a handle declaration: the type tag the drop walk
+ * dispatches on (its branch releases the host table's id through the
+ * module's `rho.js_release` import) and the identity the nominal compares
+ * use. `nsIndex` is assigned at module assembly (the section's namespace
+ * table rank), never at declaration time — the declaration order of
+ * namespaces across the whole module decides it.
+ */
+export interface HandleDef {
+  kind: "handle";
+  typeId: number;
+  /** The `extern "..."` namespace, exactly as written between the quotes. */
+  ns: string;
+  /**
+   * The namespace's rank in the module's table (the sorted set of the
+   * module's handle namespaces) — assigned at module assembly, written
+   * into the object's namespace word and the section's edges. The
+   * declaration-time value is a placeholder.
+   */
+  nsIndex: number;
+  /** The declared type name. */
+  name: string;
+  /** The object's byte size: header 16 + namespace 4 + id 4 = 20. */
+  size: number;
+}
 
 /**
  * A trait object type, written `dyn Trait`. A value is a pointer-sized heap
@@ -402,6 +448,7 @@ export function wasmOf(type: RhoType): WasmVal | "none" {
       }
       return "i32"; // heap pointers
     case "enum":
+    case "handle":
     case "weak":
     case "array":
     case "bytes":
@@ -713,6 +760,7 @@ export function isHeap(type: RhoType): boolean {
       // scalar locals — a pure value, like a value struct. Every other enum
       // stays a heap pointer under RC.
       return type.def.inline !== true;
+    case "handle":
     case "weak":
     case "array":
     case "bytes":
@@ -836,6 +884,7 @@ export function typesEqual(a: RhoType, b: RhoType): boolean {
   if (a.kind === "prim" && b.kind === "prim") return a.name === b.name;
   if (a.kind === "struct" && b.kind === "struct") return a.def === b.def;
   if (a.kind === "enum" && b.kind === "enum") return a.def === b.def;
+  if (a.kind === "handle" && b.kind === "handle") return a.def === b.def;
   if (a.kind === "weak" && b.kind === "weak") return typesEqual(a.inner, b.inner);
   if (a.kind === "array" && b.kind === "array") return typesEqual(a.elem, b.elem);
   if (a.kind === "bytes" && b.kind === "bytes") return true;
@@ -873,6 +922,8 @@ export function typeName(type: RhoType): string {
     case "struct":
       return displayTypeName(type.def.name);
     case "enum":
+      return displayTypeName(type.def.name);
+    case "handle":
       return displayTypeName(type.def.name);
     case "weak":
       return `Weak[${typeName(type.inner)}]`;
@@ -1289,6 +1340,8 @@ export class TypeContext {
   private closureLayouts = new Map<string, ClosureDef>();
   /** Heap cell layouts for mutably captured variables, keyed by value type. */
   private cellLayouts = new Map<string, StructDef>();
+  /** The extern handle declarations, in registration order (the item-80 law). */
+  private handles: HandleType[] = [];
   private nextTypeId = 16;
 
   constructor() {
@@ -1534,6 +1587,30 @@ export class TypeContext {
     const t: EnumType = { kind: "enum", def };
     this.named.set(name, t);
     return t;
+  }
+
+  /**
+   * Register one `extern "ns" type/class Name` handle declaration: the
+   * nominal type interning under its name (every mention resolves here),
+   * its runtime def minting a type tag the drop walk dispatches on. The
+   * def keeps the namespace and the declared name; the module assembly
+   * ranks namespaces (the section's table) and the emitter lays the
+   * object out. Registered once per declaration — the caller refuses
+   * duplicates before this runs.
+   */
+  defineHandle(ns: string, name: string, nameSpan: Span): HandleType {
+    const typeId = this.mintTypeId();
+    const def: HandleDef = { kind: "handle", typeId, ns, nsIndex: 0, name, size: 20 };
+    const t: HandleType = { kind: "handle", def };
+    this.named.set(name, t);
+    void nameSpan;
+    this.handles.push(t);
+    return t;
+  }
+
+  /** The module's handle defs, in declaration order (the emitter's tables). */
+  handleDefs(): HandleDef[] {
+    return this.handles.map((t) => t.def);
   }
 
   /**

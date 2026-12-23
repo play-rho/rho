@@ -1411,3 +1411,122 @@ describe("browser contract: the page faces — the playground's shims in Chrome"
     }
   `;
 });
+
+// The closures-out crossing (rho_abi 1.4's fn kind) in a second engine: the
+// recorded-host acceptance shape — the page plays the addEventListener role,
+// stores the callable the module hands over, and fires it on a LATER turn
+// (after `run` returned, across an awaited delay, the way a real event
+// arrives). The environment (a boxed capture) must still be alive on the
+// event's turn, the release drops the registration, and the heap balances
+// to zero live objects.
+const CLOSURE_GLUE_RUNNER = `
+  async (glueText, wasmB64, runtimeB64) => {
+    const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+    const runtimeUrl = URL.createObjectURL(
+      new Blob([Uint8Array.from(atob(runtimeB64), (c) => c.charCodeAt(0))], { type: "text/javascript" }),
+    );
+    const glued = glueText.replaceAll('"@play-rho/runtime"', JSON.stringify(runtimeUrl));
+    const url = URL.createObjectURL(new Blob([glued], { type: "text/javascript" }));
+    try {
+      const mod = await import(url);
+      // The host's own listener table: what addEventListener does — store
+      // the callable, answer nothing, let the event's turn call it.
+      const listeners = [];
+      const m = await mod.load(bytes, {
+        imports: {
+          env: {
+            addEventListener: (target, cb) => listeners.push({ target, cb }),
+          },
+        },
+      });
+      const runAnswer = m.run();
+      // The event's turn is never the registering call's turn: fire the
+      // recorded callable after the export returned, across an awaited
+      // delay (a macrotask boundary), twice — the environment accumulates.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const events = [];
+      for (const { target, cb } of listeners) {
+        events.push({ target, first: cb(4), second: cb(38) });
+      }
+      const left = listeners.map(({ cb }) => cb.release());
+      const liveAfterRelease = m.liveObjects();
+      return {
+        runAnswer,
+        events,
+        left,
+        liveAfterRelease,
+        live: m.liveObjects(),
+        invokeExported: typeof m.rho_invoke === "function",
+        releaseExported: typeof m.rho_js_release === "function",
+      };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+`;
+
+describe("browser contract: the closures-out glue in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it("a recorded callable fires on a later turn with its environment alive, then releases clean", { skip }, async () => {
+    const source = [
+      'extern "env" fn addEventListener(target: string, cb: (i32) -> string);',
+      "pub fn run() -> i32 {",
+      "  let mut hits = 0;",
+      '  addEventListener("click", fn(code: i32) -> string {',
+      "    hits = hits + code;",
+      '    "handled"',
+      "  });",
+      "  hits",
+      "}",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const compiled = compileOk(source);
+    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
+      module: imp.module,
+      name: imp.name,
+      kind: imp.kind,
+    }));
+    const generated = generateGlue(compiled, imports);
+    assert.ok(generated !== undefined, "the glue generates");
+    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<!doctype html><title>rho glue</title>");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
+    try {
+      const report = await page.evaluate(
+        `(${CLOSURE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+      );
+      assert.equal(report.runAnswer, 0, "the registering call runs before any event");
+      assert.equal(report.invokeExported, true, "rho_invoke exports");
+      assert.equal(report.releaseExported, true, "rho_js_release exports");
+      assert.deepEqual(
+        report.events,
+        [{ target: "click", first: "handled", second: "handled" }],
+        "the recorded callable fired on the event's turn, the boxed capture alive and accumulating",
+      );
+      assert.deepEqual(report.left, [0], "one release drops the one registration");
+      assert.equal(report.live, 0, "the released closure and its capture are reclaimed in Chrome");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});

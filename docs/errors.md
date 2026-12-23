@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0249` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0248 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the handle capability law, E0252 the extern class member law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0253` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -2039,6 +2039,156 @@ unwind landing pad in 'f': pad drops 'b' twice
 ```
 
 **Reproducer.** none — E0901 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
+
+<a id="E0249"></a>
+
+### E0249 — fn-value-position
+
+`E0249` · type checker · the fn-value boundary
+
+an `fn` value at a host-boundary position that cannot carry one: an export's parameter or result. An fn value crosses OUT to the host only as an extern declaration's parameter
+
+**Cause.** a closure that crosses to the host is retained by the module's registration table and invoked through the `rho_invoke` specification export — a door only the extern (import) side spells today; an export's surface has no fn-value door yet, so a signature position there cannot carry one
+
+**Fix.** hand the closure to the host through a declared extern (`extern "env" fn onEvent(cb: (i32) -> unit);`) instead of an export, or change the export's signature to a boundary kind
+
+**Example message.**
+
+```text
+exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "env" fn fire(cb: (i32) -> unit);
+pub fn make() -> (i32) -> unit {
+  fn(cb: i32) -> unit {}
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:8: error[E0249]: exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+```
+
+<a id="E0250"></a>
+
+### E0250 — fn-invoke-set
+
+`E0250` · type checker · the fn invoke set
+
+a member of an `fn` parameter's signature is outside the invoke set, or the packed signature passes the invoke area: an fn value's parameters and result carry the boundary scalars, string, Bytes and Array[byte] only, packed within 512 bytes
+
+**Cause.** a closure the host calls runs through `rho_invoke`, which reads its arguments from the module's fixed invoke area — the kinds a host builds and reads through `rho_abi_alloc` alone (the scalars, string, Bytes, Array[byte]); a composite, a collection, a typed scalar array, a nested fn value, or a signature too wide to pack has no invoke-area spelling
+
+**Fix.** keep the callback's parameters and result to the invoke set (the scalars, string, Bytes, Array[byte]), or carry the richer shape in the closure's captures instead of its signature
+
+**Example message.**
+
+```text
+extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct Point { x: i32, y: i32 }
+extern "env" fn fire(cb: (Point) -> i32);
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:22: error[E0250]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+```
+
+<a id="E0251"></a>
+
+### E0251 — handle-capability
+
+`E0251` · type checker · the handle capability law
+
+a use that breaks the opaque handle's capability law (item 80): `.clone()` (or a `Clone` impl) over an `extern` handle type, a handle at a position the host ABI cannot carry it (V128's word slots, a slice view's owner word — the placements the group laws already name), a `#[export]` or `pub` mark on the declaration, an empty or preview1 namespace, or a Json/Show synthesis over a member whose tree the host side holds
+
+**Cause.** an `extern "ns" type/class` value is a reference to ONE host object — a `[RC header][namespace][id]` record whose id names the host's object table — so copying the VALUE would name the object twice (two module references, one host object, one release at the first drop), while the host object's shape lives on the host side and no rho-side walk can read or print it. The declaration is import-side: `pub` and `#[export]` name this module's own surface, and the namespace is a host module the binding owns (preview1's vocabulary is the fixed WASI seam)
+
+**Fix.** pass the handle (an assignment copies the reference, one more module-side reference on the same host object), or clone the DATA you need out of the host object through its declared members instead of the handle itself; drop the `pub`/`#[export]` mark, spell a namespace of the host's own, and keep handles out of types a `toJson`/`show` synthesis must walk
+
+**Example message.**
+
+```text
+cannot clone a value of type 'Element' — an extern handle is a capability: the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "dom" class Element {
+  new();
+  get tag() -> string;
+}
+fn main() -> i32 {
+  let a = Element.new();
+  let b = a.clone();
+  return 0;
+}
+```
+
+```text
+main.rho:7:13: error[E0251]: cannot clone a value of type 'Element' — an extern handle is a capability (E0251): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
+```
+
+<a id="E0252"></a>
+
+### E0252 — extern-class-member
+
+`E0252` · type checker · the extern class member law
+
+a member of an `extern "ns" class` breaking the member law (item 80): a getter with parameters or without a result type, a setter without exactly one parameter or with a result type, a method without `self` first (or a second `self`), a static carrying a receiver, a constructor carrying `self`, a compound assignment (`op=`) over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or the same name across kinds)
+
+**Cause.** each member lowers to ONE wasm import the host binding implements — `rho_extern_<ns>` with a field naming the class and the member — so a member's declared shape IS a door's signature: the accessor pair splits read from write (a getter takes the receiver only, a setter takes the receiver and one value), a method's receiver rides first, a static and a constructor carry no receiver at all, and a name that spelled two doors would bind one host function to two shapes
+
+**Fix.** spell each member exactly as its door reads — `get name() -> T;`, `set name(v: T);`, `fn name(self, ...)`, `static fn name(...)`, `new(...)` — keep overloads at distinct arities of the same kind, and give every name one shape; a read-only property stays read-only
+
+**Example message.**
+
+```text
+class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "dom" class Element {
+  get tag() -> string;
+  get tag() -> string;
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:3:3: error[E0252]: class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind
+```
+
+<a id="E0900"></a>
+
+### E0900 — rc-balance-tripwire
+
+`E0900` · emit · RC balance tripwire
+
+internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input
+
+**Cause.** an internal invariant broke: the deterministic RC pass inserted increment/decrement pairs the verifier cannot balance. No rho program can cause this — it is a compiler bug
+
+**Fix.** report it to the compiler's maintainers with the program that tripped it; a user workaround does not exist
+
+**Example message.**
+
+```text
+internal RC balance error in 'f': slot 3 is consumed after its last use
+```
+
+**Reproducer.** none — E0900 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
 
 <a id="W0200"></a>
 

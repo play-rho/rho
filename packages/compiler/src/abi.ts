@@ -65,10 +65,14 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * collections), 1.3 the link and core records — the writers slice 3's
  * landing put behind every `rho build --lib` module (the grammar had
  * reserved the numbers; the writers' landing is the addition that rides
- * the minor). The numbering law is frozen at spec/abi.md's chapter 1.
+ * the minor), 1.4 the `fn` VALUE kind — a closure crossing out to the
+ * host as its registration pair (the boundary thunk's table slot plus the
+ * environment pointer), with the `rho_invoke` / `rho_js_release`
+ * specification exports beside it. The numbering law is frozen at
+ * spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 3;
+export const RHO_ABI_MINOR = 4;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -226,6 +230,38 @@ export const ABI_VALUE_KIND_CODES = {
    * JavaScript maps it to a `Set` under the same walk/build law as `map`.
    */
   set: 19,
+  /**
+   * An `fn` value — a closure crossing OUT to the host. The wasm wire rides
+   * TWO i32 slots at the signature position: the boundary thunk's funcref
+   *-table slot (the uniform `(env, args) -> i32` trampoline one per fn
+   * signature, `rho_invoke` dispatches through) and the closure object
+   * pointer (the environment the trampoline reads its captures from). The
+   * payload spells the closure's own boundary signature — the packed
+   * invoke-area slots and the result slot — so a host lays arguments out
+   * and reads the answer back through the same record. A module-side
+   * registration table holds the environment alive until the host calls
+   * `rho_js_release` on it; the payload is self-delimiting (a slot count,
+   * then offset/edge pairs, then the optional result) so any reader can
+   * skip it. JavaScript maps it to a callable (the generated glue and the
+   * convenience layer build one over `rho_invoke`); the callable carries a
+   * `release()` and rides a `FinalizationRegistry` as the fallback.
+   */
+  fn: 20,
+  /**
+   * An opaque host-object handle — the `extern "ns" type/class Name`
+   * declarations (item 80's opaque references). The wasm wire rides ONE
+   * i32 slot at the signature position: the module-side handle object's
+   * pointer, `[RC header][namespace][id]` (the host's object-table id at
+   * +16, the section's namespace rank at +12). The host keeps the JS
+   * object alive in its table for exactly as long as some module-side
+   * reference exists — one `rho.js_release(id)` per object death, the
+   * import the drop walk fires — so a host GC sees the object exactly as
+   * long as rho does. The payload spells the namespace and the declared
+   * name (both length-prefixed) plus the object's runtime type tag and
+   * the namespace's rank, self-delimiting like the fn kind: signature
+   * position only, never a pool node.
+   */
+  handle: 21,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -360,6 +396,54 @@ export type RhoAbiValueType =
       kind: "set";
       /** The element type — the key kinds the table row spells. */
       elem: RhoAbiValueType;
+    }
+  | {
+      /**
+       * An `fn` value — a closure crossing out to the host. The wasm wire
+       * rides two i32 slots (the boundary thunk's table slot, then the
+       * closure object pointer); this record spells the closure's boundary
+       * signature so a host packs `rho_invoke`'s argument area and decodes
+       * its answer. The slots carry the INVOKE SET only (the scalars,
+       * `string`, `Bytes`, `Array[byte]` and the typed scalar arrays — the
+       * kinds a host builds and reads through `rho_abi_alloc` alone); the
+       * offsets are absolute into the module's invoke area, recorded, never
+       * re-derived.
+       */
+      kind: "fn";
+      /**
+       * The invoke area's absolute address in the module's linear memory —
+       * the boundary region's first 512 bytes (the fixed block every fn
+       * kind of the module shares). The host writes the packed arguments
+       * there and reads the answer back through the recorded offsets.
+       */
+      area: number;
+      /** The parameters' invoke-area slots, in declaration order. */
+      slots: { offset: number; value: RhoAbiValueType }[];
+      /** The result's value; absent for a unit result. */
+      result?: RhoAbiValueType;
+      /** The result slot's absolute offset into the invoke area (with `result`). */
+      resultOffset?: number;
+    }
+  | {
+      /**
+       * An opaque host-object handle (the `extern "ns" type/class`
+       * declarations). The wire is ONE i32 — the module-side handle
+       * object's pointer; the host's id sits at +16, the namespace rank at
+       * +12. The record carries what a host needs to materialize the
+       * object (`rho_abi_alloc_obj(size, tag)`, then the two words) and to
+       * name the shape in its refusals.
+       */
+      kind: "handle";
+      /** The object's byte size (always 20: header 16 + namespace + id). */
+      size: number;
+      /** The object's runtime type tag (the `rho_abi_alloc_obj` tag argument). */
+      tag: number;
+      /** The declaration's namespace, exactly as written. */
+      ns: string;
+      /** The namespace's rank in the section's namespace table. */
+      nsIndex: number;
+      /** The declared type name (the refusals' noun). */
+      name: string;
     };
 
 /** The object-shaped kinds, which carry a size and a runtime type tag. */
@@ -785,6 +869,15 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
     if (flavor === "glue-import") return `${base} | null`;
     return base;
   }
+  // An fn value spells as the callable it arrives as: the invoke-set
+  // parameters in order, the result (unit reads void). The generated glue
+  // and the convenience layer hand the host exactly this callable; its
+  // `release()` member is additive and unnamed in the signature spelling.
+  if (value.kind === "fn") {
+    const params = value.slots.map((slot, i) => `p${i}: ${rhoValueTsType(slot.value) ?? "unknown"}`);
+    const ret = value.result === undefined ? "void" : (rhoValueTsType(value.result) ?? "unknown");
+    return `(${params.join(", ")}) => ${ret}`;
+  }
   // The composite kinds: the raw pointer law. The glue's declarations name
   // them through their shape records, never through this function.
   return "number";
@@ -882,6 +975,37 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
     return undefined;
   }
   if (type.kind === "bytes") return { kind: "bytes" };
+  // A handle crosses at any signature position, nested included: the wire
+  // is the module-side object's pointer (the id rides at +16), the edge is
+  // self-contained, and the drop walk releases the host table's row — no
+  // invoke-area involvement, no nested-shape walk. The nsIndex is not
+  // known here (module assembly ranks the namespaces); the section writer
+  // fills it.
+  if (type.kind === "handle") {
+    return { kind: "handle", size: type.def.size, tag: type.def.typeId, ns: type.def.ns, nsIndex: -1, name: type.def.name };
+  }
+  // An fn value crosses OUT at a signature's own position only: an extern's
+  // parameter (or, once the export side lands, an export's surface). Inside
+  // a composite it stays refused — the walk reaches the `nested` branch and
+  // returns undefined there, the checker's E0228 clause naming it.
+  if (!nested && type.kind === "fn") {
+    const paramValues: RhoAbiValueType[] = [];
+    for (const param of type.params) {
+      const value = invokeSetValue(param);
+      if (value === undefined) return undefined;
+      paramValues.push(value);
+    }
+    const result = type.ret.kind === "prim" && type.ret.name === "unit" ? undefined : invokeSetValue(type.ret);
+    if (type.ret.kind !== "prim" && result === undefined) return undefined;
+    const layout = fnInvokeLayout(paramValues, result);
+    if (layout.total > INVOKE_AREA_BYTES) return undefined;
+    return {
+      kind: "fn",
+      area: boundaryAreaAddress(),
+      slots: layout.slots,
+      ...(result !== undefined ? { result, resultOffset: layout.resultOffset } : {}),
+    };
+  }
   // A value struct INSIDE a composite never crosses (E0214): it is an inline
   // group of wasm locals whose members embed in place — the wire has no
   // embed-vs-pointer spelling for a nested group yet, so the transitive
@@ -1073,6 +1197,94 @@ function boundaryKeyKind(type: RhoType): RhoAbiValueType | undefined {
   }
   if (type.kind === "bytes") return { kind: "bytes" };
   return undefined;
+}
+
+/**
+ * The invoke area's byte capacity: the module's fixed linear-memory block
+ * `rho_invoke`'s trampolines read their arguments from and write their
+ * answer into. An fn signature whose packed layout would not fit refuses at
+ * compile time naming the two numbers (the checker's invoke-set voice) —
+ * the area is a fixed region, never grown.
+ */
+export const INVOKE_AREA_BYTES = 512;
+
+/**
+ * The wire width of one INVOKE-SET value inside an fn signature: every
+ * scalar rides its own wasm width (i64/u64 one 8-byte slot, f64 8, f32 4,
+ * the i32-width scalars, bool and char 4) and every rich kind rides the
+ * 4-byte pointer slot its heap object crosses by. Alignment is natural
+ * (8-byte values 8-aligned); the packing rule walks the parameters in
+ * declaration order and places the result slot after them.
+ */
+export function invokeSlotWidth(value: RhoAbiValueType): { width: number; align: number } {
+  if (value.kind === "scalar" && (value.name === "i64" || value.name === "u64")) return { width: 8, align: 8 };
+  if (value.kind === "scalar" && value.name === "f64") return { width: 8, align: 8 };
+  if (value.kind === "scalar" && value.name === "f32") return { width: 4, align: 4 };
+  return { width: 4, align: 4 };
+}
+
+/**
+ * The invoke area's layout for one fn signature: the parameters packed in
+ * declaration order at natural alignment from offset 0, the result slot
+ * after them. `total` past `INVOKE_AREA_BYTES` is the checker's refusal —
+ * the walk returns the numbers and the checker names them.
+ */
+export function fnInvokeLayout(
+  params: RhoAbiValueType[],
+  result?: RhoAbiValueType,
+): { slots: { offset: number; value: RhoAbiValueType }[]; resultOffset?: number; total: number } {
+  const slots: { offset: number; value: RhoAbiValueType }[] = [];
+  let cursor = 0;
+  for (const value of params) {
+    const { width, align } = invokeSlotWidth(value);
+    cursor = Math.ceil(cursor / align) * align;
+    slots.push({ offset: cursor, value });
+    cursor += width;
+  }
+  let resultOffset: number | undefined;
+  if (result !== undefined) {
+    const { width, align } = invokeSlotWidth(result);
+    cursor = Math.ceil(cursor / align) * align;
+    resultOffset = cursor;
+    cursor += width;
+  }
+  return { slots, ...(resultOffset !== undefined ? { resultOffset } : {}), total: cursor };
+}
+
+/**
+ * The INVOKE SET walk: the boundary values an fn signature may carry. The
+ * kinds a host builds and reads through `rho_abi_alloc` alone — the
+ * scalars, `string`, `Bytes` and `Array[byte]`. A composite, a collection
+ * or a typed scalar array inside an fn signature stays outside (the
+ * invoke door builds and reads those kinds only; the checker's refusal
+ * names the set).
+ */
+export function invokeSetValue(type: RhoType): RhoAbiValueType | undefined {
+  if (type.kind === "prim") {
+    if (RHO_SCALAR_TS_TYPES[type.name] !== undefined && type.name !== "unit") {
+      return { kind: "scalar", name: type.name };
+    }
+    if (type.name === "string") return { kind: "string" };
+    return undefined;
+  }
+  if (type.kind === "bytes") return { kind: "bytes" };
+  if (type.kind === "array" && type.elem.kind === "prim" && type.elem.name === "byte") {
+    return { kind: "array-byte" };
+  }
+  return undefined;
+}
+
+/**
+ * The invoke area's absolute address, stamped by the section writer once
+ * the emitter has reserved the boundary region (`setBoundaryAreaAddress`).
+ * The checker's boundary walk writes 0 — the checker has no memory layout
+ * — and every fn-kind record the SECTION writes carries the real number.
+ */
+let boundaryAreaAddress = (): number => 0;
+
+/** The section writer's hook: one call at emit time, before the records write. */
+export function setBoundaryAreaAddress(read: () => number): void {
+  boundaryAreaAddress = read;
 }
 
 /**
@@ -1790,6 +2002,39 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     if (name === "array-ref") return { kind: "array-ref", elem: readSignatureEdge() };
     if (name === "map") return { kind: "map", key: readSignatureEdge(), value: readSignatureEdge() };
     if (name === "set") return { kind: "set", elem: readSignatureEdge() };
+    if (name === "fn") {
+      // The fn kind's payload is self-delimiting: the slot count, then
+      // offset/value pairs, then the optional result (flag, value, offset).
+      // Its slots carry the invoke set only — leaves, no edges to resolve —
+      // so materialization returns it unchanged.
+      const area = readU32();
+      const count = readU32();
+      const slots: { offset: number; value: RhoAbiValueType }[] = [];
+      for (let j = 0; j < count; j++) {
+        const offset = readU32();
+        const value = readInvokeEdge();
+        if (value === undefined) refuse(`an fn slot carries a kind outside the invoke set`);
+        slots.push({ offset, value });
+      }
+      const hasResult = readByte();
+      if (hasResult !== 0 && hasResult !== 1) refuse(`an fn result flag reads ${hasResult} (0 or 1)`);
+      if (hasResult === 1) {
+        const result = readInvokeEdge();
+        if (result === undefined) refuse(`an fn result carries a kind outside the invoke set`);
+        const resultOffset = readU32();
+        return { kind: "fn", area, slots, result, resultOffset };
+      }
+      return { kind: "fn", area, slots };
+    }
+    if (name === "handle") {
+      // Self-delimiting like the fn kind: tag, namespace rank, then the two
+      // length-prefixed names (the namespace, the declared name).
+      const tag = readU32();
+      const nsIndex = readU32();
+      const ns = readName();
+      const handleName = readName();
+      return { kind: "handle", size: 20, tag, ns, nsIndex, name: handleName };
+    }
     if (name === "type-ref") {
       const id = readU32();
       if (id >= pool.length) refuse(`a signature references pool node ${id}, past the pool's end`);
@@ -1797,9 +2042,29 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     }
     if (name === undefined) {
       if (code >= 128) refuse(`boundary value kind ${code} is in the refused range (128..255)`);
-      refuse(`reserved boundary value kind ${code} (20..127 is reserved)`);
+      refuse(`reserved boundary value kind ${code} (22..127 is reserved)`);
     }
     refuse(`boundary value kind ${code} is a pool node kind — a signature carries it through 'type-ref'`);
+  }
+
+  /**
+   * One INVOKE-SET leaf (the kinds an fn signature's slots may carry): the
+   * scalars, string, Bytes and the byte/typed-array kinds. Everything else
+   * — a composite, a collection, a nested fn, a type-ref — answers
+   * undefined; the caller refuses naming the slot.
+   */
+  function readInvokeEdge(): RhoAbiValueType | undefined {
+    const code = readByte();
+    const name = KIND_BY_CODE[code];
+    if (name === "scalar") return { kind: "scalar", name: readName() };
+    if (name === "string" || name === "bytes" || name === "array-byte") return { kind: name };
+    if (
+      name === "array-i32" || name === "array-i64" || name === "array-f32" ||
+      name === "array-f64" || name === "array-bool" || name === "array-char"
+    ) {
+      return { kind: name };
+    }
+    return undefined;
   }
 
   /**

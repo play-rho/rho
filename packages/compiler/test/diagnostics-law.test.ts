@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0249 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0253 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -124,12 +124,17 @@ describe("diagnostics numbering law", () => {
     // fallback), the comptime evaluation law (E0240 — the compile-time
     // evaluation's refusals), E0241 the binary dependency link surfaces,
     // E0242 the [lib.instantiate] instantiation lists, E0243 the link
-    // door boundary and E0244 the const-generic-argument family (the
-    // const parameter's law), and E0245 the real-time allocation law (the
-    // #[real_time] transitive proof's refusal), and E0246-E0248 the throws
+    // door boundary, E0244 the const-generic-argument family (the const
+    // parameter's law), E0245 the real-time allocation law (the
+    // #[real_time] transitive proof's refusal), E0246-E0248 the throws
     // extern's wrap families (the boundary catch law's double wrap, its
-    // optional-dispatch and its unit-return refusals)
-    // — so the next family takes E0249 —
+    // optional-dispatch and its unit-return refusals), the fn-value
+    // position family (E0249 — an fn value crosses OUT only as an extern's
+    // parameter), the fn invoke set family (E0250 — the callback's
+    // signature carries the invoke set within the area bound), the handle
+    // capability law (E0251 — an extern handle is a capability: no clone,
+    // no export-side mark) and the extern class member law (E0252 — one
+    // host door per declared shape) — so the next family takes E0253 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -156,7 +161,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0249");
+    assert.equal(documented.get("E02"), "E0253");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {
