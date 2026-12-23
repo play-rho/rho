@@ -109,6 +109,12 @@ export function generateLinkDepSurface(dep: LinkDependency): LinkDepSurface | un
   const moduleKey = linkImportModule(dep.name);
   const externWasmFields = new Map<string, string>();
   const genericItems: string[] = [];
+  // The generic-item dedupe rides a Set next to the output list (first-door
+  // order kept) instead of an includes scan per generic door; the exports
+  // are indexed once for the door walk below instead of a scan per door.
+  const genericSeen = new Set<string>();
+  const exportByName = new Map<string, (typeof abi.exports)[number]>();
+  for (const row of abi.exports) if (!exportByName.has(row.name)) exportByName.set(row.name, row);
   const lines: string[] = [
     `// The link surface of ${dep.name} — generated from the dependency's own`,
     `// rho_abi section (the truth), not from its sources. Do not edit: the`,
@@ -118,7 +124,7 @@ export function generateLinkDepSurface(dep: LinkDependency): LinkDepSurface | un
   ];
   for (const door of abi.link.doors) {
     const key = door.name.slice(1); // the door's `$` prefix
-    const exportRow = abi.exports.find((e) => e.name === door.name);
+    const exportRow = exportByName.get(door.name);
     if (exportRow === undefined || exportRow.kind !== "fn") continue;
     const params: string[] = [];
     let spellable = true;
@@ -146,7 +152,10 @@ export function generateLinkDepSurface(dep: LinkDependency): LinkDepSurface | un
     const rhoName = linkDoorRhoName(key);
     if (linkDoorIsGeneric(key)) {
       const item = linkDoorItemName(key);
-      if (item !== undefined && !genericItems.includes(item)) genericItems.push(item);
+      if (item !== undefined && !genericSeen.has(item)) {
+        genericSeen.add(item);
+        genericItems.push(item);
+      }
     }
     lines.push(`extern "${moduleKey}" fn ${rhoName}(${params.join(", ")})${result};`);
     externWasmFields.set(rhoName, door.name);
