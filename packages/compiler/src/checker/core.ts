@@ -1370,6 +1370,7 @@ export interface Checker {
     kind: "function" | "local" | "type" | "member",
   ): void;
   lintStructReferenceCycles(module: Module): void;
+  checkRealTimeFunctions(module: Module): void;
   pushScope(): void;
   popScope(): void;
   declareLocal(

@@ -760,6 +760,10 @@ registry disagree, so the page cannot drift from the probes.
 - `svg/heart-pipeline-leakfree`
 - `svg/arc-stroke-pipeline-leakfree`
 
+## threads
+
+- `threads/futex-patterns`
+
 ## font
 
 - `font/parse-flatten-fill-leakfree`

@@ -1247,6 +1247,15 @@ class ComptimeEngine {
         const v = BigInt(value.value);
         return v >= BigInt(info.lo) && (info.inclusive ? v <= BigInt(info.hi) : v < BigInt(info.hi));
       }
+      case "typedBind":
+        // The downcast binding (`c: Circle` over a dyn scrutinee) matches a
+        // trait object's vtable slot — a heap shape the compile-time world
+        // has no runtime for (an upcast allocates), so the evaluation
+        // refuses here exactly like the slice pattern does.
+        throw new ComptimeAbort(
+          "matched a downcast binding, which the compile-time evaluator does not carry — a trait object is a heap shape the compile-time world has no runtime for",
+          span,
+        );
       case "variant": {
         if (value.k !== "enum") return false;
         if (value.variantIndex !== info.variantIndex) return false;

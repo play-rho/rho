@@ -350,7 +350,7 @@ pub fn f32x4ConvertI32x4S(a: V128) -> V128 {
 }
 
 /// Per-lane conversion of the i32 lanes to f32 (unsigned; the lanes read as
-/// u32, so values above `i32.MAX` round to the nearest f32 above 2^31).
+/// u32, so values above 2^31 - 1 round to the nearest f32 above 2^31).
 #[cfg(simd)]
 pub fn f32x4ConvertI32x4U(a: V128) -> V128 {
   a.f32x4ConvertI32x4U()

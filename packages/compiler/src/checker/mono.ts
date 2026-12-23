@@ -1340,9 +1340,9 @@ return class extends Base {
           // a value, not a type — the declaration spells the const head.
           if (argTe.kind === "NamedType" && argTe.typeArgs.length === 0 && !constNames.has(argTe.name)) {
             this.error(
-              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0239)`,
+              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0244)`,
               argTe.span,
-              "E0239",
+              "E0244",
             );
             return;
           }
