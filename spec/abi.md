@@ -1359,7 +1359,7 @@ The export surface has three classes, and the law separates them:
   no host function — its import table carries the WASI shims (whose
   writes discard) and the built-in groups' defaults, and a JavaScript
   function cannot cross postMessage — so an export marked worker beside
-  a REQUIRED extern refuses at the checker (E0251); an `optional` extern
+  a REQUIRED extern refuses at the checker (E0252); an `optional` extern
   stays legal, its worker-side slot null (the documented absent-binding
   law: an optional call in the worker traps naming the extern). A direct
   print in the worker-marked body warns (W0215) — the worker's stdout is
