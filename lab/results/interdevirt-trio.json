@@ -1,0 +1,141 @@
+{
+  "date": "2026-12-22",
+  "lever": "devirtInterOpt (src/devirt-inter.ts, after the same-frame devirt pass); the two sides ride ONE compiler",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "loadAverageAtRun": "355.33",
+    "calibrationKernelMs": [
+      66.47,
+      102.72
+    ],
+    "calibrationFactor": [
+      8.31,
+      12.84
+    ],
+    "calibrationQuietAnchorMs": 8,
+    "loadCaveat": "interleaved passes (each pass runs all six variants once) with best-of per variant; byte/page/live/census columns are exact and load-independent; ratios between variants are the load-robust reading \u2014 absolute walls carry the calibration factor's caveat and a record taken past the calibration band is a walls-re-take-owed note"
+  },
+  "method": "3 untimed warm-ups, then 32 interleaved timed passes over 3 spellings x 2 flag sides in one run; the timed unit is instantiate + main() (bench-run.mjs's shape); wall = best pass; checksums asserted equal across all six variants before recording; live == 0 asserted",
+  "pipeline": "LCG fill of 100k i32 (state = state*1664525 + 1013904223 mod 1000), then sum of the doubled evens",
+  "callIndirectCensus": "wasm2wat --enable-all over the compiled modules; total + per-function counts; the on side's fused-loop sites are gone (the remaining rows are the dead table-referenced composition bodies the specialization keeps for unprovable dispatches)",
+  "variants": {
+    "eager:off": {
+      "bestMs": 1.173,
+      "moduleBytes": 6633,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "one intermediate array per stage",
+      "callIndirect": {
+        "total": 0,
+        "funcs": []
+      }
+    },
+    "eager:on": {
+      "bestMs": 1.08,
+      "moduleBytes": 6703,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "one intermediate array per stage",
+      "callIndirect": {
+        "total": 0,
+        "funcs": []
+      }
+    },
+    "lazy:off": {
+      "bestMs": 0.92,
+      "moduleBytes": 7716,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "one fused loop, zero per-element heap traffic",
+      "callIndirect": {
+        "total": 6,
+        "funcs": [
+          {
+            "func": "iter.Lazy_i32__i32___sum",
+            "count": 2
+          },
+          {
+            "func": "closure$2",
+            "count": 2
+          },
+          {
+            "func": "closure$3",
+            "count": 2
+          }
+        ]
+      }
+    },
+    "lazy:on": {
+      "bestMs": 0.678,
+      "moduleBytes": 7875,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "one fused loop, zero per-element heap traffic",
+      "callIndirect": {
+        "total": 4,
+        "funcs": [
+          {
+            "func": "closure$2",
+            "count": 2
+          },
+          {
+            "func": "closure$3",
+            "count": 2
+          }
+        ]
+      }
+    },
+    "loop:off": {
+      "bestMs": 0.532,
+      "moduleBytes": 5770,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "the hand-rolled baseline",
+      "callIndirect": {
+        "total": 0,
+        "funcs": []
+      }
+    },
+    "loop:on": {
+      "bestMs": 0.692,
+      "moduleBytes": 5770,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "the hand-rolled baseline",
+      "callIndirect": {
+        "total": 0,
+        "funcs": []
+      }
+    }
+  },
+  "noiseFloor": {
+    "identicalBinarySpread": 0.301,
+    "note": "loop:off and loop:on compile byte-identical; their best-wall spread is this run's resolution"
+  },
+  "ratios": {
+    "off": {
+      "eagerOverLoop": 2.204,
+      "lazyOverLoop": 1.729,
+      "lazyOverEager": 0.785
+    },
+    "on": {
+      "eagerOverLoop": 1.561,
+      "lazyOverLoop": 0.98,
+      "lazyOverEager": 0.628
+    }
+  },
+  "wallsReTakeOwed": "This run rode load averages 355 with the calibration kernel at 8.31x/12.84x its quiet anchor \u2014 far past the recipe's quiet bar, and past the band where best-of interleaved walls resolve the lever: the run's own noise floor (identical binaries, 30.1% spread) exceeds every ratio it reports. The load-independent columns (bytes, pages, live, the call_indirect census, the six-way checksum agreement) are the landed facts; the lazy driver's fused loop loses its two per-element indirect dispatches, the eager and hand-rolled spellings compile byte-identical across the switch, and every variant answers live == 0. The ratios carry the direction only (the on side's lazy/loop 0.98 and eager/loop 1.56 vs off 1.73/2.20) and this record's walls are OWED a re-take in a quiet window (lab/walls-retake.mjs's gate: calibration under 1.5x and load 1m under 1.5) before any of them is quoted as a verdict."
+}

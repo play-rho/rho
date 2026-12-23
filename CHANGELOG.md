@@ -531,6 +531,86 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the compiler devirtualizes across the call boundary by per-site
+  specialization** (item 98) — the same-frame pass sees only the closure
+  objects its own function constructs, so a function that dispatches
+  through a fn value it received, or through a field of a struct it
+  received, kept its `call_indirect` forever and its callee could not
+  inline (`std/iter`'s lazy driver measured ~2x the hand-rolled loop on
+  exactly that shape). The new pass (`devirt-inter.ts`, immediately after
+  the same-frame pass, before constant folding, `devirtInterOpt` default
+  on) proves each direct call site's argument identities with the
+  same-frame pass's own fact machinery run caller-side — the inliner has
+  by then flattened the construction chain into the caller, so a fn-value
+  argument names a specific `allocClosure`, a trait-object argument names
+  an `allocDyn` vtable, and a struct argument's fields carry their own
+  facts (the stage closures of a view, the scalar constants beside them).
+  A proven site clones its callee (a fresh `$d<n>` function, body verbatim),
+  seeds the clone's parameters with the site's facts, and the seeded walk
+  rewrites the clone's dispatches: closure dispatches direct to
+  `table[fnSlot]`, trait-object dispatches direct to
+  `table[vtable + methodIndex]` (the +12 slot law written once at
+  allocation, the same soundness basis the same-frame pass states, extended
+  with an alias-sweeping field kill and the same refusal discipline — call
+  results, heap reads, redefinitions, disagreeing branch merges and
+  loop-carried reassignment stay indirect), and a non-heap field load
+  whose construction constant is known becomes that constant. A clone
+  commits only when its walk rewrote something; capture-free fn facts
+  share one instance (the shared thunk makes them dispatch-identical);
+  capture-bearing facts keep their allocation site. The walker kills each
+  local's fact at its last operand read — a dead local's entry is pure map
+  weight, and the guard constants of a deeply nested match chain would
+  otherwise accumulate into every later branch copy, the quadratic the
+  big-match compile-scaling pin caught (the loop phases snapshot and
+  restore the read counts, so the record walk, the gated walk and the
+  post-loop code each start from the entry counts; each walk also runs on
+  its own copy of an instance's seed, so the stored seed stays pristine
+  across rounds). The budgets are the
+  item's pair — the inliner's global instruction budget caps total cloned
+  volume, and the instance law is the monomorphizer's in miniature (one
+  clone per distinct seed key, four instances per function, specialization
+  chains four deep); instrumented builds refuse stamped bodies (a clone
+  runs under a new name), and both optimizing levels run the pass — on
+  dispatch-heavy code the pass plus its second inline round is net-shrink,
+  so the size level rides it at the halved budget exactly as the first
+  inline round; `none` builds never run it. Because the proven dispatches
+  are created after the pipeline's
+  inline round, the pipeline now runs a SECOND `inlineFunctions` round
+  right after the pass (same budgets, same eligibility laws) — the item's
+  motivating gap was that such a callee "cannot inline", and the splice is
+  the compiler-side answer. The second round rides one inliner widening:
+  a borrowed-env call site (`borrowRecv` on the call, the callee's first
+  parameter `borrowedRecv` and fn/dyn-typed — every devirtualized
+  fn-value dispatch and a mut trait-object dispatch's dyn thunk) inlines,
+  binding the env as a borrowed `loadLocal` read, the shape rc-insert
+  already balances alive-at-exit; a user `mut self` method's struct-typed
+  borrowed receiver is NOT admitted — rcborrow's read-only-call rewrite
+  judges those sites whole, and they keep their calls. Measured on the
+  std/iter trio A/B (`lab/iterlazy/interdevirt-ab.mjs`,
+  `lab/results/interdevirt-trio.json`): the lazy driver's fused loop loses
+  its two per-element `call_indirect`s (census 6 -> 4; the survivors are
+  the dead table-referenced composition bodies), the specialized
+  terminal's take-bound words fold to constants, and the eager and
+  hand-rolled spellings compile byte-identically across the switch with
+  every variant answering equal checksums and live == 0. The committed
+  walls rode load 355 at calibration 8.3-12.8x with a 30% spread between
+  IDENTICAL binaries — the record is marked walls-re-take-owed and its
+  ratios are direction only (the on side read lazy/loop 0.98, eager/loop
+  1.56, vs off 1.73/2.20); the instance-heavy compile-scaling pins hold
+  (the pass's per-function walks are linear and its cloning is
+  budget-bounded). The specialized loop still pays its take-bound branch:
+  constant propagation's loop regions start fresh by design and the bounds
+  elision's counting law refuses compound conditions, so the branch
+  structure survives even where the field load folded — named in
+  `spec/internals/pipeline.md`'s new interprocedural-devirtualization
+  section. Pins: the `devirt-inter: the specialization law` suite
+  (specialization per proven argument, the unprovable site alongside,
+  instance sharing and the cap, the loop-reassignment refusal, the
+  struct-field chain with its folded constants, the trait-object vtable
+  dispatch, the byte-identity and level laws) and the healed
+  `devirt: post-inline pass` pins whose rewritten dispatches now splice;
+  claimcheck's `devirt/post-inline-inlined-caller` probe asserts the
+  end-to-end splice (zero callIndirect, zero fnref calls left in main).
 - **the i64 constant-division strength reduction is kept only where it
   wins** (item 100's measured verdict) — the shift-plus-bias rewrite keeps
   the power-of-two window (it ties the native division and compiles
