@@ -14,15 +14,16 @@
 /// function: it takes the operation as the completion-form start, not as
 /// a future (a future belongs to one awaiting frame).
 ///
-/// THE SLEEP. `sleep(ms)` awaits the host's `rho_clock.sleepMs` — the
+/// THE SLEEP. `sleep(ms)` awaits the host clock namespace's async
+/// `sleepMs` member — the
 /// async member of the clock namespace the sync pair (monotonicMs,
 /// wallEpochMs) already belongs to. The host resolves the call after the
 /// span (or refuses with the negated-law error it spells); the answer is
 /// the bool the host hands back, `false` on a refusal. The face runs
 /// where the host drives async deliveries — the page's run paths, the
 /// recorded test harnesses; a host that binds the sync pair but not the
-/// async member refuses the module at instantiate naming
-/// `rho_clock.sleepMs` (the loud refusal every extern gives).
+/// async member refuses the module at instantiate naming the
+/// `sleepMs` member (the loud refusal every extern gives).
 ///
 /// THE TIMEOUT. `withTimeout(ms, start, consume)` races the caller's
 /// operation against the clock: `start` is the completion-form spelling
