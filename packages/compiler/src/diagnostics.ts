@@ -1534,7 +1534,12 @@ export function errorsUrl(code: string): string {
   return `${ERRORS_PAGE_URL}#${code}`;
 }
 
+/** The code -> row index over the table, built once at module load. */
+const REGISTRY_BY_CODE: ReadonlyMap<string, DiagnosticCodeInfo> = new Map(
+  DIAGNOSTIC_CODES.map((row) => [row.code, row]),
+);
+
 /** The registry row for `code`, or undefined when the code is not allocated. */
 export function registryEntry(code: string): DiagnosticCodeInfo | undefined {
-  return DIAGNOSTIC_CODES.find((row) => row.code === code);
+  return REGISTRY_BY_CODE.get(code);
 }

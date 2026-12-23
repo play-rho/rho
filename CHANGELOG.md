@@ -1001,6 +1001,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the complexity survey's second pass fixes two more quadratic compile
+  paths** — the post-merge acquittal walk (the real-time proof, the
+  atomics/MPMC/cancellation row, the SIMD twins, the pass widenings, the
+  CLI reporters, the throws-wrap and `[web.results]` validation) flagged
+  two sites in the item-99 widenings and proved both with back-to-back
+  size pairs through the real compiled passes
+  (`lab/memsurvey/widen-judge.mjs`: pass-only measurement, a 10x pair
+  plus a 4x-step sweep, ratios only — never absolutes; the record rides
+  `lab/results/complexity-survey-2026-12-23.json`'s postMerge block).
+  Escape's branch-select merge recognition walked the whole function
+  body twice PER carrier — the bare-declare scan and the exactly-one
+  bindings count — so a merge-heavy body paid carriers-times-body twice
+  (sweep exponent 2.0 measured, 1.9 s at 2000 carriers in one pass
+  call); one index pass over the lists (the first bare declare per
+  local, the per-consumed-local binding count) now feeds the carrier
+  loop and the recognition reads two Maps. Hoist's stage-C judge
+  rescanned every judged call per qualifying receiver (sites x judged
+  alias checks per loop, 13.5x per 10x input on a type-disjoint shape);
+  the judged calls now build one inverted index in a single walk —
+  argument root nodes, unknown-root alias keys, the error kind's
+  wildcard flag — and the per-receiver judge is three set reads, the
+  old typesMayAlias law retired into the memoized canonical aliasKey
+  (the same-root rule drops the old type guard because the identity
+  chase is type-preserving at every step). Both passes read linear band
+  after their fixes (the sweep steps 2.9-6.6x per 4x, exponent ~1.0),
+  the reference-pipeline control compiles byte-identical (13024 /
+  94028 / 170035 wasm bytes), and the touched passes' checks stay green
+  (217 on the widened-pass set).
+
 - **the optimization passes take the shapes they refused** (item 99) —
   five widenings, each re-riding its pass's own soundness argument with
   every kept refusal pinned byte-identical

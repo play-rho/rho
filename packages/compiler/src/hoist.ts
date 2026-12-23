@@ -203,45 +203,63 @@ const FRESH_ALLOCATORS = /^(rho_array_new|rho_array_new_cap|rho_array_new_cap8|r
 
 /**
  * Whether two heap-typed locals could name the same object: only values of
- * compatible types can. Structural equality over the type tree (an
- * Array[i32] can never alias a string or an Array[f32]; structs and enums
- * compare by their interned typeId; dyn by trait name; fn structurally).
- * Unknown ground (the error type) conservatively aliases.
+ * compatible types can. The law is canonical-key equality — `aliasKey` below
+ * spells it (an Array[i32] can never alias a string or an Array[f32];
+ * structs and enums compare by their interned typeId; dyn by trait name; fn
+ * structurally; the error kind is the one wildcard, conservatively aliasing
+ * everything).
  */
-function typesMayAlias(a: RhoType, b: RhoType): boolean {
-  if (a.kind !== b.kind) return false;
-  switch (a.kind) {
+const WILDCARD_ALIAS_KEY = "*";
+
+/** Memoization for `aliasKey` (types are shared objects; the loop judge's
+ * per-receiver reads hit the memo after each distinct type's first spell). */
+const ALIAS_KEYS = new WeakMap<RhoType, string>();
+
+/**
+ * The canonical alias key of a type: two types may alias iff their keys are
+ * equal, with the wildcard key (`*`) aliasing everything (the error kind and
+ * anything newer — the conservative direction). Recursion is safe: a type
+ * tree is inductive, no type contains itself.
+ */
+function aliasKey(type: RhoType): string {
+  const hit = ALIAS_KEYS.get(type);
+  if (hit !== undefined) return hit;
+  let key: string;
+  switch (type.kind) {
     case "prim":
-      return a.name === (b as typeof a).name;
+      key = `p:${type.name}`;
+      break;
     case "bytes":
-      return true; // Bytes is a singleton type: two Bytes locals may alias
+      key = "bytes"; // Bytes is a singleton type: two Bytes locals may alias
+      break;
     case "array":
-      return typesMayAlias(a.elem, (b as typeof a).elem);
+      key = `[${aliasKey(type.elem)}]`;
+      break;
     case "set":
-      return typesMayAlias(a.elem, (b as typeof a).elem);
+      key = `s{${aliasKey(type.elem)}}`;
+      break;
     case "map":
-      return (
-        typesMayAlias(a.key, (b as typeof a).key) &&
-        typesMayAlias(a.val, (b as typeof a).val)
-      );
+      key = `m{${aliasKey(type.key)}->${aliasKey(type.val)}}`;
+      break;
     case "struct":
     case "enum":
-      return a.def.typeId === (b as typeof a).def.typeId;
+      key = `t${type.def.typeId}`;
+      break;
     case "weak":
-      return typesMayAlias(a.inner, (b as typeof a).inner);
+      key = `w${aliasKey(type.inner)}`;
+      break;
     case "dyn":
-      return a.traitName === (b as typeof a).traitName;
-    case "fn": {
-      const f = b as typeof a;
-      if (a.params.length !== f.params.length) return false;
-      for (let i = 0; i < a.params.length; i++) {
-        if (!typesMayAlias(a.params[i]!, f.params[i]!)) return false;
-      }
-      return typesMayAlias(a.ret, f.ret);
-    }
+      key = `d${type.traitName}`;
+      break;
+    case "fn":
+      key = `f(${type.params.map(aliasKey).join(",")})->${aliasKey(type.ret)}`;
+      break;
     default:
-      return true; // error and anything newer: conservative
+      key = WILDCARD_ALIAS_KEY; // error and anything newer: conservative
+      break;
   }
+  ALIAS_KEYS.set(type, key);
+  return key;
 }
 
 /** One loop's scan result: the access sites and every local they pin. */
@@ -568,6 +586,35 @@ function hoistLoop(
     return root;
   };
 
+  // The stage-C judge's inverted index, one walk over the judged calls: every
+  // heap argument contributes its root NODE — two locals chasing to one birth
+  // name one object, so a receiver whose root is in the set dies outright
+  // (the chase is type-preserving at every step — loadLocal/dup/declare/
+  // store copies — so same root implies identical, aliasing types) — and,
+  // when the root is UNKNOWN (a parameter, a multi-write local, a call
+  // result that may hand back an existing object, a shared static string),
+  // its alias KEY: an unknown root may alias anything of its type, so the
+  // argument poisons every type-aliasing receiver. A wildcard-kind argument
+  // (the error type) with an unknown root poisons every receiver. The
+  // per-receiver judge is then three set reads; the sites-times-judged rescan
+  // this replaces measured 8-10x per 10x input in the survey's probe
+  // (lab/memsurvey/widen-judge.mjs).
+  const argRootNodes = new Set<number>();
+  const unknownAliasKeys = new Set<string>();
+  let unknownWildcard = false;
+  for (const call of scan.judged) {
+    for (const arg of call.args) {
+      const argLocal = fn.locals[arg];
+      if (argLocal === undefined || argLocal.heap !== true) continue; // scalars cannot alias
+      const argRoot = rootOf(arg);
+      argRootNodes.add(argRoot.node);
+      if (argRoot.known) continue;
+      const key = aliasKey(argLocal.type);
+      if (key === WILDCARD_ALIAS_KEY) unknownWildcard = true;
+      else unknownAliasKeys.add(key);
+    }
+  }
+
   // Group the sites per receiver and keep the locals that qualify: never
   // written or dropped inside the loop (a dup-temp receiver resolves one hop
   // to its single invariant dup source, whose words the prologue reads
@@ -591,30 +638,23 @@ function hoistLoop(
     const local = fn.locals[pinned];
     if (local === undefined || !local.heap || local.wasm === "none") continue;
     if (site.borrowRecv !== true && pinned === recv) continue;
-    // The stage-C per-receiver judge: a judged call poisons this receiver
-    // when one of its arguments can name the same object. Same root = same
-    // object; an unknown root on either side (a parameter, a multi-write
-    // local, a call result that may hand back an existing object, a shared
-    // static string) may alias anything of its type, so two heap locals with
-    // unknown roots poison each other and a known root never does (two
-    // distinct births are two distinct objects; a scalar never aliases).
+    // The stage-C per-receiver judge, answered from the inverted index: a
+    // judged call poisons this receiver when one of its arguments can name
+    // the same object — the receiver's root among the judged roots (same
+    // birth = same object), or an unknown-root argument of an aliasing kind
+    // (a parameter, a multi-write local, a call result that may hand back an
+    // existing object, a shared static string — it may alias anything of its
+    // type), or a wildcard-kind unknown-root argument (poisons everything).
     let poisoned = false;
     const pinnedRoot = rootOf(pinned);
-    const pinnedType = fn.locals[pinned]!.type;
-    for (const call of scan.judged) {
-      for (const arg of call.args) {
-        const argLocal = fn.locals[arg];
-        if (argLocal === undefined || argLocal.heap !== true) continue; // scalars cannot alias
-        if (!typesMayAlias(argLocal.type, pinnedType)) continue; // disjoint types cannot alias
-        const argRoot = rootOf(arg);
-        if (argRoot.node === pinnedRoot.node) {
-          poisoned = true;
-        } else if (!argRoot.known || !pinnedRoot.known) {
-          poisoned = true;
-        }
-        if (poisoned) break;
-      }
-      if (poisoned) break;
+    const pinnedKey = aliasKey(fn.locals[pinned]!.type);
+    if (
+      argRootNodes.has(pinnedRoot.node) ||
+      unknownWildcard ||
+      (unknownAliasKeys.size > 0 &&
+        (unknownAliasKeys.has(pinnedKey) || pinnedKey === WILDCARD_ALIAS_KEY))
+    ) {
+      poisoned = true;
     }
     if (poisoned) continue;
     let sites = byRecv.get(pinned);
