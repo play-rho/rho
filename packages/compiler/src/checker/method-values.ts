@@ -266,9 +266,14 @@ return class extends Base {
     const name = object.name;
     const binding = this.lookupLocal(name);
     if (binding === undefined) return; // a function/type name or an error already reported
-    // A method value is a closure whose env stores the receiver (E0214):
-    // an inline group of locals has no slot inside the heap environment.
-    if (!this.refuseValueStructPlacement(recvType, object.span, "closure capture")) {
+    // A slice view never rides a method value's env (E0216): the closure
+    // object may outlive the owner's scope, so the captured view would
+    // dangle. An INLINE GROUP receiver (a value struct, or an inline enum)
+    // rides the env since the group-capture law landed — the layout packs
+    // the member words into the capture span, and a non-heap receiver
+    // copies member-wise below (the value-receiver law, no move, no RC).
+    if (isSlice(recvType)) {
+      this.refuseSlicePlacement(recvType, object.span, "closure capture");
       return;
     }
 

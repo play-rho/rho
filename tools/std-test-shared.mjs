@@ -38,12 +38,69 @@ export const stdDir = join(root, "std");
 export const testsDir = join(stdDir, "tests");
 
 /**
+ * The poll tier's blocking wait, the shared driver runner's own shim — the
+ * process host binds the wait unconditionally, exactly the way `rho run`
+ * does (a Node main thread may spend this one synchronous block; a browser
+ * page cannot, and binds no shim instead). One shared-array word
+ * `Atomics.wait` sleeps on; the subscriptions are walked in order (each 48
+ * bytes: userdata u64@0, tag u8@8, the clock union at 16 — the timeout u64
+ * ns at 24); an fd subscription answers ready immediately, the clock
+ * subscriptions block ONCE for the earliest timeout, and every
+ * subscription then writes its event record (32 bytes: userdata u64@0,
+ * errno u16@8, type u8@10, the fd payload at 16) answering errno 0. The
+ * memory box is filled between instantiate and the first main call — the
+ * only moment a shim's calls can arrive. The spans the drivers ask for are
+ * test-sized (tens of milliseconds), the ceiling keeping a saturating span
+ * inside the wait's range.
+ */
+export function pollOneoffShim(memoryBox) {
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  return function poll_oneoff(inPtr, outPtr, nsubs, nevents) {
+    if (memoryBox.memory === undefined) return 8;
+    const view = new DataView(memoryBox.memory.buffer);
+    const size = memoryBox.memory.buffer.byteLength;
+    if (inPtr < 0 || nsubs < 0 || nsubs > 4096 || inPtr + nsubs * 48 > size) return 28;
+    if (outPtr < 0 || outPtr + nsubs * 32 > size) return 28;
+    let clockNs = -1n;
+    for (let i = 0; i < nsubs; i++) {
+      const sub = inPtr + i * 48;
+      if (view.getUint8(sub + 8) === 1) {
+        const ns = view.getBigUint64(sub + 24, true);
+        if (clockNs < 0n || ns < clockNs) clockNs = ns;
+      }
+    }
+    if (clockNs > 0n) {
+      let ms = Math.ceil(Number(clockNs) / 1e6);
+      if (ms > 2147483647) ms = 2147483647;
+      while (Atomics.wait(cell, 0, 0, ms) === "ok") {
+        // A wake nobody could have sent: the floor is re-served whole.
+      }
+    }
+    for (let i = 0; i < nsubs; i++) {
+      const sub = inPtr + i * 48;
+      const ev = outPtr + i * 32;
+      view.setBigUint64(ev, view.getBigUint64(sub, true), true);
+      const tag = view.getUint8(sub + 8);
+      view.setUint16(ev + 8, 0, true);
+      view.setUint8(ev + 10, tag);
+      if (tag !== 1) view.setBigUint64(ev + 16, 0n, true);
+    }
+    view.setUint32(nevents, nsubs, true);
+    return 0;
+  };
+}
+
+/**
  * Compile + run one driver (or generated source) through the real pipeline.
  * `withClock` binds the built-in host clock (`rhoClockGroupFor` — the exact
  * `rho_clock` group the wasm declares) for the drivers whose units read it;
  * every other driver instantiates from the plain shim, exactly as before.
- * `extraOpts` merges additional instantiateRho options (the securerandom
- * driver's `rho_securerandom` group rides this).
+ * The poll tier's wait binds unconditionally (the process host's own law —
+ * `rho run`'s), so a driver calling `clock.sleep` runs here as it runs
+ * there. `extraOpts` merges additional instantiateRho options; its
+ * `imports` MERGE over the runner's groups (a namespace the extra object
+ * spells wins its own functions back), so a driver may bind the clock and
+ * a second group in one run.
  */
 export async function runDriver(source, entryPath, withClock = false, extraOpts = undefined) {
   const project = compileProject(source, {
@@ -57,7 +114,17 @@ export async function runDriver(source, entryPath, withClock = false, extraOpts 
     `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
   assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
-  const opts = { ...(withClock ? { imports: rhoClockGroupFor(project.result.wasm) } : {}), ...extraOpts };
+  const clockImports = withClock ? rhoClockGroupFor(project.result.wasm) : undefined;
+  const pollMemory = { memory: undefined };
+  const mergedImports = {
+    ...clockImports,
+    ...extraOpts?.imports,
+    wasi_snapshot_preview1: {
+      poll_oneoff: pollOneoffShim(pollMemory),
+      ...extraOpts?.imports?.wasi_snapshot_preview1,
+    },
+  };
+  const opts = { ...extraOpts, imports: mergedImports };
   const stdout = { text: "" };
   const instance = await instantiateRho(
     project.result.wasm.slice(),
@@ -65,8 +132,9 @@ export async function runDriver(source, entryPath, withClock = false, extraOpts 
       if (fd === 1) stdout.text += chunk;
     },
     undefined,
-    Object.keys(opts).length > 0 ? opts : undefined,
+    opts,
   );
+  pollMemory.memory = instance.exports.memory;
   instance.exports.main();
   const live = instance.exports.__rho_live_objects();
   assert.equal(live, 0, "__rho_live_objects() must be 0 after main()");
@@ -75,6 +143,39 @@ export async function runDriver(source, entryPath, withClock = false, extraOpts 
 
 export function driverLines(name, withClock = false, extraOpts = undefined) {
   return runDriver(readFileSync(join(testsDir, name), "utf8"), join(testsDir, name), withClock, extraOpts);
+}
+
+/**
+ * The std/test suite drivers (the exit-code style): a `std/tests/*.rho`
+ * program whose in-code `std/test` checks pin the unit's laws, judged by
+ * its run's exit status. Compiles under the std tests' resolver, asserts
+ * the compile and the RC balance, runs `main` once, and answers
+ * `{ rc, live, stdout, source }` — rc 0 only when every check passed,
+ * live the leak census the caller pins at 0.
+ */
+export async function suiteDriver(name) {
+  const source = readFileSync(join(testsDir, name), "utf8");
+  const project = compileProject(source, {
+    path: join(testsDir, name),
+    scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+    resolve: diskResolver(),
+  });
+  assert.equal(
+    project.result.ok,
+    true,
+    `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+  const stdout = { text: "" };
+  const instance = await instantiateRho(
+    project.result.wasm.slice(),
+    (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    },
+  );
+  const rc = instance.exports.main();
+  const live = instance.exports.__rho_live_objects();
+  return { rc, live, stdout: stdout.text, source };
 }
 
 /** rho's float printing is the shortest round-trip form; parse it back. */

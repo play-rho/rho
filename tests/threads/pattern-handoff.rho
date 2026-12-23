@@ -1,0 +1,55 @@
+// The handoff pattern's two-worker proof: the store-then-notify order
+// carries a value to a worker with NO LOST WAKE, and that law is exact.
+// Each worker polls a token cell (expected 0 — a fresh region reads
+// zero) and records which side of the handoff it rode: 0 when the park
+// was woken by main's notify, 1 when the poll's not-equal fast path
+// answered because the token was already there. Main's single
+// handoffI32 either woke the park or preceded it — never both, never
+// neither — so woken + fast-path totals EXACTLY 1 for each width,
+// whatever the interleaving; a reversed store/notify order could sleep
+// through (0 + 0) and the totals would say so. The value itself is the
+// other half of the law: each worker answers the exact token main
+// handed, stored before the wake that announced it.
+import "std/atomic";
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  if workerId == 0 {
+    // The narrow handoff: park on the token cell, record the path.
+    let woken = atomic.pollI32(base + 0, 0);
+    let token = atomic.loadI32(base + 0);
+    atomic.addI32(base + 4, woken);
+    atomic.storeI32(base + 8, token);
+    atomic.storeI32(base + 12, 1);
+  } else {
+    // The wide twin: pollI64 parks on the i64 word itself.
+    let woken = atomic.pollI64(base + 16, 0i64);
+    let token = atomic.loadI64(base + 16);
+    atomic.addI32(base + 4, woken);
+    atomic.storeI64(base + 24, token);
+    atomic.storeI32(base + 20, 1);
+  }
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  // The handoffs land after the pool spawned (the pool's law), in the
+  // pattern's own order: each store first, then the notify.
+  atomic.handoffI32(base + 0, 4117, 1);
+  atomic.handoffI64(base + 16, 123456789i64, 1);
+  while atomic.loadI32(base + 12) == 0 {}
+  while atomic.loadI32(base + 20) == 0 {}
+  let paths = atomic.loadI32(base + 4);
+  let narrow = atomic.loadI32(base + 8);
+  let wide = atomic.loadI64(base + 24);
+  print("paths=${paths} narrow=${narrow} wide=${wide}");
+  if paths != 2 {
+    return 1;
+  }
+  if narrow != 4117 || wide != 123456789i64 {
+    return 1;
+  }
+  0
+}

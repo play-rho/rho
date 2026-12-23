@@ -234,14 +234,14 @@ export function renderCapabilitiesPage(units = stdUnits()) {
     "- The WASI seam tiers (`wasi-streams`, `wasi-fs`) are preview1's two function sets declared in exactly two std units — fd 0/1/2 (`fd_read`, `fd_write`) in std/stream, the `path_*` file functions and the remaining `fd_*` in std/fs — the host surface the manifest's `[host] wasi` tiers name (`none | streams | fs | full`; absent is `full`). The setting is enforced, not advisory: the print family and `readLine` refuse under `none` at their call sites, a status-returning `main` refuses (its `_start` wrapper imports `proc_exit`; a unit main imports nothing), and an extern declaration whose tier the setting withholds refuses at the declaration (E0238, each naming the setting) — a `none` build instantiates from the empty import object. Hosts bind them per tier: wasmtime natively (a preopen is the fs tier's root), `rho run` over the process's stdio and working directory, the browser shims per page. A host binding neither function of the fs tier refuses the module at instantiate with `RhoFsUnavailable` — the named refusal names the module's fs functions and the cure (bind a shim over `wasi_snapshot_preview1`) — so an fs-tier program under a host with no file system fails with its reason, never a bare missing-import trap; the shared loader (`@play-rho/runtime`'s `instantiateModule`) applies the same gate. The recording follows the imports, not the setting: print's `fd_write` alone records `wasi-streams`, a std/fs call records both tiers, a `none` build records none.",
   );
   lines.push(
-    "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",
+    "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The same law selects by the build's TARGET: `#[cfg(target(browser))]` / `#[cfg(target(node))]` / `#[cfg(target(wasm))]` (and the `not` twins) select by the manifest's `[host].target`, with the fallback law — a target-armed name keeps an arm under the build's target or the build refuses by name (E0239, `target-arm-coverage`). The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",
   );
   lines.push("");
   lines.push("## The build policies");
   lines.push("");
   lines.push("The section's capability list also carries the *build-policy names* —");
   lines.push("not needs but decisions stated about the build itself, appended after");
-  lines.push("the host groups. Four exist today:");
+  lines.push("the host groups. Seven exist today:");
   lines.push("");
   lines.push("- `allow-leaks` — the build opted out of the hosts' exit-time");
   lines.push("  live-objects check (`[build] allow-leaks = true`); a conforming host");
@@ -266,11 +266,22 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  wire is their flat expansion. A host that does not implement the");
   lines.push("  flat wire refuses a module carrying the name — calling the flat");
   lines.push("  wire with the heap convention corrupts the crossing.");
+  lines.push('- `target-wasm` / `target-browser` / `target-node` — the manifest named');
+  lines.push("  the build target (`[host] target = \"browser\"`), and the");
+  lines.push("  conditional-compilation grammar's `#[cfg(target(…))]` arms were");
+  lines.push("  selected against it: this is the record of WHICH ARM BUILT, read");
+  lines.push("  straight off the section (the selection law above; the language law");
+  lines.push("  is spec/reference/modules.md's conditional compilation section). The");
+  lines.push("  default target (`wasm`) records nothing — a build that names no");
+  lines.push("  `[host].target` stays byte-identical to the shape before the");
+  lines.push("  vocabulary existed.");
   lines.push("");
   lines.push("The first two are the manifest's decisions; the third rides the");
   lines.push("source's own `optional` spelling on an extern declaration; the");
-  lines.push("fourth is the manifest's `[abi]` table. The section records all");
-  lines.push("four so every host that runs the module sees them.");
+  lines.push("fourth is the manifest's `[abi]` table; the target names are the");
+  lines.push("manifest's `[host]` table. The section records all of them so every");
+  lines.push("host that runs the module sees them — which checks it may skip, which");
+  lines.push("wire it must speak, and which arm of every target group compiled.");
   lines.push("");
   lines.push("## The engines");
   lines.push("");

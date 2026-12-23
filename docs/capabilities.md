@@ -15,47 +15,48 @@ Regenerate with `node tools/capabilities-page.mjs` after changing a std
 unit — `tools/capabilities.test.mjs` fails when this file and the
 tree disagree, so the page cannot drift from the sources.
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `arrays` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `atomic` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `base64` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bench` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bigint` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bits` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bytesio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `case` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `checked` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `clock` | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `env` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · |
-| `error` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `fmt` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `fs` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** |
-| `hash` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `hex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `iter` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `json` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `log` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · |
-| `math` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `memory` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `omap` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `parallel` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `parse` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `process` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · |
-| `props` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `random` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `regex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `securerandom` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · |
-| `simd` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `sort` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `stream` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · |
-| `test` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `text` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `time` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `toml` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `unicode` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `wasm` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `arrays` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `atomic` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `base64` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `bench` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `bigint` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `bits` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `bytesio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `case` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `checked` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `clock` | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** |
+| `env` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · |
+| `error` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fmt` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fs` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · |
+| `hash` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `hex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `iter` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `json` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `log` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · |
+| `math` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `memory` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `net` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · |
+| `omap` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `parallel` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `parse` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `process` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · |
+| `props` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `random` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `regex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `securerandom` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · |
+| `simd` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `sort` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `stream` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · |
+| `test` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `text` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `time` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `toml` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `unicode` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `wasm` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ## The @rho-libs packages
 
@@ -70,91 +71,93 @@ declaring the package.
 
 ### @rho-libs/collections
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `bitset` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `deque` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `lru` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `pqueue` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `bitset` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `deque` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `lru` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `pqueue` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/binary
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `codec` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `inflate` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `codec` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `inflate` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/crypto
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `crypto` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `crypto` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/decimal
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `decimal` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `decimal` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/csv
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `csv` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `csv` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/ini
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `ini` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ini` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/xml
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `xml` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `xml` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/graphics
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `color` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `design` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `font` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `geom` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `hyphen` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `image` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `linalg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `pdf` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `svg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `tex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `color` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `design` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `font` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `geom` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `hyphen` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `image` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `linalg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `mesh` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `pdf` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `svg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `tex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/audio
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `audio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `dsp` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `video` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `wav` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `audio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `blocks` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `dsp` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `video` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `wav` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/web
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `canvas` | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `serial` | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · |
-| `webaudio` | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · |
-| `webcodecs` | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · |
-| `webgl` | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · |
-| `webgpu` | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `canvas` | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `serial` | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `webaudio` | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `webcodecs` | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · |
+| `webgl` | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · |
+| `webgpu` | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/nn
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | wasi-streams | wasi-fs |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `nn` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `nn` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ## The columns
 
@@ -162,13 +165,13 @@ declaring the package.
 - The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.
 - The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `env`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.
 - The WASI seam tiers (`wasi-streams`, `wasi-fs`) are preview1's two function sets declared in exactly two std units — fd 0/1/2 (`fd_read`, `fd_write`) in std/stream, the `path_*` file functions and the remaining `fd_*` in std/fs — the host surface the manifest's `[host] wasi` tiers name (`none | streams | fs | full`; absent is `full`). The setting is enforced, not advisory: the print family and `readLine` refuse under `none` at their call sites, a status-returning `main` refuses (its `_start` wrapper imports `proc_exit`; a unit main imports nothing), and an extern declaration whose tier the setting withholds refuses at the declaration (E0238, each naming the setting) — a `none` build instantiates from the empty import object. Hosts bind them per tier: wasmtime natively (a preopen is the fs tier's root), `rho run` over the process's stdio and working directory, the browser shims per page. A host binding neither function of the fs tier refuses the module at instantiate with `RhoFsUnavailable` — the named refusal names the module's fs functions and the cure (bind a shim over `wasi_snapshot_preview1`) — so an fs-tier program under a host with no file system fails with its reason, never a bare missing-import trap; the shared loader (`@play-rho/runtime`'s `instantiateModule`) applies the same gate. The recording follows the imports, not the setting: print's `fd_write` alone records `wasi-streams`, a std/fs call records both tiers, a `none` build records none.
-- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
+- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The same law selects by the build's TARGET: `#[cfg(target(browser))]` / `#[cfg(target(node))]` / `#[cfg(target(wasm))]` (and the `not` twins) select by the manifest's `[host].target`, with the fallback law — a target-armed name keeps an arm under the build's target or the build refuses by name (E0239, `target-arm-coverage`). The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
 
 ## The build policies
 
 The section's capability list also carries the *build-policy names* —
 not needs but decisions stated about the build itself, appended after
-the host groups. Four exist today:
+the host groups. Seven exist today:
 
 - `allow-leaks` — the build opted out of the hosts' exit-time
   live-objects check (`[build] allow-leaks = true`); a conforming host
@@ -193,11 +196,22 @@ the host groups. Four exist today:
   wire is their flat expansion. A host that does not implement the
   flat wire refuses a module carrying the name — calling the flat
   wire with the heap convention corrupts the crossing.
+- `target-wasm` / `target-browser` / `target-node` — the manifest named
+  the build target (`[host] target = "browser"`), and the
+  conditional-compilation grammar's `#[cfg(target(…))]` arms were
+  selected against it: this is the record of WHICH ARM BUILT, read
+  straight off the section (the selection law above; the language law
+  is spec/reference/modules.md's conditional compilation section). The
+  default target (`wasm`) records nothing — a build that names no
+  `[host].target` stays byte-identical to the shape before the
+  vocabulary existed.
 
 The first two are the manifest's decisions; the third rides the
 source's own `optional` spelling on an extern declaration; the
-fourth is the manifest's `[abi]` table. The section records all
-four so every host that runs the module sees them.
+fourth is the manifest's `[abi]` table; the target names are the
+manifest's `[host]` table. The section records all of them so every
+host that runs the module sees them — which checks it may skip, which
+wire it must speak, and which arm of every target group compiled.
 
 ## The engines
 

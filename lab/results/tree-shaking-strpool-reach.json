@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-23",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64 25.2.0",
+    "note": "measured on the lane under a loaded machine; bytes are deterministic, load only moves wall time"
+  },
+  "item": "104",
+  "sub_item": "1 — string-pool reachability (a dropped function's literals stop being emitted)",
+  "counting_basis": "module bytes (EmitReport.moduleBytes, the finished wasm file) and data-section bytes (EmitReport.dataSectionBytes, id byte + size prefix + payload); the string pool's own weight rides stringPoolBytes (emitted) and stringPoolPruned (what the walk dropped)",
+  "before": "commit a9fad0f0 (the base repair) — the whole pool emits whenever non-empty",
+  "after": "this lane's emit/strpool.ts walk — the kept functions' mentions root their entries, the kept entries emit in runs at their original offsets",
+  "fixtures": {
+    "A_unused_import": {
+      "source": "a two-unit project: main.rho imports lib; lib's pub hello() is called, its pub unusedFn() never is; each holds one distinct long literal",
+      "before": { "moduleBytes": 4512, "dataSectionBytes": 153, "stringPoolBytes": 120 },
+      "after": { "moduleBytes": 4435, "dataSectionBytes": 76, "stringPoolBytes": 44, "stringPoolPruned": { "entries": 2, "bytes": 76 } },
+      "delta_module_bytes": -77,
+      "delta_data_section_bytes": -77,
+      "run": "main() answers 0, __rho_live_objects() 0 — the pruned build runs clean"
+    },
+    "B_debug_build": {
+      "source": "debug build (the shadow call stack interning every function's name); kept() kept, dead() tree-shaken, each with its own literal",
+      "before": { "moduleBytes": 4509, "dataSectionBytes": 182, "stringPoolBytes": 156 },
+      "after": { "moduleBytes": 4421, "dataSectionBytes": 94, "stringPoolBytes": 64, "stringPoolPruned": { "entries": 3, "bytes": 92 } },
+      "delta_module_bytes": -88,
+      "delta_data_section_bytes": -88,
+      "note": "the kept functions' trace names root; the dropped function's interned name prunes with its body"
+    },
+    "C_fully_live_control": {
+      "source": "one function mentions every literal — nothing to prune",
+      "before": { "moduleBytes": 4302, "dataSectionBytes": 141, "stringPoolBytes": 116 },
+      "after": { "moduleBytes": 4302, "dataSectionBytes": 141, "stringPoolBytes": 116 },
+      "delta_module_bytes": 0,
+      "delta_data_section_bytes": 0,
+      "note": "the byte-identity control: a fully-live pool's single run reproduces the unpruned blob exactly"
+    }
+  },
+  "law": "the walk is about reachability correctness (dropping what the program does not reach); the byte numbers are the record, not the objective"
+}

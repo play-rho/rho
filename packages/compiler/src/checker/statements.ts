@@ -998,11 +998,31 @@ return class extends Base {
         this.checkCompoundAssign(stmt, stmt.op, elem, valueType, stmt.value.span);
         return this.ctx.unit;
       }
+      // A user type's index write: the `Index` trait's `set` requirement,
+      // dispatched exactly like the written `t.set(i, v)` call — the mut
+      // place law already ran above (a `let` root refuses with the E0218
+      // voice), the frozen-region guard too, and the synthesized call carries
+      // the whole statement (the compound form's argument is the
+      // read-compute expression whose read is the impl's own `get` call), so
+      // the lowerer lowers one call and nothing else.
+      if (
+        objectType.kind === "struct" ||
+        objectType.kind === "enum" ||
+        objectType.kind === "prim"
+      ) {
+        const setSig = this.resolveIndexMethod(objectType, "set", stmt.target.index.span);
+        if (setSig !== undefined) {
+          this.checkUserIndexAssign(stmt, setSig, objectType);
+          return this.ctx.unit;
+        }
+      }
       if (objectType.kind !== "array") {
         const hint =
           objectType.kind === "map"
             ? "use m.set(k, v) to write a map entry"
-            : "only Array[T] and Bytes values support index assignment";
+            : (objectType.kind === "struct" || objectType.kind === "enum" || objectType.kind === "prim")
+              ? `write 'impl Index for ${typeName(objectType)}' with 'fn set(mut self, i: i32, v: Item)' to write through the index`
+              : "only Array[T] and Bytes values support index assignment";
         this.error(
           `cannot assign into a value of type '${typeName(objectType)}' by index; ${hint}`,
           stmt.target.object.span,
@@ -1723,6 +1743,17 @@ return class extends Base {
   checkFnBody(decl: FnDecl, sig: FnSignature): void {
     const prevModule = this.currentModule;
     this.currentModule = moduleOfName(sig.name);
+    // An impl method's body reads `Self` as its impl's target type — the
+    // receiver carries it. A trait's DEFAULT body (`fn toStr(self) -> string
+    // { ... }`) lands here through its synthesized impl-side method, and it
+    // is spelled against the trait's `Self`, so the body check answers the
+    // name the same way the signature registration did. (Generic instances
+    // set the type themselves around this call; the undefined guard keeps
+    // their answer.)
+    const prevSelf = this.currentSelfType;
+    if (this.currentSelfType === undefined && sig.isImplMethod === true && sig.params[0] !== undefined) {
+      this.currentSelfType = sig.params[0].type;
+    }
     this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [] };
     // The phase-2 slice-return law's seat: a slice-returning signature
     // opens the body law — every `return` of a slice value and the body's
@@ -1809,6 +1840,7 @@ return class extends Base {
     }
     this.fnCtx = undefined;
     this.currentModule = prevModule;
+    this.currentSelfType = prevSelf;
   }
 };
 }

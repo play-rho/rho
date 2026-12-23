@@ -1,0 +1,316 @@
+// title: std/docs — image tone tools, Porter-Duff and the canvas bridge
+//
+// The in-code pins for graphics/image's tone additions: the Gaussian's
+// constant law and recorded vectors, the levels/curves LUT cells, the
+// Porter-Duff corners and factors, and the canvas bridge's decode/encode
+// seam — every check a real computation held to the exact byte.
+
+import "graphics/image";
+import "std/test";
+
+fn sumOf(pixels: Bytes) -> i64 {
+  let mut acc: i64 = 0;
+  for i in 0..pixels.len() {
+    acc += pixels[i];
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let s = test.suite();
+
+  // --- blurGaussian: the constant law, bit for bit ---
+  let mut flat = image.newImage(6, 5);
+  let mut i = 0;
+  while i < 6 * 5 * 3 {
+    flat.pixels[i] = 100;
+    i += 1;
+  }
+  match image.blurGaussian(flat, 1.5) {
+    Result.Err(_) => {
+      test.isTrue(s, "gaussian constant refused", false);
+    },
+    Result.Ok(b) => {
+      test.eqI64(s, "gaussian constant keeps the bytes", 6 * 5 * 3 * 100i64, sumOf(b.pixels));
+    },
+  }
+  match image.blurGaussian(flat, 0.0) {
+    Result.Err(_) => {
+      test.isTrue(s, "gaussian refuses sigma 0", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "gaussian sigma 0 accepted", false);
+    },
+  }
+  match image.blurGaussian(flat, 0.0 - 1.0) {
+    Result.Err(_) => {
+      test.isTrue(s, "gaussian refuses negative sigma", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "gaussian negative sigma accepted", false);
+    },
+  }
+  match image.blurGaussian(flat, 100.001) {
+    Result.Err(_) => {
+      test.isTrue(s, "gaussian refuses sigma past the cap", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "gaussian oversize sigma accepted", false);
+    },
+  }
+
+  // A recorded vector: one bright pixel in a 5x1 image at sigma 1.0 —
+  // the fixed-point kernel's own answer, byte-pinned; the JS oracle in
+  // tools/std-tests-graphics2 mirrors the same integer walk (the ratio
+  // normalization, the drift on the center tap) and agrees byte for
+  // byte.
+  let mut spike = image.newImage(5, 1);
+  spike.pixels[6] = 255;
+  spike.pixels[7] = 255;
+  spike.pixels[8] = 255;
+  match image.blurGaussian(spike, 1.0) {
+    Result.Err(_) => {
+      test.isTrue(s, "gaussian spike refused", false);
+    },
+    Result.Ok(b) => {
+      test.eqI32(s, "gaussian spike at 0", 14, b.pixels[0]);
+      test.eqI32(s, "gaussian spike at 1", 62, b.pixels[3]);
+      test.eqI32(s, "gaussian spike at 2 (center)", 102, b.pixels[6]);
+      test.eqI32(s, "gaussian spike at 3", 62, b.pixels[9]);
+      test.eqI32(s, "gaussian spike at 4", 14, b.pixels[12]);
+    },
+  }
+
+  // --- levels: the identity and the window cells ---
+  let mut ramp = image.newImage(1, 2);
+  ramp.pixels[0] = 0;
+  ramp.pixels[1] = 0;
+  ramp.pixels[2] = 0;
+  ramp.pixels[3] = 255;
+  ramp.pixels[4] = 255;
+  ramp.pixels[5] = 255;
+  match image.levels(ramp, 0, 255, 1000, 0, 255) {
+    Result.Err(_) => {
+      test.isTrue(s, "levels identity refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "levels identity black", 0, out.pixels[0]);
+      test.eqI32(s, "levels identity white", 255, out.pixels[3]);
+    },
+  }
+  match image.levels(ramp, 0, 255, 1000, 51, 204) {
+    Result.Err(_) => {
+      test.isTrue(s, "levels window refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "levels window floor", 51, out.pixels[0]);
+      test.eqI32(s, "levels window ceiling", 204, out.pixels[3]);
+    },
+  }
+  match image.levels(ramp, 200, 100, 1000, 0, 255) {
+    Result.Err(_) => {
+      test.isTrue(s, "levels refuses blackIn >= whiteIn", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "levels inverted window accepted", false);
+    },
+  }
+  match image.levels(ramp, 0, 255, 0, 0, 255) {
+    Result.Err(_) => {
+      test.isTrue(s, "levels refuses gamma 0", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "levels gamma 0 accepted", false);
+    },
+  }
+
+  // --- curves: the identity, the midpoint cell, the refusals ---
+  let mut pts: Array[i32] = Array.new();
+  pts.push(0);
+  pts.push(0);
+  pts.push(255);
+  pts.push(255);
+  match image.curves(ramp, pts) {
+    Result.Err(_) => {
+      test.isTrue(s, "curves identity refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "curves identity black", 0, out.pixels[0]);
+      test.eqI32(s, "curves identity white", 255, out.pixels[3]);
+    },
+  }
+  let mut mid: Array[i32] = Array.new();
+  mid.push(0);
+  mid.push(0);
+  mid.push(128);
+  mid.push(64);
+  mid.push(255);
+  mid.push(255);
+  let mut gray = image.newImage(1, 1);
+  gray.pixels[0] = 64;
+  gray.pixels[1] = 64;
+  gray.pixels[2] = 64;
+  match image.curves(gray, mid) {
+    Result.Err(_) => {
+      test.isTrue(s, "curves midpoint refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "curves halfway cell", 32, out.pixels[0]);
+    },
+  }
+  let mut one: Array[i32] = Array.new();
+  one.push(0);
+  one.push(0);
+  match image.curves(gray, one) {
+    Result.Err(_) => {
+      test.isTrue(s, "curves refuses one point", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "curves one point accepted", false);
+    },
+  }
+  let mut dup: Array[i32] = Array.new();
+  dup.push(10);
+  dup.push(0);
+  dup.push(10);
+  dup.push(255);
+  match image.curves(gray, dup) {
+    Result.Err(_) => {
+      test.isTrue(s, "curves refuses a repeated input", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "curves repeated input accepted", false);
+    },
+  }
+
+  // --- Porter-Duff: the corners and the factor table ---
+  let mut opaqueRed = image.rgbaNew(1, 1);
+  opaqueRed.pixels[0] = 200;
+  opaqueRed.pixels[3] = 255;
+  let mut halfBlue = image.rgbaNew(1, 1);
+  halfBlue.pixels[2] = 120;
+  halfBlue.pixels[3] = 128;
+  match image.porterDuff(image.BlendOp.Src, opaqueRed, halfBlue) {
+    Result.Err(_) => {
+      test.isTrue(s, "pd src refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "pd src r", 200, out.pixels[0]);
+      test.eqI32(s, "pd src a", 255, out.pixels[3]);
+    },
+  }
+  match image.porterDuff(image.BlendOp.Clear, opaqueRed, halfBlue) {
+    Result.Err(_) => {
+      test.isTrue(s, "pd clear refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "pd clear a", 0, out.pixels[3]);
+    },
+  }
+  match image.porterDuff(image.BlendOp.Over, opaqueRed, halfBlue) {
+    Result.Err(_) => {
+      test.isTrue(s, "pd over refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "pd over opaque src r", 200, out.pixels[0]);
+      test.eqI32(s, "pd over opaque src a", 255, out.pixels[3]);
+    },
+  }
+  let mut halfA = image.rgbaNew(1, 1);
+  halfA.pixels[3] = 128;
+  let mut halfB = image.rgbaNew(1, 1);
+  halfB.pixels[3] = 128;
+  match image.porterDuff(image.BlendOp.Xor, halfA, halfB) {
+    Result.Err(_) => {
+      test.isTrue(s, "pd xor refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "pd xor of halves", 127, out.pixels[3]);
+    },
+  }
+  let mut clear2 = image.rgbaNew(1, 1);
+  match image.porterDuff(image.BlendOp.Out, opaqueRed, clear2) {
+    Result.Err(_) => {
+      test.isTrue(s, "pd out refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "pd out over transparent", 200, out.pixels[0]);
+    },
+  }
+  match image.porterDuff(image.BlendOp.Plus, halfBlue, halfBlue) {
+    Result.Err(_) => {
+      test.isTrue(s, "pd plus refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "pd plus saturates alpha", 255, out.pixels[3]);
+    },
+  }
+  let pm = image.premultiply(halfBlue);
+  test.eqI32(s, "premultiply scales to coverage", 60, pm.pixels[2]);
+  let upm = image.unpremultiply(pm);
+  test.eqI32(s, "unpremultiply round trip", 120, upm.pixels[2]);
+  let mut oddShape = image.rgbaNew(2, 1);
+  match image.porterDuff(image.BlendOp.Over, opaqueRed, oddShape) {
+    Result.Err(_) => {
+      test.isTrue(s, "pd refuses mismatched sizes", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "pd accepted mismatched sizes", false);
+    },
+  }
+
+  // --- the canvas bridge: decode seam and encode seam ---
+  let mut one = image.newImage(1, 1);
+  one.pixels[0] = 30;
+  one.pixels[1] = 60;
+  one.pixels[2] = 90;
+  let png = image.encodePng(one);
+  match image.rgbaForCanvas(png) {
+    Result.Err(_) => {
+      test.isTrue(s, "bridge decode refused a png", false);
+    },
+    Result.Ok(px) => {
+      test.eqI32(s, "bridge decode keeps red", 30, px.pixels[0]);
+      test.eqI32(s, "bridge decode is opaque", 255, px.pixels[3]);
+    },
+  }
+  match image.rgbaForCanvas(Bytes.new(4, 0)) {
+    Result.Err(_) => {
+      test.isTrue(s, "bridge names the host seam for other bytes", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "bridge accepted non-image bytes", false);
+    },
+  }
+  let mut win = image.rgbaNew(2, 2);
+  win.pixels[0] = 255;
+  win.pixels[3] = 255;
+  match image.pngFromCanvasView(win.pixels, 2, 2) {
+    Result.Err(_) => {
+      test.isTrue(s, "bridge encode refused", false);
+    },
+    Result.Ok(bytes) => match image.decodeRgba(bytes) {
+      Result.Err(_) => {
+        test.isTrue(s, "bridge encode does not decode", false);
+      },
+      Result.Ok(back) => {
+        test.eqI32(s, "bridge encode round trips alpha", 255, back.pixels[3]);
+        test.eqI32(s, "bridge encode round trips red", 255, back.pixels[0]);
+      },
+    },
+  }
+  match image.pngFromCanvasView(Bytes.new(4, 0), 2, 2) {
+    Result.Err(_) => {
+      test.isTrue(s, "bridge encode refuses a short window", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "bridge encode accepted a short window", false);
+    },
+  }
+
+  let code = test.exitCode(s);
+  if code != 0 {
+    println(test.report(s));
+  }
+  code
+}

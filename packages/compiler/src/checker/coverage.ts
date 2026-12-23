@@ -1,7 +1,7 @@
 // Pattern coverage analysis: unreachable arms, exhaustiveness and the joint matrix decision procedure — moved verbatim from checker.ts.
 
 import { BoolLitExpr } from "../ast.js";
-import { EnumDef, RhoType, StructDef } from "../types.js";
+import { EnumDef, RhoType, StructDef, typesEqual } from "../types.js";
 import { PatternInfo } from "./records.js";
 
 // ----------------------------------------------------------------------
@@ -128,6 +128,11 @@ export function foldCoverer(info: PatternInfo, type: RhoType, st: UnreachableSta
       if (topLevel && fieldFullyCovers(info, type)) st.sawColumnTotal = true;
       for (const alt of info.alts) foldCoverer(alt, type, st, false);
       return;
+    case "typedBind":
+      // A downcast arm constrains to one concrete type and never folds:
+      // impls outside the written set always exist, so the arm covers part
+      // of the domain only (the same law a literal arm folds under).
+      return;
     case "at":
       // The binding never constrains: the at-pattern covers exactly what its
       // sub-pattern covers, so the fold rides the inner shape (a top-level
@@ -184,6 +189,11 @@ export function unreachableByEarlier(info: PatternInfo, type: RhoType, st: Unrea
       // Only a wildcard coverer can take an or-target, and wildcards are
       // exactly `sawTopTotal`/`sawAltTotal`, checked before this point.
       return false;
+    case "typedBind":
+      // A downcast target is taken only by an earlier arm over the SAME
+      // concrete type; the fold never records typed arms (they constrain),
+      // so the conservative answer stands.
+      return false;
     case "at":
       // The at-target matches what its sub-pattern matches, so the earlier
       // arms answer the inner shape's question (a literal after `x @ 5`).
@@ -225,6 +235,11 @@ export function patternCovers(coverer: PatternInfo, target: PatternInfo, type: R
     case "slice":
       // Conservative: a slice coverer re-covers no other arm.
       return false;
+    case "typedBind":
+      // A downcast coverer re-covers only an arm over the same concrete
+      // type (the box holds exactly one value; two such arms answer the
+      // same question about it).
+      return target.kind === "typedBind" && typesEqual(coverer.type, target.type);
     case "lit":
       return target.kind === "lit" && coverer.key === target.key;
     case "range":
@@ -362,11 +377,17 @@ export function coversWholeType(info: PatternInfo, type: RhoType): boolean {
  * The scrutinee types the match machinery (and `if let` / `while let`)
  * accepts: the enum/struct/primitive shapes every pattern form reads, plus
  * `Array[T]` — the slice patterns' dynamic array shape (a `Slice[T]` or a
- * fixed array IS a struct, already inside the `struct` arm).
+ * fixed array IS a struct, already inside the `struct` arm) — and `dyn
+ * Trait`, the downcast form's scrutinee (its arms are typed bindings and
+ * the catch-all).
  */
 export function isMatchableScrutinee(type: RhoType): boolean {
   return (
-    type.kind === "enum" || type.kind === "struct" || type.kind === "prim" || type.kind === "array"
+    type.kind === "enum" ||
+    type.kind === "struct" ||
+    type.kind === "prim" ||
+    type.kind === "array" ||
+    type.kind === "dyn"
   );
 }
 
@@ -775,6 +796,9 @@ export function orBindings(info: PatternInfo): Map<string, RhoType> {
 export function collectBindings(info: PatternInfo, out: Map<string, RhoType>): void {
   switch (info.kind) {
     case "bind":
+      out.set(info.name, info.type);
+      return;
+    case "typedBind":
       out.set(info.name, info.type);
       return;
     case "variant":

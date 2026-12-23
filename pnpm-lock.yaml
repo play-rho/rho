@@ -133,6 +133,9 @@ importers:
       '@play-rho/lsp':
         specifier: workspace:^
         version: link:../lsp
+      '@play-rho/runtime':
+        specifier: workspace:^
+        version: link:../runtime
 
   packages/prettier-plugin-rho:
     dependencies:
@@ -270,6 +273,9 @@ importers:
       '@play-rho/playground':
         specifier: workspace:*
         version: link:../playground
+      '@play-rho/runtime':
+        specifier: workspace:*
+        version: link:../runtime
       '@play-rho/vite-plugin':
         specifier: workspace:*
         version: link:../vite-plugin

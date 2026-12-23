@@ -530,15 +530,16 @@ return class extends Base {
     // stores, the trap record's writer, the RC layer's own entry points,
     // and the seam's address primitive) resolves at a site inside the core
     // route — the runtime's own rho source — or at a WASI-seam site: the
-    // two std units whose sources declare preview1's fd and path functions
-    // (std/stream and std/fs; the seam units). Everywhere else
+    // std units whose sources declare the host seam's raw functions
+    // (std/stream and std/fs's fd and path functions, std/clock's blocking
+    // wait, std/net's socket spans; the seam units). Everywhere else
     // there is no user-surface twin to name: these are implementer
     // primitives, the vocabulary the bootstrap core and the seam units are
     // spelled over, and the refusal is the plain unknown-name voice with
     // the route named.
     if (CORE_ONLY_PRIMITIVES.has(name) && !this.isCoreSite(expr.span) && !this.isSeamSite(expr.span)) {
       this.error(
-        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/) and the WASI seam units (std/stream, std/fs)`,
+        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/) and the WASI seam units (std/stream, std/fs, std/clock, std/net)`,
         expr.callee.span,
         "E0205",
       );
@@ -613,6 +614,8 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "atomic_region_base", isMethod: false });
         return this.ctx.i32;
       }
+      case "atomic_load_i8":
+      case "atomic_load_i16":
       case "atomic_load_i32":
       case "atomic_load_i64":
       case "atomic_add_i32":
@@ -628,7 +631,7 @@ return class extends Base {
       case "atomic_xchg_i32":
       case "atomic_xchg_i64": {
         const is64 = name.endsWith("_i64");
-        const expect = name === "atomic_load_i32" || name === "atomic_load_i64" ? 1 : 2;
+        const expect = name.startsWith("atomic_load") ? 1 : 2;
         if (expr.args.length !== expect) {
           this.error(`${name} expects ${expect} argument${expect === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
@@ -643,6 +646,8 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return valType;
       }
+      case "atomic_store_i8":
+      case "atomic_store_i16":
       case "atomic_store_i32":
       case "atomic_store_i64": {
         const is64 = name.endsWith("_i64");

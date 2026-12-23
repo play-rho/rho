@@ -540,7 +540,7 @@ describe("indexing: rejected shapes", () => {
   it("only Array and Bytes are indexable: scalars, tuples and structs are named", () => {
     mustFail(
       "fn main() { let x = 5; let _ = x[0]; }",
-      "cannot index a value of type 'i32'; only Array[T] and Bytes values can be indexed",
+      "cannot index a value of type 'i32'; write 'impl Index for i32' with 'fn get(self, i: i32) -> Item' to index it",
     );
     mustFail(
       "fn main() { let t = (1, 2); let _ = t[0]; }",
@@ -548,7 +548,7 @@ describe("indexing: rejected shapes", () => {
     );
     mustFail(
       "struct P { x: i32 } fn main() { let p = P { x: 1 }; let _ = p[0]; }",
-      "cannot index a value of type 'P'; only Array[T] and Bytes values can be indexed",
+      "cannot index a value of type 'P'; write 'impl Index for P' with 'fn get(self, i: i32) -> Item' to index it",
     );
   });
 

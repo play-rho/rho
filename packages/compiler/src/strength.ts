@@ -75,16 +75,16 @@ const STRIDE_OF: ReadonlyMap<string, number> = new Map([
   ["rho_array_set1", 1],
   ["rho_bytes_get", 1],
   ["rho_bytes_set", 1],
-  // SIMD windows: array windows step 4 elements per induction step; the
-  // Bytes twins index bytes directly (stride 1).
-  ["rho_simd_load_f32x4", 4],
-  ["rho_simd_store_f32x4", 4],
-  ["rho_simd_load_i32x4", 4],
-  ["rho_simd_store_i32x4", 4],
-  ["rho_simd_bytes_load_f32x4", 1],
-  ["rho_simd_bytes_store_f32x4", 1],
-  ["rho_simd_bytes_load_i32x4", 1],
-  ["rho_simd_bytes_store_i32x4", 1],
+  // SIMD windows: the 4-byte-slot arrays step 4 elements per induction
+  // step, the 8-byte-slot arrays step 2; the Bytes twins index bytes
+  // directly (stride 1), as do the extended loads.
+  ...["f32x4", "i32x4"].flatMap((l) => [[`rho_simd_load_${l}`, 4], [`rho_simd_store_${l}`, 4]] as [string, number][]),
+  ...["f64x2", "i64x2"].flatMap((l) => [[`rho_simd_load_${l}`, 8], [`rho_simd_store_${l}`, 8]] as [string, number][]),
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
+    [`rho_simd_bytes_load_${l}`, 1],
+    [`rho_simd_bytes_store_${l}`, 1],
+  ] as [string, number][]),
+  ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => [`rho_simd_bytes_load_${e}`, 1] as [string, number]),
 ]);
 
 /** The slot stride of an element-access call, or undefined for other calls. */

@@ -32,6 +32,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { resolvedStdDependency, withBuiltinStd, withBuiltinPackages } from "@play-rho/cli/std";
+import { isBuildTargetName } from "@play-rho/compiler";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 
@@ -307,6 +308,67 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
 
   visit(dir, root);
   return scopes;
+}
+
+/**
+ * The build target the manifest above `filePath` names (`[host] target =
+ * "browser"`), or null when no manifest answers, the table is absent, or the
+ * spelling is anything the scanner cannot read. The same strict line scanner
+ * the dependency walk runs, held to the same law: never accept what the CLI
+ * would reject — a value outside the compiler's target vocabulary reads as
+ * null here (the CLI reports it precisely), and the analysis selects against
+ * the default target, the same default the CLI's build without the table
+ * compiles under.
+ */
+export function manifestTargetFor(filePath: string): string | null {
+  let manifestPath: string | null = null;
+  let dir = dirname(filePath);
+  for (;;) {
+    const candidate = join(dir, "rho.toml");
+    let isFile = false;
+    try {
+      isFile = statSync(candidate).isFile();
+    } catch {
+      isFile = false;
+    }
+    if (isFile) {
+      manifestPath = candidate;
+      break;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  if (manifestPath === null) return null;
+  let text: string;
+  try {
+    text = readFileSync(manifestPath, "utf8");
+  } catch {
+    return null;
+  }
+  let current = "";
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = trimComment(rawLine);
+    if (line === "") continue;
+    if (line.startsWith("[")) {
+      const end = line.indexOf("]");
+      if (end === -1) return null;
+      const name = line.slice(1, end).trim();
+      if (!BARE_KEY.test(name)) return null;
+      current = name;
+      continue;
+    }
+    if (current !== "host") continue;
+    const eq = line.indexOf("=");
+    if (eq === -1) return null;
+    const key = line.slice(0, eq).trim();
+    if (!BARE_KEY.test(key)) return null;
+    if (key !== "target") continue;
+    const scanned = scanString(line.slice(eq + 1).trim());
+    if (scanned === null || (scanned.tail !== "" && !scanned.tail.startsWith("#"))) return null;
+    return isBuildTargetName(scanned.value) ? scanned.value : null;
+  }
+  return null;
 }
 
 /**

@@ -6,8 +6,9 @@ sequence, the freeze criterion and the stability statement. This document
 extends the laws that already
 existed in code — the compiler's `VERSION` as the single source of truth
 (`packages/compiler/src/index.ts`, pinned across packages by
-`tools/versions.test.mjs`), the `rho_abi` format version
-(`RHO_ABI_VERSION`, enforced by the reader and the mismatch tests), the
+`tools/versions.test.mjs`), the `rho_abi` format pair
+(`RHO_ABI_MAJOR`/`RHO_ABI_MINOR` in the section's prologue, enforced by
+the reader and the mismatch tests), the
 packages law's one-version-per-package rule (a module's version is its
 package's `[package]` version, pinned by `tools/versions.test.mjs` and
 `tools/packages.test.mjs`) and the diagnostics code allocation
@@ -17,12 +18,15 @@ into one written policy.
 ## The pre-publication clause
 
 Nothing is on the npm registry yet. Every number below is therefore
-**pre-publication**: `0.1.0` across the ten packages, ABI format version
-3. The first published release fixes both anchors, and from that moment
-the laws in this document bind in full. Before publication the ABI version
-still moves when the layout changes (v1 gained the composite boundary
-kinds, v2 added the parameter source names, v3 recorded the Option/Result
-slot offsets) — there is no published module
+**pre-publication**: `0.1.0` across the ten packages, ABI pair 1.3 (the
+numbering restarted at 1.0 when the section gained its record grammar —
+the pre-grammar counter's 1..8 are history; the additions since ride
+minors: 1.1 the panic-hook and variadic-exports records, 1.2 the VALUE
+alphabet's growth, 1.3 the link and core records — spec/abi.md chapter
+1's frozen law). The first published release fixes both anchors, and from
+that moment
+the laws in this document bind in full. Before publication the ABI pair
+still moves when an addition lands — there is no published module
 for a renumber to strand, so no migration shims are needed, and the
 development numbering lives only in this repository's history. Publication
 changes the cost: a bump becomes a promise kept or broken against real
@@ -87,7 +91,7 @@ fix.
 
 0.1.0 is the first published line, and it fixes the anchors the
 pre-publication clause left floating: the toolchain's `0.1.0` becomes the
-published version, ABI format version 3 is the first published ABI, and
+published version, ABI pair 1.3 is the first published ABI, and
 the std units' development numbers become their binding semver (the
 section below).
 
@@ -199,40 +203,39 @@ post-1.0 meaning; under 0.x, read "major" as "minor".
 ## The ABI format version
 
 The `rho_abi` custom section is the module-and-glue contract, and its
-format version is a **separate counter from the package version** — a
-package minor may ship an additive ABI change (a new VALUE kind appended),
-while an incompatible layout change must bump `RHO_ABI_VERSION`. The law,
-now that v7 exists (v2 added the parameter source names; v3 recorded the
-Option/Result slot offsets — the packed enum variant makes a payload
-slot's offset width-dependent, so the offsets are recorded in the
-descriptors and never recomputed; v4 added the export parameters' trailing
-defaults; v5 added the module's wasm feature set; v6 added its capability
-set; v7 appended the exported-type table after the import table — the
-`#[export]` law's shape records; v1 carried kinds
-only):
+format version — the prologue's `abiMajor.abiMinor` pair — is a **separate
+counter from the package version**. The numbering restarted at 1.0 when
+the section gained its record grammar (the pre-grammar counter's 1..8 are
+history), and the law is frozen at spec/abi.md chapter 1: an addition to
+the section bumps `RHO_ABI_MINOR` and never refuses a reader at run time;
+an incompatible change — the prologue, the record header, the meaning of
+a known kind, a core calling-convention rule — bumps `RHO_ABI_MAJOR` and
+refuses at load, naming both numbers and the fix. The additions so far:
+1.1 the panic-hook and variadic-exports records, 1.2 the VALUE-kind
+alphabet's growth (the tuple and the table-backed collections), 1.3 the
+link and core records — the self-description every `rho build --lib`
+module carries of its doors and its core requirements.
 
-- The version bumps when the section's layout or the meaning of anything
-  in it changes incompatibly: a VALUE encoding, an export-kind semantic, a
-  field's offset rule, the section header, and — the law the v7 append rode
-  — any extension that moves the payload's end, which an old reader reads
-  as trailing bytes and refuses (spec/abi.md's reading law). Additive
-  extensions an old reader genuinely passes over — a new name riding a
-  count-driven list (the feature set, the capability list), a new entry a
-  table's own count carries — may ride a package minor instead.
-- The reader refuses loudly rather than guesses: a module whose section
-  names a version this reader does not implement, or a malformed one, is
-  rejected (`RhoAbiMismatch` from the glue, a refusal from the compiler's
-  reader) — never reinterpreted. Pinned by
-  `tools/reliability.test.mjs`'s ABI-mismatch tests and the compiler's
+- The major bumps when the section's layout or the meaning of anything in
+  it changes incompatibly: a VALUE encoding, an export-kind semantic, a
+  field's offset rule, the prologue, the record header. An addition — a
+  new record kind, a new pool node kind, a new VALUE kind — rides the
+  minor: an older reader skips what it does not know (the reading law,
+  spec/abi.md chapter 2).
+- The reader refuses loudly rather than guesses: a module whose prologue
+  names a major this reader does not implement, or a malformed section,
+  is rejected (`RhoAbiMismatch` from the glue, a refusal from the
+  compiler's reader) — never reinterpreted. A higher minor loads. Pinned
+  by `tools/reliability.test.mjs`'s ABI-mismatch tests and the compiler's
   `abi.test.ts`.
-- The generated declarations and glue carry the version they were
-  generated from, and `rho build --lib` writes it into the artifact set's
+- The generated declarations and glue carry the pair they were generated
+  from, and `rho build --lib` writes it into the artifact set's
   `package.json` (`rho.abi`), so a mismatched module/glue pair is caught
-  at instantiation, not in production.
-- Before publication this counter moves freely with the layout; after
-  publication it moves only when a *published* ABI changes incompatibly —
-  the same sentence the changelog has carried since the reset to the
-  published numbering.
+  at the build-time gate and at instantiation, not in production — the
+  one place a minor refuses.
+- Before publication this pair moves freely with the section; after
+  publication it moves only when a *published* ABI changes — an addition
+  on the minor, an incompatibility on the major.
 
 ## The standard library's packages
 

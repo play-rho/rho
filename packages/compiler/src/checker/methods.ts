@@ -48,11 +48,9 @@ import { BuiltinCallInfo } from "./records.js";
 import {
   CHECKED_ARITH_OPS,
   CheckedArithOp,
-  F32X4_V128_METHODS,
   FLOAT_CLASS_OPS,
   FLOAT_MATH_OPS,
   FloatMathOp,
-  I32X4_V128_METHODS,
   INT_BIT_METHODS,
   MUTATING_BUILTIN_METHODS,
   RETIRED_UNSIGNED_METHODS,
@@ -60,8 +58,14 @@ import {
   SIMD_BYTES_METHODS,
   SIMD_SLICE_METHODS,
   SIMD_SPLAT_METHODS,
+  SIMD_V128_METHODS,
   laneIndexOf,
+  shuffleLanesOf,
+  simdArrayElemOf,
+  simdScalarTypeOf,
+  simdWindowOf,
 } from "./surfaces.js";
+import { simdLaneCount } from "../types.js";
 
 export function WithMethods<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -374,15 +378,17 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "array_truncate", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.unit;
       }
-      // SIMD window load/store over Array[f32] and Array[i32]: the element
-      // index selects a 4-element (16-byte) window. Bounds-checked like
-      // element access with the window's width (`i + 4 <= len`), and the
-      // ordinary range analysis elides the check where a loop proves it.
+      // SIMD window load/store over the array families: the element index
+      // selects the family's own window (4 elements = 16 bytes for f32x4/
+      // i32x4, 2 elements = 16 bytes for f64x2/i64x2). Bounds-checked like
+      // element access with the window's width (`i + 4 <= len` or
+      // `i + 2 <= len`), and the ordinary range analysis elides the check
+      // where a loop proves it.
       if (SIMD_ARRAY_METHODS.has(methodName)) {
         if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_ARRAY_METHODS.get(methodName)!;
         const elem = recvType.elem;
-        const wantElem = shape.lanes === "f32x4" ? "f32" : "i32";
+        const wantElem = simdArrayElemOf(shape.lanes)!;
         if (elem.kind !== "prim" || elem.name !== wantElem) {
           this.error(
             `SIMD method '${methodName}' is only defined on Array[${wantElem}], found '${typeName(recvType)}'`,
@@ -479,8 +485,11 @@ return class extends Base {
         return this.ctx.i32;
       }
       // SIMD window load/store over Bytes: the BYTE index selects a 16-byte
-      // window of four f32 or four i32 lanes. Bounds-checked like byte
-      // access with the window's width (`b + 16 <= len`).
+      // window (the sixteen bytes reinterpret as any lane family's lanes —
+      // four f32, four i32, two f64, two i64, eight i16, sixteen i8), and
+      // the extended loads read an 8-byte window sign/zero-extended into
+      // the wide lanes. Bounds-checked like byte access with the window's
+      // width (`b + 16 <= len`, or `b + 8 <= len` for the extended loads).
       if (SIMD_BYTES_METHODS.has(methodName)) {
         if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_BYTES_METHODS.get(methodName)!;
@@ -505,7 +514,14 @@ return class extends Base {
           this.builtinCalls.set(expr, { kind: "simd_store", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "bytes_unchecked" : "bytes" });
           return this.ctx.unit;
         }
-        this.builtinCalls.set(expr, { kind: "simd_load", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "bytes_unchecked" : "bytes" });
+        const loadCall: BuiltinCallInfo = {
+          kind: "simd_load",
+          isMethod: true,
+          simdLanes: shape.lanes,
+          simdOver: shape.unchecked ? "bytes_unchecked" : "bytes",
+        };
+        if (shape.ext !== undefined) loadCall.simdExt = shape.ext;
+        this.builtinCalls.set(expr, loadCall);
         return this.ctx.v128;
       }
     }
@@ -548,24 +564,37 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "slice_set_unchecked", isMethod: true, typeArgs: [elem] });
         return this.ctx.unit;
       }
-      // SIMD window load/store over a slice view: the ELEMENT index of a
-      // Slice[f32]/Slice[i32] selects a 4-element window, the byte index of
-      // a Slice[byte] a 16-byte window — the same window width per carrier
-      // the array and Bytes surfaces check. Bounds-checked like element
-      // access with the window's width, against the view's own length; the
-      // explicit Unchecked spellings skip the view's check and nothing else
-      // (the owner array's header stays the truth about the region's life).
+      // SIMD window load/store over a slice view: the ELEMENT index of an
+      // element view selects the family's own window (4 elements for
+      // f32x4/i32x4, 2 for f64x2/i64x2), the byte index of a `Slice[byte]`
+      // a 16-byte window — every family's reinterprets included, the Bytes
+      // twin's law — plus the byte view's extended loads. Bounds-checked
+      // like element access with the window's width, against the view's own
+      // length; the explicit Unchecked spellings skip the view's check and
+      // nothing else (the owner array's header stays the truth about the
+      // region's life).
       if (SIMD_SLICE_METHODS.has(methodName)) {
         if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_SLICE_METHODS.get(methodName)!;
         // The carrier law: an element view answers only its own element's
-        // lane family; a byte view carries both (the Bytes window's law —
-        // the 16 bytes reinterpret as either lane family).
-        const wantElem = shape.lanes === "f32x4" ? "f32" : "i32";
+        // lane family (the extended loads are byte-view-only — they
+        // reinterpret an 8-byte window, not the element's own window); a
+        // byte view carries every family (the Bytes window's law — the 16
+        // bytes reinterpret as any family's lanes).
+        const wantElem = simdArrayElemOf(shape.lanes);
         const byteView = elem.kind === "prim" && elem.name === "byte";
-        if (!byteView && !(elem.kind === "prim" && elem.name === wantElem)) {
+        if (!byteView && (wantElem === undefined || !(elem.kind === "prim" && elem.name === wantElem))) {
           this.error(
-            `SIMD method '${methodName}' is only defined on Slice[${wantElem}] (and on Slice[byte], which reinterprets either family), found '${typeName(recvType)}'`,
+            `SIMD method '${methodName}' is only defined on Slice[${wantElem ?? "byte"}] (and on Slice[byte], which reinterprets every lane family), found '${typeName(recvType)}'`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        if (shape.ext !== undefined && !byteView) {
+          this.error(
+            `SIMD method '${methodName}' is only defined on Slice[byte] (the extended loads reinterpret an 8-byte window), found '${typeName(recvType)}'`,
             expr.span,
             "E0206",
           );
@@ -593,7 +622,15 @@ return class extends Base {
           this.builtinCalls.set(expr, { kind: "simd_store", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "slice_unchecked" : "slice", typeArgs: [elem] });
           return this.ctx.unit;
         }
-        this.builtinCalls.set(expr, { kind: "simd_load", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "slice_unchecked" : "slice", typeArgs: [elem] });
+        const sliceLoad: BuiltinCallInfo = {
+          kind: "simd_load",
+          isMethod: true,
+          simdLanes: shape.lanes,
+          simdOver: shape.unchecked ? "slice_unchecked" : "slice",
+          typeArgs: [elem],
+        };
+        if (shape.ext !== undefined) sliceLoad.simdExt = shape.ext;
+        this.builtinCalls.set(expr, sliceLoad);
         return this.ctx.v128;
       }
     }
@@ -926,19 +963,24 @@ return class extends Base {
 
     // The SIMD surface (see SimdOp for the laws each name pins). Every method
     // is a compile-to-one-instruction intrinsic over v128 locals; the lane
-    // index of an extract/replace must be a compile-time literal 0..3 because
-    // the wasm instruction carries it as an immediate.
+    // index of an extract/replace must be a compile-time literal within the
+    // family's lane count because the wasm instruction carries it as an
+    // immediate, and the shuffle's sixteen indices must be literals 0..31.
     if (recvType.kind === "prim" && recvType.name === "v128") {
-      const f32Op = F32X4_V128_METHODS.get(methodName);
-      const i32Op = f32Op === undefined ? I32X4_V128_METHODS.get(methodName) : undefined;
-      const op = f32Op ?? i32Op;
-      if (op !== undefined) {
+      const shape = SIMD_V128_METHODS.get(methodName);
+      if (shape !== undefined) {
         if (this.simdGateFired(methodName, expr)) return { kind: "error" };
-        const lanes: SimdLanes = f32Op !== undefined ? "f32x4" : "i32x4";
-        const isExtract = op === "f32x4ExtractLane" || op === "i32x4ExtractLane";
-        const isReplace = op === "f32x4ReplaceLane" || op === "i32x4ReplaceLane";
-        const binary = !(isExtract || isReplace || op === "f32x4Abs" || op === "f32x4Neg" || op === "f32x4Sqrt");
-        const wantArgs = isReplace ? 2 : isExtract ? 1 : binary ? 1 : 0;
+        const { op, lanes, kind } = shape;
+        const scalar = simdScalarTypeOf(lanes);
+        const scalarCtx =
+          scalar === "f32" ? this.ctx.f32 : scalar === "f64" ? this.ctx.f64 : scalar === "i64" ? this.ctx.i64 : this.ctx.i32;
+        const wantArgs =
+          kind === "replace" ? 2
+            : kind === "select" ? 2
+              : kind === "shuffle" ? 17
+                : kind === "bin" || kind === "shift" ? 1
+                  : kind === "extract" ? 1
+                    : 0;
         if (expr.args.length !== wantArgs) {
           this.error(
             `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
@@ -949,48 +991,95 @@ return class extends Base {
           return { kind: "error" };
         }
         let lane: number | undefined = undefined;
-        if (binary) {
+        let shuffleLanes: number[] | undefined = undefined;
+        if (kind === "bin") {
           const at = this.checkExpr(expr.args[0]!, this.ctx.v128);
           this.unify(at, this.ctx.v128, expr.args[0]!.span, `SIMD method '${methodName}' argument`);
-        } else if (isExtract || isReplace) {
-          // The lane comes first (it reads as the selector); extract's value
-          // argument stays i32/f32 per family.
-          lane = laneIndexOf(expr.args[0]!);
-          if (lane === undefined) {
+        } else if (kind === "shift") {
+          // The count is an i32 operand: the instruction wraps it modulo the
+          // lane width exactly like the scalar shifts.
+          const ct = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(ct, this.ctx.i32, expr.args[0]!.span, `SIMD method '${methodName}' count`);
+        } else if (kind === "select") {
+          // bitselect: (a, b, mask) — receiver a, then b, then the mask.
+          for (const argIndex of [0, 1]) {
+            const at = this.checkExpr(expr.args[argIndex]!, this.ctx.v128);
+            this.unify(at, this.ctx.v128, expr.args[argIndex]!.span, `SIMD method '${methodName}' argument`);
+          }
+        } else if (kind === "shuffle") {
+          // The second operand comes first (the receiver is the first
+          // source), then the sixteen indices: compile-time literals 0..31
+          // (0..15 read the receiver's bytes, 16..31 the argument's); the
+          // wasm instruction carries them as sixteen immediate bytes.
+          shuffleLanes = shuffleLanesOf(expr.args);
+          if (shuffleLanes === undefined) {
             this.error(
-              `SIMD method '${methodName}' needs a compile-time lane index literal in 0..3 as its first argument`,
+              `SIMD method '${methodName}' needs a V128 argument and then sixteen compile-time integer literals in 0..31`,
+              expr.span,
+              "E0206",
+            );
+          }
+          const bt = this.checkExpr(expr.args[0]!, this.ctx.v128);
+          this.unify(bt, this.ctx.v128, expr.args[0]!.span, `SIMD method '${methodName}' argument`);
+          for (let ai = 1; ai < expr.args.length; ai++) {
+            const a = expr.args[ai]!;
+            const it = this.checkExpr(a, this.ctx.i32);
+            this.unify(it, this.ctx.i32, a.span, "SIMD shuffle lane index");
+          }
+        } else if (kind === "extract") {
+          // The lane comes first (it reads as the selector); the read
+          // answers the family's scalar — signed or zero-extended on
+          // i8x16/i16x8.
+          lane = laneIndexOf(expr.args[0]!, lanes);
+          if (lane === undefined) {
+            const bound = simdLaneCount(lanes) - 1;
+            this.error(
+              `SIMD method '${methodName}' needs a compile-time lane index literal in 0..${bound} as its first argument`,
               expr.args[0]!.span,
               "E0206",
             );
           }
-          if (isExtract) {
-            const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-            this.unify(it, this.ctx.i32, expr.args[0]!.span, "SIMD lane index");
-          } else {
-            const vt = this.checkExpr(expr.args[1]!, lanes === "f32x4" ? this.ctx.f32 : this.ctx.i32);
-            this.unify(vt, lanes === "f32x4" ? this.ctx.f32 : this.ctx.i32, expr.args[1]!.span, "SIMD lane value");
+          const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(it, this.ctx.i32, expr.args[0]!.span, "SIMD lane index");
+        } else if (kind === "replace") {
+          lane = laneIndexOf(expr.args[0]!, lanes);
+          if (lane === undefined) {
+            const bound = simdLaneCount(lanes) - 1;
+            this.error(
+              `SIMD method '${methodName}' needs a compile-time lane index literal in 0..${bound} as its first argument`,
+              expr.args[0]!.span,
+              "E0206",
+            );
           }
+          const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(it, this.ctx.i32, expr.args[0]!.span, "SIMD lane index");
+          const vt = this.checkExpr(expr.args[1]!, scalarCtx);
+          this.unify(vt, scalarCtx, expr.args[1]!.span, "SIMD lane value");
         }
         const call: BuiltinCallInfo = { kind: "simd", isMethod: true, simdOp: op, simdLanes: lanes };
-        if ((isExtract || isReplace) && lane !== undefined) call.simdLane = lane;
+        if ((kind === "extract" || kind === "replace") && lane !== undefined) call.simdLane = lane;
+        if (shuffleLanes !== undefined) call.simdShuffleLanes = shuffleLanes;
         this.builtinCalls.set(expr, call);
-        return isExtract ? (lanes === "f32x4" ? this.ctx.f32 : this.ctx.i32) : this.ctx.v128;
+        if (kind === "extract") return scalarCtx;
+        return this.ctx.v128;
       }
     }
 
-    // The splats: `(x).f32x4Splat()` on f32, `(x).i32x4Splat()` on i32 — the
-    // scalar-to-vector constructors. There are no V128 literals or patterns.
+    // The splats: `(x).f32x4Splat()` on f32, `(x).i32x4Splat()` on i32, the
+    // f64x2/i64x2 twins on f64/i64, and the narrow splats i16x8Splat()/
+    // i8x16Splat() on i32 (the lane takes the scalar's low 16 / 8 bits) —
+    // the scalar-to-vector constructors. There are no V128 literals or
+    // patterns.
     if (
       recvType.kind === "prim" &&
-      (recvType.name === "f32" || recvType.name === "i32") &&
+      (recvType.name === "f32" || recvType.name === "i32" || recvType.name === "f64" || recvType.name === "i64") &&
       SIMD_SPLAT_METHODS.has(methodName)
     ) {
       if (this.simdGateFired(methodName, expr)) return { kind: "error" };
       const splat = SIMD_SPLAT_METHODS.get(methodName)!;
-      const lanesOfReceiver = recvType.name === "f32" ? "f32x4" : "i32x4";
-      if (splat.lanes !== lanesOfReceiver) {
+      if (splat.recv !== recvType.name) {
         this.error(
-          `SIMD method '${methodName}' is not defined on '${typeName(recvType)}'; the ${lanesOfReceiver} splat is the receiver's own family`,
+          `SIMD method '${methodName}' is not defined on '${typeName(recvType)}'; the ${splat.lanes} splat takes an ${splat.recv} receiver`,
           expr.span,
           "E0206",
         );
@@ -1875,7 +1964,16 @@ return class extends Base {
     // by — the mutation lands in the payload object the box still holds, so
     // a fresh temporary's box would die at the statement's end and the
     // mutation with it).
-    const returnType = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+    // The boxed-result object form: a requirement answering the plain
+    // `Self` gives the call the trait's own object type — the vtable entry's
+    // thunk calls the impl method (which answers the concrete type) and
+    // boxes the answer into a fresh `dyn Trait`.
+    const boxesSelf = req.returnType?.kind === "NamedType" && req.returnType.name === "Self";
+    const returnType = boxesSelf
+      ? this.ctx.internDyn(recvType.traitName)
+      : req.returnType
+        ? this.resolveTypeExpr(req.returnType)
+        : this.ctx.unit;
     let mutDispatch: boolean | undefined;
     if (req.params[0]?.mutSelf === true) {
       const placeError = this.mutReceiverPlaceError(callee.object, req.name);
@@ -1891,6 +1989,7 @@ return class extends Base {
       paramTypes,
       returnType,
       ...(mutDispatch !== undefined ? { mutDispatch } : {}),
+      ...(boxesSelf ? { boxesSelf: true as const } : {}),
     });
     return returnType;
   }

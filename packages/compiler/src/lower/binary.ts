@@ -17,7 +17,9 @@ import {
 import {
   RhoType,
   StructDef,
+  ValueStructMember,
   WasmVal,
+  inlineEnumMembers,
   isHeap,
   isSlice,
   valueStructMembers,
@@ -372,14 +374,16 @@ return class extends Base {
 
   /**
    * Member-wise equality of two INLINE GROUP values (a value struct or fixed
-   * array stored in an array slot — `emitElemEqCompare`'s group case): one
-   * `groupGet` pair per flat member and a scalar compare each, folded with
-   * the same and-chain the tuple compare runs. A value struct carries no
-   * heap members, so every pair is one binop — no RC law rides the walk, and
-   * both sides are read in place (no copies move).
+   * array stored in an array slot, or an inline enum — its tag word plus
+   * payload words — `emitElemEqCompare`'s group case): one `groupGet` pair
+   * per flat member and a scalar compare each, folded with the same
+   * and-chain the tuple compare runs. A group carries no heap members, so
+   * every pair is one binop — no RC law rides the walk, and both sides are
+   * read in place (no copies move). `all` is the group's own flat member
+   * list (`valueStructMembers` or `inlineEnumMembers` — one shape both
+   * group kinds share).
    */
-  emitGroupCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void {
-    const all = valueStructMembers(def);
+  emitGroupCompare(lhs: IrLocal, rhs: IrLocal, all: ValueStructMember[], dst: IrLocal): void {
     let started = false;
     for (let k = 0; k < all.length; k++) {
       const m = all[k]!;
@@ -457,7 +461,16 @@ return class extends Base {
       // array slot): member-wise group reads — no heap members exist in a
       // value struct, so every pair is a plain scalar compare folded with
       // the and-chain.
-      this.emitGroupCompare(l, r, t.def, dst);
+      this.emitGroupCompare(l, r, valueStructMembers(t.def), dst);
+      return;
+    }
+    if (t.kind === "enum" && t.def.inline === true) {
+      // An inline-enum element compares member-wise: the tag word (member 0)
+      // plus the payload words — the same flat list the group array's buffer
+      // laid the elements out at, one scalar compare per member, no impl
+      // dispatch (the checker's eligibility walk guarantees every member is
+      // a scalar or a nested group).
+      this.emitGroupCompare(l, r, inlineEnumMembers(t.def), dst);
       return;
     }
     const wasm = wasmOf(t);
@@ -978,6 +991,22 @@ return class extends Base {
 
   /** `expr as T`: evaluate the operand, then convert it into `dst`. */
   lowerCast(expr: CastExpr, dst: IrLocal | undefined): void {
+    // A conversion the project provides (`impl From[S] for T` for `as`,
+    // `impl TryFrom[S] for T` answering `Result[T, E]` for `as?`): the plain
+    // call the impl's method is, the operand its one argument. The RC
+    // discipline is the ordinary call's — a heap operand moves into the
+    // conversion, the reference dups when the operand is used again.
+    const convFn = this.check.castCalls.get(expr);
+    if (convFn !== undefined) {
+      const arg = this.evalToTemp(expr.expr, "castArg");
+      if (arg === undefined) return;
+      if (dst !== undefined && dst.wasm !== "none") {
+        this.emit({ k: "call", dst: dst.index, func: convFn, args: [arg.index], span: expr.span });
+      } else {
+        this.emit({ k: "call", func: convFn, args: [arg.index], span: expr.span });
+      }
+      return;
+    }
     if (dst === undefined) {
       this.evalExpr(expr.expr, undefined);
       return;
@@ -1007,6 +1036,19 @@ return class extends Base {
   emitConstI32(value: number, label: string): IrLocal {
     const t = this.newTemp(I32_TYPE, label);
     this.emit({ k: "const", dst: t.index, wasm: "i32", value });
+    return t;
+  }
+
+  /**
+   * An i32 const whose value is a funcref-table slot: a vtable-compare arm
+   * (the downcast match's and the dyn-to-dyn upcast's slot identity). The
+   * slot rides the const as `slotRef`, so the emitter's table compaction
+   * keeps it and rewrites the value to the final numbering — the box's +12
+   * word was stored through the same remap.
+   */
+  emitVtableSlotConst(slot: number, label: string): IrLocal {
+    const t = this.newTemp(I32_TYPE, label);
+    this.emit({ k: "const", dst: t.index, wasm: "i32", value: slot, slotRef: slot });
     return t;
   }
 

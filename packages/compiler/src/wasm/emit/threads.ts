@@ -68,7 +68,9 @@ export function writeWasmImport(payload: ByteWriter, imp: WasmImport): void {
  * The threads build's shared region: reserved below the heap start,
  * 8-aligned, zero-initialized like every static region (see
  * SHARED_REGION_BYTES for the law). Answers the base address; the caller
- * moves `heapStart` up by the region's size.
+ * moves `heapStart` up by the region's size —
+ * `EmitOptions.sharedRegionBytes` when the build spells one, the default
+ * constant otherwise.
  */
 export function reserveSharedRegion(heapStart: number): number {
   return (heapStart + 7) & -8;

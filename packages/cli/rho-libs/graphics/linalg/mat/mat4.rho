@@ -76,6 +76,69 @@ impl Eq for Mat4[T] {
 /// The Mat4 methods: the three application shapes (full, point, direction),
 /// the determinant, the transpose, the exact algebraic inverse and the
 /// linear part's read.
+/// The index surface: `m[i]` reads element `i` of the matrix flattened in
+/// ROW-MAJOR order — element `(i / 4, i % 4)`, row then column — and
+/// `m[i] = v` writes it, in place, the write through a `let mut` root (the
+/// mut-self law every index write obeys). The storage law stays untouched:
+/// the fields keep their column-major declaration, the flattened index is
+/// the row-major reading of the same grid. The index law is the index
+/// surface's own: an out-of-range index TRAPS with its located record
+/// (`unreachable` names the index and the valid span), it never clamps and
+/// never answers an Option — a non-trapping read is an ordinary method the
+/// author writes, never an index form.
+impl Index for Mat4[T] {
+  /// The element type: the matrix's own `T`.
+  type Item = T;
+
+  /// Element `(i / 4, i % 4)` — row-major flattened; out of range traps.
+  fn get(self, i: i32) -> T {
+    match i {
+      0 => self.m00,
+      1 => self.m01,
+      2 => self.m02,
+      3 => self.m03,
+      4 => self.m10,
+      5 => self.m11,
+      6 => self.m12,
+      7 => self.m13,
+      8 => self.m20,
+      9 => self.m21,
+      10 => self.m22,
+      11 => self.m23,
+      12 => self.m30,
+      13 => self.m31,
+      14 => self.m32,
+      15 => self.m33,
+      _ => unreachable("Mat4 index ${i} out of range 0..15"),
+    }
+  }
+
+  /// Element `(i / 4, i % 4)` written in place; out of range traps.
+  fn set(mut self, i: i32, v: T) {
+    if i == 0 { self.m00 = v; return; }
+    if i == 1 { self.m01 = v; return; }
+    if i == 2 { self.m02 = v; return; }
+    if i == 3 { self.m03 = v; return; }
+    if i == 4 { self.m10 = v; return; }
+    if i == 5 { self.m11 = v; return; }
+    if i == 6 { self.m12 = v; return; }
+    if i == 7 { self.m13 = v; return; }
+    if i == 8 { self.m20 = v; return; }
+    if i == 9 { self.m21 = v; return; }
+    if i == 10 { self.m22 = v; return; }
+    if i == 11 { self.m23 = v; return; }
+    if i == 12 { self.m30 = v; return; }
+    if i == 13 { self.m31 = v; return; }
+    if i == 14 { self.m32 = v; return; }
+    if i == 15 { self.m33 = v; return; }
+    unreachable("Mat4 index ${i} out of range 0..15");
+  }
+}
+
+/// The matrix's algebra: the vector, point and direction transforms, the
+/// determinant, the transpose, the inverse (or a stated fallback) and the
+/// Mat3 projection — the CPU side of the transforms the GPU upload paths
+/// consume.
 impl Mat4[T] {
   /// The full product: `v'` is row i of the matrix against `(v.x, v.y,
   /// v.z, v.w)` — the homogeneous transform, translation and perspective

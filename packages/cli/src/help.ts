@@ -85,7 +85,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--web", text: "write the browser ES-module glue (out.js) and its declarations" },
       {
         flag: "--report[=file]",
-        text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report",
+        text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report; --report=why:<symbol> prints only the chain of reasons the build kept that one item — a kept function's IR name (the unit/leaf spelling works: why:std/json.parse), a tree-shaken one, or a data block through its roots",
       },
       { flag: "--diagnostics json", text: "on failure print the diagnostics as a JSON array on stdout" },
       { flag: "--debug", text: "the debug build for this one command (the overflow traps and the shadow call stack), over the manifest and every profile" },
@@ -109,7 +109,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "build defaults to the release profile when the manifest defines [profiles.release]; the command's mode and the selection log one INFO line, and a release build with debug (or alloc-log, or coverage) on warns — RHO_STRICT=1 fails it instead.",
-      "[build] owns the keys — oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, allow-leaks (a bare simd key is a deprecated alias for features), define (the [build.define] constant overrides --set spells); the flags above override it, a selected profile layers over it, flags win last.",
+      "[build] owns the keys — oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, allow-leaks (a bare simd key is a deprecated alias for features), define (the [build.define] constant overrides --set spells); the flags above override it, a selected profile layers over it, flags win last.",
       "A --set (or [build.define]) value is checked against the const's declared type — an int, float, bool or string literal; a mismatch is a compile error (E0233) and an override naming no declared const is a warning (W0213). Two builds with the same inputs, overrides included, are byte-identical.",
       "wasm-opt = true (or --wasm-opt) runs the offline Binaryen pass over the built module — the artifact, the glue, the declarations and the package archive all carry the optimized bytes, and the pass is a run-performance lever (the -O1/-O2/-O3 speed ladder only, never a byte-size lever); a failed pass is a build error and nothing is written. --report describes the compile's own emission, before the pass.",
       'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process.',
@@ -121,8 +121,26 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho build src/main.rho -o app.wasm", comment: "one file, explicit output" },
       { line: "rho build --lib --out dist", comment: "the library artifact set" },
       { line: "rho build --report --compare prev.txt", comment: "per-function byte deltas over a previous report" },
+      { line: "rho build --report=why:std/json.parse", comment: "the keep chain of one item — function or data block" },
     ],
     exit: "Exit status: 0 the module emitted; 1 on every refusal — an unknown flag, an unreadable file, a compile failure.",
+  },
+  {
+    name: "abi",
+    usage: "abi <file.wasm> [--out <dir>]",
+    summary: "Spell a module's rho_abi section out: declarations, abi.json, capabilities, doors",
+    options: [
+      { flag: "<file.wasm>", text: "any rho module — a program, a library, a pruned link artifact" },
+      { flag: "--out <dir>", text: "where the .d.ts and .abi.json land (default: beside the module)" },
+    ],
+    notes: [
+      "The one reader walks the section; a module without a readable rho_abi refuses naming the reason. The declarations are the raw flavor (every composite one pointer), the abi.json the identity, memory law and boundary a consumer reads with JSON.parse, and the capability list the one answer to 'what does this module need'. A library build's link doors print beside them.",
+    ],
+    examples: [
+      { line: "rho abi dist/app.wasm", comment: "write app.d.ts and app.abi.json beside the module" },
+      { line: "rho abi image.wasm --out gen", comment: "the dependency's surface for a code generator" },
+    ],
+    exit: "Exit status: 0 the artifacts wrote; 1 on every refusal — an unreadable file, no section, a refusal the reader names.",
   },
   {
     name: "check",

@@ -37,6 +37,7 @@ any of the three surfaces.
 | method values and variants-as-functions — calls without calling | `let step = c.bumped` `apply(Tag.Id, 8)` | `tests/syntax/method-values.rho` |
 | top-level constants — const NAME: T = EXPR, inlined at every use | `const NAME: T = EXPR` | `tests/syntax/const.rho` |
 | aggregate constants — const NAME: T = [ ... ], nested literals and constant expressions, one static segment | `const NAME: T = [ ... ]` `const NAME: T = N * 2` | `tests/syntax/const-aggregates.rho` |
+| comptime constants — const NAME: T = comptime f(args), one pure function evaluated into a static segment | `const NAME: T = comptime f(args)` | `tests/syntax/comptime-constants.rho` |
 
 ## Control flow
 
@@ -85,11 +86,14 @@ any of the three surfaces.
 | traits and impls — method calls resolved at compile time | `trait Shape { fn area(self) -> f64; }` `impl Shape for Circle` | `tests/syntax/traits.rho` |
 | trait bounds — what a generic needs from its parameters | `fn draw[T: Shape](x: T)` `struct Box[T: Draw]` | `tests/syntax/trait-bounds.rho` |
 | associated types and consts — a trait names its members, the impls bind them | `trait Iter { type Item; }` `impl Iter for Counter { type Item = i32; }` `const CAP: i32 = 4;` `fn drive[T: Iter[Item = i32]](it: T)` `let mut p: T.Page` `[f32; T.CAP]` | `tests/syntax/associated-types.rho` |
-| dyn Trait — erased dispatch through a vtable box | `dyn Shape` `Array[dyn Shape]` | `tests/syntax/dyn-trait.rho` |
+| dyn Trait — erased dispatch through a vtable box | `dyn Shape` `Array[dyn Shape]` `c: Circle => {` | `tests/syntax/dyn-trait.rho` |
+| supertraits — a trait that requires another, and the dyn upcast | `trait Shape: Described` `shape as dyn Described` | `tests/syntax/trait-super.rho` |
+| default method body — the implementation the impls inherit | `fn doubled(self) -> i32 {` `fn wrap(self) -> Self;` `fn toStr(self, v: i32) -> string {` `fmt.i32(v, self.spec())` | `tests/syntax/trait-defaults.rho` |
 | operator overloading — the predefined traits behind the operators | `impl Add for Vec2` `fn cmp(self, other: T) -> i32` | `tests/syntax/operator-overload.rho` |
 | the deep copy — x.clone() and the synthesized Clone impls | `x.clone()` `impl Clone for T` | `tests/syntax/clone-deep-copy.rho` |
 | generics — generic functions, types and monomorphic recursion | `fn id[T](x: T) -> T` `impl Name[T] { }` | `tests/syntax/generics.rho` |
 | call-site type arguments — id[i32](5) and the zero-sample constructors | `id[i32](5)` `Map.new[string, i32]()` | `tests/syntax/generics-call-type-args.rho` |
+| const generics — const parameters, constant arguments, dimensions | `struct Mat[const R: i32, const C: i32] { }` `fn sumTo[const N: i32](xs: [f64; N]) -> f64` `eye[3, 4]()` `impl Tile[8] { }` `ext[const N: i32] Tile[N] { }` | `tests/syntax/const-generics.rho` |
 | generic methods — a method's own type parameters, partial impls, generic functions as values | `fn project[V](self, g: (U) -> V) -> View[T, V]` `impl View[T, i32] { }` `xs.project[string](g)` `let f = id[i32]` | `tests/syntax/generic-methods.rho` |
 | extension methods — ext[T] List[T] adds methods to a type from any module | `ext[T] Seq[T] { }` `ext Pt { }` | `tests/syntax/ext-methods.rho` |
 | inline enums — the two-layout law, an all-scalar enum stored inline | `enum E { A, B(i32) }` `match e { E.A(v) => ... }` | `tests/syntax/inline-enums.rho` |
@@ -104,7 +108,7 @@ any of the three surfaces.
 | Bytes — the growable byte buffer | `Bytes.new()` `s.intoBytes()` | `tests/syntax/bytes.rho` |
 | collection literals — array, map and set spellings | `[1, 2, 3]` `{k: v}` `{}` | `tests/syntax/collection-literals.rho` |
 | constructor sugar — Type.new() beside the capacity and type-argument forms | `Array.new()` `Map.new[string, i32]()` `Bytes.new(n)` | `tests/syntax/constructor-sugar.rho` |
-| indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along | `a[i]` `a[i] = v` | `tests/syntax/indexing.rho` |
+| indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along, impl Index joins | `a[i]` `a[i] = v` `impl Index for Grid` | `tests/syntax/indexing.rho` |
 | getUnchecked and setUnchecked — the explicit escape hatch | `xs.getUnchecked(i)` | `tests/syntax/get-unchecked.rho` |
 
 ## Option, Result, errors
@@ -114,7 +118,7 @@ any of the three surfaces.
 | Option and Result — the two built-in enums and their tag checks | `Option.Some(v)` `Option.None` `Result.Ok(v)` `Result.Err(e)` | `tests/syntax/option-result.rho` |
 | Option and Result methods — unwrapOr(fallback), map, mapErr, andThen | `o.unwrapOr(fallback)` `o.andThen(f)` `r.mapErr(f)` | `tests/syntax/option-methods.rho` |
 | the ? operator — the failure returns to the caller early | `parse(x)?` | `tests/syntax/question-operator.rho` |
-| From conversions — ? crossing error types bridges through impl From | `impl From[E] for F` | `tests/syntax/from-conversion.rho` |
+| From and TryFrom conversions — ? bridges, s as T and s as? T convert through impl From | `impl From[E] for F` `impl TryFrom[S] for T` `s as? T` | `tests/syntax/from-conversion.rho` |
 
 ## Strings and templates
 
@@ -144,6 +148,8 @@ any of the three surfaces.
 | imports — a multi-file program, qualified access and cross-module sugar | `import "vector";` `import "x" as y;` | `tests/syntax/imports.rho` |
 | the std dependency — an import the host registers without a manifest | `import "std/json";` | `tests/syntax/imports-std.rho` |
 | pub — the item notation that marks a module's surface | `pub fn f()` `pub struct S` | `tests/syntax/pub.rho` |
+| use — the dotted module binding and its alias | `use graphics.linalg.transform as xf;` `use std.json;` | `tests/syntax/use-path-alias.rho` |
+| cfg target — the conditional compilation that selects by the build's target | `#[cfg(target(node))]` `#[cfg(not(target(node)))]` | `tests/syntax/cfg-target.rho` |
 
 ## Printing
 

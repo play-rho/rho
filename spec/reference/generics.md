@@ -129,6 +129,90 @@ modules section).
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
 
+### Const generics
+
+- A type parameter may be a `const` of scalar type: the head writes `const N: i32`,
+  and the two families share one list in written order — `struct Mat[const R: i32,
+  const C: i32]`, `fn sumTo[const N: i32](xs: [f64; N]) -> f64`,
+  `fn take[const N: i32, T](r: Row[N, T]) -> T`. The declared family is checked at
+  the declaration: the integer widths, `bool` and `char` — the families whose values
+  have compile-time identities. A float refuses (its bit pattern is not its value), a
+  string refuses (a heap reference), a composite refuses (no single value to pin) —
+  E0239. A method never declares const parameters of its own (E0239): a method of an
+  impl or ext block reads the parameters its owner's pattern already names, the same
+  freshness law the own-type-parameter section carries.
+- The argument is a **constant expression**: a literal of the parameter's family, a
+  `const` item (bare or module-qualified), a `const` parameter of the enclosing
+  declaration (`fn outer[const M: i32](xs: [f64; M]) -> i32` may write `inner[M](xs)`
+  and `inner[M * 2](...)`), or arithmetic over those. The fold computes in exact
+  integers and range-checks into the declared width at the end — a constant has one
+  value and never wraps, so `Row[300]` fills a `const N: i32` but refuses a
+  `const N: byte` naming the family's domain. A division or remainder by a folded
+  zero refuses at compile time (there is no runtime to trap in), a float or string
+  literal refuses (no compile-time identity), and a call or a mutable binding refuses
+  by name — anything with only a runtime answer names no constant. Every refusal of
+  the family is E0239.
+- The written list maps onto the parameters **in written order**, a prefix of them,
+  exactly the type list's positional law — each slot judged by its parameter's kind.
+  A `const` slot takes a constant expression or a bare name reading a constant (the
+  enclosing instantiation's parameter or a `const` item); a type slot takes a type.
+  The two families stay nameable apart: a constant expression at a type slot refuses
+  (a value is not a type), a type at a const slot refuses (E0239), and a plain type
+  parameter named at a const slot refuses with the spelling that works (declare it
+  `const R: i32`).
+- A const argument is never inferred: it is a value the call must spell, and
+  nothing runtime can infer it. An unpinned const parameter at a generic call refuses
+  at the call site (E0207) naming the spelling that works; type inference never fixes
+  a const, and a const argument never infers a type parameter. The exception the
+  sections above already carry holds unchanged: where the expectation names the
+  whole instantiation (`let r: Row[4, i32] = ...`, a struct literal, an expected fn
+  type), its const arguments pin the call the way its type arguments do.
+- **One compiled body per argument tuple.** Each distinct tuple instantiates its own
+  monomorphic copy under the monomorphizer's budget — the same law type
+  instantiation rides, the same depth and mangled-name limits, the mangled key
+  spelling each const parameter's value in parameter order (`sumTo__4096`). Two call
+  sites with the same tuple share the ONE instance body: a `[f64; 4096]` summing
+  function compiles the loop once — no unrolling — and a second `N` adds exactly one
+  body.
+- The instance body reads its const parameters **as values**: each const parameter
+  becomes one immutable `let N = <value>;` at the instance's head, an ordinary local
+  the lowering initializes once — the declaration itself stays clean. So `for k in
+  0..R`, `Array.new(R * C, 0.0)` and `self.d[r * C + c]` are ordinary reads, and the
+  fixed-array lengths and repeat counts in the body fold to the pinned numbers
+  (`[i8; N * 2]` under `N = 2` is `[i8; 4]`). The `[T; N]` type and the `[v; N]`
+  repeat count take the same grammar everywhere a type is written: `N` may be a const
+  parameter or a constant expression over them (`[f64; SIZE * 2]`), the length
+  compare — the literal count's agreement, the runtime bounds check — sees the folded
+  number, and zero refuses (E0239), the fixed-array chapter's law.
+- **The dimensions law: nothing solves.** `fn mul[const R: i32, const C: i32,
+  const K: i32](a: Mat[R, C], b: Mat[C, K]) -> Mat[R, K]` type-checks generically —
+  the parameter chains from one argument's position to the next argument's slot, each
+  position equal by name, no arithmetic over parameters anywhere in a signature. At
+  the call every parameter pins to a value: `mul(a, b)` with `a: Mat[3, 3]` and
+  `b: Mat[3, 1]` instantiates `Mat[3, 1]` cleanly, and `mul(a, bad)` with
+  `bad: Mat[2, 3]` refuses (E0207) naming the conflict — `const parameter 'C' cannot
+  be both 3 and 2`, the instantiation that disagrees, and what pinned it first. The
+  checker never solves for a value: the only relation between parameters is the
+  equality the positions spell.
+- An impl pattern over a const-generic type keeps the impl-ownership section's law
+  with const positions judged by value: the pattern's positions name the type's
+  parameters (`impl Mat[R, C]`, reusing the type's own — an impl head declares no
+  parameters) or fix them with folded constants (`impl Tile[8]` beside
+  `impl Tile[N]`). A call resolves to the most specific matching impl — a fixed
+  const position beats a free one, fixed positions compare by value (`Tile[8]`'s
+  method wins at `Tile[8] { ... }` and the free pattern carries every other
+  instantiation) — and two equally specific impls declaring the same method, or two
+  impls spelling the identical pattern, refuse exactly as the type positions do
+  (E0200). An ext block takes the parameter form whole (`ext[const N: i32]
+  Tile[N] { ... }`), its const parameters binding the target's const positions
+  positionally and readable in the bodies; a fixed instance in an ext header is the
+  specialization the ext law already refuses (E0236).
+- Across a binary package the boundary is the packaging law's, unchanged: a
+  const-generic item is a generic item, and generics do not cross a binary interface.
+  An instantiation reaches the consumer only through the list the package records —
+  the recorded spellings carry the values (`Mat[3, 4]`), and no const argument is
+  inferable at the link.
+
 ### Methods with their own type parameters
 
 - A method of an inherent impl may declare type parameters of its own — `impl
@@ -501,21 +585,72 @@ modules section).
   a `dyn Shape` argument, and the `render[dyn Shape]` instantiation keeps dispatching
   through the vtable inside its body. `Option[dyn Shape]`, `weak[dyn Shape]`, struct
   fields and collection elements hold trait objects like any other heap value.
+- **Downcasting** is the downcast match, not a cast: a typed binding in a match arm over a trait
+  object — `match s { c: Circle => ..., _ => ... }` — tests the box's concrete type and
+  binds the payload as that type (the arm's own methods dispatch statically). A type
+  outside the scrutinee's trait's impls refuses at compile time (E0206: the box only
+  ever holds an impl receiver, so the arm could never match), and the typed form on a
+  non-`dyn` scrutinee refuses with the form named (E0204). `expr as Concrete` on a trait
+  object refuses too, naming the match. The downcast match never proves exhaustiveness —
+  impls outside the written set are always possible, so a catch-all arm stays required.
+- **Object upcasts** widen along the supertrait chain: `d as dyn Super` where `Super` is
+  a (transitive) supertrait of `d`'s trait re-boxes the payload under the
+  (supertrait, concrete type) vtable — the box's stored slot names the concrete type, the
+  upcast compares it against the impls it was ever built from, and the fresh object
+  dispatches and downcasts exactly like a directly boxed one. An upcast between unrelated
+  traits refuses (declare the supertrait first); the implicit widening (`let e: dyn Super
+  = d`) refuses with it — the explicit form is the one that visibly allocates.
+- A trait using `Self` in the receiver position — or as the RESULT of a Self-free method
+  (`fn wrap(self) -> Self`) — keeps its object form: the vtable entry calls the impl
+  method and **boxes the answer** into a fresh `dyn Trait`, so `d.wrap()` on a `dyn Wrap`
+  answers another trait object holding the concrete result. A `Self` PARAMETER (or a
+  nested result shape like `Array[Self]`) keeps the trait out of `dyn` — the operator
+  traits all declare `other: Self`, which is what keeps them static-only.
 - Not supported in 0.1:
-  - **Downcasting** — a trait object cannot be matched on or cast back to a concrete
-    type; there is no runtime type test.
-  - **Sub-trait upcasts** — `dyn Sub` cannot widen to `dyn Super`; a box is tied to one
-    trait.
   - **Non-heap payloads** — the source type must be heap-allocated; a scalar cannot be
     boxed even when a trait declares a method for it.
   - **Dyn method values** — `d.area` without a call is rejected; a method value needs a
     concrete receiver.
+  - **Upcasts over generic template impls** — when a trait's impls are a generic template
+    (`impl Shape for Box[T]`), the concrete types a box may carry are not enumerable and
+    the upcast's compare chain has no closed arm set; upcast the concrete value before
+    boxing it.
 - A trait whose method signatures stay concrete is dyn-safe by construction: trait
   declarations cannot introduce type parameters, so a flat vtable — one slot per trait
-  method, in declaration order — covers the whole trait. A signature may name `Self`
-  (`fn join(self, other: Self) -> Self`), which only the implementing type can resolve,
-  and a trait may declare associated members (`type Item;`, `const CAP: i32;`), which
-  are per-impl names for the same reason: such a trait — every predefined operator
-  trait among the `Self` half, the lazy view's `View` among the associated half — has
-  no trait object form in 0.1 (`dyn Join`, `dyn View` are rejected) and is reached
-  through a bound (`[T: Join]`) or an impl.
+  method, in declaration order — covers the whole trait. A signature naming `Self` only
+  in the receiver or as a plain boxed result is dyn-safe too (see above). A trait with a
+  `Self` parameter or nested `Self` result, a trait declaring associated members
+  (`type Item;`, `const CAP: i32;`), has no trait object form (`dyn Join`, `dyn View` are
+  rejected) and is reached through a bound (`[T: Join]`) or an impl.
+
+### Supertraits
+
+- A trait may require another: `trait Shape: Described` — the name list after the colon
+  is the trait's **supertraits**, comma-separated for several (`trait S: A, B`). An impl
+  of the trait must come with an impl of each transitive supertrait for the same type:
+  `impl Shape for Circle` refuses until `impl Described for Circle` exists, wherever in
+  the file the two sit (the law reads the full impl registry, so the impl order never
+  turns a later impl into a false refusal). A generic template impl wants the matching
+  template of each supertrait (`impl Described for Box[T]` beside `impl Shape for
+  Box[T]`), and a cycle (`trait A: B` requiring `trait B: A`) refuses at the declaration —
+  no type could implement either.
+- The supertrait relation is what the object upcasts ride: a `dyn Shape` upcasts to
+  `dyn Described` (see the dyn chapter above). Bound checking stays per-trait — a bound
+  `T: Shape` answers with Shape's methods, not Described's; call the supertrait's methods
+  through the upcast.
+
+### Default method bodies
+
+- A trait method may carry a **default method body**: `fn harvest(self) -> i32 { ... }`
+  spelled whole in the trait itself, beside the bare requirement form
+  (`fn seed(self) -> i32;`). An impl that omits the method inherits it — **the impls inherit** the default: the
+  checker synthesizes the impl-side method from the trait's own signature and body, so
+  the body checks exactly like a written impl method — `Self` is that impl's target type,
+  and the body sees the trait's other methods through `self`, the inherited defaults
+  included. An impl that writes the method overrides the default, and the other defaults
+  dispatch to the override. Defaults ride static dispatch, bound dispatch and the dyn
+  vtable alike — an inherited method materializes per impl exactly like a written one.
+- A malformed default body answers with one diagnostic (the block's own parse error);
+  the trait's remaining members parse on, never a cascade off every token inside the
+  block. A requirement signature still refuses parameter defaults: the requirement is
+  the surface every impl and every bound call must match.

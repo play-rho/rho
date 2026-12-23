@@ -115,6 +115,9 @@ function lintBindingsInPattern(pattern: Pattern, out: LintBinding[]): void {
     case "IdentPat":
       out.push({ name: pattern.name, nameSpan: pattern.span, kind: "local" });
       return;
+    case "TypedBindPat":
+      out.push({ name: pattern.name, nameSpan: pattern.nameSpan, kind: "local" });
+      return;
     case "TuplePat":
       for (const elem of pattern.elems) lintBindingsInPattern(elem, out);
       return;

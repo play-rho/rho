@@ -369,3 +369,16 @@ export function setPoolBaseEmit(v: number): void { poolBaseEmit = v; }
 export function setConstPoolEmit(v: Map<string, number> | undefined): void { constPoolEmit = v; }
 export function setSmEmit(v: boolean): void { smEmit = v; }
 export function setSmSiteMark(v: ((sourceOffset: number) => void) | undefined): void { smSiteMark = v; }
+
+/**
+ * The link record's per-function segment reference hook (the link slices'
+ * consumer-side pruning lists): the instruction emitter calls it with every
+ * data address it bakes — the string-literal pool, the constant pool's runs,
+ * the static-closures pool — and the current hook resolves the address to
+ * the data section's segment id. `emitWasm` installs the lookup once (the
+ * build's segment extents) and swaps the receiving set per kept function;
+ * the collected sets ride the IrFunc as `segRefs` for the link plan.
+ * Undefined outside a library build — nothing records.
+ */
+export let segRefEmit: ((addr: number) => void) | undefined;
+export function setSegRefEmit(v: ((addr: number) => void) | undefined): void { segRefEmit = v; }

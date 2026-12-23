@@ -258,6 +258,15 @@ export function wasiImports(
 } {
   let memory: WebAssembly.Memory | undefined;
   let decoder = new TextDecoder();
+  /**
+   * One span of the module's linear memory, in a shape TextDecoder
+   * accepts: a view over a SHARED buffer — the threads build's memory,
+   * whose buffer reads back as a SharedArrayBuffer — is refused by
+   * decode's own law ("must not be shared"), so a span over one copies
+   * before the decode. A plain memory's spans stay zero-copy subarrays.
+   */
+  const decodable = (bytes: Uint8Array<ArrayBufferLike>, start: number, end: number): Uint8Array<ArrayBuffer> =>
+    bytes.buffer instanceof SharedArrayBuffer ? bytes.slice(start, end) : bytes.subarray(start, end) as Uint8Array<ArrayBuffer>;
   // Views over the module's linear memory, cached across calls and refreshed
   // only when growing the memory replaces the buffer behind `memory.buffer`.
   let cachedBuffer: ArrayBuffer | undefined;
@@ -325,7 +334,7 @@ export function wasiImports(
         const len = view.getUint32(iovs + i * 8 + 4, true);
         if (ptr + len > size) return EBADF;
         // A character cut in two by an iovec boundary is finished by the next one.
-        text += decoder.decode(bytes.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });
+        text += decoder.decode(decodable(bytes, ptr, ptr + len), { stream: i < iovsLen - 1 });
         total += len;
       }
       view.setUint32(nwritten, total, true);
@@ -493,6 +502,31 @@ export class RhoFsUnavailable extends Error {
         "a host binding neither refuses by name, the way every host group does",
     );
     this.name = "RhoFsUnavailable";
+    this.wanted = wanted;
+  }
+}
+
+/**
+ * Thrown by `instantiateRho` when a module's import section names preview1's
+ * blocking wait (`poll_oneoff` — std/clock's `sleep`) and the caller supplied
+ * no binding for it. A blocking host binds the shim (the CLI's own does —
+ * preview1's poll over a real wait); a browser page CANNOT block its thread
+ * at all, so there the refusal is the answer, and the door that fits it is
+ * the language's `await` (the async seam — a page program that needs to wait
+ * waits asynchronously, never by stopping the thread). The refusal names the
+ * function, the tier and the alternative, the way every host group's does.
+ */
+export class RhoPollUnavailable extends Error {
+  /** The poll-tier preview1 functions the module imports, in import order. */
+  readonly wanted: string[];
+
+  constructor(wanted: string[]) {
+    super(
+      `the module blocks on the host (preview1 ${wanted.map((f) => `'${f}'`).join(", ")}, the wasi-poll tier — std/clock's sleep) ` +
+        "and this host binds no shim for it: a blocking host passes one through the `imports` option (`wasi_snapshot_preview1.poll_oneoff`, a real wait — the CLI's own does); " +
+        "a browser page cannot block its thread at all, so there this refusal is the answer and the language's `await` (the async seam) is the door that fits it",
+    );
+    this.name = "RhoPollUnavailable";
     this.wanted = wanted;
   }
 }
@@ -795,7 +829,7 @@ export async function instantiateRho(
   wasm: BufferSource | Uint8Array<ArrayBufferLike>,
   write: WasiWrite = () => {},
   read: WasiRead = () => null,
-  opts?: { oomHook?: boolean } & HostImports,
+  opts?: { oomHook?: boolean; memory?: WebAssembly.Memory } & HostImports,
 ): Promise<WebAssembly.Instance> {
   // `bytes` must stay an ArrayBuffer-backed view for `WebAssembly.instantiate`
   // (a `BufferSource`); see the widening note above for the one cast's reason.
@@ -841,19 +875,26 @@ export async function instantiateRho(
   // The fs tier's named refusal: the module's import section names preview1
   // fs-tier functions (`path_*`, the file `fd_*`) and the caller supplied no
   // binding for them — the refusal names the tier and the cure, the same
-  // law the rho_* host groups keep. The streams tier needs no scan: every
+  // law the rho_* host groups keep. The poll tier scans the same walk: a
+  // module importing `poll_oneoff` (std/clock's sleep) without a binding
+  // refuses by name too, with the await door named for the page hosts that
+  // cannot block their thread. The streams tier needs no scan: every
   // rho host binds print's `fd_write` (this file's own shim below).
   {
     const mod = new WebAssembly.Module(bytes);
     const wanted: string[] = [];
+    const wantedPoll: string[] = [];
     const bound = opts?.imports?.wasi_snapshot_preview1 as Record<string, unknown> | undefined;
     for (const imp of WebAssembly.Module.imports(mod)) {
       if (imp.kind !== "function" || imp.module !== "wasi_snapshot_preview1") continue;
       const tier = wasiTierForFunction(imp.name);
-      if (tier !== "wasi-fs") continue;
-      if (bound === undefined || !Object.hasOwn(bound, imp.name)) wanted.push(imp.name);
+      if (tier !== "wasi-fs" && tier !== "wasi-poll") continue;
+      if (bound !== undefined && Object.hasOwn(bound, imp.name)) continue;
+      if (tier === "wasi-fs") wanted.push(imp.name);
+      else wantedPoll.push(imp.name);
     }
     if (wanted.length > 0) throw new RhoFsUnavailable(wanted);
+    if (wantedPoll.length > 0) throw new RhoPollUnavailable(wantedPoll);
   }
   // The typed extern wrappers ride the same import object: each declared
   // extern the table covers binds through typedExternImports (which reads the
@@ -889,8 +930,23 @@ export async function instantiateRho(
   const sharedLimits = readSharedMemoryImport(bytes);
   let importsForInstantiate = host.imports;
   if (sharedLimits !== undefined) {
-    const shared = new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true });
-    importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: shared } };
+    // The host may hand its OWN shared memory (the worker pool's — the
+    // object its workers already hold) instead of letting this loader
+    // create one; a mismatch with the import's limits is a refused
+    // instantiation the engine's validation names anyway. No shared
+    // import and a memory given is a refused option — the memory would
+    // never be bound, and a knob that silently did nothing would be a
+    // typo wearing a name.
+    if (opts?.memory !== undefined) {
+      importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: opts.memory } };
+    } else {
+      const shared = new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true });
+      importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: shared } };
+    }
+  } else if (opts?.memory !== undefined) {
+    throw new Error(
+      "instantiateRho: opts.memory names a memory this module does not import — the module was not built with the threads feature (a shared memory to bind), so there is no rho.memory to hand",
+    );
   }
   const { instance } = await WebAssembly.instantiate(bytes, importsForInstantiate);
   host.attach(instance);

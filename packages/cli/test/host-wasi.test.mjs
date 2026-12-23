@@ -178,3 +178,45 @@ describe("the manifest's [host] table", () => {
       assert.ok(!noneAbi?.capabilities.includes("wasi-fs"), String(noneAbi?.capabilities));
     }));
 });
+
+describe("the poll tier (the blocking wait)", () => {
+  const SLEEP_MAIN = [
+    'import "std/clock";',
+    "",
+    "fn main() -> i32 {",
+    "  let start = clock.now();",
+    "  match clock.sleep(15) {",
+    "    Result.Ok(_) => {},",
+    "    Result.Err(_) => return 1,",
+    "  }",
+    "  let ran = clock.sinceMs(start);",
+    '  println("floor: ${ran >= 15.0}");',
+    "  0",
+    "}",
+  ].join("\n");
+
+  it("a sleep program runs: the process host binds the wait unconditionally and the floor holds", async () =>
+    inScratch(async (dir) => {
+      scaffold(dir, undefined, SLEEP_MAIN);
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "floor: true\n", run.stdout);
+      // The same build under a second run answers the same floor: the wait
+      // is the shim's own, not a warm-cache accident.
+      const again = rhoIn(dir, "run");
+      assert.equal(again.status, 0, again.stderr);
+      assert.equal(again.stdout, "floor: true\n", again.stdout);
+    }));
+
+  it('wasi = "fs" refuses the wait\'s declaration at build, naming the poll tier and the full raise', async () =>
+    inScratch(async (dir) => {
+      scaffold(dir, '[host]\nwasi = "fs"', 'import "std/clock";\nfn main() { }\n');
+      const build = rhoIn(dir, "build");
+      assert.equal(build.status, 1, build.stderr);
+      const output = build.stdout + build.stderr;
+      assert.match(output, /E0238/);
+      assert.match(output, /needs the WASI poll tier \('poll_oneoff'\)/);
+      assert.match(output, /\[host\] wasi = "fs"/);
+      assert.match(output, /raise the key to 'full', or drop the declaration/);
+    }));
+});

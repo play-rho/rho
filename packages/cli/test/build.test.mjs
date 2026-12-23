@@ -391,7 +391,7 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
         ],
         ["[build]\ncoverage = 1\n", `'coverage' must be true or false, found integer`],
         [
@@ -408,7 +408,7 @@ describe("rho build options", () => {
         ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],
         [
           "[builds]\n",
-          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[lib]', '[link]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
         ],
       ];
       // Manifest-level refusals render after "error: rho.toml: "; the
@@ -548,9 +548,15 @@ describe("rho build options", () => {
         /^error: out of memory \(\d+ bytes\) at .*big\.rho:4:12 \(pages \d+\/64\)$/,
         `debug stderr: ${JSON.stringify(debug.stderr)}`,
       );
+      // The frames are the runtime's true stack: the tabulate closure's
+      // dispatch is provable, so the interprocedural devirtualization
+      // rewrites it direct and the second inline round splices the
+      // closure's body into main — the closure's frame rides main's, and
+      // the stack shows the two make callers under main (the call sites'
+      // lines name the closure's own position either way).
       assert.match(
         debug.stderr,
-        /\nat make \(.*big\.rho:6:15\) ← make \(.*big\.rho:6:15\) ← closure\$0 \(.*big\.rho:10:41\) ← main\n$/,
+        /\nat make \(.*big\.rho:6:15\) ← make \(.*big\.rho:6:15\) ← main \(.*big\.rho:10:41\)\n$/,
         `debug frames: ${JSON.stringify(debug.stderr)}`,
       );
     }));

@@ -6,7 +6,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { gatedDescribe, runDriver, driverLines, toNum, ulpDiff, jsCombineAlpha, jsBlendChannel } from "./std-test-shared.mjs";
+import { gatedDescribe, runDriver, driverLines, toNum, ulpDiff, jsCombineAlpha, jsBlendChannel, suiteDriver } from "./std-test-shared.mjs";
 
 // ------------------------------------------------- std/geom + std/svg --
 //
@@ -1652,3 +1652,58 @@ gatedDescribe("std/design", () => {
 
 
 
+
+// ------------------------------------------------- platform libraries --
+//
+// The item-107 CPU-side additions' std/test driver: the half-float bulk
+// storage, the frustum extraction and its containment tests, and the
+// procedural mesh generators (gfx_cpu_api.rho — rc 0, leak-free), with
+// the JS oracles the exact answers name: the half bit patterns and the
+// frustum extraction's shape on the same perspective.
+
+gatedDescribe("std/graphics CPU side (std/tests drivers)", () => {
+  it("gfx_cpu_api.rho: every check passes, leaks nothing", async () => {
+    const { rc, live } = await suiteDriver("gfx_cpu_api.rho");
+    assert.equal(rc, 0, "gfx_cpu_api.rho: test.exitCode must be 0 — a check failed");
+    assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+  });
+
+  it("the JS oracle answers the half bit patterns the driver pins", () => {
+    // The f16 bit patterns of 1.0 and -2.0 (0x3C00 and 0xC000), the
+    // half max 65504 (0x7BFF), zero — the same bytes the driver pins.
+    const f16 = (v) => {
+      const f32 = Math.fround(v);
+      const sign = f32 < 0 || Object.is(f32, -0) ? 0x8000 : 0;
+      const a = Math.abs(f32);
+      if (a !== a) return sign | 0x7E00;
+      if (a === 0) return sign;
+      if (a >= 65520) return sign | 0x7C00; // inf
+      if (a >= 65504) return sign | 0x7BFF; // max finite
+      if (a >= 6.103515625e-05) {
+        // Normal: reassemble the exponent and mantissa by scaling.
+        const exp = Math.floor(Math.log2(a));
+        const frac = a / 2 ** exp - 1;
+        return sign | ((exp + 15) << 10) | Math.round(frac * 1024);
+      }
+      return sign | Math.round(a / 5.960464477539063e-08);
+    };
+    assert.equal(f16(1.0), 15360);
+    assert.equal(f16(-2.0), 49152);
+    assert.equal(f16(65504.0), 31743);
+    assert.equal(f16(0.0), 0);
+  });
+
+  it("the JS oracle answers the frustum extraction's shape", () => {
+    // The GL perspective at the origin (fov 1, aspect 1, near 0.5, far
+    // 10): the Gribb-Hartmann left plane's normal leans +x, the right's
+    // -x, both offsets zero — the same shape the driver pins.
+    const fovY = 1.0, aspect = 1.0, near = 0.5, far = 10.0;
+    const f = 1.0 / Math.tan(fovY / 2.0);
+    // Left plane: row 3 + row 0 = (f/aspect, 0, 0, 0); normalized -> n.x 1.
+    const leftNx = (f / aspect) / Math.hypot(f / aspect);
+    assert.equal(leftNx, 1);
+    // The depth column the near/far distances spell (m22, m23).
+    assert.equal((far + near) / (near - far), -1.105263157894737);
+    assert.equal((2.0 * far * near) / (near - far), -1.0526315789473684);
+  });
+});

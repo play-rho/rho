@@ -818,3 +818,297 @@ pub fn spectrum(c: Clip) -> Result[Array[f64], AudioErr] {
   dsp.fft(re, im)?;
   Result.Ok(dsp.magnitude(re, im)?)
 }
+
+// ------------------------------------------------- band-limited tones --
+
+// The PolyBLEP correction at a discontinuity: `phase` the fractional
+// phase position in the cycle, dt one sample's phase step. The two
+// straddling samples of an edge take the canonical polynomial — the
+// leading side 2u - u^2 - 1 (u = phase / dt), the trailing side
+// u^2 + 2u + 1 (u = (phase - 1) / dt) — and every other sample 0; the
+// result is the naive step's value with its jump reshaped into the
+// band-limited ramp the Fourier series can carry (the band-limitation
+// law the header states). Both branches answer exactly 1.0 at their
+// inner boundary, so the correction joins the untouched region without
+// a step of its own: the leading side answers -1.0 at phase 0 (the
+// naive value the ramp starts from, corrected by a full step) and 0.0
+// at u = 1 where the untouched region begins.
+fn polyBLEP(phase: f64, dt: f64) -> f64 {
+  if phase < dt {
+    let u = phase / dt;
+    return u + u - u * u - 1.0;
+  }
+  if phase > 1.0 - dt {
+    let u = (phase - 1.0) / dt;
+    return u * u + 2.0 * u + 1.0;
+  }
+  0.0
+}
+
+/// The band-limited rising sawtooth: the naive saw's shape with every
+/// discontinuity's two straddling samples reshaped through the PolyBLEP
+/// polynomial, so the harmonics past Nyquist do not fold back into the
+/// audible band the naive edge's step does. The phase is the absolute
+/// `hz * k / rate` the naive generators read (segments continue each
+/// other's phase; the correction needs the fractional phase and one
+/// sample's phase step `hz / rate`, both pure arithmetic — no
+/// transcendental rides the generator, which is what makes the answer a
+/// pinned exact function of the arguments). Same argument law as the
+/// naive `saw`.
+pub fn sawBandLimited(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
+  toneArgs(hz, seconds, rate)?;
+  let n = (seconds * rate as f64) as i32;
+  let dt = hz / rate as f64;
+  let mut xs: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let phase = phaseOf(hz, k, rate);
+    let v = 2.0 * phase - 1.0;
+    xs.push((v - polyBLEP(phase, dt)) as f32);
+    k += 1;
+  }
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
+}
+
+/// The band-limited square: the DIFFERENCE of two band-limited saws a
+/// half cycle apart — `saw(phase) - saw(phase + 0.5)`, scaled to the
+/// full +-1 — the construction that keeps both edges' corrections the
+/// saw's own (each saw's discontinuity is the corrected one, and their
+/// difference carries the square's two edges band-limited). Same
+/// argument law as the naive `square`.
+pub fn squareBandLimited(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
+  toneArgs(hz, seconds, rate)?;
+  let n = (seconds * rate as f64) as i32;
+  let dt = hz / rate as f64;
+  let mut xs: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let phase = phaseOf(hz, k, rate);
+    let phase2 = if phase < 0.5 {
+      phase + 0.5
+    } else {
+      phase - 0.5
+    };
+    let v = 2.0 * phase - 1.0 - polyBLEP(phase, dt) - (2.0 * phase2 - 1.0 - polyBLEP(phase2, dt));
+    xs.push((v * 0.5) as f32);
+    k += 1;
+  }
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
+}
+
+// The triangle's band-limitation: the naive triangle is already
+// continuous, so the aliasing lives in its corner curvature — the same
+// PolyBLEP family applied to the INTEGRATED square (a triangle is the
+// running sum of a square scaled), which is the standard construction;
+// the generator runs it in f64 and stores f32 once.
+fn triFromSquare(hz: f32, seconds: f32, rate: i32, sq: Array[f32]) -> Array[f32] {
+  let n = (seconds * rate as f64) as i32;
+  let mut out: Array[f32] = Array.new();
+  let dt = hz / rate as f64;
+  let scale = dt * 4.0;
+  let mut acc = 0.0;
+  let mut k = 0;
+  while k < n {
+    acc += sq[k] * scale;
+    out.push(acc as f32);
+    k += 1;
+  }
+  out
+}
+
+/// The band-limited triangle: the integrated band-limited square — the
+/// running sum of `squareBandLimited`'s output scaled by one sample's
+/// phase step times four, so the corner curvature the naive triangle
+/// carries at f64 precision rides a band-limited source. The answer is
+/// DC-free by the square's symmetry (every period integrates to zero,
+/// and the first partial period's walk is the pinned exact function of
+/// the arguments). Same argument law as the naive `triangle`.
+pub fn triangleBandLimited(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
+  let sq = match squareBandLimited(hz, seconds, rate) {
+    Result.Err(e) => return Result.Err(e),
+    Result.Ok(c) => c,
+  };
+  Result.Ok(Clip { samples: triFromSquare(hz, seconds, rate, sq.samples), rate, channels: 1 })
+}
+
+// ------------------------------------------------------ delay effects --
+
+/// A chorus: the input against a modulated copy of itself — the delay
+/// line read at `delaySeconds` plus a sinusoidal wobble of `depthSeconds`
+/// at `rateHz`, the two summed after the wet copy scales by `mix` (the
+/// dry path keeps unity; `mix` clamps into [0, 1]). The delay line is the
+/// frame-domain circular buffer the clip's channels share a length law
+/// with (frame k's channel c reads its own history at k - delay, so a
+/// stereo image stays aligned), and the fractional read point linearly
+/// interpolates its two neighbors — the stated interpolation, not a
+/// claimed-exact one. The wobble is `math.sin` in f64 at the frame
+/// index's own phase; a read before the line's start answers 0.0 (the
+/// line begins silent). The laws: a rate mismatch is `RateMismatch`, an
+/// empty clip `EmptyBuffer`, a delay or depth naming fewer than one
+/// frame, a non-positive `rateHz`, or a duration past the clip a
+/// `BadParams`. The output length is the input's own (a chorus tails
+/// inside its input, it does not extend it); every sum clamps.
+pub fn chorus(
+  c: Clip,
+  delaySeconds: f32,
+  depthSeconds: f32,
+  rateHz: f32,
+  mix: f32,
+) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  let d = framesOf(delaySeconds, c.rate);
+  let depth = framesOf(depthSeconds, c.rate);
+  if d < 1 || depth < 1 || rateHz <= 0.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mm = clamp1(mix);
+  let n = frames(c);
+  let twoPi = 2.0 * math.acos(-1.0);
+  let mut out: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let wob = math.sin(twoPi * rateHz * k as f64 / c.rate as f64) * depth as f64;
+    let readAt = k as f64 - d as f64 + wob;
+    let wet = if readAt < 0.0 {
+      0.0
+    } else {
+      let i0 = readAt as i32;
+      let frac = readAt - i0 as f64;
+      let i1 = if i0 + 1 >= n { n - 1 } else { i0 + 1 };
+      c.samples[i0] as f64 * (1.0 - frac) + c.samples[i1] * frac
+    };
+    let mut ch = 0;
+    while ch < c.channels {
+      let at = k * c.channels + ch;
+      let dry = c.samples[at] as f64;
+      out.push(clamp1((dry + wet * mm) as f32));
+      ch += 1;
+    }
+    k += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+// ----------------------------------------------------------- reverb --
+
+/// A convolution reverb: the clip convolved with the impulse response
+/// `ir` (a f32 decay tail, its length the reverb's own time), the wet
+/// tail scaled by `mix` and summed with the dry input scaled by
+/// `1 - mix` (`mix` clamps into [0, 1]; at 1 the answer is the pure
+/// convolution). The convolution rides `dsp.fftConvolve` — the FFT route
+/// a several-second IR's direct walk could not afford — through the
+/// dsp-error bridge, and the output runs the input's frames plus the
+/// IR's tail (the length the convolution law states, frames counted so a
+/// stereo clip's channels move together). The laws: an empty clip is
+/// `EmptyBuffer`, an empty IR a `BadParams`, a dsp refusal (the
+/// convolution length leaving the i32 domain) rides the bridge;
+/// every sample clamps.
+pub fn reverb(c: Clip, ir: Array[f32], mix: f32) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  if ir.len() == 0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mm = clamp1(mix);
+  let mut dry: Array[f64] = Array.new();
+  let mut wet: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < c.samples.len() {
+    dry.push(c.samples[i]);
+    i += 1;
+  }
+  i = 0;
+  while i < ir.len() {
+    wet.push(ir[i]);
+    i += 1;
+  }
+  let conv = dsp.fftConvolve(dry, wet)?;
+  let n = c.samples.len();
+  let mut out: Array[f32] = Array.new();
+  i = 0;
+  while i < n {
+    out.push(clamp1((c.samples[i] as f64 * (1.0 - mm) + conv[i] * mm) as f32));
+    i += 1;
+  }
+  while i < conv.len() {
+    out.push(clamp1(conv[i] as f32));
+    i += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+// -------------------------------------------------------- compressor --
+
+/// A compressor with a hard limiter's floor: the level envelope follows
+/// each frame's peak (the per-frame absolute value, the strongest of the
+/// frame's channels) through a one-pole smoother — `attackSeconds` when
+/// the level rises, `releaseSeconds` when it falls — and the gain above
+/// `thresholdDb` compresses at `ratio` : 1 (a frame peaking `x` dB over
+/// the threshold answers `threshold + x / ratio` dB, so ratio 1 is the
+/// identity and infinity the limiter). The gain rides in the dB domain
+/// (`math.pow(10, db / 20)`) and multiplies the frame's channels
+/// together, clamped into [-1, 1]. The laws: an empty clip is
+/// `EmptyBuffer`; `thresholdDb` outside [-60, 0], a `ratio` under 1.0,
+/// a non-finite or non-positive attack or release, or a non-finite
+/// threshold are `BadParams`. The answer keeps the input's length and
+/// channels; the smoother's state starts at the first frame's peak (no
+/// attack slur from silence at frame 0).
+pub fn compress(
+  c: Clip,
+  thresholdDb: f32,
+  ratio: f32,
+  attackSeconds: f32,
+  releaseSeconds: f32,
+) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  if thresholdDb < 0.0 - 60.0 || thresholdDb > 0.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  if !math.isFin(thresholdDb) || ratio < 1.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  if !math.isFin(attackSeconds) || !math.isFin(releaseSeconds) || attackSeconds <= 0.0 ||
+    releaseSeconds <= 0.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let n = frames(c);
+  let attackA = math.exp(0.0 - 1.0 / (attackSeconds * c.rate as f64));
+  let releaseA = math.exp(0.0 - 1.0 / (releaseSeconds * c.rate as f64));
+  let mut level = 0.0;
+  let mut first = true;
+  let mut out: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let mut peak = 0.0;
+    let mut ch = 0;
+    while ch < c.channels {
+      let v = c.samples[k * c.channels + ch] as f64;
+      let a = if v < 0.0 {
+        0.0 - v
+      } else {
+        v
+      };
+      if a > peak {
+        peak = a;
+      }
+      ch += 1;
+    }
+    let coef = if peak > level { attackA } else { releaseA };
+    level = if first { peak } else { coef * level + (1.0 - coef) * peak };
+    first = false;
+    let db = 20.0 * math.log10(level);
+    let over = db - thresholdDb;
+    let gainDb = if over > 0.0 {
+      0.0 - over * (1.0 - 1.0 / ratio)
+    } else {
+      0.0
+    };
+    let gain = math.pow(10.0, gainDb / 20.0);
+    let mut ch2 = 0;
+    while ch2 < c.channels {
+      out.push(clamp1((c.samples[k * c.channels + ch2] * gain) as f32));
+      ch2 += 1;
+    }
+    k += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}

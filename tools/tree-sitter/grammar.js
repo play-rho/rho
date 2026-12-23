@@ -113,6 +113,18 @@ module.exports = grammar({
     // (a match scrutinee, an ordinary value). GLR keeps both alive and the
     // tokens after the chain decide.
     [$.qualified_path, $._simple_expression],
+    // Inside the const-generics' slots (`Mat[R, C]`, `[f64; SIZE * 2]`)
+    // the same `identifier .` step is the associated-length projection, a
+    // field tower on the expression, or a module-qualified path. GLR
+    // holds the fork; the tokens decide.
+    [$.associated_length, $._simple_expression, $.qualified_path],
+    // The const generics' slots — the type-argument list, the fixed
+    // array's length, the repeat literal's count — fork the same
+    // `identifier`-shaped token between a type path, an expression's
+    // part, a length/count literal, and the slot itself; GLR holds the
+    // forks and the enclosing shape decides.
+    [$.fixed_array_type_expression, $._simple_expression],
+    [$.array_literal, $._simple_expression],
   ],
 
   rules: {
@@ -138,6 +150,7 @@ module.exports = grammar({
     _item_body: ($) =>
       choice(
         $.import_declaration,
+        $.use_declaration,
         $.constant_declaration,
         $.extern_declaration,
         $.function_declaration,
@@ -163,7 +176,18 @@ module.exports = grammar({
         "]",
       ),
 
+    // The predicate shapes: a capability name (`simd`), one nested word
+    // (`not(simd)`, `target(browser)`), and the doubly-nested target
+    // selection under the negation (`not(target(browser))`). The words stay
+    // anonymous identifiers — which words exist is the real parser's
+    // pointed-refusal law (an unknown name is E0100 there).
     attribute_predicate: ($) =>
+      choice(
+        $.attribute_name,
+        seq($.identifier, "(", field("name", $.attribute_predicate_inner), ")"),
+      ),
+
+    attribute_predicate_inner: ($) =>
       choice($.attribute_name, seq($.identifier, "(", field("name", $.attribute_name), ")")),
 
     attribute_name: ($) => seq($.identifier, repeat(seq("-", $.identifier))),
@@ -186,6 +210,22 @@ module.exports = grammar({
         optional(seq("as", field("alias", $.identifier))),
         ";",
       ),
+
+    // `use graphics.linalg.transform as xf;` — the module binding's
+    // dotted-path spelling, the quoted import's twin: dot-separated segment
+    // identifiers, the optional `as` alias, the semicolon. The segments are
+    // plain identifiers (`.` is the operator the expression rules own, but
+    // in this position the run is the path), so the flat repeat keeps the
+    // rule unambiguous against every other item start.
+    use_declaration: ($) =>
+      seq(
+        "use",
+        field("path", $.use_path),
+        optional(seq("as", field("alias", $.identifier))),
+        ";",
+      ),
+
+    use_path: ($) => seq($.identifier, repeat(seq(".", $.identifier))),
 
     constant_declaration: ($) =>
       seq(
@@ -211,7 +251,20 @@ module.exports = grammar({
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
+        // The opt-in compile-time evaluation prefix: `const T: T2 =
+        // comptime f(args);`. The real parser accepts `comptime` before any
+        // prefix expression and the checker confines the form to a whole
+        // constant initializer wrapping one call; the grammar parses the
+        // written shape (the prefix over a call), which is the only one
+        // valid modules spell.
+        $.comptime_expression,
         $._const_value_expression,
+      ),
+
+    comptime_expression: ($) =>
+      prec.right(
+        PREC.UNARY,
+        seq("comptime", field("expression", $._simple_expression)),
       ),
 
     // The aggregate-constant families: an array, struct, enum-variant or
@@ -301,10 +354,15 @@ module.exports = grammar({
         "trait",
         field("name", $.identifier),
         optional($.type_parameters),
+        // The supertrait list: `trait Shape: Show` — the required traits,
+        // comma-separated, ending at the body's `{`.
+        optional(seq(":", field("supertraits", $.supertrait_list))),
         "{",
         repeat(choice($.trait_method_signature, $.associated_type, $.associated_const)),
         "}",
       ),
+
+    supertrait_list: ($) => seq($._type_expression, repeat(seq(",", $._type_expression))),
 
     trait_method_signature: ($) =>
       seq(
@@ -312,7 +370,9 @@ module.exports = grammar({
         field("name", $.identifier),
         $.parameter_list,
         optional(seq("->", field("return_type", $._type_expression))),
-        ";",
+        // The default body the impls inherit; a bare `;` keeps the
+        // requirement-only form.
+        choice(";", field("body", $.block)),
       ),
 
     // An associated type a trait requires (`type Item;`) — the impls bind
@@ -439,7 +499,14 @@ module.exports = grammar({
         "[",
         field("element", $._type_expression),
         ";",
-        field("length", choice($.integer_literal, $.associated_length)),
+        field(
+          "length",
+          // The const generics' length slot: a literal, an
+          // associated-const projection, or the constant-expression forms
+          // (`[f64; N]`, `[f64; SIZE * 2]`) — the same shapes a const
+          // item's initializer takes.
+          choice($.integer_literal, $.associated_length, $._expression),
+        ),
         "]",
       ),
 
@@ -450,15 +517,39 @@ module.exports = grammar({
       seq("(", field("type", $._type_expression), ")"),
 
     type_arguments: ($) =>
-      seq("[", commaSep1(field("argument", $._type_expression)), "]"),
+      seq(
+        "[",
+        commaSep1(
+          field(
+            "argument",
+            // A slot takes a type or a constant expression — the const
+            // generics' arguments (`Mat[3, 4]`, `eye[3, 4]()`, a bare
+            // const parameter). The type reading keeps the higher
+            // dynamic precedence: `Mat[C, R]` spells const parameters
+            // that read exactly like named types.
+            choice(prec.dynamic(2, $._type_expression), $._expression),
+          ),
+        ),
+        "]",
+      ),
 
     type_parameters: ($) =>
       seq("[", commaSep1($.type_parameter), "]"),
 
     type_parameter: ($) =>
-      seq(
-        field("name", $.identifier),
-        optional(seq(":", field("bounds", $.trait_bounds))),
+      choice(
+        seq(
+          field("name", $.identifier),
+          optional(seq(":", field("bounds", $.trait_bounds))),
+        ),
+        // The const generics' parameter head (`const R: i32`) — the
+        // parameter declares a compile-time constant of a scalar type.
+        seq(
+          "const",
+          field("name", $.identifier),
+          ":",
+          field("type", $._type_expression),
+        ),
       ),
 
     trait_bounds: ($) =>
@@ -871,10 +962,22 @@ module.exports = grammar({
     cast_expression: ($) =>
       prec.left(
         PREC.CAST,
-        seq(
-          field("value", choice($._simple_expression, $._block_like_expression)),
-          "as",
-          field("type", $._type_expression),
+        choice(
+          seq(
+            field("value", choice($._simple_expression, $._block_like_expression)),
+            "as",
+            field("type", $._type_expression),
+          ),
+          // The fallible conversion: `expr as? Type` answers Result[T, E]
+          // through the project's TryFrom impl. The `?` rides the `as`
+          // spelling itself — `expr as Type ?` stays the try operator over
+          // an ordinary cast.
+          seq(
+            field("value", choice($._simple_expression, $._block_like_expression)),
+            "as",
+            "?",
+            field("type", $._type_expression),
+          ),
         ),
       ),
 
@@ -912,14 +1015,15 @@ module.exports = grammar({
       seq(
         "[",
         optionalCommaSepTrailing1(field("element", $._expression)),
-        // The repeat spelling `[v; N]` — the count a plain integer literal,
-        // or the associated-const projection `[v; T.CAP]`.
+        // The repeat spelling `[v; N]` — the count a plain integer
+        // literal, the associated-const projection `[v; T.CAP]`, or the
+        // const generics' constant-expression forms (`[0.0; M * 2]`).
         optional(
           seq(
             ";",
             field(
               "count",
-              choice($.integer_literal, $.associated_length),
+              choice($.integer_literal, $.associated_length, $._expression),
             ),
           ),
         ),
@@ -1013,6 +1117,7 @@ module.exports = grammar({
         // The bare qualified spelling: `Tree.Tip` with no payload parens.
         $.qualified_path,
         $.identifier,
+        $.typed_pattern,
         $.at_pattern,
         $.slice_pattern,
       ),
@@ -1022,6 +1127,12 @@ module.exports = grammar({
     // or-alternative), matching the parser's grouping of `x @ 1 | 2`.
     at_pattern: ($) =>
       seq(field("name", $.identifier), "@", field("pattern", $._pattern_atom)),
+
+    // The typed binding: `c: Circle` in a match arm over a trait object —
+    // the downcast form. The type expression ends at the arm's `=>`, which
+    // starts no type, so one `_type_expression` read is the whole shape.
+    typed_pattern: ($) =>
+      seq(field("name", $.identifier), ":", field("type", $._type_expression)),
 
     // The slice pattern: a fixed prefix of element patterns plus at most
     // one `..rest` tail, always last when written (`[a, b, ..rest]`,

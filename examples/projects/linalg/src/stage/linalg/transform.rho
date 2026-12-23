@@ -1,0 +1,10 @@
+/// The transform unit at the end of the three-deep path: the entry binds it
+/// with `use stage.linalg.transform as xf;` and calls through the alias.
+
+/// The one scale every composition applies.
+pub const SCALE: i32 = 2;
+
+/// Compose one scalar through the unit's own law.
+pub fn compose(x: i32) -> i32 {
+  x * SCALE + 1
+}

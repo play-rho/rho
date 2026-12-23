@@ -469,22 +469,43 @@ describe("value structs: the formatter", () => {
 });
 
 describe("value structs: the E0214 refusal set", () => {
-  it("refuses a closure capture, naming the parameter workaround", () => {
-    expectE0214(
-      "value struct P { x: i32 }\nfn main() -> i32 {\n  let p = P { x: 1 };\n  let c = fn() -> i32 { p.x };\n  c()\n}",
-      "cannot capture a 'P' value in a closure",
+  it("a closure capture moves the group into the env (the capture law's lift)", async () => {
+    // The item-63 capture law: the env object's capture span packs the
+    // group's member words (one slot per member, the same alignment struct
+    // fields keep), the creation stores them member-wise, and every read
+    // copies them back out — the old E0214 capture refusal turned into
+    // acceptance. The capture moves: a later use of the binding is the
+    // moved error (E0208).
+    const errs = errorsOf(
+      "value struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  let c = fn() -> i32 { p.x + p.y };\n  let v = c();\n  if p.x == 1 { return 1; }\n  v\n}",
     );
+    assert.ok(
+      errs.some((e) => e.code === "E0208" && e.message.includes("moved into a closure")),
+      `the capture moves, got: ${JSON.stringify(errs)}`,
+    );
+    const { ret, liveObjects } = await run(
+      "value struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  let c = fn() -> i32 { p.x * 10 + p.y };\n  c()\n}",
+    );
+    assert.equal(ret, 12);
+    assert.equal(liveObjects, 0);
   });
 
-  it("refuses a `let mut` capture and a method value with the same law", () => {
-    expectE0214(
-      "value struct P { x: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1 };\n  let c = fn() -> i32 { p.x };\n  c()\n}",
-      "cannot capture a 'P' value in a closure",
+  it("a `let mut` capture boxes into a shared cell; a method value copies the receiver", async () => {
+    // The same law's two mutable shapes: a `let mut` group binding boxes
+    // into a heap cell whose field is the group (every party reads and
+    // writes through the cell member-wise), and a method value on a group
+    // receiver copies the member words into its env (the value-receiver
+    // law — nothing moves, nothing boxes).
+    const { ret, liveObjects } = await run(
+      "value struct P { x: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1 };\n  let c = fn() -> i32 { p.x };\n  let first = c();\n  let bump = fn() -> i32 { p = P { x: p.x + 5 }; 0 };\n  bump();\n  let second = c();\n  first * 100 + second\n}",
     );
-    expectE0214(
-      "value struct P { x: i32 }\nimpl P { fn m(self) -> i32 { self.x } }\nfn main() -> i32 {\n  let p = P { x: 1 };\n  let f = p.m;\n  f()\n}",
-      "cannot capture a 'P' value in a closure",
+    assert.equal(ret, 106, "the write through the cell lands: first 1, second 6");
+    assert.equal(liveObjects, 0, "the cell dies with the last reference");
+    const mv = await run(
+      "value struct P { x: i32 }\nimpl P { fn m(self) -> i32 { self.x * 3 } }\nfn main() -> i32 {\n  let p = P { x: 4 };\n  let f = p.m;\n  let v = f();\n  let again = p.m();\n  v + again\n}",
     );
+    assert.equal(mv.ret, 24, "the receiver copy keeps the original usable: 12 + 12");
+    assert.equal(mv.liveObjects, 0);
   });
 
   it("refuses dyn boxing, explicit and implicit, naming the one-reference box", () => {

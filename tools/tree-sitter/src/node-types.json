@@ -158,6 +158,10 @@
         "named": true
       },
       {
+        "type": "typed_pattern",
+        "named": true
+      },
+      {
         "type": "variant_pattern",
         "named": true
       },
@@ -282,11 +286,11 @@
         "required": false,
         "types": [
           {
-            "type": "associated_length",
+            "type": "_expression",
             "named": true
           },
           {
-            "type": "integer_literal",
+            "type": "associated_length",
             "named": true
           }
         ]
@@ -667,6 +671,10 @@
             "named": true
           },
           {
+            "type": "typed_pattern",
+            "named": true
+          },
+          {
             "type": "variant_pattern",
             "named": true
           },
@@ -747,6 +755,36 @@
   },
   {
     "type": "attribute_predicate",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "attribute_predicate_inner",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "attribute_name",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "attribute_predicate_inner",
     "named": true,
     "fields": {
       "name": {
@@ -1327,6 +1365,110 @@
     }
   },
   {
+    "type": "comptime_expression",
+    "named": true,
+    "fields": {
+      "expression": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "array_literal",
+            "named": true
+          },
+          {
+            "type": "boolean_literal",
+            "named": true
+          },
+          {
+            "type": "bytes_literal",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "cast_expression",
+            "named": true
+          },
+          {
+            "type": "char_literal",
+            "named": true
+          },
+          {
+            "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "index_expression",
+            "named": true
+          },
+          {
+            "type": "integer_literal",
+            "named": true
+          },
+          {
+            "type": "map_literal",
+            "named": true
+          },
+          {
+            "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "raw_string_literal",
+            "named": true
+          },
+          {
+            "type": "set_literal",
+            "named": true
+          },
+          {
+            "type": "slice_expression",
+            "named": true
+          },
+          {
+            "type": "string_literal",
+            "named": true
+          },
+          {
+            "type": "struct_literal",
+            "named": true
+          },
+          {
+            "type": "try_expression",
+            "named": true
+          },
+          {
+            "type": "tuple_expression",
+            "named": true
+          },
+          {
+            "type": "typed_call_expression",
+            "named": true
+          },
+          {
+            "type": "unit_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "constant_declaration",
     "named": true,
     "fields": {
@@ -1384,6 +1526,10 @@
           },
           {
             "type": "char_literal",
+            "named": true
+          },
+          {
+            "type": "comptime_expression",
             "named": true
           },
           {
@@ -1893,11 +2039,11 @@
         "required": true,
         "types": [
           {
-            "type": "associated_length",
+            "type": "_expression",
             "named": true
           },
           {
-            "type": "integer_literal",
+            "type": "associated_length",
             "named": true
           }
         ]
@@ -2659,6 +2805,10 @@
           "named": true
         },
         {
+          "type": "typed_pattern",
+          "named": true
+        },
+        {
           "type": "variant_pattern",
           "named": true
         },
@@ -3083,6 +3233,10 @@
         {
           "type": "trait_declaration",
           "named": true
+        },
+        {
+          "type": "use_declaration",
+          "named": true
         }
       ]
     }
@@ -3275,6 +3429,21 @@
     }
   },
   {
+    "type": "supertrait_list",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "_type_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "trait_bounds",
     "named": true,
     "fields": {},
@@ -3299,6 +3468,16 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "supertraits": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "supertrait_list",
             "named": true
           }
         ]
@@ -3331,6 +3510,16 @@
     "type": "trait_method_signature",
     "named": true,
     "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -3524,6 +3713,10 @@
         "required": true,
         "types": [
           {
+            "type": "_expression",
+            "named": true
+          },
+          {
             "type": "_type_expression",
             "named": true
           }
@@ -3551,6 +3744,16 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_type_expression",
             "named": true
           }
         ]
@@ -3697,6 +3900,32 @@
     }
   },
   {
+    "type": "typed_pattern",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "unary_expression",
     "named": true,
     "fields": {
@@ -3735,6 +3964,47 @@
     "type": "unit_type_expression",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "use_declaration",
+    "named": true,
+    "fields": {
+      "alias": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "path": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "use_path",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "use_path",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "variant_pattern",
@@ -4029,6 +4299,10 @@
     "named": true
   },
   {
+    "type": "comptime",
+    "named": false
+  },
+  {
     "type": "const",
     "named": false
   },
@@ -4160,6 +4434,10 @@
   },
   {
     "type": "type",
+    "named": false
+  },
+  {
+    "type": "use",
     "named": false
   },
   {

@@ -62,17 +62,19 @@ import { fileURLToPath } from "node:url";
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
 /** The commands with a per-command manual, in help order. */
-const COMMANDS = ["build", "check", "dts", "run", "watch", "test", "bench", "fmt", "lint", "doc", "init", "new", "package", "help"];
+const COMMANDS = ["build", "abi", "check", "dts", "run", "watch", "test", "bench", "fmt", "lint", "doc", "init", "new", "package", "help"];
 
 /**
  * The one-screen budget for a page. Measured from this implementation: the
- * widest page is `rho help run` at the full 46 — the env-argv landing and
+ * widest page is `rho help build` at the full 47 — the env-argv landing and
  * the build-identity landing (--build-info, --set, --build-id) filled it
  * together, the memory-statistics landing's --mem-report row took the
- * last line, and item 100's --opt row took the one after it — so the pin
- * trips only when a page stops being a page.
+ * last line, item 100's --opt row took the one after it, and item 104's
+ * why-analyzer row (`rho build --report=why:std/json.parse`, the keep
+ * chain of one item) took the one after that — so the pin trips only when
+ * a page stops being a page.
  */
-const PAGE_LINE_CEILING = 46;
+const PAGE_LINE_CEILING = 47;
 
 /**
  * The universe of candidate flag spellings the probes draw from. Dispatcher

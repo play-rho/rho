@@ -43,6 +43,11 @@ interface RunRequest {
   /** The build's source map JSON (`build.sourcemap`): a release run's trap
    * translates the engine's wasm frames through it. */
   sourceMap?: string;
+
+  /** The threads run's shared memory (the pool's — the run binds it as
+   * rho.memory, so main and every pool worker share one linear memory). */
+  memory?: WebAssembly.Memory;
+
   /** When present, call this export instead of running `main`. */
   call?: { name: string; params: string[]; result?: string; args: unknown[] };
 }
@@ -55,10 +60,10 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = (event) => {
-  const { id, wasm, input, source, fsFiles, sourceMap, call } = event.data;
+  const { id, wasm, input, source, fsFiles, sourceMap, memory, call } = event.data;
   const work =
     call === undefined
-      ? executeProgram(wasm, input, source, fsFiles, sourceMap)
+      ? executeProgram(wasm, input, source, fsFiles, sourceMap, memory)
       : callRhoExport(wasm, call, call.args, source, sourceMap);
   void work.then((result) => scope.postMessage({ id, result }));
 };

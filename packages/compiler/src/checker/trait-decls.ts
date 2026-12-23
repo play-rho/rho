@@ -210,9 +210,11 @@ export function makeDropTraitDecl(): TraitDecl {
  * `impl Eq` precedent: the impl defines what copying the type means, and a
  * member whose own type refuses the walk (a closure field, a `Weak`) no
  * longer refuses the owner once the impl exists. The signature names `Self`
- * in the receiver and the result, so `dyn Clone` has no object form — a
- * trait object is `Clone` only through its trait's own `Clone` supertrait,
- * a form the trait system does not carry yet. The deep-copy walk itself is
+ * in the receiver and the result, so `dyn Clone` exists through the
+ * boxed-result object form: a clone of a trait object dispatches through the
+ * vtable, the impl's deep copy answers the concrete type, and the entry's
+ * thunk boxes the fresh copy into a new object — `d.clone()` answers another
+ * `dyn Clone` holding its own deep copy. The deep-copy walk itself is
  * the checker's synthesis (`Checker.ensureCloneDefault`): strings retain,
  * collections clone their elements, value structs copy flat.
  */
@@ -243,25 +245,120 @@ export function makeCloneTraitDecl(): TraitDecl {
   };
 }
 
-/** The one name a trait object's flat vtable cannot resolve for a trait. */
+/**
+ * The one name a trait object's flat vtable cannot resolve in a PARAMETER
+ * position. A `Self` RESULT is the exception the boxed form carries: the
+ * vtable's entry calls the concrete method (which answers the implementing
+ * type) and boxes the answer into a fresh `dyn Trait` object, so a trait
+ * using `Self` only in the receiver position or as the result of a
+ * Self-free method keeps its object form.
+ */
 export const SELF_ONLY: readonly string[] = ["Self"];
 
 /**
+ * The Index trait, the one user indexing contract: `impl Index for T` makes
+ * `t[i]` and `t[i] = v` legal on a user type, exactly as the built-ins read.
+ * The element names through the trait's own associated type (`type Item;`),
+ * the read answers it (`fn get(self, i: i32) -> Item`) and the write takes it
+ * (`fn set(mut self, i: i32, v: Item)`) — the mutating receiver spells the
+ * write, so the one mutability law routes `t[i] = v` the same way every mut
+ * call does. Like the operator traits and Show it is a compiler-provided
+ * declaration (a user `trait Index` is rejected as a duplicate); dispatch is
+ * compile-time through the impl's mangled methods, and the associated type
+ * keeps `dyn Index` out of the language (no vtable can spell the signatures).
+ *
+ * THE TRAP LAW: `t[i]` is the trapping read. `get` returns `Item` — never an
+ * `Option[Item]` (an impl that binds `Item` to an `Option` refuses) — so an
+ * index that has no honest element traps, with its located record, exactly as
+ * the built-ins do; a non-trapping read is an ordinary method the type's
+ * author writes (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`), never an
+ * index form.
+ */
+export function makeIndexTraitDecl(): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const i32Type: TypeExpr = { kind: "NamedType", name: "i32", typeArgs: [], span: zero };
+  const getMethod: TraitMethodSig = {
+    name: "get",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        span: zero,
+      },
+      { name: "i", nameSpan: zero, type: i32Type, span: zero },
+    ],
+    returnType: { kind: "NamedType", name: "Item", typeArgs: [], span: zero },
+    span: zero,
+  };
+  const setMethod: TraitMethodSig = {
+    name: "set",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        mutSelf: true,
+        span: zero,
+      },
+      { name: "i", nameSpan: zero, type: i32Type, span: zero },
+      { name: "v", nameSpan: zero, type: { kind: "NamedType", name: "Item", typeArgs: [], span: zero }, span: zero },
+    ],
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: "Index",
+    nameSpan: zero,
+    assocTypes: [{ kind: "AssocTypeDecl", name: "Item", nameSpan: zero, span: zero }],
+    methods: [getMethod, setMethod],
+    span: zero,
+  };
+}
+
+/**
+ * Whether a method's return type keeps the object form: Self-free anywhere,
+ * or the one PLAIN `Self` spelling (the boxed result). `Array[Self]` and
+ * friends name a shape the vtable entry cannot spell (the box holds one
+ * value), so they refuse like a parameter `Self` does.
+ */
+function objectSafeReturnType(method: TraitMethodSig): boolean {
+  if (method.returnType === undefined) return true;
+  if (typeExprMentionsAny(method.returnType, SELF_ONLY)) {
+    return method.returnType.kind === "NamedType" && method.returnType.name === "Self";
+  }
+  return true;
+}
+
+/**
  * Whether `dyn Trait` can be written for this trait. A trait object's flat
- * vtable needs every method signature concrete, and one that names `Self`
- * (the predefined operator traits all do) is only known per implementing
- * type. A trait that declares associated types or consts has no object form
- * for the same reason one step up: the members are per-impl names, so no
- * single vtable can spell the signatures that read them (`Option[Item]`).
+ * vtable needs every method signature concrete in its parameters: one that
+ * names `Self` there (the predefined operator traits all do — `add(self,
+ * other: Self)`) is only known per implementing type, and stays static-only,
+ * stated. A `Self` RESULT needs no such concreteness at the call site — the
+ * entry's thunk calls the impl method, then boxes the answer into the
+ * trait's own object form — so `fn clone(self) -> Self` keeps `dyn Clone`
+ * alive (the plain spelling only; a nested `Array[Self]` refuses with its
+ * parameter cousins). A trait that declares associated types or consts has
+ * no object form the same way one step up: the members are per-impl names,
+ * so no single vtable can spell the signatures that read them
+ * (`Option[Item]`).
  */
 export function canBeTraitObject(trait: TraitDecl): boolean {
   if ((trait.assocTypes?.length ?? 0) > 0 || (trait.assocConsts?.length ?? 0) > 0) return false;
   return trait.methods.every(
     (method) =>
+      // Self may appear only in the RECEIVER (the first parameter — the
+      // operator traits' `other: Self` is position 1 and refuses here, which
+      // is what keeps them static-only, stated).
       method.params.every(
-        (param) => param.isSelf === true || !typeExprMentionsAny(param.type, SELF_ONLY),
-      ) &&
-      (method.returnType === undefined || !typeExprMentionsAny(method.returnType, SELF_ONLY)),
+        (param, i) => i === 0 || !typeExprMentionsAny(param.type, SELF_ONLY),
+      ) && objectSafeReturnType(method),
   );
 }
 

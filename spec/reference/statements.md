@@ -245,9 +245,9 @@ Loosest binds lowest; each row binds tighter than the one above it:
 | 9 | `+`, `-` |
 | 10 | `*`, `/`, `%` |
 
-Prefix `!` and unary `-` sit above all of them. The postfix cast `expr as Type` binds
-tighter than every operator, including unary minus: `-1e21 as i32` is
-`-(1e21 as i32)`, not `(-1e21) as i32`. `&&` and `||` short-circuit. Integer division and
+Prefix `!` and unary `-` sit above all of them. The postfix casts `expr as Type` and
+`expr as? Type` bind tighter than every operator, including unary minus: `-1e21 as i32`
+is `-(1e21 as i32)`, not `(-1e21) as i32`. `&&` and `||` short-circuit. Integer division and
 remainder truncate toward zero (`-7 / 2` is `-3`, `-7 % 2` is `-1`); a division or modulo
 by zero traps at run time.
 
@@ -326,7 +326,29 @@ stays rejected.
 bounds instead of wrapping: `3.9 as i32` is `3`, `1.5e20 as i32` is `2147483647`, and
 NaN becomes `0`. Float-to-byte saturates first and then clamps, so `300.9 as byte` is
 `255`, never a wrapped `44`. Every other pair — including anything that is not a numeric
-type, `byte` or `char` on either side, and function types — is rejected by the checker.
+type, `byte` or `char` on either side, and function types — is rejected by the checker,
+with the conversion impls named as the escape hatch (below).
+
+Every pair the table does not own joins through the project's own conversions, both
+spellings of one law:
+
+- `s as T` converts through `impl From[S] for T { fn from(s: S) -> T { ... } }` — the
+  same impl the `?` operator consults to lift one error type into another, so one
+  conversion serves both surfaces. The target joins as a user struct or enum, or a
+  scalar prim, `string` or `Bytes` whose conversion the project provides (the decode
+  shape: `impl From[Bytes] for string` wraps the lossy decoder, and `bytes as string`
+  becomes legal). A pair the table owns refuses at the impl — `impl From[i64] for i32`
+  cannot exist, because the built-in law wins where both apply and `x as i32` already
+  converts, truncating or saturating by the table.
+- `s as? T` is the fallible spelling: it converts through `impl TryFrom[S] for T { fn
+  tryFrom(s: S) -> Result[T, E] { ... } }` and answers the impl's own `Result[T, E]` —
+  the parse and strict-decode shapes (`impl TryFrom[string] for i32` wrapping the
+  parser, `"42" as? i32` answering `Result`). `as?` never borrows the table: a scalar
+  pair refuses naming the infallible spelling, because the table is total — nothing
+  about it can fail. `as?` binds exactly like `as` (postfix, tighter than every
+  operator), and a `?` after it rides the Result the conversion answers:
+  `(s as? i32)?` — or without the parentheses, the postfix chain reading left to
+  right.
 
 ### `match`
 

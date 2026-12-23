@@ -26,6 +26,28 @@ export function deepCloneAst<T>(value: T): T {
   return value;
 }
 
+/**
+ * Whether a NAME appears inside a constant expression written in a type
+ * position (a const slot's argument, a fixed-array length expression): the
+ * literals carry none, the names read one, the operators descend.
+ */
+function constArgExprMentionsAny(expr: unknown, names: readonly string[]): boolean {
+  if (expr === null || typeof expr !== "object") return false;
+  const e = expr as { kind?: string; name?: string; segments?: string[]; operand?: unknown; left?: unknown; right?: unknown };
+  switch (e.kind) {
+    case "IdentExpr":
+      return names.includes(e.name!);
+    case "PathExpr":
+      return e.segments!.some((seg) => names.includes(seg));
+    case "UnaryExpr":
+      return constArgExprMentionsAny(e.operand, names);
+    case "BinaryExpr":
+      return constArgExprMentionsAny(e.left, names) || constArgExprMentionsAny(e.right, names);
+    default:
+      return false;
+  }
+}
+
 /** Whether a type expression mentions any of the given type parameter names. */
 export function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boolean {
   if (te.kind === "FnTypeExpr") {
@@ -33,6 +55,19 @@ export function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boo
   }
   if (te.kind === "TupleTypeExpr") {
     return te.elems.some((e) => typeExprMentionsAny(e, names));
+  }
+  if (te.kind === "ArrayTypeExpr") {
+    // A constant-expression length (`[f64; N]`, `[f64; SIZE * 2]`) mentions
+    // the names it reads; the projection spelling keeps its existing
+    // behavior (a projection names its head, which the NamedType path of a
+    // dotted spelling never carried — a `[f32; T.CAP]` length has never
+    // counted as a mention, and the associated-const law does not need it
+    // to).
+    if (te.lengthExpr !== undefined && constArgExprMentionsAny(te.lengthExpr, names)) return true;
+    return typeExprMentionsAny(te.elem, names);
+  }
+  if (te.kind === "ConstArgTypeExpr") {
+    return constArgExprMentionsAny(te.expr, names);
   }
   if (te.kind !== "NamedType") return false;
   if (te.typeArgs.length === 0) return names.includes(te.name);
@@ -59,8 +94,22 @@ export function walkBodyTypeExprs(node: unknown, visit: (te: TypeExpr) => void):
   if (obj.kind === "CastExpr") {
     visit(obj.targetType as TypeExpr);
   }
+  if (obj.kind === "TypedBindPat") {
+    // A downcast arm's written type: validated like any body annotation, so
+    // an unknown name reports even when the match never runs.
+    visit(obj.ty as TypeExpr);
+  }
   if (obj.kind === "StructLitExpr" && Array.isArray(obj.typeArgs)) {
-    for (const te of obj.typeArgs as TypeExpr[]) visit(te);
+    // The literal's argument list validates WHOLE: the name and its slots
+    // together, so a const slot's argument (`Row[N]`'s `N`) is judged by its
+    // position against the declaration's parameters — the elements visited
+    // one by one would read a bare const parameter as a type.
+    visit({
+      kind: "NamedType",
+      name: obj.name as string,
+      typeArgs: obj.typeArgs as TypeExpr[],
+      span: obj.span as import("../span.js").Span,
+    });
   }
   for (const value of Object.values(obj)) {
     if (value !== null && typeof value === "object") walkBodyTypeExprs(value, visit);

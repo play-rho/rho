@@ -41,6 +41,7 @@ Every entry is one of three classes, and the class decides what a red means:
 | `typecheck` | gate | `pnpm typecheck` | Every package's `tsconfig` accepts its own sources (`tsc --noEmit`), the website's included. |
 | `probes` | gate | `node tools/claimcheck.mjs` | One probe per language claim, compiled and run through the real pipeline with the leak check; the tally must read `RED=0` with `GREEN` > 0 (the runner reads the tally, since the probe script itself always exits 0). |
 | `metadata` | gate | `node --test tools/versions.test.mjs` | The release-metadata law: every package declares the compiler's `VERSION`, MIT `LICENSE` copies match the root, `files` whitelists are exact, internal ranges use the `workspace:^` protocol, non-publishable packages stay private. |
+| `security-policy` | gate | `node --test tools/security-policy.test.mjs` | `SECURITY.md` exists beside the changelog and states the private reporting channel (the repository's own GitHub flow, public reporting refused), the supported-versions law (pre-0.1.0: `master` only), the response windows and the coordinated-disclosure law — and this checklist's row names the file. |
 | `bench-programs` | gate | `node lab/bench-run.mjs` | Every program in `lab/kernels/bench/` compiles, runs, computes its pinned result, and leaves zero live objects. |
 | `suite` | gate | `pnpm test:all` | The whole test corpus: every repo-level `tools/*.test.mjs` except the Chrome contract leg, every package's fast suite (each `test:fast` is the package's own suite minus the leg a slower script owns — the compiler's soak pins, the site's Chrome page test, the vite plugin's Chrome E2E), std drivers (happy and malformed paths), every `examples/*.rho`, every README `rho` block, the demo tools, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside. `pnpm test:all` composes the fast default suite (`pnpm test`) with the browser legs (`pnpm test:browser`, which skip cleanly without a Chrome), the Electron desktop-demo smoke (`pnpm test:electron`, which skips cleanly without an Electron binary) and the compile-scaling soak pins (`pnpm test:soak`). |
 | `pack` | gate | `node --test tools/publish.test.mjs` | Each of the nine public packages (`@play-rho/compiler`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`, `webpack-plugin`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
@@ -99,9 +100,12 @@ page are the sources of truth.
   the mechanical contracts the row already named green — the boundary
   fuzz in `tools/boundary-fuzz.test.mjs`, the argument-validation laws in
   `packages/cli/test/web.test.mjs`, the soak and leak oracles — stay
-  green with the fixes in. Not covered: a re-probe of the browser legs
-  under Chrome (the site paths run the same APIs reviewed in-process; the
-  review's risk 6 says so explicitly).
+  green with the fixes in. The review's risk 6 (the browser legs were
+  reviewed by reading, not probed under Chrome) is closed: the recorded
+  adversarial corpus of the boundary fuzz now runs through the production
+  glue in headless Chrome (`tools/security-corpus-chrome.mjs`, riding
+  `pnpm test:browser`, which skips cleanly without a browser) and asserts
+  the same refusals Node answers, call for call.
 - **The versioning policy.** Published as `spec/versions.md`: the package
   semver policy, the ABI format-version law, the deprecation rules, and the
   release policy — the dist-tags (`alpha` for prereleases, `latest`

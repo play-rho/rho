@@ -83,7 +83,7 @@ describe("parser limits: the postfix chain depth arms", () => {
     const { result, hits } = depthHits(`fn main() -> i32 { let a = [1]; return a${"[0]".repeat(300)}; }`);
     assert.equal(hits.length, 0, `no depth diagnostic below the limit: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
     const typeHits = result.diagnostics.filter((d) =>
-      d.message === "cannot index a value of type 'i32'; only Array[T] and Bytes values can be indexed",
+      d.message === "cannot index a value of type 'i32'; write 'impl Index for i32' with 'fn get(self, i: i32) -> Item' to index it",
     );
     assert.equal(typeHits.length, 1, "the chain's one honest type refusal stays");
   });
@@ -191,25 +191,23 @@ describe("parser limits: the closure parameter list", () => {
     assert.equal(hit.code, "E0205");
   });
 
-  it("a bare self parameter in a light closure refuses: Self has no spelling outside the receiver slot", () => {
-    // The parameter list gives a bare `self` the Self type; in a closure
-    // that type has no resolution — the same refusal whether the closure is
-    // annotated or takes its type from a call's fn parameter. Spell the
-    // parameter `self: S` instead.
-    for (const source of [
-      `struct S { x: i32 }
+  it("a bare self parameter in a light closure: Self resolves only inside an impl method", () => {
+    // The parameter list gives a bare `self` the Self type. Inside an impl
+    // method's body that type HAS a resolution — the impl's target — so the
+    // closure checks (the trait system's default bodies are spelled against
+    // the same Self). Outside one — a free function's body — Self names
+    // nothing and refuses; spell the parameter `self: S` there.
+    const inside = `struct S { x: i32 }
       impl S { fn twice(self) -> i32 { let f: (S) -> i32 = fn(self) => self.x; return f(self); } }
-      fn main() -> i32 { return S { x: 1 }.twice(); }`,
-      `struct S { x: i32 }
-      fn apply(f: (S) -> i32, s: S) -> i32 { return f(s); }
-      impl S { fn twice(self) -> i32 { return apply(fn(self) => self.x, self); } }
-      fn main() -> i32 { return S { x: 1 }.twice(); }`,
-    ]) {
-      const result = check(source);
-      const hit = result.diagnostics.find((d) => d.message === "unknown type 'Self'");
-      assert.ok(hit !== undefined, `got: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`);
-      assert.equal(hit.code, "E0200");
-    }
+      fn main() -> i32 { return S { x: 1 }.twice(); }`;
+    const insideResult = check(inside);
+    assert.equal(insideResult.ok, true, JSON.stringify(insideResult.diagnostics));
+    const outside = `struct S { x: i32 }
+      fn main() -> i32 { let g = fn(self) => self.x; return 0; }`;
+    const result = check(outside);
+    const hit = result.diagnostics.find((d) => d.message === "unknown type 'Self'");
+    assert.ok(hit !== undefined, `got: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`);
+    assert.equal(hit.code, "E0200");
   });
 
   it("the light '=>' form keeps both of its walls up", () => {

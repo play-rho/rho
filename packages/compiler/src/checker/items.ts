@@ -6,6 +6,7 @@ import {
   DynTypeExpr,
   EnumDecl,
   Expr,
+  FnDecl,
   FieldExpr,
   IdentExpr,
   IfExpr,
@@ -21,6 +22,7 @@ import {
 import { statedRequires } from "../capabilities.js";
 import { Span } from "../span.js";
 import {
+  constArgText,
   EnumDef,
   FnSignature,
   RhoType,
@@ -35,9 +37,10 @@ import {
   layoutStructFields,
   typeName,
 } from "../types.js";
+import { boundaryAbiValue } from "../abi.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
-import { typeExprMentionsAny } from "./mono-helpers.js";
+import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
@@ -48,6 +51,7 @@ import {
   canBeTraitObject,
   makeCloneTraitDecl,
   makeDropTraitDecl,
+  makeIndexTraitDecl,
   makeOperatorTraitDecl,
   makeShowTraitDecl,
 } from "./trait-decls.js";
@@ -115,6 +119,7 @@ return class extends Base {
     this.traits.set("Show", makeShowTraitDecl());
     this.traits.set("Drop", makeDropTraitDecl());
     this.traits.set("Clone", makeCloneTraitDecl());
+    this.traits.set("Index", makeIndexTraitDecl());
 
     // Pass 0: register every trait name, so a type parameter bound may
     // reference a trait declared later in the file.
@@ -137,6 +142,28 @@ return class extends Base {
       if (item.name === "Drop") {
         this.error(
           `trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared`,
+          item.nameSpan,
+          "E0206",
+        );
+        continue;
+      }
+      // `Index` is the compiler's indexing trait: `t[i]` and `t[i] = v`
+      // consult `impl Index for T` headers, and the name must keep meaning
+      // exactly that.
+      if (item.name === "Index") {
+        this.error(
+          `trait 'Index' is the compiler's indexing trait — write 'impl Index for T { type Item = ...; fn get(self, i: i32) -> Item; fn set(mut self, i: i32, v: Item); }' to make 't[i]' and 't[i] = v' legal; the trait itself cannot be re-declared`,
+          item.nameSpan,
+          "E0206",
+        );
+        continue;
+      }
+      // `TryFrom` is the compiler's fallible conversion trait: `s as? T`
+      // consults `impl TryFrom[S] for T` headers, and the name must keep
+      // meaning exactly that.
+      if (item.name === "TryFrom") {
+        this.error(
+          `trait 'TryFrom' is the compiler's fallible conversion trait — write 'impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }' to make 's as? T' legal; the trait itself cannot be re-declared`,
           item.nameSpan,
           "E0206",
         );
@@ -190,6 +217,11 @@ return class extends Base {
       this.userTraitModules.set(item.name, moduleOfName(item.name));
     }
 
+    // Pass 0b: the supertrait lists resolve after every trait name registers,
+    // so `trait A: B` may name a `B` declared later in the file (or in another
+    // module of the merge).
+    this.resolveSupertraits(module);
+
     // Pass 1: register every type name — concrete structs/enums in the
     // TypeContext, generic templates in the checker — so member validation and
     // instantiation work regardless of declaration order, and a self-
@@ -236,27 +268,36 @@ return class extends Base {
     for (const item of module.items) {
       if (item.kind === "StructDecl" && this.isGenericDecl(item.typeParams)) {
         this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
+        this.validateConstParams(item);
         if (item.fields.length === 0) {
           this.warning(`struct '${item.name}' has no fields`, item.nameSpan);
         }
+        const constList = (item.constParams ?? []).map((c) => c.name);
         for (const field of item.fields) {
-          this.validateTypeExprInScope(field.type, item.typeParams!, `field '${field.name}' of struct '${item.name}'`, item.typeParamBounds);
+          this.validateTypeExprInScope(field.type, item.typeParams!, `field '${field.name}' of struct '${item.name}'`, item.typeParamBounds, constList);
         }
-        this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, item.fields.map((f) => f.type), "field");
+        // A const parameter is exempt from the mention law: it is never
+        // inferred, so nothing could determine it is not the valve the law
+        // answers — every instantiation spells it explicitly.
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        this.requireParamsUsed(item.name, item.nameSpan, inferable, item.fields.map((f) => f.type), "field");
       } else if (item.kind === "EnumDecl" && this.isGenericDecl(item.typeParams)) {
         this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
+        this.validateConstParams(item);
         if (item.variants.length === 0) {
           this.error(`enum '${item.name}' has no variants`, item.nameSpan);
         }
+        const constList = (item.constParams ?? []).map((c) => c.name);
         const payloadTypes: TypeExpr[] = [];
         for (const variant of item.variants) {
           this.lintName(variant.name, variant.nameSpan, "member");
           for (const payload of variant.payload ?? []) {
             payloadTypes.push(payload);
-            this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`, item.typeParamBounds);
+            this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`, item.typeParamBounds, constList);
           }
         }
-        this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, payloadTypes, "variant payload");
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        this.requireParamsUsed(item.name, item.nameSpan, inferable, payloadTypes, "variant payload");
       }
     }
 
@@ -267,7 +308,7 @@ return class extends Base {
     // the project path because imports ARE supported — by the project
     // driver, which this entry point does not run.
     for (const item of module.items) {
-      if (item.kind === "ImportDecl") {
+      if (item.kind === "ImportDecl" || item.kind === "UseDecl") {
         this.error(
           "imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import",
           item.span,
@@ -466,7 +507,26 @@ return class extends Base {
    * with well-formed arguments, or one of the declaration's type parameters
    * (which never takes arguments of its own).
    */
-  validateTypeExprInScope(te: TypeExpr, params: string[], where: string, bounds?: TypeParamBound[]): void {
+  validateTypeExprInScope(
+    te: TypeExpr,
+    params: string[],
+    where: string,
+    bounds?: TypeParamBound[],
+    constParams?: readonly string[],
+  ): void {
+    if (te.kind === "ConstArgTypeExpr") {
+      this.validateConstArgExpr(te.expr, params, where);
+      return;
+    }
+    if (te.kind === "ArrayTypeExpr") {
+      // A constant-expression length validates the names it reads (const
+      // items and const parameters in scope); the element keeps the
+      // declaration-time law it always had.
+      if (te.lengthExpr !== undefined) {
+        this.validateConstArgExpr(te.lengthExpr, params, where);
+      }
+      return;
+    }
     if (te.kind === "DynTypeExpr") {
       if (!this.traits.has(te.name)) {
         this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0206");
@@ -474,7 +534,7 @@ return class extends Base {
       return;
     }
     if (te.kind === "TupleTypeExpr") {
-      for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where, bounds);
+      for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where, bounds, constParams);
       return;
     }
     if (te.kind !== "NamedType") return;
@@ -482,6 +542,15 @@ return class extends Base {
     if (params.includes(te.name)) {
       if (te.typeArgs.length > 0) {
         this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0220");
+      }
+      // A bare CONST parameter in a type slot: it names a value, not a type
+      // — its slots are the const-argument positions.
+      if (constParams?.includes(te.name) === true && te.typeArgs.length === 0) {
+        this.error(
+          `'${te.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${te.name}]', '[f64; ${te.name}]') (E0244)`,
+          te.span,
+          "E0244",
+        );
       }
       return;
     }
@@ -530,6 +599,46 @@ return class extends Base {
             "E0220",
           );
         }
+        // The argument list maps onto the parameters IN WRITTEN ORDER: a
+        // type slot validates as a type, a `const` slot as a constant
+        // expression (a bare name reading a const parameter of this
+        // declaration or a registered const item).
+        const declConstNames = this.constParamNameSet(decl);
+        const declConstList = (decl.constParams ?? []).map((c) => c.name);
+        for (let i = 0; i < te.typeArgs.length; i++) {
+          const arg = te.typeArgs[i]!;
+          if (declConstNames.has(decl.typeParams![i]!)) {
+            if (arg.kind === "ConstArgTypeExpr") {
+              this.validateConstArgExpr(arg.expr, params, where);
+              continue;
+            }
+            if (arg.kind === "NamedType" && arg.typeArgs.length === 0) {
+              if (this.consts.has(arg.name) || (constParams !== undefined && constParams.includes(arg.name))) {
+                continue;
+              }
+              if (params.includes(arg.name)) {
+                // The name IS a parameter of the enclosing declaration, but
+                // a plain type parameter: a dimension is a value, not a
+                // type — the declaration spells the const head.
+                const owner = where.includes("of function") ? "the function" : "the declaration";
+                this.error(
+                  `'${arg.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of ${owner} — a dimension is a value, not a type: declare it 'const ${arg.name}: i32' on ${owner} to take the constant (E0244)`,
+                  arg.span,
+                  "E0244",
+                );
+                continue;
+              }
+            }
+            this.error(
+              `the slot fills '${decl.typeParams![i]}', a const parameter of '${te.name}', and takes a constant expression — a literal, a const item, or arithmetic over those (E0244)`,
+              arg.span,
+              "E0244",
+            );
+            continue;
+          }
+          this.validateTypeExprInScope(arg, params, where, bounds, declConstList);
+        }
+        return;
       } else if (arity === undefined) {
         this.error(this.notGenericOrUnknown(te.name, ` in ${where}`), te.span);
       } else if (te.typeArgs.length !== arity) {
@@ -551,6 +660,68 @@ return class extends Base {
       "E0200",
       { data: { fix: "rename", name: te.name } },
     );
+  }
+
+  /**
+   * The declaration-time scalar law of a generic struct/enum's `const`
+   * parameters: each declares one of the const-scalar families (the integer
+   * widths, `bool`, `char`), the same law a `const` fn parameter runs at
+   * its registration.
+   */
+  validateConstParams(decl: StructDecl | EnumDecl): void {
+    for (const c of decl.constParams ?? []) {
+      this.constParamScalarType(c.type, c.type.span, decl.name);
+    }
+  }
+
+  /**
+   * Declaration-time validation of a constant expression written in a type
+   * position (`[f64; SIZE * 2]`'s length, a const slot's argument): every
+   * name it reads must be a const parameter of the declaration or a
+   * registered constant, and every form must be one the const-argument law
+   * folds (the literals, the negation, the arithmetic/bitwise operators).
+   * The resolution-time fold carries the value law; this pass is what a
+   * dead declaration reports.
+   */
+  validateConstArgExpr(expr: Expr, params: string[], where: string): void {
+    switch (expr.kind) {
+      case "IntLitExpr":
+      case "FloatLitExpr":
+      case "BoolLitExpr":
+      case "CharLitExpr":
+        return;
+      case "UnaryExpr":
+        this.validateConstArgExpr(expr.operand, params, where);
+        return;
+      case "BinaryExpr":
+        this.validateConstArgExpr(expr.left, params, where);
+        this.validateConstArgExpr(expr.right, params, where);
+        return;
+      case "IdentExpr":
+        if (params.includes(expr.name) || this.consts.has(expr.name)) return;
+        this.error(
+          `'${expr.name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0244)`,
+          expr.span,
+          "E0244",
+        );
+        return;
+      case "PathExpr": {
+        const name = expr.segments.join(".");
+        if (this.consts.has(name)) return;
+        this.error(
+          `'${name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0244)`,
+          expr.span,
+          "E0244",
+        );
+        return;
+      }
+      default:
+        this.error(
+          `this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0244)`,
+          expr.span,
+          "E0244",
+        );
+    }
   }
 
   /**
@@ -624,6 +795,181 @@ return class extends Base {
       }
     }
     return false;
+  }
+
+  /**
+   * Resolve every trait's written supertrait list (`trait Shape: Show`,
+   * several names comma-separated): each entry is a trait name in type
+   * position — the project merge already rewrote the module-qualified
+   * spellings — that must name a registered trait, never the trait itself,
+   * and never a cycle. The resolved list rides `traitSupertraits` beside the
+   * written span, so a violation points at the name that caused it.
+   */
+  resolveSupertraits(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind !== "TraitDecl") continue;
+      const written = item.supertraits;
+      if (written === undefined || written.length === 0) continue;
+      const resolved: { name: string; span: Span }[] = [];
+      const seen = new Set<string>();
+      for (const te of written) {
+        const span = te.span;
+        if (te.kind !== "NamedType") {
+          this.error(
+            `a supertrait names a trait — this position reads a trait's name, so write it plainly ('trait ${item.name}: Show')`,
+            span,
+            "E0206",
+          );
+          continue;
+        }
+        const target = this.traits.get(te.name);
+        if (target === undefined) {
+          this.error(
+            `unknown trait '${te.name}' in the supertrait list of '${item.name}' — a supertrait must name a declared trait`,
+            span,
+            "E0206",
+          );
+          continue;
+        }
+        if (te.name === item.name) {
+          this.error(
+            `trait '${item.name}' cannot require itself as a supertrait`,
+            span,
+            "E0206",
+          );
+          continue;
+        }
+        if (seen.has(te.name)) {
+          this.error(
+            `trait '${item.name}' names supertrait '${te.name}' twice — one requirement per name`,
+            span,
+            "E0206",
+          );
+          continue;
+        }
+        seen.add(te.name);
+        resolved.push({ name: te.name, span });
+      }
+      this.traitSupertraits.set(item.name, resolved);
+      // The transitive cycle: A requires B and B requires A makes every impl
+      // of either impossible — the impl law would demand an impl of A for a
+      // type impl-ing B which demands A again. Refused at the declaration
+      // whose supertrait closes the loop.
+      const visiting = new Set<string>([item.name]);
+      const walk = (traitName: string): { name: string; span: Span } | undefined => {
+        for (const sup of this.traitSupertraits.get(traitName) ?? []) {
+          if (visiting.has(sup.name)) return sup;
+          visiting.add(sup.name);
+          const deeper = walk(sup.name);
+          if (deeper !== undefined) return deeper;
+        }
+        return undefined;
+      };
+      const cycle = walk(item.name);
+      if (cycle !== undefined) {
+        this.error(
+          `the supertrait requirement of '${item.name}' closes a cycle through '${cycle.name}' — no type could implement either trait; break the chain by dropping one of the requirements`,
+          cycle.span,
+          "E0206",
+        );
+      }
+    }
+  }
+
+  /**
+   * The transitive supertrait names of `traitName`, nearest first (an empty
+   * list when the trait declares none). Cycle-safe: the walk remembers every
+   * name it entered, so a (refused-at-declaration) cycle cannot hang it.
+   */
+  supertraitClosure(traitName: string): string[] {
+    const out: string[] = [];
+    const entered = new Set<string>([traitName]);
+    const stack = [...(this.traitSupertraits.get(traitName)?.map((s) => s.name) ?? [])];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (entered.has(cur)) continue;
+      entered.add(cur);
+      out.push(cur);
+      for (const sup of this.traitSupertraits.get(cur)?.map((s) => s.name) ?? []) stack.push(sup);
+    }
+    return out;
+  }
+
+  /** Whether `superName` is a transitive supertrait of `traitName`. */
+  isSupertraitOf(superName: string, traitName: string): boolean {
+    if (superName === traitName) return true;
+    return this.supertraitClosure(traitName).includes(superName);
+  }
+
+  /**
+   * Drain the queued supertrait laws: every concrete impl's transitive
+   * supertraits must have an impl for the same target, and every generic
+   * template's must have the matching template for the same base. Runs after
+   * all impls register, so the file's impl order never turns a later impl
+   * into a false refusal.
+   */
+  checkPendingSupertraitImpls(): void {
+    for (const pending of this.pendingSupertraitChecks) {
+      for (const superName of this.supertraitClosure(pending.traitName)) {
+        if (pending.target !== undefined) {
+          if (this.hasTraitImpl(superName, pending.target)) continue;
+          const tName = typeName(pending.target);
+          this.error(
+            `the impl of '${pending.traitName}' for '${tName}' requires an impl of '${superName}' for the same type — the trait declares '${superName}' as a supertrait, so the impl comes with it; write 'impl ${superName} for ${tName}'`,
+            pending.span,
+            "E0206",
+          );
+        } else if (pending.base !== undefined) {
+          if (this.genericTraitImpls.get(pending.base)?.has(superName)) continue;
+          const params =
+            this.genericStructs.get(pending.base)?.typeParams ??
+            this.genericEnums.get(pending.base)?.typeParams ?? [];
+          const paramList = params.join(", ");
+          this.error(
+            `the impl of '${pending.traitName}' for '${pending.base}[${paramList}]' requires an impl of '${superName}' for the same parameterized form — the trait declares '${superName}' as a supertrait; write 'impl ${superName} for ${pending.base}[${paramList}]'`,
+            pending.span,
+            "E0206",
+          );
+        }
+      }
+    }
+    this.pendingSupertraitChecks.length = 0;
+  }
+
+  /**
+   * A trait impl that omits a method whose trait declaration carries a
+   * default body inherits it: the trait's own signature and body become an
+   * impl-side method, appended to the impl's written methods so every later
+   * law (registration, the agreement checks, the dyn vtable, the ext
+   * uniqueness) reads the inherited method exactly like a written one. The
+   * body checks in the impl's context — `Self` is this impl's target type,
+   * and `self.other()` resolves through the impl's own method set, the other
+   * defaults included. The mangle callback names the concrete impl's
+   * registration key (a template passes the bare name — templates register
+   * per instantiation).
+   */
+  synthesizeInheritedDefaults(decl: ImplDecl, traitDecl: TraitDecl, mangle: (name: string) => string): void {
+    for (const req of traitDecl.methods) {
+      if (req.body === undefined) continue;
+      if (decl.methods.some((m) => m.name === req.name)) continue;
+      if (this.functions.has(mangle(req.name))) continue;
+      // The synthesized method owns a DEEP CLONE of the trait's signature
+      // and body: the checker and the lowerer key their answers by AST node
+      // identity, and two impls inheriting the same default must not share
+      // the nodes — the second body's check would overwrite the first's
+      // resolutions (a `self` in Plot's bundle resolving to Row's methods).
+      const fnDecl: FnDecl = {
+        kind: "FnDecl",
+        isPub: false,
+        name: req.name,
+        nameSpan: req.nameSpan,
+        params: req.params.map((p) => deepCloneAst(p)),
+        ...(req.returnType !== undefined ? { returnType: deepCloneAst(req.returnType) } : {}),
+        body: deepCloneAst(req.body),
+        span: req.span,
+      };
+      decl.methods.push(fnDecl);
+    }
   }
 
   /**
@@ -768,15 +1114,20 @@ return class extends Base {
     }
     if (typeExpr.kind === "ArrayTypeExpr") {
       // The fixed-array type `[T; N]`: an inline, unboxed sequence of exactly
-      // N elements. The parser guarantees a plain positive integer literal
-      // for N — or the associated-const projection `T.CAP`, which resolves
-      // per instantiation through the head's bound traits and lands the
-      // value in `length` (the resolved fields the downstream passes read).
-      // `[T; 0]` is refused here (an inline group of zero elements
-      // has no layout to name). The element law is the value-struct
-      // eligibility law extended: non-heap T only, checked at EVERY
-      // resolution site — declarations, annotations, parameters, and every
-      // generic instantiation re-resolves its field types through here.
+      // N elements. The length is a plain positive integer literal — or one
+      // of the three constant spellings the length law carries: the
+      // associated-const projection `T.CAP` (resolved per instantiation
+      // through the head's bound traits), or a constant expression over a
+      // `const` item or a `const` parameter of the enclosing declaration
+      // (`[f64; SIZE * 2]`, `[f64; N]` — folded under the const-argument
+      // law). Every spelling lands the value in `length` (the resolved
+      // fields the downstream passes read), so the lowering sees the fixed
+      // array it always did. `[T; 0]` is refused here (an inline group of
+      // zero elements has no layout to name). The element law is the
+      // value-struct eligibility law extended: non-heap T only, checked at
+      // EVERY resolution site — declarations, annotations, parameters, and
+      // every generic instantiation re-resolves its field types through
+      // here.
       if (typeExpr.lengthProj !== undefined) {
         const n = this.assocConstValue(
           typeExpr.lengthProj.head,
@@ -784,6 +1135,26 @@ return class extends Base {
           typeExpr.lengthProj.memberSpan,
         );
         if (n === undefined) return { kind: "error" };
+        typeExpr.length = n;
+        typeExpr.lengthText = String(n);
+      } else if (typeExpr.lengthExpr !== undefined) {
+        const lengthI32 = this.ctx.i32;
+        const folded = this.foldConstArgExpr(
+          typeExpr.lengthExpr,
+          lengthI32,
+          typeExpr.lengthExpr.span,
+          "the fixed-array length",
+        );
+        if (folded === undefined) return { kind: "error" };
+        const n = Number(folded.value);
+        if (!(n >= 1)) {
+          this.error(
+            `the fixed-array length folds to ${constArgText(folded)} — a fixed array holds at least one element (E0244)`,
+            typeExpr.lengthExpr.span,
+            "E0244",
+          );
+          return { kind: "error" };
+        }
         typeExpr.length = n;
         typeExpr.lengthText = String(n);
       }
@@ -811,6 +1182,17 @@ return class extends Base {
       }
       return this.ctx.fixArrayType(elem, typeExpr.length);
     }
+    if (typeExpr.kind === "ConstArgTypeExpr") {
+      // A constant expression written where a TYPE was the slot's answer:
+      // the const slots are the ones that take constants (`Mat[3, 4]`, the
+      // fixed-array length), and this is not one.
+      this.error(
+        `a constant expression names a value, not a type — this slot takes a type; the constant belongs at a const-argument position ('Mat[3, 4]', '[f64; N]') (E0244)`,
+        typeExpr.span,
+        "E0244",
+      );
+      return { kind: "error" };
+    }
     if (typeExpr.name === "Self" && this.currentSelfType !== undefined) {
       return this.currentSelfType;
     }
@@ -818,6 +1200,17 @@ return class extends Base {
     if (typeExpr.typeArgs.length === 0 && this.typeBindings !== undefined) {
       const bound = this.typeBindings.get(typeExpr.name);
       if (bound !== undefined) return bound;
+      // A bare const parameter spelled where a TYPE was the slot's answer:
+      // it names a value (`Mat[N]`, `[f64; N]` are its slots), so the
+      // refusal says so instead of the plain unknown-type voice.
+      if (this.constBindings?.has(typeExpr.name) === true) {
+        this.error(
+          `'${typeExpr.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${typeExpr.name}]', '[f64; ${typeExpr.name}]') (E0244)`,
+          typeExpr.span,
+          "E0244",
+        );
+        return { kind: "error" };
+      }
     }
     // A bare ASSOCIATED name (`Item` inside the trait's own requirement
     // signatures): the active trait context answers it through the impl
@@ -990,7 +1383,11 @@ return class extends Base {
         if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Slice[${typeName(elem)}] elements`)) return { kind: "error" };
         return this.ctx.sliceType(elem);
       }
-      // A use site of a user-generic type: instantiate it (cached).
+      // A use site of a user-generic type: instantiate it (cached). The
+      // argument list maps onto the parameters IN WRITTEN ORDER — a type
+      // slot takes a type, a `const` slot a constant expression (the
+      // const-argument law) — and each distinct argument tuple, constants
+      // included, is its own instance.
       const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
       if (genericDecl !== undefined) {
         if (typeExpr.typeArgs.length !== genericDecl.typeParams!.length) {
@@ -1001,18 +1398,28 @@ return class extends Base {
           );
           return { kind: "error" };
         }
-        const args = typeExpr.typeArgs.map((te) => this.resolveTypeExpr(te));
-        if (args.some((a) => a.kind === "error")) return { kind: "error" };
-        return this.instantiateUserType(genericDecl, args, typeExpr.span);
+        const slots = this.resolveTypeArgSlots(
+          genericDecl,
+          typeExpr.typeArgs,
+          typeExpr.span,
+          `the type arguments of '${genericDecl.name}'`,
+        );
+        if (slots === undefined) return { kind: "error" };
+        if (slots.args.some((a) => a.kind === "error")) return { kind: "error" };
+        return this.instantiateUserType(genericDecl, slots.args, typeExpr.span, slots.constArgs);
       }
       this.error(this.notGenericOrUnknown(typeExpr.name, ""), typeExpr.span);
       return { kind: "error" };
     }
     // A bare use of a user-generic type: usable only with explicit arguments.
+    // The fix's spelling names every parameter's kind: a type slot its
+    // parameter, a const slot a placeholder constant.
     const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
     if (genericDecl !== undefined) {
+      const constNames = this.constParamNameSet(genericDecl);
+      const slots = genericDecl.typeParams!.map((p) => (constNames.has(p) ? "<const>" : p)).join(", ");
       this.error(
-        `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${genericDecl.typeParams!.join(", ")}]' with concrete types`,
+        `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${slots}]' with concrete types (and constants at its const positions)`,
         typeExpr.span,
         "E0220",
       );
@@ -1122,8 +1529,8 @@ return class extends Base {
       const why = assocNames.length > 0
         ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
         : OPERATOR_TRAIT_NAMES.has(typeExpr.name)
-          ? `the operator traits declare their methods over 'Self', which only the implementing type resolves`
-          : `a method signature names 'Self', which only the implementing type resolves`;
+          ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form`
+          : `a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give`;
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
         typeExpr.span,
@@ -1312,10 +1719,27 @@ return class extends Base {
     // single-word-slot refusal is gone). The other carriers keep their
     // refusals below.
     if (carrier === "enum payload") return true;
+    // The flat-boundary lift: under `[abi] canonical = "flat"` the inline
+    // group crosses the export and extern boundaries on the flat wire — the
+    // group's whole representation IS the flat expansion — when the
+    // boundary record is spellable: every field a boundary scalar and the
+    // flat expansion within the slot budget, exactly `boundaryAbiValue`'s
+    // answer (the section writer reads the same table, so the two cannot
+    // drift). An unspellable group falls to the refusal below, whose
+    // wording names the member law.
+    if (
+      (carrier === "export boundary" || carrier === "extern boundary") &&
+      this.canonicalFlat === true &&
+      boundaryAbiValue(t) !== undefined
+    ) {
+      return true;
+    }
     const name = typeName(t);
     const noun = inlineGroupNoun(t);
     const inline = `${noun} is an inline group of wasm locals`;
     const forArray = isFixArray(t);
+    const flatCure =
+      "or build with '[abi] canonical = \"flat\"' so the signature crosses as its flat member expansion (scalar members, sixteen words or fewer)";
     const messages: Record<ValueStructCarrier, string> = {
       "closure capture":
         `cannot capture a '${name}' value in a closure: ${inline} that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead`,
@@ -1328,27 +1752,33 @@ return class extends Base {
         `enum variants cannot carry '${name}': ${inline} and payload slots live inside a heap object's tagged layout — give the variant a plain-struct payload instead`,
       weak: `Weak[${name}] is refused: a weak reference points at a heap object and ${inline} — there is nothing to point at; Weak[T] takes heap-typed T`,
       "export boundary":
-        `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, or flatten the ${forArray ? "elements" : "fields"} into scalar parameters`,
+        `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, ${flatCure}`,
       "extern boundary":
-        `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the ${forArray ? "elements" : "fields"} into scalar parameters instead`,
+        `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the ${forArray ? "elements" : "fields"} into scalar parameters instead, ${flatCure}`,
     };
     this.error(messages[carrier], span, "E0214");
     return false;
   }
 
   /**
-   * The collection element law for the GROUP-AWARE arrays: a value struct or
-   * fixed array element rides an `Array[T]` (and the `Slice[T]` view over it)
-   * INLINE — one packed group per element in the array's own buffer, no heap
-   * object and no RC word per element. The other group kinds keep the
-   * collection-element refusal: a slice cannot ride a slot it would outlive
-   * (its owner word names an array that may die first), and an inline enum
-   * keeps its own refusal. Heap-typed elements and tuples take the pointer
-   * families as before. Returns true when the element may ride the slot.
+   * The collection element law for the GROUP-AWARE arrays: an inline group
+   * element — a value struct, a fixed array, or an inline enum — rides an
+   * `Array[T]` (and the `Slice[T]` view over it) INLINE — one packed group
+   * per element in the array's own buffer, no heap object and no RC word
+   * per element; the enum's tag word is member 0 of the same flat list the
+   * value structs' members speak. The group kinds that cannot ride a slot
+   * keep the collection-element refusal: a slice's owner word names an
+   * array that may die before the slot. Map and Set slots keep their own
+   * refusals (they reach this through the `collection element` carrier,
+   * never this law — their slots are reference-sized words, not packed
+   * groups). Heap-typed elements and tuples take the pointer families as
+   * before. Returns true when the element may ride the slot.
    */
   refuseGroupArrayElem(t: RhoType, span: Span, what: string): boolean {
     if (isSlice(t)) return this.refuseSlicePlacement(t, span, "collection element");
-    if (isInlineEnum(t)) return this.refuseInlineEnumPlacement(t, span, "collection element");
+    if (isV128(t)) {
+      return this.refuseHeapValue(t, span, what);
+    }
     return true;
   }
 
@@ -1366,8 +1796,23 @@ return class extends Base {
    */
   refuseInlineEnumPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
     if (!isInlineEnum(t)) return true;
+    // The flat-boundary lift, the value-struct law's twin: under
+    // `[abi] canonical = "flat"` the inline enum crosses the export and
+    // extern boundaries on the flat wire (the tag word plus the payload
+    // words — the group's own member list), when the boundary record is
+    // spellable. An unspellable shape (a group payload — no embed spelling
+    // on the wire yet) falls to the refusal.
+    if (
+      (carrier === "export boundary" || carrier === "extern boundary") &&
+      this.canonicalFlat === true &&
+      boundaryAbiValue(t) !== undefined
+    ) {
+      return true;
+    }
     const name = typeName(t);
     const inline = `an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap`;
+    const flatCure =
+      "or build with '[abi] canonical = \"flat\"' so the signature crosses as its flat member expansion (the variant tag plus the payload words)";
     switch (carrier) {
       case "closure capture":
         this.error(
@@ -1385,7 +1830,7 @@ return class extends Base {
         return false;
       case "collection element":
         this.error(
-          `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: ${name} }')`,
+          `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Map[i32, BoxedOpt]' over 'struct BoxedOpt { v: ${name} }'; an Array slot rides the inline element layout)`,
           span,
           "E0223",
         );
@@ -1402,14 +1847,14 @@ return class extends Base {
         return true;
       case "export boundary":
         this.error(
-          `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants into scalar parameters`,
+          `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants into scalar parameters, ${flatCure}`,
           span,
           "E0223",
         );
         return false;
       case "extern boundary":
         this.error(
-          `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — pass the pieces as scalar parameters instead`,
+          `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — pass the pieces as scalar parameters instead, ${flatCure}`,
           span,
           "E0223",
         );

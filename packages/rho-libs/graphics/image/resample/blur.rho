@@ -1,4 +1,8 @@
-// The box blur: the separable running-sum pass and its O(1) window.
+// The box blur: the separable running-sum pass and its O(1) window. The
+// Gaussian blur rides beside it: the fixed-point kernel and the two
+// clamped-window passes.
+
+import "std/math";
 
 // The one division at the very end of the blur's two passes: round-half-up
 // of the exact box sum over the kernel count, in integers — the same +1/2
@@ -175,6 +179,175 @@ pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
       yy += 1;
     }
     x += 1;
+  }
+  Result.Ok(out)
+}
+
+// The Gaussian kernel's fixed-point scale: weights are integers in units of
+// 1/SCALE, normalized to sum exactly SCALE, so a constant image's pass sum
+// is the constant times SCALE exactly and the round-half-up divide answers
+// the constant back — the identity the blur law holds bit for bit.
+const GAUSS_SCALE: i64 = 1048576;
+
+// Round-half-up of an exact i64 sum over the SCALE denominator: the same
+// +1/2 the box blur's own divide applies, spelled as the numerator shift.
+fn gaussRound(sum: i64) -> i32 {
+  ((sum + GAUSS_SCALE / 2) / GAUSS_SCALE) as i32
+}
+
+/// The separable Gaussian blur at standard deviation `sigma`: a radius
+/// `ceil(3 * sigma)` kernel of `exp(-d^2 / (2 * sigma^2))` weights, built
+/// once per call in fixed point — each weight rounds to SCALEths, the whole
+/// kernel then renormalizes so the weights sum to exactly SCALE (the drift
+/// the rounding leaves lands on the center tap, keeping the kernel
+/// symmetric) — and applied as two passes, horizontal then vertical, each
+/// sample clamped at the edges (`blurBox`'s own window law) and each pass
+/// rounding half up into bytes. THE CONSTANT LAW the normalization buys: a
+/// constant image passes through unchanged, bit for bit — every window sum
+/// is the constant times SCALE exactly, and the one divide is the identity.
+/// `sigma` must be finite and in 0 < sigma <= 100 (the radius cap keeps the
+/// kernel build linear and the passes' i64 sums far from the top); anything
+/// else is a BadArgs refusal (pos 0). Fresh image; the argument's pixels
+/// are untouched; nothing is allocated per pixel beyond the two passes'
+/// buffers. The kernel is transcendental, so a non-constant image's answer
+/// is pinned by the drivers against the unit's own recorded vectors and the
+/// +-1 tolerance the fixed-point build admits — the constant law is the
+/// bit-exact part.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The constant law: a flat 100 passes through bit for bit.
+///   let mut img = image.newImage(2, 2);
+///   let n = 2 * 2 * 3;
+///   let mut i = 0;
+///   while i < n {
+///     img.pixels[i] = 100;
+///     i += 1;
+///   }
+///   match image.blurGaussian(img, 1.5) {
+///     Result.Ok(b) => println("${b.pixels[0]} ${b.pixels[4]} ${b.pixels[11]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `100 100 100` — every window sum is the constant times SCALE,
+/// and the divide is the identity on it.
+pub fn blurGaussian(img: Image, sigma: f64) -> Result[Image, ImageErr] {
+  if !math.isFin(sigma) || sigma <= 0.0 || sigma > 100.0 {
+    return Result.Err(ImageErr.BadArgs("sigma must sit in (0, 100]", 0));
+  }
+  let w = img.width;
+  let h = img.height;
+  // The radius: three sigmas out, the exact ceiling spelled from the
+  // truncating cast (bump one when the product carried a fraction).
+  let tripled = 3.0 * sigma;
+  let mut radius = tripled as i32;
+  if tripled - radius as f64 > 0.0 {
+    radius += 1;
+  }
+  let k = 2 * radius + 1;
+  // The kernel: the discrete Gaussian in SCALEths, normalized by RATIO
+  // to sum exactly SCALE — each weight rounds half up out of the exact
+  // rational `raw / sum`, and the rounding drift (a few units at most)
+  // lands on the center tap, keeping the kernel symmetric and its sum
+  // exactly SCALE (the constant law's anchor).
+  let mut raw: Array[i64] = Array.new(k);
+  let mut sum: i64 = 0;
+  let twoSigma2 = 2.0 * sigma * sigma;
+  let mut d = 0 - radius;
+  while d <= radius {
+    let dd = d as f64;
+    let wt = (math.exp(0.0 - dd * dd / twoSigma2) * GAUSS_SCALE as f64) as i64;
+    raw.push(wt);
+    sum += wt;
+    d += 1;
+  }
+  let mut kernel: Array[i64] = Array.new(k);
+  let mut acc: i64 = 0;
+  let mut j = 0;
+  while j < k {
+    let wt = (raw[j] * GAUSS_SCALE * 2 + sum) / (sum * 2);
+    acc += wt;
+    kernel.push(wt);
+    j += 1;
+  }
+  kernel.set(radius, kernel[radius] + (GAUSS_SCALE - acc));
+  // The horizontal pass: per pixel, the clamped window's weighted sum,
+  // rounded half up into the pass buffer. The sums stay exact: at most
+  // 255 * SCALE per window, i64 throughout.
+  let mut pass: Array[i32] = Array.new(w * h * 3);
+  let mut y = 0;
+  while y < h {
+    let row = y * w * 3;
+    let mut x = 0;
+    while x < w {
+      let mut s0: i64 = 0;
+      let mut s1: i64 = 0;
+      let mut s2: i64 = 0;
+      let mut t = 0;
+      while t < k {
+        let sx = x + t - radius;
+        let sc = if sx < 0 {
+          0
+        } else {
+          if sx >= w {
+            w - 1
+          } else {
+            sx
+          }
+        } * 3;
+        let wt = kernel[t];
+        s0 += img.pixels[row + sc] * wt;
+        s1 += img.pixels[row + sc + 1] * wt;
+        s2 += img.pixels[row + sc + 2] * wt;
+        t += 1;
+      }
+      pass.push(gaussRound(s0));
+      pass.push(gaussRound(s1));
+      pass.push(gaussRound(s2));
+      x += 1;
+    }
+    y += 1;
+  }
+  // The vertical pass over the pass buffer, the same law, into the answer.
+  let mut out = newImage(w, h);
+  y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      let mut s0: i64 = 0;
+      let mut s1: i64 = 0;
+      let mut s2: i64 = 0;
+      let mut t = 0;
+      while t < k {
+        let sy = y + t - radius;
+        let sc = if sy < 0 {
+          0
+        } else {
+          if sy >= h {
+            h - 1
+          } else {
+            sy
+          }
+        } * w * 3;
+        let wt = kernel[t];
+        s0 += pass[sc + x * 3] * wt;
+        s1 += pass[sc + x * 3 + 1] * wt;
+        s2 += pass[sc + x * 3 + 2] * wt;
+        t += 1;
+      }
+      out.pixels[y * w * 3 + x * 3] = gaussRound(s0);
+      out.pixels[y * w * 3 + x * 3 + 1] = gaussRound(s1);
+      out.pixels[y * w * 3 + x * 3 + 2] = gaussRound(s2);
+      x += 1;
+    }
+    y += 1;
   }
   Result.Ok(out)
 }

@@ -1,6 +1,7 @@
 /**
  * User-function inlining: an IR pass between tail-recursion elimination and
- * bounds-check elision.
+ * bounds-check elision. The ENV_KINDS set below names the fn/dyn parameter
+ * kinds the borrowed-env site law reads.
  *
  * Pipeline position, and why it holds:
  * - AFTER `eliminateTailRecursion`: a tail-recursive function's body is by
@@ -137,8 +138,10 @@ function kids(instr: IrInstr): IrInstr[][] {
   return [];
 }
 
-/** Flattened instruction count excluding `declareLocal` (the size metric). */
-function instrCount(list: IrInstr[]): number {
+/** Flattened instruction count excluding `declareLocal` (the size metric).
+ * Shared with the specialization pass (`devirt-inter.ts`), whose global clone
+ * budget counts in the same metric. */
+export function instrCount(list: IrInstr[]): number {
   let n = 0;
   const stack: IrInstr[][] = [list];
   while (stack.length > 0) {
@@ -156,8 +159,10 @@ function instrCount(list: IrInstr[]): number {
  * stop would misattribute the statement and a breakpoint armed on the
  * callee's site (the pair the `rho_debug` section spells) would never hit.
  * The instrumented build therefore keeps every stamped callee a call: the
- * sites stay in the frame the section spells. */
-function carriesStepSites(list: IrInstr[]): boolean {
+ * sites stay in the frame the section spells. Shared with the specialization
+ * pass (`devirt-inter.ts`), whose clones copy bodies under NEW function
+ * names and would misattribute the same way. */
+export function carriesStepSites(list: IrInstr[]): boolean {
   const stack: IrInstr[][] = [list];
   while (stack.length > 0) {
     for (const instr of stack.pop()!) {
@@ -267,10 +272,32 @@ function cyclicNames(names: string[], edges: Map<string, string[]>): Set<string>
   return cyclic;
 }
 
+/**
+ * The parameter kinds the borrowed-env convention carries: a hoisted closure
+ * body's `$env` (the fn type itself) and a dyn thunk's box (the dyn type).
+ * A user `mut self` method's borrowed receiver is a STRUCT-typed parameter —
+ * rcborrow's read-only-call rewrite judges those call sites whole, so they
+ * keep their calls and this pass never admits them.
+ */
+const ENV_KINDS: ReadonlySet<string> = new Set(["fn", "dyn"]);
+
 /** One call site's checks, independent of the caller's budgets. */
 function siteEligible(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): boolean {
-  // A borrowed receiver is only picked by rc-insert, after inlining.
-  if (call.borrowRecv === true) return false;
+  // A borrowed receiver is only picked by rc-insert, after inlining — except
+  // the borrowed-env pair the devirtualization rewrites emit: a fn-value
+  // call passes the callee object as a READ (`borrowRecv`) to a hoisted body
+  // whose `$env` parameter is itself `borrowedRecv` (and a mut trait-object
+  // dispatch the same pair on the dyn thunk's box). The pair inlines: the
+  // env binding maps to a borrowed `loadLocal` read (see paramBindings), the
+  // shape rc-insert already balances alive-at-exit. The env KIND is the
+  // gate — a struct-typed borrowed receiver is a user mut method's, whose
+  // sites rcborrow owns; a borrowRecv site without a borrowed fn/dyn first
+  // parameter is a shape the lowerer never produces, refused like any other
+  // borrowed receiver.
+  if (call.borrowRecv === true) {
+    const recv = callee.params[0];
+    if (recv?.borrowedRecv !== true || !ENV_KINDS.has(recv.type.kind)) return false;
+  }
   if (call.argConv !== undefined && call.argConv.some((c) => c !== undefined)) return false;
   if (call.resultConv !== undefined) return false;
   // A value-struct `mut self` site carries the writeback channel (`dst2` —
@@ -332,19 +359,35 @@ class BodyMapper {
    * The parameter binding stores: each movable parameter receives its
    * argument by the ownership transfer the call performed (heap argument
    * consumed, parameter slot owned). Unit-typed parameters occupy no
-   * argument slot and get no store.
+   * argument slot and get no store. A `borrowedRecv` parameter — the
+   * borrowed-env convention the devirtualized dispatch sites carry — binds
+   * as a BORROWED read instead: the site passed the callee object as a read,
+   * the caller's local keeps its reference, and the mapped local records
+   * borrowed for rc-insert (alive at exit, frame-end drop skipped) exactly
+   * as the standalone callee's `$env` parameter was.
    */
   paramBindings(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): IrInstr[] {
     const bindings: IrInstr[] = [];
     let argIndex = 0;
     for (const param of callee.params) {
       if (param.wasm === "none") continue;
-      bindings.push({
-        k: "storeLocal",
-        dst: this.map.get(param.index)!,
-        src: call.args[argIndex]!,
-        wasm: param.wasm as WasmVal,
-      });
+      const src = call.args[argIndex]!;
+      if (param.borrowedRecv === true) {
+        bindings.push({
+          k: "loadLocal",
+          dst: this.map.get(param.index)!,
+          src,
+          wasm: param.wasm as WasmVal,
+          borrow: true,
+        });
+      } else {
+        bindings.push({
+          k: "storeLocal",
+          dst: this.map.get(param.index)!,
+          src,
+          wasm: param.wasm as WasmVal,
+        });
+      }
       argIndex++;
     }
     return bindings;
@@ -367,6 +410,11 @@ class BodyMapper {
     simdSplat: ["dst", "src"],
     simdExtractLane: ["dst", "src"],
     simdReplaceLane: ["dst", "src", "value"],
+    // The blend's three operands and the permute's two: the shuffle's
+    // sixteen lane immediates are constants, not locals — the spread keeps
+    // them untouched while dst/a/b remap.
+    simdBitSelect: ["dst", "a", "b", "mask"],
+    simdShuffle: ["dst", "a", "b"],
     convert: ["dst", "src"],
     reinterpret: ["dst", "src"],
     convertInt: ["dst", "src"],

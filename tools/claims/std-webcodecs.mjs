@@ -162,7 +162,7 @@ fn frameOf(w: i32, h: i32) -> webcodecs.VideoFrame {
   let data = Bytes.new(w * h * 4, 7);
   match webcodecs.makeFrame(data, webcodecs.layoutRgba(w, h, w * 4)) {
     Result.Ok(frame) => frame,
-    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0 },
+    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },
   }
 }
 
@@ -234,7 +234,7 @@ fn dropHolding() -> webcodecs.VideoFrame {
   };
   match pool.acquire() {
     Result.Ok(frame) => frame,
-    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0 },
+    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },
   }
 }
 

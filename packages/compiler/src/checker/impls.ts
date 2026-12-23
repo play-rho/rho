@@ -1,15 +1,20 @@
 // The type checker, impl collection: operator/Drop/Show/From/ToJson/FromJson impls and their lookup helpers, the impl-ownership laws (the module law, the partial inherent impls, coherence, the orphan rule) and the ext blocks — Checker members moved verbatim from checker.ts.
 
-import { ExtDecl, FnDecl, ImplDecl, Module, TraitDecl, TypeExpr } from "../ast.js";
+import { ConstParamDecl, ExtDecl, FnDecl, ImplDecl, Module, TraitDecl, TypeExpr } from "../ast.js";
 import { Span } from "../span.js";
 import {
+  ConstArgValue,
+  constArgText,
   FnSignature,
+  PrimType,
   RhoType,
+  isFixArray,
   isSlice,
   isValueStruct,
   typeName,
   typesEqual,
 } from "../types.js";
+import { CAST_TARGETS } from "./records.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { walkBodyTypeExprs } from "./mono-helpers.js";
@@ -72,13 +77,14 @@ return class extends Base {
       );
       return;
     }
-    // A From impl always names one concrete conversion pair: the source type
-    // is spelled on the header (`From[ParseErr]`), so a generic target would
-    // have to bind two independent parameter families at one `?` site, which
-    // the per-instantiation lookup cannot name. Honest wall, not inference.
-    if (decl.traitName === "From") {
+    // A From or TryFrom impl always names one concrete conversion pair: the
+    // source type is spelled on the header (`From[ParseErr]`), so a generic
+    // target would have to bind two independent parameter families at one
+    // conversion site, which the per-instantiation lookup cannot name.
+    // Honest wall, not inference.
+    if (decl.traitName === "From" || decl.traitName === "TryFrom") {
       this.error(
-        `a From impl cannot target a generic type's parameter form — write 'impl From[E] for ConcreteType' with a concrete error type; a generic body that needs the conversion names its own concrete error types at each instantiation`,
+        `a ${decl.traitName} impl cannot target a generic type's parameter form — write 'impl ${decl.traitName}[S] for ConcreteType' with a concrete target type; a generic body that needs the conversion names its own concrete conversions at each instantiation`,
         decl.targetType.span,
         "E0219",
       );
@@ -159,6 +165,13 @@ return class extends Base {
       // the binding types materialized per instantiation like the method
       // signatures.
       this.collectImplAssocBindings(decl, traitDecl.name, traitDecl, params);
+      // The supertrait law on the template: the drain waits for every impl to
+      // register (the paired supertrait template may sit below in the file),
+      // and a default body the template omits joins its written methods so
+      // the completeness loop and the per-instantiation materializer read it
+      // like a written one.
+      this.pendingSupertraitChecks.push({ traitName: traitDecl.name, base: baseName, span: decl.span });
+      this.synthesizeInheritedDefaults(decl, traitDecl, (name) => name);
       // Completeness against the trait is checked on the template: method
       // names and parameter counts. Return-type agreement is re-checked with
       // concrete bindings when a method materializes.
@@ -258,8 +271,61 @@ return class extends Base {
     // that permutes them reads as a different impl than it writes.
     const free: boolean[] = [];
     const fixed: (RhoType | undefined)[] = [];
+    const fixedConst: (ConstArgValue | undefined)[] = [];
+    const constParamDecls = new Map<string, ConstParamDecl>();
+    for (const c of genericDecl.constParams ?? []) constParamDecls.set(c.name, c);
     let patternOk = true;
     targetTe.typeArgs.forEach((arg, i) => {
+      const constParam = constParamDecls.get(params[i]!);
+      if (constParam !== undefined) {
+        // A const position: the free spelling is the position's own
+        // parameter name, the fixed one a constant expression folded under
+        // the const-argument law — the value is part of the pattern, and
+        // arithmetic that spells one value fixes exactly that value.
+        if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === params[i]) {
+          free.push(true);
+          fixed.push(undefined);
+          fixedConst.push(undefined);
+          return;
+        }
+        free.push(false);
+        fixed.push(undefined);
+        if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && params.includes(arg.name)) {
+          this.error(
+            `impl blocks for generic type '${baseName}' spell its parameters positionally: parameter '${arg.name}' stands at position ${params.indexOf(arg.name)}, so write it there ('impl ${baseName}[${params.join(", ")}]') or fix this position with a constant`,
+            arg.span,
+            "E0206",
+          );
+          fixedConst.push(undefined);
+          patternOk = false;
+          return;
+        }
+        if (arg.kind !== "ConstArgTypeExpr") {
+          this.error(
+            `the slot fills '${params[i]}', a const parameter of '${baseName}', and takes a constant expression — a type names nothing there (E0244)`,
+            arg.span,
+            "E0244",
+          );
+          fixedConst.push(undefined);
+          patternOk = false;
+          return;
+        }
+        const scalar = this.constParamScalarType(constParam.type, constParam.type.span, baseName);
+        if (scalar === undefined) {
+          fixedConst.push(undefined);
+          patternOk = false;
+          return;
+        }
+        const folded = this.foldConstArgExpr(arg.expr, scalar, arg.span, `the pattern of '${baseName}'`);
+        if (folded === undefined) {
+          fixedConst.push(undefined);
+          patternOk = false;
+          return;
+        }
+        fixedConst.push(folded);
+        return;
+      }
+      fixedConst.push(undefined);
       if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === params[i]) {
         free.push(true);
         fixed.push(undefined);
@@ -295,11 +361,20 @@ return class extends Base {
       if (!sameShape) continue;
       const sameTypes = entry.fixed.every((t: RhoType | undefined, i: number) => {
         const other = fixed[i];
+        const entryConst = entry.fixedConst?.[i];
+        const thisConst = fixedConst[i];
+        if (entryConst !== undefined || thisConst !== undefined) {
+          return (
+            entryConst !== undefined &&
+            thisConst !== undefined &&
+            constArgText(entryConst) === constArgText(thisConst)
+          );
+        }
         return t === undefined ? other === undefined : other !== undefined && typesEqual(t, other);
       });
       if (sameTypes) {
         this.error(
-          `two inherent impls of '${baseName}' spell the same pattern ('${this.implHeaderSpelling(baseName, free, fixed, params)}') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one`,
+          `two inherent impls of '${baseName}' spell the same pattern ('${this.implHeaderSpelling(baseName, free, fixed, params, fixedConst)}') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one`,
           decl.span,
           "E0200",
           { data: { fix: "remove-impl" } },
@@ -324,7 +399,7 @@ return class extends Base {
       seen.add(method.name);
     }
 
-    entries.push({ decl, free, fixed });
+    entries.push({ decl, free, fixed, fixedConst });
     this.genericImpls.set(baseName, entries);
   }
 
@@ -332,8 +407,18 @@ return class extends Base {
    * The header spelling of an inherent impl's pattern, for the diagnostics:
    * free positions print the type's parameter, fixed ones the concrete type.
    */
-  implHeaderSpelling(baseName: string, free: boolean[], fixed: (RhoType | undefined)[], params: string[]): string {
-    const args = free.map((f, i) => (f ? params[i]! : typeName(fixed[i]!)));
+  implHeaderSpelling(
+    baseName: string,
+    free: boolean[],
+    fixed: (RhoType | undefined)[],
+    params: string[],
+    fixedConst?: (ConstArgValue | undefined)[],
+  ): string {
+    const args = free.map((f, i) => {
+      if (f) return params[i]!;
+      const c = fixedConst?.[i];
+      return c !== undefined ? constArgText(c) : typeName(fixed[i]!);
+    });
     return `impl ${baseName}[${args.join(", ")}]`;
   }
 
@@ -350,7 +435,19 @@ return class extends Base {
     method: FnDecl,
     ownerParams: string[],
     ownerLabel: string,
+    ownerConstParams?: readonly string[],
   ): void {
+    // A method's own CONST parameter is not in this release: the method's
+    // own parameters infer from the call's arguments (the generic-method
+    // law), and a constant is a value no runtime argument can infer — the
+    // declaration refuses the form outright (E0244).
+    for (const c of method.constParams ?? []) {
+      this.error(
+        `method '${method.name}' cannot declare its own const parameter '${c.name}' — a method's own parameters infer from the call's arguments, and a constant is a value no runtime argument carries; put the const parameter on the type the impl (or the ext block) targets, or fix the constant at the call site`,
+        c.nameSpan,
+        "E0244",
+      );
+    }
     if (method.typeParams === undefined || method.typeParams.length === 0) return;
     const scope = [...ownerParams, ...method.typeParams];
     const seenOwn = new Set<string>();
@@ -384,19 +481,27 @@ return class extends Base {
   }
 
   collectImplDecl(decl: ImplDecl): void {
-    // `impl From[E] for F`: the `?` operator's conversion surface. It shares
-    // the impl machinery (the `from` method lowers like any impl method) but
-    // carries its own header law — the source type rides the trait name — so
-    // it collects through its own path below.
+    // `impl From[E] for F`: the conversion surface — `?` consults the pair,
+    // and `s as F` converts through the same impl. It shares the impl
+    // machinery (the `from` method lowers like any impl method) but carries
+    // its own header law — the source type rides the trait name — so it
+    // collects through its own path below.
     if (decl.traitName === "From") {
       this.collectFromImpl(decl);
+      return;
+    }
+    // `impl TryFrom[S] for T`: the fallible conversion — `s as? T` answers
+    // `Result[T, E]` through the impl's one `tryFrom` method. Same header
+    // shape as `From`, its own path below.
+    if (decl.traitName === "TryFrom") {
+      this.collectTryFromImpl(decl);
       return;
     }
     // Any other trait takes no type arguments on the impl header: a trait has
     // no type parameters of its own, so `impl Wrap[X] for T` spells nothing.
     if (decl.traitName !== undefined && (decl.traitTypeArgs?.length ?? 0) > 0) {
       this.error(
-        `trait '${decl.traitName}' takes no type arguments on the impl header; only 'From[E]' names a source type there`,
+        `trait '${decl.traitName}' takes no type arguments on the impl header; only 'From[E]' and 'TryFrom[S]' name a source type there`,
         decl.traitNameSpan ?? decl.span,
         "E0206",
       );
@@ -517,6 +622,28 @@ return class extends Base {
       );
       return;
     }
+    // The Index trait's own target law: the types whose `t[i]`/`t[i] = v`
+    // already answers — or whose lookup surface the index form must never
+    // shadow — keep the compiler's own index surface. A user type (struct or
+    // enum) joins through the impl; a scalar joins too (the methods table
+    // already carries user methods per prim name).
+    if (traitDecl !== undefined && traitDecl.name === "Index") {
+      const builtinIndex =
+        targetType.kind === "array" ||
+        targetType.kind === "bytes" ||
+        targetType.kind === "map" ||
+        targetType.kind === "set" ||
+        isFixArray(targetType) ||
+        (targetType.kind === "prim" && targetType.name === "string");
+      if (builtinIndex) {
+        this.error(
+          `cannot impl 'Index' for '${tName}': the built-in index surface is the compiler's own — 't[i]' and 't[i] = v' already answer for this type, and a user impl could only shadow them (Map.get stays a lookup answering Option[V], never an index form)`,
+          decl.traitNameSpan ?? decl.span,
+          "E0206",
+        );
+        return;
+      }
+    }
     const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
     this.methods.set(tName, typeMethods);
 
@@ -528,6 +655,34 @@ return class extends Base {
     // (`Self.Item`, and the trait's bare `Item`) from the tables.
     if (traitDecl !== undefined) {
       this.collectImplAssocBindings(decl, traitDecl.name, traitDecl, undefined);
+      // The supertrait law queues here (drained after every impl registers —
+      // the file's impl order must not turn a later impl into a false
+      // refusal), and a method the impl omits but the trait gives a default
+      // body joins the written methods, so every law below reads it like a
+      // written one.
+      this.pendingSupertraitChecks.push({ traitName: traitDecl.name, target: targetType, span: decl.span });
+      this.synthesizeInheritedDefaults(decl, traitDecl, (name) => `${tName}__${name}`);
+      // The Index trait's trap law, at the binding: an impl whose `Item`
+      // answers `Option[...]` would make `t[i]` answer an Option — the one
+      // shape the index surface exists to refuse. The non-trapping read is
+      // an ordinary method the author writes (`tryGet(i) -> Option[Item]`,
+      // `getOr(i, fallback)`), never the index form.
+      if (traitDecl.name === "Index") {
+        const item = this.assocTypeBindings.get("Index")?.get(tName)?.get("Item");
+        if (
+          item !== undefined &&
+          item.kind === "enum" &&
+          item.def.genericBase === "Option" &&
+          !!item.def.typeArgs &&
+          item.def.typeArgs.length === 1
+        ) {
+          this.error(
+            `an Index impl cannot bind 'type Item = ${typeName(item)}': indexing never answers Option — 't[i]' is the trapping read, and the non-trapping one is an ordinary method the type's author writes ('tryGet(i) -> ${typeName(item)}', 'getOr(i, fallback)')`,
+            decl.assocTypes?.find((b) => b.name === "Item")?.span ?? decl.span,
+            "E0206",
+          );
+        }
+      }
     }
 
     const implementedNames = new Set<string>();
@@ -819,6 +974,11 @@ return class extends Base {
         seenParams.add(tp);
       }
       this.validateTypeParamBounds(decl.typeParamBounds, `ext block of '${baseName}'`);
+      // The block's own const parameters carry the scalar law like a
+      // generic fn's: one of the const-scalar families.
+      for (const c of decl.constParams ?? []) {
+        this.constParamScalarType(c.type, c.type.span, `the ext block of '${baseName}'`);
+      }
 
       const methodNames = new Map<string, FnDecl>();
       for (const method of decl.methods) {
@@ -899,7 +1059,7 @@ return class extends Base {
         // joins the per-call-site template table instead.
         for (const [methodName, method] of methodNames) {
           if (this.isGenericDecl(method.typeParams)) {
-            this.validateOwnTypeParams(method, blockParams, "ext block");
+            this.validateOwnTypeParams(method, blockParams, "ext block", decl.constParams?.map((c) => c.name));
             const byName = this.concreteGenericMethods.get(baseName) ?? new Map<string, FnDecl>();
             byName.set(methodName, method);
             this.concreteGenericMethods.set(baseName, byName);
@@ -1116,13 +1276,45 @@ return class extends Base {
   }
 
   /**
-   * `impl From[E] for F { fn from(e: E) -> F { ... } }`: the `?` operator's
-   * conversion surface. The header law is its own (the source type rides the
-   * trait name as `From[E]`; the target type stands after `for`), and the
-   * impl carries exactly one `from` method taking `e: E` (no `self`) and
-   * returning `F`. The method registers like a plain mangled function, so its
-   * body checks and lowers with the ordinary function machinery; the `?`
-   * sites look the conversion up per instantiation in `fromImpls`.
+   * The conversion impls' target law, shared by `From` and `TryFrom`: the
+   * target after `for` is a concrete user struct or enum — the shapes a
+   * conversion joins by identity — or a scalar prim, `string` or `Bytes`,
+   * whose conversions the project provides (the `string.fromBytes` and
+   * parser shapes). The pairs the SCALAR CAST TABLE owns refuse: the
+   * built-in law wins where both apply, so `impl From[i64] for i32` cannot
+   * exist — `x as i32` already converts. Answers the refusal message, or
+   * undefined when the pair is legal.
+   */
+  conversionImplTargetLaw(traitName: string, targetType: RhoType, srcType: RhoType): string | undefined {
+    const tName = typeName(targetType);
+    const sName = typeName(srcType);
+    const joinable =
+      targetType.kind === "struct" ||
+      targetType.kind === "enum" ||
+      targetType.kind === "bytes" ||
+      (targetType.kind === "prim" && targetType.name !== "v128" && targetType.name !== "unit");
+    if (!joinable) {
+      return `a ${traitName} impl converts into a user struct or enum, or a scalar prim, string or Bytes — '${tName}' has no conversion surface to join`;
+    }
+    const castable = (t: RhoType): t is PrimType =>
+      t.kind === "prim" && CAST_TARGETS[t.name] !== undefined;
+    if (castable(srcType) && castable(targetType)) {
+      return `the scalar cast table owns '${sName} as ${tName}' — the built-in law wins where both apply, so a ${traitName} impl cannot shadow it; the table answers '${sName} as ${tName}' directly`;
+    }
+    return undefined;
+  }
+
+  /**
+   * `impl From[S] for T { fn from(s: S) -> T { ... } }`: the conversion
+   * surface. `?` consults the pair to lift one error type into another, and
+   * `s as T` converts through the same impl when the scalar cast table does
+   * not own the pair. The header law is its own (the source type rides the
+   * trait name as `From[S]`; the target type stands after `for`), and the
+   * impl carries exactly one `from` method taking `s: S` (no `self`) and
+   * returning `T`. The method registers like a plain mangled function, so
+   * its body checks and lowers with the ordinary function machinery; the
+   * `?` sites look the conversion up per instantiation in `fromImpls`, the
+   * `as` sites in the same table through `lookupFromImpl`.
    */
   collectFromImpl(decl: ImplDecl): void {
     const traitSpan = decl.traitNameSpan ?? decl.span;
@@ -1134,7 +1326,7 @@ return class extends Base {
     }
     if ((decl.traitTypeArgs?.length ?? 0) !== 1) {
       this.error(
-        `a From impl names the source error type on the trait's header: write 'impl From[E] for F' with one type argument, and one method 'fn from(e: E) -> F'`,
+        `a From impl names the source type on the trait's header: write 'impl From[S] for T' with one type argument, and one method 'fn from(s: S) -> T'`,
         traitSpan,
         "E0219",
       );
@@ -1142,16 +1334,13 @@ return class extends Base {
     }
     const targetType = this.resolveTypeExpr(decl.targetType);
     if (targetType.kind === "error") return;
-    if (targetType.kind !== "struct" && targetType.kind !== "enum") {
-      this.error(
-        `a From impl converts into a user struct or enum — '${typeName(targetType)}' has no user conversions to join`,
-        decl.targetType.span,
-        "E0219",
-      );
-      return;
-    }
     const srcType = this.resolveTypeExpr(decl.traitTypeArgs![0]!);
     if (srcType.kind === "error") return;
+    const targetLaw = this.conversionImplTargetLaw("From", targetType, srcType);
+    if (targetLaw !== undefined) {
+      this.error(targetLaw, decl.targetType.span, "E0219");
+      return;
+    }
     const tName = typeName(targetType);
     const sName = typeName(srcType);
 
@@ -1218,6 +1407,115 @@ return class extends Base {
    */
   lookupFromImpl(errType: RhoType, fnErrType: RhoType): string | undefined {
     return this.fromImpls.get(`${typeName(fnErrType)}\u0000${typeName(errType)}`);
+  }
+
+  /**
+   * `impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] { ... } }`:
+   * the fallible conversion — `s as? T` answers `Result[T, E]` through the
+   * impl's one `tryFrom` method. The header law is `From`'s (the source type
+   * rides the trait name; the target stands after `for`; the same target
+   * shapes join, and the scalar cast table's pairs refuse — the table is
+   * total, so `as?` never borrows it). The method registers like a plain
+   * mangled function, so its body checks and lowers with the ordinary
+   * function machinery; the `as?` sites look the conversion up per
+   * instantiation in `tryFromImpls`.
+   */
+  collectTryFromImpl(decl: ImplDecl): void {
+    const traitSpan = decl.traitNameSpan ?? decl.span;
+    // The compiler-provided traits declare no associated members; an impl
+    // that carries bindings anyway refuses (nothing for them to answer).
+    if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      this.refuseAssocOnInherentImpl(decl);
+      return;
+    }
+    if ((decl.traitTypeArgs?.length ?? 0) !== 1) {
+      this.error(
+        `a TryFrom impl names the source type on the trait's header: write 'impl TryFrom[S] for T' with one type argument, and one method 'fn tryFrom(s: S) -> Result[T, E]'`,
+        traitSpan,
+        "E0219",
+      );
+      return;
+    }
+    const targetType = this.resolveTypeExpr(decl.targetType);
+    if (targetType.kind === "error") return;
+    const srcType = this.resolveTypeExpr(decl.traitTypeArgs![0]!);
+    if (srcType.kind === "error") return;
+    const targetLaw = this.conversionImplTargetLaw("TryFrom", targetType, srcType);
+    if (targetLaw !== undefined) {
+      this.error(targetLaw, decl.targetType.span, "E0219");
+      return;
+    }
+    const tName = typeName(targetType);
+    const sName = typeName(srcType);
+
+    const method = decl.methods.length === 1 ? decl.methods[0]! : undefined;
+    if (method === undefined || method.name !== "tryFrom") {
+      this.error(
+        `a TryFrom impl carries exactly one method 'fn tryFrom(s: ${sName}) -> Result[${tName}, E]'`,
+        decl.methods.length > 0 ? decl.methods[0]!.nameSpan : decl.span,
+        "E0219",
+      );
+      return;
+    }
+    if (method.params.length !== 1 || method.params[0]!.isSelf) {
+      this.error(
+        `the 'tryFrom' method takes exactly one non-self parameter: write 'fn tryFrom(s: ${sName}) -> Result[${tName}, E]' — it is a conversion function, not a method call`,
+        method.nameSpan,
+        "E0219",
+      );
+      return;
+    }
+    const paramType = this.resolveTypeExpr(method.params[0]!.type);
+    if (paramType.kind === "error") return;
+    const returnType = method.returnType
+      ? this.resolveTypeExpr(method.returnType)
+      : this.ctx.unit;
+    if (
+      returnType.kind !== "enum" ||
+      returnType.def.genericBase !== "Result" ||
+      returnType.def.typeArgs?.length !== 2 ||
+      !typesEqual(returnType.def.typeArgs[0]!, targetType)
+    ) {
+      this.error(
+        `the 'tryFrom' method answers 'Result[${tName}, E]' — the fallible conversion's own shape; write 'fn tryFrom(s: ${sName}) -> Result[${tName}, E]' with the error type the conversion fails with`,
+        method.returnType?.span ?? method.nameSpan,
+        "E0219",
+      );
+      return;
+    }
+    this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+
+    const mangled = `${tName}__tryFrom__${sName}`;
+    if (this.functions.has(mangled) || this.tryFromImpls.has(`${tName}\u0000${sName}`)) {
+      this.error(
+        `duplicate TryFrom impl: 'TryFrom[${sName}] for ${tName}' is already defined — one conversion per pair`,
+        traitSpan,
+        "E0219",
+      );
+      return;
+    }
+
+    const sig: FnSignature = {
+      name: mangled,
+      nameSpan: method.nameSpan,
+      params: [{ name: method.params[0]!.name, type: srcType, nameSpan: method.params[0]!.nameSpan }],
+      returnType,
+      declSpan: method.span,
+      isImplMethod: true,
+    };
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, method);
+    this.fnOrder.push(mangled);
+    this.tryFromImpls.set(`${tName}\u0000${sName}`, mangled);
+  }
+
+  /**
+   * The `as?` conversion lookup: the mangled `tryFrom` method of the
+   * `TryFrom` impl converting `srcType` into `targetType`, or undefined when
+   * no impl in the project provides it.
+   */
+  lookupTryFromImpl(srcType: RhoType, targetType: RhoType): string | undefined {
+    return this.tryFromImpls.get(`${typeName(targetType)}\u0000${typeName(srcType)}`);
   }
 
   /**

@@ -36,9 +36,12 @@ import { stdWebgl } from "./claims/std-webgl.mjs";
 import { stdWebgpu } from "./claims/std-webgpu.mjs";
 import { slices } from "./claims/slices.mjs";
 import { assoc } from "./claims/assoc.mjs";
+import { idxconv } from "./claims/idxconv.mjs";
 import { variadics } from "./claims/variadics.mjs";
 import { genmethods } from "./claims/genmethods.mjs";
 import { panichook } from "./claims/panichook.mjs";
+import { aliastgt } from "./claims/aliastgt.mjs";
+import { stdPlatform } from "./claims/std-platform.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
 // and the host — this probe, exactly like the CLI — registers the builtin
@@ -99,10 +102,13 @@ export const P = [
   ...stdWebcodecs,
   ...stdWebgl,
   ...stdWebgpu,
+  ...stdPlatform,
   ...slices,
   ...assoc,
+  ...idxconv,
   ...variadics,
   ...genmethods,
   ...panichook,
+  ...aliastgt,
 ];
 

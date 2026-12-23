@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0239 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0246 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -118,9 +118,16 @@ describe("diagnostics numbering law", () => {
     // override family (E0233), the float literal fit family (E0234), the
     // panic hook's registration family (E0235), the associated-member
     // binding family (E0236), the impl-ownership and extension-method
-    // families (E0237) and the host surface's wasi-tier gate (E0238) — so
-    // its next family
-    // takes E0239 —
+    // families (E0237), the host surface's wasi-tier gate (E0238) and the
+    // target-arm coverage family (E0239 — a name whose every declaration is
+    // target-selected keeps no arm under this build's target and no
+    // fallback), the comptime evaluation law (E0240 — the compile-time
+    // evaluation's refusals), E0241 the binary dependency link surfaces,
+    // E0242 the [lib.instantiate] instantiation lists, E0243 the link
+    // door boundary and E0244 the const-generic-argument family (the
+    // const parameter's law), and E0245 the real-time allocation law (the
+    // #[real_time] transitive proof's refusal) — so the next family takes
+    // E0246 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -147,7 +154,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0239");
+    assert.equal(documented.get("E02"), "E0246");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

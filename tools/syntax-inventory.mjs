@@ -121,6 +121,13 @@ export const SYNTAX_INVENTORY = [
     spec: ["constant expression", "aggregate constant"],
     sections: ["Top-level constants"],
   },
+  {
+    file: "comptime-constants.rho",
+    group: "bindings",
+    spellings: ["const NAME: T = comptime f(args)"],
+    spec: ["comptime", "compile-time evaluation"],
+    sections: ["Top-level constants"],
+  },
 
   // --- flow ---------------------------------------------------------------
   {
@@ -387,10 +394,31 @@ export const SYNTAX_INVENTORY = [
   {
     file: "dyn-trait.rho",
     group: "composite",
-    spellings: ["dyn Shape", "Array[dyn Shape]"],
-    spec: ["dyn Trait", "downcasting", "vtable"],
+    spellings: ["dyn Shape", "Array[dyn Shape]", "c: Circle => {"],
+    spec: ["dyn Trait", "downcasting", "vtable", "the downcast match"],
     readme: [],
     sections: ["Dynamic dispatch: `dyn Trait`"],
+  },
+  {
+    file: "trait-super.rho",
+    group: "composite",
+    spellings: ["trait Shape: Described", "shape as dyn Described"],
+    spec: ["supertrait", "trait Shape: Described", "upcasts"],
+    readme: [],
+    sections: ["Supertraits"],
+  },
+  {
+    file: "trait-defaults.rho",
+    group: "composite",
+    spellings: [
+      "fn doubled(self) -> i32 {",
+      "fn wrap(self) -> Self;",
+      "fn toStr(self, v: i32) -> string {",
+      "fmt.i32(v, self.spec())",
+    ],
+    spec: ["default method body", "the impls inherit", "boxes the answer"],
+    readme: [],
+    sections: ["Default method bodies"],
   },
   {
     file: "operator-overload.rho",
@@ -423,6 +451,27 @@ export const SYNTAX_INVENTORY = [
     spec: ["id[i32](5)", "Map.new[string, i32]()", "Result.Err[i32, string](e)"],
     readme: [],
     sections: ["Generics"],
+  },
+  {
+    file: "const-generics.rho",
+    group: "composite",
+    spellings: [
+      "struct Mat[const R: i32, const C: i32] { }",
+      "fn sumTo[const N: i32](xs: [f64; N]) -> f64",
+      "eye[3, 4]()",
+      "impl Tile[8] { }",
+      "ext[const N: i32] Tile[N] { }",
+    ],
+    spec: [
+      "const generics",
+      "const N: i32",
+      "one compiled body per argument tuple",
+      "the dimensions law: nothing solves",
+      "const argument is never inferred",
+      "sumTo__4096",
+    ],
+    readme: [],
+    sections: ["Const generics"],
   },
   {
     file: "generic-methods.rho",
@@ -490,8 +539,8 @@ export const SYNTAX_INVENTORY = [
   {
     file: "indexing.rho",
     group: "collections",
-    spellings: ["a[i]", "a[i] = v"],
-    spec: ["a[i] = v", "indexed place"],
+    spellings: ["a[i]", "a[i] = v", "impl Index for Grid"],
+    spec: ["a[i] = v", "indexed place", "impl Index for Grid", "the trapping read"],
     sections: ["Indexing sugar"],
   },
   {
@@ -531,8 +580,8 @@ export const SYNTAX_INVENTORY = [
   {
     file: "from-conversion.rho",
     group: "errors",
-    spellings: ["impl From[E] for F"],
-    spec: ["impl From", "impl From[E] for F"],
+    spellings: ["impl From[E] for F", "impl TryFrom[S] for T", "s as? T"],
+    spec: ["impl From", "impl From[E] for F", "impl TryFrom[S] for T", "s as? T", "Result[T, E]"],
     sections: ["Built-in generic and collection types"],
   },
 
@@ -653,6 +702,22 @@ export const SYNTAX_INVENTORY = [
     spellings: ["pub fn f()", "pub struct S"],
     spec: ["pub", "pub fn"],
     sections: [],
+  },
+  {
+    file: "use-path-alias.rho",
+    group: "modules",
+    spellings: ["use graphics.linalg.transform as xf;", "use std.json;"],
+    spec: ["dotted module binding", "use graphics.linalg.transform as xf;"],
+    readme: [],
+    sections: ["The dotted module binding"],
+  },
+  {
+    file: "cfg-target.rho",
+    group: "modules",
+    spellings: ["#[cfg(target(node))]", "#[cfg(not(target(node)))]"],
+    spec: ["conditional compilation", "cfg(target(node))", "[host] target"],
+    readme: [],
+    sections: ["Conditional compilation"],
   },
 
   // --- printing ----------------------------------------------------------

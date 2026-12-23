@@ -1,0 +1,108 @@
+// title: examples — the index surface and the conversion spellings
+//
+// In-code pins for the indexing/conversion example: each suite check
+// replicates the example's computation and holds it to the exact value the
+// example answers.
+
+import "std/parse";
+import "std/test";
+import "std/text";
+
+// --- 92-index-and-conversions.rho: the index surface, `as` and `as?` ----
+
+// The example's Window: index reads and writes through the impl, the
+// non-trapping tryGet beside it.
+struct WindowEx92 {
+  cells: Array[i32],
+}
+
+impl WindowEx92 {
+  fn tryGet(self, i: i32) -> Option[i32] {
+    if i < 0 || i >= self.cells.len() {
+      return Option.None;
+    }
+    return Option.Some(self.cells[i]);
+  }
+}
+
+impl Index for WindowEx92 {
+  type Item = i32;
+
+  fn get(self, i: i32) -> i32 {
+    return self.cells[i];
+  }
+
+  fn set(mut self, i: i32, v: i32) {
+    self.cells[i] = v;
+  }
+}
+
+struct DecodeErrEx92 {
+  at: i32,
+}
+
+impl From[Bytes] for string {
+  fn from(b: Bytes) -> string {
+    return string.fromBytesLossy(b);
+  }
+}
+
+impl TryFrom[Bytes] for string {
+  fn tryFrom(b: Bytes) -> Result[string, DecodeErrEx92] {
+    return match string.fromBytes(b) {
+      Option.Some(s) => Result.Ok(s),
+      Option.None => Result.Err(DecodeErrEx92 { at: 0 }),
+    };
+  }
+}
+
+impl TryFrom[string] for i32 {
+  fn tryFrom(s: string) -> Result[i32, parse.ParseErr] {
+    return parse.parseI32(s);
+  }
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // The window: writes land in place, the compound form computes, the
+  // trapping read's neighbor answers None through the ordinary method.
+  let mut w = WindowEx92 { cells: [0, 0, 0] };
+  w[0] = 900;
+  w[1] = 860;
+  w[2] = 860;
+  w[2] += 50;
+  let s = test.eqI32(s, "92-index: the compound index write computes", 910, w[2]);
+  let s = test.eqBool(
+    s,
+    "92-index: tryGet answers None past the window",
+    true,
+    w.tryGet(3).isNone(),
+  );
+  let s = test.eqI32(s, "92-index: tryGet answers Some in range", 900, w.tryGet(0).unwrapOr(-1));
+
+  // The decode: lossy is `as`, strict is `as?` — ASCII wire bytes both.
+  let mut wire = Bytes.new();
+  for c in "900\n860\n910" {
+    wire.push(c as i32);
+  }
+  let body = wire as string;
+  let s = test.eqStr(s, "92-index: bytes as string through the impl", "900\n860\n910", body);
+  let strict = "900\n860\n910".intoBytes() as? string;
+  let s = test.eqStr(
+    s,
+    "92-index: bytes as? string through the impl",
+    "900\n860\n910",
+    strict.unwrapOr(""),
+  );
+
+  // The parse: the line value comes out through `as?`; a non-number is the
+  // Err arm.
+  let first = body.split("\n")[0] as? i32;
+  let s = test.eqI32(s, "92-index: the first reading parses through as?", 900, first.unwrapOr(0));
+  let bad = "9xx" as? i32;
+  let s = test.eqBool(s, "92-index: a non-number is the Err arm", true, bad.isErr());
+
+  println(test.report(s));
+  test.exitCode(s)
+}

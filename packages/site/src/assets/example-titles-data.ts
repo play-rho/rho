@@ -110,4 +110,5 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "89-grep.rho": { en: "grep — print the lines of a file that carry the pattern", zh: "grep —— 打印文件里含模式的行" },
   "90-parallel-filter.rho": { en: "Parallel filter — the pool maps the frame", zh: "并行滤波 —— 工作线程池映射整帧" },
   "91-ring-pipeline.rho": { en: "Ring pipeline — a bounded queue between the threads", zh: "环形队列流水线 —— 线程间的有界队列" },
+  "92-index-and-conversions.rho": { en: "Index and conversions — t[i] through impl Index, s as T and s as? T", zh: "索引与转换 —— 通过 impl Index 的 t[i]，以及 s as T 和 s as? T" },
 };

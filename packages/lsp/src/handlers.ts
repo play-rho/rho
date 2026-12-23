@@ -35,7 +35,19 @@ import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "no
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { builtinLibRoots, builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
-import { projectScopesFor } from "./manifest.js";
+import { manifestTargetFor, projectScopesFor } from "./manifest.js";
+
+/**
+ * The `{ target }` spread the analysis options carry when the manifest above
+ * the document names a build target (`[host].target`): the selection input
+ * the `#[cfg(target(…))]` arms read, exactly as the build selects. Empty
+ * when no manifest answers — the default target, the same default a
+ * manifest-less build compiles under.
+ */
+function manifestTarget(filePath: string): { target: string } | {} {
+  const spelled = manifestTargetFor(filePath);
+  return spelled !== null ? { target: spelled } : {};
+}
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
 import {
@@ -1584,6 +1596,7 @@ export class LspServer {
         ...(scopes !== null && scopes.length > 0
           ? { scopes, dependencyUnits: dependencyUnitsFor(scopes) }
           : {}),
+        ...(manifestTarget(filePath)),
         lintAll: false,
       },
       {
@@ -1694,6 +1707,7 @@ export class LspServer {
         rootPath: filePath,
         rootText: text,
         ...(scopes.length > 0 ? { scopes, dependencyUnits: dependencyUnitsFor(scopes) } : {}),
+        ...(manifestTarget(filePath)),
         lintAll: false,
       },
       universe: new Map(),
@@ -5245,7 +5259,13 @@ function reverseImporterCandidates(filePath: string, stem: string): string[] {
   const seen = new Set<string>([resolvePath(filePath)]);
   const candidates: string[] = [];
   const escaped = stem.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const importLine = new RegExp(`import\\s+"(?:[^"\\\\/]+/)*${escaped}(\\.rho)?"`);
+  // Both module-binding spellings count as the import line: the quoted
+  // form and the dotted `use a.b.stem as ...` twin (a use always spells an
+  // alias, the pre-filter only cheap-skips files, and the definitive test
+  // stays the caller's project load).
+  const importLine = new RegExp(
+    `import\\s+"(?:[^"\\\\/]+/)*${escaped}(\\.rho)?"|use\\s+(?:[A-Za-z_]\\w*\\.)*${escaped}\\s+as\\b`,
+  );
   const consider = (absolute: string): void => {
     const resolved = resolvePath(absolute);
     if (seen.has(resolved)) return;

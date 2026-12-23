@@ -168,25 +168,54 @@ gatedDescribe("std/webcodecs", () => {
       "encode2 idx 2",
       "end at 3",
       "flush3 eq truetruetrue c0 0/key/64/true c1 1/delta/64/false c2 2/delta/64/false",
+      // The recorded chunk metadata: the fixture's own timestamps read
+      // back whole (0 / 33333 / 66666, one 30fps step).
+      "chunks ts 0 33333 66666",
       "flush2 0",
       "share idx 0 chunks 1 c0 0/key/32/true",
       "rearm 1 c0 0/key/32/true",
+      // THE TIMESTAMP ARITHMETIC: the wrapping halves (2^62 + 2^62 wraps
+      // to i64::MIN; i64::MIN - 1 wraps to i64::MAX), and the
+      // serial-number order across the wrap point.
+      "ts add -9223372036854775808 plain 49999",
+      "ts sub 9223372036854775807 plain 16667",
+      "ts before true eq false plain true rev false",
+      // THE STATED TIMESTAMP and the layout round trip: makeFrameAt's
+      // metadata read back, makeFrame's 0, copyAll the canonical buffer
+      // (the last row packs — one byte under the driver's full-stride
+      // surface), the rebuild byte-stable with the timestamp riding.
+      "tsframe 123456789 make 0",
+      "copyall len 12335 rt ts 123456789 bytes true",
+      // THE YUV VIEW: the pixel-addressed i420 reads, the bounds answers
+      // 0, the packed row, and the packed frame's refusal.
+      "yuv 8x8 lens 64/16 y6 12 u 201 v 101 oob 0 0 row 8 rowb 112",
+      "yuvrgba invalid request",
+      // THE PIPELINE: the sequential walk's key cadence matching the
+      // recording's flags, the chunks' recorded timestamps riding, the
+      // empty run refusing, the incremental steps and flush.
+      "run chunks 3 k0 true ts 0 33333 66666",
+      "runempty invalid request",
+      "steps 0 1 at 2",
+      "incflush 2 ts 0 33333",
       "after-close dead handle",
       "re-close-enc dead handle",
       "",
     ]);
-    // The lifetime law from the host side, exact: twenty-one objects
-    // issued (9 standalone frames, 4 pools, 4 acquired frames, 4
-    // encoders) and twenty-one released — the explicit closes, the three
-    // releases, the orphan pool's wholesale close taking its held frame,
-    // the mid-encode drop releasing its encoder, and the run's end
-    // taking the rest. The recorded chunks decode through the real codec
-    // (the byte-equal pins in the driver) — the recording honest end to
-    // end.
-    assert.deepEqual(counts(), { created: 21, released: 21 });
+    // The lifetime law from the host side, exact: thirty-one objects
+    // issued and thirty-one released — the driver's own frames, pools,
+    // acquired frames and encoders (the pre-pipeline twenty-one), plus
+    // the timestamp round trip's two frames, the three pipeline
+    // encoders, and the five processed frames the pipeline steps
+    // construct (three in the one-shot run, two in the incremental
+    // walk). The explicit closes, the three releases, the orphan pool's
+    // wholesale close taking its held frame, the mid-encode drop
+    // releasing its encoder, and the run's end taking the rest. The
+    // recorded chunks decode through the real codec (the byte-equal pins
+    // in the driver) — the recording honest end to end.
+    assert.deepEqual(counts(), { created: 31, released: 31 });
   });
 
-  it("a webcodecs module declares the fifteen externs under the qualified field spellings", async () => {
+  it("a webcodecs module declares the sixteen externs under the qualified field spellings", async () => {
     const wasm = compileDriver("webcodecs_api.rho");
     const mod = await WebAssembly.compile(wasm);
     const wcPairs = WebAssembly.Module.imports(mod)
@@ -196,6 +225,7 @@ gatedDescribe("std/webcodecs", () => {
     assert.deepEqual(wcPairs, [
       "webcodecs.webcodecsEncoderChunkCopyHost",
       "webcodecs.webcodecsEncoderChunkLenHost",
+      "webcodecs.webcodecsEncoderChunkTimeHost",
       "webcodecs.webcodecsEncoderCloseHost",
       "webcodecs.webcodecsEncoderCreateHost",
       "webcodecs.webcodecsEncoderEncodeHost",

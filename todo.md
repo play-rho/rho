@@ -69,7 +69,7 @@ column is the memory of the alternative, for the implementer only.
 | Deprecations | none before the freeze: the deprecated bare constructors and their lint are removed; the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
 | Variadics | `fn f(a: i32, rest: T...)` — homogeneous, last parameter, `rest: Array[T]`; a spread `f(prefix, xs...)` at the call site; `print`/`println`/`eprint`/`eprintln` are heterogeneous builtins of any arity, each argument through its own `Show`, space-separated, newline at the end (item 73) | `...args: T[]` heterogeneous user variadics — they need the `dynamic` value type (item 132); printf-style format functions — interpolation `"${x:08.2}"` is the format string and is compile-time checked |
 | Build-time constants | `const NAME: T = …;` may be overridden at build time: `rho build --set NAME=value`, `[build.define]` in `rho.toml`, `define` on every bundler plugin; the override is checked against the declared type; `--build-id` records a build identifier in `rho_abi` (item 86) | a separate `static`/`comptime` knob — a const is exactly the thing a build knows and a source cannot (git hash, build time, version) |
-| IO seams | four layers: the host surface (WASI preview1 `fd_*`/`path_*` declared only in `std/stream` and `std/fs` — 52's `streams`/`fs` tiers), the `std/io` traits (`Reader`, `Writer`, `Closer`, `Seek` — pure rho), the sources and sinks that implement them (`std/stream`, `std/fs`, `std/env`), and later `std/net`; a virtual, in-memory or network file system is a host shim of the same functions, never a language change (item 90) | a trait declared in the compiler — the pull-closure reader `binary/io` carries today is the shape traits replace; WASI preview2 in source — a packaging target (backlog) |
+| IO seams | four layers: the host surface (WASI preview1 declared only in the seam units — `std/stream` and `std/fs`'s `fd_*`/`path_*` functions, `std/clock`'s blocking wait; the `streams`/`fs`/`poll` tiers), the `std/io` traits (`Reader`, `Writer`, `Closer`, `Seek` — pure rho), the sources and sinks that implement them (`std/stream`, `std/fs`, `std/env`, and `std/net`'s sockets over the `rho_net` group); a virtual, in-memory or network file system is a host shim of the same functions, never a language change | a trait declared in the compiler — the pull-closure reader `binary/io` carries today is the shape traits replace; WASI preview2 in source — a packaging target (backlog) |
 | The JS boundary | `#[export]` on items, the export closure automatic, explicit mode per module (item 51); the generated glue imports its types from `@play-rho/runtime` (item 78) | a manifest `[exports]` table — the name belongs to the thing it names; per-module inline converters — every export re-implements the same wire protocol |
 | The ABI | a versioned specification, `spec/abi.md`; artifacts are plain wasm loadable without rho (item 52) | the emitted runtime as an undocumented detail; a rho-specific loading protocol |
 | ABI versioning | three numbers, never one: every npm package wears the toolchain's version (`@play-rho/runtime` included); `abiMajor.abiMinor` versions the `rho_abi` section and `coreMajor.coreMinor` the runtime core; the numbering restarts at 1.0 / 1.0 when the section gains its record grammar, an addition bumps a minor and never refuses at run time, a break bumps a major and refuses naming both numbers; the build-time check is the one place a minor refuses (items 125, 78; the plugins' gate stands) | one integer for the compiler, the section and the core — every addition refused every reader; a package major per ABI major — a toolchain patch would force a major release of every package |
@@ -78,7 +78,7 @@ column is the memory of the alternative, for the implementer only.
 | Trap and exit | a trap stops the call, never the instance: memory stays valid, the leak is counted and readable, and the host decides whether to continue; unwinding (defers and drops on the trap and exit paths) is a build mode; `exit` ends the process on a process host and throws `RhoExit` on an embedder or in a browser (items 127, 128, 129) | unwinding only — it needs the exception-handling proposal, so an engine without it would lose cleanup with no fallback; abort only — a trap leaks every resource a local holds, in every host; a process exit inside a library — a library must never end its host's process |
 | Packages | `@play-rho/core`, `@play-rho/std` and `@play-rho/runtime` are the toolchain's; everything else is `@rho-libs/<name>` with no prefix — a single-module package takes its module's name, a multi-module package its need's name; versions live only in `rho.toml`, sources carry no version lines (item 55) | `std-data`-style prefixes under the toolchain scope — the package name should say what it is for, and aliases already settle any clash |
 | core vs std | what the compiler emits calls to is core; what needs no import is core.builtins (rho source); what needs an import is std; environment services are declared externs or WASI (item 52) | Map/Set methods in std — `std = false` would disable the language's builtins |
-| Host surface | `[host] wasi = "none" \| "streams" \| "fs" \| "full"`; extern groups stay in source; a host that cannot serve a tier, a group or a capability refuses it **by name** — at instantiate, or at the call — and names the alternative (items 52, 90, 127) | implicit WASI — a module's needs are invisible until instantiation fails; a silent stub — the program would run against a host that answers nothing |
+| Host surface | `[host] wasi = "none" \| "streams" \| "fs" \| "full"`; extern groups stay in source; a host that cannot serve a tier, a group or a capability refuses it **by name** — at instantiate, or at the call — and names the alternative (items 52, 127) | implicit WASI — a module's needs are invisible until instantiation fails; a silent stub — the program would run against a host that answers nothing |
 | Export names | specification names fixed; `#[export]` names verbatim; link exports `$a…` (item 52) | one rule for all three — either the spec breaks or the user's API shrinks |
 | Mode and debug | one precedence in every host; vite keys on `NODE_ENV`, then `command`; release + debug warns, `strict` errors | manifest-only debug — the web development path never gets traps or a stack |
 | std in plugins | `std: true \| false`; std is a dependency and there is no `stdRoot` | a root to point at — contradicts the package model |
@@ -121,7 +121,9 @@ identifier, every exported type through `Type.new`).) (Phase 6 landed:
 the `[host] wasi`
 setting — `none | streams | fs | full`, the manifest spelling over the
 tier recording — with `none` making `print` a compile error naming the
-setting (E0237), the declared subset recorded in `rho_abi` with the
+setting (E0238 — the host-surface family renumbered when the
+generic-methods landing took E0237), the declared subset recorded in
+`rho_abi` with the
 fixed imports riding it, and a host binding no fs shim refusing by name
 at instantiate on `rho run`'s loader and the shared runtime loader
 alike; the bootstrap module itself is `packages/core/no_core`, landed
@@ -182,42 +184,6 @@ unchanged.
 
 ## Runtime and system services
 
-### 90. The seams' browser faces and the network layer (slices b–c)
-
-**Why.** The traits (`std/io`), the two seam units (`std/stream`,
-`std/fs`) and the static hosts' bindings — wasmtime's native preview1,
-the CLI's `node:fs` shim, the wasmtime preopen, the named refusal where a
-host binds no shim — leave the browser without a door: the playground
-binds no stdio shim and no file system (a `stream.stdin()` or `std/fs`
-program cannot run there), no page has an Origin-Private File System shim
-to bind, `sleep` has no door (`poll_oneoff` is undeclared), and a socket
-has no reader or writer to program against.
-
-**Change.** The standing seam's remaining faces, bottom up:
-1. *The page shims.* The browser's stdio (input through the page's input
-   door, output to the console) and the playground's in-memory file
-   system are shims of the same preview1 functions the CLI's shim serves:
-   the runtime package carries them beside its text shim, the playground's
-   run path binds them, and `fs.canonicalPath` lands here (the page roots
-   need the resolved spelling).
-2. *The OPFS shim.* Files to the Origin-Private File System: a page binds
-   one shim and the fs tier runs against it — `File`, the one-call
-   helpers and the refusals behave as under any other host.
-3. *`sleep` and `std/net`.* `std/clock` gains `sleep(ms)` under the
-   `full` tier (it needs `poll_oneoff`); a browser, which cannot block
-   its thread, refuses it by name and points at item 83's `await`.
-   `std/net` (sockets) implements `Reader` and `Writer` over a `rho_net`
-   group or the preview2 component target (backlog); the trait layer is
-   the seam and does not change.
-
-**Acceptance.** rho-written `cat`, `wc` and `grep` print byte-identical
-output in the playground (the in-memory shim) as under wasmtime and Node;
-a browser page writes and reads a file through the OPFS shim, and a page
-host binding no fs shim still refuses by name; `sleep` answers no earlier
-than its floor, and a browser refusal names `await`; a socket's reader
-feeds `io.readLines`.
-
-
 ### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
 
 **Why.** With `abort` as the only panic mode a trap leaks every resource a
@@ -247,127 +213,7 @@ item 118's matrix names the engines whose default is `unwind`.
 
 ## Language
 
-### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
 
-**Why.** A `dyn Shape` cannot be downcast to its concrete type or upcast to
-a `dyn` of a supertrait; a trait whose signature uses `Self` or an
-operator has no object form; a trait method cannot carry a default body
-(and writing one yields three parser cascades of E0100 with no
-explanation); a trait cannot require another. Every generic library in a
-production codebase leans on these.
-
-**Change.** (1) `expr as dyn Super` and `dyn Sub` ↔ `dyn Super` upcasts
-(the object's type id is already in its vtable); downcast by `match` on a
-`dyn` value's concrete type (`match s { c: Circle => … }`), refusing at
-compile time when the concrete type is not a subtype. (2) A trait using
-`Self` only in the receiver position or as the result of a `Self`-free
-method gains an object form (the result boxes); operator traits keep
-their static-only form, stated. (3) Default method bodies: a trait
-method may carry a body; an impl that omits the method inherits it, and
-the body sees the trait's other methods through `self`; the parser gives
-one diagnostic for a malformed one. (4) Supertraits: `trait Shape: Show`
-— an impl of `Shape` requires an impl of `Show`, and a `dyn Shape` upcasts
-to `dyn Show`.
-
-**Acceptance.** Each of the four lands with its `tests/syntax` fixtures,
-its refusals (a downcast to a non-subtype, an operator trait as `dyn`) and
-its LSP hover; `std/fmt`'s `Show` gains a default `toStr` in the test tree;
-the `.d.ts` of an exported `dyn` parameter states the law.
-
-### 62. Indexing overloads and cast-invoked conversion traits
-
-**Why.** `arr[i]` is a language builtin for `Array`, `Bytes`, fixed arrays
-and strings' byte access; a user's matrix, ring buffer or bitset writes
-`get(i)`/`set(i, v)` and cannot be indexed. `as` converts between scalars
-by the cast table and nothing else; `From` serves `?` only, so
-`"12" as i32` or `bytes as string` cannot exist.
-
-**Change.** (1) `trait Index { type Item; fn get(self, i: i32) -> Item;
-fn set(mut self, i: i32, v: Item); }` — the associated type is item 75's,
-so this item follows it: `impl Index for T` makes `t[i]` and `t[i] = v`
-legal (the place law the tree's borrowed-receiver surface carries routes
-writes), and `t[i]` **always traps** on an out-of-range index with a
-located record: indexing never answers `Option` and never unwraps one,
-exactly as the built-ins read (`Array` and `Bytes` `get` trap,
-`getUnchecked` is the explicit unchecked read, `Map.get` is a lookup and
-answers `Option`). A non-trapping read is an ordinary method the type's
-author writes — `tryGet(i) -> Option[Item]`, `getOr(i, fallback)` — never
-an index form. (2) `impl From[S] for T`
-(`fn from(s: S) -> T`) makes `s as T` legal for non-scalar conversions —
-fallible ones through `impl TryFrom` with `s as? T` answering `Result[T,
-E]` — with the rule that the scalar cast table wins where both apply.
-
-**Acceptance.** `@rho-libs/collections/bitset` and `graphics/linalg/mat`
-gain index impls and their drivers hold byte-for-byte; `std/text`'s
-`string.fromBytes` and `parse`'s integer parsers are reachable as `as`
-and `as?` in an example; the refusals (an `as` with no `From`, an `Index`
-on a type with a builtin index) are pinned; a user index out of range
-traps with its record while the same type's `tryGet` answers `None`.
-
-### 63. Inline collections: inline enums and value structs as elements, captures and exports
-
-**Why.** `Option[i32]` is inline in a local (16 bytes, no allocation) but
-`Array[Option[i32]]` boxes every element — a `Vec<Option<u32>>`-shaped
-table costs a heap object per entry (Rust: 4–8 bytes); the same value
-struct or inline enum cannot be a closure capture (E0223) or cross a `pub
-fn` or extern boundary (E0214) — "the inline array layout has not landed
-yet" (`spec/internals/diagnostics.md:107`).
-
-**Change.** The inline group layout (an inline enum's tag packed into its
-type word, a value struct's fields in place) becomes a first-class
-*element* layout: `Array[T]`, fixed arrays, struct fields and tuple
-elements may hold an inline enum or value struct with no header per
-element; the element read answers a copy (the group's existing value
-semantics); a closure may capture one; and the boundary carries it (the
-landed tuple and collection wire kinds). The escape pass's boxed-enum
-widening (item 99) and this item share the layout record.
-
-**Acceptance.** `Array[Option[i32]]` of 100k entries allocates one object
-(the alloc-log pin), reads and writes correct through `for`, `push` and
-`set`, and is leak-free; a value struct field inside an inline enum
-inside an array round-trips; a closure capturing an inline enum compiles
-and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
-layout record names the element layout.
-
-### 69. Path aliases and `#[cfg(target(…))]`
-
-**Why.** A long qualified path (`graphics.linalg.transform.compose(…)`)
-is spelled in full at every use, and conditional compilation knows
-features (`#[cfg(simd)]`, `#[cfg(threads)]`) but not targets — a program
-cannot say "wasmtime or Node: files; browser: the shim" in one source.
-
-**Change.** `use graphics.linalg.transform as xf;` binds a module path to
-an alias at file scope (aliases only, as imports are); `#[cfg(target(wasm))]`,
-`#[cfg(target(browser))]`, `#[cfg(target(node))]` and `#[cfg(not(…))]`
-select by the build's target as the manifest's `[host]` names it, with the
-law that every `cfg` arm has a fallback or the build refuses by name.
-
-**Acceptance.** An example aliases a three-deep path and the formatter and
-LSP rename respect it; a file with browser/node/wasmtime arms compiles
-under each target and the capability page shows which arm built.
-
-### 76. Compile-time evaluation, opt-in
-
-**Why.** Lookup tables that are not literals (a sine table, a CRC table, a
-normalized weight vector) are built at startup; a `comptime` block would
-fold them into data segments and let a const reference a function's
-result. Third wave: a large feature (an evaluator in the compiler, a
-compile-speed cost), staged after item 75, once the constant aggregates
-the tree already carries have shown what still needs it.
-
-**Change.** `const T = comptime buildTable(256);` evaluates a pure
-function at compile time under a stated budget (steps and depth), with
-the law that a `comptime` call is pure (no externs, no I/O, no clocks) and
-refuses otherwise; the result is a data segment (an aggregate constant in
-the pool). `comptime` evaluates source the compiler holds: a function that
-lives in a binary package is never evaluated (the decisions table's
-binary law) and the call is refused by name. Std's range tables are the
-first users.
-
-**Acceptance.** A sine table built in `comptime` equals the runtime-built
-one bit for bit; an impure `comptime` call and a call into a binary
-package's function are each refused by name; the compile-time budget is
-recorded on the std build and the compile-speed pin holds.
 
 ### 130. Packed layout, zero-copy views, and the 16-bit float storage types
 
@@ -566,8 +412,10 @@ reversible on its own:
    host resolves them, one per turn), timeouts as library functions over
    the clock, the playground's `fetch` against a recorded response, and
    the reference chapter.
-The `js-promise-integration` tier stays where it is — item 101's optional
-fast path for slice 4 where the engine has it; nothing here waits for it.
+The `js-promise-integration` tier stays where it is — this item's optional
+fast path for slice 4 where the engine has it (its own evaluation record
+under `lab/results/` defers it until slice 4 lands); nothing here waits
+for it.
 
 **Acceptance.** A recorded-host test resolves an async extern through the
 callback form (slice 1); a program that `await`s three dependent host
@@ -710,44 +558,6 @@ emit tests pin the single instructions; `std/simd`'s reference lists
 the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
 
-### 97. Instruction scheduling
-
-**Why.** The fir tap loop's remaining gap is scheduling quality — the
-instruction mix and its dependent chain, not the operation count
-(`lab/notes/fir-tap-loop-gap.md:131-134`); V8's baseline tier and
-wasmtime's Liftoff schedule what the emitter writes.
-
-**Change.** A scheduling pass over the emitted instruction list of hot
-functions (those over the inliner's size budget): reordering independent
-loads ahead of their consumers within a basic block, under the trap-parity
-law (a trapping instruction never moves across another trapping one) and
-the memory law (a store never moves across a load of unknown alias). A
-probe first (hand-scheduled fir in `lab/`) decides whether the pass is
-worth its complexity.
-
-**Acceptance.** The probe record; if go, the pass's A/B on fir and the
-compute kernels with bit-identical results and the compile-speed pin
-holding; if no-go, the verdict is recorded and this item closes.
-
-### 98. Interprocedural devirtualization
-
-**Why.** The devirt pass in the tree sees the construction of a `dyn` or fn value
-only in the same function that calls it; when the concrete type flows in
-from a caller, the `call_indirect` stays and the callee cannot inline —
-`std/iter`'s lazy chain runs 1.5–2x behind the eager loop where the
-callee cannot see the construction (`lab/notes/std-iter-lazy.md:107-114`).
-
-**Change.** A call-graph pass: for a function taking a `dyn`/fn
-parameter, the pass finds the call sites whose argument's concrete type it
-can prove and specializes the function per concrete type (bounded by the
-same budget the inliner uses), leaving the indirect form for the rest;
-the monomorphizer's instance budget applies. Escape analysis supplies the
-proof for constructions that do not escape.
-
-**Acceptance.** `std/iter`'s lazy driver measures within noise of the
-eager loop through two call layers (the record); the instance-heavy
-compile-scaling pin holds; the off-build (pass disabled) is byte-identical
-and every output bit-identical.
 
 ### 99. The pass widenings
 
@@ -775,57 +585,54 @@ on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
 push-built kernel, the enum-churn kernel); every refusal that stays
 refused keeps its byte-identical pin; the compile-scaling pins hold.
 
-### 101. The reserved tiers: `memory64`, `js-promise-integration`, wide arithmetic
 
-**Why.** Two tiers are reserved in `features.ts` with a probe and no
-codegen, and the engine matrix states their floors (memory64: Chrome 133,
-Firefox 134, Safari 27.3, Node 24, wasmtime 30, Wasmer none; Promise
-Integration: Chrome 137, Firefox 153, Safari 27, Node 26, Deno 2.3.2,
-wasmtime never); wide arithmetic has no tier at all, although the
-runtimes have it and no browser does. wasm32's 4 GiB ceiling is the first
-limit a program will meet.
+**Why.** Phases 2.5–3 landed (the lab note, `lab/notes/threads.md`, carries
+them: the futex patterns as documented library shapes in `std/atomic` —
+the handoff, the generation counter, the reusable sense-reversing barrier
+— with their three-round two-worker proofs; the browser embedding —
+`@play-rho/runtime`'s `spawnRhoWorkerPool`, the playground's threads mode
+behind the COOP/COEP headers the local preview sends and GitHub Pages
+cannot, the vite plugin's `workers` option mirroring the `--workers` law —
+with the workers-add proof reading exactly 2N on the page;
+`[build].shared-region-bytes` pinned; the per-worker trap record rendered
+located like main's; and the pool's `ready` signal, the blob-fetch law
+the vite browser E2E exposed — a page-thread main that spins on
+worker-produced flags starves the workers' Blob bootstrap, so main now
+awaits `pool.ready` and the workers-add leg passes). What remained was
+the phase the item always gated on the numbers: partitioning the bump
+heap per worker (a per-instance heap base global the host seeds
+differently per worker) would lift the no-allocation worker law.
 
-**Change.** Each tier lands its codegen when a scenario needs it and its
-floors are met, behind `[build].features`: `memory64` (the memory import
-and the pointer width — a compiler-wide change, staged first as an
-evaluation record on a >4 GiB working set); `js-promise-integration`
-(item 83's optional fast path for its JS-Promise slice — the callback
-form is the portable road and waits for nothing); wide arithmetic (item
-96's `mul_wide`). The
-browserslist floors are pinned when a tier turns on; the capability page
-names the tier; the plain-wasmtime contract pins the default build.
+**Change — CLOSED by the probe: the numbers did not ask.** The probe
+(`lab/threads4/`, record `lab/results/threads4-heaps.json`) built the
+workload whose shape needs allocation — per element, the phase-2 128-step
+f32 chain truncated and rendered as its decimal digit bytes, the natural
+spelling a fresh heap string per element — and spelled it allocation-free
+(two region words per element, the digit fold derived by division). All
+four variants (natural serial, encoded serial, encoded at 2 and 4
+workers) print the JS replica's checksum bit for bit; the encoded
+spelling is 1.688x FASTER than the natural one on one thread; the pooled
+encoded lane wins 0.906x against its own serial twin at four workers at
+the phase-2 crossover's winning kernel point (the two-word copy narrowed
+phase 2's 0.670x and did not flip it; at two workers the copy tax flips
+it, 1.186x); and end to end the pooled no-allocation lane beats the
+natural allocating program 1.86x. The tax the numbers name is region
+traffic — copy-in, handshake, copy-out — which a per-worker heap cannot
+remove (the results still cross as bytes; RC never crosses a thread
+survives any partition), and the scratch a partition would buy is a shape
+no workload in the family needs (the encoded body is locals plus region
+words). The record's `probe` note names the law the probe surfaced: a
+pool program's declared maximum must cover the working set AND the
+geometric grow overshoot (`memory.grow` refuses whole deltas — this
+workload spells `[build].max-pages = 1024`, the default 256 failing on
+the working set, 512 on the overshoot).
 
-**Acceptance.** One evaluation record per tier under `lab/results/`
-(go/no-go with numbers); a landed tier's features are byte-recorded on
-the off build and exercised on every engine the matrix names in the
-GitHub Actions leg (item 118).
-
-### 102. Threads, phases 2.5–4
-
-**Why.** `std/parallel` carries phase 2; the lab note names what follows:
-the futex patterns (handoff, generation counter, barrier) exist only
-inside `std/parallel`'s implementation and `wait64` has no surface; the
-browser and playground have no worker pool for a threads build (the
-COOP/COEP headers the local preview sends for the debugger are the
-playground's only threads-adjacent plumbing); the shared region is the
-`layout.ts` constant 4096 with no manifest knob; and a worker's trap has
-no per-worker record.
-
-**Change.** Phase 2.5: the futex patterns as documented library shapes in
-`std/atomic` (`handoff`, `generation`, `barrier`) and `pollI64`/`wait64`.
-Phase 3: the browser embedding — `@play-rho/runtime` spawns the worker
-pool over the same module bytes and one shared `WebAssembly.Memory`, the
-playground's threads mode behind the COOP/COEP headers it can set in
-preview and states it cannot on GitHub Pages, the `--workers` law
-mirrored in the vite plugin's `workers` option. Phase 4 (if the numbers
-ask): per-worker heap regions. Plus `[build].shared-region-bytes` for the
-region, and a per-worker trap record when the diagnosis story needs it.
-
-**Acceptance.** The pattern library's two-worker proofs (handoff,
-generation, barrier) are deterministic across rounds; a browser page runs
-`workers-add` under the runtime package's pool and reads exactly 2N; the
-region knob's pin; the engine matrix's threads row is updated with the
-browser floors.
+**Acceptance.** The probe's numbers decide, recorded under
+`lab/results/threads4-heaps.json` — they did, and they closed the item;
+no partition landed, so the allocator's single-threaded shape is
+untouched and byte-identical by construction, the RC never crosses a
+thread, and the phase-2 proofs still total exactly (the two-worker
+threads suite, 20/20, green on this lane).
 
 ### 103. The real-time, atomics, queue and SIMD-lane rows
 
@@ -894,51 +701,28 @@ output feeds the "why is my module large" walkthrough (item 123).
 
 ## The standard library and the platform libraries
 
-### 107. The platform libraries' remainder
+### 107. The platform libraries' remainder — the measured scenarios
 
-**Why.** The host bindings carry the bytes across; the libraries that
-work on them are the remainder, and its size is the problem: listed
-whole — Canvas 2D beyond bilinear, the CPU side of WebGL/WebGPU, the
-Web Audio DSP rack, the WebCodecs pipeline — it reads as one item and
-lands as none. What follows is the list, cut once: what the first
-release ships, and what is deferred and says so.
+**Why.** The libraries landed (the CHANGELOG's Unreleased entry names
+every surface and its driver): the graphics tone and resampling and
+compositing and color-space additions with the canvas bridge, the full
+DSP rack with the streaming block path and the envelope, the WebCodecs
+timestamps and YUV views and pipeline, the CPU side of WebGL/WebGPU
+(bounding volumes, frustum culling, content generation, the half-float
+bulk storage, the division of labour on the mesh unit's page). The
+deferred list is on the site's std page with its reason. What remains of
+the acceptance is the one-time measurement: the three scenarios' budgets.
 
-**Change.** Each library feature lands in its package (`graphics`, `audio`,
-`web`) with a kernel, a reference implementation it agrees with (bit-exact
-where the operation is exact) and a recorded-host test where a host is
-involved; the generated worklet glue (the author writes only signal code;
-a module that loads in a worklet scope with no WASI imports) rides item
-83 and item 52's `wasi = "none"` tier. *The first release ships:*
-- `graphics` — the host decode/encode bridge (`createImageBitmap`, the
-  offscreen canvas); a separable Gaussian blur (a box blur and a 3×3
-  convolution exist); levels and curves; premultiplied alpha with the
-  Porter-Duff operators (only `over` exists); the sRGB, linear and OKLab
-  conversions (only HSL exists); Lanczos-3 and area downsampling
-  (bilinear and bicubic exist);
-- `audio` — band-limited oscillators; the RBJ biquad family in full (a
-  low-pass and a high-pass exist); a streaming block interface; an
-  envelope generator; the delay-based effects (echo, chorus); one
-  convolution reverb (a block convolution and an FFT exist); a
-  compressor/limiter; and the STFT;
-- `web` (WebCodecs) — the 64-bit microsecond timestamps with a stated
-  wrap rule, YUV frame views, and a sequential decode → process →
-  encode pipeline;
-- the CPU side of WebGL/WebGPU — bounding volumes and frustum culling,
-  content generation, the half-float storage types (item 130), and the
-  division of labour against compute shaders written down.
-*Deferred, and recorded here as deferred:* separable and arbitrary-radius
-morphology (the 3×3 forms exist), dithering, anti-aliased shape
-rasterization, wide gamut and HDR, parallel tiles (after item 102's
-phase 3), skinning, voice management, glitch detection, worker pipelines
-with backpressure, camera and screen capture (the async form of item
-83), and audio alongside video — each returns as its own item when a
-program asks for it.
+**Change.** Measure the three scenarios once through the real hosts and
+record the budgets beside the libraries: a minute of audio callbacks
+with zero overruns (the offline engine and the worklet path); the
+target frame rate at 1080p over the recorded WebGL/WebGPU draw; a
+stable frame rate at a stated particle count on the CPU-side cull path.
+The scenarios ride the browser leg (`pnpm test:browser`); the budgets
+live in `lab/results/` with the load named beside every number.
 
-**Acceptance.** One driver per shipped feature with its reference
-agreement; the three scenarios measured once and their budgets recorded
-(zero overruns in a minute of callbacks; the target frame rate at 1080p;
-a stable frame rate at a stated particle count); the deferred list is on
-the site's library pages with its reason.
+**Acceptance.** The three scenario runs exist, their budgets are
+recorded, and a red budget names the regression.
 
 ### 108. The protocol toolkit's first cut, Web MIDI, and the other host APIs
 
@@ -1242,191 +1026,6 @@ pages and the errors page regenerate; no comment that states a law was
 lost (the pass is reviewed diff by diff, and the reviewers' law is the
 header of this file).
 
-### 125. The ABI, scoped: the JS path's rules, a self-describing section, and the core link
-
-**Why.** The `rho_abi` section is positional with one integer version
-(`RHO_ABI_VERSION = 8`): every addition so far — parameter names, slot
-offsets, parameter defaults, the feature list, the capability list, the
-exported-type table — was inserted at a fixed offset and bumped the
-number, so every reader of every other version refuses, and the spec's
-promise that "additive changes may ride a minor" has no mechanism behind
-it. Six hand-written walkers parse it (`readRhoAbi`, `readRhoAbiFeatures`,
-`readRhoAbiVersion`, the glue's inline walker, the hand parsers of two
-tool tests) and already disagree in their words (`abi.ts`'s header says
-"ABI v6"). The glue reads and writes rho's **heap objects** from the
-section's recorded offsets, allocating with `rho_abi_alloc_obj(size, tag)`
-and writing variant tags the module never checks — every RC, allocator or
-heap-layout change is an ABI change, and a hostile host's tag is a
-control-flow hazard. Nothing states what happens when modules from
-different compiler versions meet, when a dependency ships as a `*.wasm`
-with no source, or when a foreign module has no section at all.
-
-**Scope.** This ABI serves two consumers only: the JavaScript host and
-rho↔rho linking — the one thing a shared heap gives that no standard does.
-Everything outside them — non-JS hosts, foreign languages, composition,
-binary-only distribution to the world — is the component model's job
-(item 126), and nothing here is built for it.
-
-**Change.**
-1. *Layer 0 — the core calling convention, as rules and not a type list.*
-   Scalars pass as their wasm types (`bool` 0/1 and `char` a scalar
-   value, validated in wasm). `string`, `Bytes` and scalar arrays cross
-   as **owned transfers**: parameters are allocated by the host through
-   `rho_abi_alloc` and owned by the module; a rich result is one i32 freed
-   by `rho_abi_free`, the module walking the disposal itself. A **flat
-   scalar struct and the scalar slots of a boxed enum** cross as
-   multi-value (at most 16 slots; beyond, a pointer): the compiler emits a
-   thunk per such export as an ordinary IR function injected before the
-   escape pass, so the whole pass chain and the RC balance check see it;
-   the thunk validates variant tags, ranges and spans in wasm, and an
-   invalid value is a deterministic trap (a new trap kind, "invalid
-   boundary span"). Every other composite stays in heap form, described by
-   the section. Three ownership classes are stated once: owned blob, owned
-   heap reference (the handle of item 81, released through
-   `rho_release`), and borrow — **only** on the extern import side and
-   between rho modules. The trap is read through a new specification
-   export `rho_trap(ptr, cap) -> len`; every export entry clears the trap
-   record, and `reset` requires an outstanding count of zero. The
-   specification export names are **frozen now**: `memory` (imported as
-   `rho.memory` under threads), `rho_abi_alloc`, `rho_abi_alloc_obj`,
-   `rho_abi_free`, `rho_trap`, `__rho_live_objects`.
-2. *Layer 1 — the section as the module's complete self-description.* An
-   8-byte fixed-width prologue with no LEB — `[u16 abiMajor][u16 abiMinor]
-   [u16 coreMajor][u16 coreMinor]` — so a host that only reads a trap or
-   memory compares two u16s and parses nothing. Then records: `[u8 kind |
-   bit7 must-understand][u32 byte length][payload]`; a reader skips an
-   unknown record whose bit is clear, refuses one whose bit is set naming
-   the record number, refuses a duplicate or a missing required record,
-   and every record's payload must be consumed exactly. The records:
-   identity (compiler version; the build id of item 86 as a content hash),
-   features and capabilities (name lists, an unknown name refuses by
-   name), **types** (a pool of the module's *concrete* types — no type
-   parameter crosses a binary interface: node id = index, a by-value edge
-   may reference only smaller ids, a cycle goes through a `type-ref` leaf
-   and a by-value cycle refuses in O(1); one node per instantiated type,
-   keyed by its **structural content hash** — the bytes of the node's
-   canonical encoding — never by a compiler's mangled name, so two
-   separately compiled modules that name the same struct share one id),
-   **layouts** (the heap form's
-   header size, field offsets and widths, variant packing, string form,
-   and a `layoutFamily` name — object internals only, never the RC
-   semantics), exports and imports (signatures by type id; attributes
-   `default`, `doc`, `by: value|handle`, `results: throw|value`; each
-   import's origin: rho core, a rho module, a host group, WASI),
-   exported-types (the `#[export]` types' constructors and methods, for
-   handles), and under `--lib` the `link` record (`$a…` exports keyed by
-   **signature content hash**, the type keys for the registry) and the
-   `core` record. VALUE kinds: 0..15 assigned, 16..127 reserved, 128..255
-   refused; every kind carries a feature name so a refusal says "needs
-   `handle`", and an unknown kind makes **that one export uncallable**,
-   never the module. Byte identity: fixed-width lengths, canonical LEB
-   elsewhere (overlong refused), fixed record order.
-3. *Versioning.* `abiMinor` rises once per allocated number and never
-   refuses. `abiMajor` rises only when the prologue, the record header, the
-   meaning of a known kind or a Layer 0 rule changes — and it refuses,
-   naming both numbers and the fix. `coreMajor`/`coreMinor` version the
-   core (Layer 2) and rise only for the core, with `coreMajor↑ ⇒
-   abiMajor↑`. After a release: a reader of major N+1 also reads N for one
-   compiler-major window, then refuses with "rebuild with rho ≥ x.y"; no
-   migration shim is ever written. The rule is written into the spec now;
-   no code implements it until a release exists.
-4. *Layer 2/3 — the core and the four link cases.* The core (allocator, RC
-   header, container layouts, trap record, shadow stack, type-id registry)
-   is frozen within a `coreMajor` as the compiler's code-generation
-   contract. (a) *rho↔rho from source*: the same compiler, the same core.
-   (b) *rho against a precompiled rho `*.wasm` with no source*: the package
-   ships the module and, optionally, `abi.json` (the section as JSON for
-   tools — the section is the truth); the consuming compiler reads it with
-   the one reader and type-checks against the types, signatures, defaults
-   and docs it carries; linking is dynamic — a core instance, the
-   `$name` door of every export, type ids resolved at instantiation by
-   `rho.core.register_type(key)` with equal structural keys deduplicated.
-   The surface is concrete (the decisions table): a generic `pub` item of
-   a binary package is callable only in an instantiation the package
-   lists under `[lib.instantiate]` in its `rho.toml` — each listed one is
-   compiled into the module and owns a `$name` door — and an unlisted
-   instantiation is refused by a new E-code naming the two fixes (depend
-   on the package's sources; ask its owner to list it). The consuming
-   compiler prunes the linked module to the doors the program reaches
-   (bodies → `unreachable`, unreferenced data segments dropped, module
-   and section rewritten together). A new command `rho abi <file.wasm>`
-   emits the `.d.ts`, the `abi.json` and the capability list of any rho
-   module. (c) *rho against a foreign
-   module with no section*: a C-shaped signature under
-   `extern "m" "f"`, the foreign module importing rho's `memory` — shared
-   memory is the whole contract, composites are item 126's business. (d)
-   *modules from different compiler versions*: `abiMinor` never matters;
-   they link when `coreMajor` is equal and each side's required
-   `coreMinor` is met by the running core, refused with both named.
-   During the toolchain's 0.x a core change rebuilds every dynamic library
-   with the toolchain — the rebuild is the fix — and the law is written
-   into the user docs; a host may run several core generations side by
-   side in separate memories, with the same reader.
-5. *One reader.* `readRhoAbi` is written once, in `@play-rho/runtime`;
-   every consumer that walks a section today — the compiler's own
-   feature and host readers, the glue's inline walker, the declarations,
-   the LSP, the capability page, a consuming compiler and the hand
-   parsers of the tool tests — imports it, and its own walker is deleted.
-   The one duplicate the law allows is the conformance test's parser,
-   written from the spec alone. The numbering starts at abi 1.0 / core
-   1.0 in slice 1 and the numbers 1..8 leave the tree.
-6. *What this item does not build*, because item 126 or the standards
-   replace it: a static merger of precompiled modules, `.raw` shim exports,
-   composite values for foreign modules, and the interprocedural
-   parameter-escape summary that would let a flat parameter skip its
-   object entirely (the flat thunk lands without it; the summary is a
-   later performance item).
-7. *Slices*, the three that remain, each green and reversible and
-   merged in order (the grammar slice has landed: the 8-byte fixed
-   prologue, the record grammar, the type pool, the one reader, and the
-   numbering restarted at abi 1.0 / core 1.0 — every addition now rides
-   the grammar instead of an offset).
-   *Slice 2 — Layer
-   0 and the glue:* the glue's no-ABI-change cleanups (the
-   `Object.keys`/`Set` walk of the composite check replaced by a per-field
-   check, the view refreshed once per allocation); the frozen
-   specification export names; the `rho_trap(ptr, cap) -> len` export,
-   every export entry clearing the trap record and `reset` requiring an
-   outstanding count of zero; the three ownership classes and the
-   "invalid boundary span" trap kind written into the spec; then the
-   `canonical` attribute with the heap form still emitted, the flat thunks
-   under `[abi] canonical = "flat" | "off"`, and the enum slots.
-   *Slice 3 — the link only:* the `$name` doors, the instantiation lists,
-   the link-time pruning, the link keys and `rho abi` (item 52(5) carries
-   the same work from the linking side). *Slice 4 — the spec:*
-   `spec/abi.md` rewritten as the four layers, the numbering frozen at
-   1.0.
-
-**Acceptance.** The conformance test's grammar leg parses the section by
-hand from the spec alone; a forward-compatibility leg reads a section
-carrying an unknown clear-bit record and skips it, a set-bit record
-refuses naming its number, another `abiMajor` refuses naming both numbers,
-a higher `abiMinor` loads, reserved record and VALUE kinds refuse by
-number, a missing or duplicate required record refuses; an unknown VALUE
-kind leaves its export uncallable and the others callable; the pure-load
-leg instantiates with the three WASI shims after the section is corrupted
-and still runs leak-free (a custom section never invalidates a module);
-the bytes of a module's section are recorded once under
-`lab/results/abi-section.json` and two builds match; the link legs load
-two modules of different `abiMinor` against one core, refuse a differing
-`coreMajor` and an unmet `coreMinor` naming both, load a precompiled
-`*.wasm` dependency from its section alone, and load a foreign module
-under the shared `memory`; a recursive type (a linked list's node) is
-described through a `type-ref` leaf and a by-value cycle refuses; a type
-described by two separately compiled modules resolves to one id; a
-consumer that reaches two of a dependency's forty exports links only
-those two bodies; an instantiation absent from a package's list is
-refused with both fixes; a module built by a newer toolchain loads on an
-older runtime package whenever `abiMajor` is equal — a higher `abiMinor`
-never refuses, its unknown clear-bit records are skipped, and only an
-unknown must-understand record refuses, by number; `rho abi` on a library
-reproduces the `.d.ts` its source build emits; a grep test finds no second
-section walker outside the conformance test; the flat-struct calls are
-recorded A/B under `lab/results/` with the thunks on and off; the boundary
-fuzz covers the thunk's tag and span checks; `pnpm build && pnpm test`,
-claimcheck, `rho fmt --check` and `rho lint` are green; the site's spec
-pages and the errors page regenerate.
-
 ### 126. `rho build --component` — the stable face for everything that is not JavaScript
 
 **Why.** The ABI of item 125 is deliberately scoped to the JavaScript host
@@ -1574,6 +1173,20 @@ Landed — 79: tuples and the heap-element collections cross the host
   frozen specification list, the section's VALUE alphabet at 0..19
   (abi 1.2), the law in spec/abi.md chapters 1, 2, 4, 5, 7 and 8.
 
+Landed — 69: path aliases and `#[cfg(target(…))]` — the module
+  binding's dotted spelling (`use stage.linalg.transform as xf;`, the
+  quoted import's twin over one resolution machinery, aliases only, the
+  plain form binding the last segment), the target selection
+  (`cfg(target(wasm))`/`cfg(target(browser))`/`cfg(target(node))` and the
+  `not` twins, the manifest's new `[host] target` row naming the build's
+  target, `wasm` the default) with the fallback law (E0239,
+  `target-arm-coverage` — a target-armed name keeps an arm under the
+  build's target or an unconditional fallback, or the build refuses by
+  name), the `target-<name>` build policies recording which arm built in
+  the `rho_abi` section (the default records nothing), the law in
+  spec/reference/modules.md's dotted-binding and conditional-compilation
+  sections.
+
 Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   (one memory.fill / memory.copy through the view's owner word, the view
   words materialized for the splice), presize's slice-len bound, the
@@ -1586,8 +1199,7 @@ Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   lab/results/slice-window-ab.json.
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
-  124 no records, no dead comments, no compatibility code ·
-  125 slices 3–4 (the link, the spec rewrite)
+  124 no records, no dead comments, no compatibility code
 
 Wave 2 — the boundary
   52 (5) with link-time pruning ·
@@ -1598,21 +1210,16 @@ Wave 2 — the boundary
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  62 Index and
-  conversion (its `Index` names its element through the landed associated
-  types) · 61 the trait system · 63 inline
-  collections · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
-  76 comptime · 130 packed layout (after 63) · 131 const generics ·
+  130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
-  101 reserved tiers · 102 threads 2.5–4 ·
+  99 widenings ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
-  107 and 108 the first-release library list · 90 slices 2–3 ·
+  107 the measured scenarios · 108 the protocol toolkit ·
   55 the site follows the placement ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·

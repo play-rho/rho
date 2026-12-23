@@ -40,6 +40,102 @@ function compileOk(source: string, build?: { features?: string[] }) {
   return result;
 }
 
+describe("capabilities: the target selection law", () => {
+  const TWO_TARGETS = `#[cfg(target(node))]
+fn readConfig() -> i32 { 7 }
+
+#[cfg(not(target(node)))]
+fn readConfig() -> i32 { 3 }
+
+fn main() -> i32 { readConfig() }
+`;
+
+  /** The single-file compile under one target. */
+  function under(target?: string) {
+    return compile(TWO_TARGETS, target !== undefined ? { build: { target } } : undefined);
+  }
+
+  it("the build's target selects one arm; the default is wasm", async () => {
+    const arms = async (target?: string) => {
+      const r = under(target);
+      assert.equal(r.ok, true, r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+      const instance = await instantiateRho(r.wasm!.slice(), () => {});
+      return Number((instance.exports.main as () => number)());
+    };
+    assert.equal(await arms(undefined), 3, "the default target is wasm: the not(node) arm runs");
+    assert.equal(await arms("wasm"), 3, "the spelled wasm target answers the same arm");
+    assert.equal(await arms("node"), 7, "the node target runs the node arm");
+    assert.equal(await arms("browser"), 3, "the browser target also keeps the not(node) arm");
+  });
+
+  it("a use of a target-dropped name names the target variant", () => {
+    const gone = compile(
+      "#[cfg(target(browser))]\nfn shim() -> i32 { 1 }\n#[cfg(not(target(browser)))]\nfn shim() -> i32 { 2 }\nfn main() -> i32 { shim() }",
+      { build: { target: "node" } },
+    );
+    assert.equal(gone.ok, true, gone.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    const dropped = compile(
+      "#[cfg(target(browser))]\nfn shim() -> i32 { 1 }\n#[cfg(target(node))]\nfn shim() -> i32 { 2 }\nfn main() -> i32 { 0 }\nfn probe() -> i32 { shim() }",
+      { build: { target: "wasm" } },
+    );
+    // Both arms drop under wasm, so the name has no surviving declaration;
+    // the coverage refusal (E0239) names the arms and the build's target.
+    assert.equal(dropped.ok, false);
+    const cover = dropped.diagnostics.find((d) => d.code === "E0239");
+    assert.ok(cover, dropped.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.match(cover.message, /no arm of 'shim' survives this build/);
+    assert.match(cover.message, /target\(browser\), target\(node\)/);
+    assert.match(cover.message, /the build's target is 'wasm'/);
+  });
+
+  it("an unconditional fallback closes the target group", () => {
+    const r = compile(
+      "#[cfg(target(browser))]\nfn read() -> i32 { 1 }\nfn read() -> i32 { 2 }\nfn main() -> i32 { read() }",
+      { build: { target: "node" } },
+    );
+    assert.equal(r.ok, true, r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+  });
+
+  it("a feature-cfg'd unit keeps the drop-to-nothing law (no coverage refusal)", () => {
+    // std/atomic's shape: every item cfg'd out under a build without the
+    // tier compiles to nothing, silently.
+    const r = compile("#[cfg(threads)]\nfn worker() -> i32 { 1 }\nfn main() -> i32 { 0 }", {
+      build: { features: [] },
+    });
+    assert.equal(r.ok, true, r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+  });
+
+  it("an unknown build target is a hard refusal naming the vocabulary", () => {
+    assert.throws(
+      () => compile("fn main() -> i32 { 0 }", { build: { target: "wasmtime" } }),
+      /unknown build target 'wasmtime'/,
+    );
+  });
+
+  it("a spelled target records its build-policy name; the default records nothing", () => {
+    const spelled = compileOk("fn main() -> i32 { 0 }", { target: "browser" });
+    const caps = readRhoAbi(spelled.wasm!.slice())!.capabilities;
+    assert.ok(caps.includes("target-browser"), `capabilities: ${caps.join(", ")}`);
+    const plain = compileOk("fn main() -> i32 { 0 }");
+    assert.equal(
+      readRhoAbi(plain.wasm!.slice())!.capabilities.some((c) => c.startsWith("target-")),
+      false,
+      "the default target records nothing",
+    );
+  });
+
+  /** Compile `source`, failing loudly on anything but a clean result. */
+  function compileOk(source: string, build?: { target?: string; features?: string[] }) {
+    const result = compile(source, build !== undefined ? { build } : undefined);
+    assert.equal(
+      result.ok,
+      true,
+      `compile failed: ${result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
+    );
+    return result;
+  }
+});
+
 describe("capabilities: the selection law", () => {
   const TWO_ARMS = `#[cfg(simd)]
 fn pick() -> i32 { 1 }
@@ -316,7 +412,7 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
       );
     }
     assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-    assert.equal(RHO_ABI_MINOR, 2, "abiMinor 2: the tuple and element-walking collection kinds (the grammar's reserved band's first allocations); 1.1 was the panic-hook and variadic-exports records");
+    assert.equal(RHO_ABI_MINOR, 3, "abiMinor 3: the link and core records — the writers the link landing put behind every `rho build --lib` module (1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
   });
 
   it("the source-level inference matches the abi recording on the same source", () => {

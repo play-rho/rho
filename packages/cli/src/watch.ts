@@ -140,7 +140,7 @@ function diskResolver(cwd: string): NonNullable<ProjectOptions["resolve"]> {
  * `cli.ts`'s resolveBuildOptions with nothing to override (watch takes no
  * build flags; the manifest's section alone shapes the module).
  */
-function emitOptions(build: BuildConfig): EmitOptions {
+function emitOptions(build: BuildConfig, hostTarget?: string): EmitOptions {
   return {
     oom: build.oom,
     ...(build.initialPages !== undefined ? { initialPages: build.initialPages } : {}),
@@ -152,6 +152,9 @@ function emitOptions(build: BuildConfig): EmitOptions {
     ...(build.moduleName !== undefined ? { moduleName: build.moduleName } : {}),
     ...(build.features !== undefined ? { features: build.features } : {}),
     ...(build.debug !== undefined ? { debug: build.debug } : {}),
+    // The [host].target rides the watch build like every other command's
+    // (the cfg(target(…)) arms select against it).
+    ...(hostTarget !== undefined ? { target: hostTarget } : {}),
   };
 }
 
@@ -480,7 +483,7 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
     const project = compileProject(source, {
       path,
       resolve: diskResolver(target.cwd),
-      build: emitOptions(manifest !== null ? manifest.build : DEFAULT_BUILD),
+      build: emitOptions(manifest !== null ? manifest.build : DEFAULT_BUILD, manifest?.host.target),
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),
     });

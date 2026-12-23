@@ -23,13 +23,16 @@ import {
   StructPat,
   StructPatField,
   TuplePat,
+  TypedBindPat,
   VariantPat,
+  TypeExpr,
 } from "../ast.js";
 import { Span } from "../span.js";
 import {
   EnumType,
   RhoType,
   isFixArray,
+  isHeap,
   isSlice,
   structFieldIndex,
   typeName,
@@ -456,6 +459,7 @@ return class extends Base {
   rawPatternNames(pattern: Pattern, into: Set<string>): void {
     switch (pattern.kind) {
       case "IdentPat":
+      case "TypedBindPat":
         into.add(pattern.name);
         return;
       case "VariantPat":
@@ -509,6 +513,9 @@ return class extends Base {
       case "bind":
         this.declareLocal(info.name, info.type, false, span);
         return;
+      case "typedBind":
+        this.declareLocal(info.name, info.type, false, span);
+        return;
       case "variant":
       case "struct":
         for (const field of info.fields) this.declarePatternBindings(field, span);
@@ -549,6 +556,9 @@ return class extends Base {
 
       case "IdentPat":
         return this.resolveIdentPattern(pattern, expected, nested);
+
+      case "TypedBindPat":
+        return this.resolveTypedBindPattern(pattern, expected);
 
       case "VariantPat":
         return this.resolveVariantPattern(pattern, expected);
@@ -1029,6 +1039,68 @@ return class extends Base {
     return { kind: "bind", name: pattern.name, type: expected };
   }
 
+  /**
+   * A typed binding `c: Circle` over a trait object — the downcast form. The
+   * written type must be a heap struct or enum that implements the
+   * scrutinee's trait: the object inside the box is always one of the
+   * trait's impl receivers, so a pattern naming a type outside the impls is
+   * refused at compile time (the arm could never match — a silent dead arm
+   * would read as a subtype test the language does not carry). The binding
+   * keeps the concrete type: inside the arm, `c` is a `Circle` and its own
+   * methods dispatch statically.
+   */
+  resolveTypedBindPattern(pattern: TypedBindPat, expected: RhoType): PatternInfo {
+    if (expected.kind === "error") return { kind: "wildcard" };
+    // The rejection carries the written type when it resolved: the arm's
+    // body reads its binding at the spelling the programmer wrote, so one
+    // diagnostic covers the whole refusal — the arm never matches, and the
+    // body's references stay quiet instead of cascading off an undeclared
+    // name.
+    const reject = (why: string, code?: string, written?: RhoType): PatternInfo => {
+      this.error(why, pattern.span, code);
+      if (written !== undefined && written.kind !== "error") {
+        return { kind: "bind", name: pattern.name, type: written };
+      }
+      return { kind: "wildcard", recovery: true };
+    };
+    const traitName = expected.kind === "dyn" ? expected.traitName : "<trait>";
+    const written = this.resolveTypeExpr(pattern.ty);
+    if (expected.kind !== "dyn") {
+      return reject(
+        `a typed pattern '${pattern.name}: ${patternTypeName(pattern.ty)}' is the trait-object downcast form — its scrutinee must be a 'dyn' value, found '${typeName(expected)}'`,
+        "E0204",
+        written,
+      );
+    }
+    if (written.kind === "error") return { kind: "wildcard", recovery: true };
+    if (written.kind === "dyn") {
+      return reject(
+        `a typed pattern downcasts to a concrete type — '${typeName(written)}' is still a trait object; write the impl type the box carries`,
+        "E0204",
+      );
+    }
+    if (!isHeap(written) || (written.kind !== "struct" && written.kind !== "enum")) {
+      return reject(
+        `a typed pattern's type must be a heap struct or enum — a '${typeName(written)}' is never the value inside a 'dyn ${traitName}' box (only impl receivers are boxed)`,
+        "E0204",
+      );
+    }
+    if (!this.hasTraitImpl(traitName, written)) {
+      return reject(
+        `cannot downcast 'dyn ${traitName}' to '${typeName(written)}': '${typeName(written)}' does not implement '${traitName}' — a 'dyn ${traitName}' box only ever holds an impl receiver`,
+        "E0206",
+        written,
+      );
+    }
+    // The (trait, concrete) vtable materializes here, beside the impl check:
+    // the entries are the compile-time identity the lowerer compares the
+    // box's stored base slot against (a signature mismatch refuses now, at
+    // the pattern, the same voice an upcast site refuses in).
+    const entries = this.materializeDynVtable(traitName, written, pattern.span);
+    if (entries === undefined) return { kind: "wildcard", recovery: true };
+    return { kind: "typedBind", name: pattern.name, type: written, traitName, entries };
+  }
+
   resolveVariantPattern(pattern: VariantPat, expected: RhoType): PatternInfo {
     // The parser's recovery placeholder for a variant name it could not read:
     // the expectation's diagnostic already named the spot, so the resolution
@@ -1122,4 +1194,15 @@ return class extends Base {
   }
 
 };
+}
+
+/**
+ * The written spelling of a pattern's type expression, for the diagnostics:
+ * the name with its type arguments (`Circle`, `Pair[i32]`). The shape is
+ * enough to name the written form; the resolved type's own `typeName` rides
+ * beside it in the messages that already resolved.
+ */
+function patternTypeName(t: TypeExpr): string {
+  if (t.kind !== "NamedType") return "<type>";
+  return t.typeArgs.length > 0 ? `${t.name}[${t.typeArgs.map(patternTypeName).join(", ")}]` : t.name;
 }

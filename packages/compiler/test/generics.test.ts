@@ -551,7 +551,7 @@ describe("user-defined generics: functions and inference", () => {
         return 0;
       }
       `,
-      "casts are only defined between numeric types and char/byte",
+      "cannot cast 'string' to 'i64': the scalar cast table covers the numeric types",
     );
   });
 });

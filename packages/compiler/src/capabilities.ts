@@ -23,8 +23,11 @@
  *   over the recorded replay engine), `rho_securerandom` (crypto),
  *   `rho_log` (console), `rho_stream` (stream input), `rho_env` (the
  *   program's arguments and environment), `rho_process` (the process
- *   surface — the cancellation poll and the interrupt registration) and
- *   `rho_debug` (the instrumented build's step hook). A module
+ *   surface — the cancellation poll and the interrupt registration),
+ *   `rho_debug` (the instrumented build's step hook) and `rho_net`
+ *   (sockets — the group std/net wraps; a host binds it or refuses the
+ *   module by name, there is no default binding, a socket is a live
+ *   connection no host can invent). A module
  *   never states one (the attribute grammar names wasm tiers only); the
  *   compiler infers the group from the module's reachable `extern`
  *   declarations — a module whose kept externs name `rho_clock` needs the
@@ -85,6 +88,7 @@ export const HOST_GROUP_NAMES = [
   "rho_env",
   "rho_process",
   "rho_debug",
+  "rho_net",
 ] as const;
 
 /** One built-in host import namespace. */
@@ -101,13 +105,16 @@ export function isHostGroupName(name: string): name is HostGroupName {
  * function names — `fd_read`/`fd_write` (fd 0/1/2, what print and
  * readLine need) are the streams tier, every other preview1 function the
  * seam units declare (the `path_*` set and the remaining `fd_*` file
- * functions) is the fs tier. They ride the capability page and the
+ * functions) is the fs tier, and the blocking wait `poll_oneoff`
+ * (std/clock's `sleep`) is the poll tier — the tier a host that cannot
+ * block its thread (a browser page) never serves, the door the language's
+ * `await` seam fits. They ride the capability page and the
  * playground's unit index beside the host groups; the `rho_abi` section's
  * capability list records the subset the module's import section carries —
  * the declared externs and the fixed imports alike (print's `fd_write`,
  * a status main's `proc_exit`).
  */
-export const WASI_TIERS = ["wasi-streams", "wasi-fs"] as const;
+export const WASI_TIERS = ["wasi-streams", "wasi-fs", "wasi-poll"] as const;
 
 /** One WASI seam tier name. */
 export type WasiTierName = (typeof WASI_TIERS)[number];
@@ -124,8 +131,9 @@ export function isWasiTierName(name: string): name is WasiTierName {
  * object, and `print` refuses at its call site naming the setting),
  * `streams` (the fd 0/1/2 tier: print, readLine, std/stream), `fs` (the
  * streams tier plus the file functions: std/fs), and `full` (everything
- * preview1's seam declares — today the fs set; the spelling names the
- * whole surface, so a future tier lands without a new word). Absent (the
+ * preview1's seam declares — today the fs set and the blocking wait; the
+ * spelling names the whole surface, so a future tier lands without a new
+ * word). Absent (the
  * manifest and the compiler options alike): `full`, byte-identical to the
  * shape before the setting existed.
  */
@@ -146,10 +154,14 @@ export function isWasiSettingName(name: string): name is WasiSetting {
 export const DEFAULT_WASI_SETTING: WasiSetting = "full";
 
 /**
- * Whether `setting`'s host surface offers `tier`: `none` offers neither
- * tier, `streams` only the streams tier, `fs` and `full` both (the fs
+ * Whether `setting`'s host surface offers `tier`: `none` offers no tier,
+ * `streams` only the streams tier, `fs` the streams and fs tiers (the fs
  * spelling carries the streams tier with it — the file functions compose
- * over fd 0/1/2's raw seam, std/fs calls std/stream's wrappers).
+ * over fd 0/1/2's raw seam, std/fs calls std/stream's wrappers), and
+ * `full` everything — the poll tier (the blocking wait) rides `full`
+ * alone, the setting whose surface names the whole of preview1's seam; a
+ * build under a lower setting refuses the wait's declaration, the way it
+ * refuses any tier it does not offer.
  */
 export function wasiSettingAllows(setting: WasiSetting, tier: WasiTierName): boolean {
   switch (setting) {
@@ -158,6 +170,7 @@ export function wasiSettingAllows(setting: WasiSetting, tier: WasiTierName): boo
     case "streams":
       return tier === "wasi-streams";
     case "fs":
+      return tier === "wasi-streams" || tier === "wasi-fs";
     case "full":
       return true;
   }
@@ -166,10 +179,15 @@ export function wasiSettingAllows(setting: WasiSetting, tier: WasiTierName): boo
 /** The preview1 functions the streams tier covers. */
 const WASI_STREAMS_FUNCTIONS: ReadonlySet<string> = new Set(["fd_read", "fd_write", "proc_exit"]);
 
+/** The preview1 functions the poll tier covers: the blocking wait. */
+const WASI_POLL_FUNCTIONS: ReadonlySet<string> = new Set(["poll_oneoff"]);
+
 /** The WASI seam tier one preview1 function name rides in. */
-export function wasiTierForFunction(name: string): "wasi-streams" | "wasi-fs" | undefined {
+export function wasiTierForFunction(name: string): WasiTierName | undefined {
   if (!isWasiExternName(name)) return undefined;
-  return WASI_STREAMS_FUNCTIONS.has(name) ? "wasi-streams" : "wasi-fs";
+  if (WASI_STREAMS_FUNCTIONS.has(name)) return "wasi-streams";
+  if (WASI_POLL_FUNCTIONS.has(name)) return "wasi-poll";
+  return "wasi-fs";
 }
 
 /** Whether a name is one of preview1's functions the seam units declare. */
@@ -189,7 +207,8 @@ export function isWasiExternName(name: string): boolean {
     name === "path_create_directory" ||
     name === "path_remove_directory" ||
     name === "path_unlink_file" ||
-    name === "path_rename"
+    name === "path_rename" ||
+    name === "poll_oneoff"
   );
 }
 
@@ -205,7 +224,15 @@ export function isWasiExternName(name: string): boolean {
  * capability page and the bench records read, a runtime behavior of the
  * module's own code (no host support involved).
  */
-export const BUILD_POLICY_NAMES = ["allow-leaks", "overflow-trap", "optional-externs", "canonical-flat"] as const;
+export const BUILD_POLICY_NAMES = [
+  "allow-leaks",
+  "overflow-trap",
+  "optional-externs",
+  "canonical-flat",
+  "target-wasm",
+  "target-browser",
+  "target-node",
+] as const;
 
 /** One build-policy name. */
 export type BuildPolicyName = (typeof BUILD_POLICY_NAMES)[number];
@@ -242,6 +269,19 @@ export const OPTIONAL_EXTERNS_POLICY: BuildPolicyName = "optional-externs";
 export const CANONICAL_FLAT_POLICY: BuildPolicyName = "canonical-flat";
 
 /**
+ * The build-policy name a build whose manifest names a target records (`[host]
+ * target = "browser"` records `target-browser`): the target the `cfg(target(…))`
+ * arms were selected against, the decision the build made — which arm of every
+ * target group compiled — read straight off the section. The default target
+ * (`wasm`) records nothing: a section without a `target-` name was built for
+ * the plain engine target, so a build that spells no `[host].target` stays
+ * byte-identical to the shape before the vocabulary existed. A host reading
+ * the list sees which arm built; the capability page's policy section
+ * documents the three names.
+ */
+export const BUILD_TARGET_POLICY_PREFIX = "target-";
+
+/**
  * The host group's short column label on the capability page and in
  * `rho doc --capabilities` output (`rho_clock` reads "clock"). The namespace
  * itself for a name the table does not know — never reached for the
@@ -275,6 +315,8 @@ export function hostGroupLabel(name: string): string {
       return "process";
     case "rho_debug":
       return "debug";
+    case "rho_net":
+      return "net";
     default:
       return name;
   }
@@ -301,11 +343,58 @@ export function enabledFeatures(build?: { features?: string[]; simd?: boolean })
 export const DEFAULT_FEATURES: readonly string[] = ["simd"];
 
 /**
- * Whether one attribute SELECTS its item under `features` — the law the
- * project driver applies per item before anything type-checks:
+ * The build targets the conditional-compilation grammar names: `#[cfg(target(browser))]`
+ * and its `not` twin select by the target the manifest's `[host].target`
+ * spells. `wasm` is the plain engine target — every conforming wasm host,
+ * wasmtime its reference engine — and the default when the manifest names
+ * none; `browser` and `node` are the two JS hosts, the targets whose glue
+ * and shims the build's consumer shapes. The vocabulary is closed: a target
+ * name outside it is a pointed parse error, exactly like an unknown tier.
+ */
+export const BUILD_TARGETS = ["wasm", "browser", "node"] as const;
+
+/** One canonical build-target name. */
+export type BuildTargetName = (typeof BUILD_TARGETS)[number];
+
+/** True for a name the target vocabulary knows; the parser refuses everything else. */
+export function isBuildTargetName(name: string): name is BuildTargetName {
+  return (BUILD_TARGETS as readonly string[]).includes(name);
+}
+
+/** The target a build that spells none compiles for. */
+export const DEFAULT_BUILD_TARGET: BuildTargetName = "wasm";
+
+/**
+ * The build's target: the `[host].target` name spelled exactly, or the
+ * default (`wasm`) when the build names none. An unknown name is a hard
+ * refusal naming the vocabulary — a build never selects against a target
+ * the grammar cannot spell.
+ */
+export function buildTarget(build?: { target?: string }): BuildTargetName {
+  const spelled = build?.target;
+  if (spelled === undefined) return DEFAULT_BUILD_TARGET;
+  if (!isBuildTargetName(spelled)) {
+    throw new Error(
+      `unknown build target '${spelled}' — the targets are: ${BUILD_TARGETS.join(", ")} (the manifest's [host].target names one)`,
+    );
+  }
+  return spelled;
+}
+
+/** The build-policy name a spelled target records into the `rho_abi` section (`target-browser` of `"browser"`). */
+export function buildTargetPolicyName(target: string): string {
+  return `${BUILD_TARGET_POLICY_PREFIX}${target}`;
+}
+
+/**
+ * Whether one attribute SELECTS its item under `features` and `target` — the
+ * law the project driver applies per item before anything type-checks:
  *
  * - `cfg(name)` selects when the build's features include `name`;
  *   `cfg(not(name))` selects when they do not;
+ * - `cfg(target(name))` selects when the build's target IS `name`;
+ *   `cfg(not(target(name)))` selects when it is not — the same negation over
+ *   the other vocabulary;
  * - a `requires` attribute never selects (it states a contract the checker
  *   enforces at the uses) — it keeps its item under every build;
  * - an `export` attribute never selects either (it marks the host boundary,
@@ -313,38 +402,45 @@ export const DEFAULT_FEATURES: readonly string[] = ["simd"];
  * - stacked attributes conjunct: an item is selected only when every `cfg`
  *   attribute on it selects.
  *
- * `features` absent means the default surface (`DEFAULT_FEATURES`).
+ * `features` absent means the default surface (`DEFAULT_FEATURES`); `target`
+ * absent means the default target (`DEFAULT_BUILD_TARGET`, `wasm`).
  */
 export function attributeSelects(
-  attr: Pick<Attribute, "attr" | "negated" | "name">,
+  attr: Pick<Attribute, "attr" | "negated" | "name" | "isTarget">,
   features: readonly string[] | undefined,
+  target?: string,
 ): boolean {
   if (attr.attr !== "cfg") return true;
-  const on = (features ?? DEFAULT_FEATURES).includes(attr.name);
+  const on = attr.isTarget === true
+    ? (target ?? DEFAULT_BUILD_TARGET) === attr.name
+    : (features ?? DEFAULT_FEATURES).includes(attr.name);
   return attr.negated ? !on : on;
 }
 
-/** True when every `cfg` attribute in the run selects under `features`. */
+/** True when every `cfg` attribute in the run selects under `features` and `target`. */
 export function attributesSelect(
-  attrs: readonly Pick<Attribute, "attr" | "negated" | "name">[] | undefined,
+  attrs: readonly Pick<Attribute, "attr" | "negated" | "name" | "isTarget">[] | undefined,
   features: readonly string[] | undefined,
+  target?: string,
 ): boolean {
   if (attrs === undefined) return true;
-  return attrs.every((attr) => attributeSelects(attr, features));
+  return attrs.every((attr) => attributeSelects(attr, features, target));
 }
 
 /**
  * The spelling of the FIRST `cfg` attribute in the run that fails under
- * `features` (`cfg(simd)`, `cfg(not(threads))`), or undefined when every
- * `cfg` selects — the variant a dropped item names in diagnostics.
+ * `features`/`target` (`cfg(simd)`, `cfg(not(threads))`,
+ * `cfg(target(browser))`), or undefined when every `cfg` selects — the
+ * variant a dropped item names in diagnostics.
  */
 export function firstFailingCfg(
-  attrs: readonly Pick<Attribute, "attr" | "negated" | "name">[] | undefined,
+  attrs: readonly Pick<Attribute, "attr" | "negated" | "name" | "isTarget">[] | undefined,
   features: readonly string[] | undefined,
+  target?: string,
 ): string | undefined {
   if (attrs === undefined) return undefined;
   for (const attr of attrs) {
-    if (attr.attr === "cfg" && !attributeSelects(attr, features)) return cfgVariantSpelling(attr);
+    if (attr.attr === "cfg" && !attributeSelects(attr, features, target)) return cfgVariantSpelling(attr);
   }
   return undefined;
 }
@@ -368,8 +464,9 @@ export function statedRequires(
 }
 
 /** The `#[cfg]`-variant spelling a dropped item names in diagnostics. */
-export function cfgVariantSpelling(attr: Pick<Attribute, "negated" | "name">): string {
-  return attr.negated ? `cfg(not(${attr.name}))` : `cfg(${attr.name})`;
+export function cfgVariantSpelling(attr: Pick<Attribute, "negated" | "name" | "isTarget">): string {
+  const predicate = attr.isTarget === true ? `target(${attr.name})` : attr.name;
+  return attr.negated ? `cfg(not(${predicate}))` : `cfg(${predicate})`;
 }
 
 /**

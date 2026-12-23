@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { instantiateRho } from "@play-rho/compiler";
+import { instantiateRho, readRhoAbi } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -425,7 +425,7 @@ describe("rho projects", () => {
       const cases = [
         ['[package]\nname "x"\n', /rho\.toml:2:6: expected '=' after key 'name'/],
         ["[package]\nnmae = \"typo\"\n", /unknown '\[package\]' key 'nmae' — known keys: name, version, entry/],
-        ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]', '\[abi\]', '\[host\]', '\[web\]', '\[dependencies\]' and '\[profiles\.<name>\]' tables/],
+        ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]', '\[abi\]', '\[host\]', '\[lib\]', '\[link\]', '\[web\]', '\[dependencies\]' and '\[profiles\.<name>\]' tables/],
         ["[package]\nname = \"x\"\nversion = 1\n", /'version' must be a quoted string, found integer/],
         ["[package]\nname = \"x\"\nversion = \"1\"\n", /invalid version '1' — use three numbers like '0\.1\.0'/],
         ["[package]\nname = \"bad name!\"\n", /invalid package name 'bad name!'/],
@@ -440,6 +440,20 @@ describe("rho projects", () => {
         }
       }
 
+      // The [host] table's value law: the spelled target is exact, the key
+      // set is known, the value is a string.
+      const hostCases = [
+        ['[host]\ntarget = "wasmtime"\n', /unknown '\[host\] target' 'wasmtime' — the build targets are: wasm, browser, node/],
+        ["[host]\ntarget = 3\n", /'\[host\] target' must be a quoted string, found integer/],
+        ["[host]\ntiers = \"x\"\n", /unknown '\[host\]' key 'tiers' — known keys: wasi, target/],
+      ];
+      for (const [text, pattern] of hostCases) {
+        writeFileSync(manifestPath, '[package]\nname = "x"\nversion = "0.1.0"\n' + text);
+        const result = rhoIn(project, "build");
+        assert.equal(result.status, 1, `build should fail on: ${text}`);
+        assert.match(result.stderr, pattern, `build on: ${text}`);
+      }
+
       // A missing entry file is refused by the commands that compile it;
       // `rho test` only roots its search at the manifest, so it still works.
       writeFileSync(manifestPath, '[package]\nname = "x"\nentry = "src/gone.rho"\n');
@@ -448,6 +462,28 @@ describe("rho projects", () => {
         assert.equal(result.status, 1, command);
         assert.match(result.stderr, /entry 'src\/gone\.rho' does not exist/, command);
       }
+    }));
+
+  it("[host].target selects the cfg target arms and records the built policy", async () =>
+    inScratch(async (dir) => {
+      const project = join(dir, "hosted");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(
+        join(project, "rho.toml"),
+        '[package]\nname = "hosted"\nversion = "0.1.0"\n\n[host]\ntarget = "node"\n',
+      );
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        '#[cfg(target(node))]\nfn arm() -> i32 { 7 }\n\n#[cfg(not(target(node)))]\nfn arm() -> i32 { 3 }\n\nfn main() -> i32 { arm() }\n',
+      );
+      const out = join(project, "hosted.wasm");
+      const result = rhoIn(project, "build", "-o", out);
+      assert.equal(result.status, 0, result.stderr);
+      const instance = await instantiateRho(readFileSync(out));
+      assert.equal(Number(instance.exports.main()), 7, "the node arm builds under [host] target = node");
+      // The section records the decision: the target-node build policy.
+      const caps = readRhoAbi(readFileSync(out)).capabilities;
+      assert.ok(caps.includes("target-node"), `capabilities: ${caps.join(", ")}`);
     }));
 
   it("build --diagnostics json works in project mode too, naming files from the project", () =>

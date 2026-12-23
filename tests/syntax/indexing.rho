@@ -1,9 +1,28 @@
-// title: indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along
+// title: indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along, impl Index joins
 
 import "std/test";
 
 struct Item {
   n: i32,
+}
+
+// A user type joins the index surface with one impl: get is the trapping
+// read (the built-ins' own law), set the in-place write, and the element
+// names through the trait's associated type.
+struct Grid2 {
+  cells: Array[i32],
+}
+
+impl Index for Grid2 {
+  type Item = i32;
+
+  fn get(self, i: i32) -> i32 {
+    return self.cells[i];
+  }
+
+  fn set(mut self, i: i32, v: i32) {
+    self.cells[i] = v;
+  }
 }
 
 fn main() -> i32 {
@@ -33,6 +52,16 @@ fn main() -> i32 {
   let s = test.eqI32(s, "the other element keeps its own object", 2, items[1].n);
   items[1].n += 8;
   let s = test.eqI32(s, "the compound form rides the indexed place too", 10, items[1].n);
+
+  // The user index surface: the same three shapes over an impl Index type —
+  // the read dispatches to get, the write to set, the compound form reads,
+  // computes and writes back.
+  let mut grid = Grid2 { cells: [1, 2, 3] };
+  let s = test.eqI32(s, "a user index read lowers to the get call", 2, grid[1]);
+  grid[0] = 9;
+  let s = test.eqI32(s, "a user index write lowers to the set call", 9, grid[0]);
+  grid[2] += 6;
+  let s = test.eqI32(s, "the user compound form reads, computes and writes back", 9, grid[2]);
 
   println(test.report(s));
   test.exitCode(s)

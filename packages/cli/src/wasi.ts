@@ -27,9 +27,16 @@
  *
  * Like the compiler shim, a module with a `main` imports `proc_exit`; the
  * errors those shims raise are the compiler's own `RhoExit` and `RhoOOM`, so
- * callers handle one error shape. `rho.oom` is opt-in (`oomHook`), matching
+ * callers handle one error shape. Every result cell the fs tier writes —
+ * the prestat struct, the seek offset, the filestat records, the opened
+ * descriptor, the readdir buffer and its count — is checked inside linear
+ * memory before anything moves, the same span law the page shims keep: a
+ * lie anywhere answers EBADF, never a host-side fault escaping into the
+ * module call. `rho.oom` is opt-in (`oomHook`), matching
  * the compiler shim: default-built modules report out of memory through the
- * trap record and import nothing in the `rho` namespace.
+ * trap record and import nothing in the `rho` namespace. The poll tier binds
+ * unconditionally too (`poll_oneoff` over `Atomics.wait` — the process host
+ * can always block, what a page host cannot and refuses by name instead).
  */
 
 import {
@@ -76,6 +83,22 @@ const EINVAL = 28;
 const EIO = 29;
 /** WASI errno: permission denied. */
 const EPERM = 63;
+
+/**
+ * The wait cell the poll tier's clock blocking spends: one shared-array
+ * word `Atomics.wait` sleeps on. A module-level cell, allocated once —
+ * `Atomics.wait` needs a SharedArrayBuffer-backed view, and on Node the
+ * main thread may wait on it (the one synchronous block a process host
+ * can spend; a browser page cannot, and binds no shim instead).
+ */
+let waitCell: Int32Array | undefined;
+
+function pollWaitCell(): Int32Array {
+  if (waitCell === undefined) {
+    waitCell = new Int32Array(new SharedArrayBuffer(4));
+  }
+  return waitCell;
+}
 
 /** One entry of the shim's descriptor table: a file, or the preopen root. */
 interface FsEntry {
@@ -304,6 +327,59 @@ export function wasiByteImports(
     };
   }
 
+  // The poll tier (the blocking wait, std/clock's `sleep`): the CLI is a
+  // process host and can always block, so the wait binds unconditionally —
+  // preview1's poll_oneoff over `Atomics.wait`, the one synchronous block
+  // a Node main thread can spend. The shim's law: the subscriptions are
+  // walked in order (each is 48 bytes: userdata u64@0, tag u8@8, the
+  // clock union at 16 — clock_id u32, timeout u64 ns, precision u64,
+  // flags u16); an fd subscription answers ready immediately, the clock
+  // subscriptions block ONCE for the earliest timeout, and every
+  // subscription then writes its event record (32 bytes: userdata u64@0,
+  // errno u16@8, type u8@10, the fd payload at 16) answering errno 0 —
+  // the wait served, the floor the caller named kept (an `Atomics.wait`
+  // that answered early re-waits, a shape no conforming caller sees).
+  // A lie in any span or count refuses with the mapped errno, never a
+  // host-side RangeError escaping into the module call.
+  wasi.poll_oneoff = (inPtr: number, outPtr: number, nsubs: number, nevents: number): number => {
+    if (memory === undefined) return EBADF;
+    const { view } = refreshViews();
+    const size = memory.buffer.byteLength;
+    if (inPtr < 0 || nsubs < 0 || nsubs > 4096 || inPtr + nsubs * 48 > size) return EINVAL;
+    if (outPtr < 0 || outPtr + nsubs * 32 > size) return EINVAL;
+    if (nevents < 0 || nevents + 4 > size) return EINVAL;
+    let clockNs = -1n;
+    for (let i = 0; i < nsubs; i++) {
+      const sub = inPtr + i * 48;
+      const tag = view.getUint8(sub + 8);
+      if (tag === 1) {
+        const ns = view.getBigUint64(sub + 24, true);
+        if (clockNs < 0n || ns < clockNs) clockNs = ns;
+      }
+    }
+    if (clockNs > 0n) {
+      // The wait: whole milliseconds, at least the nanosecond span named
+      // (the ceiling keeps a saturating span inside Atomics.wait's range).
+      let ms = Math.ceil(Number(clockNs) / 1e6);
+      if (ms > 2147483647) ms = 2147483647;
+      const cell = pollWaitCell();
+      while (Atomics.wait(cell, 0, 0, ms) === "ok") {
+        // A wake nobody could have sent: the floor is re-served whole.
+      }
+    }
+    for (let i = 0; i < nsubs; i++) {
+      const sub = inPtr + i * 48;
+      const ev = outPtr + i * 32;
+      view.setBigUint64(ev, view.getBigUint64(sub, true), true);
+      const tag = view.getUint8(sub + 8);
+      view.setUint16(ev + 8, 0, true); // errno: the wait answered
+      view.setUint8(ev + 10, tag);
+      if (tag !== 1) view.setBigUint64(ev + 16, 0n, true);
+    }
+    view.setUint32(nevents, nsubs, true);
+    return 0;
+  };
+
   // ------------------------------------------------------ the fs tier --
   //
   // With a root directory the shim binds preview1's path and file
@@ -345,7 +421,8 @@ export function wasiByteImports(
   if (root !== undefined) {
     wasi.fd_prestat_get = (fd: number, buf: number): number => {
       if (fd !== 3 || memory === undefined || table.get(3) === undefined) return EBADF;
-      const { view } = refreshViews();
+      const { view, bytes } = refreshViews();
+      if (buf < 0 || buf + 8 > bytes.length) return EBADF;
       view.setUint8(buf, 0);
       view.setUint32(buf + 4, 1, true); // the root's name: "."
       return 0;
@@ -353,7 +430,7 @@ export function wasiByteImports(
     wasi.fd_prestat_dir_name = (fd: number, path: number, pathLen: number): number => {
       if (fd !== 3 || memory === undefined || table.get(3) === undefined) return EBADF;
       const { view, bytes } = refreshViews();
-      if (pathLen < 1) return EINVAL;
+      if (pathLen < 1 || path < 0 || path + 1 > bytes.length) return EINVAL;
       bytes[path] = 0x2e; // "."
       view.setUint8(path, 0x2e);
       return 0;
@@ -361,7 +438,7 @@ export function wasiByteImports(
     wasi.fd_seek = (fd: number, offset: bigint, whence: number, newoffset: number): number => {
       const e = fileEntry(fd);
       if (e === undefined || e.fd === undefined || memory === undefined) return EBADF;
-      const { view } = refreshViews();
+      const { view, bytes } = refreshViews();
       let pos: number;
       if (whence === 0) {
         pos = Number(offset);
@@ -377,6 +454,7 @@ export function wasiByteImports(
         return EINVAL;
       }
       if (pos < 0) return EINVAL;
+      if (newoffset < 0 || newoffset + 8 > bytes.length) return EBADF;
       e.pos = pos;
       view.setUint32(newoffset, pos >>> 0, true);
       view.setUint32(newoffset + 4, Math.floor(pos / 4294967296) >>> 0, true);
@@ -385,7 +463,11 @@ export function wasiByteImports(
     wasi.fd_filestat_get = (fd: number, buf: number): number => {
       const e = table.get(fd);
       if (e === undefined || memory === undefined) return EBADF;
-      const { view } = refreshViews();
+      const { view, bytes } = refreshViews();
+      // The 64-byte preview1 filestat record is checked inside linear
+      // memory like every span — a lie answers EBADF, never a host-side
+      // fault escaping into the module call.
+      if (buf < 0 || buf + 64 > bytes.length) return EBADF;
       try {
         const st = e.dir !== undefined ? statSync(e.dir) : fstatSync(e.fd!);
         writeStat(view, buf, st);
@@ -443,13 +525,14 @@ export function wasiByteImports(
       } else {
         flags = "r";
       }
+      const { view, bytes } = refreshViews();
+      if (openedFd < 0 || openedFd + 4 > bytes.length) return EBADF;
       let nfd: number;
       try {
         nfd = openSync(target, flags, 0o666);
       } catch (err) {
         return errnoOf(err as NodeJS.ErrnoException);
       }
-      const { view } = refreshViews();
       view.setUint32(openedFd, nextFd, true);
       table.set(nextFd, { fd: nfd, dir: target, append: flags === "a" });
       nextFd += 1;
@@ -465,7 +548,8 @@ export function wasiByteImports(
       if (rootFd !== 3 || memory === undefined) return EBADF;
       const target = pathUnder(path, pathLen);
       if (target === undefined) return ENOENT;
-      const { view } = refreshViews();
+      const { view, bytes } = refreshViews();
+      if (buf < 0 || buf + 64 > bytes.length) return EBADF;
       try {
         writeStat(view, buf, statSync(target));
         return 0;
@@ -535,6 +619,11 @@ export function wasiByteImports(
       const e = table.get(fd);
       if (e === undefined || e.dir === undefined || memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
+      // The dirent buffer and the bufused cell are checked inside linear
+      // memory before the walk — a lie anywhere answers EBADF, never a
+      // host-side fault escaping into the module call.
+      if (buf < 0 || bufLen < 0 || buf + bufLen > bytes.length) return EBADF;
+      if (bufused < 0 || bufused + 4 > bytes.length) return EBADF;
       if (e.entries === undefined) {
         // A descriptor that names no directory (a file's fd, a removed
         // one) refuses with the mapped errno — the same law the other

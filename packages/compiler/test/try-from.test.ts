@@ -446,7 +446,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       }
       fn main() -> i32 { return 0; }
     `,
-      "a From impl names the source error type on the trait's header: write 'impl From[E] for F' with one type argument, and one method 'fn from(e: E) -> F'",
+      "a From impl names the source type on the trait's header: write 'impl From[S] for T' with one type argument, and one method 'fn from(s: S) -> T'",
       "E0219",
     );
   });
@@ -477,14 +477,14 @@ describe("? with From conversion: the refusals and their voices", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
-      impl From[A] for i32 {
-        fn from(e: A) -> i32 {
-          return 0;
+      impl From[A] for Array[i32] {
+        fn from(e: A) -> Array[i32] {
+          return Array.new();
         }
       }
       fn main() -> i32 { return 0; }
     `,
-      "a From impl converts into a user struct or enum — 'i32' has no user conversions to join",
+      "a From impl converts into a user struct or enum, or a scalar prim, string or Bytes — 'Array[i32]' has no conversion surface to join",
       "E0219",
     );
   });
@@ -533,7 +533,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       }
       fn main() -> i32 { return 0; }
     `,
-      "trait 'Show' takes no type arguments on the impl header; only 'From[E]' names a source type there",
+      "trait 'Show' takes no type arguments on the impl header; only 'From[E]' and 'TryFrom[S]' name a source type there",
       "E0206",
     );
   });
@@ -640,5 +640,134 @@ describe("? with From conversion: formatter", () => {
     assert.ok(once.text.includes("// lift the inner error into the app surface"), once.text);
     const twice = formatResult(once.text);
     assert.equal(twice.text, once.text, "fmt must be idempotent");
+  });
+});
+
+describe("the conversion spellings: as and as?", () => {
+  it("`s as T` runs the From impl's from and answers the target", async () => {
+    const { value, live } = await runMain(`
+      struct Meters {
+        n: i32,
+      }
+      struct Feet {
+        n: i32,
+      }
+
+      impl From[Meters] for Feet {
+        fn from(m: Meters) -> Feet {
+          return Feet { n: m.n * 3 + 1 };
+        }
+      }
+
+      fn main() -> i32 {
+        let m = Meters { n: 4 };
+        let f = m as Feet;
+        return f.n;
+      }
+    `);
+    assert.equal(value, 13);
+    assert.equal(live, 0);
+  });
+
+  it("`s as? T` answers the TryFrom impl's Result, both arms", async () => {
+    const { value } = await runMain(`
+      enum PErr {
+        Bad,
+      }
+
+      struct Len {
+        n: i32,
+      }
+
+      impl TryFrom[string] for Len {
+        fn tryFrom(s: string) -> Result[Len, PErr] {
+          if s.len() == 0 {
+            return Result.Err(PErr.Bad);
+          }
+          return Result.Ok(Len { n: s.len() });
+        }
+      }
+
+      fn main() -> i32 {
+        let good = "abcd" as? Len;
+        if good.isErr() { return 1; }
+        let bad = "" as? Len;
+        if !bad.isErr() { return 2; }
+        return good.unwrapOr(Len { n: 0 }).n;
+      }
+    `);
+    assert.equal(value, 4);
+  });
+
+  it("the scalar cast table is total: as? on a scalar pair refuses naming the infallible spelling", () => {
+    expectExactError(
+      "fn main() -> i32 { let x: i64 = 3; let y = x as? i32; return 0; }",
+      "cannot 'i64 as? i32': the scalar cast table is total — 'i64 as i32' already converts, truncating or saturating by the table; 'as?' converts through 'impl TryFrom[S] for T'",
+      "E0200",
+    );
+  });
+
+  it("`as` with no From and no cast-table pair names both escape hatches", () => {
+    const result = check(
+      "struct P { n: i32 }\nfn main() -> i32 { let p = P { n: 1 }; let s = p as string; return 0; }",
+    );
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find((d) => d.message.includes("cannot cast 'P' to 'string'"));
+    assert.ok(hit !== undefined, "the cast refusal names the pair");
+    assert.ok(hit.message.includes("impl From[P] for string"), "the From hatch is named");
+    assert.ok(hit.message.includes("s as? string"), "the TryFrom hatch is named");
+  });
+
+  it("an `as?` with no TryFrom names the header that would bridge it", () => {
+    expectExactError(
+      "fn main() -> i32 { let n = \"5\" as? i32; return 0; }",
+      "cannot 'string as? i32': no TryFrom[string] for i32 impl in this project — write 'impl TryFrom[string] for i32' with a 'fn tryFrom(s: string) -> Result[i32, E]' method, or use 'as' for the pairs the scalar cast table owns",
+      "E0200",
+    );
+  });
+
+  it("a conversion impl for a pair the cast table owns refuses — the table wins", () => {
+    expectExactError(
+      "impl From[i64] for i32 {\n  fn from(x: i64) -> i32 { return x as i32; }\n}\nfn main() -> i32 { return 0; }",
+      "the scalar cast table owns 'i64 as i32' — the built-in law wins where both apply, so a From impl cannot shadow it; the table answers 'i64 as i32' directly",
+      "E0219",
+    );
+    const result = check(
+      "impl TryFrom[i64] for i32 {\n  fn tryFrom(x: i64) -> Result[i32, string] { return Result.Ok(x as i32); }\n}\nfn main() -> i32 { return 0; }",
+    );
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) => d.message.includes("the scalar cast table owns 'i64 as i32'")),
+      "TryFrom refuses a table-owned pair with the same voice",
+    );
+  });
+
+  it("a TryFrom impl whose tryFrom answers a non-Result of the target refuses", () => {
+    expectExactError(
+      "enum E { Ex }\nstruct T2 { n: i32 }\nimpl TryFrom[string] for T2 {\n  fn tryFrom(s: string) -> Result[string, E] { return Result.Ok(s); }\n}\nfn main() -> i32 { return 0; }",
+      "the 'tryFrom' method answers 'Result[T2, E]' — the fallible conversion's own shape; write 'fn tryFrom(s: string) -> Result[T2, E]' with the error type the conversion fails with",
+      "E0219",
+    );
+  });
+
+  it("the conversion spellings format canonically and stay idempotent", () => {
+    const src = `// title: conv fmt\nstruct W { n: i32 }\nimpl From[i32] for W {\n  fn from(n: i32) -> W {\n    return W { n: n };\n  }\n}\nfn main() -> i32 {\n  let w = 7 as W;\n  w.n\n}\n`;
+    const once = formatResult(src);
+    assert.equal(once.unplacedComments, 0);
+    assert.ok(once.text.includes("7 as W"), once.text);
+    assert.equal(formatResult(once.text).text, once.text, "fmt must be idempotent");
+    const fallible = formatResult("fn main() -> i32 { let q = \"x\" as? W; 0 }\nstruct W { n: i32 }\n");
+    assert.equal(fallible.unplacedComments, 0);
+    assert.ok(fallible.text.includes('as? W'), fallible.text);
+    assert.equal(formatResult(fallible.text).text, fallible.text, "as? fmt must be idempotent");
+  });
+
+  it("a user trait TryFrom declaration refuses — the name is the compiler's", () => {
+    const result = check("trait TryFrom { fn tryFrom(self, x: i32) -> i32; }\nfn main() -> i32 { return 0; }");
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) => d.message.includes("trait 'TryFrom' is the compiler's fallible conversion trait")),
+      "the reserved-name refusal names the law",
+    );
   });
 });

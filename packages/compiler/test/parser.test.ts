@@ -444,22 +444,41 @@ describe("parser: closures and function types", () => {
 
 describe("parser: not-yet-language shapes answer exactly one diagnostic", () => {
   // Each fixture is a shape the language does not have (Rust muscle memory:
-  // a trait method's default body, the `ref` borrow pattern, a `where`
-  // clause). The parser recognizes the shape, answers ONCE, and consumes the
-  // whole construct so no cascade of `expected` lines follows it.
-  it("a trait method with a default body answers once and the trait parses on", () => {
+  // the `ref` borrow pattern, a `where` clause). The parser recognizes the
+  // shape, answers ONCE, and consumes the whole construct so no cascade of
+  // `expected` lines follows it. (The trait method's default body was on
+  // this list until the trait-system landing made it the language — it now
+  // parses whole; its pins live beside the checker's trait-defaults suite.)
+  it("a trait method with a default body parses whole — the form the impls inherit", () => {
     const src = "trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { 0 }";
-    const { diagnostics } = check(src);
-    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics.map((d) => d.message)));
-    assert.equal(diagnostics[0]!.code, "E0100");
-    assert.match(diagnostics[0]!.message, /a trait method cannot carry a default body yet/);
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics.map((d) => d.message)));
+    const trait = module.items.find((item) => item.kind === "TraitDecl") as {
+      methods: { body?: unknown }[];
+    };
+    assert.equal(trait.methods.length, 1);
+    assert.ok(trait.methods[0]!.body !== undefined, "the default body rode the signature");
   });
 
-  it("two trait methods, one with a default body, cascade nothing past the first", () => {
+  it("two trait methods, one with a default body, keep both members", () => {
     const src = "trait T { fn a(self) -> i32 { 1 } fn b(self) -> i32; }\nfn main() -> i32 { 0 }";
-    const { diagnostics } = check(src);
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics.map((d) => d.message)));
+    const trait = module.items.find((item) => item.kind === "TraitDecl") as {
+      methods: { name: string; body?: unknown }[];
+    };
+    assert.deepEqual(trait.methods.map((m) => m.name), ["a", "b"]);
+    assert.ok(trait.methods[0]!.body !== undefined);
+    assert.ok(trait.methods[1]!.body === undefined);
+  });
+
+  it("a malformed default body answers once and the trait parses on", () => {
+    // The default-body law's one-diagnostic voice: the block's own error is
+    // the whole answer — the trait's remaining member parses on, never a
+    // cascade off every token inside the block.
+    const src = "trait T { fn m(self) -> i32 { return self.n } fn j(self) -> i32; }";
+    const { diagnostics } = parse(src);
     assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics.map((d) => d.message)));
-    assert.match(diagnostics[0]!.message, /a trait method cannot carry a default body yet/);
   });
 
   it("a `ref mut` pattern answers once; the arm recovers as the binding it names", () => {
@@ -505,7 +524,10 @@ describe("parser: not-yet-language shapes answer exactly one diagnostic", () => 
     ].join("\n");
     const { module, diagnostics } = parse(src);
     const errors = diagnostics.filter((d) => d.severity === "error");
-    assert.equal(errors.length, 3, JSON.stringify(diagnostics.map((d) => [d.code, d.message])));
+    // Two, not three: the trait method's default body joined the language
+    // (the trait-system landing), so only the `ref` pattern and the `where`
+    // clause still answer.
+    assert.equal(errors.length, 2, JSON.stringify(diagnostics.map((d) => [d.code, d.message])));
     // The recovered constructs parsed whole: the trait kept both methods,
     // the function kept its body, the where-clause fn kept its signature.
     const trait = module.items.find((item) => item.kind === "TraitDecl");
@@ -734,7 +756,7 @@ describe("parser: diagnostic messages are pinned", () => {
   it("only items may appear at the top level", () => {
     expectMessage(
       "let x = 5;",
-      "expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'const', or 'extern'), found 'let'",
+      "expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'use', 'const', or 'extern'), found 'let'",
     );
   });
 
@@ -746,13 +768,19 @@ describe("parser: diagnostic messages are pinned", () => {
     expectMessage("fn main() { let x: = 1; }", "expected type, found '='");
   });
 
-  it("a bracketed call whose entries spell no types stays the refused index spelling", () => {
-    // A list that spells types before `(` is the typed-call gate (the checker
-    // answers for it); a comma after an entry that is no type still lands on
-    // the postfix index path, whose message names both readings.
-    expectMessage(
-      "fn id[T](x: T) -> T { x } fn main() { id[1, 2](5); }",
-      "expected ']' after the index; brackets before a '(' read as explicit type arguments ('f[T](...)' — every entry a type), so a comma here is never an index; if this meant indexing, write one expression: 'a[i]'",
+  it("a bracketed call whose entries spell no types is now the const-argument reading, refused at the checker", () => {
+    // The const-generics landing grew the entry grammar: an integer literal
+    // (or arithmetic over constants) is a CONST argument slot, so `id[1,
+    // 2](5)` parses clean as the typed-call shape it spells — and the
+    // CHECKER refuses it, naming the arity (`id` takes one type parameter,
+    // and neither entry names a type). The old index-reading message moved
+    // with the grammar; the single-entry numeric list on a local callee
+    // still heals to an index at the checker (pinned in generics.test).
+    const res = check("fn id[T](x: T) -> T { x } fn main() { id[1, 2](5); }");
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("'id' expects 1 type argument(s), found 2")),
+      `expected the arity refusal, got: ${JSON.stringify(res.diagnostics.map((d) => d.message))}`,
     );
   });
 });

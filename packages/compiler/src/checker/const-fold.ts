@@ -41,6 +41,8 @@ export interface ConstFoldCtx {
   readonly typeOf: Map<Expr, RhoType>;
   readonly consts: Map<string, ConstDef>;
   readonly enumCtors: Map<Expr, { def: import("../types.js").EnumDef; variantIndex: number; payloadTypes: RhoType[] }>;
+  /** Present on the checker: the `as`/`as?` sites resolved to project conversions. */
+  readonly castCalls?: Map<Expr, string>;
   error(message: string, span: Span, code?: string): Diagnostic | undefined;
 }
 
@@ -92,9 +94,11 @@ function signExtendN(v: number, bits: number): number {
  * the width for the rest (i8/i16 sign-extended, the unsigned families
  * masked). The checker's literal law already range-checked adapted
  * literals, so the wrap only ever bites on computed values — the release
- * semantics the runtime arithmetic follows.
+ * semantics the runtime arithmetic follows. Shared with the comptime
+ * evaluator's arithmetic (checker/comptime.ts), which computes at the same
+ * wrap law.
  */
-function constIntLeaf(type: PrimType, value: number | bigint): ConstScalarValue {
+export function constIntLeaf(type: PrimType, value: number | bigint): ConstScalarValue {
   switch (type.name) {
     case "i64": {
       const v = BigInt(value) & 0xffffffffffffffffn;
@@ -130,7 +134,7 @@ function constIntLeaf(type: PrimType, value: number | bigint): ConstScalarValue 
  * promotes. `undefined` for a pair the fold does not carry (the heap `as
  * string` ride, a bool source) — the shape refusal then answers.
  */
-function constFoldCast(from: ConstScalarValue, to: PrimType): ConstScalarValue | undefined {
+export function constFoldCast(from: ConstScalarValue, to: PrimType): ConstScalarValue | undefined {
   const fromName = from.type.name;
   // char as char / byte as char: the code point rides.
   if (to.name === "char") {
@@ -267,6 +271,10 @@ export function foldConstInit(c: ConstFoldCtx, expr: Expr, expected: RhoType): C
       return foldConstBinary(c, expr, left.value, right.value);
     }
     case "CastExpr": {
+      // A conversion the project provides (`impl From`/`TryFrom`) is a call,
+      // not a compile-time table entry: the constant initializer law refuses
+      // it exactly as it refuses any call.
+      if (c.castCalls?.has(expr)) return CONST_FOLD_REFUSED;
       const operand = foldConstInit(c, expr.expr, expected);
       if (!operand.ok) return operand;
       if (leafType === undefined || leafType.kind !== "prim") return CONST_FOLD_REFUSED;
@@ -395,9 +403,11 @@ function constScalarLeaf(c: ConstFoldCtx, expr: Expr, type: PrimType): ConstScal
  * family): the leaf a constant expression reads when it names a constant
  * declared before it. The literal family carries no folded value — its
  * mentions re-evaluate the source — so the expression family extracts the
- * literal's value here, under the declaring annotation's type.
+ * literal's value here, under the declaring annotation's type. Shared with
+ * the comptime evaluator (checker/comptime.ts), whose constant reads use
+ * the same fallback for the source-inlining family.
  */
-function constScalarInitValue(c: ConstFoldCtx, init: Expr, type: RhoType): ConstScalarValue | undefined {
+export function constScalarInitValue(c: ConstFoldCtx, init: Expr, type: RhoType): ConstScalarValue | undefined {
   if (type.kind !== "prim") return undefined;
   if (init.kind === "UnaryExpr" && init.op === "-") {
     const inner = constScalarInitValue(c, init.operand, type);

@@ -165,8 +165,21 @@ describe("the split packages' layout law", () => {
           // (2110 → 2114): the fixed-array landing's `.show()` dispatch
           // case in methods.ts, the resolution itself living in the Show
           // mixin's fixArrayShowCall (2113 lines measured on this union).
-          lines <= 2114,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2114; the monolith is reforming`,
+          // +116 more (2114 → 2230): the trait-system landing grew
+          // checker/items.ts with the supertrait resolution walk, the
+          // pending impl-law drain and the default-body synthesis (2229
+          // lines measured on that union). +70 more (2230 → 2300): the
+          // trait-system landing's items.ts went past its own record
+          // (2253 measured on master's tip — the batch's compiler leg
+          // never ran there), and the inline-collections landing's
+          // flat-boundary canonical surfaces joined after (2293 measured
+          // on the batch's union). +200 more (2300 → 2500): the
+          // const-generics landing (item 131) grew items.ts with the
+          // const-argument slot mapping, the WithConstArgs folding and
+          // the monomorphizer's per-tuple instantiation (2493 lines
+          // measured on the batch's union).
+          lines <= 2500,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2500; the monolith is reforming`,
         );
       }
     }

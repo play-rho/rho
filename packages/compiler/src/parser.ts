@@ -29,6 +29,7 @@ import {
   IfExpr,
   ImplDecl,
   ImportDecl,
+  UseDecl,
   IntLitExpr,
   InterpFormatSpec,
   StringLitExpr,
@@ -46,7 +47,9 @@ import {
   AssocConstraint,
   AssocTypeBinding,
   AssocTypeDecl,
+  ConstArgTypeExpr,
   ConstDecl,
+  ConstParamDecl,
   Module,
   OrPat,
   Param,
@@ -71,6 +74,7 @@ import {
   RECOVERY_NAME,
 } from "./ast.js";
 import { WASM_FEATURES } from "./features.js";
+import { BUILD_TARGETS } from "./capabilities.js";
 import {
   Token,
   TokenKind,
@@ -137,6 +141,7 @@ const ITEM_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Enum",
   "Pub",
   "Import",
+  "Use",
   "Const",
   "Trait",
   "Impl",
@@ -210,7 +215,7 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
  */
 const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: string; example: string }> = new Map([
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
-  ["Use", { word: "use", pin: "a future 'use' path alias", what: "'use' declaration", example: "uses" }],
+  ["Ext", { word: "ext", pin: "a future 'ext' extension impl", what: "'ext' impl form", example: "extras" }],
   ["Async", { word: "async", pin: "a future 'async fn' declaration", what: "'async fn' form", example: "asyncTask" }],
   ["Await", { word: "await", pin: "a future 'await' expression", what: "'await' expression", example: "awaited" }],
 ]);
@@ -555,6 +560,10 @@ class Parser {
    * - `#[cfg(name)]` / `#[cfg(not(name))]` on an item: the item is one
    *   variant of its name, compiled only under the builds whose features the
    *   predicate selects;
+   * - `#[cfg(target(name))]` / `#[cfg(not(target(name)))]`: the same variant
+   *   law over the build's TARGET — `wasm` (the plain engine target, the
+   *   default), `browser` and `node` — as the manifest's `[host].target`
+   *   names it;
    * - `#[requires(name)]` on an item: the item's own contract, the loud
    *   spelling a bare cfg hides;
    * - `#![requires(name)]` at the top of a module: the module-level contract
@@ -563,14 +572,19 @@ class Parser {
    *   (a `pub fn` exported under its rho name, a `pub` struct or enum
    *   JavaScript can construct);
    * - `#[export("jsName")]`: the same mark with a JS-facing rename for the
-   *   function export.
+   *   function export;
+   * - `#[real_time]` on a function: the item states the real-time law — its
+   *   body, and everything it calls, must allocate nothing and grow nothing
+   *   (the checker's transitive proof refuses the first allocating call).
    *
-   * cfg/requires carry one of the build's wasm feature names. Anything else
-   * — an unknown attribute word, a missing name, an unknown capability name,
-   * `requires(not(..))` — is a pointed E0100 naming the supported set. A
-   * hyphenated feature name (`relaxed-simd`) reads as one name: identifiers
-   * carry no `-` anywhere else in the grammar, so the join inside the
-   * parentheses is unambiguous.
+   * cfg carries one of the build's wasm feature names, or one of the build's
+   * target names spelled `target(name)`; requires carries a feature name.
+   * Anything else — an unknown attribute word, a missing name, an unknown
+   * capability or target name, `requires(not(..))`, `target(...)` inside
+   * `requires` — is a pointed E0100 naming the supported set. A hyphenated
+   * feature name (`relaxed-simd`) reads as one name: identifiers carry no
+   * `-` anywhere else in the grammar, so the join inside the parentheses is
+   * unambiguous.
    */
   private parseAttribute(allowBang: boolean): Attribute | undefined {
     const startTok = this.advance(); // the '#'
@@ -579,18 +593,18 @@ class Parser {
       endTok = this.advance();
       if (!allowBang) {
         this.error(
-          "a '#!' attribute is the module-level form and rides the top of the file, before the first item — #![requires(name)]; the item-level forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export(\"jsName\")]",
+          "a '#!' attribute is the module-level form and rides the top of the file, before the first item — #![requires(name)]; the item-level forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export], #[export(\"jsName\")] and #[real_time]",
           mergeSpans(startTok.span, endTok.span),
         );
         this.syncPastAttribute();
         return undefined;
       }
     }
-    if (!this.expect("LBracket", "'[' — the attribute forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export(\"jsName\")] on an item, #![requires(name)] at the top of a module")) {
+    if (!this.expect("LBracket", "'[' — the attribute forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export], #[export(\"jsName\")] and #[real_time] on an item, #![requires(name)] at the top of a module")) {
       this.syncPastAttribute();
       return undefined;
     }
-    const attrTok = this.expect("Ident", "the attribute's word — 'cfg' selects a build variant, 'requires' states a contract, 'export' marks the host boundary");
+    const attrTok = this.expect("Ident", "the attribute's word — 'cfg' selects a build variant, 'requires' states a contract, 'export' marks the host boundary, 'real_time' states the allocation-free law");
     if (attrTok === undefined) {
       // The reserved word spelled where the attribute's word belongs
       // (`#[derive(...)]` is the pin's future spelling): the expectation
@@ -600,13 +614,44 @@ class Parser {
       return undefined;
     }
     const word = attrTok.text;
-    if (word !== "cfg" && word !== "requires" && word !== "export") {
+    if (word !== "cfg" && word !== "requires" && word !== "export" && word !== "real_time") {
       this.error(
-        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export("jsName")] on an item, #![requires(name)] at the top of a module`,
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")] and #[real_time] on an item, #![requires(name)] at the top of a module`,
         attrTok.span,
       );
       this.syncPastAttribute();
       return undefined;
+    }
+    // `#[real_time]` is a bare word like `#[export]` — no parentheses, no
+    // name: the mark states the whole law, the checker's transitive proof
+    // carries it. It rides items only (a function's law; the module-level
+    // form stays #![requires(name)] alone).
+    if (word === "real_time") {
+      if (endTok !== startTok) {
+        this.error(
+          "the real-time mark rides items, not the module — #[real_time] marks one function's allocation law; the module-level form is #![requires(name)]",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+      if (this.at("LParen")) {
+        this.error(
+          "#[real_time] takes no parentheses — the mark is one bare word stating the whole law (the body and everything it calls allocate nothing and grow nothing)",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+      const rbracket = this.expect("RBracket", "']' closing the attribute");
+      return {
+        kind: "Attribute",
+        attr: "real_time",
+        negated: false,
+        name: "",
+        nameSpan: attrTok.span,
+        span: mergeSpans(startTok.span, rbracket?.span ?? attrTok.span),
+      };
     }
     // `#[export]`'s parentheses are OPTIONAL and carry a string, never a
     // capability name: the bare form exports under the item's own rho name,
@@ -649,7 +694,7 @@ class Parser {
         span,
       };
     }
-    if (!this.expect("LParen", "'(' and a capability name — for example #[cfg(simd)] or #[requires(threads)]")) {
+    if (!this.expect("LParen", "'(' and a capability name — for example #[cfg(simd)], #[cfg(target(browser))] or #[requires(threads)]")) {
       this.syncPastAttribute();
       return undefined;
     }
@@ -668,7 +713,29 @@ class Parser {
       this.syncPastAttribute();
       return undefined;
     }
-    const nameTok = this.expect("Ident", `a capability name — the build's feature set: ${WASM_FEATURES.join(", ")}`);
+    // The target selection: `cfg(target(name))` — and its negative twin
+    // `cfg(not(target(name)))` — reads `target` as the predicate's word, the
+    // way `not` reads as the negation's. A feature name cannot collide (no
+    // tier is named `target`), so the spelling is unambiguous.
+    let isTarget = false;
+    if (word === "cfg" && this.at("Ident") && this.peek().text === "target" && this.peek(1).kind === "LParen") {
+      isTarget = true;
+      this.advance(); // 'target'
+      this.advance(); // '('
+    } else if (word === "requires" && this.at("Ident") && this.peek().text === "target") {
+      this.error(
+        "requires carries a plain capability name — a target is cfg's selection: #[cfg(target(browser))] compiles the item only under that target",
+        this.peek().span,
+      );
+      this.syncPastAttribute();
+      return undefined;
+    }
+    const nameTok = this.expect(
+      "Ident",
+      isTarget
+        ? `a target name — the build's targets: ${BUILD_TARGETS.join(", ")} (the manifest's [host].target names which one this build compiles for)`
+        : `a capability name — the build's feature set: ${WASM_FEATURES.join(", ")}`,
+    );
     if (nameTok === undefined) {
       this.syncPastAttribute();
       return undefined;
@@ -676,24 +743,42 @@ class Parser {
     let name = nameTok.text;
     let nameEnd = nameTok.span;
     // `relaxed-simd`, `tail-call`: the hyphen-joined spellings read as one
-    // capability name here (an identifier cannot carry '-' elsewhere).
+    // capability name here (an identifier cannot carry '-' elsewhere). A
+    // target name never carries one, so a hyphen there fails the same
+    // validation every other unknown name does.
     while (this.at("Minus") && this.peek(1).kind === "Ident") {
       this.advance(); // '-'
       const part = this.advance();
       name = `${name}-${part.text}`;
       nameEnd = part.span;
     }
-    if (!(WASM_FEATURES as readonly string[]).includes(name)) {
+    if (isTarget) {
+      if (!(BUILD_TARGETS as readonly string[]).includes(name)) {
+        this.error(
+          `unknown target name '${name}' — the conditional-compilation targets are the build's targets: ${BUILD_TARGETS.join(", ")}; the manifest's [host].target names which one this build compiles for`,
+          mergeSpans(nameTok.span, nameEnd),
+        );
+      }
+    } else if (!(WASM_FEATURES as readonly string[]).includes(name)) {
       this.error(
         `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}`,
         mergeSpans(nameTok.span, nameEnd),
       );
     }
     this.expect("RParen", "')' after the capability name");
+    if (isTarget) this.expect("RParen", "')' closing target(...)");
     if (negated) this.expect("RParen", "')' closing cfg(not(...))");
     const rbracket = this.expect("RBracket", "']' closing the attribute");
     const span = mergeSpans(startTok.span, rbracket?.span ?? nameEnd);
-    return { kind: "Attribute", attr: word as Attribute["attr"], negated, name, nameSpan: nameTok.span, span };
+    return {
+      kind: "Attribute",
+      attr: word as Attribute["attr"],
+      negated,
+      ...(isTarget ? { isTarget: true } : {}),
+      name,
+      nameSpan: nameTok.span,
+      span,
+    };
   }
 
   /**
@@ -774,6 +859,9 @@ class Parser {
     if (kind === "Import" && !isPub) {
       return this.parseImportDecl(attributes);
     }
+    if (kind === "Use" && !isPub) {
+      return this.parseUseDecl(attributes);
+    }
     if (kind === "Const") {
       return this.parseConstDecl(isPub, startTok.span, attributes);
     }
@@ -798,7 +886,7 @@ class Parser {
       return undefined;
     }
     this.error(
-      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'const', or 'extern'), found ${this.tokenDesc(got)}`,
+      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'use', 'const', or 'extern'), found ${this.tokenDesc(got)}`,
       got.span,
     );
     this.synchronizeItem();
@@ -891,6 +979,68 @@ class Parser {
     const semi = this.expect("Semi", "';'");
     const end = semi ? semi.span : this.prev().span;
     const decl: ImportDecl = { kind: "ImportDecl", path, span: mergeSpans(start, end) };
+    if (attributes.length > 0) decl.attributes = attributes;
+    if (alias !== undefined && aliasSpan !== undefined) {
+      decl.alias = alias;
+      decl.aliasSpan = aliasSpan;
+    }
+    return decl;
+  }
+
+  /**
+   * `use a.b.c as x;` — the module binding's dotted-path spelling, the
+   * quoted `import`'s twin: the dot-separated segments read as the slash
+   * path's (`a.b.c` names what `import "a/b/c"` names) and the alias binds
+   * the module at file scope under the same laws — per-file name, reserved
+   * and collision checks, qualified use. The alias is optional: the plain
+   * form binds the last segment's name. Attributes ride the declaration
+   * like an import's (`#[cfg(target(node))] use std.fs as fs;`), and `pub`
+   * is refused the same way — a module binding is an import, never an
+   * export. One segment at least; `use` with no path is the E0100 at the
+   * first token the path expectation names.
+   */
+  private parseUseDecl(attributes: Attribute[]): UseDecl {
+    const start = this.advance().span; // 'use'
+
+    const segments: string[] = [];
+    const segmentSpans: Span[] = [];
+    const nameTok = this.expect("Ident", "the path's first segment after 'use' — a dotted module path, for example use graphics.linalg.transform as xf");
+    if (nameTok !== undefined) {
+      segments.push(nameTok.text);
+      segmentSpans.push(nameTok.span);
+      while (this.at("Dot")) {
+        this.advance(); // '.'
+        const part = this.expect("Ident", "a segment after the dot — the path is dot-separated module names (use a.b.c as x)");
+        if (part === undefined) break;
+        segments.push(part.text);
+        segmentSpans.push(part.span);
+      }
+    }
+
+    // The optional `as IDENT`, the quoted import's law verbatim: any token
+    // that is not an identifier refuses at the same position without a
+    // cascade (the semicolon expectation below reuses the offending token).
+    let alias: string | undefined;
+    let aliasSpan: Span | undefined;
+    if (this.eat("As")) {
+      const aliasTok = this.expect(
+        "Ident",
+        "an identifier after 'as' — the alias names the module in this file (for example use graphics.linalg.transform as xf)",
+      );
+      if (aliasTok !== undefined) {
+        alias = aliasTok.text;
+        aliasSpan = aliasTok.span;
+      }
+    }
+
+    const semi = this.expect("Semi", "';'");
+    const end = semi ? semi.span : segments.length > 0 ? segmentSpans[segmentSpans.length - 1]! : this.prev().span;
+    const decl: UseDecl = {
+      kind: "UseDecl",
+      segments,
+      segmentSpans,
+      span: mergeSpans(start, end),
+    };
     if (attributes.length > 0) decl.attributes = attributes;
     if (alias !== undefined && aliasSpan !== undefined) {
       decl.alias = alias;
@@ -1010,14 +1160,38 @@ class Parser {
 
   /**
    * Parse the `[T, U: Draw + Hashable]` type parameter list of a declaration.
-   * Returns the bare parameter names plus, when at least one parameter carries
-   * a `: Trait (+ Trait)*` bound, the bounds as written.
+   * Returns every parameter's bare name — the plain type parameters AND the
+   * `const N: i32` value parameters, in written order — plus the const
+   * parameters' own declarations and, when at least one plain parameter
+   * carries a `: Trait (+ Trait)*` bound, the bounds as written. A `const`
+   * parameter takes no trait bound (its argument is a value the type system
+   * compares, never a type a trait impl satisfies); the `const` keyword and
+   * the `: Type` are its whole head.
    */
-  private parseTypeParams(): { names: string[]; bounds?: TypeParamBound[] } | undefined {
+  private parseTypeParams(): {
+    names: string[];
+    constParams?: ConstParamDecl[];
+    bounds?: TypeParamBound[];
+  } | undefined {
     if (!this.eat("LBracket")) return undefined;
     const params: string[] = [];
+    let constParams: ConstParamDecl[] | undefined;
     let bounds: TypeParamBound[] | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
+      if (this.at("Const")) {
+        const kw = this.advance(); // 'const'
+        const nameTok = this.expect("Ident", "const parameter name");
+        if (!nameTok) break;
+        const name = nameTok.text;
+        const nameSpan = nameTok.span;
+        this.expect("Colon", "':' after the const parameter's name — spell its scalar type: 'const N: i32'");
+        const ptype = this.parseTypeExpr();
+        constParams = constParams ?? [];
+        constParams.push({ name, nameSpan, type: ptype });
+        params.push(name);
+        if (!this.eat("Comma")) break;
+        continue;
+      }
       const tok = this.expect("Ident", "type parameter name");
       if (!tok) break;
       params.push(tok.text);
@@ -1080,7 +1254,10 @@ class Parser {
       if (!this.eat("Comma")) break;
     }
     this.expect("RBracket", "']'");
-    return bounds !== undefined ? { names: params, bounds } : { names: params };
+    const out: { names: string[]; constParams?: ConstParamDecl[]; bounds?: TypeParamBound[] } = { names: params };
+    if (constParams !== undefined) out.constParams = constParams;
+    if (bounds !== undefined) out.bounds = bounds;
+    return out;
   }
 
   private parseParamList(): Param[] {
@@ -1242,6 +1419,21 @@ class Parser {
     const nameTok = this.expect("Ident", "trait name");
     const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
+    // The supertrait list: `trait Shape: Show` or `trait S: A, B`. Each name
+    // is a type position (module-qualified spellings ride the project merge's
+    // rewrite); the list ends at the body's `{`, which starts no type, so the
+    // comma-separated read is the whole shape. Resolution and the impl law
+    // live in the checker.
+    let supertraits: TypeExpr[] | undefined;
+    if (this.at("Colon")) {
+      this.advance();
+      supertraits = [];
+      for (;;) {
+        supertraits.push(this.parseTypeExpr());
+        if (this.eat("Comma")) continue;
+        break;
+      }
+    }
     this.expect("LBrace", "'{'");
 
     const assocTypes: AssocTypeDecl[] = [];
@@ -1323,26 +1515,40 @@ class Parser {
       if (this.eat("Arrow")) {
         returnType = this.parseTypeExpr();
       }
-      // A default body is the not-yet-language shape Rust users reach for:
-      // in rho every trait method is a requirement — an impl supplies the
-      // body. One diagnostic, then the block is consumed whole, so the
-      // trait's remaining methods parse on instead of cascading off every
-      // token inside the block.
+      // The default body: `fn m(self) -> i32 { ... }` in the trait itself.
+      // An impl that omits the method inherits it — the checker synthesizes
+      // the impl-side method from the trait's signature and this body, so
+      // the body checks exactly like a written impl method. A MALFORMED one
+      // (a broken block, a stray token after it) reports once — the block's
+      // own parse error, or the missing `;`'s single word below — and the
+      // trait's remaining members parse on, never a cascade off every token
+      // inside the block.
+      let body: BlockExpr | undefined;
       if (this.at("LBrace")) {
-        this.error(
-          "a trait method cannot carry a default body yet — every trait method is a requirement; move the body into the impl of the trait",
-          this.peek().span,
-          "E0100",
-          { help: "declare the requirement bare ('fn m(self) -> i32;') and spell the body in 'impl T for X { fn m(self) -> i32 { ... } }'" },
-        );
-        this.skipBalancedBraces();
+        body = this.parseBlockExpr();
       }
       const semi = this.eat("Semi");
-      const endSpan = semi?.span ?? returnType?.span ?? this.prev().span;
+      if (body === undefined && semi === undefined) {
+        // The missing terminator answers once — and only where no member
+        // follows: a `}` closing the trait, or the next member's own keyword,
+        // is the recovery the requirement form always tolerated (one line's
+        // `;` missing never cascades into a fake diagnostic).
+        const at = this.peek();
+        const startsMember =
+          at.kind === "Fn" || at.kind === "Const" || (at.kind === "Ident" && at.text === "type");
+        if (!startsMember && at.kind !== "RBrace" && !this.atEof()) {
+          this.error(
+            `expected ';' or a default body after the trait method's signature — write 'fn ${mName}(...);' for the requirement form, or 'fn ${mName}(...) { ... }' for the default the impls inherit`,
+            at.span,
+          );
+        }
+      }
+      const endSpan = semi?.span ?? body?.span ?? returnType?.span ?? this.prev().span;
       const sig: TraitMethodSig =
         returnType !== undefined
           ? { name: mName, nameSpan: mNameSpan, params, returnType, span: mergeSpans(fnTok.span, endSpan) }
           : { name: mName, nameSpan: mNameSpan, params, span: mergeSpans(fnTok.span, endSpan) };
+      if (body !== undefined) sig.body = body;
       methods.push(sig);
       if (this.pos === before) this.advance();
     }
@@ -1357,6 +1563,7 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (supertraits !== undefined && supertraits.length > 0) decl.supertraits = supertraits;
     if (assocTypes.length > 0) decl.assocTypes = assocTypes;
     if (assocConsts.length > 0) decl.assocConsts = assocConsts;
     if (attributes.length > 0) decl.attributes = attributes;
@@ -1569,6 +1776,7 @@ class Parser {
     if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
+      if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
     }
     return decl;
@@ -1603,6 +1811,7 @@ class Parser {
     if (attributes.length > 0) fn.attributes = attributes;
     if (typeParams !== undefined) {
       fn.typeParams = typeParams.names;
+      if (typeParams.constParams !== undefined) fn.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) fn.typeParamBounds = typeParams.bounds;
     }
     if (returnType !== undefined) fn.returnType = returnType;
@@ -1660,6 +1869,7 @@ class Parser {
     if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
+      if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
     }
     return decl;
@@ -1735,6 +1945,7 @@ class Parser {
     if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
+      if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
     }
     return decl;
@@ -1751,6 +1962,57 @@ class Parser {
    * and only here: the `[` that leads an EXPRESSION is the array literal, so
    * the two never collide — the grammar disambiguates by position.
    */
+  /**
+   * Whether the tokens from the current position to this slot's closing
+   * bracket read as a CONSTANT EXPRESSION rather than a type — the shape
+   * test behind a type-argument slot (`Row[SIZE * 2]` vs `Row[Vec[T]]`) and
+   * a fixed-array length slot (`[f64; N + 1]`). The scan walks the token
+   * run at THIS slot's own bracket depth: an integer, float, char, `true`
+   * or `false` token first is a constant; a `-` first is the negated
+   * constant; a name spelling with an arithmetic operator at depth zero
+   * (`SIZE * 2`, `mat.SIZE - 1`) is one too, while the same name alone
+   * stays ambiguous (`SIZE` names a constant at a const position, `Pair`
+   * names a type at a type position — only the checker can tell those
+   * apart, so the parser keeps it a `NamedType`) and any arithmetic INSIDE
+   * nested brackets (a `[f64; SIZE * 2]` element type's own length) does
+   * not make the outer slot a constant.
+   */
+  private constExprShaped(): boolean {
+    let depth = 0;
+    let pos = this.pos;
+    let first = true;
+    while (pos < this.tokens.length) {
+      const kind = this.tokens[pos]!.kind;
+      if (depth === 0) {
+        if (kind === "RBracket" || kind === "Comma") break;
+        if (first && (kind === "IntLit" || kind === "FloatLit" || kind === "CharLit" || kind === "True" || kind === "False" || kind === "Minus")) {
+          return true;
+        }
+        if (kind === "Plus" || kind === "Minus" || kind === "Star" || kind === "Slash" || kind === "Percent" || kind === "Shl" || kind === "Shr" || kind === "Amp" || kind === "Pipe" || kind === "Caret") {
+          return true;
+        }
+      }
+      if (kind === "LBracket" || kind === "LParen" || kind === "LBrace") depth++;
+      else if (kind === "RBracket" || kind === "RParen" || kind === "RBrace") depth--;
+      first = false;
+      pos++;
+    }
+    return false;
+  }
+
+  /**
+   * Parse a constant-expression type slot (`Row[SIZE * 2]`, the length of
+   * `[f64; N + 1]`): the ordinary expression grammar — the checker folds
+   * it under the const-argument law and refuses whatever a constant cannot
+   * be (a call, a runtime binding) by name — wrapped in the type-position
+   * carrier.
+   */
+  private parseConstExprTypeArg(): ConstArgTypeExpr {
+    const start = this.peek().span;
+    const expr = this.parseExpr(false);
+    return { kind: "ConstArgTypeExpr", expr, span: mergeSpans(start, this.prev().span) };
+  }
+
   private parseTypeExpr(): TypeExpr {
     // Type expressions nest by direct recursion (`A[A[i32]]`, `() -> (i32)`),
     // so the entry is guarded like the expression entry points.
@@ -1816,9 +2078,40 @@ class Parser {
             span: mergeSpans(start, rbP?.span ?? this.prev().span),
           };
         }
+        // A constant-expression length (`[f64; N]` over a `const N: i32`
+        // parameter, `[f64; SIZE * 2]` over a `const` item): the checker
+        // folds it per resolution and lands the value in `length`/`lengthText`,
+        // the same law the associated-const projection follows. A bare name
+        // is one of these shapes too (`N` names a constant or a const
+        // parameter — the checker resolves which); only the projection
+        // spelling keeps its own field, and a plain integer literal keeps
+        // the literal fields it always had.
+        if (lenTok.kind === "IntLit" && /^[0-9]+$/.test(lenTok.text)) {
+          this.advance();
+          const rb = this.expect("RBracket", "']' after the fixed-array length");
+          return {
+            kind: "ArrayTypeExpr",
+            elem,
+            lengthText: lenTok.text,
+            length: Number(lenTok.text),
+            span: mergeSpans(start, rb?.span ?? this.prev().span),
+          };
+        }
+        if (lenTok.kind === "Ident" || this.constExprShaped()) {
+          const lengthArg = this.parseConstExprTypeArg();
+          const rbE = this.expect("RBracket", "']' after the fixed-array length");
+          return {
+            kind: "ArrayTypeExpr",
+            elem,
+            lengthText: "",
+            length: 0,
+            lengthExpr: lengthArg.expr,
+            span: mergeSpans(start, rbE?.span ?? this.prev().span),
+          };
+        }
         if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
           this.error(
-            "the length of a fixed-array type must be a plain positive integer literal, or an associated-const projection 'T.CAP' over a bounded type parameter: write '[T; N]', e.g. '[i32; 4]' or '[f32; T.CAP]'",
+            "the length of a fixed-array type must be a plain positive integer literal, an associated-const projection 'T.CAP' over a bounded type parameter, or a constant expression over a const item or a const parameter: write '[T; N]', e.g. '[i32; 4]', '[f32; T.CAP]' or '[f64; SIZE * 2]'",
             lenTok.span,
           );
           while (!this.at("RBracket") && !this.atEof()) this.advance();
@@ -1933,7 +2226,14 @@ class Parser {
         }
         if (this.eat("LBracket")) {
           while (!this.at("RBracket") && !this.atEof()) {
-            typeArgs.push(this.parseTypeExpr());
+            // A slot that starts a constant expression (`Mat[3, 4]`,
+            // `Row[f64, SIZE * 2]`) parses as the const argument; anything
+            // else parses as a type, and a bare name stays ambiguous until
+            // the checker resolves the slot's position (a const parameter
+            // reads its constant, a type parameter its type).
+            typeArgs.push(
+              this.constExprShaped() ? this.parseConstExprTypeArg() : this.parseTypeExpr(),
+            );
             if (!this.eat("Comma")) break;
           }
           const rb = this.expect("RBracket", "']'");
@@ -2616,7 +2916,7 @@ class Parser {
     // while the pattern matches, re-evaluating the expression each iteration.
     let letPattern: Pattern | undefined;
     if (this.eat("Let")) {
-      letPattern = this.parsePattern();
+      letPattern = this.parsePattern(true);
       this.expect("Eq", "'=' after the pattern in 'while let'");
     }
     const cond = this.parseExpr(false);
@@ -3036,6 +3336,24 @@ class Parser {
   }
 
   private parsePrefixExpr(allowStructLit: boolean, allowBraceLit: boolean, stmtHead = false): Expr {
+    if (this.at("Comptime")) {
+      // The compile-time evaluation prefix: `comptime f(args)`. The operand
+      // is the prefix expression that follows — the postfix loop completes
+      // the call INSIDE this node (`comptime buildTable(256)` wraps the
+      // call, not the callee) — so `comptime f() + 1` parses the sum
+      // outside and refuses at the check (comptime names a whole constant
+      // initializer). One nesting charge, like every prefix form.
+      if (!this.enterNesting(this.peek().span)) {
+        return { kind: "ErrorExpr", span: this.peek().span };
+      }
+      try {
+        const kw = this.advance();
+        const expr = this.parsePrefixExpr(allowStructLit, allowBraceLit, stmtHead);
+        return { kind: "ComptimeExpr", expr, span: mergeSpans(kw.span, expr.span) };
+      } finally {
+        this.leaveNesting();
+      }
+    }
     if (this.at("Minus") || this.at("Bang")) {
       // Unary operators chain by direct recursion (`- - - x`), so each level
       // is guarded like any other nesting construct.
@@ -3390,16 +3708,19 @@ class Parser {
         continue;
       }
 
-      // Postfix cast: `expr as Target`. It binds tighter than every binary
-      // operator, so `x as i64 + 1` parses as `(x as i64) + 1`, and casts
-      // chain: `v as i64 as f64`.
+      // Postfix cast: `expr as Target`, or the fallible `expr as? Target`
+      // (the TryFrom conversion answering `Result[T, E]`). Both bind tighter
+      // than every binary operator, so `x as i64 + 1` parses as `(x as i64)
+      // + 1`, and casts chain: `v as i64 as f64`.
       if (this.at("As")) {
         this.advance();
+        const fallible = this.eat("Question") !== undefined;
         const targetType = this.parseTypeExpr();
         expr = {
           kind: "CastExpr",
           expr,
           targetType,
+          ...(fallible ? { fallible: true as const } : {}),
           span: mergeSpans(expr.span, targetType.span),
         };
         steps++;
@@ -3460,7 +3781,10 @@ class Parser {
     const args: TypeExpr[] = [];
     const beforeDiagnostics = this.diagnostics.length;
     while (!this.at("RBracket") && !this.atEof()) {
-      const arg = this.parseTypeExpr();
+      // The same slot law a type expression's own brackets follow: a slot
+      // that starts a constant expression (`Mat[3, 4] { ... }`) parses as
+      // the const argument, everything else as a type.
+      const arg = this.constExprShaped() ? this.parseConstExprTypeArg() : this.parseTypeExpr();
       if (arg.kind === "ErrorType") {
         this.diagnostics.length = beforeDiagnostics;
         return undefined;
@@ -3864,7 +4188,7 @@ class Parser {
   private parseArrayLitExpr(): Expr {
     const start = this.advance().span; // '['
     const elems: Expr[] = [];
-    let repeat: { count: number; countProj?: { head: string; headSpan: Span; member: string; memberSpan: Span } } | undefined;
+    let repeat: { count: number; countProj?: { head: string; headSpan: Span; member: string; memberSpan: Span }; countExpr?: Expr } | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
       elems.push(this.parseExpr(true));
       if (!this.eat("Comma")) break;
@@ -3892,15 +4216,23 @@ class Parser {
           this.advance();
           this.advance();
           repeat = { count: 0, countProj: proj };
-        } else if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
+        } else if (lenTok.kind === "IntLit" && /^[0-9]+$/.test(lenTok.text)) {
+          this.advance();
+          repeat = { count: Number(lenTok.text) };
+        } else if (lenTok.kind === "Ident" || this.constExprShaped()) {
+          // A constant-expression count (`[0.0; N]` over a const parameter,
+          // `[0.0; SIZE * 2]` over a const item): the checker folds it per
+          // instantiation, the same law the fixed-array type's length
+          // expression follows. The closing bracket belongs to the outer
+          // expect, exactly like the literal and projection counts.
+          const countArg = this.parseConstExprTypeArg();
+          repeat = { count: 0, countExpr: countArg.expr };
+        } else {
           this.error(
-            "the repeat count of a '[v; N]' literal must be a plain positive integer literal, or an associated-const projection 'T.CAP' over a bounded type parameter: write '[0.0; 16]' or '[0.0; T.CAP]'",
+            "the repeat count of a '[v; N]' literal must be a plain positive integer literal, an associated-const projection 'T.CAP' over a bounded type parameter, or a constant expression over a const item or a const parameter: write '[0.0; 16]', '[0.0; T.CAP]' or '[0.0; SIZE * 2]'",
             lenTok.span,
           );
           while (!this.at("RBracket") && !this.atEof()) this.advance();
-        } else {
-          this.advance();
-          repeat = { count: Number(lenTok.text) };
         }
       } else {
         this.error(
@@ -4353,7 +4685,7 @@ class Parser {
       // below re-enters this same function.
       let letPattern: Pattern | undefined;
       if (this.eat("Let")) {
-        letPattern = this.parsePattern();
+        letPattern = this.parsePattern(true);
         this.expect("Eq", "'=' after the pattern in 'if let'");
       }
       const cond = this.parseExpr(false);
@@ -4399,7 +4731,7 @@ class Parser {
       const arms: MatchArm[] = [];
       while (!this.at("RBrace") && !this.atEof()) {
         const before = this.pos;
-        const pattern = this.parsePattern();
+        const pattern = this.parsePattern(true);
         // Optional guard: `pat if cond => body`. The condition expression stops
         // at `'=>'` because the arrow is not an operator.
         let guard: Expr | undefined;
@@ -4481,14 +4813,14 @@ class Parser {
    * Parse a pattern, including or-pattern alternatives (`A(x) | B(x)`).
    * Alternatives are tried left to right by the checker/lowerer.
    */
-  private parsePattern(): Pattern {
+  private parsePattern(allowTyped = false): Pattern {
     // Variant patterns nest by direct recursion (`S(S(_))`), so the entry is
     // guarded like the expression entry points.
     if (!this.enterNesting(this.peek().span)) {
       return { kind: "ErrorPat", span: this.peek().span };
     }
     try {
-      return this.parsePatternInner();
+      return this.parsePatternInner(allowTyped);
     } finally {
       this.leaveNesting();
     }
@@ -4515,13 +4847,13 @@ class Parser {
   }
 
 
-  private parsePatternInner(): Pattern {
-    const first = this.parsePatternPrimary();
+  private parsePatternInner(allowTyped = false): Pattern {
+    const first = this.parsePatternPrimary(allowTyped);
     if (!this.at("Pipe")) return first;
 
     const alts: Pattern[] = [first];
     while (this.eat("Pipe")) {
-      alts.push(this.parsePatternPrimary());
+      alts.push(this.parsePatternPrimary(allowTyped));
     }
     const span = mergeSpans(first.span, alts[alts.length - 1]!.span);
     const or: OrPat = { kind: "OrPat", alts, span };
@@ -4529,7 +4861,7 @@ class Parser {
   }
 
   /** Parse one alternative of a pattern (no leading `|`). */
-  private parsePatternPrimary(): Pattern {
+  private parsePatternPrimary(allowTyped = false): Pattern {
     const tok = this.peek();
 
     // The Rust borrow spellings (`ref x`, `ref mut x`) name a shape the
@@ -4724,6 +5056,24 @@ class Parser {
           nameSpan: tok.span,
           pattern: sub,
           span: mergeSpans(tok.span, sub.span),
+        };
+      }
+
+      // Typed binding: `c: Circle` in a match arm over a trait object — the
+      // downcast form. The colon is only a pattern grammar shape at the ARM
+      // positions (match arms, if let, while let): the plain `let` reads its
+      // annotation itself, so it never hands a colon to this loop. A typed
+      // binding is itself an atom (an or-alternative may be one), and its
+      // type expression stops at `=>` because the arrow starts no type.
+      if (allowTyped && this.at("Colon")) {
+        this.advance();
+        const ty = this.parseTypeExpr();
+        return {
+          kind: "TypedBindPat",
+          name: tok.text,
+          nameSpan: tok.span,
+          ty,
+          span: mergeSpans(tok.span, ty.span),
         };
       }
 

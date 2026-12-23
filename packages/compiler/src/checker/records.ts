@@ -32,6 +32,7 @@ import {
 import { Diagnostic, Span } from "../span.js";
 import {
   ArrayType,
+  ConstArgValue,
   DynType,
   EnumDef,
   EnumType,
@@ -201,8 +202,12 @@ export interface BuiltinCallInfo {
   // lowering turns each into the `rho_atomic_*` call the emit plan expands
   // into its one wasm atomic instruction).
   | "atomic_region_base"
+  | "atomic_load_i8"
+  | "atomic_load_i16"
   | "atomic_load_i32"
   | "atomic_load_i64"
+  | "atomic_store_i8"
+  | "atomic_store_i16"
   | "atomic_store_i32"
   | "atomic_store_i64"
   | "atomic_add_i32"
@@ -304,14 +309,19 @@ export interface BuiltinCallInfo {
   floatOp?: FloatMathOp | FloatClassOp;
   /** For simd / simd_load / simd_store: which SIMD intrinsic the call names. */
   simdOp?: SimdOp;
-  /** For simd / simd_load / simd_store: the lane family (4xf32 or 4xi32). */
+  /** For simd / simd_load / simd_store: the lane family (f32x4, i32x4, f64x2, i64x2, i16x8 or i8x16). */
   simdLanes?: SimdLanes;
   /**
-   * For the extract/replace SIMD ops: the compile-time lane index 0..3 (the
-   * argument was checked to be an integer literal at the surface; the wasm
-   * instruction carries it as an immediate).
+   * For the extract/replace SIMD ops: the compile-time lane index within the
+   * family's lane count (0..3, or 0..1 on f64x2/i64x2 — the argument was
+   * checked to be an integer literal at the surface; the wasm instruction
+   * carries it as an immediate).
    */
   simdLane?: number;
+  /** For the i8x16.shuffle method: the sixteen compile-time lane indices 0..31. */
+  simdShuffleLanes?: number[];
+  /** For the Bytes/byte-view extended loads: the sign/zero-extended 8-byte window shape. */
+  simdExt?: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u";
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
   simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
@@ -390,6 +400,13 @@ export interface GenericImplEntry {
   free: boolean[];
   /** The resolved concrete type at a fixed position (`impl List[i32]`'s `i32`). */
   fixed: (RhoType | undefined)[];
+  /**
+   * The folded constant at a fixed CONST position (`impl Mat[3, 2]`'s `3`),
+   * parallel to the params — `undefined` at every type position and at a
+   * free const position. A const position matches by value: the pattern
+   * fixes the argument tuple's constant exactly.
+   */
+  fixedConst?: (ConstArgValue | undefined)[];
 }
 
 /**
@@ -509,6 +526,16 @@ export interface DynVtableEntry {
    * and the box's release at frame end matches.
    */
   mutRecv?: boolean;
+  /**
+   * A `Self`-returning requirement: the trait object form of the result —
+   * the thunk calls the concrete method (whose `returnType` field names the
+   * CONCRETE answer), then boxes that answer into a fresh `dyn Trait` object
+   * and returns the box. `returnType` stays the concrete answer (the inner
+   * call's type and the box's payload layout); the DYN call site reads the
+   * boxed type from `DynMethodInfo.returnType`, which carries the trait's
+   * own `dyn Trait`.
+   */
+  boxesSelf?: boolean;
 }
 
 /**
@@ -522,6 +549,37 @@ export interface DynUpcastInfo {
   /** The concrete (heap) type of the upcast value. */
   srcType: RhoType;
   entries: DynVtableEntry[];
+}
+
+/**
+ * One re-box target of a dyn-to-dyn upcast (`d as dyn Super` where `d: dyn
+ * Sub`): the concrete type `T` the box may carry, with both vtables. The
+ * upcast site reads the box's +12 slot, compares it against each target's
+ * (Sub, T) vtable slot — claimed here, so the comparison is an identity —
+ * and on a match re-boxes the payload under the (Super, T) vtable. The
+ * fallback arm is `unreachable`: every `dyn Sub` box was built from one of
+ * these pairs, all known in this module.
+ */
+export interface DynReboxTarget {
+  /** The concrete type both vtables name. */
+  type: RhoType;
+  /** The (srcTrait, T) entries — the slot the incoming box carries. */
+  fromEntries: DynVtableEntry[];
+  /** The (dstTrait, T) entries — the re-boxed object's vtable. */
+  toEntries: DynVtableEntry[];
+}
+
+/**
+ * One dyn-to-dyn upcast site, recorded when the written trait of the target
+ * is a (transitive) supertrait of the source's. The lowerer emits the
+ * compare-and-re-box chain over `targets`.
+ */
+export interface DynReboxInfo {
+  /** The trait the incoming box was built for (`dyn Sub`). */
+  srcTrait: string;
+  /** The trait being upcast to (`dyn Super`) — a transitive supertrait. */
+  dstTrait: string;
+  targets: DynReboxTarget[];
 }
 
 /**
@@ -547,6 +605,16 @@ export interface DynMethodInfo {
    * call site then drops.
    */
   mutDispatch?: boolean;
+  /**
+   * A `Self`-returning requirement: the answer is the trait's own object
+   * form — the vtable entry's thunk calls the impl method and boxes the
+   * concrete answer — so the call's type is `dyn Trait` and the result is a
+   * fresh box, not the concrete value. This flag tells the lowerer the
+   * indirection returns a BOX whose payload layout rides the entry's
+   * concrete answer (both cross as one heap pointer, so the wasm ABI is
+   * unchanged).
+   */
+  boxesSelf?: boolean;
 }
 
 /**
@@ -693,6 +761,24 @@ export interface CheckResult {
   builtinCalls: Map<CallExpr, BuiltinCallInfo>;
   /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
   indexSites: Map<IndexExpr, BuiltinCallInfo>;
+  /**
+   * User index reads (`t[i]` through an `impl Index for T`): the synthesized
+   * `get` method call the lowerer lowers exactly as a written call.
+   */
+  userIndexCalls: Map<IndexExpr, CallExpr>;
+  /**
+   * User index writes (`t[i] = v` / compound): the synthesized `set` method
+   * call — argument list `[index, value]`, the compound form's value being
+   * the read-compute expression the checker assembled (its read is the
+   * impl's own synthesized `get` call).
+   */
+  userIndexAssignCalls: Map<AssignStmt, CallExpr>;
+  /**
+   * `as`/`as?` sites resolved to a project conversion: node -> the mangled
+   * conversion function (`T__from__S` for `as`, `T__tryFrom__S` answering the
+   * impl's `Result[T, E]` for `as?`) the lowerer calls with the operand.
+   */
+  castCalls: Map<CastExpr, string>;
   /** Labeled `break`/`continue` resolved to their target loop statement. */
   labelTargets: Map<BreakStmt | ContinueStmt, WhileStmt | LoopExpr | ForStmt>;
   /** The declared index binding of a `for i, v in items` header, when written. */
@@ -729,6 +815,8 @@ export interface CheckResult {
   boxedLocals: Map<LetStmt, StructDef>;
   /** Upcast sites (`expr as dyn Trait` and implicit flows into dyn positions). */
   dynUpcasts: Map<Expr, DynUpcastInfo>;
+  /** Dyn-to-dyn upcast sites (`d as dyn Super` over a supertrait chain). */
+  dynReboxes: Map<Expr, DynReboxInfo>;
   /** Method calls on `dyn Trait` receivers: vtable dispatch sites. */
   dynMethodCalls: Map<CallExpr, DynMethodInfo>;
   /**
@@ -916,6 +1004,19 @@ export type PatternInfo =
     }
   /** Bind the whole matched value to a name (owned reference for heap types). */
   | { kind: "bind"; name: string; type: RhoType }
+  /**
+   * A typed binding `c: Circle` over a `dyn Trait` scrutinee — the downcast
+   * form. `type` is the written concrete type (a heap struct or enum that
+   * implements the scrutinee's trait, proven at resolution); the arm matches
+   * when the box's vtable base slot is the (trait, concrete) pair's own slot
+   * — the compile-time identity the object carries — and the name then binds
+   * the payload as `type`. `entries` is the (trait, concrete) vtable the
+   * resolution materialized; the lowerer claims its slots and compares the
+   * box's stored base against them. A typed arm never proves coverage:
+   * impls outside the written set are always possible, so a catch-all arm
+   * stays required.
+   */
+  | { kind: "typedBind"; name: string; type: RhoType; traitName: string; entries: DynVtableEntry[] }
   /** Compare the matched value against a literal; binds nothing. */
   | {
       kind: "lit";
@@ -1098,6 +1199,15 @@ export interface ConstDef {
    * original inlining law, byte-for-byte).
    */
   value?: ConstValue;
+  /**
+   * The opt-in comptime family (`const NAME: T = comptime f(args);`): the
+   * initializer is one call the checker evaluates after every function body
+   * has checked, under the build's stated budgets. The value lands in the
+   * same `value` slot the aggregate family reads — the mention and pool
+   * paths are the aggregate family's, byte for byte. A refused evaluation
+   * is a compile error (E0240), so no value-less mention ever lowers.
+   */
+  comptime?: boolean;
   /**
    * The wasm tiers the declaration's `#[requires(...)]` contract states
    * (capabilities.ts carries the vocabulary). The checker's E0213 enforces

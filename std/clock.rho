@@ -38,6 +38,25 @@
 /// that imports this unit but never calls its functions carries no clock
 /// import at all (dead externs are eliminated like dead code).
 ///
+/// THE SLEEP. `sleep(ms)` is the one blocking call std carries: preview1's
+/// `poll_oneoff` with one monotonic clock subscription, declared HERE (the
+/// seam's third face — the raw address vocabulary is this unit's own, the
+/// same law std/stream and std/fs keep), the subscription and event
+/// records composed over a scratch buffer the call owns. The floor law:
+/// the call answers no earlier than its floor — the host's wait runs the
+/// full span `ms` names (negative and zero answer immediately, an
+/// oversaturated span waits the host's longest); nothing wakes it early.
+/// A conforming host answers the wait; its one refusal shape (the host
+/// bound the function but does not serve the wait) is the `IoError` the
+/// seam's every call answers, never a trap. The TIER: the wait is the
+/// wasi-poll tier, the third preview1 function set — a manifest built
+/// under a wasi setting below `full` refuses the declaration, and a host
+/// that binds no `poll_oneoff` refuses the module at instantiate
+/// (`RhoPollUnavailable`) naming the cure. A browser page cannot block
+/// its thread at all: there the refusal IS the answer, and the door that
+/// fits it is the language's `await` (the async seam) — a page program
+/// that needs to wait waits asynchronously, never by stopping the thread.
+///
 /// Deterministic behavior: every function is a thin, total read over the
 /// host pair (no allocation, no traps); the same readings always yield the
 /// same values and text.
@@ -49,7 +68,7 @@
 ///
 /// fn main() -> i32 {
 ///   // Instants compare only through the helpers, and the difference is
-///   // exact both ways: readings in hand come from atMs, no clock call.
+///   /// exact both ways: readings in hand come from atMs, no clock call.
 ///   let a = clock.atMs(1000.0);
 ///   let b = clock.atMs(2500.0);
 ///   println(clock.betweenMs(a, b));
@@ -58,6 +77,7 @@
 /// }
 /// ```
 
+import "io";
 import "math";
 import "time";
 
@@ -156,4 +176,87 @@ pub fn epochRfc3339(epochMilliseconds: i64) -> string {
   let seconds = math.divFloor(epochMilliseconds, 1000i64);
   let millis = (epochMilliseconds - seconds * 1000i64) as i32;
   time.formatRfc3339(seconds, millis)
+}
+
+// ------------------------------------------------------------ the wait --
+
+// The blocking wait, preview1's own signature: raw addresses (the
+// subscription table in, the event records out, the count cell written
+// through), so wasmtime binds it natively and every host shim is the same
+// one function over its own wait. The poll tier is the wait's alone —
+// `full` is the manifest setting that names it.
+extern "wasi_snapshot_preview1" fn poll_oneoff(in_ptr: i32, out_ptr: i32, nsubscriptions: i32, nevents_ptr: i32) -> i32;
+
+// The subscription record (48 bytes): userdata u64@0, the event tag u8@8
+// (1 = clock), clock_id u32@16, timeout u64@24 (nanoseconds), precision
+// u64@32, flags u16@40 (0 = relative). The event record (32 bytes):
+// userdata u64@0, errno u16@8, type u8@10. The clock ids: 0 real time,
+// 1 monotonic.
+
+/// Blocks the calling thread for at least `ms` milliseconds on the host's
+/// monotonic clock: preview1's `poll_oneoff` with one relative monotonic
+/// subscription, the records composed over a scratch buffer the call
+/// owns. Negative and zero answer immediately; a span past the clock's
+/// range waits the host's longest. The floor law: the call answers no
+/// earlier than its floor — the host's wait runs the span, nothing wakes
+/// it early. The one refusal shape (a host that bound the wait but does
+/// not serve it) is the seam's `IoError`, never a trap.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/clock";
+///
+/// fn main() -> i32 {
+///   // The floor law, read back over the monotonic clock: the span the
+///   /// wait ran is at least the span the call named.
+///   let start = clock.now();
+///   let waited = clock.sleep(20);
+///   let ran = clock.sinceMs(start);
+///   let answered = match waited {
+///     Result.Ok(_) => true,
+///     Result.Err(_) => false,
+///   };
+///   println("${answered} ${ran >= 20.0}");
+///   0
+/// }
+/// ```
+///
+/// Prints `true true` — the wait answered Ok and the measured span never
+/// dipped under its floor.
+pub fn sleep(ms: i64) -> Result[unit, io.IoError] {
+  // One scratch block carries the subscription, the event and the count
+  // cell: 48 + 32 + 8 bytes, the records the wait reads and writes. The
+  // addresses compose inline through raw_bytes_ptr (the seam's spelling
+  // discipline): the planner folds each one, so no address is held.
+  let mut s = io.buffer(88);
+  // The subscription: userdata 0, tag 1 (clock), clock_id 1 (monotonic),
+  // the span in nanoseconds, 1 ms precision, flags 0 (relative).
+  raw_store64(raw_bytes_ptr(s), 0i64);
+  raw_store8(raw_bytes_ptr(s) + 8, 1);
+  raw_store32(raw_bytes_ptr(s) + 16, 1);
+  // The span in nanoseconds: negative and zero wait nothing; past the
+  // nanosecond range (about 9.2e12 ms) the span saturates — the host's
+  // longest wait — before the multiply could wrap.
+  let ns = if ms <= 0 {
+    0i64
+  } else if ms > 9223372036i64 {
+    9223372036854775807i64
+  } else {
+    ms * 1000000i64
+  };
+  raw_store64(raw_bytes_ptr(s) + 24, ns);
+  raw_store64(raw_bytes_ptr(s) + 32, 1000000i64);
+  raw_store8(raw_bytes_ptr(s) + 40, 0);
+  raw_store8(raw_bytes_ptr(s) + 41, 0);
+  let err = poll_oneoff(raw_bytes_ptr(s), raw_bytes_ptr(s) + 48, 1, raw_bytes_ptr(s) + 80);
+  if err != 0 {
+    return Result.Err(io.ofErrno(err));
+  }
+  // The event record's errno u16@8, composed from its two bytes.
+  let evErr = raw_load8(raw_bytes_ptr(s) + 56) | raw_load8(raw_bytes_ptr(s) + 57) << 8;
+  if evErr != 0 {
+    return Result.Err(io.ofErrno(evErr));
+  }
+  Result.Ok(())
 }

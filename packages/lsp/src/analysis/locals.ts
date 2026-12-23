@@ -231,6 +231,24 @@ function collectPatternBindings(
       out.set(pattern.name, binding);
       return;
     }
+    case "TypedBindPat": {
+      // A downcast arm's binding: the resolved concrete type when the
+      // checker answered (the arm's PatternInfo carries it), otherwise the
+      // written spelling.
+      const resolved = info !== undefined && info.kind === "typedBind" ? info.type : undefined;
+      const binding: LocalBinding = {
+        kind: "pattern",
+        name: pattern.name,
+        nameSpan: pattern.nameSpan,
+        isMut: false,
+        typeText: resolved !== undefined ? formatRhoType(resolved) : "unknown",
+      };
+      if (resolved !== undefined) {
+        binding.resolvedType = resolved;
+      }
+      out.set(pattern.name, binding);
+      return;
+    }
     case "VariantPat": {
       // The resolved shape of the pattern: `fields` has one entry per payload
       // slot (multi-payload variants included); `binding` is the legacy
@@ -1408,6 +1426,12 @@ export function findAstContextWalk(module: Module, offset: number): AstContext |
         // type contexts. The associated members are declarations the same
         // way: the member's name is the identity every projection resolves
         // to. There is no body; the signature is everything.
+        // The supertrait list is a type position: `trait Shape: Described`'s
+        // names hover, define and rename like a bound's trait names.
+        for (const sup of item.supertraits ?? []) {
+          const inSuper = findContextInTypeExpr(sup, offset);
+          if (inSuper !== undefined) return inSuper;
+        }
         for (const member of item.assocTypes ?? []) {
           if (spanContainsInclusive(member.nameSpan, offset)) {
             return { kind: "assocMemberDecl", trait: item, memberName: member.name, memberNameSpan: member.nameSpan, family: "type" };
@@ -1432,6 +1456,12 @@ export function findAstContextWalk(module: Module, offset: number): AstContext |
           if (method.returnType !== undefined) {
             const inRet = findContextInTypeExpr(method.returnType, offset);
             if (inRet !== undefined) return inRet;
+          }
+          // A default body reads like any function body: the field access,
+          // struct literal and path contexts apply (the method hovers, defines
+          // and renames inside its own body the way an impl method's does).
+          if (method.body !== undefined) {
+            return findContextInBlock(method.body, offset);
           }
           return undefined;
         }

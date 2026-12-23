@@ -82,8 +82,9 @@ export const FREE_LIST_CLASSES = 32;
  * (an `i32.const` of the reserved address); std/atomic's `regionBase()`
  * wraps it. 4 KiB is the phase-1 size — an address space the deterministic
  * proofs and the follow-up lanes' coordination cells fit in with room to
- * spare; a data-parallel phase that wants more can grow the constant (and
- * nothing else) with the layout comment naming the change.
+ * spare — and the DEFAULT: a build whose chunks or cells outgrow it spells
+ * `EmitOptions.sharedRegionBytes` (the manifest's `shared-region-bytes`)
+ * and this constant answers nothing but the unspelled shape.
  */
 export const SHARED_REGION_BYTES = 4096;
 

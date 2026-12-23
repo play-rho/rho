@@ -360,22 +360,24 @@ describe("inline enums: the two-layout law", () => {
     await runMain(src, 82);
   });
 
-  it("collection elements and closure captures stay refused, naming the boxing alternative", () => {
-    const coll = compile(`
+  it("collection elements and closure captures ride the group law (the item-63 lift)", async () => {
+    // The old E0223 refusals turned into acceptance: an inline enum element
+    // rides the group array (one packed group per slot, no header, no RC
+    // word), and a captured inline enum packs its member words into the env
+    // object's capture span — both leak-free, both zero-allocation past the
+    // array's own shell.
+    await runMain(`
       fn main() -> i32 {
         let mut xs: Array[Option[i32]] = Array.new();
         xs.push(Option.Some(1));
-        0
-      }
-    `);
-    assert.equal(coll.ok, false, "an array of inline enums is refused");
-    const collDiag = coll.diagnostics.find((d) => d.code === "E0223");
-    assert.ok(collDiag !== undefined, "the refusal is E0223");
-    assert.match(collDiag.message, /inline enum/);
-    assert.match(collDiag.message, /box|struct|heap/i);
-
-    const cap = compile(`
-      fn main() -> i32 {
+        xs.push(Option.None);
+        let mut acc = 0;
+        for v in xs {
+          match v {
+            Option.Some(n) => { acc += n; }
+            Option.None => { acc += 100; }
+          }
+        }
         let held: Option[i32] = Option.Some(5);
         let f = fn() -> i32 {
           match held {
@@ -383,11 +385,9 @@ describe("inline enums: the two-layout law", () => {
             Option.None => 0,
           }
         };
-        f()
+        acc * 10 + f()
       }
-    `);
-    assert.equal(cap.ok, false, "a closure capture of an inline enum is refused");
-    assert.ok(cap.diagnostics.some((d) => d.code === "E0223"), "the capture refusal is E0223");
+    `, 1015);
   });
 
   it("a mixed-width payload keeps every word bit-exact", async () => {

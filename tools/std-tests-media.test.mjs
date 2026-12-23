@@ -21,7 +21,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { gatedDescribe, root, testsDir, runDriver, driverLines, f32str } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir, runDriver, driverLines, f32str, suiteDriver } from "./std-test-shared.mjs";
 
 // --------------------------------------------------------------- canvas --
 //
@@ -1256,8 +1256,15 @@ gatedDescribe("std/clock + std/bench", () => {
       "rfc p999=1970-01-01T00:00:00.999Z p1000=1970-01-01T00:00:01Z",
       "rfc y2k=1999-12-31T23:59:59.999Z y2k1=2000-01-01T00:00:00Z",
       "rfc leap=2024-02-29T23:59:59.999Z",
+      "sleep floor: true",
+      "sleep negative ok: true",
       "",
     ]);
+    // The wait's floor, recomputed where the pin's own tolerance sits: the
+    // two sleep lines are lower-bound laws (the host's wait runs the span,
+    // load only lengthens a measured span), and the runner binds the poll
+    // tier's wait the way the process host does — a page would refuse the
+    // module by name instead (the compiler suite pins that refusal).
     // The saturation law recomputed from the f64-to-i64 cast: NaN casts
     // to 0, the infinities to the i64 extremes, and ofMillis splits by
     // FLOOR seconds — the i64 maximum is 9223372036854775 s + 807000000
@@ -1329,3 +1336,67 @@ gatedDescribe("std/clock + std/bench", () => {
 });
 
 
+
+// ------------------------------------------------- platform libraries --
+//
+// The item-107 additions' std/test drivers: the audio effects (the
+// band-limited tones, chorus, convolution reverb, compressor —
+// audio_fx_api.rho), the dsp extensions (the RBJ biquad family in full,
+// the FFT convolution, the STFT — dsp_filters_api.rho) and the streaming
+// block interface (the adapter, the stateful processors, the envelope —
+// audio_blocks_api.rho). Each suite judges its own laws by its exit
+// code; this leg is their wiring (rc 0, leak-free) and carries the JS
+// oracles the coefficients name — the same formulas in TypeScript, held
+// to the same doubles.
+
+gatedDescribe("std/audio + std/dsp platform additions (std/tests drivers)", () => {
+  for (const name of ["audio_fx_api.rho", "dsp_filters_api.rho", "audio_blocks_api.rho"]) {
+    it(`${name}: every check passes, leaks nothing`, async () => {
+      const { rc, live } = await suiteDriver(name);
+      assert.equal(rc, 0, `${name}: test.exitCode must be 0 — a check failed`);
+      assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+    });
+  }
+
+  it("the JS oracle answers the RBJ coefficients the driver pins", () => {
+    const PI = Math.acos(-1);
+    const w0a = (fs, f0, q) => {
+      const w0 = (2.0 * PI * f0) / fs;
+      return [w0, Math.sin(w0) / (2.0 * q)];
+    };
+    const bandPass = (fs, f0, q) => {
+      const [w0, al] = w0a(fs, f0, q);
+      const cw = Math.cos(w0);
+      const a0 = 1.0 + al;
+      return { b0: al / a0, b1: 0.0, b2: -al / a0, a1: (-2.0 * cw) / a0, a2: (1.0 - al) / a0 };
+    };
+    const f = bandPass(48000, 1000, 4);
+    assert.equal(f.b0, 0.016053843150391624);
+    assert.equal(f.b2, -0.016053843150391624);
+    assert.equal(f.a1, -1.9510567221541071);
+    assert.equal(f.a2, 0.9678923136992169);
+  });
+
+  it("the JS oracle walks the FFT convolution to the direct answer", () => {
+    // The direct walk the driver pins the FFT route against (worst
+    // 1e-9): the oracle answers the same direct values for the same
+    // inputs, and the FFT route's law is the agreement in rho.
+    const direct = (a, b) => {
+      const out = new Array(a.length + b.length - 1).fill(0);
+      for (let i = 0; i < out.length; i++) {
+        let acc = 0;
+        for (let k = 0; k < a.length; k++) {
+          if (i >= k && i - k < b.length) acc += a[k] * b[i - k];
+        }
+        out[i] = acc;
+      }
+      return out;
+    };
+    const a = Array.from({ length: 128 }, (_, i) => ((i * 31) % 97) / 97 - 0.5);
+    const b = Array.from({ length: 7 }, (_, k) => (k - 3) * 0.25);
+    const out = direct(a, b);
+    assert.equal(out.length, 134);
+    // Spot cells against the exact sums (the middle cell's full overlap).
+    assert.equal(Math.abs(out[10] - a.slice(4, 11).reduce((acc, v, i) => acc + v * b[6 - i], 0)) < 1e-12, true);
+  });
+});

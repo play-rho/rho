@@ -258,7 +258,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
   it("a cast to a non-numeric type names both types and the cast law", () => {
     expectExact(
       "fn main() -> i32 { let x = 1 as Option[i32]; 0 }",
-      "cannot cast 'i32' to 'Option[i32]': casts are only defined between numeric types and char/byte",
+      "cannot cast 'i32' to 'Option[i32]': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[i32] for Option[i32]' with a 'from' method ('s as Option[i32]'), or through 'impl TryFrom[i32] for Option[i32]' when it can fail ('s as? Option[i32]')",
       "E0200",
     );
   });
@@ -489,7 +489,7 @@ describe("corpus: multi-file imports", () => {
     const hit = findDiag(project.result.diagnostics, [
       "import 'geom/vec' is ambiguous",
       "resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'",
-      "an import must resolve to exactly one module",
+      "a module binding must resolve to exactly one module",
     ]);
     assert.equal(hit.code, "E0212");
   });
@@ -1376,15 +1376,19 @@ describe("corpus: the structured diagnostic fields", () => {
   });
 
   it("a parser refusal carries its help footer and the CLI shape prints it", () => {
-    const source = "trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { 0 }";
+    // The reserved-word pin (the trait default body, this footer's previous
+    // sample, joined the language with the trait system): the refusal names
+    // the word's future construct, and the rendered CLI shape carries the
+    // help line.
+    const source = "fn main() -> i32 { let await = 1; return 0; }";
     const result = check(source);
     assert.equal(result.ok, false);
     const hit = result.diagnostics[0]!;
     assert.equal(hit.code, "E0100");
-    assert.ok(hit.message.startsWith("a trait method cannot carry a default body yet"), hit.message);
-    assert.ok(hit.help !== undefined && hit.help.includes("impl T for X"), hit.help);
+    assert.ok(hit.message.startsWith("'await' is a reserved word"), hit.message);
+    assert.ok(hit.help !== undefined && hit.help.includes("'await' expression"), hit.help);
     const rendered = formatDiagnostic(source, hit, "main.rho");
-    assert.match(rendered, /help: declare the requirement bare/);
+    assert.match(rendered, /help: /);
   });
 
   it("the E0213 refusal carries the features-list help footer", () => {

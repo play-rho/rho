@@ -100,6 +100,7 @@
  * disk is the resolver callback's job (CLI / LSP provide it).
  */
 
+import { generateLinkDepSurface, type LinkDependency, type LinkDepSurface } from "./linkdeps.js";
 import {
   BlockExpr,
   DestructurePattern,
@@ -115,6 +116,8 @@ import {
   StructLitExpr,
   TraitDecl,
   TypeExpr,
+  UseDecl,
+  useDeclPath,
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
@@ -122,7 +125,7 @@ import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintO
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { attributesSelect, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
@@ -166,6 +169,18 @@ export interface ProjectOptions {
   resolve?: (path: string, importingFile: string) => string | LocatedSource | ResolvedModule | null;
   /** Observe each import encountered: the importing file and the path as written. */
   onPath?: (importingFile: string, path: string) => void;
+  /**
+   * The binary dependencies the build links through the doors (the link
+   * slices' consumer path): each names a precompiled `*.wasm` whose own
+   * `rho_abi` section spells the surface. An import whose path names one
+   * binds the SYNTHESIZED surface module (generateLinkDepSurface's externs
+   * under the `rho.link.<name>` import key) — the consumer's calls
+   * type-check against the signatures the dependency shipped and lower to
+   * imports of its `$name` doors; the CLI prunes the dependency module to
+   * the doors the program reaches before anything ships. The compile
+   * receives bytes and reports the door surface — no file IO here.
+   */
+  linkDeps?: LinkDependency[];
   /**
    * The project's dependency scopes, as resolved from the rho.toml manifests
    * by the host (the CLI and the LSP read and validate them; this driver only
@@ -323,6 +338,14 @@ export interface ProjectModuleInfo {
 export interface ResolvedModuleFile {
   path: string;
   source: string;
+  /**
+   * The wasm import fields a synthesized module's externs bind (extern rho
+   * name -> field): the link dependencies' surface module spells its
+   * `$name` doors this way — the same channel the WASI shims' plain names
+   * ride. Absent for every real file, whose externs bind under their
+   * declared names.
+   */
+  externWasmFields?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -404,6 +427,8 @@ export interface ProjectCheck {
 }
 
 const MODULE_EXT = ".rho";
+
+export type { LinkDependency } from "./linkdeps.js";
 
 /** Keywords: a module stem must not be one, or `stem.item` cannot parse. */
 const KEYWORD_MODULE_NAMES = new Set([
@@ -549,12 +574,32 @@ interface LoaderState {
    */
   projectScopes: ProjectScope[];
   /**
+   * The link dependencies' synthesized surfaces, by dependency name: built
+   * once (the dep's section is the truth), bound by every import that names
+   * the dependency, and loaded as one virtual module per dependency.
+   */
+  linkDepSurfaces: Map<string, LinkDepSurface>;
+  /**
+   * The generic items each link dependency offers over the link, by the
+   * VIRTUAL MODULE's internal name — the inventory the checker's
+   * unknown-name diagnostics consult for the E0241 refusal (an unlisted
+   * instantiation names the two fixes instead of a plain undefined name).
+   */
+  linkDepGenericItems: Map<string, string[]>;
+  /**
    * The build's enabled feature set (the `[build].features` list, the
    * deprecated `simd` alias folded; the default surface when the build
    * spells neither). The selection law reads it: `#[cfg]` attributes select
    * against it, `#![requires]` module contracts check against it.
    */
   features: readonly string[];
+  /**
+   * The build's target (the `[host].target` name; `wasm` when the build
+   * spells none). The selection law reads it: `#[cfg(target(name))]`
+   * attributes select against it, and the target-arm fallback law (E0238)
+   * names it in the refusal.
+   */
+  target: string;
   /**
    * The `#[cfg]`-dropped names, keyed by the merged name a use spells (the
    * module prefix applied) -> the variant spelling that names the drop. The
@@ -653,7 +698,10 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
         root: normalizeScopeDir(dep.root),
       })),
     })),
+    linkDepSurfaces: new Map(),
+    linkDepGenericItems: new Map(),
     features: enabledFeatures(options.build),
+    target: buildTarget(options.build),
     cfgDropped: new Map<string, string>(),
   };
 
@@ -798,6 +846,16 @@ function loadModuleFile(
   const base = nextBase(state);
 
   const parsed = parse(source);
+  // A synthesized module's extern fields (the link dependencies' `$name`
+  // doors): the source spells legal rho identifiers, the wasm field rides
+  // this map — the same loader-set channel the WASI shims' plain names use.
+  if (file.externWasmFields !== undefined) {
+    for (const item of parsed.module.items) {
+      if (item.kind !== "ExternDecl") continue;
+      const field = file.externWasmFields.get(item.name);
+      if (field !== undefined) item.wasmName = field;
+    }
+  }
   for (const diag of parsed.diagnostics) {
     state.diagnostics.push(shiftDiagnostic(diag, base));
   }
@@ -871,21 +929,43 @@ function loadModuleFile(
   // collision law reads it: a second import binding the same name to a
   // DIFFERENT module is one error naming both lines and the `as` fix.
   const bound = new Map<string, { module: string; decl: ImportDecl }>();
+  /** The module bindings this file spelled `use` — the diagnostics name the spelling they were written in. */
+  const useSpellings = new Set<ImportDecl>();
 
   /** The 1-based line of a composite span inside THIS file's own source. */
   const lineOf = (span: Span): number =>
     source.slice(0, Math.max(0, Math.min(source.length, span.start - base))).split("\n").length;
 
+  /** How a declaration quotes itself in diagnostics: the spelling the file wrote. */
+  const declPath = (decl: ImportDecl): string => (useSpellings.has(decl) ? decl.path.split("/").join(".") : decl.path);
+
   for (const item of ast.items) {
-    if (item.kind !== "ImportDecl") continue;
-    const decl = item;
+    // Both module-binding spellings resolve through this one loop: the
+    // quoted `import "a/b/c"` and the dotted `use a.b.c` (the segments
+    // joined with `/` name the same candidates, and every law below —
+    // validation, ambiguity, cycles, collisions — answers once for both).
+    if (item.kind !== "ImportDecl" && item.kind !== "UseDecl") continue;
+    let decl: ImportDecl;
+    if (item.kind === "UseDecl") {
+      if (item.segments.length === 0) continue; // the parser already refused the empty path
+      decl = {
+        kind: "ImportDecl",
+        path: useDeclPath(item),
+        span: item.span,
+        ...(item.attributes !== undefined ? { attributes: item.attributes } : {}),
+        ...(item.alias !== undefined ? { alias: item.alias, aliasSpan: item.aliasSpan } : {}),
+      };
+      useSpellings.add(decl);
+    } else {
+      decl = item;
+    }
     // The build's selection law: a cfg'd-out import never resolves, never
     // loads, and never binds — the module is not part of this build. The
     // binding's name joins the dropped table so a qualified use of one of
     // the module's names is the ordinary undefined-name error naming the
     // variant, not a forgotten-import guess.
-    if (!attributesSelect(decl.attributes, state.features)) {
-      const variant = firstFailingCfg(decl.attributes, state.features);
+    if (!attributesSelect(decl.attributes, state.features, state.target)) {
+      const variant = firstFailingCfg(decl.attributes, state.features, state.target);
       if (variant !== undefined) state.cfgDropped.set(decl.alias ?? stemOf(decl.path), variant);
       continue;
     }
@@ -905,6 +985,57 @@ function loadModuleFile(
     const invalid = validateImportPath(decl.path);
     if (invalid !== undefined) {
       errorAt(state.diagnostics, invalid, decl.span);
+      continue;
+    }
+
+    // The link dependencies: an import whose path names a binary dependency
+    // binds the dependency's synthesized surface module — no candidates, no
+    // resolver. The surface is built once from the dep's own section; its
+    // generic items join the checker's E0241 inventory.
+    const linkDep = state.options.linkDeps?.find((d) => d.name === decl.path);
+    if (linkDep !== undefined) {
+      let surface = state.linkDepSurfaces.get(linkDep.name);
+      if (surface === undefined) {
+        const generated = generateLinkDepSurface(linkDep);
+        if (generated === undefined) {
+          errorAt(
+            state.diagnostics,
+            `the binary dependency '${linkDep.name}' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'`,
+            decl.span,
+            "E0241",
+          );
+          fileScope.failedImports.add(localName);
+          continue;
+        }
+        surface = generated;
+        state.linkDepSurfaces.set(linkDep.name, surface);
+      }
+      const entryPath = `linkdep:${linkDep.name}`;
+      const child = loadModule(
+        state,
+        linkDep.name,
+        entryPath,
+        [{ path: `<${linkDep.name} link surface>`, source: surface.source, externWasmFields: surface.externWasmFields }],
+        decl,
+        role.rootImportSpan ?? decl.span,
+      );
+      if (child === undefined) continue;
+      if (surface.genericItems.length > 0) {
+        state.linkDepGenericItems.set(child.name, surface.genericItems);
+      }
+      const earlier = bound.get(localName);
+      if (earlier !== undefined && earlier.module !== child.name) {
+        errorAt(
+          state.diagnostics,
+          `two imports of this file both bind the module name '${localName}' (line ${lineOf(earlier.decl.span)} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example import "${decl.path}" as ${localName}2;`,
+          decl.span,
+        );
+        fileScope.failedImports.add(localName);
+        continue;
+      }
+      fileScope.imports.set(localName, child.name);
+      importInfo.module = child.name;
+      if (earlier === undefined) bound.set(localName, { module: child.name, decl });
       continue;
     }
 
@@ -932,7 +1063,7 @@ function loadModuleFile(
       if (RESERVED_MODULE_NAMES.has(decl.alias)) {
         errorAt(
           state.diagnostics,
-          `import '${decl.path}': module alias '${decl.alias}' is reserved; choose another name`,
+          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module alias '${decl.alias}' is reserved; choose another name`,
           decl.aliasSpan ?? decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -950,7 +1081,7 @@ function loadModuleFile(
       if (itemKind !== undefined) {
         errorAt(
           state.diagnostics,
-          `import '${decl.path}': alias '${decl.alias}' collides with a top-level ${itemKind} of this file; choose another name`,
+          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': alias '${decl.alias}' collides with a top-level ${itemKind} of this file; choose another name`,
           decl.aliasSpan ?? decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -961,7 +1092,7 @@ function loadModuleFile(
       if (!isValidModuleName(moduleName)) {
         errorAt(
           state.diagnostics,
-          `import '${decl.path}': module names come from the path's last segment, and '${moduleName}' is not a valid identifier; name the module with 'as' — for example import "${decl.path}" as vector`,
+          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module names come from the path's last segment, and '${moduleName}' is not a valid identifier; name the module with 'as' — for example ${useSpellings.has(decl) ? `use ${declPath(decl)} as vector` : `import "${decl.path}" as vector`}`,
           decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -970,7 +1101,7 @@ function loadModuleFile(
       if (RESERVED_MODULE_NAMES.has(moduleName)) {
         errorAt(
           state.diagnostics,
-          `import '${decl.path}': module name '${moduleName}' is reserved; rename the module`,
+          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module name '${moduleName}' is reserved; rename the module`,
           decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -983,7 +1114,7 @@ function loadModuleFile(
       if (scope.types.has(moduleName) || scope.traits.has(moduleName)) {
         errorAt(
           state.diagnostics,
-          `import '${decl.path}': module name '${moduleName}' collides with a top-level ${scope.types.has(moduleName) ? "type" : "trait"} of this file — a name cannot be both a module and a type; import it under an alias — for example import "${decl.path}" as ${moduleName}Mod`,
+          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module name '${moduleName}' collides with a top-level ${scope.types.has(moduleName) ? "type" : "trait"} of this file — a name cannot be both a module and a type; bind it under an alias — for example ${useSpellings.has(decl) ? `use ${declPath(decl)} as ${moduleName}Mod` : `import "${decl.path}" as ${moduleName}Mod`}`,
           decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -1149,7 +1280,7 @@ function loadModuleFile(
           : answers.map((a) => `'${a.display}'`).join(", ");
       errorAt(
         state.diagnostics,
-        `import '${decl.path}' is ambiguous: it resolves to ${named}; an import must resolve to exactly one module`,
+        `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}' is ambiguous: it resolves to ${named}; a module binding must resolve to exactly one module`,
         decl.span,
         "E0212",
       );
@@ -1186,7 +1317,7 @@ function loadModuleFile(
             : "imports resolve against the importing file's directory";
       errorAt(
         state.diagnostics,
-        `cannot resolve import '${decl.path}'; tried '${shapeCandidates.join(
+        `cannot resolve ${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}'; tried '${shapeCandidates.join(
           "', '",
         )}': ${where}`,
         decl.span,
@@ -1219,7 +1350,7 @@ function loadModuleFile(
         state.diagnostics,
         `two imports of this file both bind the module name '${localName}' (line ${lineOf(
           earlier.decl.span,
-        )} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example import "${decl.path}" as ${localName}2;`,
+        )} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example ${useSpellings.has(decl) ? `use ${declPath(decl)} as ${localName}2;` : `import "${decl.path}" as ${localName}2;`}`,
         decl.span,
       );
       fileScope.failedImports.add(localName);
@@ -1415,7 +1546,7 @@ function rewriteModule(
   };
   const out: Item[] = [];
   for (const item of items) {
-    if (item.kind === "ImportDecl") continue; // consumed by the loader
+    if (item.kind === "ImportDecl" || item.kind === "UseDecl") continue; // consumed by the loader
     if (item.kind === "FnDecl") {
       // rewriteFnDecl applies the mangled name (and skips it for methods).
       rewriteFnDecl(item, ctx, false);
@@ -1509,9 +1640,22 @@ function rewriteQualifiedHead(name: string, ctx: RewriteContext): string {
 }
 
 function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
+  // The supertrait list is a type position: an own-module trait gains the
+  // module prefix, a qualified one resolves through the import map — the
+  // same walk an impl header's trait name takes.
+  for (const sup of decl.supertraits ?? []) rewriteTypeExpr(sup, ctx);
   for (const method of decl.methods) {
     for (const param of method.params) rewriteTypeExpr(param.type, ctx);
     if (method.returnType !== undefined) rewriteTypeExpr(method.returnType, ctx);
+    // A default body rewrites in the trait's own module scope: its bare
+    // value names (the module's own functions and constants) gain the prefix
+    // and its type names the type walk takes, so the body the impl inherits
+    // reads absolute names the merged checker resolves anywhere.
+    if (method.body !== undefined) {
+      const shadowed = new Set<string>();
+      for (const param of method.params) shadowed.add(param.name);
+      rewriteBlock(method.body, ctx, shadowed);
+    }
   }
 }
 
@@ -1602,6 +1746,9 @@ function patternBindSpans(pattern: Pattern, into: Map<string, Span>): void {
   switch (pattern.kind) {
     case "IdentPat":
       if (!into.has(pattern.name)) into.set(pattern.name, pattern.span);
+      return;
+    case "TypedBindPat":
+      if (!into.has(pattern.name)) into.set(pattern.name, pattern.nameSpan);
       return;
     case "VariantPat":
       for (const field of pattern.fields) patternBindSpans(field, into);
@@ -1760,6 +1907,7 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
 function patternBinds(pattern: Pattern, into: Set<string>): void {
   switch (pattern.kind) {
     case "IdentPat":
+    case "TypedBindPat":
       into.add(pattern.name);
       return;
     case "VariantPat":
@@ -1887,6 +2035,13 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteBlock(expr.body, ctx, inner);
       return;
     }
+    case "ComptimeExpr":
+      // The comptime prefix's operand is an ordinary expression position:
+      // the wrapped call's callee and arguments rewrite like any call's, or
+      // the merged checker sees the unrewritten names and reports them
+      // undefined.
+      rewriteExpr(expr.expr, ctx, shadowed);
+      return;
     case "InterpStringExpr":
       for (const part of expr.parts) {
         if (part.kind === "expr") rewriteExpr(part.expr, ctx, shadowed);
@@ -1935,8 +2090,15 @@ function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Se
   if (expr.base !== undefined) rewriteExpr(expr.base, ctx, shadowed);
 }
 
-/** Rewrite a pattern's enum references (module-qualified or own-module). */
+/** Rewrite a pattern's enum and type references (module-qualified or own-module). */
 function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
+  if (pattern.kind === "TypedBindPat") {
+    // The downcast arm's written type is a type position: an own-module
+    // type gains the module prefix, a qualified one resolves through the
+    // import map — the same walk an annotation takes.
+    rewriteTypeExpr(pattern.ty, ctx);
+    return;
+  }
   if (pattern.kind !== "VariantPat") return;
   if (pattern.enumName !== undefined) {
     if (pattern.enumName.includes(".")) {
@@ -2117,8 +2279,33 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
    * own header law then refuses it at the checker with its usual voice.
    */
   const droppedTypeNames = new Set<string>();
+  /**
+   * The target-arm bookkeeping, per module: the names whose declarations
+   * carry a `cfg(target(…))` selection (the arm groups the fallback law
+   * checks), whether any declaration of the name SURVIVED selection, and
+   * whether the load-time duplicate law already dropped the name (E0200
+   * refused the build; the coverage refusal would only cascade). One entry
+   * per module record.
+   */
+  const armGroups = new Map<ModuleRecord, { armed: Map<string, { span: Span; targets: string[] }>; kept: Set<string>; dupDropped: Set<string> }>();
   /** Per-file selection results, resolved after every file has selected. */
   const plans: Array<{ info: ProjectModuleInfo; mod: ModuleScope; file: FileScope; kept: Item[] }> = [];
+  const armGroupOf = (record: ModuleRecord) => {
+    let g = armGroups.get(record);
+    if (g === undefined) {
+      g = { armed: new Map(), kept: new Set(), dupDropped: new Set() };
+      armGroups.set(record, g);
+    }
+    return g;
+  };
+  /** The target names one attribute run's `cfg(target(…))` selections spell. */
+  const targetArmsOf = (attrs: ImportDecl["attributes"]): string[] => {
+    const out: string[] = [];
+    for (const attr of attrs ?? []) {
+      if (attr.attr === "cfg" && attr.isTarget === true && !out.includes(attr.name)) out.push(attr.name);
+    }
+    return out;
+  };
   for (const info of state.order) {
     const record = state.moduleOf.get(info)!;
     const mod = record.scope;
@@ -2157,12 +2344,16 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
     }
     const kept: Item[] = [];
     const drops = state.duplicateNames.get(info);
+    const arms = armGroupOf(record);
     for (const item of info.ast.items) {
       // A cross-file duplicate (E0200 named both files at load time) never
       // reaches the merge: the earlier file's declaration is the namespace's.
       if (drops !== undefined) {
         const name = selectionItemName(item);
-        if (name !== undefined && drops.has(name)) continue;
+        if (name !== undefined && drops.has(name)) {
+          arms.dupDropped.add(name);
+          continue;
+        }
       }
       // The root file owns the entry point; a module's main is a diagnostic
       // and is dropped so the root's main stays the program's main.
@@ -2178,7 +2369,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         // resolution spells a miss) before the block disappears. An ext
         // block selects the same way — its methods join the type's surface
         // exactly like an impl's.
-        const implVariant = firstFailingCfg(item.attributes, state.features);
+        const implVariant = firstFailingCfg(item.attributes, state.features, state.target);
         if (implVariant !== undefined) {
           if (target !== undefined) {
             for (const method of item.methods) {
@@ -2191,14 +2382,29 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         // variant of `Type.method`.
         const keptMethods: FnDecl[] = [];
         for (const method of item.methods) {
-          if (!attributesSelect(method.attributes, state.features)) {
-            const variant = firstFailingCfg(method.attributes, state.features);
+          if (!attributesSelect(method.attributes, state.features, state.target)) {
+            const variant = firstFailingCfg(method.attributes, state.features, state.target);
             if (variant !== undefined && target !== undefined) {
               state.cfgDropped.set(`${mod.prefix}${target}.${method.name}`, variant);
             }
             continue;
           }
           keptMethods.push(method);
+        }
+        // The target-arm groups of a KEPT impl: every surviving method's key
+        // closes its group (an unconditional method is the fallback a group
+        // needs), and an armed method's spelled targets name the group.
+        if (target !== undefined) {
+          for (const method of keptMethods) {
+            const key = `${mod.prefix}${target}.${method.name}`;
+            const methodArms = targetArmsOf(method.attributes);
+            if (methodArms.length > 0) {
+              const entry = arms.armed.get(key) ?? { span: method.nameSpan, targets: [] };
+              entry.targets = [...new Set([...entry.targets, ...methodArms])];
+              arms.armed.set(key, entry);
+            }
+            arms.kept.add(key);
+          }
         }
         item.methods = keptMethods;
         kept.push(item);
@@ -2208,8 +2414,8 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
       // name — dropped before anything type-checks (its body never checks),
       // with the name joining the dropped table so a use is the ordinary
       // undefined-name error naming the variant.
-      if (!attributesSelect(item.attributes, state.features)) {
-        const variant = firstFailingCfg(item.attributes, state.features);
+      if (!attributesSelect(item.attributes, state.features, state.target)) {
+        const variant = firstFailingCfg(item.attributes, state.features, state.target);
         const name = selectionItemName(item);
         if (variant !== undefined && name !== undefined) {
           state.cfgDropped.set(mod.prefix + name, variant);
@@ -2217,11 +2423,49 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
             droppedTypeNames.add(mod.prefix + name);
           }
         }
+        // A target-armed declaration that dropped joins its name's group:
+        // the coverage law asks after it once every file has selected.
+        const itemArms = targetArmsOf(item.attributes);
+        if (itemArms.length > 0 && name !== undefined) {
+          const entry = arms.armed.get(name) ?? { span: topLevelNameSpan(item) ?? item.span, targets: [] };
+          entry.targets = [...new Set([...entry.targets, ...itemArms])];
+          arms.armed.set(name, entry);
+        }
         continue;
+      }
+      // A surviving declaration closes its name's target-arm group: one kept
+      // declaration — an armed arm or an unconditional fallback — means the
+      // build's target is served.
+      const itemArms2 = targetArmsOf(item.attributes);
+      const keptName = selectionItemName(item);
+      if (keptName !== undefined) {
+        if (itemArms2.length > 0) {
+          const entry = arms.armed.get(keptName) ?? { span: topLevelNameSpan(item) ?? item.span, targets: [] };
+          entry.targets = [...new Set([...entry.targets, ...itemArms2])];
+          arms.armed.set(keptName, entry);
+        }
+        arms.kept.add(keptName);
       }
       kept.push(item);
     }
     plans.push({ info, mod, file, kept });
+  }
+  // The target-arm coverage law: every name armed with `cfg(target(…))`
+  // declarations keeps at least one arm under this build's target, or an
+  // unconditional fallback, or the build refuses by name — silently
+  // compiling a target group to nothing would leave every use of the name
+  // the dropped-variant error, and the program would not know which target
+  // its build failed to serve.
+  for (const [record, group] of armGroups) {
+    for (const [name, entry] of group.armed) {
+      if (group.kept.has(name) || group.dupDropped.has(name)) continue;
+      errorAt(
+        state.diagnostics,
+        `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${state.target}' — add an unconditional fallback declaration, or an arm for target '${state.target}' (the manifest's [host].target names the build's target)`,
+        entry.span,
+        "E0238",
+      );
+    }
   }
   // The impl-orphan pass, after every file has selected: an impl whose
   // TARGET type this build dropped is part of the dropped variant — its
@@ -2433,24 +2677,25 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       coreRanges.push({ start: info.base, end: info.base + info.source.length });
     }
   }
-  // The WASI seam's reach: the two std files whose sources declare
-  // preview1's fd and path functions (the WASI seam's host surface). The
-  // checker resolves the raw bootstrap vocabulary at these sites too, so
-  // the seam units compose iovecs and result cells over their own scratch
-  // buffers. Only those two names, only under a std root: a user file of
-  // the same basename resolves nothing raw.
+  // The WASI seam's reach: the std files whose sources declare preview1's
+  // fd and path functions (the WASI seam's host surface) and the blocking
+  // wait's own unit. The checker resolves the raw bootstrap vocabulary at
+  // these sites too, so the seam units compose iovecs, subscription and
+  // event records and result cells over their own scratch buffers. Only
+  // those names, only under a std root: a user file of the same basename
+  // resolves nothing raw.
   const seamRanges: { start: number; end: number }[] = [];
   if (stdRoots.length > 0) {
     for (const info of state.order) {
-      // The two seam file names, under a directory the std root names —
+      // The seam file names, under a directory the std root names —
       // matched by SUFFIX so the display spelling's shape (absolute,
       // relative, or through a node_modules symlink) cannot hide the file:
       // the roots normalize to their own basename, and the file must carry
       // `std/<name>.rho` as its tail. A user file of the same basename
       // under a `std`-named folder of its own resolves nothing raw — the
-      // seam law's reach is the std tree's two seam units.
+      // seam law's reach is the std tree's four seam units.
       const p = info.path.replace(/\\/g, "/");
-      const seamFile = p.endsWith("/stream.rho") || p.endsWith("/fs.rho")
+      const seamFile = p.endsWith("/stream.rho") || p.endsWith("/fs.rho") || p.endsWith("/clock.rho") || p.endsWith("/net.rho")
         ? p.slice(p.lastIndexOf("/") + 1)
         : undefined;
       if (seamFile === undefined) continue;
@@ -2473,6 +2718,15 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     // library flag (a library's main has no `_start` wrapper to refuse).
     ...(options.build?.host?.wasi !== undefined ? { hostWasi: options.build.host.wasi } : {}),
     ...(options.build?.library === true ? { libraryBuild: true } : {}),
+    // The comptime budgets: the build's `[build.comptime]` ceilings, handed
+    // to the checker whose drain runs the evaluations.
+    ...(options.build?.comptime !== undefined ? { comptime: options.build.comptime } : {}),
+    ...(options.build?.libInstantiate !== undefined ? { libInstantiate: options.build.libInstantiate } : {}),
+    ...(state.linkDepGenericItems.size > 0 ? { linkDepGenericItems: state.linkDepGenericItems } : {}),
+    // The flat-boundary policy: `[abi] canonical = "flat"` lifts the
+    // inline-group refusal at the export/extern signatures, and the flat
+    // thunks the compile injects carry the wire.
+    ...(options.build?.canonical === "flat" ? { canonicalFlat: true } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

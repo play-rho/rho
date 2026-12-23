@@ -39,7 +39,7 @@ fn paintedFrame() -> webcodecs.VideoFrame {
     i += 1;
   }
   match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
-    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0 },
+    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },
     Result.Ok(f) => f,
   }
 }
@@ -53,7 +53,7 @@ fn orphanFrame() -> webcodecs.VideoFrame {
     Result.Ok(pool) => pool,
   };
   match p.acquire() {
-    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0 },
+    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },
     Result.Ok(f) => f,
   }
 }
@@ -543,6 +543,12 @@ fn main() -> i32 {
   let c1ok = chunks[1].data == expectedChunk(1, false, 64, 48);
   let c2ok = chunks[2].data == expectedChunk(2, false, 64, 48);
   println("flush3 eq ${c0ok}${c1ok}${c2ok} c0 ${chunkFields(chunks[0])} c1 ${chunkFields(chunks[1])} c2 ${chunkFields(chunks[2])}");
+  // THE CHUNK'S TIMESTAMP: the recording's own metadata read back whole —
+  // the fixture carries 0 / 33333 / 66666 (one 30fps frame step), and a
+  // recording that named none answers 0.
+  println(
+    "chunks ts ${chunks[0].timestampUs()} ${chunks[1].timestampUs()} ${chunks[2].timestampUs()}",
+  );
   let again = match enc.flush() {
     Result.Err(_) => return 1,
     Result.Ok(cs) => cs,
@@ -594,6 +600,139 @@ fn main() -> i32 {
     Result.Ok(cs) => cs,
   };
   println("rearm ${rearmChunks.len()} c0 ${chunkFields(rearmChunks[0])}");
+  // THE TIMESTAMP ARITHMETIC: the wrapping i64 add and subtract over the
+  // 32-bit halves — the wrap at 2^63 the stated rule (2^62 + 2^62 wraps
+  // to the most negative i64; the most negative minus one wraps to the
+  // most positive), never a trap — and the serial-number order across
+  // the wrap point (a stamp just under 2^63 orders before a stamp just
+  // over it; equal stamps answer false).
+  println("ts add ${webcodecs.tsAddUs(4611686018427387904i64, 4611686018427387904i64)} plain ${webcodecs.tsAddUs(33333i64, 16666i64)}");
+  println("ts sub ${webcodecs.tsSubUs(0i64 - 9223372036854775807i64 - 1i64, 1i64)} plain ${webcodecs.tsSubUs(50000i64, 33333i64)}");
+  let imin = 0i64 - 9223372036854775807i64 - 1i64;
+  println("ts before ${webcodecs.tsBefore(4611686018427387904i64, imin + 5i64)} eq ${webcodecs.tsBefore(7i64, 7i64)} plain ${webcodecs.tsBefore(1i64, 2i64)} rev ${webcodecs.tsBefore(2i64, 1i64)}");
+  // THE STATED TIMESTAMP: makeFrameAt carries the frame's 64-bit
+  // microsecond metadata and timestampUs reads it back; makeFrame's own
+  // construction states 0. The layout round trip — layoutOf names the
+  // construction back to makeFrameAt over copyAll's bytes — rebuilds the
+  // buffer byte for byte (copyAll answers the CANONICAL buffer,
+  // layoutBytes' length where the last row packs — one byte under the
+  // driver's full-stride surface — and the round trip over it is stable),
+  // the timestamp riding with it.
+  let tsf = match webcodecs.makeFrameAt(
+    padded,
+    webcodecs.layoutRgba(64, 48, stride),
+    123456789i64,
+  ) {
+    Result.Err(_) => {
+      println("tsframe BAD");
+      return 1;
+    },
+    Result.Ok(f) => f,
+  };
+  println("tsframe ${tsf.timestampUs()} make ${pf.timestampUs()}");
+  let whole = tsf.copyAll();
+  let rt = match webcodecs.makeFrameAt(whole, tsf.layoutOf(), tsf.timestampUs()) {
+    Result.Err(_) => {
+      println("copyall BAD");
+      return 1;
+    },
+    Result.Ok(f) => f,
+  };
+  println("copyall len ${whole.len()} rt ts ${rt.timestampUs()} bytes ${rt.copyAll() == whole}");
+  // THE YUV VIEW: the i420 frame's planes as pixel-addressed views — the
+  // canvas reads, the packed plane lengths (64 luma, 16 chroma for an
+  // 8x8), the site reads landing on the subsampled chroma, the bounds
+  // answers 0 (never a trap), the row read packed — and a packed frame
+  // refuses (the view is an i420 shape).
+  match webcodecs.yuvView(yf) {
+    Result.Err(_) => {
+      println("yuv BAD");
+      return 1;
+    },
+    Result.Ok(vw) => {
+      println("yuv ${vw.width()}x${vw.height()} lens ${vw.yLen()}/${vw.chromaLen()} y6 ${vw.yAt(6, 0)} u ${vw.uAt(3, 1)} v ${vw.vAt(3, 1)} oob ${vw.yAt(8, 0)} ${vw.yAt(0, 8)} row ${vw.yRow(7).len()} rowb ${vw.yRow(7)[0]}");
+    },
+  }
+  match webcodecs.yuvView(pf) {
+    Result.Err(e) => println("yuvrgba ${webcodecs.errMsg(e)}"),
+    Result.Ok(_) => {
+      println("yuvrgba BAD");
+      return 1;
+    },
+  }
+  // THE PIPELINE: the sequential decode -> process -> encode walk over
+  // the recorded encoder — the cadence's key decision (frame 0 a key
+  // frame, then one every `keyEvery`) matching the recording's own flags,
+  // each chunk's recorded timestamp riding the answer, the processed
+  // frames constructed under the source's own layout and timestamp, the
+  // empty run refusing, and the incremental form stepping, counting and
+  // flushing its run.
+  let ident = fn(bytes: Bytes, l: webcodecs.Layout) -> Bytes {
+    let mut out = Bytes.new(bytes.len(), 0);
+    let n = bytes.len();
+    let mut k = 0;
+    while k < n {
+      out[k] = bytes[k];
+      k += 1;
+    }
+    out
+  };
+  let mut penc = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
+    Result.Err(_) => return 1,
+    Result.Ok(e) => e,
+  };
+  let mut runFrames: Array[webcodecs.VideoFrame] = Array.new();
+  runFrames.push(pf);
+  runFrames.push(pf);
+  runFrames.push(pf);
+  match webcodecs.pipelineRun(penc, runFrames, ident, 3i32) {
+    Result.Err(e) => {
+      println("run refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(run) => {
+      println("run chunks ${run.len()} k0 ${run[0].key} ts ${run[0].timestampUs()} ${run[1].timestampUs()} ${run[2].timestampUs()}");
+    },
+  }
+  let penc2 = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
+    Result.Err(_) => return 1,
+    Result.Ok(e) => e,
+  };
+  let noFrames: Array[webcodecs.VideoFrame] = Array.new();
+  match webcodecs.pipelineRun(penc2, noFrames, ident, 3i32) {
+    Result.Err(e) => println("runempty ${webcodecs.errMsg(e)}"),
+    Result.Ok(_) => {
+      println("runempty BAD");
+      return 1;
+    },
+  }
+  let mut penc3 = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
+    Result.Err(_) => return 1,
+    Result.Ok(e) => e,
+  };
+  let mut pipe = webcodecs.newPipeline(penc3, 3);
+  let s0 = match pipe.step(pf, ident) {
+    Result.Err(_) => {
+      println("step0 BAD");
+      return 1;
+    },
+    Result.Ok(idx) => idx,
+  };
+  let s1 = match pipe.step(pf, ident) {
+    Result.Err(_) => {
+      println("step1 BAD");
+      return 1;
+    },
+    Result.Ok(idx) => idx,
+  };
+  println("steps ${s0} ${s1} at ${pipe.steps()}");
+  match pipe.flush() {
+    Result.Err(_) => {
+      println("incflush BAD");
+      return 1;
+    },
+    Result.Ok(cs) => println("incflush ${cs.len()} ts ${cs[0].timestampUs()} ${cs[1].timestampUs()}"),
+  }
   match enc.close() {
     Result.Err(_) => {
       println("enc close BAD");

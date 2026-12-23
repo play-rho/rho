@@ -30,7 +30,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isWasiSettingName, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
+import { BUILD_TARGETS, isWasiSettingName, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
 import type { ProjectDependency, WasiSetting } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml, TomlValue } from "./toml.js";
@@ -51,6 +51,15 @@ export interface BuildConfig {
   initialPages?: number;
   /** Maximum linear memory in 64 KiB pages; absent: memory grows unbounded. */
   maxPages?: number;
+  /**
+   * The threads build's shared-region size in bytes (`shared-region-bytes`):
+   * an 8-aligned integer of at least 16 (16 keeps std/parallel's
+   * coordination block addressable), reserved below the heap start as the
+   * raw-word exchange area std/atomic's `regionBase()` answers. Absent: the
+   * compiler's 4096-byte default. The compiler refuses the key without the
+   * `threads` feature — a region exists only where a shared memory does.
+   */
+  sharedRegionBytes?: number;
   /** Fixed-size mode: the maximum is pinned at the initial size, growth takes the OOM path. */
   fixedMemory: boolean;
   /**
@@ -167,6 +176,15 @@ export interface BuildConfig {
    */
   define?: Record<string, string>;
   /**
+   * The comptime evaluation's budgets, spelled as the `[build.comptime]`
+   * table: `max-steps` caps the evaluator steps one
+   * `const NAME: T = comptime f(args);` evaluation may spend and `max-depth`
+   * its call frames — exceeding either is the compile error E0239 naming
+   * the budget and the raise. Absent: the compiler's defaults apply
+   * (4,000,000 steps, 256 frames).
+   */
+  comptime?: { maxSteps?: number; maxDepth?: number };
+  /**
    * The whole-heap reset: true exports `rho_abi_reset() -> i32`, which drops
    * every object in the registry (each Drop hook running exactly once, in
    * allocation order), rewinds the allocator — the bump pointer back to the
@@ -252,20 +270,33 @@ export interface BuildConfig {
 
 /**
  * The `[host]` section of rho.toml: the host surface the project's builds
- * name. Today one key — `wasi`, the WASI preview1 tiers the module's host
- * offers, spelled `"none" | "streams" | "fs" | "full"`. The compiler
- * enforces the named surface at every need (the E0236 gate): `print` and
+ * name. Two keys. `wasi`, the WASI preview1 tiers the module's host
+ * offers, spelled `"none" | "streams" | "fs" | "full"` — the compiler
+ * enforces the named surface at every need (the E0238 gate): `print` and
  * `readLine` need the streams tier, a status-returning `main`'s `_start`
  * wrapper imports `proc_exit` (the same tier), and std/fs's file functions
  * need the fs tier — a need the setting withholds refuses at its site,
  * naming the setting, and a module built under `none` instantiates from
  * the empty import object. Absent (the whole table or the key): `"full"` —
  * the surface every build offered before the key existed, so no build
- * changes shape or bytes.
+ * changes shape or bytes. `target`, the build target the
+ * conditional-compilation grammar's `#[cfg(target(…))]` arms select
+ * against, and the name the built module's `rho_abi` section records (the
+ * `target-<name>` build policy, so every host reading the module sees which
+ * arm of every target group compiled; the default records nothing, keeping
+ * a build that names no target byte-identical to the shape before the
+ * vocabulary existed).
  */
 export interface HostConfig {
   /** The WASI preview1 tiers the build's host offers (`"none" | "streams" | "fs" | "full"`; absent = `"full"`). */
   wasi?: WasiSetting;
+  /**
+   * The build target: `"wasm"` (the plain engine target — every conforming
+   * wasm host, wasmtime its reference engine; the default), `"browser"` or
+   * `"node"` (the two JS hosts). The spelled name is exact: an unknown name
+   * is a hard manifest error naming the three the vocabulary carries.
+   */
+  target?: string;
 }
 
 /**
@@ -358,8 +389,12 @@ export interface Manifest {
   web: WebConfig;
   /**
    * The resolved `[host]` section: the host surface the project's builds
-   * name. `{}` when the table is absent — every key keeps its default
-   * (`wasi`: `"full"`).
+   * name — `wasi`, the WASI tiers the host offers (default `"full"`), and
+   * `target`, the build target the conditional-compilation grammar's
+   * `#[cfg(target(…))]` arms select against (`"wasm"`, the plain engine
+   * target, is the default when the table is absent or names none;
+   * `"browser"` and `"node"` are the JS hosts). `{}` when the table is
+   * absent — every key keeps its default.
    */
   host: HostConfig;
   /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
@@ -374,6 +409,22 @@ export interface Manifest {
    * REPLACEMENT (it rides `dependencies` like any dependency), not a removal.
    */
   stdDisabled: boolean;
+  /**
+   * The `[lib.instantiate]` table's keys, in manifest order (a library
+   * build's cross-module doors): each key spells one generic item
+   * instantiation the package offers over the link (`dup[i32]` — the item's
+   * name with its type arguments in brackets). Empty when the section is
+   * absent; a build that is not a library ignores it (the doors exist for
+   * the link's consumers).
+   */
+  libInstantiate: string[];
+  /**
+   * The `[link] separate` list: the dependencies (or own-project units) the
+   * application build compiles as SEPARATE modules linked through the doors
+   * (the cross-module shape), instead of merged into the program's module.
+   * Empty when the table is absent.
+   */
+  linkSeparate: string[];
 }
 
 /**
@@ -456,9 +507,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "abi" && key !== "host" && key !== "web" && key !== "dependencies" && key !== "profiles") {
+    if (key !== "package" && key !== "build" && key !== "abi" && key !== "host" && key !== "lib" && key !== "link" && key !== "web" && key !== "dependencies" && key !== "profiles") {
       throw new ManifestError(
-        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[lib]', '[link]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -528,14 +579,18 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
-  // The `[host]` table: the host surface the project's builds name. Today
-  // one key — `wasi`, the WASI preview1 tiers the module's host offers
-  // ("none" | "streams" | "fs" | "full"; absent = "full"). The compiler
+  // The `[host]` table: the host surface the project's builds name. Two
+  // keys. `wasi` — the WASI preview1 tiers the module's host offers
+  // ("none" | "streams" | "fs" | "full"; absent = "full"): the compiler
   // enforces the named surface at every need (a print under "none", an
   // fs-tier declaration under "streams" refuse at their sites, naming the
   // setting), and the module's rho_abi section records the tiers the
   // import section carries either way — the setting names the surface, the
-  // recording states what the module itself needs.
+  // recording states what the module itself needs. `target` — the build
+  // target the `#[cfg(target(…))]` arms select against and the name the
+  // module's `rho_abi` section records; the spelled name is exact, anything
+  // outside the compiler's target vocabulary a hard error naming the known
+  // set, the way every other key's value law is.
   let host: HostConfig = {};
   if (root["host"] !== undefined) {
     const hostTable = root["host"];
@@ -551,11 +606,89 @@ export function loadManifest(filePath: string): Manifest {
           );
         }
         host.wasi = value;
+      } else if (key === "target") {
+        if (typeof value !== "string") {
+          throw new ManifestError(
+            `${disp(filePath)}: '[host] target' must be a quoted string, found ${typeName(value)}`,
+          );
+        }
+        if (!(BUILD_TARGETS as readonly string[]).includes(value)) {
+          throw new ManifestError(
+            `${disp(filePath)}: unknown '[host] target' '${value}' — the build targets are: ${BUILD_TARGETS.join(", ")}`,
+          );
+        }
+        host.target = value;
       } else {
         throw new ManifestError(
-          `${disp(filePath)}: unknown '[host]' key '${key}' — known keys: wasi`,
+          `${disp(filePath)}: unknown '[host]' key '${key}' — known keys: wasi, target`,
         );
       }
+    }
+  }
+
+  // The `[lib]` table: the library build's own knobs — today one sub-table,
+  // `[lib.instantiate]`, whose KEYS are the generic instantiations the
+  // package offers over the link (`dup[i32]`): each listed instantiation is
+  // compiled into the module and owns a `$name` door in the section's link
+  // record; a consumer whose call resolves to an unlisted instantiation is
+  // refused naming the two fixes. A value must be `true` (the include flag).
+  const libInstantiate: string[] = [];
+  if (root["lib"] !== undefined) {
+    const lib = root["lib"];
+    if (typeof lib !== "object" || lib === null || Array.isArray(lib)) {
+      throw new ManifestError(`${disp(filePath)}: '[lib]' must be a table`);
+    }
+    const libRec = lib as Record<string, TomlValue | undefined>;
+    for (const key of Object.keys(libRec)) {
+      if (key !== "instantiate") {
+        throw new ManifestError(
+          `${disp(filePath)}: unknown '[lib]' key '${key}' — known keys: instantiate`,
+        );
+      }
+    }
+    const inst = libRec["instantiate"];
+    if (inst !== undefined) {
+      if (typeof inst !== "object" || inst === null || Array.isArray(inst)) {
+        throw new ManifestError(`${disp(filePath)}: '[lib.instantiate]' must be a table`);
+      }
+      for (const key of Object.keys(inst as Record<string, TomlValue | undefined>)) {
+        const value = (inst as Record<string, TomlValue | undefined>)[key];
+        if (value !== true) {
+          throw new ManifestError(
+            `${disp(filePath)}: '[lib.instantiate] ${key}' must be true (the include flag), found ${typeName(value)}`,
+          );
+        }
+        libInstantiate.push(key);
+      }
+    }
+  }
+
+  // The `[link]` table: the application build's link shape — today one key,
+  // `separate`, the list of dependencies (or own-project units) compiled as
+  // separate modules linked through the doors instead of merged into the
+  // program's module.
+  let linkSeparate: string[] = [];
+  if (root["link"] !== undefined) {
+    const link = root["link"];
+    if (typeof link !== "object" || link === null || Array.isArray(link)) {
+      throw new ManifestError(`${disp(filePath)}: '[link]' must be a table`);
+    }
+    const linkRec = link as Record<string, TomlValue | undefined>;
+    for (const key of Object.keys(linkRec)) {
+      if (key !== "separate") {
+        throw new ManifestError(
+          `${disp(filePath)}: unknown '[link]' key '${key}' — known keys: separate`,
+        );
+      }
+    }
+    const separate = linkRec["separate"];
+    if (separate !== undefined) {
+      if (!Array.isArray(separate) || separate.some((v) => typeof v !== "string")) {
+        throw new ManifestError(
+          `${disp(filePath)}: '[link] separate' must be an array of names, found ${typeName(separate)}`,
+        );
+      }
+      linkSeparate = separate as string[];
     }
   }
 
@@ -622,7 +755,7 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled };
+  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled, libInstantiate, linkSeparate };
 }
 
 /**
@@ -825,6 +958,25 @@ function parseBuildTable(
       build.initialPages = parsePagesValue(filePath, "initial-pages", value);
     } else if (key === "max-pages") {
       maxPages = parsePagesValue(filePath, "max-pages", value);
+    } else if (key === "shared-region-bytes") {
+      // The threads build's shared region in bytes: an 8-aligned integer of
+      // at least 16 (16 keeps std/parallel's coordination block addressable).
+      // No upper cap here — the reservation is static data, and a region the
+      // memory limits cannot hold refuses through the compiler's ordinary
+      // layout error naming the page count. The pairing with the `threads`
+      // feature is the compiler's check (a profile may layer the feature in),
+      // so this table accepts the shape and the emitter refuses the orphan.
+      if (typeof value !== "number" || !Number.isInteger(value)) {
+        throw new ManifestError(
+          `${disp(filePath)}: 'shared-region-bytes' must be an integer, found ${typeName(value)}`,
+        );
+      }
+      if (value < 16 || value % 8 !== 0) {
+        throw new ManifestError(
+          `${disp(filePath)}: invalid shared-region-bytes '${value}' — must be an 8-aligned integer of at least 16 bytes`,
+        );
+      }
+      build.sharedRegionBytes = value;
     } else if (key === "fixed-memory") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -1001,9 +1153,42 @@ function parseBuildTable(
         }
       }
       if (Object.keys(define).length > 0) build.define = define;
+    } else if (key === "comptime") {
+      // The comptime evaluation budgets: a table of `max-steps` and
+      // `max-depth` integers (the ceilings one `comptime f(args)` constant
+      // evaluation may spend; E0239 names the budget when one is exceeded).
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new ManifestError(
+          `${disp(filePath)}: 'comptime' must be a table ([build.comptime] with max-steps and max-depth), found ${typeName(value)}`,
+        );
+      }
+      const comptimeTable = value as Record<string, TomlValue | undefined>;
+      let maxSteps: number | undefined;
+      let maxDepth: number | undefined;
+      for (const name of Object.keys(comptimeTable)) {
+        const raw = comptimeTable[name];
+        if (name !== "max-steps" && name !== "max-depth") {
+          throw new ManifestError(
+            `${disp(filePath)}: unknown '[build.comptime]' key '${name}' — known keys: max-steps, max-depth`,
+          );
+        }
+        if (typeof raw !== "number" || !Number.isInteger(raw) || raw <= 0) {
+          throw new ManifestError(
+            `${disp(filePath)}: '[build.comptime] ${name}' must be a positive integer, found ${typeName(raw)}`,
+          );
+        }
+        if (name === "max-steps") maxSteps = raw;
+        else maxDepth = raw;
+      }
+      if (maxSteps !== undefined || maxDepth !== undefined) {
+        build.comptime = {
+          ...(maxSteps !== undefined ? { maxSteps } : {}),
+          ...(maxDepth !== undefined ? { maxDepth } : {}),
+        };
+      }
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
       );
     }
   }

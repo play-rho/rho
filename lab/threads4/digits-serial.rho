@@ -1,0 +1,115 @@
+// Lab probe (threads phase 4): the allocation-shaped workload's
+// NO-ALLOCATION spelling, serial — the exact body a pooled worker runs,
+// on one thread. Same f32 chain, same truncation; the per-element result
+// is encoded as TWO WORDS (the digit count, the value) into a flat
+// Array[i32] kept in main's heap, and the checksum folds the digit
+// digits themselves, derived by division — the same byte sequence
+// fmt.i32 renders in digits-natural.rho, MSD first, acc = acc*31 + byte
+// (i64 wrap). No allocation inside the per-element body: the encoding is
+// two stores and the fold two divisions per digit. The harness holds
+// this program's printed line to the same JS replica as the other three
+// phase-4 variants — the proof that the no-allocation spelling computes
+// the natural one's exact output.
+
+fn samples() -> i32 {
+  2000000
+}
+
+fn niter() -> i32 {
+  128
+}
+
+fn reps() -> i32 {
+  8
+}
+
+fn fill(mut xs: Array[f32], n: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn chain(x: f32) -> f32 {
+  let one: f32 = 1.0;
+  let ka: f32 = one + 0.0000001;
+  let kb: f32 = one / 4.0;
+  let mut y = x;
+  let mut k = 0;
+  let steps = niter();
+  while k < steps {
+    y = y * ka + kb;
+    k += 1;
+  }
+  y
+}
+
+/// The checksum's per-element step: fold the value's decimal digits, most
+/// significant first, acc = acc*31 + (digit byte). The two-pass form
+/// (count, then divide down) needs no storage, so the same spelling runs
+/// allocation-free inside a worker body.
+fn foldDigits(mut acc: i64, t: i32) -> i64 {
+  let mut v = t;
+  let mut nd = 0;
+  while v >= 10 {
+    v = v / 10;
+    nd += 1;
+  }
+  let mut div = 1;
+  let mut c = nd;
+  while c > 0 {
+    div = div * 10;
+    c -= 1;
+  }
+  while div > 0 {
+    acc = acc * 31 + ((t / div) % 10 + 48) as i64;
+    div = div / 10;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let n = samples();
+  let rounds = reps();
+  let mut xs: Array[f32] = Array.new();
+  let mut i0 = 0;
+  while i0 < n {
+    xs.push(0.0);
+    i0 += 1;
+  }
+  let mut out: Array[i32] = Array.new();
+  let mut i1 = 0;
+  while i1 < 2 * n {
+    out.push(0);
+    i1 += 1;
+  }
+  let mut acc: i64 = 0;
+  let mut r = 0;
+  while r < rounds {
+    fill(xs, n);
+    let mut i = 0;
+    while i < n {
+      let t = chain(xs[i]) as i32;
+      let mut v = t;
+      let mut nd = 0;
+      while v >= 10 {
+        v = v / 10;
+        nd += 1;
+      }
+      out[i * 2] = nd + 1;
+      out[i * 2 + 1] = t;
+      acc = foldDigits(acc, t);
+      i += 1;
+    }
+    r += 1;
+  }
+  print("checksum ${acc}");
+  0
+}

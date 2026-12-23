@@ -64,8 +64,11 @@ with `#[export]`, which replaces that rule for the whole module (below):
     absolute offset), so a cycle has no finite record to write, and the
     boundary walk refuses the type with the standard E0201/E0202 instead of
     recursing. A heap-element array (`Array[string]`), a `Map` or `Set`, a
-    fn type, a nested `Result` and an `Option[Option[T]]` stay outside, and
-    anything richer is rejected at the build, naming the parameter.
+    fn type, a trait object (`dyn Trait` crosses no host boundary in 0.1 —
+    the export refusal names the supported types, so the `.d.ts` of such an
+    export is never produced), a nested `Result` and an `Option[Option[T]]`
+    stay outside, and anything richer is rejected at the build, naming the
+    parameter.
 
   A `pub fn` in an imported file or a dependency stays internal: import it and
   reach it through the root's own exported API. The export role rides the root
@@ -116,24 +119,26 @@ diagnostics while typing, with the fixes "add `#[export]` to 'T'" and
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
-  engines' crash reports) and rho's `rho_abi` section — format version 10
-  (`RHO_ABI_VERSION`; v2 added the parameter source names, v3 recorded
-  the Option/Result slot offsets — the packed enum variant makes a payload
-  slot's offset width-dependent, v4 the export parameters' trailing defaults,
-  v5 the module's wasm feature set, v6 the capability set, v7 the
-  `#[export]`-annotated types' table, v8 the core version pair and the
-  global export kind, v9 the build identity, v10 the registered panic
-  hook's flag byte) —
-  carrying the compiler version, every export's boundary signature (the
-  composite kinds carry their shape records: name, size, type tag, fields
-  and variants with absolute offsets, Option/Result their
+  engines' crash reports) and rho's `rho_abi` section — the record grammar
+  of `spec/abi.md` chapter 2, its pair at `abiMajor.abiMinor` = 1.3 (the
+  numbering restarted at 1.0 with the grammar; the additions since ride
+  minors — 1.1 the panic-hook and variadic-exports records, 1.2 the VALUE
+  alphabet's growth, 1.3 the link and core records) —
+  carrying the compiler version and the build id, every export's boundary
+  signature (the composite kinds carry their shape records: name, size,
+  type tag, fields and variants with absolute offsets, Option/Result their
   `offset`/`okOffset`/`errOffset` — recorded by the producer, read by a
   consumer, never recomputed; each value carries its source name),
-  and the import surface (one entry per
-  reachable `extern`). The section is what the generated declarations and
-  glue are derived from, and what lets a host reject
+  the `#[export]`-annotated types' table, the wasm feature set and the
+  capability list, and the import surface (one entry per
+  reachable `extern`); a library build adds the link record (its `$name`
+  doors keyed by signature content hash, the callee and segment lists the
+  consumer's link prunes from) and the core record (the `rho.core`
+  registry names it loads against). The section is what the generated
+  declarations and glue are derived from, and what lets a host reject
   a mismatched module (`RhoAbiMismatch`) instead of misreading its memory.
-  The versioning law for this section lives in `spec/versions.md`.
+  The versioning law for this section lives in `spec/abi.md` chapter 1
+  and `spec/versions.md`.
 
 A library build — no `main` anywhere — exports its `pub fns` and those helpers
 and nothing else: no `_start`, and no `proc_exit` (a library is not a program;

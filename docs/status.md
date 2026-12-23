@@ -146,8 +146,8 @@ registry disagree, so the page cannot drift from the probes.
 - `enum/heap-field`
 - `enum/boxed-still-boxes`
 - `enum/boxed-methods`
-- `enum/refuse-collection`
-- `enum/refuse-closure-capture`
+- `enum/element-and-capture`
+- `enum/refuse-map-value`
 
 ## loop
 
@@ -760,6 +760,10 @@ registry disagree, so the page cannot drift from the probes.
 - `svg/heart-pipeline-leakfree`
 - `svg/arc-stroke-pipeline-leakfree`
 
+## threads
+
+- `threads/futex-patterns`
+
 ## font
 
 - `font/parse-flatten-fill-leakfree`
@@ -1244,12 +1248,44 @@ registry disagree, so the page cannot drift from the probes.
 - `webgpu/round-trip-law`
 - `webgpu/lifetime-law`
 
+## libs
+
+- `libs/color-spaces-driver`
+- `libs/resample-lanczos-area-driver`
+- `libs/tone-porterduff-canvas-driver`
+- `libs/dsp-rbj-fftconv-stft-driver`
+- `libs/audio-fx-driver`
+- `libs/audio-blocks-driver`
+- `libs/gfx-cpu-half-frustum-mesh-driver`
+
 ## assoc
 
 - `assoc/projection-and-binding`
 - `assoc/const-array-length`
 - `assoc/constraint-pins-binding`
 - `assoc/std-iter-view-trait`
+
+## index
+
+- `index/get-set-compound`
+- `index/user-oob-traps`
+- `index/generic-template-bound`
+- `index/builtin-index-refuse`
+- `index/item-option-refuse`
+- `index/write-mut-place-law`
+- `index/trait-index-reserved`
+- `index/bitset-surface`
+- `index/mat-surface`
+
+## conv
+
+- `conv/as-from`
+- `conv/as-tryfrom-arms`
+- `conv/as-no-from-refuse`
+- `conv/as-no-tryfrom-refuse`
+- `conv/scalar-asq-refuse`
+- `conv/cast-table-pair-refuse`
+- `conv/trait-tryfrom-reserved`
 
 ## variadic
 
@@ -1297,3 +1333,20 @@ registry disagree, so the page cannot drift from the probes.
 ## stderror
 
 - `stderror/context-chain-three-hops`
+
+## usetgt
+
+- `usetgt/alias-three-deep`
+- `usetgt/plain-form-binds-stem`
+- `usetgt/directory-module`
+- `usetgt/alias-file-local`
+
+## cfgt
+
+- `cfgt/node-arm-under-node`
+- `cfgt/complement-arm-under-default`
+- `cfgt/browser-arm-under-browser`
+- `cfgt/wasm-arm-under-wasm`
+- `cfgt/aliased-use-target-arm`
+- `cfgt/no-arm-refuses-by-name`
+- `cfgt/fallback-closes-the-group`

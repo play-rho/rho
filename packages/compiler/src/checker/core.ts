@@ -64,10 +64,12 @@ import {
   UnaryExpr,
   VariantPat,
   WhileStmt,
+  ConstParamDecl,
 } from "../ast.js";
 import { Diagnostic, DiagnosticExtra, MAX_DIAGNOSTICS, Span, makeError, makeWarning } from "../span.js";
 import {
   ArrayType,
+  ConstArgValue,
   DynType,
   EnumDef,
   EnumType,
@@ -101,6 +103,7 @@ import {
   ClosureInfo,
   ConstDef,
   DynMethodInfo,
+  DynReboxInfo,
   DynUpcastInfo,
   DynVtableEntry,
   EnumCtorInfo,
@@ -270,6 +273,12 @@ export interface PendingFnInstance {
   decl: FnDecl;
   /** Concrete bindings for the declaration's type parameters. */
   bindings: Map<string, RhoType>;
+  /**
+   * The declaration's const-parameter bindings when it takes const
+   * parameters: parameter name -> the folded constant. Undefined when the
+   * declaration has none.
+   */
+  constBindings?: Map<string, ConstArgValue>;
   /** Set when this instance is a method: the concrete receiver type for `Self`. */
   selfType: RhoType | undefined;
   /**
@@ -433,9 +442,39 @@ export class Checker {
   /**
    * The project's `From` conversion impls, keyed `typeName(F)\u0000typeName(E)`
    * and answered with the mangled `from` method the `?` operator calls when
-   * its operand's error type differs from the enclosing function's.
+   * its operand's error type differs from the enclosing function's, and the
+   * `as` sites call when the pair is not the scalar cast table's.
    */
   readonly fromImpls = new Map<string, string>();
+  /**
+   * The project's `TryFrom` conversion impls, keyed
+   * `typeName(T)\u0000typeName(S)` and answered with the mangled `tryFrom`
+   * method the `as?` sites call, whose answer is the impl's own
+   * `Result[T, E]`.
+   */
+  readonly tryFromImpls = new Map<string, string>();
+  /**
+   * The `as`/`as?` sites that resolved to a project conversion: the mangled
+   * conversion function the lowerer calls with the operand as its one
+   * argument (a `from` method for `as`, a `tryFrom` method answering the
+   * impl's `Result[T, E]` for `as?`).
+   */
+  readonly castCalls = new Map<CastExpr, string>();
+  /**
+   * The `t[i]` reads that resolved to an `Index` impl's `get` method: the
+   * synthesized method call (cloned receiver, the index as its argument) the
+   * lowerer lowers exactly as the written spelling would lower — mut place
+   * law, argument checks and capability checks all ran through it.
+   */
+  readonly userIndexCalls = new Map<IndexExpr, CallExpr>();
+  /**
+   * The `t[i] = v` / `t[i] op= v` writes that resolved to an `Index` impl's
+   * `set` method: the synthesized method call whose argument list is
+   * `[index, value]` for the plain form and `[index, read op value]` for the
+   * compound one (the read is the impl's own synthesized `get` call, so the
+   * whole statement lowers as one call expression).
+   */
+  readonly userIndexAssignCalls = new Map<AssignStmt, CallExpr>();
   /**
    * The project's `FromJson` conversion impls — user-written ones only,
    * keyed by the target type's `typeName` and answered with the mangled
@@ -583,6 +622,30 @@ export class Checker {
 
   /** Registered trait declarations. */
   traits = new Map<string, TraitDecl>();
+  /**
+   * The resolved direct supertrait names of each trait that declares any
+   * (`trait Shape: Show`), with the written name's span for the pointed
+   * diagnostics. Filled by `resolveSupertraits` after every trait registers,
+   * so the supertrait may be declared later in the file.
+   */
+  readonly traitSupertraits = new Map<string, { name: string; span: Span }[]>();
+  /**
+   * The supertrait laws whose answer waits for every impl to register: a
+   * concrete impl of `Shape` requires an impl of each transitive supertrait
+   * for the same type (queued with the resolved target), and a generic
+   * template `impl[T] Shape for Box[T]` requires the matching template of
+   * each supertrait (queued with the base name). `checkPendingSupertraitImpls`
+   * drains the queue after all collection — the impl order in the file never
+   * turns a later `impl Show for Circle` into a false refusal.
+   */
+  readonly pendingSupertraitChecks: { traitName: string; target?: RhoType; base?: string; span: Span }[] = [];
+  /**
+   * The dyn-to-dyn upcast sites (`d as dyn Super` where `d: dyn Sub` and
+   * Super is a transitive supertrait of Sub), keyed by the cast expression:
+   * the compare-and-re-box chain the lowerer emits, one target per concrete
+   * type the source trait knows as an impl receiver.
+   */
+  readonly dynReboxes = new Map<Expr, DynReboxInfo>();
   /** Method lookup: typeName -> methodName -> FnSignature (with mangled name). */
   methods = new Map<string, Map<string, FnSignature>>();
   /**
@@ -744,6 +807,14 @@ export class Checker {
    * (`T` -> concrete type). Undefined outside generic instantiation contexts.
    */
   typeBindings: Map<string, RhoType> | undefined = undefined;
+  /**
+   * Const-parameter bindings of the generic body currently being resolved
+   * (`N` -> the folded constant): the same save/restore dance
+   * `typeBindings` runs, fed by the call site's explicit const arguments
+   * and by an instance's recorded const arguments at method
+   * materialization. Undefined outside generic instantiation contexts.
+   */
+  constBindings: Map<string, ConstArgValue> | undefined = undefined;
   /** Monomorphized function bodies waiting to be checked after top-level ones. */
   pendingInstances: PendingFnInstance[] = [];
   /** Nested generic-instantiation depth (types and instance bodies alike). */
@@ -878,6 +949,16 @@ export class Checker {
   readonly libraryBuild: boolean;
 
   /**
+   * The build's `[abi] canonical = "flat"` policy: the boundary's flat wire
+   * is the module's composite wire, and the INLINE GROUPS — a value struct,
+   * or an inline enum — whose whole representation is the flat expansion
+   * cross the export and extern boundaries on it. The default ("off") keeps
+   * the pointer wire the only wire, and a group-carrying signature refuses
+   * with the wording naming the flat option.
+   */
+  readonly canonicalFlat: boolean;
+
+  /**
    * The build's constant overrides (`EmitOptions.define` — the CLI's
    * `--set`, the manifest's `[build.define]`, a bundler plugin's `define`),
    * keyed by the constant's merged name, valued by the raw override text.
@@ -888,6 +969,24 @@ export class Checker {
    * its source initializer.
    */
   readonly define: Readonly<Record<string, string>> | undefined;
+
+  /**
+   * The comptime family's queue, filled while the constants collect and
+   * drained after every function body has checked (`runComptimeEvals`, the
+   * comptime fragment): one entry per `const NAME: T = comptime f(args);`.
+   * The def carries the `comptime` mark; the queue carries the pieces the
+   * evaluation reads at drain time — the def's merged name (the consts
+   * registry key), the wrapped call (its check recorded the argument and
+   * callee types), and the declared constant type the result adapts to.
+   */
+  readonly comptimeQueue: { name: string; call: CallExpr; type: RhoType }[] = [];
+
+  /**
+   * The build's comptime budgets (`EmitOptions.comptime` — the manifest's
+   * `[build.comptime]`): the step and call-depth ceilings one compile-time
+   * evaluation may spend. Absent: the defaults the comptime fragment states.
+   */
+  readonly comptimeBudgets: { maxSteps?: number; maxDepth?: number } | undefined;
 
   /**
    * The `#[cfg]`-dropped names the project driver (or the single-file path)
@@ -940,13 +1039,15 @@ export class Checker {
 
   /**
    * The composite-source ranges of the WASI seam units — std/stream and
-   * std/fs, the two files whose sources declare preview1's `fd_*` and
-   * `path_*` functions (the WASI seam's host surface). The core-only law's
-   * guard extends here: the raw load/store vocabulary and the seam's
+   * std/fs (preview1's `fd_*` and `path_*` functions, the WASI seam's host
+   * surface), std/clock (the blocking wait `poll_oneoff`, sleep's floor)
+   * and std/net (the `rho_net` socket group's byte spans). The core-only
+   * law's guard extends here: the raw load/store vocabulary and the seam's
    * address primitive (`raw_bytes_ptr`) resolve at a seam site too, so the
-   * two units can compose iovecs and result cells over the scratch buffers
-   * they own. No third file, no user file: everywhere else the raw names
-   * stay unknown. Undefined or empty: no std dependency named a seam file.
+   * units can compose iovecs, subscription and event records and result
+   * cells over the scratch buffers they own. No fifth file, no user file:
+   * everywhere else the raw names stay unknown. Undefined or empty: no std
+   * dependency named a seam file.
    */
   readonly seamRanges: readonly { start: number; end: number }[] | undefined;
 
@@ -1025,6 +1126,14 @@ export class Checker {
     define?: Readonly<Record<string, string>>;
     hostWasi?: WasiSetting;
     libraryBuild?: boolean;
+    /** The comptime budgets (`EmitOptions.comptime`); absent: the defaults. */
+    comptime?: { maxSteps?: number; maxDepth?: number };
+    /** The library build's `[lib.instantiate]` keys (see the seeding). */
+    libInstantiate?: readonly string[];
+    /** The link dependencies' generic items, by surface module internal name. */
+    linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
+    /** The build's `[abi] canonical = "flat"` policy: the flat boundary wire carries the inline groups. */
+    canonicalFlat?: boolean;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
@@ -1034,9 +1143,19 @@ export class Checker {
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
     this.define = opts?.define;
+    this.comptimeBudgets = opts?.comptime;
     this.hostWasi = opts?.hostWasi ?? DEFAULT_WASI_SETTING;
     this.libraryBuild = opts?.libraryBuild === true;
+    this.libInstantiateKeys = opts?.libInstantiate;
+    this.linkDepGenericItems = opts?.linkDepGenericItems;
+    this.canonicalFlat = opts?.canonicalFlat === true;
   }
+
+  /** The link dependencies' generic items, by surface module internal name. */
+  linkDepGenericItems: ReadonlyMap<string, readonly string[]> | undefined;
+
+  /** The library build's `[lib.instantiate]` keys, when the build named any. */
+  libInstantiateKeys: readonly string[] | undefined;
 
   /**
    * Whether a call site sits inside a file the project loader resolved under
@@ -1251,6 +1370,7 @@ export interface Checker {
     kind: "function" | "local" | "type" | "member",
   ): void;
   lintStructReferenceCycles(module: Module): void;
+  checkRealTimeFunctions(module: Module): void;
   pushScope(): void;
   popScope(): void;
   declareLocal(
@@ -1292,7 +1412,7 @@ export interface Checker {
   enumUnderCarryingVariant(head: string, variant: string): string | undefined;
   moduleNotAnEnumRow(name: string, variant?: string): string | undefined;
   checkGenericDecl(name: string, nameSpan: Span, typeParams: string[]): boolean;
-  validateTypeExprInScope(te: TypeExpr, params: string[], where: string, bounds?: TypeParamBound[]): void;
+  validateTypeExprInScope(te: TypeExpr, params: string[], where: string, bounds?: TypeParamBound[], constParams?: readonly string[]): void;
   requireParamsUsed(
     name: string,
     nameSpan: Span,
@@ -1302,6 +1422,12 @@ export interface Checker {
   ): void;
   validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string, params?: string[]): void;
   hasTraitImpl(trait: string, type: RhoType): boolean;
+  isSupertraitOf(superName: string, traitName: string): boolean;
+  resolveSupertraits(module: Module): void;
+  supertraitClosure(traitName: string): string[];
+  isSupertraitOf(superName: string, traitName: string): boolean;
+  checkPendingSupertraitImpls(): void;
+  synthesizeInheritedDefaults(decl: ImplDecl, traitDecl: TraitDecl, mangle: (name: string) => string): void;
   checkBoundsSatisfied(
     bounds: TypeParamBound[] | undefined,
     bindings: Map<string, RhoType>,
@@ -1366,19 +1492,19 @@ export interface Checker {
   indexEnumVariants(def: EnumDef): void;
   hasUserVariantNamed(name: string): boolean;
   variantVisibleInModule(def: EnumDef): boolean;
-  instantiateUserType(decl: StructDecl | EnumDecl, args: RhoType[], span: Span): RhoType;
+  instantiateUserType(decl: StructDecl | EnumDecl, args: RhoType[], span: Span, constArgs?: (ConstArgValue | undefined)[]): RhoType;
   fillStructInstantiation(decl: StructDecl, target: StructType, bindings: Map<string, RhoType>): void;
   fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void;
   instantiateGenericMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
   instantiateExtMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
-  matchingGenericImpls(base: string, args: RhoType[]): GenericImplEntry[];
+  matchingGenericImpls(base: string, args: RhoType[], constArgs?: (ConstArgValue | undefined)[]): GenericImplEntry[];
   declaringEntries(entries: GenericImplEntry[], methodName: string, span: Span, base: string): GenericImplEntry[];
   genericParamsOf(base: string): string[];
   materializedMethod(mangled: string, key: string, methodName: string, nameSpan: Span): FnSignature | undefined;
   ownerBoundsOf(template: MethodTemplate): { param: string; traits: { name: string; nameSpan: Span }[] }[];
   implHeaderSpelling(base: string, free: boolean[], fixed: (RhoType | undefined)[], params: string[]): string;
   implHeaderSpellingArgs(entry: GenericImplEntry, params: string[]): string;
-  validateOwnTypeParams(method: FnDecl, ownerParams: string[], ownerLabel: string): void;
+  validateOwnTypeParams(method: FnDecl, ownerParams: string[], ownerLabel: string, ownerConstParams?: readonly string[]): void;
   /** A generic method found with its own type parameters still open: the
    * call site infers them from its arguments, then materializes. */
   findMethodTemplate(
@@ -1392,8 +1518,26 @@ export interface Checker {
     span: Span,
     wantTrait?: string,
   ): FnSignature | undefined;
-  instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number): FnSignature;
+  instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number, constBindings?: Map<string, ConstArgValue>): FnSignature;
   processPendingInstances(): void;
+  /** The const-generic machinery (checker/const-args.ts): the declared
+   * scalar family of a `const` parameter, the constant-expression fold, and
+   * the positional resolution of a written argument list against a
+   * declaration's parameter list. */
+  constParamDeclOf(decl: { typeParams?: string[]; constParams?: ConstParamDecl[] }, paramName: string): ConstParamDecl | undefined;
+  constParamScalarType(declType: TypeExpr, span: Span, declName: string): PrimType | undefined;
+  foldConstArgExpr(expr: Expr, paramType: PrimType, span: Span, what: string): ConstArgValue | undefined;
+  constArgSpellable(name: string, span: Span, what: string): ConstArgValue | undefined;
+  resolveTypeArgSlots(
+    decl: { name: string; nameSpan: Span; typeParams?: string[]; constParams?: ConstParamDecl[] },
+    written: readonly TypeExpr[],
+    span: Span,
+    what: string,
+  ): { args: RhoType[]; constArgs: (ConstArgValue | undefined)[] } | undefined;
+  constParamNameSet(decl: { typeParams?: string[]; constParams?: ConstParamDecl[] }): Set<string>;
+  prependConstParamLets(clone: FnDecl, constBindings: Map<string, ConstArgValue> | undefined, constParams?: ConstParamDecl[]): void;
+  validateConstParams(decl: StructDecl | EnumDecl): void;
+  validateConstArgExpr(expr: Expr, params: string[], where: string): void;
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType;
   checkGenericFnCallInner(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType;
   variadicParamOf(params: readonly Param[]): Param | undefined;
@@ -1425,11 +1569,13 @@ export interface Checker {
   resolveTypeExprPartial(
     te: TypeExpr,
     bindings: Map<string, RhoType | undefined>,
+    constBindings?: Map<string, ConstArgValue>,
   ): RhoType | undefined;
   collectParamSignatures(params: Param[]): FnSignature["params"];
   collectExternSignature(decl: ExternDecl, ordinal: number): void;
   collectFnSignatures(module: Module): void;
   collectConsts(module: Module): void;
+  runComptimeEvals(): void;
   constInitShape(init: Expr): boolean;
   checkParamDefaults(module: Module): void;
   checkDeclParamDefaults(decl: FnDecl): void;
@@ -1457,6 +1603,9 @@ export interface Checker {
   collectDropImpl(decl: ImplDecl): void;
   collectFromImpl(decl: ImplDecl): void;
   lookupFromImpl(errType: RhoType, fnErrType: RhoType): string | undefined;
+  conversionImplTargetLaw(traitName: string, targetType: RhoType, srcType: RhoType): string | undefined;
+  collectTryFromImpl(decl: ImplDecl): void;
+  lookupTryFromImpl(srcType: RhoType, targetType: RhoType): string | undefined;
   isFromJsonConversionImpl(decl: ImplDecl): boolean;
   collectFromJsonImpl(decl: ImplDecl): void;
   primByName(name: string): RhoType;
@@ -1506,6 +1655,7 @@ export interface Checker {
   desugarStaticHead(expr: PathExpr): void;
   checkTryExpr(expr: TryExpr): RhoType;
   checkCastExpr(expr: CastExpr): RhoType;
+  checkTryCastExpr(expr: CastExpr, fromType: RhoType, targetType: RhoType): RhoType;
   checkDynCastExpr(expr: CastExpr, targetType: DynType, fromType: RhoType): RhoType;
   resolveEnumCtor(
     enumName: string,
@@ -1688,6 +1838,21 @@ export interface Checker {
   fixArrayRuntimeIndexPath(object: Expr, fa: { elem: RhoType; n: number }): "switch" | "memory" | undefined;
   checkIndexExpr(expr: IndexExpr): RhoType;
   maybeTypeArgsHint(expr: IndexExpr): void;
+  resolveIndexMethod(
+    recvType: StructType | EnumType | PrimType,
+    methodName: "get" | "set",
+    span: Span,
+  ): FnSignature | undefined;
+  checkUserIndexCall(
+    expr: IndexExpr,
+    sig: FnSignature,
+    recvType: StructType | EnumType | PrimType,
+  ): RhoType;
+  checkUserIndexAssign(
+    stmt: AssignStmt,
+    setSig: FnSignature,
+    recvType: StructType | EnumType | PrimType,
+  ): void;
   checkSliceExpr(expr: SliceExpr): RhoType;
   fieldPathSpelling(expr: Expr): string;
   fieldPathInfo(expr: Expr): { root: LocalVar; rootName: string; steps: string[]; key: string; finalType: RhoType } | undefined;

@@ -34,6 +34,7 @@ import {
   DestructureElem,
   DestructurePattern,
   ConstDecl,
+  ConstParamDecl,
   EnumDecl,
   ExternDecl,
   Expr,
@@ -42,6 +43,7 @@ import {
   IfExpr,
   ImplDecl,
   ImportDecl,
+  UseDecl,
   Item,
   MatchExpr,
   Module,
@@ -409,13 +411,59 @@ function formatTypeExpr(t: TypeExpr): string {
       // length — one space on each side of the semicolon. A length written
       // as an associated-const projection (`[f32; T.CAP]`) prints the
       // projection back — the resolved value is the checker's, never the
-      // formatter's.
+      // formatter's. A length written as a constant expression (`[f64;
+      // SIZE * 2]`) prints the expression back, precedence-parenthesized.
+      if (t.lengthExpr !== undefined) {
+        return `[${formatTypeExpr(t.elem)}; ${formatConstArgExpr(t.lengthExpr)}]`;
+      }
       if (t.lengthProj !== undefined) {
         return `[${formatTypeExpr(t.elem)}; ${t.lengthProj.head}.${t.lengthProj.member}]`;
       }
       return `[${formatTypeExpr(t.elem)}; ${t.lengthText}]`;
+    case "ConstArgTypeExpr":
+      return formatConstArgExpr(t.expr);
     case "ErrorType":
       return "_";
+  }
+}
+
+/**
+ * The text of a constant expression written in a type position (`Mat[3,
+ * 4]`'s `3`, `[f64; SIZE * 2]`'s `SIZE * 2`). The const-argument grammar is
+ * the literals, the `const` names (bare or module-qualified), the negation
+ * and the arithmetic/bitwise operators over them — every form prints from
+ * its own fields, with binary operands parenthesized by the same
+ * precedence rule `formatExpr` applies, so `(SIZE + 1) * 2` keeps its
+ * parentheses. A comment inside such an expression has no placement unit
+ * here, and the ordinary never-lose-a-comment law leaves the source
+ * untouched. Anything else cannot reach the printer from a checked module
+ * (the const-argument law refuses it); the recovery fallback spells that.
+ */
+/** The public spelling of the const-argument printer (the CLI's `rho doc` shares it). */
+export function formatConstArgExpr(expr: Expr, parentPrec = 0): string {
+  switch (expr.kind) {
+    case "IntLitExpr":
+    case "FloatLitExpr":
+      return expr.raw;
+    case "BoolLitExpr":
+      return expr.value ? "true" : "false";
+    case "CharLitExpr":
+      return escapeChar(expr.value);
+    case "IdentExpr":
+      return expr.name;
+    case "PathExpr":
+      return expr.segments.join(".");
+    case "UnaryExpr":
+      return `-${formatConstArgExpr(expr.operand)}`;
+    case "BinaryExpr": {
+      const prec = PRECEDENCE[expr.op];
+      const left = formatConstArgExpr(expr.left, prec);
+      const right = formatConstArgExpr(expr.right, prec + 1);
+      const str = `${left} ${expr.op} ${right}`;
+      return prec < parentPrec ? `(${str})` : str;
+    }
+    default:
+      return "<error>";
   }
 }
 
@@ -493,13 +541,22 @@ function wrapParams(head: string, params: Param[], tail: string, level: number):
 
 /**
  * Print the `[T, U: Draw + Hashable]` type parameter list of a declaration,
- * keeping every written bound.
+ * keeping every written bound and spelling every `const` parameter with its
+ * scalar type (`const N: i32`).
  */
-function formatTypeParams(typeParams?: string[], bounds?: TypeParamBound[]): string {
+function formatTypeParams(
+  typeParams?: string[],
+  bounds?: TypeParamBound[],
+  constParams?: ConstParamDecl[],
+): string {
   if (!typeParams || typeParams.length === 0) return "";
   const byParam = new Map<string, TypeParamBound>();
   for (const b of bounds ?? []) byParam.set(b.param, b);
+  const constByParam = new Map<string, ConstParamDecl>();
+  for (const c of constParams ?? []) constByParam.set(c.name, c);
   const printed = typeParams.map((p) => {
+    const c = constByParam.get(p);
+    if (c !== undefined) return `const ${c.name}: ${formatTypeExpr(c.type)}`;
     const bound = byParam.get(p);
     if (bound === undefined) return p;
     const traitText = bound.traits
@@ -520,6 +577,10 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
       return "_";
     case "IdentPat":
       return pat.name;
+    case "TypedBindPat":
+      // The downcast arm: the binding and its written type print back
+      // exactly as spelled (`c: Circle`).
+      return `${pat.name}: ${formatTypeExpr(pat.ty)}`;
     case "LitPat":
       return formatExpr(ctx, pat.value, 0);
     case "VariantPat": {
@@ -877,6 +938,12 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       // argument of a call's argument list, which prints as one comma
       // entry).
       return `${formatExpr(ctx, expr.expr, level)}...`;
+    case "ComptimeExpr":
+      // The compile-time prefix prints tight against its operand — the
+      // postfix call completes inside the prefix's own text, so the whole
+      // form round-trips through the parser (the operator-operand law the
+      // unary forms follow).
+      return `comptime ${formatExpr(ctx, expr.expr, level)}`;
     case "PathExpr":
       return expr.segments.join(".");
     case "UnaryExpr": {
@@ -947,14 +1014,14 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return `${inner}?`;
     }
     case "CastExpr": {
-      // `as` is postfix and binds tighter than every binary and prefix
+      // `as`/`as?` is postfix and binds tighter than every binary and prefix
       // operator, so only operands that re-parse differently without
       // parentheses need them (`(-x) as i64`, `(a + b) as i64`).
       const inner =
         expr.expr.kind === "BinaryExpr" || expr.expr.kind === "UnaryExpr"
           ? `(${formatExpr(ctx, expr.expr, level)})`
           : formatExpr(ctx, expr.expr, level);
-      return `${inner} as ${formatTypeExpr(expr.targetType)}`;
+      return `${inner} as${expr.fallible === true ? "?" : ""} ${formatTypeExpr(expr.targetType)}`;
     }
     case "StructLitExpr": {
       const tyArgs =
@@ -982,7 +1049,9 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       if (expr.repeat !== undefined) {
         const count = expr.repeat.countProj !== undefined
           ? `${expr.repeat.countProj.head}.${expr.repeat.countProj.member}`
-          : `${expr.repeat.count}`;
+          : expr.repeat.countExpr !== undefined
+            ? formatConstArgExpr(expr.repeat.countExpr)
+            : `${expr.repeat.count}`;
         return `[${formatExpr(ctx, expr.elems[0]!, level)}; ${count}]`;
       }
       return `[${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")}]`;
@@ -1290,7 +1359,7 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
 /** A function declaration without its indentation. */
 function fnText(ctx: FormatContext, fn: FnDecl, level: number): string {
   const pub = fn.isPub ? "pub " : "";
-  const tp = formatTypeParams(fn.typeParams, fn.typeParamBounds);
+  const tp = formatTypeParams(fn.typeParams, fn.typeParamBounds, fn.constParams);
   const ret = fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";
   const head = `${pub}fn ${fn.name}${tp}`;
   const params = formatParams(fn.params);
@@ -1309,7 +1378,7 @@ function formatStructDecl(ctx: FormatContext, s: StructDecl): string {
   // The value modifier prints back exactly where the grammar allows it:
   // between the (optional) `pub` and the `struct` keyword.
   const value = s.isValue === true ? "value " : "";
-  const tp = formatTypeParams(s.typeParams, s.typeParamBounds);
+  const tp = formatTypeParams(s.typeParams, s.typeParamBounds, s.constParams);
   const fields: Printable[] = s.fields.map((f) => ({
     span: f.span,
     print: () => `${f.name}: ${formatTypeExpr(f.type)},`,
@@ -1327,7 +1396,7 @@ function formatStructDecl(ctx: FormatContext, s: StructDecl): string {
 
 function formatEnumDecl(ctx: FormatContext, e: EnumDecl): string {
   const pub = e.isPub ? "pub " : "";
-  const tp = formatTypeParams(e.typeParams, e.typeParamBounds);
+  const tp = formatTypeParams(e.typeParams, e.typeParamBounds, e.constParams);
   const variants: Printable[] = e.variants.map((v) => ({
     span: v.span,
     print: () =>
@@ -1373,15 +1442,25 @@ function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
   for (const m of t.methods) {
     members.push({
       span: m.span,
-      print: () => {
+      print: (level: number) => {
         const ret = m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : "";
+        // The default body prints whole: a trait method that carries one is
+        // the form the impls inherit, and the body's own comments place by
+        // span inside it like any method body's.
+        if (m.body !== undefined) {
+          return `fn ${m.name}(${formatParams(m.params)})${ret} ${formatBlock(ctx, m.body, level)}`;
+        }
         return `fn ${m.name}(${formatParams(m.params)})${ret};`;
       },
     });
   }
+  const supers =
+    t.supertraits !== undefined && t.supertraits.length > 0
+      ? `: ${t.supertraits.map(formatTypeExpr).join(", ")}`
+      : "";
   return printBraced(
     ctx,
-    `${pub}trait ${t.name} `,
+    `${pub}trait ${t.name}${supers} `,
     members,
     t.nameSpan.end,
     t.span.end,
@@ -1470,7 +1549,7 @@ function formatExtDecl(ctx: FormatContext, ex: ExtDecl): string {
       ].join("\n");
     },
   }));
-  const params = ex.typeParams !== undefined && ex.typeParams.length > 0 ? `[${ex.typeParams.join(", ")}]` : "";
+  const params = formatTypeParams(ex.typeParams, undefined, ex.constParams);
   return printBraced(
     ctx,
     `ext${params} ${target} `,
@@ -1489,6 +1568,8 @@ interface ImportEntry {
   tail: string;
   /** The alias as written (`j` of `import "std/json" as j;`), when spelled. */
   alias?: string;
+  /** True for the dotted-path spelling: the line prints `use a.b.c as x;`. */
+  use?: boolean;
 }
 
 /**
@@ -1513,7 +1594,7 @@ interface ImportEntry {
  * comment included. The cursor consumes exactly the run's comments, between
  * the header group above it and the comments that follow it.
  */
-function printImportRun(ctx: FormatContext, run: ImportDecl[]): string {
+function printImportRun(ctx: FormatContext, run: (ImportDecl | UseDecl)[]): string {
   const cs = ctx.comments;
   let s = ctx.next;
   const entries: ImportEntry[] = [];
@@ -1533,10 +1614,14 @@ function printImportRun(ctx: FormatContext, run: ImportDecl[]): string {
     while (s < cs.length && sameLine(ctx, imp.span.end, cs[s]!.start)) {
       tail += ` ${cs[s++]!.text.trim()}`;
     }
-    // The alias rides its import (`import "std/json" as j;`): the entry
-    // keeps it so the run's reordering prints it back, unchanged, on the
-    // same line as its path.
-    const entry: ImportEntry = { path: imp.path, lead, tail };
+    // The alias rides its binding (`import "std/json" as j;`,
+    // `use a.b.c as x;`): the entry keeps it so the run's reordering prints
+    // it back, unchanged, on the same line as its path — with the keyword
+    // the declaration itself spelled.
+    const entry: ImportEntry =
+      imp.kind === "UseDecl"
+        ? { path: imp.segments.join("."), lead, tail, use: true }
+        : { path: imp.path, lead, tail };
     if (imp.alias !== undefined) entry.alias = imp.alias;
     entries.push(entry);
   }
@@ -1544,11 +1629,12 @@ function printImportRun(ctx: FormatContext, run: ImportDecl[]): string {
   ctx.next = s;
   entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return entries
-    .map((entry) =>
-      entry.alias !== undefined
-        ? `${entry.lead}import "${entry.path}" as ${entry.alias};${entry.tail}`
-        : `${entry.lead}import "${entry.path}";${entry.tail}`,
-    )
+    .map((entry) => {
+      const head = entry.use ? `use ${entry.path}` : `import "${entry.path}"`;
+      return entry.alias !== undefined
+        ? `${entry.lead}${head} as ${entry.alias};${entry.tail}`
+        : `${entry.lead}${head};${entry.tail}`;
+    })
     .join("\n");
 }
 
@@ -1561,13 +1647,13 @@ function formatExternDecl(ex: ExternDecl): string {
   return `extern "${ex.module}"${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
-/** Imports print through the run printer; every other item prints here. */
-function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string {
+/** The module bindings print through the run printer; every other item prints here. */
+function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl | UseDecl>): string {
   return `${formatAttributes(item.attributes)}${formatItemBody(ctx, item)}`;
 }
 
 /** An item's own text, its attributes already printed above it. */
-function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string {
+function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl | UseDecl>): string {
   switch (item.kind) {
     case "FnDecl":
       return fnText(ctx, item, 0);
@@ -1594,7 +1680,8 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl>): st
  * as. `cfg(not(name))` keeps its negative spelling; everything else prints
  * `#[word(name)]` (the module-level form prints `#![requires(name)]`); the
  * export mark prints bare (`#[export]`) or with its quoted rename
- * (`#[export("jsName")]`).
+ * (`#[export("jsName")]`); the real-time mark prints bare (`#[real_time]` —
+ * one word, no predicate).
  */
 function formatAttributes(attributes: Attribute[] | undefined, moduleLevel = false): string {
   if (attributes === undefined || attributes.length === 0) return "";
@@ -1602,7 +1689,12 @@ function formatAttributes(attributes: Attribute[] | undefined, moduleLevel = fal
     if (a.attr === "export") {
       return a.rename !== undefined ? `#[export(${JSON.stringify(a.rename)})]` : "#[export]";
     }
-    return a.negated ? `#[cfg(not(${a.name}))]` : `${moduleLevel ? "#!" : "#"}[${a.attr}(${a.name})]`;
+    // The real-time mark is one bare word — the whole law rides the word.
+    if (a.attr === "real_time") {
+      return "#[real_time]";
+    }
+    const predicate = a.isTarget === true ? `target(${a.name})` : a.name;
+    return a.negated ? `#[cfg(not(${predicate}))]` : `${moduleLevel ? "#!" : "#"}[${a.attr}(${predicate})]`;
   };
   return `${attributes.map(spell).join("\n")}\n`;
 }
@@ -1623,29 +1715,38 @@ function formatModule(ctx: FormatContext, mod: Module): string {
   let i = 0;
   while (i < items.length) {
     const item = items[i]!;
-    // An attributed import prints as its own unit: the run printer reorders
-    // its members, and an attribute pins to exactly one import.
-    if (item.kind === "ImportDecl" && item.attributes !== undefined) {
+    // An attributed module binding prints as its own unit: the run printer
+    // reorders its members, and an attribute pins to exactly one binding.
+    if ((item.kind === "ImportDecl" || item.kind === "UseDecl") && item.attributes !== undefined) {
+      const body =
+        item.kind === "UseDecl"
+          ? item.alias !== undefined
+            ? `use ${item.segments.join(".")} as ${item.alias};`
+            : `use ${item.segments.join(".")};`
+          : item.alias !== undefined
+            ? `import "${item.path}" as ${item.alias};`
+            : `import "${item.path}";`;
       units.push({
         span: item.span,
-        print: () =>
-          `${formatAttributes(item.attributes)}${item.alias !== undefined ? `import "${item.path}" as ${item.alias};` : `import "${item.path}";`}`,
+        print: () => `${formatAttributes(item.attributes)}${body}`,
       });
       i++;
       continue;
     }
-    if (item.kind !== "ImportDecl") {
+    if (item.kind !== "ImportDecl" && item.kind !== "UseDecl") {
       units.push({ span: item.span, print: () => formatItem(ctx, item) });
       i++;
       continue;
     }
-    // A run of import items: sorted and printed as one block with no empty
-    // lines inside (the layout law in spec/style.md); a run whose comments
-    // cannot be attributed under reordering leaves its comments unplaced,
-    // and the untouched-source law answers for the whole file.
+    // A run of module bindings (one kind — imports, or use spellings):
+    // sorted and printed as one block with no empty lines inside (the
+    // layout law in spec/style.md); a run whose comments cannot be
+    // attributed under reordering leaves its comments unplaced, and the
+    // untouched-source law answers for the whole file.
+    const runKind = item.kind;
     let j = i + 1;
-    while (j < items.length && items[j]!.kind === "ImportDecl" && items[j]!.attributes === undefined) j++;
-    const run = items.slice(i, j) as ImportDecl[];
+    while (j < items.length && items[j]!.kind === runKind && items[j]!.attributes === undefined) j++;
+    const run = items.slice(i, j) as (ImportDecl | UseDecl)[];
     units.push({
       span: { start: run[0]!.span.start, end: run[run.length - 1]!.span.end },
       print: () => printImportRun(ctx, run),

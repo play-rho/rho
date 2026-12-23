@@ -229,15 +229,14 @@ export const core = [
   ["enum/boxed-still-boxes", 'fn find(xs: Array[string], t: string) -> Option[string] {\n  for x in xs {\n    if x == t { return Some(x); }\n  }\n  return None;\n}\nfn main() -> i32 {\n  let mut xs: Array[string] = Array.new();\n  xs.push("alpha");\n  xs.push("beta");\n  find(xs, "beta").unwrapOr("").len()\n}\n', "", 4],
   // The boxed method/match surface is unchanged.
   ["enum/boxed-methods", 'fn pick(names: Array[string]) -> Result[string, string] {\n  if names.len() == 0 {\n    return Result.Err("empty");\n  }\n  Result.Ok(names[0])\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let good = pick(["zeta"]);\n  match good {\n    Result.Ok(s) => {\n      acc += s.len();\n    }\n    Result.Err(_) => {},\n  }\n  acc += pick([]).unwrapOr("xy").len();\n  let o: Option[string] = Option.Some("abcd");\n  if o.isSome() {\n    acc += o.unwrap().len();\n  }\n  acc\n}\n', "", 10],
-  // The placements that would box an inline enum stay refused until the
-  // collections grow element support: an array element and a closure
-  // capture each name the alternative in the message.
-  ["enum/refuse-collection", 'fn main() -> i32 {\n  let mut xs: Array[Option[i32]] = Array.new();\n  xs.push(Option.Some(1));\n  0\n}\n',
+  // The item-63 element and capture lifts turned the old refusals into
+  // acceptance: an array element rides the packed group slot and a capture
+  // packs the member words into the env span. The refusal that stays is
+  // the Map value side (the slots are reference-sized words there).
+  ["enum/element-and-capture", 'fn main() -> i32 {\n  let mut xs: Array[Option[i32]] = Array.new();\n  xs.push(Option.Some(1));\n  xs.push(Option.None);\n  let mut acc = 0;\n  for v in xs {\n    match v {\n      Option.Some(n) => { acc += n; }\n      Option.None => { acc += 10; }\n    }\n  }\n  let held: Option[i32] = Option.Some(5);\n  let f = fn() -> i32 {\n    match held {\n      Option.Some(v) => v,\n      Option.None => 0,\n    }\n  };\n  acc * 10 + f()\n}\n', "", 115],
+  ["enum/refuse-map-value", 'fn main() -> i32 {\n  let m: Map[i32, Option[i32]] = Map.new();\n  0\n}\n',
     "DIAG",
     { message: "collections cannot hold 'Option[i32]'" }],
-  ["enum/refuse-closure-capture", 'fn main() -> i32 {\n  let held: Option[i32] = Option.Some(5);\n  let f = fn() -> i32 {\n    match held {\n      Option.Some(v) => v,\n      Option.None => 0,\n    }\n  };\n  f()\n}\n',
-    "DIAG",
-    { message: "cannot capture a 'Option[i32]' value in a closure" }],
   // A statement match whose arm blocks end in `return` has no tail, so the
   // lowerer writes a default into the match's i64 carrier. That default must
   // be an i64 zero — an i32 one fails engine-side wasm validation.

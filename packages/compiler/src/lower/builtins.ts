@@ -39,6 +39,30 @@ import {
   printDirectHelper,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
+import { SIMD_V128_METHODS, SimdOp } from "../checker/surfaces.js";
+
+/**
+ * The surface's camelCase SimdOp names and the IR's snake_case binop names
+ * are one mechanical conversion — `i16x8Q15MulrSatS` lowers to the
+ * `i16x8_q15mulr_sat_s` binop — so the arithmetic/compare/shift/dot/narrow/
+ * swizzle ops share one mapping and the emitter's encoding table keys on the
+ * same strings.
+ */
+function simdIrBinOp(op: SimdOp): IrBinOp {
+  // The one camelCase name the mechanical conversion misspells: the wasm
+  // instruction is q15mulr — no underscore between the fixed-point constant
+  // and the rounding multiply — so `i16x8Q15MulrSatS` would snake to
+  // `i16x8_q15_mulr_sat_s` and miss the encoding table.
+  const snake = op === "i16x8Q15MulrSatS" ? "i16x8_q15mulr_sat_s" : op.replace(/([A-Z])/g, "_$1").toLowerCase();
+  return snake as IrBinOp;
+}
+
+/** The SIMD unary ops lower to the family-spelled IrUnOp names (the same
+ * conversion). */
+function simdIrUnOp(op: SimdOp): IrUnOp {
+  const snake = op.replace(/([A-Z])/g, "_$1").toLowerCase();
+  return snake as IrUnOp;
+}
 
 export function WithBuiltins<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
@@ -349,8 +373,12 @@ return class extends Base {
       // direction — the site's wasm signature is exactly (i32[, i32|i64])
       // -> i32|i64, which is what the expansion's stack discipline assumes.
       case "atomic_region_base":
+      case "atomic_load_i8":
+      case "atomic_load_i16":
       case "atomic_load_i32":
       case "atomic_load_i64":
+      case "atomic_store_i8":
+      case "atomic_store_i16":
       case "atomic_store_i32":
       case "atomic_store_i64":
       case "atomic_add_i32":
@@ -644,34 +672,50 @@ return class extends Base {
         const op = info.simdOp!;
         const args = evalArgs();
         if (dst === undefined || dst.wasm === "none") return;
-        switch (op) {
-          case "f32x4Splat":
-          case "i32x4Splat":
-            this.emit({ k: "simdSplat", dst: dst.index, src: args[0]!.index, lanes: info.simdLanes! });
-            return;
-          case "f32x4Abs":
-            this.emit({ k: "unop", dst: dst.index, op: "abs", wasm: "v128", src: args[0]!.index });
-            return;
-          case "f32x4Neg":
-            this.emit({ k: "unop", dst: dst.index, op: "neg", wasm: "v128", src: args[0]!.index });
-            return;
-          case "f32x4Sqrt":
-            this.emit({ k: "unop", dst: dst.index, op: "sqrt", wasm: "v128", src: args[0]!.index });
-            return;
-          case "f32x4ExtractLane":
-          case "i32x4ExtractLane":
-            // args = [receiver, laneTemp]: the lane literal's temp (args[1])
-            // stays unused — the lane rides info.simdLane as the immediate.
+        if (op === "f32x4Splat" || op === "i32x4Splat" || op === "f64x2Splat" || op === "i64x2Splat" || op === "i16x8Splat" || op === "i8x16Splat") {
+          this.emit({ k: "simdSplat", dst: dst.index, src: args[0]!.index, lanes: info.simdLanes! });
+          return;
+        }
+        // The V128-receiver methods, keyed by their surface shape (the same
+        // table the checker dispatched through). args = [receiver, ...]: the
+        // lane-literal temps of extract/replace/shuffle stay unused — the
+        // indices ride info.simdLane / the shuffle's sixteen immediates.
+        const shape = SIMD_V128_METHODS.get(op);
+        if (shape === undefined) throw new Error(`internal: no SIMD lowering for '${op}'`);
+        switch (shape.kind) {
+          case "bin":
             this.emit({
-              k: "simdExtractLane",
+              k: "binop",
               dst: dst.index,
-              src: args[0]!.index,
-              lane: info.simdLane ?? 0,
-              lanes: info.simdLanes!,
+              op: simdIrBinOp(op),
+              wasm: "v128",
+              lhs: args[0]!.index,
+              rhs: args[1]!.index,
             });
             return;
-          case "f32x4ReplaceLane":
-          case "i32x4ReplaceLane":
+          case "shift":
+            // args = [receiver, countTemp]: the count is an i32 operand; the
+            // instruction wraps it modulo the lane width.
+            this.emit({
+              k: "binop",
+              dst: dst.index,
+              op: simdIrBinOp(op),
+              wasm: "v128",
+              lhs: args[0]!.index,
+              rhs: args[1]!.index,
+            });
+            return;
+          case "un":
+            this.emit({ k: "unop", dst: dst.index, op: simdIrUnOp(op), wasm: "v128", src: args[0]!.index });
+            return;
+          case "extract":
+            this.emit(
+              shape.ext === undefined
+                ? { k: "simdExtractLane", dst: dst.index, src: args[0]!.index, lane: info.simdLane ?? 0, lanes: info.simdLanes! }
+                : { k: "simdExtractLane", dst: dst.index, src: args[0]!.index, lane: info.simdLane ?? 0, lanes: info.simdLanes!, ext: shape.ext },
+            );
+            return;
+          case "replace":
             // args = [receiver, laneTemp, value]: same unused lane temp.
             this.emit({
               k: "simdReplaceLane",
@@ -682,44 +726,24 @@ return class extends Base {
               lanes: info.simdLanes!,
             });
             return;
-          default: {
-            // The per-lane arithmetic: f32x4 add/sub/mul/div/min/max and
-            // i32x4 add/sub/mul, plus the lane-blind v128 and/or/xor. Each
-            // maps onto one SIMD-named IR binop the emitter encodes 1:1.
-            const bin: IrBinOp =
-              op === "f32x4Add"
-                ? "f32x4_add"
-                : op === "f32x4Sub"
-                  ? "f32x4_sub"
-                  : op === "f32x4Mul"
-                    ? "f32x4_mul"
-                    : op === "f32x4Div"
-                      ? "f32x4_div"
-                      : op === "f32x4Min"
-                        ? "f32x4_min"
-                        : op === "f32x4Max"
-                          ? "f32x4_max"
-                          : op === "i32x4Add"
-                            ? "i32x4_add"
-                            : op === "i32x4Sub"
-                              ? "i32x4_sub"
-                              : op === "i32x4Mul"
-                                ? "i32x4_mul"
-                                : op === "i32x4And"
-                                  ? "i32x4_and"
-                                  : op === "i32x4Or"
-                                    ? "i32x4_or"
-                                    : "i32x4_xor";
+          case "select":
             this.emit({
-              k: "binop",
+              k: "simdBitSelect",
               dst: dst.index,
-              op: bin,
-              wasm: "v128",
-              lhs: args[0]!.index,
-              rhs: args[1]!.index,
+              a: args[0]!.index,
+              b: args[1]!.index,
+              mask: args[2]!.index,
             });
             return;
-          }
+          case "shuffle":
+            this.emit({
+              k: "simdShuffle",
+              dst: dst.index,
+              a: args[0]!.index,
+              b: args[1]!.index,
+              lanes: info.simdShuffleLanes!,
+            });
+            return;
         }
       }
       // SIMD window loads/stores: runtime helper CALLS in the IR (the same
@@ -738,11 +762,22 @@ return class extends Base {
         const args = evalArgs();
         const unchecked =
           info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
+        // The extended loads: an 8-byte window sign/zero-extended into the
+        // wide lanes (bytes/byte-view carriers only; the window width is 8).
+        // The helper names carry the `ext` infix — `rho_simd_bytes_load_ext8x8_s`
+        // — the same spelling the plan/bounds/hoist/rc tables key.
+        const extLoadName = info.simdExt === undefined ? undefined : `rho_simd_bytes_load_ext${info.simdExt}`;
         if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
           const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
           const byteView = isByteType(elem);
-          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, byteView ? 16 : 4, !unchecked);
-          const func = byteView ? `rho_simd_bytes_load_${info.simdLanes}_unchecked` : `rho_simd_load_${info.simdLanes}_unchecked`;
+          const width = info.simdExt !== undefined ? 8 : byteView ? 16 : info.simdLanes === "f64x2" || info.simdLanes === "i64x2" ? 2 : 4;
+          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, width, !unchecked);
+          const func =
+            info.simdExt !== undefined
+              ? `${extLoadName}_unchecked`
+              : byteView
+                ? `rho_simd_bytes_load_${info.simdLanes}_unchecked`
+                : `rho_simd_load_${info.simdLanes}_unchecked`;
           const call: IrInstr =
             dst !== undefined && dst.wasm !== "none"
               ? { k: "call", dst: dst.index, func, args: [owner.index, addr.index], borrowRecv: true, span: expr.span }
@@ -752,9 +787,11 @@ return class extends Base {
         }
         const over = info.simdOver === "array" || info.simdOver === "array_unchecked" ? "array" : "bytes";
         emitCall(
-          over === "bytes"
-            ? `rho_simd_bytes_load_${info.simdLanes}${unchecked ? "_unchecked" : ""}`
-            : `rho_simd_load_${info.simdLanes}${unchecked ? "_unchecked" : ""}`,
+          extLoadName !== undefined
+            ? `${extLoadName}${unchecked ? "_unchecked" : ""}`
+            : over === "bytes"
+              ? `rho_simd_bytes_load_${info.simdLanes}${unchecked ? "_unchecked" : ""}`
+              : `rho_simd_load_${info.simdLanes}${unchecked ? "_unchecked" : ""}`,
           [args[0]!.index, args[1]!.index],
           undefined,
           undefined,

@@ -1,0 +1,180 @@
+// title: std/docs — Lanczos-3 and area resampling
+//
+// The in-code pins for graphics/image's resampling additions: the exact
+// corners (same-size identity, constant pass-through, the integer block
+// average) and the recorded vectors, every check a real computation held
+// to the exact byte.
+
+import "graphics/image";
+import "std/test";
+
+fn sumOf(pixels: Bytes) -> i64 {
+  let mut acc: i64 = 0;
+  for i in 0..pixels.len() {
+    acc += pixels[i];
+  }
+  acc
+}
+
+fn constImage(w: i32, h: i32, v: i32) -> image.Image {
+  let mut img = image.newImage(w, h);
+  let n = w * h * 3;
+  let mut i = 0;
+  while i < n {
+    img.pixels[i] = v;
+    i += 1;
+  }
+  img
+}
+
+fn main() -> i32 {
+  let s = test.suite();
+
+  // --- resizeLanczos3: the exact corners ---
+  let mut grad = image.newImage(3, 2);
+  let n = 3 * 2 * 3;
+  let mut i = 0;
+  while i < n {
+    grad.pixels[i] = i * 7 % 256;
+    i += 1;
+  }
+  match image.resizeLanczos3(grad, 3, 2) {
+    Result.Err(_) => {
+      test.isTrue(s, "lanczos identity refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI64(s, "lanczos identity keeps the bytes", sumOf(grad.pixels), sumOf(out.pixels));
+      let mut same = true;
+      let mut k = 0;
+      while k < n {
+        if grad.pixels[k] != out.pixels[k] {
+          same = false;
+        }
+        k += 1;
+      }
+      test.isTrue(s, "lanczos identity is bit for bit", same);
+    },
+  }
+  match image.resizeLanczos3(constImage(5, 4, 90), 3, 2) {
+    Result.Err(_) => {
+      test.isTrue(s, "lanczos constant refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI64(s, "lanczos constant keeps the value", 3 * 2 * 3 * 90i64, sumOf(out.pixels));
+    },
+  }
+  match image.resizeLanczos3(grad, 0, 2) {
+    Result.Err(_) => {
+      test.isTrue(s, "lanczos refuses a zero size", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "lanczos accepted a zero size", false);
+    },
+  }
+  // A recorded vector: the 2x1 gradient to 4x1 — the upscaled ring the
+  // fixed weights answer (the JS oracle mirrors the walk and agrees).
+  let mut pair = image.newImage(2, 1);
+  pair.pixels[0] = 0;
+  pair.pixels[1] = 0;
+  pair.pixels[2] = 0;
+  pair.pixels[3] = 240;
+  pair.pixels[4] = 240;
+  pair.pixels[5] = 240;
+  match image.resizeLanczos3(pair, 4, 1) {
+    Result.Err(_) => {
+      test.isTrue(s, "lanczos upscale refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "lanczos upscale cell 0", 0, out.pixels[0]);
+      test.eqI32(s, "lanczos upscale cell 1", 65, out.pixels[3]);
+      test.eqI32(s, "lanczos upscale cell 2", 175, out.pixels[6]);
+      test.eqI32(s, "lanczos upscale cell 3", 255, out.pixels[9]);
+      test.eqI32(
+        s,
+        "lanczos upscale stays in range at 1",
+        1,
+        if out.pixels[3] <= 240 { 1 } else { 0 },
+      );
+      test.eqI32(
+        s,
+        "lanczos upscale stays in range at 2",
+        1,
+        if out.pixels[6] <= 240 { 1 } else { 0 },
+      );
+    },
+  }
+
+  // --- resizeArea: the exact corners ---
+  let mut block = image.newImage(2, 2);
+  let bytes: Array[i32] = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
+  let mut k = 0;
+  while k < 12 {
+    block.pixels[k] = bytes[k];
+    k += 1;
+  }
+  match image.resizeArea(block, 1, 1) {
+    Result.Err(_) => {
+      test.isTrue(s, "area shrink refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "area block average r", 55, out.pixels[0]);
+      test.eqI32(s, "area block average g", 65, out.pixels[1]);
+      test.eqI32(s, "area block average b", 75, out.pixels[2]);
+    },
+  }
+  match image.resizeArea(block, 2, 2) {
+    Result.Err(_) => {
+      test.isTrue(s, "area identity refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI64(s, "area identity keeps the bytes", sumOf(block.pixels), sumOf(out.pixels));
+    },
+  }
+  match image.resizeArea(constImage(7, 5, 33), 3, 2) {
+    Result.Err(_) => {
+      test.isTrue(s, "area constant refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI64(s, "area constant keeps the value", 3 * 2 * 3 * 33i64, sumOf(out.pixels));
+    },
+  }
+  // The uneven shrink: 3 wide to 2 — the middle source pixel splits its
+  // weight across both destinations (the 1:1.5 edge law). Source row
+  // bytes 30/60/90 per channel: destination 0 covers [0, 1.5) = pixels
+  // 0 whole and 1 at half; the exact average answers 40 (30*1 + 60*0.5)
+  // / 1.5 = 40.
+  let mut three = image.newImage(3, 1);
+  // Red bytes 30, 60, 90 (green and blue ride along, unasserted).
+  three.pixels[0] = 30;
+  three.pixels[1] = 60;
+  three.pixels[2] = 90;
+  three.pixels[3] = 60;
+  three.pixels[4] = 10;
+  three.pixels[5] = 10;
+  three.pixels[6] = 90;
+  three.pixels[7] = 10;
+  three.pixels[8] = 10;
+  match image.resizeArea(three, 2, 1) {
+    Result.Err(_) => {
+      test.isTrue(s, "area uneven refused", false);
+    },
+    Result.Ok(out) => {
+      test.eqI32(s, "area uneven left", 40, out.pixels[0]);
+      test.eqI32(s, "area uneven right", 80, out.pixels[3]);
+    },
+  }
+  match image.resizeArea(block, 4, 2) {
+    Result.Err(_) => {
+      test.isTrue(s, "area refuses an upscale", true);
+    },
+    Result.Ok(_) => {
+      test.isTrue(s, "area accepted an upscale", false);
+    },
+  }
+
+  let code = test.exitCode(s);
+  if code != 0 {
+    println(test.report(s));
+  }
+  code
+}

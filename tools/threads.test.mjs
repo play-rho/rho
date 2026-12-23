@@ -15,7 +15,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -120,6 +121,54 @@ describe("threads tier: the build shapes", () => {
     assert.equal(readSharedMemoryImport(withImport.result.wasm), undefined, "no shared memory import");
     assert.deepEqual(readRhoAbi(withImport.result.wasm).features, [], "no features recorded");
     assert.equal(memorySectionFlags(withImport.result.wasm), 0x00, "the memory stays a plain defined memory");
+  });
+
+  it("shared-region-bytes moves the heap start by exactly the spelled delta, and the default is unchanged", () => {
+    // The region knob's shape pin (EmitOptions.sharedRegionBytes, the
+    // manifest's `shared-region-bytes`): the reservation is static data,
+    // so a build spelling 8192 pushes the heap start — the emit report's
+    // `heapStart` — up by exactly 4096 bytes against the same source at
+    // the default, and the default build's bytes are unchanged. The knob
+    // without the tier refuses (a region exists only where a shared
+    // memory does), and a bad shape refuses naming the constraint.
+    const heapStartOf = (build) => {
+      let report;
+      const result = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), {
+        ...build,
+        onReport: (r) => {
+          report = r;
+        },
+      });
+      assert.equal(result.result.ok, true, `compile failed: ${result.result.diagnostics?.map((d) => d.message).join("; ")}`);
+      return report.heapStart;
+    };
+    const base = heapStartOf({ features: ["threads"] });
+    const doubled = heapStartOf({ features: ["threads"], sharedRegionBytes: 8192 });
+    assert.equal(doubled - base, 4096, "8192 moves the heap start exactly 4096 past the default");
+    assert.equal(
+      heapStartOf({ features: ["threads"], sharedRegionBytes: 64 }) - base,
+      64 - 4096,
+      "a smaller region moves the heap start down by the same delta",
+    );
+    assert.throws(
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { sharedRegionBytes: 8192 }),
+      /sharedRegionBytes needs the threads feature/,
+      "the knob without the tier refuses",
+    );
+    assert.throws(
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 12 }),
+      /8-aligned integer of at least 16/,
+      "a sub-floor region refuses naming the constraint",
+    );
+    assert.throws(
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 4100 }),
+      /8-aligned integer/,
+      "a non-8-aligned region refuses",
+    );
+    // The default build's bytes are the unspelled shape's bytes.
+    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"] });
+    const same = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 4096 });
+    assert.deepEqual([...same.result.wasm], [...plain.result.wasm], "spelling the default changes no byte");
   });
 });
 
@@ -241,7 +290,10 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "counter=100 flag=0",
       "wide=1234567890124 oldW=1234567890123 subW=1234567890124 orW=1234567890122 xchgW=1234567890122 raw=1234567890124",
       "poll=1 woke=0 pollW=1",
+      "narrow=255,171 65535,52719 127,4660",
       "raw=true load=100",
+      "hand=0 handW=0 gen=41 genW=4242 missed=41",
+      "barrier=1,0,1 parties=1",
       "",
     ].join("\n"));
   });
@@ -275,6 +327,104 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
     }
   });
 
+  it("the handoff pattern carries both tokens with no lost wake, three rounds", () => {
+    // tests/threads/pattern-handoff.rho: main's single handoffI32 and
+    // handoffI64 either wake the parked workers or precede their parks —
+    // never both, never neither — so woken + fast-path totals exactly 2
+    // across the two widths, and each worker answers the exact token its
+    // handoff stored. The store-then-notify order is the law: a reversed
+    // order could sleep a worker through and the totals would say so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-handoff.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("paths=2 narrow=4117 wide=123456789"), `round ${round} stdout: ${run.stdout}`);
+    }
+  });
+
+  it("the generation counter answers every round exactly once per worker, three rounds", () => {
+    // tests/threads/pattern-generation.rho: main publishes three
+    // generations through the handoff and the wide round through
+    // waitPastI64's wide handoff; each worker parks past the value its
+    // blocking decision read and answers every round exactly once — the
+    // sums are exactly 60 per worker, the last epochs exactly 30, and
+    // the wide answers exactly 7. Main advances only after both ready
+    // flags, so the handshake itself is the proof's spine.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-generation.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("sum0=60 sum1=60 last0=30 last1=30 wide=0,0"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("the barrier synchronizes three rounds with the data dependence exact, three rounds", () => {
+    // tests/threads/pattern-barrier.rho: two workers through the same
+    // laid-out barrier three times; nobody passes a round before every
+    // party arrived, so the counters read r1=2, r2=40, r3=8000 exactly,
+    // both workers finish carrying the same fresh sense (1), and the
+    // sense cell answers 1 after the 0 -> 1 -> 0 -> 1 flips. An early
+    // release would read r1=1 and the dependent counters would say so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-barrier.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("r=2,40,8000 senses=1,1 sense=1"), `round ${round} stdout: ${run.stdout}`);
+    }
+  });
+
+  it("shared-region-bytes doubles the region and the pool works past 4096 (rho run --workers 2)", () => {
+    // tests/threads/region/: its manifest spells shared-region-bytes = 8192
+    // and every cell the proof touches sits past the default's 4096 bytes —
+    // the workers' cells at +6000/+6144 and the done flags at +6208. The
+    // totals are exact (the knob's reservation is real, the pool works in
+    // its far half), and the parent directory's proofs still run at the
+    // default, unchanged.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "region", "main.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("adds=2000 threes=6000"), `round ${round} stdout: ${run.stdout}`);
+    }
+  });
+
+  it("the manifest refuses bad shared-region-bytes values, naming the constraint", () => {
+    // The key's shape law lives at the manifest: a non-integer, a value
+    // under the 16-byte floor, and a non-8-aligned value all refuse with
+    // the constraint named at the spelling's position. The emitter-level
+    // pairing refusal (the key without the `threads` feature) is pinned
+    // against the compiler API in the byte-shapes test above.
+    const dir = mkdtempSync(join(tmpdir(), "rho-region-bytes-"));
+    try {
+      writeFileSync(join(dir, "rho.toml"), '[package]\nname = "t"\nversion = "0.1.0"\n');
+      writeFileSync(join(dir, "main.rho"), "fn main() -> i32 { 0 }\n");
+      const cases = [
+        ['shared-region-bytes = 15\n', /invalid shared-region-bytes '15' — must be an 8-aligned integer of at least 16 bytes/],
+        ['shared-region-bytes = 4100\n', /invalid shared-region-bytes '4100' — must be an 8-aligned integer/],
+        ['shared-region-bytes = "big"\n', /'shared-region-bytes' must be an integer, found string/],
+      ];
+      for (const [key, pattern] of cases) {
+        writeFileSync(join(dir, "rho.toml"), `[package]\nname = "t"\nversion = "0.1.0"\n\n[build]\n${key}`);
+        const run = runCli(["run", join(dir, "main.rho")]);
+        assert.equal(run.status, 1, `case ran: ${key}`);
+        assert.match(run.stderr, pattern, `case: ${key}`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a trapped worker's verdict carries its own record, rendered located like main's", () => {
+    // tests/threads/worker-trap.rho: worker 1 divides by zero inside its
+    // own body (the kind-3 record's divisor word), while worker 0 finishes
+    // and signals; main succeeds, and the POOL's verdict fails the run
+    // with the trapped worker's own record — read at trap time from its
+    // instance before the verdict posted — rendered the way main's traps
+    // render, naming the worker, the fault, and the file:line:col.
+    const run = runCli(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]);
+    assert.equal(run.status, 1, `the trapped worker fails the run: ${run.stderr}`);
+    assert.match(run.stderr, /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:27:5/);
+  });
+
   it("--workers refuses a module built without the threads feature, naming the tier", () => {
     // A default-built program (no manifest above tests/language) carries
     // no shared memory: the pool refusal names the tier.
@@ -287,5 +437,20 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
     const run = runCli(["run", "--workers", "0", join(proofsDir, "workers-add.rho")]);
     assert.equal(run.status, 1);
     assert.match(run.stderr, /--workers expects an integer in 1..64/);
+  });
+
+  it("two workers hold the seq_cst publish-then-flag law across 500 rounds (rho run --workers 2)", () => {
+    // tests/threads/orderings.rho: worker 0 stores two payload words and
+    // then the round's flag; worker 1 spins on the flag and then reads the
+    // payload. Sequential consistency is exactly the claim that the reader
+    // observing the flag observes the payload too — the message-passing
+    // litmus the whole tier's protocols stand on, proved over 500 rounds
+    // with alternating patterns (a stale or reordered word counts as bad).
+    // Deterministic across rounds; run three, so a flaky verdict says so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "orderings.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("mp=ok rounds=500 bad=0"), `round ${round} stdout: ${run.stdout}`);
+    }
   });
 });

@@ -8,5 +8,5 @@
 [keep.dsp-ifft-normalize]
 code = "W0209"
 path = "dsp.rho"
-line = 189
+line = 193
 reason = "the body touches the sequence by name: ifft's normalize calls re.set/im.set on the walked arrays, so the for form's cached bound would not be the same loop"

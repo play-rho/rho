@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readSharedMemoryImport, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
@@ -776,6 +776,62 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
+  // THREADS probes: the threads tier's claims through the real pipeline.
+  // "THREADS <source>" compiles with the tier declared — build.features =
+  // ["threads"], the imported shared memory and the reserved region — then
+  // the same result/stdout/leak checks the other probes keep, plus the
+  // tier's own shape: the module must import the shared memory (this
+  // probe's instantiateRho creates it; a single-threaded run's cells live
+  // in the region exactly as a pool run's would, which is what lets the
+  // pattern library's fast paths drive here).
+  if (src.startsWith("THREADS ")) {
+    const pc = compileProject(src.slice("THREADS ".length), {
+      path: join(claimDir, "threads-probe.rho"),
+      resolve: diskResolver(),
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+      build: { features: ["threads"] },
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    if (readSharedMemoryImport(pc.result.wasm.slice()) === undefined) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — the tier's build imports no shared memory");
+      continue;
+    }
+    try {
+      let pout = "";
+      const inst = await instantiateRho(pc.result.wasm.slice(), (chunk, fd) => {
+        if (fd === 1) pout += chunk;
+      });
+      const pret = inst.exports.main();
+      const plive = inst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
+      } else if (pout !== wantOut) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(wantOut));
+      } else if (plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
   // MODCONST probes: the module-constant claim through the real multi-file
   // pipeline. "MODCONST <main-source>" compiles the source importing an
   // inline module that declares `pub const SCALE` and uses it unqualified —
@@ -948,6 +1004,83 @@ for (const [name, src, wantOut, wantRet] of P) {
     } else {
       green++;
       console.log("OK  " + name + " (rejected: " + first.message.slice(0, 70) + ")");
+    }
+    continue;
+  }
+  // TARGET-RUN: the target-selection claims. The probe compiles under
+  // wantRet.target (the manifest's [host].target spelling), runs main and
+  // pins the return, the stdout and the leak law — the run itself names the
+  // arm that built.
+  if (wantOut === "TARGET-RUN") {
+    const c = compile(wantRet.src, { build: { target: wantRet.target } });
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      let out = "";
+      const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      const why = [];
+      if (!typeEq(ret, wantRet.want)) why.push("main()=" + ret + ", want " + wantRet.want);
+      if (out !== (wantRet.out ?? "")) why.push("stdout=" + JSON.stringify(out) + ", want " + JSON.stringify(wantRet.out ?? ""));
+      if (live !== 0) why.push("leaked " + live + " objects");
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + ret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // USE-PROJECT: the dotted-module-binding claims. wantRet.files keys the
+  // candidate FILE paths the resolver answers ("transform.rho" beside
+  // "main.rho" — the importing file's directory join), optionally under
+  // wantRet.target; the probe compiles through the real multi-file
+  // pipeline, runs main and pins the return, the stdout and the leak law.
+  if (wantOut === "USE-PROJECT") {
+    const files = wantRet.files;
+    const pc = compileProject(files["main.rho"], {
+      path: "src/main.rho",
+      ...(wantRet.target !== undefined ? { build: { target: wantRet.target } } : {}),
+      resolve: (candidate) => files[candidate] ?? null,
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      let uout = "";
+      const uinst = await instantiateRho(pc.result.wasm.slice(), (t) => { uout += t; });
+      const uret = uinst.exports.main();
+      const ulive = uinst.exports.__rho_live_objects();
+      const uwhy = [];
+      if (!typeEq(uret, wantRet.want)) uwhy.push("main()=" + uret + ", want " + wantRet.want);
+      if (uout !== (wantRet.out ?? "")) uwhy.push("stdout=" + JSON.stringify(uout) + ", want " + JSON.stringify(wantRet.out ?? ""));
+      if (ulive !== 0) uwhy.push("leaked " + ulive + " objects");
+      if (uwhy.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + uwhy.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + uret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
     }
     continue;
   }
@@ -3297,6 +3430,82 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// TRAIT61: the trait system's object forms — the downcast match binds the
+// box's concrete type (and refuses a non-impl type at compile time), the
+// dyn-to-dyn upcast re-boxes under the supertrait's vtable and keeps the
+// payload for a later downcast, a Self-returning method boxes its answer
+// into the trait's own object form, and a default method body is inherited
+// (static, dyn and override alike). Every run ends leak-free; the refusals
+// (unrelated-trait upcast, missing supertrait impl, operator trait as dyn,
+// non-impl downcast) are compile-time.
+{
+  const name = "trait61/upcast-downcast-self-default-super";
+  const why = [];
+  const shapes = [
+    "trait Described { fn describe(self) -> string; }",
+    "trait Shape: Described { fn area(self) -> i32; }",
+    "struct Circle { r: i32 }",
+    "struct Square { w: i32 }",
+    "impl Described for Circle { fn describe(self) -> string { return \"circle\"; } }",
+    "impl Described for Square { fn describe(self) -> string { return \"square\"; } }",
+    "impl Shape for Circle { fn area(self) -> i32 { return 3 * self.r; } }",
+    "impl Shape for Square { fn area(self) -> i32 { return self.w; } }",
+  ].join("\n");
+  const down = compile(shapes + "\nfn main() -> i32 {\n  let d: dyn Shape = Square { w: 5 };\n  let mut acc = 0;\n  match d {\n    c: Circle => { acc = c.area(); }\n    s: Square => { acc = s.area() + 1; }\n    _ => { acc = -1; }\n  }\n  return acc;\n}", { path: "probe-trait61-downcast.rho" });
+  if (!down.ok || down.rcVerify?.ok !== true) {
+    why.push("downcast compile: " + (down.diagnostics[0] ? down.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(down.wasm.slice(), () => {});
+    if (inst.exports.main() !== 6) why.push("downcast main()=" + inst.exports.main() + ", want 6");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("downcast ends live, want 0");
+  }
+  const up = compile(shapes + "\nfn main() -> i32 {\n  let s: dyn Shape = Circle { r: 2 };\n  let upc = s as dyn Described;\n  let mut acc = upc.describe().len();\n  match upc {\n    c: Circle => { acc = acc + c.area(); }\n    _ => { acc = acc + 1000; }\n  }\n  return acc;\n}", { path: "probe-trait61-upcast.rho" });
+  if (!up.ok || up.rcVerify?.ok !== true) {
+    why.push("upcast compile: " + (up.diagnostics[0] ? up.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(up.wasm.slice(), () => {});
+    if (inst.exports.main() !== 12) why.push("upcast main()=" + inst.exports.main() + ", want 12 (6 + 6)");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("upcast ends live, want 0");
+  }
+  const selfObj = compile("struct P { v: i32 }\nimpl Clone for P {\n  fn clone(self) -> Self {\n    return P { v: self.v + 1 };\n  }\n}\nfn main() -> i32 {\n  let d: dyn Clone = P { v: 1 };\n  let e = d.clone();\n  let f = e.clone();\n  let mut acc = 0;\n  match f {\n    p: P => { acc = p.v; }\n    _ => { acc = -1; }\n  }\n  match e {\n    p: P => { acc = acc * 10 + p.v; }\n    _ => { acc = -2; }\n  }\n  return acc;\n}", { path: "probe-trait61-self-object.rho" });
+  if (!selfObj.ok || selfObj.rcVerify?.ok !== true) {
+    why.push("self-object compile: " + (selfObj.diagnostics[0] ? selfObj.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(selfObj.wasm.slice(), () => {});
+    if (inst.exports.main() !== 32) why.push("self-object main()=" + inst.exports.main() + ", want 32");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("self-object ends live, want 0");
+  }
+  const defaults = compile("trait Garden {\n  fn seed(self) -> i32;\n  fn harvest(self) -> i32 {\n    return self.seed() * 2 + 1;\n  }\n  fn bundle(self) -> i32 {\n    return self.harvest() + self.seed();\n  }\n}\nstruct Plot { n: i32 }\nstruct Row { n: i32 }\nimpl Garden for Plot {\n  fn seed(self) -> i32 { return self.n; }\n}\nimpl Garden for Row {\n  fn seed(self) -> i32 { return self.n * 10; }\n  fn harvest(self) -> i32 { return self.seed() + 5; }\n}\nfn main() -> i32 {\n  let g: dyn Garden = Plot { n: 4 };\n  let h: dyn Garden = Row { n: 3 };\n  let mut acc = g.harvest() * 100 + g.bundle();\n  acc = acc * 100 + h.harvest();\n  acc = acc * 100 + h.bundle();\n  return acc;\n}", { path: "probe-trait61-defaults.rho" });
+  if (!defaults.ok || defaults.rcVerify?.ok !== true) {
+    why.push("defaults compile: " + (defaults.diagnostics[0] ? defaults.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(defaults.wasm.slice(), () => {});
+    if (inst.exports.main() !== 9133565) why.push("defaults main()=" + inst.exports.main() + ", want 9133565");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("defaults ends live, want 0");
+  }
+  const refusals = [
+    ["unrelated upcast", "trait A2 { fn a(self) -> i32; }\ntrait B2 { fn b(self) -> i32; }\nstruct S2 { x: i32 }\nimpl A2 for S2 { fn a(self) -> i32 { return self.x; } }\nimpl B2 for S2 { fn b(self) -> i32 { return self.x; } }\nfn main() -> i32 { let d: dyn A2 = S2 { x: 1 }; let e = d as dyn B2; return 0; }", "an object upcasts only to a trait its own trait requires"],
+    ["missing supertrait impl", "trait D3 { fn d(self) -> i32; }\ntrait T3: D3 { fn t(self) -> i32; }\nstruct C3 { x: i32 }\nimpl T3 for C3 { fn t(self) -> i32 { return self.x; } }\nfn main() -> i32 { return 0; }", "requires an impl of 'D3' for the same type"],
+    ["operator trait as dyn", "struct V4 { x: i32 }\nimpl Add for V4 { fn add(self, other: V4) -> V4 { return V4 { x: self.x + other.x }; } }\nfn main() -> i32 { let d: dyn Add = V4 { x: 1 }; return 0; }", "the operator traits declare their methods over 'Self'"],
+    ["non-impl downcast", shapes + "\nstruct Blob4 { x: i32 }\nfn main() -> i32 {\n  let d: dyn Shape = Circle { r: 1 };\n  match d {\n    b: Blob4 => { return b.x; }\n    _ => { return 0; }\n  }\n}", "does not implement 'Shape'"],
+  ];
+  for (const [label, src, needle] of refusals) {
+    const res = compile(src, { path: "probe-trait61-refuse.rho" });
+    if (res.ok) {
+      why.push(label + ": compiled, want a refusal naming '" + needle + "'");
+    } else if (!res.diagnostics.some((d) => d.severity === "error" && d.message.includes(needle))) {
+      why.push(label + ": refused with " + (res.diagnostics[0] ? res.diagnostics[0].message : "?") + ", want '" + needle + "'");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the downcast match binds the concrete type, the supertrait upcast re-boxes and keeps the payload downcastable, a Self-returning dyn call boxes its answer, defaults inherit static/dyn/override alike, and the four refusals (unrelated upcast, missing supertrait impl, operator trait as dyn, non-impl downcast) hold at compile time — every run leak-free");
+  }
+}
+
 // SLICES: the view's no-allocation and outlives law. A slice is three
 // scalar words (owner, start, len) copied out of the source binding — no
 // heap object, no RC traffic, nothing for the leak counter to see — and it
@@ -4175,7 +4384,10 @@ for (const [name, src, wantOut, wantRet] of P) {
     const indirect = [];
     let directFnref = 0;
     // main is the reachable root here (apply's pre-inline copy stays in the
-    // IR but the emitter's reachability walk drops it from the module).
+    // IR but the emitter's reachability walk drops it from the module). The
+    // rewritten dispatch is ordinary inlining fuel for the second inline
+    // round: the hoisted body splices into main's loop, so not even a direct
+    // fnref call remains — the per-element work rides main inline, call-free.
     const stack = [main.body];
     while (stack.length > 0) {
       for (const ins of stack.pop()) {
@@ -4187,7 +4399,9 @@ for (const [name, src, wantOut, wantRet] of P) {
       }
     }
     if (indirect.length > 0) why.push("callIndirect survived in " + indirect.join(", "));
-    if (directFnref !== 1) why.push("direct fnref$twice$ sites " + directFnref + ", want exactly 1");
+    if (directFnref !== 0) {
+      why.push("fnref$twice$ calls survived the splice: " + directFnref + ", want 0");
+    }
   }
   // The refusal twin: the same shape with the callee reassigned inside the
   // loop keeps its dispatch indirect (the back-edge can put a different
@@ -4209,7 +4423,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct inside the loop (20, one fnref$twice$ site, zero callIndirect in the module), leak counter 0; the mixed-reassignment twin stays correct (23)");
+    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct and the hoisted body splices into the loop (20, zero callIndirect and zero fnref calls left in main), leak counter 0; the mixed-reassignment twin stays correct (23)");
   }
 }
 
@@ -4615,6 +4829,566 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     green++;
     console.log("OK  " + name + " -> rho_abi records wasi-fs + wasi-streams for an fs-tier program, wasi-streams for a stream-tier one, and the wrapper's wasi-streams for a status-main-only one (the fixed imports record their tier)");
+  }
+}
+
+
+// THE BLOCKING WAIT'S LAWS: a module whose sources call
+// std/clock's sleep records the `wasi-poll` tier and the wait holds its
+// floor — the host's wait runs the span the call names, a non-positive
+// span answers Ok immediately — and a host that binds no `poll_oneoff`
+// refuses the module at instantiate BY NAME, the message naming the await
+// door a page fits. The shim here is the process host's own shape: one
+// shared-array word `Atomics.wait` sleeps on, the clock subscriptions
+// blocking once for the earliest timeout, every subscription then writing
+// its event record answering errno 0.
+{
+  const name = "clock/sleep-floor-and-named-refusal";
+  const src = 'import "std/clock";\n\nfn main() -> i32 {\n  let start = clock.now();\n  match clock.sleep(15) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 1,\n  }\n  if clock.sinceMs(start) < 15.0 { return 2; }\n  match clock.sleep(0) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 3,\n  }\n  match clock.sleep(-5) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 4,\n  }\n  0\n}\n';
+  const why = [];
+  const pc = compileProject(src, {
+    path: join(claimDir, "sleep-probe.rho"),
+    resolve: diskResolver(),
+    scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+  });
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 80) : "?"));
+  } else if (!pc.result.rcVerify?.ok) {
+    why.push("rc verify failed");
+  } else {
+    const abi = readRhoAbi(pc.result.wasm);
+    if (!abi?.capabilities.includes("wasi-poll")) why.push("capabilities " + JSON.stringify(abi?.capabilities) + " lack wasi-poll");
+    const cell = new Int32Array(new SharedArrayBuffer(4));
+    let memory;
+    const shim = (inPtr, outPtr, nsubs, nevents) => {
+      if (memory === undefined) return 8;
+      const view = new DataView(memory.buffer);
+      const size = memory.buffer.byteLength;
+      if (inPtr < 0 || nsubs < 0 || nsubs > 4096 || inPtr + nsubs * 48 > size) return 28;
+      if (outPtr < 0 || outPtr + nsubs * 32 > size) return 28;
+      let clockNs = -1n;
+      for (let i = 0; i < nsubs; i++) {
+        const sub = inPtr + i * 48;
+        if (view.getUint8(sub + 8) === 1) {
+          const ns = view.getBigUint64(sub + 24, true);
+          if (clockNs < 0n || ns < clockNs) clockNs = ns;
+        }
+      }
+      if (clockNs > 0n) {
+        let ms = Math.ceil(Number(clockNs) / 1e6);
+        if (ms > 2147483647) ms = 2147483647;
+        while (Atomics.wait(cell, 0, 0, ms) === "ok") {}
+      }
+      for (let i = 0; i < nsubs; i++) {
+        const sub = inPtr + i * 48;
+        const ev = outPtr + i * 32;
+        view.setBigUint64(ev, view.getBigUint64(sub, true), true);
+        const tag = view.getUint8(sub + 8);
+        view.setUint16(ev + 8, 0, true);
+        view.setUint8(ev + 10, tag);
+        if (tag !== 1) view.setBigUint64(ev + 16, 0n, true);
+      }
+      view.setUint32(nevents, nsubs, true);
+      return 0;
+    };
+    try {
+      const inst = await instantiateRho(pc.result.wasm.slice(), () => {}, () => null, {
+        imports: { ...(rhoClockGroupFor(pc.result.wasm) ?? {}), wasi_snapshot_preview1: { poll_oneoff: shim } },
+      });
+      memory = inst.exports.memory;
+      const t0 = performance.now();
+      const ret = inst.exports.main();
+      const ran = performance.now() - t0;
+      if (ret !== 0) why.push("main()=" + ret);
+      else if (ran < 15) why.push("the wait ran short: " + ran.toFixed(2) + "ms");
+      else if (inst.exports.__rho_live_objects() !== 0) why.push("leaked objects");
+    } catch (e) {
+      why.push("runtime: " + String(e).slice(0, 100));
+    }
+    // The named refusal: no binding, the module refuses naming the tier
+    // and the await door.
+    try {
+      await instantiateRho(pc.result.wasm.slice(), () => {}, () => null);
+      why.push("a poll-tier module instantiated with no binding");
+    } catch (e) {
+      const msg = String(e?.message ?? e);
+      if (e?.name !== "RhoPollUnavailable") why.push("refusal name " + (e?.name ?? "(none)"));
+      if (!msg.includes("wasi-poll") || !msg.includes("poll_oneoff") || !msg.includes("`await`")) {
+        why.push("the refusal's message drifted: " + msg.slice(0, 90));
+      }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> sleep holds its floor and answers non-positive spans Ok (wasi-poll recorded), a host binding no poll_oneoff refuses by name naming the await door");
+  }
+}
+
+// COMPTIME SINE TABLE: the acceptance case — a table built through
+// std/math's pure sin at COMPILE time equals the runtime-built one bit for
+// bit, the result rides the aggregate-constant pool, and the comptime
+// callee nothing else calls tree-shakes away. The runtime comparison leg
+// rebuilds through a COPY of the builder (the comptime one never lowers).
+{
+  const name = "comptime/sine-table";
+  const src = [
+    'import "std/math";',
+    "",
+    "fn buildSine(n: i32) -> Array[f64] {",
+    "  let mut t: Array[f64] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    t.push(math.sin((i as f64) * 0.1));",
+    "    i += 1;",
+    "  }",
+    "  t",
+    "}",
+    "",
+    "const SINES: Array[f64] = comptime buildSine(64);",
+    "",
+    "fn main() -> i32 {",
+    "  let runtime = buildSine(64);",
+    "  let mut mismatches = 0;",
+    "  for i, v in runtime {",
+    "    if v != SINES[i] { mismatches += 1; }",
+    "  }",
+    "  print(\"mismatches=${mismatches} first=${SINES[1]}\");",
+    "  mismatches",
+    "}",
+  ].join("\n");
+  let report;
+  const pc = compileProject(src, {
+    path: join(claimDir, "probe-comptime.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+    resolve: diskResolver(),
+    build: { onReport: (rep) => { report = rep; } },
+  });
+  const why = [];
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message : "?"));
+  } else {
+    let out = "";
+    const inst = await instantiateRho(pc.result.wasm.slice(), (t) => { out += t; });
+    if (inst.exports.main() !== 0) why.push("main()=" + inst.exports.main() + ", want 0");
+    if (!out.includes("mismatches=0")) why.push("stdout " + JSON.stringify(out));
+    if (inst.exports.__rho_live_objects() !== 0) why.push("leaked");
+    if (report === undefined) why.push("no build report");
+    else {
+      if (!report.dropped.includes("buildSine")) why.push("the comptime callee must tree-shake away, dropped " + JSON.stringify(report.dropped));
+      if (!(report.constPoolBytes > 0)) why.push("no const pool segment");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the comptime sine table equals the runtime build bit for bit (mismatches=0), rides the const pool (" + report.constPoolBytes + " bytes), and the callee tree-shakes away");
+  }
+}
+
+// THE SOCKET SEAM'S LAWS: std/net's Socket is a Reader,
+// a Writer and a Closer over the `rho_net` group — the module records the
+// group, a host binding none refuses at instantiate naming it (the loud
+// refusal every extern gives), and a scripted peer drives the acceptance
+// law: the socket's reader feeds io.readLine exactly as a file's or
+// stdin's would, the connect address's bytes crossing the boundary
+// through the named span, the run ending leak-free.
+{
+  const name = "net/socket-readline-and-named-refusal";
+  const src = 'import "std/io";\nimport "std/net";\n\nfn main() -> i32 {\n  let mut s = match net.connect("127.0.0.1", 8080) {\n    Result.Ok(s) => s,\n    Result.Err(_) => return 1,\n  };\n  match io.writeAll(s, "hello\\n".intoBytes()) {\n    Result.Err(_) => return 2,\n    Result.Ok(_) => {},\n  }\n  match io.readLine(s) {\n    Result.Ok(Option.Some(line)) => println("peer: ${line}"),\n    _ => return 3,\n  }\n  match s.close() {\n    Result.Err(_) => return 4,\n    Result.Ok(_) => {},\n  }\n  0\n}\n';
+  const why = [];
+  const pc = compileProject(src, {
+    path: join(claimDir, "net-probe.rho"),
+    resolve: diskResolver(),
+    scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+  });
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 80) : "?"));
+  } else if (!pc.result.rcVerify?.ok) {
+    why.push("rc verify failed");
+  } else {
+    const abi = readRhoAbi(pc.result.wasm);
+    if (!abi?.capabilities.includes("rho_net")) why.push("capabilities " + JSON.stringify(abi?.capabilities) + " lack rho_net");
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    let inst;
+    const memory = () => inst.exports.memory;
+    let stage = encoder.encode("first reply line\nsecond\n");
+    const sent = [];
+    let connectAddr = "";
+    const impl = {
+      netConnectHost: (addrPtr, addrLen, port) => {
+        connectAddr = decoder.decode(new Uint8Array(memory().buffer, addrPtr, addrLen));
+        return port === 8080 && connectAddr === "127.0.0.1" ? 4242n : -111n;
+      },
+      netSendHost: (_fd, ptr, len) => {
+        sent.push(decoder.decode(new Uint8Array(memory().buffer, ptr, len)));
+        return len;
+      },
+      netRecvHost: (_fd, ptr, len) => {
+        const take = Math.min(len, stage.length);
+        new Uint8Array(memory().buffer, ptr, len).set(stage.subarray(0, take));
+        stage = stage.subarray(take);
+        return take;
+      },
+      netCloseHost: () => 0,
+    };
+    const group = {};
+    for (const imp of WebAssembly.Module.imports(new WebAssembly.Module(pc.result.wasm))) {
+      if (imp.kind !== "function" || imp.module !== "rho_net") continue;
+      const plain = imp.name.slice(imp.name.lastIndexOf(".") + 1);
+      if (Object.hasOwn(impl, plain)) group[imp.name] = impl[plain];
+    }
+    let pout = "";
+    try {
+      inst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null, {
+        imports: { rho_net: group },
+      });
+      const ret = inst.exports.main();
+      if (ret !== 0) why.push("main()=" + ret);
+      else if (pout !== "peer: first reply line\n") why.push("stdout " + JSON.stringify(pout));
+      else if (connectAddr !== "127.0.0.1") why.push("the address bytes never crossed: " + JSON.stringify(connectAddr));
+      else if (JSON.stringify(sent) !== JSON.stringify(["hello\n"])) why.push("sent " + JSON.stringify(sent));
+      else if (inst.exports.__rho_live_objects() !== 0) why.push("leaked objects");
+    } catch (e) {
+      why.push("runtime: " + String(e).slice(0, 100));
+    }
+    // The named refusal: no rho_net binding anywhere, the engine's own
+    // missing-import error names the group.
+    try {
+      await instantiateRho(pc.result.wasm.slice(), () => {}, () => null);
+      why.push("a socket program instantiated with no rho_net binding");
+    } catch (e) {
+      if (!String(e?.message ?? e).includes("rho_net")) {
+        why.push("the refusal names no group: " + String(e?.message ?? e).slice(0, 90));
+      }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the socket's reader feeds io.readLine over a scripted peer (rho_net recorded, the address bytes cross the named span, leak-free), a host binding no rho_net refuses at instantiate naming the group");
+  }
+}
+
+// COMPTIME REFUSALS: the impure builtin, the extern (binary-package)
+// callee, and a budget exceeded each refuse with E0240 naming the reason —
+// through the real pipeline, at the site.
+{
+  const name = "comptime/refusals";
+  const cases = [
+    ["impure", 'fn boom() -> i32 {\n  print("x");\n  1\n}\nconst T: i32 = comptime boom();\nfn main() -> i32 { 0 }', "the builtin 'print'"],
+    ["extern", 'extern "rho_clock" fn now() -> f64;\nconst T: f64 = comptime now();\nfn main() -> i32 { 0 }', "whose body the compiler does not hold"],
+    ["budget", 'fn spin(n: i32) -> i32 {\n  let mut s = 0;\n  let mut i = 0;\n  while i < n { s += i; i += 1; }\n  s\n}\nconst T: i32 = comptime spin(400);\nfn main() -> i32 { 0 }', "exceeded the step budget"],
+    ["trap", 'fn boom() -> i32 { 1 / 0 }\nconst T: i32 = comptime boom();\nfn main() -> i32 { 0 }', "divided by zero"],
+  ];
+  const why = [];
+  for (const [label, src, fragment] of cases) {
+    const opts = label === "budget"
+      ? { build: { comptime: { maxSteps: 1000 } } }
+      : {};
+    const pc = compile(src, opts);
+    if (pc.ok) {
+      why.push(label + ": compiled, want refusal");
+      continue;
+    }
+    const hit = pc.diagnostics.find((d) => d.code === "E0240" && d.message.includes(fragment));
+    if (hit === undefined) {
+      why.push(label + ": no E0240 naming '" + fragment + "' in " + JSON.stringify(pc.diagnostics.map((d) => d.code)));
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the impure builtin, the extern callee, the step budget and the compile-time trap each refuse with E0240 naming the reason");
+  }
+}
+
+// INLINE COLLECTIONS, the element law (item 63): an inline enum rides an
+// `Array[T]` slot under the same packed-group layout a value struct does —
+// the 100k-entry table costs ONE rho_alloc (the array's own shell, the
+// alloc-log tally), the reads and writes answer through for, push and set,
+// a value struct field inside the enum round-trips (the mixed-width slot
+// law: the widest word's declared f64 carries the narrower variant's i32
+// words bit-exact), and the run is leak-free.
+{
+  const name = "inlcoll/group-array-elements";
+  const bigSrc = [
+    "fn main() -> i32 {",
+    "  let mut xs: Array[Option[i32]] = Array.new(100000);",
+    "  let mut filled = 0;",
+    "  for k in 0..100000 {",
+    "    xs.push(if k % 3 == 0 { Option.Some(k) } else { Option.None });",
+    "    if k % 2 == 0 { xs.set(k, if k % 3 == 0 { Option.Some(k) } else { Option.None }); filled += 1; }",
+    "  }",
+    "  let mut sum = 0;",
+    "  let mut nones = 0;",
+    "  for v in xs {",
+    "    match v { Option.Some(n) => { sum += n; } Option.None => { nones += 1; } }",
+    "  }",
+    "  if filled != 50000 || nones != 66666 || sum != 1666683333 { return -1; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const mixedSrc = [
+    "value struct Point { x: i32, y: i32 }",
+    "enum Shape { Circle(f64), Rect(Point) }",
+    "fn main() -> i32 {",
+    "  let mut xs: Array[Shape] = Array.new();",
+    "  xs.push(Shape.Circle(1.5));",
+    "  xs.push(Shape.Rect(Point { x: 3, y: 4 }));",
+    "  xs.set(0, Shape.Circle(2.25));",
+    "  let mut cents = 0;",
+    "  let mut perimeter = 0;",
+    "  for v in xs {",
+    "    match v {",
+    "      Shape.Circle(r) => { cents += (r * 200.0) as i32; }",
+    "      Shape.Rect(p) => { perimeter += p.x + p.y; }",
+    "    }",
+    "  }",
+    "  let a = xs[1];",
+    "  let third = match a { Shape.Circle(r) => r as i32, Shape.Rect(p) => p.x * 10 + p.y };",
+    "  if cents != 450 || perimeter != 7 || third != 34 { return -2; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const why = [];
+  for (const [label, src, build] of [
+    ["100k", bigSrc, { allocLog: true }],
+    ["mixed-width", mixedSrc, { allocLog: true }],
+  ]) {
+    const c = compile(src, { path: "probe-inlcoll-" + label + ".rho", build });
+    if (!c.ok) {
+      why.push(label + " compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const instance = await instantiateRho(c.wasm.slice());
+    const ret = instance.exports.main();
+    if (ret !== 0) {
+      why.push(label + " main()=" + ret);
+      continue;
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push(label + " end live " + live + ", want 0");
+    // The alloc-log tally: ONE rho_alloc the run made (the array's shell),
+    // tombstoned by the disposal walk at the end.
+    const view = new DataView(instance.exports.memory.buffer);
+    const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+    const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
+    const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+    let liveEntries = 0;
+    for (let slot = 0; slot < cap; slot++) {
+      const ptr = view.getUint32(base + slot * ALLOC_LOG_ENTRY_SIZE, true);
+      if (ptr !== 0 && ptr !== 0xffffffff) liveEntries += 1;
+    }
+    if (tombs !== 1) why.push(label + " alloc-log tombstones " + tombs + ", want 1 (the array shell alone)");
+    if (liveEntries !== 0) why.push(label + " alloc-log live entries " + liveEntries + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> Array[Option[i32]] of 100k entries answers for/push/set at ONE rho_alloc (the shell, alloc-log tombstoned, live 0), the value-struct-inside-inline-enum round-trips bit-exact through the mixed-width slot (450/7/34), leak-free");
+  }
+}
+
+// INLINE COLLECTIONS, the capture law (item 63): a closure's env packs an
+// inline enum's or a value struct's member words into the capture span (the
+// creation stores them member-wise, the reads copy them back out), a `let
+// mut` capture boxes into a shared cell whose field is the group (every
+// party sees the writes), a method value on a group receiver copies the
+// member words, and the move law invalidates the original like any
+// aggregate. Leak counter 0 over every shape.
+{
+  const name = "inlcoll/group-captures";
+  const src = [
+    "value struct Acc { base: i64, step: i32 }",
+    "enum Opt2 { Got(i64), Empty }",
+    "impl Acc { fn aSum(self, k: i64) -> i64 { self.base + k } }",
+    "fn main() -> i32 {",
+    "  let opt = Opt2.Got(4503599627370497);",
+    "  let get = fn() -> i64 { match opt { Opt2.Got(n) => n, Opt2.Empty => 0 } };",
+    "  if get() != 4503599627370497 { return -1; }",
+    "  let st = Acc { base: 5, step: 2 };",
+    "  let add = fn() -> i64 { st.base * 10 + st.step as i64 };",
+    "  if add() != 52 { return -2; }",
+    "  let st2 = Acc { base: 5, step: 2 };",
+    "  let mv = st2.aSum;",
+    "  if mv(3) != 8 { return -3; }",
+    "  let mut counter = Opt2.Empty;",
+    "  let bump = fn() -> i32 { counter = Opt2.Got(9); 0 };",
+    "  bump();",
+    "  let mut seen = 0;",
+    "  match counter { Opt2.Got(n) => { seen = n as i32; } Opt2.Empty => {} }",
+    "  if seen != 9 { return -4; }",
+    "  let mut total = 0;",
+    "  let mut i = 0;",
+    "  while i < 3 {",
+    "    let c = Acc { base: i as i64, step: 1 };",
+    "    let f = fn() -> i64 { c.base + c.step as i64 };",
+    "    total += f() as i32;",
+    "    i += 1;",
+    "  }",
+    "  if total != 6 { return -5; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const movedSrc = [
+    "enum Opt2 { Got(i64), Empty }",
+    "fn main() -> i32 {",
+    "  let opt = Opt2.Got(1);",
+    "  let f = fn() -> i64 { match opt { Opt2.Got(n) => n, Opt2.Empty => 0 } };",
+    "  if opt == opt { return 1; }",
+    "  f() as i32",
+    "}",
+  ].join("\n");
+  const why = [];
+  const c = compile(src, { path: "probe-inlcoll-captures.rho" });
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    if (instance.exports.main() !== 0) why.push("main()=" + instance.exports.main());
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  const mv = compile(movedSrc, { path: "probe-inlcoll-capture-move.rho" });
+  if (mv.ok || !mv.diagnostics.some((d) => d.code === "E0208" && /moved into a closure/.test(d.message))) {
+    why.push("the capture must move: " + (mv.ok ? "compiled" : mv.diagnostics[0] && mv.diagnostics[0].code));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> an inline enum and a value struct capture member-wise (the i64 payload bit-exact), the let mut capture's cell write-through lands, the method value copies the receiver, the move law invalidates the original (E0208), leak counter 0");
+  }
+}
+
+// INLINE COLLECTIONS, the element equality and fixed-array law (item 63):
+// an inline-enum element joins the builtin structural equality (the tag
+// word plus the payload words, one scalar compare per member — the same
+// walk value structs ride), so Array ==, contains and indexOf answer
+// element-wise, and a fixed array of inline enums reads and writes through
+// the member dispatch and the helper family with the boxed alternative
+// staying refused for the table sides.
+{
+  const name = "inlcoll/group-equality-and-fixed";
+  const src = [
+    "enum Opt2 { Got(i32), Empty }",
+    "fn main() -> i32 {",
+    "  let mut xs: Array[Opt2] = [Opt2.Got(1), Opt2.Empty, Opt2.Got(3)];",
+    "  let mut ys = xs.clone();",
+    "  if !(xs == ys) { return -1; }",
+    "  ys.set(2, Opt2.Empty);",
+    "  if xs == ys { return -2; }",
+    "  if !xs.contains(Opt2.Empty) { return -3; }",
+    "  if xs.indexOf(Opt2.Got(3)) != 2 { return -4; }",
+    "  let mut fs: [Opt2; 3] = [Opt2.Got(5), Opt2.Empty, Opt2.Got(7)];",
+    "  fs[2] = Opt2.Empty;",
+    "  let mut acc = 0;",
+    "  for v in fs { match v { Opt2.Got(n) => { acc += n; } Opt2.Empty => { acc += 100; } } }",
+    "  if acc != 205 { return -5; }",
+    "  let mut s: Set[Opt2] = Set.new();",
+    "  s.add(Opt2.Got(1));",
+    "  if s.len() != 1 { return -6; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const setRefused = compile(
+    "enum Opt2 { Got(i32), Empty }\nfn main() -> i32 { let mut m: Map[i32, Opt2] = Map.new(); m.len() as i32 }",
+    { path: "probe-inlcoll-mapvalue-refused.rho" },
+  );
+  const why = [];
+  const c = compile(src, { path: "probe-inlcoll-eq-fixed.rho" });
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    if (instance.exports.main() !== 0) why.push("main()=" + instance.exports.main());
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (setRefused.ok || !setRefused.diagnostics.some((d) => d.code === "E0223" && /collection slots are reference-sized/.test(d.message))) {
+    why.push("the Map value side must keep the E0223 refusal: " + (setRefused.ok ? "compiled" : setRefused.diagnostics[0] && setRefused.diagnostics[0].code));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> inline-enum elements answer ==/contains/indexOf structurally (the member-wise walk), a fixed array of them reads and writes through the dispatch law (205), a Set takes them as elements (the key law) while the Map value side keeps its E0223, leak counter 0");
+  }
+}
+
+// INLINE COLLECTIONS, the flat-boundary law (item 63): under
+// `[abi] canonical = "flat"` an inline enum and a value struct cross the
+// export boundary as their own flat member expansion — the tag plus the
+// payload words for the enum, the fields in member order for the struct —
+// the kind-13 door refuses a tag outside the declared set, the
+// all-scalar Option/Result spellings cross (the old outright refusal), and
+// the default wire keeps refusing with the flat cure named.
+{
+  const name = "inlcoll/flat-boundary-groups";
+  const src = [
+    "value struct Acc { base: i32, step: i64 }",
+    "enum Opt2 { Got(i64), Empty }",
+    "#[export]",
+    "pub fn takeAcc(a: Acc) -> i64 { a.base as i64 * 10 + a.step }",
+    "#[export]",
+    "pub fn giveAcc(k: i32) -> Acc { Acc { base: k, step: k as i64 * 2 } }",
+    "#[export]",
+    "pub fn takeOpt(o: Opt2) -> i64 { match o { Opt2.Got(n) => n, Opt2.Empty => -1 } }",
+    "#[export]",
+    "pub fn giveOption(v: i32) -> Option[i32] { if v >= 0 { Some(v) } else { None } }",
+    "fn main() -> i32 { 0 }",
+  ].join("\n");
+  const why = [];
+  const c = compile(src, { path: "probe-inlcoll-flat.rho", build: { canonical: "flat" } });
+  if (!c.ok) {
+    why.push("flat compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    const e = instance.exports;
+    if (e.takeAcc(5, 3n) !== 53n) why.push("takeAcc(5,3)=" + e.takeAcc(5, 3n) + ", want 53n");
+    const give = e.giveAcc(7);
+    if (!Array.isArray(give) || give[0] !== 7 || give[1] !== 14n) why.push("giveAcc(7)=" + JSON.stringify(give, (_, v) => typeof v === "bigint" ? v.toString() : v) + ", want [7,14n]");
+    if (e.takeOpt(0, 42n) !== 42n || e.takeOpt(1, 0n) !== -1n) why.push("takeOpt tag law wrong");
+    const opt = e.giveOption(5);
+    if (!Array.isArray(opt) || opt[0] !== 0 || opt[1] !== 5) why.push("giveOption(5)=" + JSON.stringify(opt) + ", want [0,5]");
+    let trapped = false;
+    try {
+      e.takeOpt(2, 0n);
+    } catch {
+      trapped = true;
+    }
+    if (!trapped) why.push("a tag outside the declared set must trap");
+    else {
+      const view = new DataView(instance.exports.memory.buffer);
+      const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+      if (kind !== 13) why.push("the tag door's record kind " + kind + ", want 13");
+    }
+    if (instance.exports.__rho_live_objects() !== 0) why.push("flat run leaks");
+  }
+  const defaultRefused = compile(src, { path: "probe-inlcoll-flat-default.rho" });
+  if (defaultRefused.ok || !defaultRefused.diagnostics.some((d) => (d.code === "E0223" || d.code === "E0214") && /canonical = "flat"/.test(d.message))) {
+    why.push("the default wire must refuse naming the flat cure");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the flat wire carries the inline groups both directions (the member words the wire), the kind-13 door traps an out-of-range tag, the all-scalar Option crosses, the default wire refuses naming the flat cure, leak counter 0");
   }
 }
 

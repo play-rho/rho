@@ -474,8 +474,9 @@ describe("built website", () => {
       // example number. Raise when an example joins the gallery: the file
       // seam's three tools (87-cat.rho, 88-wc.rho, 89-grep.rho) joined with
       // their own group's three cards, as did the threads tier's two
-      // (90-parallel-filter.rho, 91-ring-pipeline.rho).
-      "docs/examples/index.html": 92,
+      // (90-parallel-filter.rho, 91-ring-pipeline.rho), and the index-
+      // and-conversions example joined the types group with its own card.
+      "docs/examples/index.html": 93,
       "docs/interop/index.html": 3,
     };
 
@@ -679,10 +680,14 @@ describe("built website", () => {
     // host seam moved to std/stream and std/fs, whose doc examples ride
     // their module intros on the unit pages), and the ordered map's eight
     // per-item examples joined (its module intro's fence renders on the
-    // unit page).
+    // unit page) — 101 since numlever100's published std/math re-sync
+    // carried the exact-op family's per-item examples onto the page.
+    // unit page) — then 101 since the numeric-levers landing's std/math
+    // per-item examples joined (this leg rides the Chrome-needing file and
+    // went unrun on that landing; the drift healed here naming the mover).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 95, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 101, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -904,9 +909,12 @@ describe("built website", () => {
     // and the file seam's three tools (87-cat, 88-wc, 89-grep) joined the
     // gallery with their own group's three card payloads (+3). The unionheal
     // gate measures 421 unique payloads, 39 ?std= arrivals and 41
-    // multi-file arrivals (2 project cards + the 39 unit arrivals).
+    // multi-file arrivals (2 project cards + the 39 unit arrivals); 433
+    // since the numeric-levers landing's std/math doc examples joined (the
+    // sweep rides the Chrome-needing file and went unrun on that landing;
+    // the drift healed here naming the mover).
     assert.equal(stdPayloads, 39, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 421, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 433, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 41, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2557,8 +2565,14 @@ describe("built website", () => {
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page; the composite's
     // compiler — the defer walk, the optional externs, the float-fit
-    // checker, the memory-statistics getters — rides it (measures 13.24).
-    assert.ok(gzipKb("core") < 16, "core grew past its budget");
+    // checker, the memory-statistics getters — rides it (measured 13.24
+    // before the comptime evaluator, the link records and the
+    // trait-system pieces joined the composite: 16.63 over the earlier
+    // batch's union tree, then the interprocedural devirtualization, the
+    // SIMD method tables, the const-generic argument slots and the
+    // string-pool reachability joined — measures 16.81 on the composite's
+    // union).
+    assert.ok(gzipKb("core") < 18, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
     assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
@@ -2576,8 +2590,10 @@ describe("built website", () => {
     // here) and every guide card's body, source and playground link — the
     // honest cost of the affordances, not a byte goal. The args/env
     // landing's host-group copy entries (EN+zh) moved it past the 82
-    // recording (measures 82.29).
-    assert.ok(gzipKb("guide") < 86, "guide grew past its budget");
+    // recording (measures 82.29); the smaps115 debugging guide (EN+zh)
+    // moved it past the 86 recording (measures 86.42 on this lane's
+    // union — a master-side move this lane re-records).
+    assert.ok(gzipKb("guide") < 88, "guide grew past its budget");
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
@@ -2586,8 +2602,10 @@ describe("built website", () => {
     // hrefs; measured 162.63 over the union tree), and the file seam's
     // three tools joined after with their own group — the cards' sources
     // and their seeded roots riding the same payload (measures 166.22 on
-    // the unionheal gate's composite; 169 records it).
-    assert.ok(gzipKb("examples") < 169, "examples grew past its budget");
+    // the unionheal gate's composite; 169 records it) — and the index-
+    // and-conversions example joined the types group with its own card
+    // (measures 169.25; 172 records it).
+    assert.ok(gzipKb("examples") < 172, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
@@ -2615,11 +2633,16 @@ describe("built website", () => {
     // table and the overflow wrap law rode in with their landings; the
     // chunk carries no toml bytes). The char-access landing's
     // byte-surface and side-index spec sections moved it to 61.03 beside
-    // the associated-types section, and the generic-methods sections (the
-    // four generics.md portings) join beside them — 63.16 on the
-    // generic-methods union over the same base; 66 records the composite
-    // with all three movers.
-    assert.ok(gzipKb("spec-alias") < 66, "spec-alias grew past its budget");
+    // the associated-types section, the generic-methods sections (the
+    // four generics.md portings) joined beside them — 63.16 on the
+    // generic-methods union — and the batch's spec chapters joined after
+    // (the trait-system's dyn rows, supertraits and default bodies, the
+    // comptime sections, the path-alias/cfg(target) sections and the
+    // flat-boundary value-struct rows): 68.59 over the earlier batch's
+    // union tree, then the const-generics chapters and the diagnostics
+    // registry's E0244 row joined the copy — measures 71.12 on the
+    // composite's union; 72 records it.
+    assert.ok(gzipKb("spec-alias") < 72, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2658,12 +2681,20 @@ describe("built website", () => {
     // carries its generated body plus its complete highlighted source
     // (the toml landing's composite measured 526.28; the IO landing's
     // stream and fs units joined, the SPSC ring landing grew parallel's
-    // chunk 12.92 to 18.50, and the ordered-map landing's std/omap chunk
-    // joined at 16.31 — the union measures 585.92). The library modules'
+    // chunk 12.92 to 18.50, the ordered-map landing's std/omap chunk
+    // joined at 16.31, and the std-side doc landings after the 592
+    // record — the implementations listing, the byte-surface rows, the
+    // Show reference — grew the generated bodies: the union measured
+    // 603.69 on master's own tip; the numeric-levers landing's std/math
+    // growth carried it there, and 608 records that composite). The
+    // browser-seams lane's std/net joined after (its chunk at 5.83),
+    // beside the regex unit's Slot/Cell re-spell and the iter growth the
+    // inline-collections landing rode in with — the union measures
+    // 613.46 over the batch's tree; 624 records it. The library modules'
     // sources ship in their own per-package chunks beside these. Raise
     // when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 592,
+      unitChunkTotal < 624,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2695,11 +2726,13 @@ describe("built website", () => {
       // source the chunk carries (measures 23.01).
       ["regex", 24],
       // math: the integer-scalar family with its clamp/abs/round law docs
-      // plus divFloor's floor-division docs (measures 29.18 — the helper
-      // census gave the floor division one home with its own example,
-      // growing both the generated body and the highlighted source this
-      // chunk carries).
-      ["math", 31],
+      // plus divFloor's floor-division docs, the implementations listing's
+      // per-impl rows, and the numeric-levers landing's exact-op family
+      // (RoundMode, the exact division and sqrt kernels — ~900 source
+      // lines that grew both the generated body and the highlighted
+      // source this chunk carries; measures 41.19 on that union — the
+      // ceiling's 31 predates the listing).
+      ["math", 43],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,
@@ -2747,8 +2780,14 @@ describe("built website", () => {
     // independently on its own union (214.40 there, 214.25 on the
     // char-access union, 213.66 on the unionheal gate's composite), so
     // the composite of all four sums past those singles — 224 records
-    // the composite; the wave gate re-measures.
-    assert.ok(gzipKb("changelog") < 224, "changelog grew past its budget");
+    // the composite; the wave gate re-measures. The item-63 landing's
+    // entry (inline collections: the element, capture and flat-boundary
+    // laws) joined after — the union measures 220.13 — and the batch's
+    // own entries joined beside it (the trait system, comptime, the
+    // link slice, the platform libraries, the browser seams, the path
+    // aliases, scheduling and the index/conversions card): measures
+    // 231.59 over the batch's union tree; 240 records it.
+    assert.ok(gzipKb("changelog") < 240, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2784,9 +2823,12 @@ describe("built website", () => {
     // the ~10% margin over the measurement this tripwire has always
     // carried. It moves when a unit's source grows or a unit joins:
     // memory, the 33rd unit, joined with the item-94 statistics landing,
-    // the IO landing's stream and fs sources joined, and the ordered-map
-    // landing's std/omap joined (the union measures 619.65).
-    assert.ok(gzipKb("std-sources") < 650, "std-sources grew past its budget");
+    // the IO landing's stream and fs sources joined, the ordered-map
+    // landing's std/omap joined (that union measured 619.65; 650
+    // recorded it), and the browser-seams lane's std/net joined after,
+    // beside the math lever family's and regex's source growth —
+    // measures 668.71 over the batch's tree; 690 records it.
+    assert.ok(gzipKb("std-sources") < 690, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
@@ -2794,9 +2836,12 @@ describe("built website", () => {
     // rides the host shim it imports (the validate probe, the named
     // RhoSimdUnsupported error, the validate-before-instantiate gate). The
     // chunk carries the host groups the run paths merge — clock, canvas,
-    // webaudio, and the scalar rho_env group the args/env landing added
-    // (measures 9.68).
-    assert.ok(gzipKb("run-worker") < 16, "run-worker grew past its budget");
+    // webaudio, the scalar rho_env group the args/env landing added
+    // (measured 9.68 there), and the net and poll seam groups the
+    // browser-seams lane joined (the run paths merge the socket and
+    // blocking-wait shims beside the rest) — measures 16.39; 18 records
+    // it.
+    assert.ok(gzipKb("run-worker") < 18, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
@@ -2839,9 +2884,19 @@ describe("built website", () => {
     // union over the same base), and the generic-methods surface joins
     // beside them (checker/genmethods.ts, the probe-first method dispatch,
     // the partial-impl and ext collectors, the generic-fn-value
-    // materialization — 343.00 on the generic-methods union); 348 records
-    // the composite with all four movers.
-    assert.ok(gzipKb("compiler") < 348, "compiler.js grew past its budget");
+    // materialization — 343.00 on the generic-methods union; 348 recorded
+    // that composite); the comptime landing's evaluator joins on top
+    // (checker/comptime.ts: the queue drain, the tree-walking evaluator,
+    // the carried builtin surface — 358.00 on its union), the link
+    // landing's compiler-side surface joins beside it (the section's link
+    // and core records, the door planners and the checker's instantiation
+    // seed — 351.95 on the link union), and the trait-system landing's
+    // four pieces join beside both (the supertrait resolution and
+    // impl-law drain, the dyn-to-dyn upcast's compare-and-re-box plan,
+    // the boxed-result object form and the default-body synthesis —
+    // 350.64 on its union). The composite over all the movers measures
+    // 369.45 on the batch's union tree; 380 records it.
+    assert.ok(gzipKb("compiler") < 380, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3672,19 +3727,28 @@ describe("website in a real browser", () => {
       );
       assert.equal(toc[1][1], "0.1.0 · 2026-12-11", "the TOC chips name the version and date");
       // Kind headers and entries rendered from the markdown source. The
-      // Unreleased head leads with its own `### Changed` section now (the
-      // lint and json landings put their changed-entries above the added
-      // ones), so the list opens on Changed before Added, and the
       // std/test free-function deprecation opened a second Unreleased
       // Deprecated section (test 1.1.0's wrappers, per spec/versions.md's
       // deprecation law) after the first Fixed, and the zh twins' removal
       // opened an Unreleased Removed section after it. The float-fit law's
-      // landing opened a leading Unreleased Changed section over all of
-      // them (the language change rides above the additions).
+      // landing opened a leading Unreleased Changed section, and the
+      // lane-entry-first convention the landings follow kept opening
+      // Added+Changed pairs around it; fixedarr67's Added-lead restructure
+      // finally moved the Unreleased Added section over the Changed lead,
+      // so the list now opens on Added before Changed.
+      // landing had opened a leading Unreleased Changed section for a
+      // window (the language change rides above the additions), and the
+      // later landings restored the Added head (the added-entries-first
+      // convention the CHANGELOG's Added-head merges kept — the Unreleased
+      // head opens on Added again; this leg rides the Chrome-needing file
+      // and went unrun across those landings, so the pin healed here
+      // naming the movers — the Unreleased sections now read Added,
+      // Changed, Added, Changed, Added, Changed).
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
       assert.deepEqual(kinds, [
+        "Added",
         "Changed",
         "Added",
         "Changed",
@@ -5424,6 +5488,58 @@ describe("website in a real browser", () => {
     }
   });
 
+  it("playground: the threads toggle runs the worker pool and reads exactly 2N", { skip }, async () => {
+    // The acceptance leg for the runtime package's browser pool: the page
+    // compiles the workers-add proof under the threads build, spawns the
+    // pool (two workers over one shared memory, the --workers law), runs
+    // main in the run worker against the pool's memory, and reads the
+    // atomic total EXACTLY — counter=2000, the pool's whole mechanism on
+    // a cross-origin-isolated page (the COOP/COEP headers the local
+    // preview sends; GitHub Pages cannot, and the toggle refuses there).
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("window.crossOriginIsolated === true", 30000);
+      await page.waitFor("document.querySelector('#output .value') !== null", 60000);
+      const program = [
+        'import "std/atomic";',
+        "",
+        "#[cfg(threads)]",
+        "pub fn workerMain(workerId: i32) -> i32 {",
+        "  let base = atomic.regionBase();",
+        "  let mut i = 0;",
+        "  while i < 1000 {",
+        "    atomic.addI32(base + 0, 1);",
+        "    i += 1;",
+        "  }",
+        "  atomic.storeI32(base + 8 + workerId * 4, 1);",
+        "  0",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  let base = atomic.regionBase();",
+        "  while atomic.loadI32(base + 8) == 0 {}",
+        "  while atomic.loadI32(base + 12) == 0 {}",
+        "  let total = atomic.loadI32(base + 0);",
+        '  println("counter=${total}");',
+        "  if total != 2000 { return 1; }",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.click("#threads-toggle");
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .printed') !== null", 60000);
+      assert.match(
+        await page.evaluate("document.querySelector('#output .printed').textContent"),
+        /counter=2000/,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
   it("playground: the debugger parks at a gutter breakpoint, shows the locals, steps, and continues", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
@@ -5537,8 +5653,13 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
+      // The program spells io90's match shape (readLine answers
+      // Option[string] — None at EOF, Some(line) without the newline): the
+      // playground package's own fixtures were re-spelled at that landing,
+      // but these browser-only legs carried the pre-Option spelling and
+      // went unrun until this union; healed here naming the mover.
       await page.evaluate(
-        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = readLine();\\n  print(line);\\n  print(\"\\\\n\");\\n  line.len()\\n}\\n')",
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = match readLine() {\\n    Option.Some(l) => l,\\n    Option.None => \"\",\\n  };\\n  print(line);\\n  print(\"\\\\n\");\\n  line.len()\\n}')",
       );
       await page.type("#stdin", "typed input\nand a second line\n");
       await page.click("#run");
@@ -5782,9 +5903,12 @@ describe("website in a real browser", () => {
       // U+0080..U+00FF encode to 256 raw bytes (none of them 0x0A or
       // 0x0D), so a total of 256 proves the worker's postMessage clone and
       // the host's fd_read carried the high bytes one to one — a UTF-8
-      // validation pass anywhere would have rewritten the count.
+      // validation pass anywhere would have rewritten the count. The
+      // program spells io90's match shape (readLine answers
+      // Option[string]; the pre-Option spelling this leg carried went
+      // unrun until this union — healed beside the readLine leg above).
       await page.evaluate(
-        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let mut total = 0;\\n  while true {\\n    let line = readLine();\\n    if line == \"\" {\\n      break;\\n    }\\n    total += line.len();\\n  }\\n  println(\"${total}\");\\n  total\\n}\\n')",
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let mut total = 0;\\n  let mut done = false;\\n  while done == false {\\n    let line = match readLine() {\\n      Option.Some(l) => l,\\n      Option.None => {\\n        done = true;\\n        \"\"\\n      },\\n    };\\n    if done == false {\\n      total += line.len();\\n    }\\n  }\\n  println(\"${total}\");\\n  total\\n}\\n')",
       );
       const text = Array.from({ length: 128 }, (_, i) => String.fromCharCode(0x80 + i)).join("");
       await page.evaluate(

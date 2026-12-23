@@ -17,8 +17,9 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, CANONICAL_FLAT_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
+import { fnv1a64Hex, structuralSpelling } from "../../link.js";
 import type { EmitOptions } from "./options.js";
 
 /**
@@ -53,6 +54,23 @@ export interface AbiExportEntry {
 }
 
 /** Everything the section writer reads off the finished module. */
+/**
+ * The link plan (emit/linkplan.ts) the section writer spells into the link
+ * and core records: a library build's `$name` doors keyed by signature
+ * content hash, the per-function callee and segment lists the consumer's
+ * link prunes from, and the rho.core registry names the core record
+ * carries. Present only when the build is a library.
+ */
+export interface LinkPlan {
+  /** The wasm function-index base the internal functions sit above (the import count). */
+  importFuncCount: number;
+  doors: { name: string; funcIndex: number; signatureHash: string }[];
+  /** One row per internal function (the kept functions' body order maps onto the code section's). */
+  funcs: { callees: number[]; segments: number[] }[];
+  keptSegments: number[];
+  coreRequires: string[];
+}
+
 export interface AbiSectionInput {
   out: ByteWriter;
   /** The export entries, in the export section's order (plumbing entries included). */
@@ -93,6 +111,13 @@ export interface AbiSectionInput {
    * (the clear must-understand bit, the forward-compatibility law).
    */
   hookPath: boolean;
+  /**
+   * The link plan (a library build only): the doors, the pruning edges and
+   * the core negotiation the link (9) and core (10) records spell. Absent
+   * on every other build — a program module carries no link surface and
+   * its section ends at the optional records.
+   */
+  link?: LinkPlan;
 }
 
 /**
@@ -134,10 +159,20 @@ export function emitAbiSection(input: AbiSectionInput): void {
   interface PoolEntry {
     /** The canonical encoding the node dedups (and hashes) by. */
     canonical: string;
+    /**
+     * The node's STRUCTURAL encoding: the shape with every composite child
+     * resolved whole and the module-local runtime tag EXCLUDED — the
+     * encoding two separately compiled modules that name the same type
+     * spell identically, and the registry key (the link record's row)
+     * hashes.
+     */
+    structural: string;
     /** FNV-1a over the canonical encoding's UTF-8 bytes. */
     hash: bigint;
     /** The node's kind (the pool holds composite shapes only). */
     kind: "struct" | "enum" | "option" | "result";
+    /** The node's runtime type tag (the module-local id the registry row carries). */
+    tag: number;
     /** The node body: the kind's payload with edges as pool references. */
     body: ByteWriter;
   }
@@ -207,7 +242,14 @@ export function emitAbiSection(input: AbiSectionInput): void {
     const existing = poolByCanonical.get(canonical);
     if (existing !== undefined) return existing;
     const id = pool.length;
-    pool.push({ canonical, hash: structuralHash(canonical), kind: value.kind, body });
+    pool.push({
+      canonical,
+      structural: structuralSpelling(value),
+      hash: structuralHash(canonical),
+      kind: value.kind,
+      tag: value.tag,
+      body,
+    });
     poolByCanonical.set(canonical, id);
     return id;
   };
@@ -397,6 +439,14 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // functions the loader MAY bind through the `rho_optional` table, and a
   // reduced host is a supported shape, not a load failure.
   if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
+  // The spelled target states its own policy: the target the cfg(target(…))
+  // arms were selected against, read off the section (`target-browser`). The
+  // default target records nothing — a build that names no [host].target
+  // stays byte-identical to the pre-vocabulary shape.
+  if (opts?.target !== undefined) {
+    buildTarget({ target: opts.target }); // validates, naming the known set
+    policies.push(buildTargetPolicyName(opts.target));
+  }
   const capabilities = recordedCapabilities(
     recordedFeatures,
     [
@@ -514,6 +564,46 @@ export function emitAbiSection(input: AbiSectionInput): void {
     }
   });
   emitRecord(ABI_RECORD.imports, importsRecord);
+
+  // 9 link, and only on a library build: the cross-module surface — the
+  // `$name` doors keyed by signature content hash, the per-function callee
+  // and segment lists the consumer's link prunes from, the module-level
+  // kept segments, and the type registry rows (every pool node's runtime
+  // tag beside the tag-free structural hash of its shape). A program
+  // module carries no link surface: without the record its section ends at
+  // the optional records, byte-identical to the shape that never knew the
+  // grammar.
+  if (input.link !== undefined) {
+    const linkPayload = new ByteWriter();
+    linkPayload.u32(input.link.importFuncCount);
+    linkPayload.u32(input.link.doors.length);
+    for (const door of input.link.doors) {
+      linkPayload.name(door.name).u32(door.funcIndex).u64(BigInt("0x" + door.signatureHash));
+    }
+    linkPayload.u32(input.link.funcs.length);
+    for (const row of input.link.funcs) {
+      linkPayload.u32(row.callees.length);
+      for (const callee of row.callees) linkPayload.u32(callee);
+      linkPayload.u32(row.segments.length);
+      for (const seg of row.segments) linkPayload.u32(seg);
+    }
+    linkPayload.u32(input.link.keptSegments.length);
+    for (const seg of input.link.keptSegments) linkPayload.u32(seg);
+    linkPayload.u32(pool.length);
+    for (const node of pool) {
+      linkPayload.u32(node.tag).u64(BigInt("0x" + fnv1a64Hex(node.structural)));
+    }
+    emitRecord(ABI_RECORD.link, linkPayload);
+
+    // 10 core: the rho.core registry names this dynamic module imports —
+    // the negotiation list a host provisions a core instance against, the
+    // same set the loader's field-set validation checks. Library builds
+    // only, beside the link record.
+    const corePayload = new ByteWriter();
+    corePayload.u32(input.link.coreRequires.length);
+    for (const name of input.link.coreRequires) corePayload.name(name);
+    emitRecord(ABI_RECORD.core, corePayload);
+  }
 
   // 11 panicHook, and only when the flag stands (a hook-less build records
   // nothing — the section ends at the imports record, byte-identical to the

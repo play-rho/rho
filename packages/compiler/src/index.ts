@@ -10,6 +10,7 @@ import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { devirtualizeCalls } from "./devirt.js";
+import { devirtualizeAcrossCalls } from "./devirt-inter.js";
 import { propagateConstants } from "./constprop.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
@@ -27,9 +28,9 @@ import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { attributesSelect, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { injectCanonicalThunks } from "./canonical.js";
-import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
+import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
 import {
   IrModule,
   TRAP_RECORD_ADDR,
@@ -155,6 +156,30 @@ export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
  * blocks have none, their methods key through the target type at the drop
  * site).
  */
+/** The target names one attribute run's `cfg(target(…))` selections spell. */
+function targetArmsOf(attrs: Item["attributes"]): string[] {
+  const out: string[] = [];
+  for (const attr of attrs ?? []) {
+    if (attr.attr === "cfg" && attr.isTarget === true && !out.includes(attr.name)) out.push(attr.name);
+  }
+  return out;
+}
+
+/** The declared name's span of a single-file item, for the coverage refusal. */
+function singleFileItemSpan(item: Item): Span | undefined {
+  switch (item.kind) {
+    case "FnDecl":
+    case "StructDecl":
+    case "EnumDecl":
+    case "TraitDecl":
+    case "ConstDecl":
+    case "ExternDecl":
+      return item.nameSpan;
+    default:
+      return undefined;
+  }
+}
+
 function singleFileItemName(item: Item): string | undefined {
   switch (item.kind) {
     case "FnDecl":
@@ -192,6 +217,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // the dropped table so a use is the ordinary undefined-name error
     // naming the variant.
     const features = enabledFeatures(opts?.build);
+    const target = buildTarget(opts?.build);
     const cfgDropped = new Map<string, string>();
     let fileRefused = false;
     const unmetContractNames: string[] = [];
@@ -217,6 +243,13 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
         if (name !== undefined) cfgDropped.set(name, note);
       }
     } else {
+      // The target-arm coverage law (E0239), the single-file twin of the
+      // project driver's pass: one file is one module, so the same groups
+      // answer — a name armed with `cfg(target(…))` declarations keeps at
+      // least one surviving arm or an unconditional fallback, or the build
+      // refuses by name.
+      const armed = new Map<string, { span: Span; targets: string[] }>();
+      const keptNames = new Set<string>();
       for (const item of parsed.module.items) {
         if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
           const target = item.targetType.kind === "NamedType" ? item.targetType.name : undefined;
@@ -224,7 +257,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           // dropped variant of the whole block, and every method it carries
           // joins the dropped table (keyed `T.m`) before the block
           // disappears.
-          const implVariant = firstFailingCfg(item.attributes, features);
+          const implVariant = firstFailingCfg(item.attributes, features, target);
           if (implVariant !== undefined) {
             if (target !== undefined) {
               for (const method of item.methods) {
@@ -237,8 +270,8 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           // the variant of `Type.method`.
           const keptMethods: FnDecl[] = [];
           for (const method of item.methods) {
-            if (!attributesSelect(method.attributes, features)) {
-              const variant = firstFailingCfg(method.attributes, features);
+            if (!attributesSelect(method.attributes, features, target)) {
+              const variant = firstFailingCfg(method.attributes, features, target);
               if (variant !== undefined && target !== undefined) {
                 cfgDropped.set(`${target}.${method.name}`, variant);
               }
@@ -250,13 +283,39 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           selectedItems.push(item);
           continue;
         }
-        if (!attributesSelect(item.attributes, features)) {
-          const variant = firstFailingCfg(item.attributes, features);
+        if (!attributesSelect(item.attributes, features, target)) {
+          const variant = firstFailingCfg(item.attributes, features, target);
           const name = singleFileItemName(item);
           if (variant !== undefined && name !== undefined) cfgDropped.set(name, variant);
+          const droppedArms = targetArmsOf(item.attributes);
+          if (droppedArms.length > 0 && name !== undefined) {
+            const entry = armed.get(name) ?? { span: singleFileItemSpan(item) ?? item.span, targets: [] };
+            entry.targets = [...new Set([...entry.targets, ...droppedArms])];
+            armed.set(name, entry);
+          }
           continue;
         }
+        const keptArms = targetArmsOf(item.attributes);
+        const keptName = singleFileItemName(item);
+        if (keptName !== undefined) {
+          if (keptArms.length > 0) {
+            const entry = armed.get(keptName) ?? { span: singleFileItemSpan(item) ?? item.span, targets: [] };
+            entry.targets = [...new Set([...entry.targets, ...keptArms])];
+            armed.set(keptName, entry);
+          }
+          keptNames.add(keptName);
+        }
         selectedItems.push(item);
+      }
+      for (const [name, entry] of armed) {
+        if (keptNames.has(name)) continue;
+        parsed.diagnostics.push(
+          makeError(
+            `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${target}' — add an unconditional fallback declaration, or an arm for target '${target}' (the manifest's [host].target names the build's target)`,
+            entry.span,
+            "E0239",
+          ),
+        );
       }
       parsed.module.items = selectedItems;
     }
@@ -289,6 +348,14 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       // the WASI needs at their sites. (A single file is a program build —
       // a status-returning main carries the `_start` wrapper.)
       ...(opts?.build?.host?.wasi !== undefined ? { hostWasi: opts.build.host.wasi } : {}),
+      // The comptime budgets ride the single-file path exactly as the
+      // project driver applies them.
+      ...(opts?.build?.comptime !== undefined ? { comptime: opts.build.comptime } : {}),
+      ...(opts?.build?.libInstantiate !== undefined ? { libInstantiate: opts.build.libInstantiate } : {}),
+      // The flat-boundary policy rides the same way: `[abi] canonical =
+      // "flat"` lifts the inline-group refusal at the export/extern
+      // signatures, and the flat thunks below carry the wire.
+      ...(opts?.build?.canonical === "flat" ? { canonicalFlat: true } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
@@ -405,6 +472,17 @@ function compileChecked(
      * ride one compiler.
      */
     readOnlyCallOpt?: boolean;
+    /**
+     * Internal switch for the interprocedural devirtualization pass (default
+     * on): the callee whose provable arguments the caller-side facts carry is
+     * specialized per argument set and the clone's dispatches rewrite direct
+     * (devirt-inter.ts, immediately after the same-frame devirt pass). Test
+     * code and the lab A/B harness pass false to keep the indirect form, so
+     * both sides of the record ride one compiler; the off build is the
+     * pass's byte-identity baseline. A size build stands down with the other
+     * growth passes regardless of the switch.
+     */
+    devirtInterOpt?: boolean;
     path?: string;
     modulePath?: string;
     build?: EmitOptions;
@@ -482,6 +560,29 @@ function compileChecked(
   // dispatchable) and the loop-stability/slot-shape laws.
   if (!skipOpts) {
     devirtualizeCalls(ir);
+  }
+  // Interprocedural devirtualization: see devirt-inter.ts for the position
+  // argument (after the inliner, whose flattened construction chains give a
+  // caller-side walk the argument identities, and after the same-frame pass,
+  // whose rewrites took every dispatch provable inside the caller) and the
+  // specialization/instance-budget laws. On dispatch-heavy code the pair is
+  // net-shrink (the dead originals and collapsed dispatch frames outweigh
+  // the clone copies — the corpus leg holds size no larger than speed only
+  // with the pair running at both levels), so it rides the inliner's own
+  // size treatment: both levels run it, the size level at the halved
+  // budgets. The explicit off switch exists for the lab A/B harness and the
+  // byte-identity pins.
+  if (!skipOpts && opts?.devirtInterOpt !== false) {
+    devirtualizeAcrossCalls(ir, sizeMode ? 0.5 : 1);
+    // The specialization's direct calls were created after the first inline
+    // round ran — the item's motivating gap is exactly that a callee whose
+    // concrete argument flows in from a caller could not inline. The second
+    // round gives the proven dispatches (this pass's rewrites and the
+    // same-frame pass's alike) the same compiler-side inlining every
+    // hand-written call gets: the hoisted closure bodies splice into the
+    // specialized loops under the same budgets and eligibility laws, and the
+    // constant pass then folds what the spliced frames expose.
+    inlineFunctions(ir, sizeMode ? 0.5 : 1);
   }
   // Scalar constant folding/propagation + block-local GVN: see constprop.ts
   // for the position argument (after inlining exposed the constants, before
@@ -1371,7 +1472,7 @@ export {
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece, RawStringLayoutError } from "./lexer.js";
 export { parse } from "./parser.js";
 export type { ParseResult };
-export { format, formatResult, formatConstDefault } from "./format.js";
+export { format, formatResult, formatConstDefault, formatConstArgExpr } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
 export type { AssocUse, CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
@@ -1382,12 +1483,13 @@ export type { TailRecResult } from "./tailrec.js";
 export { inlineFunctions } from "./inline.js";
 export type { InlineResult } from "./inline.js";
 export { devirtualizeCalls } from "./devirt.js";
+export { devirtualizeAcrossCalls } from "./devirt-inter.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
 export { elideReadOnlyCallRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, RhoFsUnavailable, simdSupported, readSharedMemoryImport, readMemoryLimits, trapState, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, RhoFsUnavailable, RhoPollUnavailable, simdSupported, readSharedMemoryImport, readMemoryLimits, trapState, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports, RhoTrapState } from "./host.js";
 export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
 export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";
@@ -1406,12 +1508,14 @@ export type { RecordedCall, WebglTranscript, WebglContext, WebglContextMaker } f
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
-export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting } from "./capabilities.js";
+export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, BUILD_TARGETS, DEFAULT_BUILD_TARGET, isBuildTargetName, buildTarget, buildTargetPolicyName, BUILD_TARGET_POLICY_PREFIX, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting, BuildTargetName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, ABI_RECORD, ABI_VALUE_KIND_CODES, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, isObjectValue, isArrayValue, isCollectionValue } from "./abi.js";
+export { doorNameOf, linkImportModule, signatureContentHash, structuralSpelling, fnv1a64Hex, pruneLinkedModule, verifyLinkDoors } from "./link.js";
+export type { RhoAbiLink, RhoAbiLinkDoor, RhoAbiLinkFuncEdges, RhoAbiCoreRequires } from "./abi.js";
 export { hostFunctionBridge, bridgeValType } from "./hostbridge.js";
 export { OPTIONAL_TABLE_EXPORT } from "./wasm/emit/exportsurface.js";
 export type { BridgeValType } from "./hostbridge.js";

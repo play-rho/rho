@@ -8,6 +8,7 @@ import {
   Stmt,
 } from "../ast.js";
 import {
+  DynReboxInfo,
   DynUpcastInfo,
   DynVtableEntry,
   FnValueInfo,
@@ -18,6 +19,7 @@ import {
 import type { Span } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { IrFunc, IrInstr, IrLocal } from "../ir.js";
+import { BOOL_TYPE } from "./shared.js";
 import {
   ClosureDef,
   DynType,
@@ -166,6 +168,10 @@ return class extends Base {
       const defaults = sig.params.map((p) => p.defaultValue);
       if (defaults.some((d) => d !== undefined)) fn.paramDefaults = defaults;
     }
+    // A `[lib.instantiate]` door (the library build's cross-module surface)
+    // rides the IR: the door-keyed function roots the dead-code walk and
+    // owns a `$name` door in the section's link record, never a host export.
+    if (sig.doorKey !== undefined) fn.doorKey = sig.doorKey;
     // The Show printer the Result-main Err epilogue renders through keeps its
     // calls: the epilogue sits on main's trap path, where the printer's
     // splice cannot be proven balanced (see IrFunc.noInline).
@@ -695,14 +701,17 @@ return class extends Base {
     const existing = this.dynVtables.get(key);
     if (existing !== undefined) return existing;
     const slot = this.table.length;
+    // The memo records BEFORE the thunks build: a boxed-result entry's thunk
+    // claims this same (trait, type) vtable for its own answer's box — a
+    // reentrant claim that must read the in-progress memo, not rebuild.
+    const vtable = { slot, count: entries.length };
+    this.dynVtables.set(key, vtable);
     const typeMangled = typeName(srcType);
     entries.forEach((entry, i) => {
       const thunkName = `dyn$${traitName}$${typeMangled}$${entry.methodName}$${slot + i}`;
       this.table.push(thunkName);
       this.hoistedFuncs.push(this.buildDynThunk(thunkName, dynType, srcType, entry));
     });
-    const vtable = { slot, count: entries.length };
-    this.dynVtables.set(key, vtable);
     return vtable;
   }
 
@@ -736,7 +745,7 @@ return class extends Base {
       name,
       nameSpan: { start: 0, end: 0 },
       params: [],
-      returnType: entry.returnType,
+      returnType: entry.boxesSelf === true ? this.check.ctx.internDyn(dynType.traitName) : entry.returnType,
       declSpan: { start: 0, end: 0 },
     };
     this.currentEnvLocal = undefined;
@@ -771,7 +780,7 @@ return class extends Base {
       if (wasmOf(entry.returnType) !== "none") {
         const retTemp = this.newTemp(entry.returnType, "dynRet");
         this.emit({ k: "call", dst: retTemp.index, func: entry.mangled, args, borrowRecv: true });
-        this.emit({ k: "return", src: retTemp.index });
+        this.emitBoxedSelfResult(entry, dynType, payloadType, retTemp);
       } else {
         this.emit({ k: "call", func: entry.mangled, args, borrowRecv: true });
         this.emit({ k: "return" });
@@ -789,18 +798,19 @@ return class extends Base {
       if (wasmOf(entry.returnType) !== "none") {
         const retTemp = this.newTemp(entry.returnType, "dynRet");
         this.emit({ k: "call", dst: retTemp.index, func: entry.mangled, args });
-        this.emit({ k: "return", src: retTemp.index });
+        this.emitBoxedSelfResult(entry, dynType, payloadType, retTemp);
       } else {
         this.emit({ k: "call", func: entry.mangled, args });
         this.emit({ k: "return" });
       }
     }
+    const thunkRet = entry.boxesSelf === true ? this.check.ctx.internDyn(dynType.traitName) : entry.returnType;
     const thunk: IrFunc = {
       name,
       params,
       locals: this.locals,
-      retType: entry.returnType,
-      wasmRet: wasmOf(entry.returnType),
+      retType: thunkRet,
+      wasmRet: wasmOf(thunkRet),
       body: this.emitList,
     };
     this.locals = saved.locals;
@@ -811,6 +821,94 @@ return class extends Base {
     this.currentSig = saved.sig;
     this.currentEnvLocal = saved.env;
     return thunk;
+  }
+
+  /**
+   * The tail of a boxed-result vtable entry (`fn make(self) -> Self`): the
+   * concrete answer is an owned value — the box consumes it, the fresh
+   * `dyn Trait` object returns to the caller. The vtable the box stores is
+   * the very one this thunk belongs to (the claim memoized before the
+   * thunks built, so the nested claim here reads it), which is the point:
+   * further dispatch on the answer dispatches the same way this call did.
+   */
+  emitBoxedSelfResult(entry: DynVtableEntry, dynType: DynType, payloadType: RhoType, answer: IrLocal): void {
+    if (entry.boxesSelf !== true) {
+      this.emit({ k: "return", src: answer.index });
+      return;
+    }
+    const boxed = this.newTemp(dynType, "dynSelfBox");
+    this.emitAllocDyn({ dynType, srcType: payloadType, entries: [] }, boxed, answer);
+    this.emit({ k: "return", src: boxed.index });
+  }
+
+  /**
+   * A dyn-to-dyn upcast (`d as dyn Super` over a supertrait chain): the
+   * incoming box is read, its +12 slot compared against every (Sub, T)
+   * vtable slot the source trait's impls claim — the slot IS the identity,
+   * claimed once per (trait, type) pair in this module's funcref table —
+   * and on a match the payload (+16, a fresh reference the RC pass retains)
+   * re-boxes under the (Super, T) vtable. The chain's last fallback is
+   * `unreachable`: every `dyn Sub` box was allocated from one of these
+   * pairs, all known in this module, so no box can miss every arm. The
+   * incoming box itself dies at frame end (its payload reference retained
+   * by the load), and the fresh box owns the payload from there — the RC
+   * story of a match's typed binding, at a cast.
+   */
+  emitDynRebox(info: DynReboxInfo, dst: IrLocal, src: IrLocal): void {
+    const dynSrc = this.check.ctx.internDyn(info.srcTrait);
+    const dynDst = this.check.ctx.internDyn(info.dstTrait);
+    const arms = info.targets.map((target) => ({
+      fromSlot: this.claimDynVtable(info.srcTrait, target.type, target.fromEntries, dynSrc).slot,
+      toSlot: this.claimDynVtable(info.dstTrait, target.type, target.toEntries, dynDst).slot,
+      target,
+    }));
+    const slotWord = this.newTemp(I32_TYPE, "dynSlot");
+    this.emit({ k: "loadField", dst: slotWord.index, local: src.index, offset: 12, wasm: "i32", heap: false });
+    // The destination homes before the chain (the match dispatch's own law):
+    // every arm's allocDyn writes a slot declared outside the branches, so
+    // the RC pass's frame-end drops inside a branch never claim it.
+    this.emit({ k: "declareLocal", local: dst.index });
+    const payloadOffset = this.check.ctx.dynLayout(arms[0]?.target.type ?? this.check.ctx.i32).captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4;
+    const emitArm = (i: number, dest: IrLocal): void => {
+      const eqTemp = this.newTemp(BOOL_TYPE, "dynSlotEq");
+      if (i >= arms.length) {
+        // Unreachable in a type-correct program (the arm set is closed) —
+        // the trap the wasm engine names `unreachable`.
+        this.emit({ k: "unreachable" });
+        return;
+      }
+      const arm = arms[i]!;
+      const slotConst = this.emitVtableSlotConst(arm.fromSlot, "dynSlotVal");
+      this.emit({
+        k: "binop",
+        dst: eqTemp.index,
+        op: "eq",
+        wasm: "i32",
+        lhs: slotWord.index,
+        rhs: slotConst.index,
+      });
+      const thenList: IrInstr[] = [];
+      this.intoList(thenList, () => {
+        const payload = this.newTemp(arm.target.type, "reboxPayload");
+        this.emit({
+          k: "loadField",
+          dst: payload.index,
+          local: src.index,
+          offset: payloadOffset,
+          wasm: wasmOf(arm.target.type) as WasmVal,
+          heap: isHeap(arm.target.type),
+        });
+        this.emitAllocDyn(
+          { dynType: dynDst, srcType: arm.target.type, entries: arm.target.toEntries },
+          dest,
+          payload,
+        );
+      });
+      const elseList: IrInstr[] = [];
+      this.intoList(elseList, () => emitArm(i + 1, dest));
+      this.emit({ k: "if", cond: eqTemp.index, then: thenList, else: elseList });
+    };
+    emitArm(0, dst);
   }
 
   /** Lower one hoisted closure body: `(env, params...) -> ret`. */

@@ -411,3 +411,36 @@ objects 0 on every run, both sides. Within this record, the promoted reuse
 leg rides x0.120 of the churn leg's off wall (0.136 / 1.136) — under the
 bump-model ceiling the arena probe measured for the same shape (x0.150 of
 its churn leg) — the read residual the probe left on the table is gone.
+
+## The instruction-scheduling probe (todo 97, closed no-go)
+
+`lab/sched/run.mjs` is item 97's mandated probe: it compiles the fir
+kernel, finds the tap stream (the 32 fully-unrolled tap groups inside the
+sample loop's while body — the emitted instruction list after the whole
+pipeline), and hand-schedules it the way the pass would have — each tap's
+two element loads move D tap groups ahead of their `mul`/`add` consumers,
+D in {2, 4, 8, 16, 31}, the acc chain's op order untouched so the checksum
+is bit-identical (asserted on every run: every variant prints the
+committed golden). The transform refuses shapes outside the item's laws (a
+store in a moved group breaches the memory law; a trapping binop the
+trap-parity law). Timing is interleaved rounds whose per-module sample is
+the min of 5 runs, order rotated per round, the calibration kernel read
+and recorded every round; the wasmtime CLI leg (`--wasmtime 6`) adds the
+one engine that honors emitted order, and `node --no-wasm-tier-up` locks
+V8 to Liftoff — the item's own named tier.
+
+Verdict and numbers: `lab/notes/fir-scheduling-probe.md`; records:
+`results/scheduling-probe.json` (default V8 + wasmtime) and
+`results/scheduling-probe-liftoff.json`. NO-GO — every depth holds ratio
+1.000 on both V8 legs (floors land on the committed baseline's own 12.5 ms
+wall even at load 79-236), wasmtime shows no sustained win while its deep
+parkings regress from the +12-bytes-per-moved-pair parking traffic, and
+the fill-share isolate (taps=1) attributes the tap loop at ~72% of the
+wall, moved by zero. The tap loop's 224-instruction body hides its 64
+independent loads in the hardware's out-of-order window on every engine;
+the wall is the bit-exact fadd chain. The item closed on this record; the
+scheduling lever in `notes/fir-tap-loop-gap.md`'s closing line was true of
+the pre-fusion compiler and is answered here.
+
+Re-running the probe: `pnpm build && node lab/sched/run.mjs` (`--smoke`
+skips timing; `--out` records beside the committed file).

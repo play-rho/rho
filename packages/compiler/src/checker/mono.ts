@@ -53,6 +53,8 @@ export function isTypelessCollectionCtor(expr: Expr): boolean {
   return head.kind === "IdentExpr" && (head.name === "Array" || head.name === "Map" || head.name === "Set");
 }
 import { formatConstDefault } from "../format.js";
+import { parse } from "../parser.js";
+import { flatDoorValue } from "../abi.js";
 import { Span, makeSpan, mergeSpans } from "../span.js";
 import {
   EnumType,
@@ -62,6 +64,8 @@ import {
   PrimType,
   RhoType,
   StructType,
+  constArgText,
+  ConstArgValue,
   displayTypeName,
   isFormattable,
   layoutEnumVariants,
@@ -75,6 +79,7 @@ import type { CheckerCtor } from "./core.js";
 import { mainStatusShape, resultMainShape } from "./coverage.js";
 import { TS_IDENTIFIER, TS_RESERVED } from "../dts.js";
 import { deepCloneAst, typeExprMentionsAny, walkBodyTypeExprs } from "./mono-helpers.js";
+import { ZERO_SPAN, parseLinkInstantiationKey, resolveSpellingToType } from "./linkseed.js";
 import {
   RESERVED_EXPORT_NAMES,
   RESERVED_FUNCTION_NAMES,
@@ -86,6 +91,7 @@ import { OverloadMember, overloadMangledName } from "./overload-types.js";
 import { ConstValue, GenericImplEntry, MethodTemplate, moduleOfName } from "./records.js";
 import { CONST_INIT_LAW_MESSAGE, foldConstInit } from "./const-fold.js";
 import { DEFINE_MISMATCH_CODE, DEFINE_UNKNOWN_CODE, overrideLiteral } from "./builddefine.js";
+import { COMPTIME_CODE } from "./comptime.js";
 import { exportSignatureDiagnostics, externSignatureDiagnostics } from "./signatures.js";
 
 /**
@@ -128,19 +134,111 @@ return class extends Base {
   // ------------------------------------------------------------------
 
   /**
+   * Seed the `[lib.instantiate]` doors (the library build's cross-module
+   * surface): for each listed key — the item's name with its type arguments
+   * in the bracket spelling (`map[i32]`, `Pair[i32, string]`) or the
+   * checker's own mangled one (`map__i32`) — instantiate the generic item
+   * and mark the instance with the door key. The instance compiles into the
+   * module although no wasm-side call site reaches it (the consumer's
+   * import is the caller, resolved at link time): it roots the dead-code
+   * walk and owns a `$name` door in the section's link record, never a
+   * host export. A key that names no generic item of the package refuses
+   * with E0240 naming the fix.
+   */
+  seedLinkInstantiations(keys: readonly string[]): void {
+    for (const key of keys) {
+      const parsed = parseLinkInstantiationKey(key);
+      if (parsed === undefined) {
+        this.error(
+          `the [lib.instantiate] key '${key}' is not an instantiation spelling — write the item's name with its type arguments in brackets ('map[i32]', 'Pair[i32, string]') and rebuild the package's library`,
+          ZERO_SPAN,
+          "E0242",
+        );
+        continue;
+      }
+      const decl = this.genericFns.get(parsed.name);
+      if (decl === undefined || decl.typeParams === undefined) {
+        this.error(
+          `the [lib.instantiate] key '${key}' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key`,
+          ZERO_SPAN,
+          "E0242",
+        );
+        continue;
+      }
+      if (parsed.args.length !== decl.typeParams.length) {
+        this.error(
+          `the [lib.instantiate] key '${key}' carries ${parsed.args.length} type argument(s) but '${parsed.name}' declares ${decl.typeParams.length}`,
+          ZERO_SPAN,
+          "E0242",
+        );
+        continue;
+      }
+      const bindings = new Map<string, RhoType>();
+      let bad = false;
+      decl.typeParams.forEach((param, i) => {
+        const arg = resolveSpellingToType(parsed.args[i]!, this);
+        if (arg === undefined) {
+          this.error(
+            `the [lib.instantiate] key '${key}' spells the type argument ${i + 1} as '${parsed.args[i]}', which does not resolve as a rho type of this package`,
+            ZERO_SPAN,
+            "E0242",
+          );
+          bad = true;
+          return;
+        }
+        bindings.set(param, arg);
+      });
+      if (bad) continue;
+      const sig = this.instantiateGenericFn(decl, bindings, 1);
+      // The door boundary: a door's signature carries the flat set only —
+      // the kinds a shared-heap call hands over raw (the scalars, string,
+      // the buffers). A fn value has no door spelling (the callee would
+      // call it through a table the two modules do not share — the handle
+      // wave's business), and the same refusal covers every other
+      // non-boundary shape, naming the type and the fix.
+      const doorValues = [...sig.params.map((p) => p.type), sig.returnType];
+      for (const value of doorValues) {
+        if (flatDoorValue(value) === undefined) {
+          this.error(
+            `the [lib.instantiate] door '${key}' cannot carry '${typeName(value)}' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key`,
+            ZERO_SPAN,
+            "E0243",
+          );
+          bad = true;
+          break;
+        }
+      }
+      if (bad) continue;
+      sig.doorKey = key;
+    }
+  }
+
+  /**
    * Instantiate a user-generic struct or enum for concrete `args`.
+   * Instantiate a user-generic struct or enum for concrete `args` (the
+   * const positions carrying their declared scalar types) and `constArgs`
+   * (the folded constants at the `const` positions, `undefined` at the type
+   * ones).
    *
    * The instantiation is cached under its canonical mangled key
-   * (`Pair[i32, string]`, matching `typeName`) in the TypeContext, so the
-   * resulting def flows into lowering and `rho_drop` like any concrete type.
-   * The placeholder is reserved under its key *before* the members are
-   * resolved, so a recursive reference (`enum Tree[T] { Node(Tree[T], T) }`)
-   * inside its own body hits the cache and keeps the late-filled def.
-   * Inherent impls of the base type are instantiated eagerly per instance so
-   * method resolution stays uniform with concrete impls.
+   * (`Pair[i32, string]`, matching `typeName`; a constant argument spells
+   * its value — `Mat[3, 4]` vs `Mat[4, 3]` are two instances) in the
+   * TypeContext, so the resulting def flows into lowering and `rho_drop`
+   * like any concrete type. The placeholder is reserved under its key
+   * *before* the members are resolved, so a recursive reference (`enum
+   * Tree[T] { Node(Tree[T], T) }`) inside its own body hits the cache and
+   * keeps the late-filled def. Inherent impls of the base type are
+   * instantiated eagerly per instance so method resolution stays uniform
+   * with concrete impls.
    */
-  instantiateUserType(decl: StructDecl | EnumDecl, args: RhoType[], span: Span): RhoType {
-    const key = `${decl.name}[${args.map(typeName).join(", ")}]`;
+  instantiateUserType(decl: StructDecl | EnumDecl, args: RhoType[], span: Span, constArgs?: (ConstArgValue | undefined)[]): RhoType {
+    const constNames = this.constParamNameSet(decl);
+    const key = `${decl.name}[${args
+      .map((a, i) => {
+        const c = constArgs?.[i];
+        return constNames.has(decl.typeParams![i]!) && c !== undefined ? constArgText(c) : typeName(a);
+      })
+      .join(", ")}]`;
     if (key.length > Checker.MAX_MANGLED_NAME_LENGTH) {
       this.error(
         `generic instantiation is runaway: the type name '${key.slice(0, 80)}...' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
@@ -164,7 +262,15 @@ return class extends Base {
     this.instanceDepth++;
 
     const bindings = new Map<string, RhoType>();
-    decl.typeParams!.forEach((param, i) => bindings.set(param, args[i]!));
+    const constBindings = new Map<string, ConstArgValue>();
+    decl.typeParams!.forEach((param, i) => {
+      const c = constArgs?.[i];
+      if (constNames.has(param) && c !== undefined) {
+        constBindings.set(param, c);
+        return;
+      }
+      bindings.set(param, args[i]!);
+    });
 
     // Bounds of a generic struct/enum are checked at each instantiation, like
     // a generic function's: every type argument must satisfy the parameter's
@@ -177,24 +283,28 @@ return class extends Base {
       const structType = this.ctx.defineStruct(key, decl.nameSpan, []);
       structType.def.genericBase = decl.name;
       structType.def.typeArgs = args;
+      if (constBindings.size > 0) structType.def.constArgs = decl.typeParams!.map((p) => constBindings.get(p));
       if (decl.isValue === true) structType.def.value = true;
-      this.fillStructInstantiation(decl, structType, bindings);
+      this.fillStructInstantiation(decl, structType, bindings, constBindings);
       this.instanceDepth--;
       return structType;
     }
     const enumType = this.ctx.defineEnum(key, decl.nameSpan, []);
     enumType.def.genericBase = decl.name;
     enumType.def.typeArgs = args;
-    this.fillEnumInstantiation(decl, enumType, bindings);
+    if (constBindings.size > 0) enumType.def.constArgs = decl.typeParams!.map((p) => constBindings.get(p));
+    this.fillEnumInstantiation(decl, enumType, bindings, constBindings);
     this.instanceDepth--;
     return enumType;
   }
 
   /** Resolve and lay out the fields of a fresh struct instantiation. */
-  fillStructInstantiation(decl: StructDecl, target: StructType, bindings: Map<string, RhoType>): void {
+  fillStructInstantiation(decl: StructDecl, target: StructType, bindings: Map<string, RhoType>, constBindings?: Map<string, ConstArgValue>): void {
     const prevBindings = this.typeBindings;
+    const prevConstBindings = this.constBindings;
     const prevBounds = this.activeBounds;
     this.typeBindings = bindings;
+    this.constBindings = constBindings;
     this.activeBounds = decl.typeParamBounds;
     try {
       const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
@@ -226,15 +336,18 @@ return class extends Base {
       target.def.size = updated.size;
     } finally {
       this.typeBindings = prevBindings;
+      this.constBindings = prevConstBindings;
       this.activeBounds = prevBounds;
     }
   }
 
   /** Resolve and lay out the variants of a fresh enum instantiation. */
-  fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void {
+  fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>, constBindings?: Map<string, ConstArgValue>): void {
     const prevBindings = this.typeBindings;
+    const prevConstBindings = this.constBindings;
     const prevBounds = this.activeBounds;
     this.typeBindings = bindings;
+    this.constBindings = constBindings;
     this.activeBounds = decl.typeParamBounds;
     try {
       const variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[] = [];
@@ -268,6 +381,7 @@ return class extends Base {
       this.indexEnumVariants(target.def);
     } finally {
       this.typeBindings = prevBindings;
+      this.constBindings = prevConstBindings;
       this.activeBounds = prevBounds;
     }
   }
@@ -289,7 +403,7 @@ return class extends Base {
     if (base === undefined) return undefined;
     if (instance.def.typeArgs === undefined) return undefined;
     const args = instance.def.typeArgs;
-    const entries = this.matchingGenericImpls(base, args);
+    const entries = this.matchingGenericImpls(base, args, instance.def.constArgs);
     const resolved = this.declaringEntries(entries, methodName, span, base);
     const impl = resolved.length === 1 ? resolved[0]!.decl : undefined;
     if (impl === undefined) return undefined;
@@ -302,8 +416,16 @@ return class extends Base {
     // the checker never throws on user code.
     if (genericDecl === undefined || genericDecl.typeParams === undefined) return undefined;
     const bindings = new Map<string, RhoType>();
+    const methodConstBindings = new Map<string, ConstArgValue>();
     const templateParams = genericDecl.typeParams;
-    templateParams.forEach((param: string, i: number) => bindings.set(param, args[i]!));
+    templateParams.forEach((param: string, i: number) => {
+      const c = instance.def.constArgs?.[i];
+      if (c !== undefined) {
+        methodConstBindings.set(param, c);
+        return;
+      }
+      bindings.set(param, args[i]!);
+    });
 
     // The methods table keys on the display spelling (its readers answer
     // through typeName, which spells module-qualified names with dots); the
@@ -318,9 +440,11 @@ return class extends Base {
 
     const prevSelf = this.currentSelfType;
     const prevBindings = this.typeBindings;
+    const prevConstBindings = this.constBindings;
     const prevBounds = this.activeBounds;
     this.currentSelfType = instance;
     this.typeBindings = bindings;
+    this.constBindings = methodConstBindings.size > 0 ? methodConstBindings : undefined;
     // The method signature resolves against the type's own bounds (a
     // projection on a bounded parameter reads them).
     this.activeBounds = genericDecl.typeParamBounds;
@@ -354,9 +478,13 @@ return class extends Base {
         sig.mutSelf = true;
       }
       clone = deepCloneAst(method);
+      // The method body reads the TYPE's const parameters as plain
+      // immutable locals, exactly like a generic fn instance's.
+      this.prependConstParamLets(clone, methodConstBindings, genericDecl.constParams);
     } finally {
       this.currentSelfType = prevSelf;
       this.typeBindings = prevBindings;
+      this.constBindings = prevConstBindings;
       this.activeBounds = prevBounds;
     }
 
@@ -368,6 +496,7 @@ return class extends Base {
       mangled,
       decl: clone,
       bindings,
+      ...(methodConstBindings.size > 0 ? { constBindings: methodConstBindings } : {}),
       selfType: instance,
       // A method parameter declared with a bare type parameter of the generic
       // target inherits the target's bounds (`impl Box[T: Shape]` bounds `x: T`).
@@ -416,7 +545,15 @@ return class extends Base {
     if (genericDecl === undefined || genericDecl.typeParams === undefined) return undefined;
     if (instance.def.typeArgs === undefined) return undefined;
     const bindings = new Map<string, RhoType>();
-    genericDecl.typeParams!.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
+    const traitConstBindings = new Map<string, ConstArgValue>();
+    genericDecl.typeParams!.forEach((param, i) => {
+      const c = instance.def.constArgs?.[i];
+      if (c !== undefined) {
+        traitConstBindings.set(param, c);
+        return;
+      }
+      bindings.set(param, instance.def.typeArgs![i]!);
+    });
 
     // The methods table keys on the display spelling (its readers answer
     // through typeName, which spells module-qualified names with dots); the
@@ -455,9 +592,11 @@ return class extends Base {
 
     const prevSelf = this.currentSelfType;
     const prevBindings = this.typeBindings;
+    const prevConstBindings = this.constBindings;
     const prevBounds = this.activeBounds;
     this.currentSelfType = instance;
     this.typeBindings = bindings;
+    this.constBindings = traitConstBindings.size > 0 ? traitConstBindings : undefined;
     // The impl materializes against the TYPE's own bounds (a projection on a
     // bounded parameter of the signature reads them) under the trait's
     // associated-member context (the requirement's bare `Item` and
@@ -486,6 +625,14 @@ return class extends Base {
         isImplMethod: true,
       };
       sig.traitName = traitName;
+      // The receiver's mutability rides the template's spelling to every
+      // instance (the same marking the inherent materializer applies): a
+      // `mut self` requirement materializes the borrowed receiver per
+      // instance, so the body's field writes and whole-variant replaces
+      // check through the mut-self law exactly as a concrete impl's do.
+      if (method.params[0]?.mutSelf === true) {
+        sig.mutSelf = true;
+      }
       // The trait's requirement signatures are concrete (traits have no type
       // parameters of their own), so they resolve against this instance and
       // must agree with the impl's concrete signature. Associated members in
@@ -495,9 +642,11 @@ return class extends Base {
       );
       this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan, traitName);
       clone = deepCloneAst(method);
+      this.prependConstParamLets(clone, traitConstBindings, genericDecl.constParams);
     } finally {
       this.currentSelfType = prevSelf;
       this.typeBindings = prevBindings;
+      this.constBindings = prevConstBindings;
       this.activeBounds = prevBounds;
     }
     if (!typesEqual(sig.returnType, reqRet)) {
@@ -516,6 +665,7 @@ return class extends Base {
       mangled,
       decl: clone,
       bindings,
+      ...(traitConstBindings.size > 0 ? { constBindings: traitConstBindings } : {}),
       selfType: instance,
       paramBounds: this.bareParamBounds(method.params, genericDecl.typeParams!, genericDecl.typeParamBounds),
       depth: this.instanceDepth + 1,
@@ -524,14 +674,24 @@ return class extends Base {
   }
 
   /**
-   * Instantiate a generic function for concrete `bindings`. The instance is
-   * cached by its canonical mangled name (`id__i32`; one segment per parameter
-   * type in parameter order); a later call with the same argument types reuses
-   * the first instance's body. The body itself is checked later, from the
+   * Instantiate a generic function for concrete `bindings` (the type
+   * parameters) and `constBindings` (the folded constants at the
+   * declaration's `const` parameters). The instance is cached by its
+   * canonical mangled name (`id__i32`; one segment per parameter in
+   * parameter order, a constant spelling its value — `sumTo__4096`); a
+   * later call with the same argument tuple — constants included — reuses
+   * the first instance's body, so one compiled body exists per distinct
+   * argument tuple. The body itself is checked later, from the
    * pending-instance queue.
    */
-  instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number): FnSignature {
-    const mangled = `${decl.name}__${[...bindings.values()].map(typeName).join("__")}`;
+  instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number, constBindings?: Map<string, ConstArgValue>): FnSignature {
+    const constNames = this.constParamNameSet(decl);
+    const mangled = `${decl.name}__${decl
+      .typeParams!.map((p) => {
+        const c = constBindings?.get(p);
+        return constNames.has(p) && c !== undefined ? constArgText(c) : typeName(bindings.get(p)!);
+      })
+      .join("__")}`;
     if (mangled.length > Checker.MAX_MANGLED_NAME_LENGTH) {
       this.error(
         `generic instantiation is runaway: the instance name of '${decl.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
@@ -555,7 +715,9 @@ return class extends Base {
     if (existing !== undefined) return existing;
 
     const prevBindings = this.typeBindings;
+    const prevConstBindings = this.constBindings;
     this.typeBindings = bindings;
+    if (constBindings !== undefined && constBindings.size > 0) this.constBindings = constBindings;
     const params: FnSignature["params"] = decl.params.map((param) => {
       let type = this.resolveTypeExpr(param.type);
       // The variadic rest row wraps to the gathered `Array[elem]` — the
@@ -583,6 +745,7 @@ return class extends Base {
       this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
     }
     this.typeBindings = prevBindings;
+    this.constBindings = prevConstBindings;
 
     const instanceVariadic = this.variadicMarkerOf(decl.params, params);
     const sig: FnSignature = {
@@ -593,13 +756,18 @@ return class extends Base {
       declSpan: decl.span,
       ...(instanceVariadic !== undefined ? { variadic: instanceVariadic } : {}),
     };
+    const clone = deepCloneAst(decl);
+    // The instance body reads its const parameters as plain immutable
+    // locals: one synthesized `let N = <value>;` per const parameter.
+    this.prependConstParamLets(clone, constBindings);
     this.functions.set(mangled, sig);
-    this.fnDecls.set(mangled, deepCloneAst(decl));
+    this.fnDecls.set(mangled, clone);
     this.fnOrder.push(mangled);
     this.pendingInstances.push({
       mangled,
       decl: this.fnDecls.get(mangled)!,
       bindings: new Map(bindings),
+      ...(constBindings !== undefined && constBindings.size > 0 ? { constBindings: new Map(constBindings) } : {}),
       selfType: undefined,
       paramBounds: this.bareParamBounds(decl.params, decl.typeParams!, decl.typeParamBounds),
       depth,
@@ -631,10 +799,12 @@ return class extends Base {
         continue;
       }
       const prevBindings = this.typeBindings;
+      const prevConstBindings = this.constBindings;
       const prevSelf = this.currentSelfType;
       const prevParamBounds = this.instanceParamBounds;
       const prevBounds = this.activeBounds;
       this.typeBindings = instance.bindings;
+      this.constBindings = instance.constBindings;
       this.currentSelfType = instance.selfType;
       this.instanceParamBounds = instance.paramBounds;
       // The body's type positions resolve against the declaration's own
@@ -646,6 +816,7 @@ return class extends Base {
       } finally {
         this.instanceDepth = 0;
         this.typeBindings = prevBindings;
+        this.constBindings = prevConstBindings;
         this.currentSelfType = prevSelf;
         this.instanceParamBounds = prevParamBounds;
         this.activeBounds = prevBounds;
@@ -676,7 +847,14 @@ return class extends Base {
 
   checkGenericFnCallInner(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
     const paramNames = decl.typeParams!;
-    const bindings = new Map<string, RhoType | undefined>(paramNames.map((p) => [p, undefined]));
+    // The declaration's const parameters: never inferred, only pinned.
+    const constNames = this.constParamNameSet(decl);
+    // The inference valves only read the TYPE parameters: a const parameter
+    // is never inferred (its valve is the const one below), so it never
+    // enters this map as an unbound row.
+    const bindings = new Map<string, RhoType | undefined>(
+      paramNames.filter((p) => !constNames.has(p)).map((p) => [p, undefined]),
+    );
 
     // Explicit type arguments pin their parameters up front (`id[i32](5)`).
     // The list maps positionally onto the declaration's type parameters and
@@ -690,6 +868,16 @@ return class extends Base {
     // the ordinary inference from the arguments; the caller's expectation still
     // never binds anything.
     let pinned: Set<string> | undefined;
+    // The call's const pins, filled by the explicit argument list only: a
+    // constant is never inferred from a runtime value, so every `const`
+    // parameter must be spelled here (a constant expression of its declared
+    // scalar type). The fold reads this map as it grows, so a later
+    // argument's expectation (`xs: [f64; N]` with `sumTo[N]`'s `N` pinned
+    // first) resolves concretely.
+    const constPins = new Map<string, ConstArgValue>();
+    // The inference context the const descent reads: which of the
+    // declaration's parameters are `const`, and the pins so far.
+    const constCtx = { names: constNames, pins: constPins };
     if (expr.typeArgs !== undefined) {
       if (expr.typeArgs.length > paramNames.length) {
         this.error(
@@ -702,27 +890,23 @@ return class extends Base {
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
       }
-      const resolved: RhoType[] = [];
-      let resolvedAll = true;
-      for (const te of expr.typeArgs) {
-        const t = this.resolveTypeExpr(te);
-        if (t.kind === "error") {
-          resolvedAll = false;
-        } else {
-          resolved.push(t);
-        }
-      }
-      if (!resolvedAll) {
+      const slots = this.resolveTypeArgSlots(decl, expr.typeArgs, this.typeArgsSpan(expr), `the type arguments of '${decl.name}'`);
+      if (slots === undefined) {
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
       }
       pinned = new Set<string>();
-      paramNames.forEach((p, i) => {
-        if (i < resolved.length) {
-          bindings.set(p, resolved[i]!);
+      for (let i = 0; i < slots.args.length; i++) {
+        const p = paramNames[i]!;
+        const c = slots.constArgs[i];
+        if (c !== undefined) {
+          constPins.set(p, c);
           pinned!.add(p);
+          continue;
         }
-      });
+        bindings.set(p, slots.args[i]!);
+        pinned!.add(p);
+      }
     }
 
     // Trailing defaults fill at the call site (the same law a plain call
@@ -797,20 +981,24 @@ return class extends Base {
       // and its inferred type is what binds the parameter.
       let expectation: RhoType | undefined;
       if (te !== undefined && !typeExprMentionsAny(te, unpinnedNames)) {
-        // Resolve against this call's bindings (the pinned parameters): the
-        // same save/restore dance every instantiation site uses, so a nested
-        // outer binding stays visible and the resolution cannot leak.
+        // Resolve against this call's bindings (the pinned parameters and
+        // const pins): the same save/restore dance every instantiation site
+        // uses, so a nested outer binding stays visible and the resolution
+        // cannot leak.
         const prevBindings = this.typeBindings;
+        const prevConstBindings = this.constBindings;
         this.typeBindings = bindings as Map<string, RhoType>;
+        if (constPins.size > 0) this.constBindings = constPins;
         try {
           expectation = this.resolveTypeExpr(te);
         } finally {
           this.typeBindings = prevBindings;
+          this.constBindings = prevConstBindings;
         }
       }
       const argType = this.checkExpr(arg, expectation);
       if (te !== undefined) {
-        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, pinned, arg, binders);
+        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, pinned, arg, binders, constCtx);
       } else {
         this.checkExpr(arg, undefined);
       }
@@ -827,8 +1015,8 @@ return class extends Base {
         // substituted parameter type whole (a bound T names its element
         // type; an unbound one leaves the ordinary E0229, and the
         // cannot-infer valve right after names the valve).
-        const argType = this.checkExpr(arg, this.resolveTypeExprPartial(te, bindings));
-        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders);
+        const argType = this.checkExpr(arg, this.resolveTypeExprPartial(te, bindings, constPins));
+        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders, constCtx);
         continue;
       }
       // The parameters-only expectation (`ret` the error marker): the closure
@@ -836,7 +1024,7 @@ return class extends Base {
       // exactly the argument-inference contract, fed by the closure instead
       // of a concrete type.
       const argType = this.checkExpr(arg, this.partialFnExpected(te, bindings));
-      this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders);
+      this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders, constCtx);
     }
 
     for (const [name, bound] of bindings) {
@@ -851,6 +1039,20 @@ return class extends Base {
         bindings.set(name, this.ctx.i32);
       }
     }
+    // A const parameter the call never pinned: a constant is a value the
+    // call must spell — nothing runtime can infer it.
+    for (const name of constCtx.names) {
+      if (!constPins.has(name)) {
+        const c = decl.constParams?.find((p) => p.name === name);
+        const scalar = c !== undefined ? typeName(this.resolveTypeExpr(c.type)) : "i32";
+        this.error(
+          `const parameter '${name}' has no argument at this call — a constant is never inferred: pass it in the list, '${decl.name}[..., ${name}: ${scalar}, ...](...)' spells the shape (write the value, not the parameter)`,
+          expr.span,
+          "E0207",
+        );
+        constPins.set(name, { type: this.ctx.i32, value: 0 });
+      }
+    }
 
     // Every bound is re-checked at each instantiation: the concrete argument
     // must have an impl of every trait the parameter is bounded by. A failed
@@ -862,7 +1064,7 @@ return class extends Base {
       return { kind: "error" };
     }
 
-    const sig = this.instantiateGenericFn(decl, bindings as Map<string, RhoType>, this.instanceDepth + 1);
+    const sig = this.instantiateGenericFn(decl, bindings as Map<string, RhoType>, this.instanceDepth + 1, constPins);
     this.genericCalls.set(expr, sig.name);
     // The caller's half of the phase-2 slice-return law reads the instance's
     // signature exactly like a plain call's: the instance body is still
@@ -891,12 +1093,19 @@ return class extends Base {
     pinned?: ReadonlySet<string>,
     expr?: Expr,
     binders?: Map<string, { expr: Expr; type: RhoType }>,
+    constCtx?: { names: ReadonlySet<string>; pins: Map<string, ConstArgValue> },
   ): void {
     if (actual === undefined || actual.kind === "error") return;
     if (te.kind === "ErrorType" || te.kind === "UnitType") {
       if (te.kind === "UnitType") this.unify(actual, this.ctx.unit, span, what);
       return;
     }
+    // The generic-shape mismatch voice (`te` names the expected generic).
+    const mismatch = (): void => {
+      const spelled = te.kind === "NamedType" ? te.name : "<type>";
+      this.error(`${what}: expected '${spelled}[...]', found '${typeName(actual)}'`, span, "E0207");
+    };
+
     // A function type: descend into params and the return type so a generic
     // callback parameter like `f: (T) -> i32` still binds T from the argument.
     if (te.kind === "FnTypeExpr") {
@@ -909,9 +1118,9 @@ return class extends Base {
       }
       const count = Math.min(te.params.length, actual.params.length);
       for (let i = 0; i < count; i++) {
-        this.inferFromArg(te.params[i]!, actual.params[i], bindings, span, what, pinned, undefined, binders);
+        this.inferFromArg(te.params[i]!, actual.params[i], bindings, span, what, pinned, undefined, binders, constCtx);
       }
-      this.inferFromArg(te.ret, actual.ret, bindings, span, what, pinned, undefined, binders);
+      this.inferFromArg(te.ret, actual.ret, bindings, span, what, pinned, undefined, binders, constCtx);
       return;
     }
     // A trait object type mentions no type parameters (traits cannot be
@@ -932,7 +1141,7 @@ return class extends Base {
       }
       const count = Math.min(te.elems.length, actual.def.fields.length);
       for (let i = 0; i < count; i++) {
-        this.inferFromArg(te.elems[i]!, actual.def.fields[i]!.type, bindings, span, what, pinned, undefined, binders);
+        this.inferFromArg(te.elems[i]!, actual.def.fields[i]!.type, bindings, span, what, pinned, undefined, binders, constCtx);
       }
       return;
     }
@@ -940,16 +1149,28 @@ return class extends Base {
     // like `a: [T; 3]` still binds T from the argument's element type (the
     // length is part of the annotation, so it must match too).
     if (te.kind === "ArrayTypeExpr") {
-      if (!(actual.kind === "struct" && actual.def.fixArray?.n === te.length)) {
+      // The length is part of the annotation — except a length written as a
+      // constant expression (`[f64; N]` over a `const N: i32` parameter):
+      // a const slot never infers from a runtime value (the const-argument
+      // law), so the length comparison skips there and the const parameter
+      // the expression names binds only from the call's explicit arguments.
+      const fa = actual.kind === "struct" ? actual.def.fixArray : undefined;
+      if (te.lengthExpr === undefined && !(fa !== undefined && fa.n === te.length)) {
         // Only resolve when it mentions no type parameter (unbound type
         // parameters cannot resolve outside an instantiation).
         if ([...bindings.keys()].some((name) => typeExprMentionsAny(te, [name]))) return;
         this.unify(actual, this.resolveTypeExpr(te), span, what);
         return;
       }
-      this.inferFromArg(te.elem, actual.def.fixArray.elem, bindings, span, what, pinned, undefined, binders);
+      if (fa === undefined) return mismatch();
+      this.inferFromArg(te.elem, fa.elem, bindings, span, what, pinned, undefined, binders, constCtx);
       return;
     }
+    // A constant expression written at a type-argument slot: it names a
+    // value, never a type a runtime argument can bind — the const-argument
+    // law pins it explicitly at every call site, so inference has nothing
+    // to answer here.
+    if (te.kind === "ConstArgTypeExpr") return;
     // A type parameter: bind it, or check it stays consistent — through the
     // lossless widening when one candidate joins the other (the widening the
     // language already applies at call boundaries; a generic call is one).
@@ -1011,10 +1232,6 @@ return class extends Base {
       return;
     }
 
-    const mismatch = (): void => {
-      this.error(`${what}: expected '${te.name}[...]', found '${typeName(actual)}'`, span, "E0207");
-    };
-
     // Structural descent for the built-in generic shapes.
     if (te.name === "Array" && te.typeArgs.length === 1) {
       if (actual.kind !== "array") return mismatch();
@@ -1056,7 +1273,12 @@ return class extends Base {
       return;
     }
     // A user-generic struct/enum declared type: descend into the concrete
-    // instantiation's recorded type arguments.
+    // instantiation's recorded type arguments — the const positions reading
+    // the recorded constants and pinning (or conflicting with) the const
+    // parameters the written type names. The conflict is where the
+    // dimensions-law refusal fires: `mul(mat33, mat23)` descends `Mat[C,
+    // K]` against `Mat[2, 3]` with C already pinned 3, and the mismatch
+    // names both values.
     const genericDecl = this.genericStructs.get(te.name) ?? this.genericEnums.get(te.name);
     if (genericDecl !== undefined) {
       if (te.typeArgs.length !== genericDecl.typeParams!.length) return mismatch();
@@ -1069,8 +1291,64 @@ return class extends Base {
         );
         return;
       }
+      const constNames = constCtx?.names ?? this.constParamNameSet(genericDecl);
       te.typeArgs.forEach((argTe, i) => {
-        this.inferFromArg(argTe, actual.def.typeArgs![i]!, bindings, span, what, pinned, undefined, binders);
+        const constParam = genericDecl.constParams?.find((c) => c.name === genericDecl.typeParams![i]);
+        if (constParam !== undefined && constCtx !== undefined) {
+          const recorded = actual.def.constArgs?.[i];
+          if (recorded === undefined) return;
+          // A FIXED const slot in the written type (`a: Mat[3, C]`): fold
+          // the written constant under the declaration's declared scalar
+          // type and hold the argument to it.
+          if (argTe.kind === "ConstArgTypeExpr") {
+            const scalar = this.constParamScalarType(constParam.type, argTe.span, te.name);
+            if (scalar === undefined) return;
+            const wanted = this.foldConstArgExpr(argTe.expr, scalar, argTe.span, what);
+            if (wanted !== undefined && constArgText(wanted) !== constArgText(recorded)) {
+              this.error(
+                `${what}: expected '${te.name}[${te.typeArgs.map((t) => (t.kind === "ConstArgTypeExpr" ? constArgText(wanted!) : "...")).join(", ")}]' at this position, found '${actual.def.name}' — the constant is part of the type`,
+                span,
+                "E0207",
+              );
+              return;
+            }
+            return;
+          }
+          // A const PARAMETER named at the slot (`Mat[C, K]`): bind it from
+          // the argument's recorded constant, or refuse the conflict naming
+          // both values — the dimensions, spelled.
+          if (argTe.kind === "NamedType" && argTe.typeArgs.length === 0 && constNames.has(argTe.name)) {
+
+            const name = argTe.name;
+            const bound = constCtx.pins.get(name);
+            if (bound === undefined) {
+              constCtx.pins.set(name, recorded);
+              return;
+            }
+            if (constArgText(bound) !== constArgText(recorded)) {
+              this.error(
+                `const parameter '${name}' cannot be both ${constArgText(bound)} and ${constArgText(recorded)} — the instantiation '${actual.def.name}' disagrees with what an earlier argument pinned`,
+                span,
+                "E0207",
+              );
+              return;
+            }
+            return;
+          }
+          // A plain type parameter named at a CONST slot (`fn mul[R](a:
+          // Mat[R, C])` with R an ordinary type parameter): a dimension is
+          // a value, not a type — the declaration spells the const head.
+          if (argTe.kind === "NamedType" && argTe.typeArgs.length === 0 && !constNames.has(argTe.name)) {
+            this.error(
+              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0244)`,
+              argTe.span,
+              "E0244",
+            );
+            return;
+          }
+          return;
+        }
+        this.inferFromArg(argTe, actual.def.typeArgs![i]!, bindings, span, what, pinned, undefined, binders, constCtx);
       });
       return;
     }
@@ -1118,6 +1396,7 @@ return class extends Base {
   resolveTypeExprPartial(
     te: TypeExpr,
     bindings: Map<string, RhoType | undefined>,
+    constBindings?: Map<string, ConstArgValue>,
   ): RhoType | undefined {
     if (te.kind === "NamedType" && te.typeArgs.length === 0) {
       if (bindings.has(te.name)) return bindings.get(te.name) ?? undefined;
@@ -1126,6 +1405,11 @@ return class extends Base {
     if (te.kind === "UnitType" || te.kind === "DynTypeExpr" || te.kind === "ErrorType") {
       return this.resolveTypeExpr(te);
     }
+    // A constant expression at a type-argument slot leaves the whole type
+    // undecided here: the partial walk answers types only, and the const
+    // slot's value law runs at the whole resolution (where the call's pins
+    // are visible).
+    if (te.kind === "ConstArgTypeExpr") return undefined;
     // Composite: FnTypeExpr, TupleTypeExpr, ArrayTypeExpr, and NamedType with
     // type arguments. Every slot must resolve; any unbound parameter inside
     // leaves the whole type undecided.
@@ -1147,14 +1431,17 @@ return class extends Base {
     // answer, so a temporary bindings view of only the made bindings resolves
     // (and validates) the whole shape exactly like a concrete annotation.
     const prev = this.typeBindings;
+    const prevConst = this.constBindings;
     this.typeBindings = new Map(
       [...bindings].filter((entry): entry is [string, RhoType] => entry[1] !== undefined),
     );
+    if (constBindings !== undefined && constBindings.size > 0) this.constBindings = constBindings;
     try {
       const whole = this.resolveTypeExpr(te);
       return whole.kind === "error" ? undefined : whole;
     } finally {
       this.typeBindings = prev;
+      this.constBindings = prevConst;
     }
   }
 
@@ -1371,9 +1658,11 @@ return class extends Base {
       }
       // FnDecl / StructDecl / EnumDecl: the mark is meaningful only on the
       // root module's items; an imported module's #[export] is that module's
-      // own surface, inert in a program build. (ImportDecls never reach the
-      // checker — the merge consumes them — so the narrowing below is safe.)
-      if (item.kind === "ImportDecl") continue;
+      // own surface, inert in a program build. (ImportDecls, UseDecls and
+      // ext blocks never reach the checker's name surface — the merge
+      // consumes the bindings and an ext carries no name of its own — so the
+      // narrowing below is safe.)
+      if (item.kind === "ImportDecl" || item.kind === "UseDecl") continue;
       if (item.kind === "ExtDecl") continue; // an ext carries no name of its own
       if (moduleOfName(item.name) !== "") continue;
       this.exportMode = "explicit";
@@ -1441,8 +1730,18 @@ return class extends Base {
       // Generic function template: not callable directly; monomorphized per
       // call site with inferred type arguments.
       if (this.isGenericDecl(decl.typeParams)) {
-        if (this.fnWantsExport(decl)) {
-          this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none"), decl.nameSpan, "E0201");
+        // The `[lib.instantiate]` carve-out: a library build that lists the
+        // item's instantiations compiles each one into the module with its
+        // own `$name` door (the seeding marks the instances) — the
+        // "an export has none" objection does not apply, and the door keys,
+        // not the host export surface, carry the concrete surface.
+        if (this.fnWantsExport(decl) && !(this.libInstantiateKeys ?? []).some((k) => k === decl.name || k.startsWith(`${decl.name}[`) || k.startsWith(`${decl.name}__`))) {
+          this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none (a library build that ships the generic item lists its instantiations under [lib.instantiate])"), decl.nameSpan, "E0201");
+        }
+        // The const parameters carry the scalar law at the declaration: one
+        // of the const-scalar families (the integer widths, bool, char).
+        for (const c of decl.constParams ?? []) {
+          this.constParamScalarType(c.type, c.type.span, decl.name);
         }
         if (this.functions.has(decl.name) || this.overloadSets.has(decl.name)) {
           this.error(
@@ -1468,15 +1767,15 @@ return class extends Base {
             continue;
           }
           paramNames.add(param.name);
-          this.validateTypeExprInScope(param.type, decl.typeParams!, `parameter '${param.name}' of function '${decl.name}'`, decl.typeParamBounds);
+          this.validateTypeExprInScope(param.type, decl.typeParams!, `parameter '${param.name}' of function '${decl.name}'`, decl.typeParamBounds, (decl.constParams ?? []).map((c) => c.name));
         }
         if (decl.returnType !== undefined) {
-          this.validateTypeExprInScope(decl.returnType, decl.typeParams!, `return type of function '${decl.name}'`, decl.typeParamBounds);
+          this.validateTypeExprInScope(decl.returnType, decl.typeParams!, `return type of function '${decl.name}'`, decl.typeParamBounds, (decl.constParams ?? []).map((c) => c.name));
         }
         // A never-called generic function is never instantiated, so its body's
         // own type annotations are validated up front.
         walkBodyTypeExprs(decl.body, (te) => {
-          this.validateTypeExprInScope(te, decl.typeParams!, `body of function '${decl.name}'`, decl.typeParamBounds);
+          this.validateTypeExprInScope(te, decl.typeParams!, `body of function '${decl.name}'`, decl.typeParamBounds, (decl.constParams ?? []).map((c) => c.name));
         });
         // A type parameter that appears in no parameter type is legal since
         // explicit type arguments exist: no argument can infer it, so every
@@ -1875,21 +2174,59 @@ return class extends Base {
           );
         }
       }
-      const initType = this.checkExpr(decl.init, type);
+      // The comptime family checks the WRAPPED call (the prefix itself is
+      // the collection's shape decision below, never a general expression);
+      // every other initializer checks as itself.
+      const checkedInit = decl.init.kind === "ComptimeExpr" ? decl.init.expr : decl.init;
+      const initType = this.checkExpr(checkedInit, type);
       // Literals ADAPT to their expected type, so a mismatched pair never
       // errors inside checkExpr — the annotation is the contract, and this
       // unify is the check that the initializer honors it.
       if (initType.kind !== "error" && type.kind !== "error") {
-        this.unify(initType, type, decl.init.span, `constant '${decl.name}'`);
+        this.unify(initType, type, checkedInit.span, `constant '${decl.name}'`);
       }
       this.popScope();
       this.currentModule = prevModule;
+
+      // The opt-in comptime family: `const NAME: T = comptime f(args);`.
+      // The law lives in two places. Here (constants register before any
+      // body checks, so the call resolves against full signatures) the
+      // SHAPE is decided: the prefix must wrap exactly one call, the call
+      // must have checked clean, and the whole form must BE the
+      // initializer — a comptime nested inside a larger initializer
+      // expression refuses with the pointed spelling. The evaluation
+      // itself waits: the callee's body (and every body it reaches) only
+      // checks in the body pass that follows, so the def joins the
+      // comptime queue and `runComptimeEvals` fills `value` once every
+      // body has checked. A refused evaluation is the compile's error
+      // (E0240), so the def never lowers value-less.
+      let comptime = false;
+      if (decl.init.kind === "ComptimeExpr") {
+        if (decl.init.expr.kind !== "CallExpr") {
+          if (type.kind !== "error" && initType.kind !== "error") {
+            this.error(
+              `the comptime prefix wraps one call — write 'const ${decl.name}: ${typeName(type)} = comptime f(...);' (E0240); the evaluation needs a function to evaluate`,
+              decl.init.expr.span,
+              COMPTIME_CODE,
+            );
+          }
+        } else if (type.kind === "error" || initType.kind === "error") {
+          // The initializer's own check already refused: one report per
+          // root cause (the poison-or-answer law).
+        } else {
+          comptime = true;
+          this.comptimeQueue.push({ name: decl.name, call: decl.init.expr, type });
+        }
+      }
 
       // The folded family evaluates only when the initializer's own check
       // came back clean: a site the checker already refused keeps its one
       // diagnostic (the same poison-or-answer law the annotation follows).
       let folded: ConstValue | undefined;
-      if (decl.name.startsWith("rho_")) {
+      if (comptime) {
+        // The comptime family's value lands later; the registration below
+        // carries the `comptime` mark so the queue and the def agree.
+      } else if (decl.name.startsWith("rho_")) {
         this.error(`constant name '${decl.name}' is reserved`, decl.nameSpan, "E0217");
       } else if (
         this.functions.has(decl.name) ||
@@ -1908,7 +2245,7 @@ return class extends Base {
         this.error(`constant '${decl.name}' is already defined`, decl.nameSpan, "E0217");
         // The first declaration owns the name and is already registered.
         continue;
-      } else if (!this.constInitShape(decl.init)) {
+      } else if (!this.constInitShape(decl.init) && decl.init.kind !== "ComptimeExpr") {
         if (type.kind !== "error" && initType.kind !== "error") {
           const outcome = foldConstInit(this, decl.init, type);
           if (outcome.ok) {
@@ -1933,6 +2270,7 @@ return class extends Base {
         init: decl.init,
         isPub: decl.isPub,
         ...(folded !== undefined ? { value: folded } : {}),
+        ...(comptime ? { comptime: true } : {}),
         ...(stated.length > 0 ? { requires: stated } : {}),
       });
     }

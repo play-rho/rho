@@ -18,6 +18,8 @@ import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.j
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
+import { WithConstArgs } from "./checker/const-args.js";
+import { WithComptime } from "./checker/comptime.js";
 import { WithGenMethods } from "./checker/genmethods.js";
 import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
@@ -44,6 +46,7 @@ import { WithClosures } from "./checker/closures.js";
 import { WithBlocks } from "./checker/blocks.js";
 import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
+import { WithRealtime } from "./checker/realtime.js";
 
 export type {
   AssocUse,
@@ -58,6 +61,7 @@ export type {
   FnCallInfo,
   DynVtableEntry,
   DynUpcastInfo,
+  DynReboxInfo,
   DynMethodInfo,
   ShowCallSite,
   KeyHelperSet,
@@ -89,6 +93,8 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
+  WithComptime(
+  WithConstArgs(
   WithGenMethods(
   WithVariadics(
   WithDefaults(
@@ -115,7 +121,11 @@ const CheckerFull =
   WithBlocks(
   WithPatterns(
   WithStatements(
+  WithRealtime(
     Checker,
+  )
+  )
+  )
   )
   )
   )
@@ -164,6 +174,25 @@ export function checkModule(
     hostWasi?: WasiSetting;
     /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
     libraryBuild?: boolean;
+    /** The comptime evaluation budgets (`EmitOptions.comptime`); absent: the defaults. */
+    comptime?: { maxSteps?: number; maxDepth?: number };
+    /**
+     * The library build's `[lib.instantiate]` keys (the manifest's table):
+     * each names a generic item instantiation compiled into the module
+     * without a call site, owning a `$name` door in the section's link
+     * record. Seeded after the module's own bodies check, before the
+     * monomorphization drain.
+     */
+    libInstantiate?: readonly string[];
+    /**
+     * The link dependencies' generic items, by the surface modules' internal
+     * names: the inventory the unknown-name diagnostics consult for the
+     * E0241 refusal (an unlisted instantiation of a binary dependency's
+     * generic item names the two fixes instead of a plain undefined name).
+     */
+    linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
+    /** The build's `[abi] canonical = "flat"` policy — the flat wire carries the inline groups at the boundary. */
+    canonicalFlat?: boolean;
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);
@@ -195,6 +224,12 @@ export function checkModule(
   // its fields walk the same boundary the exported signatures walk.
   checker.checkExportedTypeClosures(module);
   checker.collectFnSignatures(module);
+  // The supertrait impl laws drain here: every impl of a trait with
+  // supertraits must come with an impl (or the matching template) of each
+  // transitive supertrait, and the answer reads the FULL impl registry —
+  // the file's impl order never turns a later `impl Show for Circle` into
+  // a false refusal.
+  checker.checkPendingSupertraitImpls();
   // Constants register before any body checks, so every function body (and
   // every initializer's own literals) resolves against the full table.
   checker.collectConsts(module);
@@ -231,7 +266,20 @@ export function checkModule(
   // anywhere in the file must win over the synthesized default), and the
   // printer bodies it queued check with everything else in this drain.
   checker.ensureMainErrShow();
+  // The `[lib.instantiate]` doors: seeded after the module's own bodies
+  // check (the generic decls are all registered), before the drain — the
+  // seeded instances check in it exactly once.
+  if (opts?.libInstantiate !== undefined && opts.libInstantiate.length > 0) {
+    checker.seedLinkInstantiations(opts.libInstantiate);
+  }
   checker.processPendingInstances();
+  // The comptime family: every body (and every queued instance) has checked,
+  // so the queued `comptime f(args)` calls evaluate now — each callee's
+  // checked types and resolution records are complete, and the constants
+  // registered before them carry their final values. A refusal is this
+  // compile's error (the E0240 family); a success fills the def's `value`,
+  // which the lowering reads exactly as the aggregate family's.
+  checker.runComptimeEvals();
   // The variadic refinement: every body (and every queued instance) has
   // checked, so the per-callee "never stores rest" fact is complete and the
   // refined signatures' rest rows flip to the borrowing view the lowering
@@ -241,6 +289,11 @@ export function checkModule(
   // struct-reference-cycle check reads the final field types of the whole
   // (merged) module's concrete structs.
   checker.lintStructReferenceCycles(module);
+  // The #[real_time] law: every marked function's transitive allocation
+  // proof — the call-graph fixpoint over the checked bodies' records (a
+  // compile that already failed is skipped inside; a body that errored has
+  // no trustworthy records to prove over).
+  checker.checkRealTimeFunctions(module);
 
   if (
     checker.truncated &&
@@ -272,6 +325,9 @@ export function checkModule(
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
     indexSites: checker.indexSites,
+    userIndexCalls: checker.userIndexCalls,
+    userIndexAssignCalls: checker.userIndexAssignCalls,
+    castCalls: checker.castCalls,
     labelTargets: checker.labelTargets,
     forIndexNames: checker.forIndexNames,
     forZipTypes: checker.forZipTypes,
@@ -286,6 +342,7 @@ export function checkModule(
     variantCtorValues: checker.variantCtorValues,
     boxedLocals: checker.boxedLocals,
     dynUpcasts: checker.dynUpcasts,
+    dynReboxes: checker.dynReboxes,
     dynMethodCalls: checker.dynMethodCalls,
     operatorCalls: checker.operatorCalls,
     showCalls: checker.showCalls,

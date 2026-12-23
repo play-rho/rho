@@ -51,6 +51,7 @@
               <li><a href="#match"><code>match</code></a></li>
               <li><a href="#closures">Closures and function values</a></li>
               <li><a href="#generics">Generics</a></li>
+              <li><a href="#const-generics">Const generics</a></li>
               <li><a href="#generic-methods">Methods with their own type parameters</a></li>
               <li><a href="#impl-ownership">Impl ownership and extension methods</a></li>
               <li><a href="#generic-fn-values">Generic functions as values</a></li>
@@ -58,6 +59,8 @@
               <li><a href="#associated">Associated types and consts</a></li>
               <li><a href="#fn-overloads">Function overloads</a></li>
               <li><a href="#dyn">Dynamic dispatch: <code>dyn Trait</code></a></li>
+              <li><a href="#supertraits">Supertraits</a></li>
+              <li><a href="#trait-defaults">Default method bodies</a></li>
               <li><a href="#strings">Strings</a></li>
               <li><a href="#printing">Printing</a></li>
             </ol>
@@ -540,8 +543,45 @@ fn main() -> i32 {
           <p>
             Maps, sets and strings take no index: the diagnostics name their accessors instead
             (<code>m.get(k)</code> / <code>m.set(k, v)</code>, <code>s.has(v)</code>, and for
-            strings <code>for..in</code> or <code>s.charAt(i)</code>), and indexing any other type
-            is rejected outright.
+            strings <code>for..in</code>, <code>s.charAt(i)</code> or <code>s.byteAt(i)</code>).
+          </p>
+          <p>
+            A user type joins the surface with the <code>Index</code> trait, a compiler-provided
+            declaration (a user <code>trait Index</code> is rejected as a duplicate) the impl needs
+            no trait of its own:
+          </p>
+          <pre class="code"><code>impl Index for Grid {
+  type Item = i32;
+  fn get(self, i: i32) -> i32 { ... }
+  fn set(mut self, i: i32, v: i32) { ... }
+}</code></pre>
+          <p>
+            <code>grid[i]</code> dispatches to the impl's <code>get</code> and
+            <code>grid[i] = v</code> to its <code>set</code> — the read and the write lower exactly
+            as the written <code>grid.get(i)</code> / <code>grid.set(i, v)</code> calls do, the
+            compound forms reading, computing and writing back. The element is the trait's
+            associated type, so the read answers exactly the type the impl binds
+            (<code>type Item = i32;</code>); a generic template (<code>impl Index for Grid[T]</code>,
+            binding <code>type Item = T;</code>) covers every instantiation of the type, and a body
+            bounded by the trait (<code>fn first[T: Index](m: T) -> T.Item { m[0] }</code>) reads
+            through the bound, the same static dispatch every bound method call takes. The write is
+            a mut call — a <code>let mut</code> root required, the one mutability law every write
+            through a binding obeys — and the read needs none, exactly as the built-ins read. The
+            trait's associated member keeps <code>dyn Index</code> out of the language: dispatch
+            stays compile-time.
+          </p>
+          <p>
+            <code>t[i]</code> is the trapping read. <code>get</code> answers <code>Item</code> —
+            never an <code>Option</code> — so an index with no honest element traps with its
+            located record, exactly as the built-ins read; an impl that binds <code>Item</code> to
+            an <code>Option[...]</code> refuses. The non-trapping read is an ordinary method the
+            type's author writes — <code>tryGet(i) -> Option[Item]</code>,
+            <code>getOr(i, fallback)</code> — never an index form. The types whose <code>t[i]</code>
+            already answers keep the compiler's own surface: an <code>impl Index</code> for
+            <code>Array[T]</code>, <code>Bytes</code>, the fixed arrays, the slice views,
+            <code>Map</code>/<code>Set</code> (the lookup stays a lookup answering
+            <code>Option</code>) or <code>string</code> refuses. Indexing any other type without an
+            impl is rejected, the refusal naming the impl spelling.
           </p>
           <p>
             Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
@@ -594,15 +634,20 @@ fn main() -> i32 {
             both sides cost zero RC operations. The same ABI carries fixed arrays and opens
             the operator traits for value structs (<code>impl Add for Vec2</code> makes
             <code>a + b</code> read as math); a heap struct returning through the same ABI is
-            untouched, its result list still one <code>i32</code>. Refused, each with a pointed
-            E0214 diagnostic naming the carrier and the workaround: closure captures and their
-            method-value twin, <code>dyn Trait</code> boxing,
-            <code>Array</code>/<code>Map</code>/<code>Set</code> elements and keys, enum payloads
-            (<code>Option[P]</code> and <code>Result[_, P]</code> included), <code>Weak[T]</code>,
-            and the <code>pub fn</code> export / <code>extern</code> boundary (a
-            <code>pub fn</code> export returning a value struct keeps its pointed host-ABI
-            refusal). Slices keep their own return refusal (E0216 — the phase-2 lifetime law).
-            Out of scope for 0.1.x, each a named follow-up: slice returns and
+            untouched, its result list still one <code>i32</code>. The same element and capture
+            laws the inline enums carry ride here too (an <code>Array</code> slot holds one
+            packed group per element, a closure capture or a method value packs the member
+            words into the env object's capture span, an enum payload embeds member-wise in
+            the slot's span). Refused, each with a pointed
+            E0214 diagnostic naming the carrier and the workaround:
+            <code>dyn Trait</code> boxing,
+            <code>Map</code>/<code>Set</code> value sides (a <code>Set</code> element and a
+            table key ride the key walk's member-wise boxing), <code>Weak[T]</code>,
+            and the <code>pub fn</code> export / <code>extern</code> boundary unless the build
+            states <code>[abi] canonical = "flat"</code> (the flat wire carries the group as
+            its own member expansion; the pointer wire keeps the refusal, its wording naming
+            the flat cure). Slices keep their own refusal set (E0216 — the phase-2 lifetime
+            law). Out of scope for 0.1.x, each a named follow-up: slice returns and
             <code>V128</code> fields; inline enums landed 2026-12-20 (the section below).
           </p>
 
@@ -614,7 +659,11 @@ fn main() -> i32 {
             anonymous value struct with positional fields <code>0..N-1</code>. The spelling is
             legal in every type position — the <code>[</code> that leads an expression stays the
             array literal, so the two never collide — with <code>N</code> a plain positive
-            integer literal; the checker refuses <code>N = 0</code> and refuses a heap-typed
+            integer literal or a constant expression over one (a <code>const</code> item, a
+            <code>const</code> parameter of the enclosing declaration — the const generics
+            section holds the fold, and the projection <code>[f32; T.CAP]</code> keeps its own
+            associated-const reading); the checker folds the expression and refuses
+            <code>N = 0</code> and refuses a heap-typed
             <code>T</code> (the eligibility law's twin, checked at every resolution site
             including each generic instantiation). Nested arrays flatten depth-first
             (<code>[[i32; 2]; 3]</code> is six i32 members, element 0's two first). Value law:
@@ -658,12 +707,13 @@ fn main() -> i32 {
             order; the source keeps its elements. Allowed placements mirror the value-struct
             list (locals, element and member writes through the index, inline fields, flattening
             parameters, and — since the multi-value return ABI landed — function, method and
-            closure returns, one flattened wasm result per element); refused with E0214:
-            closure captures,
-            <code>dyn Trait</code> boxing, <code>Map</code>/<code>Set</code> values (an
-            <code>Array</code> element, a <code>Set</code> element and a table key ride the
-            inline-array law and the key walk's member-wise boxing), enum payloads,
-            <code>Weak[T]</code>, and the export boundary. Zero heap allocations stay pinned by
+            closure returns, one flattened wasm result per element, an <code>Array</code>
+            element slot, a closure capture and an enum payload riding the same group laws as
+            the value struct); refused with E0214:
+            <code>dyn Trait</code> boxing, <code>Map</code>/<code>Set</code> value sides (a
+            <code>Set</code> element and a table key ride the key walk's member-wise boxing),
+            <code>Weak[T]</code>, and the export boundary unless the flat policy is stated.
+            Zero heap allocations stay pinned by
             an IR scan for the short-array shapes (the long loop's snapshot is the one named
             exception); heap-typed elements and <code>[T; 0]</code> stay refused for the whole
             0.1.x line.
@@ -906,22 +956,33 @@ fn main() -> i32 {
             bit-exact beside a narrower variant whose word reinterprets at the copy sites.
             Placements: locals, parameters and returns (the multi-value ABI carries an inline
             enum as its tag plus payload words — a <code>find</code> answering
-            <code>Option[i32]</code> allocates nothing over 100 000 calls), and heap-struct
+            <code>Option[i32]</code> allocates nothing over 100 000 calls), heap-struct
             fields (the members embed at the field's offset; a field read or write carries
-            exactly the RC traffic a scalar field has — none). <code>match</code>, the
+            exactly the RC traffic a scalar field has — none), <code>Array</code> and
+            fixed-array elements (one packed group per slot, no header, no RC word per
+            element), closure captures and method values (the env object's capture span packs
+            the member words), and <code>Set</code> elements (the key law's member-wise
+            boxing). <code>match</code>, the
             <code>?</code> operator, the method surface and the <code>Show</code> printer follow
             both layouts with identical answers; Result keeps its no-<code>unwrap</code> law on
             both.
           </p>
           <p>
-            Refused with a pointed E0223 diagnostic naming the carrier and the boxing
-            alternative: <code>Array</code>/<code>Map</code>/<code>Set</code> elements and keys
-            (collection slots are reference-sized words — the message spells the
-            <code>Array[BoxedOpt]</code>-over-<code>struct BoxedOpt { v: ... }</code>
-            alternative) and closure captures (the env object stores reference-sized slots).
-            The <code>pub fn</code> export / <code>extern</code> boundaries refuse an inline
-            enum too (the host ABI carries single values and heap pointers): hold the value in
-            a plain struct to cross, or spell the enum with a heap payload so it stays boxed.
+            The element, capture and boundary laws the item-63 landing lifted: an
+            <code>Array</code> slot holds the packed group (no header, no RC word per
+            element — a 100 000-entry <code>Array[Option[i32]]</code> allocates one object),
+            a closure capture packs the member words into the env object's capture span, a
+            <code>Set</code> element rides the key law's member-wise boxing. Refused with a
+            pointed E0223 diagnostic naming the carrier and the boxing alternative: a
+            <code>Map</code> value side (collection slots are reference-sized words there —
+            the message spells the <code>Map[i32, BoxedOpt]</code>-over-<code>struct
+            BoxedOpt { v: ... }</code> alternative) and a <code>dyn Trait</code> box. The
+            <code>pub fn</code> export / <code>extern</code> boundaries refuse an inline
+            enum unless the build states <code>[abi] canonical = "flat"</code> (the flat
+            wire carries the group as its own member expansion — the variant tag plus the
+            payload words, the wasm multi-value ABI; the kind-13 door validates the tag):
+            hold the value in a plain struct to cross on the pointer wire, or spell the enum
+            with a heap payload so it stays boxed.
           </p>
 
           <h3 id="operators">Operators and precedence</h3>
@@ -946,10 +1007,11 @@ fn main() -> i32 {
             </table>
           </div>
           <p>
-            Prefix <code>!</code> and unary <code>-</code> sit above all of them. The postfix cast
-            <code>expr as Type</code> binds tighter than every operator, including unary minus:
-            <code>-1e21 as i32</code> is <code>-(1e21 as i32)</code>, not
-            <code>(-1e21) as i32</code>. <code>&amp;&amp;</code> and <code>||</code> short-circuit.
+            Prefix <code>!</code> and unary <code>-</code> sit above all of them. The postfix casts
+            <code>expr as Type</code> and <code>expr as? Type</code> bind tighter than every
+            operator, including unary minus: <code>-1e21 as i32</code> is
+            <code>-(1e21 as i32)</code>, not <code>(-1e21) as i32</code>. <code>&amp;&amp;</code>
+            and <code>||</code> short-circuit.
             Integer division and remainder truncate toward zero (<code>-7 / 2</code> is
             <code>-3</code>, <code>-7 % 2</code> is <code>-1</code>); a division or modulo by zero
             traps at run time.
@@ -1181,8 +1243,39 @@ fn main() -> i32 {
             Float-to-byte saturates first and then clamps, so <code>300.9 as byte</code> is
             <code>255</code>, never a wrapped <code>44</code>. Every other pair — including
             anything that is not a numeric type, <code>byte</code> or <code>char</code> on either
-            side, and function types — is rejected by the checker.
+            side, and function types — is rejected by the checker, with the conversion impls
+            named as the escape hatch (below).
           </p>
+          <p>
+            Every pair the table does not own joins through the project's own conversions, both
+            spellings of one law:
+          </p>
+          <ul class="spec-list">
+            <li>
+              <code>s as T</code> converts through
+              <code>impl From[S] for T { fn from(s: S) -&gt; T { ... } }</code> — the same impl the
+              <code>?</code> operator consults to lift one error type into another, so one
+              conversion serves both surfaces. The target joins as a user struct or enum, or a
+              scalar prim, <code>string</code> or <code>Bytes</code> whose conversion the project
+              provides (the decode shape: <code>impl From[Bytes] for string</code> wraps the lossy
+              decoder, and <code>bytes as string</code> becomes legal). A pair the table owns
+              refuses at the impl — <code>impl From[i64] for i32</code> cannot exist, because the
+              built-in law wins where both apply and <code>x as i32</code> already converts,
+              truncating or saturating by the table.
+            </li>
+            <li>
+              <code>s as? T</code> is the fallible spelling: it converts through
+              <code>impl TryFrom[S] for T { fn tryFrom(s: S) -&gt; Result[T, E] { ... } }</code> and
+              answers the impl's own <code>Result[T, E]</code> — the parse and strict-decode shapes
+              (<code>impl TryFrom[string] for i32</code> wrapping the parser,
+              <code>"42" as? i32</code> answering <code>Result</code>). <code>as?</code> never
+              borrows the table: a scalar pair refuses naming the infallible spelling, because the
+              table is total — nothing about it can fail. <code>as?</code> binds exactly like
+              <code>as</code> (postfix, tighter than every operator), and a <code>?</code> after it
+              rides the Result the conversion answers: <code>(s as? i32)?</code> — or without the
+              parentheses, the postfix chain reading left to right.
+            </li>
+          </ul>
 
           <h3 id="match">Matching: <code>match</code></h3>
           <ul class="spec-list">
@@ -1421,6 +1514,110 @@ fn main() -> i32 {
             </li>
           </ul>
 
+          <h3 id="const-generics">Const generics</h3>
+          <ul class="spec-list">
+            <li>
+              A type parameter may be a <code>const</code> of scalar type: the head writes
+              <code>const N: i32</code>, and the two families share one list in written order —
+              <code>struct Mat[const R: i32, const C: i32]</code>,
+              <code>fn sumTo[const N: i32](xs: [f64; N]) -&gt; f64</code>,
+              <code>fn take[const N: i32, T](r: Row[N, T]) -&gt; T</code>. The declared family is
+              checked at the declaration: the integer widths, <code>bool</code> and
+              <code>char</code> — the families whose values have compile-time identities. A float
+              refuses (its bit pattern is not its value), a string refuses (a heap reference), a
+              composite refuses (no single value to pin) — E0239. A method never declares const
+              parameters of its own (E0239): a method of an impl or ext block reads the
+              parameters its owner's pattern already names.
+            </li>
+            <li>
+              The argument is a <strong>constant expression</strong>: a literal of the parameter's
+              family, a <code>const</code> item (bare or module-qualified), a <code>const</code>
+              parameter of the enclosing declaration (<code>inner[M](xs)</code>,
+              <code>inner[M * 2](...)</code> inside <code>fn outer[const M: i32](...)</code>), or
+              arithmetic over those. The fold computes in exact integers and range-checks into
+              the declared width at the end — a constant has one value and never wraps
+              (<code>Row[300]</code> fills a <code>const N: i32</code> but refuses a
+              <code>const N: byte</code> naming the family's domain). A division by a folded zero
+              refuses at compile time, a float or string literal refuses (no compile-time
+              identity), and a call or a mutable binding refuses by name — every refusal of the
+              family is E0239.
+            </li>
+            <li>
+              The written list maps onto the parameters <strong>in written order</strong>, a
+              prefix of them, exactly the type list's positional law — each slot judged by its
+              parameter's kind. A <code>const</code> slot takes a constant expression or a bare
+              name reading a constant; a type slot takes a type; a constant expression at a type
+              slot and a type at a const slot both refuse (E0239), and a plain type parameter
+              named at a const slot refuses with the spelling that works (declare it
+              <code>const R: i32</code>).
+            </li>
+            <li>
+              A const argument is <strong>never inferred</strong>: it is a value the call must
+              spell, and nothing runtime can infer it. An unpinned const parameter at a generic
+              call refuses at the call site (E0207) naming the spelling that works; type
+              inference never fixes a const, and a const argument never infers a type parameter.
+              Where the expectation names the whole instantiation (<code>let r: Row[4, i32] =
+              ...</code>, a struct literal, an expected fn type), its const arguments pin the
+              call the way its type arguments do.
+            </li>
+            <li>
+              <strong>One compiled body per argument tuple.</strong> Each distinct tuple
+              instantiates its own monomorphic copy under the monomorphizer's budget — the same
+              law type instantiation rides, the same depth and mangled-name limits, the mangled
+              key spelling each const parameter's value in parameter order
+              (<code>sumTo__4096</code>). Two call sites with the same tuple share the ONE
+              instance body: a <code>[f64; 4096]</code> summing function compiles the loop once
+              — no unrolling — and a second <code>N</code> adds exactly one body.
+            </li>
+            <li>
+              The instance body reads its const parameters <strong>as values</strong>: each const
+              parameter becomes one immutable <code>let N = &lt;value&gt;;</code> at the
+              instance's head, an ordinary local the lowering initializes once — the declaration
+              itself stays clean. So <code>for k in 0..R</code>,
+              <code>Array.new(R * C, 0.0)</code> and <code>self.d[r * C + c]</code> are ordinary
+              reads, and the fixed-array lengths and repeat counts in the body fold to the pinned
+              numbers (<code>[i8; N * 2]</code> under <code>N = 2</code> is <code>[i8; 4]</code>).
+              The <code>[T; N]</code> type and the <code>[v; N]</code> repeat count take the same
+              grammar everywhere a type is written: <code>N</code> may be a const parameter or a
+              constant expression over them (<code>[f64; SIZE * 2]</code>), the length compare
+              sees the folded number, and zero refuses (E0239).
+            </li>
+            <li>
+              <strong>The dimensions law: nothing solves.</strong>
+              <code>fn mul[const R: i32, const C: i32, const K: i32](a: Mat[R, C], b: Mat[C, K])
+              -&gt; Mat[R, K]</code> type-checks generically — the parameter chains from one
+              argument's position to the next argument's slot, no arithmetic over parameters
+              anywhere in a signature. At the call every parameter pins to a value:
+              <code>mul(a, b)</code> with <code>a: Mat[3, 3]</code> and <code>b: Mat[3, 1]</code>
+              instantiates <code>Mat[3, 1]</code> cleanly, and <code>mul(a, bad)</code> with
+              <code>bad: Mat[2, 3]</code> refuses (E0207) naming the conflict —
+              <code>const parameter 'C' cannot be both 3 and 2</code>, the instantiation that
+              disagrees, and what pinned it first. The checker never solves for a value: the
+              only relation between parameters is the equality the positions spell.
+            </li>
+            <li>
+              An impl pattern over a const-generic type keeps the impl-ownership section's law
+              with const positions judged by value: the pattern's positions name the type's
+              parameters (<code>impl Mat[R, C]</code> — an impl head declares no parameters) or
+              fix them with folded constants (<code>impl Tile[8]</code> beside
+              <code>impl Tile[N]</code>). A call resolves to the most specific matching impl — a
+              fixed const position beats a free one, fixed positions compare by value — and two
+              equally specific impls declaring the same method, or two impls spelling the
+              identical pattern, refuse exactly as the type positions do (E0200). An ext block
+              takes the parameter form whole (<code>ext[const N: i32] Tile[N] { ... }</code>),
+              its const parameters binding the target's const positions positionally and
+              readable in the bodies; a fixed instance in an ext header is the specialization
+              the ext law already refuses (E0236).
+            </li>
+            <li>
+              Across a binary package the boundary is the packaging law's, unchanged: a
+              const-generic item is a generic item, and generics do not cross a binary
+              interface. An instantiation reaches the consumer only through the list the package
+              records — the recorded spellings carry the values (<code>Mat[3, 4]</code>), and no
+              const argument is inferable at the link.
+            </li>
+          </ul>
+
           <h3 id="generic-methods">Methods with their own type parameters</h3>
           <p>
             A method of an inherent impl may declare type parameters of its own —
@@ -1643,16 +1840,39 @@ fn main() -> i32 {
               struct fields and collection elements hold trait objects like any other heap value.
             </li>
             <li>
+              <strong>Downcasting</strong> is the downcast match, not a cast: a typed binding in a
+              match arm over a trait object — <code>match s { c: Circle =&gt; ..., _ =&gt; ... }</code>
+              — tests the box's concrete type and binds the payload as that type (the arm's own
+              methods dispatch statically). A type outside the scrutinee's trait's impls refuses at
+              compile time (the box only ever holds an impl receiver, so the arm could never match),
+              and the typed form on a non-<code>dyn</code> scrutinee refuses with the form named.
+              <code>expr as Circle</code> on a trait object refuses too, naming the match. The
+              downcast match never proves exhaustiveness — impls outside the written set are always
+              possible, so a catch-all arm stays required.
+            </li>
+            <li>
+              <strong>Object upcasts</strong> widen along the supertrait chain:
+              <code>d as dyn Super</code> where <code>Super</code> is a (transitive) supertrait of
+              <code>d</code>'s trait re-boxes the payload under the (supertrait, concrete type)
+              vtable — the box's stored slot names the concrete type, the upcast compares it against
+              the impls it was ever built from, and the fresh object dispatches and downcasts exactly
+              like a directly boxed one. An upcast between unrelated traits refuses (declare the
+              supertrait first); the implicit widening refuses with it — the explicit form is the one
+              that visibly allocates.
+            </li>
+            <li>
+              A trait using <code>Self</code> in the receiver position — or as the result of a
+              Self-free method (<code>fn wrap(self) -&gt; Self</code>) — keeps its object form: the
+              vtable entry calls the impl method and <strong>boxes the answer</strong> into a fresh
+              <code>dyn Trait</code>, so <code>d.wrap()</code> on a <code>dyn Wrap</code> answers
+              another trait object holding the concrete result. A <code>Self</code> parameter (or a
+              nested result shape like <code>Array[Self]</code>) keeps the trait out of
+              <code>dyn</code> — the operator traits all declare <code>other: Self</code>, which is
+              what keeps them static-only.
+            </li>
+            <li>
               Not supported in 0.1:
               <ul>
-                <li>
-                  <strong>Downcasting</strong> — a trait object cannot be matched on or cast back
-                  to a concrete type; there is no runtime type test.
-                </li>
-                <li>
-                  <strong>Sub-trait upcasts</strong> — <code>dyn Sub</code> cannot widen to
-                  <code>dyn Super</code>; a box is tied to one trait.
-                </li>
                 <li>
                   <strong>Non-heap payloads</strong> — the source type must be heap-allocated; a
                   scalar cannot be boxed even when a trait declares a method for it.
@@ -1660,6 +1880,12 @@ fn main() -> i32 {
                 <li>
                   <strong>Dyn method values</strong> — <code>d.area</code> without a call is
                   rejected; a method value needs a concrete receiver.
+                </li>
+                <li>
+                  <strong>Upcasts over generic template impls</strong> — when a trait's impls are a
+                  generic template (<code>impl Shape for Box[T]</code>), the concrete types a box may
+                  carry are not enumerable and the upcast's compare chain has no closed arm set;
+                  upcast the concrete value before boxing it.
                 </li>
               </ul>
             </li>
@@ -1669,14 +1895,52 @@ fn main() -> i32 {
               method, in declaration order — covers the whole trait.
             </li>
             <li>
-              A signature may name <code>Self</code>
-              (<code>fn join(self, other: Self) -&gt; Self</code>), which only the implementing type
-              can resolve, and a trait may declare associated members (<code>type Item;</code>,
-              <code>const CAP: i32;</code>), which are per-impl names for the same reason: such a
-              trait — every predefined operator trait among the <code>Self</code> half, the lazy
-              view's <code>View</code> among the associated half — has no trait object form in 0.1
-              (<code>dyn Join</code>, <code>dyn View</code> are rejected) and is reached through a
-              bound (<code>[T: Join]</code>) or an impl.
+              A signature naming <code>Self</code> only in the receiver or as a plain boxed result is
+              dyn-safe too (see above). A trait with a <code>Self</code> parameter or nested
+              <code>Self</code> result, or one declaring associated members (<code>type Item;</code>,
+              <code>const CAP: i32;</code>), has no trait object form in 0.1 (<code>dyn Join</code>,
+              <code>dyn View</code> are rejected) and is reached through a bound
+              (<code>[T: Join]</code>) or an impl.
+            </li>
+          </ul>
+          <h3 id="supertraits">Supertraits</h3>
+          <ul class="spec-list">
+            <li>
+              A trait may require another: <code>trait Shape: Described</code> — the name list after
+              the colon is the trait's <strong>supertraits</strong>, comma-separated for several
+              (<code>trait S: A, B</code>). An impl of the trait must come with an impl of each
+              transitive supertrait for the same type: <code>impl Shape for Circle</code> refuses
+              until <code>impl Described for Circle</code> exists, wherever in the file the two sit
+              (the law reads the full impl registry, so the impl order never turns a later impl into
+              a false refusal). A generic template impl wants the matching template of each
+              supertrait, and a cycle refuses at the declaration — no type could implement either.
+            </li>
+            <li>
+              The supertrait relation is what the object upcasts ride: a <code>dyn Shape</code>
+              upcasts to <code>dyn Described</code> (see the dyn chapter above). Bound checking stays
+              per-trait — a bound <code>T: Shape</code> answers with Shape's methods, not Described's;
+              call the supertrait's methods through the upcast.
+            </li>
+          </ul>
+          <h3 id="trait-defaults">Default method bodies</h3>
+          <ul class="spec-list">
+            <li>
+              A trait method may carry a <strong>default method body</strong>:
+              <code>fn harvest(self) -&gt; i32 { ... }</code> spelled whole in the trait itself,
+              beside the bare requirement form. An impl that omits the method inherits it — the
+              impls inherit the default: the checker synthesizes the impl-side method from the
+              trait's own signature and body, so the body checks exactly like a written impl method
+              — <code>Self</code> is that impl's target type, and the body sees the trait's other
+              methods through <code>self</code>, the inherited defaults included. An impl that writes
+              the method overrides the default, and the other defaults dispatch to the override.
+              Defaults ride static dispatch, bound dispatch and the dyn vtable alike — an inherited
+              method materializes per impl exactly like a written one.
+            </li>
+            <li>
+              A malformed default body answers with one diagnostic (the block's own parse error); the
+              trait's remaining members parse on, never a cascade off every token inside the block. A
+              requirement signature still refuses parameter defaults: the requirement is the surface
+              every impl and every bound call must match.
             </li>
           </ul>
           <figure class="code-card" data-inline data-expect="7" data-name="dyn-dispatch.rho">
@@ -2446,7 +2710,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0236</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0245</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2465,7 +2729,29 @@ fn main() -&gt; i32 {
               names the WASI preview1 tiers the build's host offers —
               <code>none | streams | fs | full</code> — and every need
               whose tier the setting withholds refuses at its site,
-              naming the setting)), and
+              naming the setting), E0239 the target-arm coverage
+              family (a name whose every declaration is target-selected keeps
+              no arm under this build's target and no unconditional fallback —
+              the build refuses by name), E0240 the comptime evaluation
+              family (a <code>const NAME: T = comptime f(args);</code>
+              evaluation the law refuses — a prefix that wraps anything
+              but one call, an argument that is not a compile-time value,
+              a callee whose body the compiler does not hold (an extern
+              or binary-package function), a construct the evaluator
+              does not carry, an impure builtin, a
+              <code>[build.comptime]</code> budget exceeded, or a trap
+              the compile-time world has no runtime for — each refusal
+              naming the offending function or site), E0241 the binary dependency link
+              family, E0242 the <code>[lib.instantiate]</code> instantiation
+              list family, E0243 the link door boundary family, E0244 the
+              const-generic-argument family (a <code>const</code> parameter or
+              argument breaking the const-generic law: a const parameter over a
+              non-scalar type, a non-constant in a const-argument slot, a
+              constant of the wrong family or out of the declared width, a
+              constant division by zero), E0245 the real-time allocation law
+              family (a <code>#[real_time]</code> function whose body — or
+              something its call graph reaches — allocates or grows; the
+              refusal sits at the first allocating call and names the callee)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2653,7 +2939,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>type checker</td>
                   <td>value-type placements</td>
-                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a <code>dyn Trait</code> box, a <code>Map</code>/<code>Set</code> value (an <code>Array</code> element, a <code>Set</code> element and a table key ride the inline-array law and the key walk's member-wise boxing), an enum payload (Option/Result included), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
+                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a <code>dyn Trait</code> box, a <code>Map</code>/<code>Set</code> value (an <code>Array</code> element, a <code>Set</code> element and a table key ride the inline-array law and the key walk's member-wise boxing; a closure capture and a method-value receiver pack the member words into the env object's capture span since the item-63 capture law; an enum payload embeds member-wise in the slot's span), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group member-wise; function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0215</code></th>
@@ -2680,8 +2966,8 @@ fn main() -&gt; i32 {
                   <td>the mut-self design's reserved refusals: <code>mut self</code> on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of <code>self</code> in a mut body; an assignment to <code>self</code> inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround</td>
                   <th scope="row"><code>E0219</code></th>
                   <td>type checker</td>
-                  <td>From conversion impls</td>
-                  <td>an <code>impl From[E] for F</code> — the <code>?</code> operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (<code>From[E]</code>), the target after <code>for</code> must be a concrete user struct or enum, the block must carry exactly one method <code>fn from(e: E) -> F</code> with no <code>self</code>, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user <code>trait From</code> declaration is refused — the name is the compiler's</td>
+                  <td>the conversion impls (From, TryFrom)</td>
+                  <td>a conversion impl violating its header law. <code>impl From[S] for T { fn from(s: S) -> T }</code> — the conversion surface <code>?</code> consults to lift one error type into another and <code>s as T</code> consults for every pair the scalar cast table does not own — and <code>impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }</code> — the fallible surface <code>s as? T</code> consults, answering the impl's own <code>Result[T, E]</code> — each carries: exactly one source type argument on the trait name (<code>From[S]</code>), a concrete target after <code>for</code> (a user struct or enum, or a scalar prim, string or Bytes the project provides a conversion for), exactly one conversion method spelled as the law spells it (no <code>self</code>), the pair defined once, and no generic-parameter form (each instantiation names its own concrete pair). A pair the scalar cast table owns refuses — the built-in law wins where both apply (<code>impl From[i64] for i32</code> cannot shadow <code>x as i32</code>), a target with no conversion surface refuses (an array, a map, a slice), and a user <code>trait From</code> or <code>trait TryFrom</code> declaration is refused — the names are the compiler's</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0220</code></th>
@@ -2705,7 +2991,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0223</code></th>
                   <td>type checker</td>
                   <td>inline enums</td>
-                  <td>an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the environment stores reference-sized slots), a <code>dyn Trait</code> box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers); the boxing alternative — a plain struct holding the value — is named in every message</td>
+                  <td>an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a <code>Map</code> value side (those slots are reference-sized words; an <code>Array</code> slot rides the inline element layout, a <code>Set</code> element rides the key law's member-wise boxing, and a closure capture packs the member words into the env object's capture span — all since the item-63 element law), a <code>dyn Trait</code> box (the box stores one reference), or an export/extern boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group — the variant tag plus the payload words, the wasm multi-value ABI); the boxing alternative — a plain struct holding the value — is named in every message</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0224</code></th>
@@ -2790,6 +3076,52 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>impl ownership &amp; extension methods</td>
                   <td>the impl-ownership and ext-header laws: an inherent impl written outside the type's own module, a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — <code>ext[T] List[T]</code> — a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0238</code></th>
+                  <td>type checker</td>
+                  <td>the host surface's wasi-tier gate</td>
+                  <td>a use or declaration whose WASI tier the build's <code>[host] wasi</code> setting withholds: <code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code> and <code>readLine</code> lower to the streams tier (the <code>fd_write</code>/<code>fd_read</code> imports), a status-returning <code>main</code>'s <code>_start</code> wrapper imports <code>proc_exit</code> (the same tier), and a <code>wasi_snapshot_preview1</code> extern declaration is the import need itself — the file functions (<code>path_*</code>, the remaining <code>fd_*</code>) are the fs tier, declared in exactly std/fs; the refusal names the setting and the raise-to spellings (<code>none | streams | fs | full</code>, the default <code>full</code> offering every tier)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0239</code></th>
+                  <td>project driver</td>
+                  <td>target arm coverage</td>
+                  <td>a name whose declarations all carry a <code>cfg(target(…))</code> selection keeps no arm under this build's target (the manifest's <code>[host].target</code> names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0240</code></th>
+                  <td>type checker</td>
+                  <td>the comptime evaluation law</td>
+                  <td>a <code>const NAME: T = comptime f(args);</code> evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function — comptime evaluates source this compile carries only), a reached construct the evaluator does not carry (closures, fn values, slices, <code>?</code>, maps and sets, string templates, variadic gathers, loop expressions), an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's <code>[build.comptime]</code> <code>max-steps</code>/<code>max-depth</code> ceilings), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert); every refusal names the offending function or site, and comptime constants evaluate in declaration order</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0241</code></th>
+                  <td>type checker, project driver</td>
+                  <td>binary dependency link surfaces</td>
+                  <td>a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable <code>rho_abi</code> section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its <code>[lib.instantiate]</code> list does not ship, so no door answers the call; rebuild the dependency with <code>rho build --lib</code>, depend on its sources, or ask its owner to list the instantiation</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0242</code></th>
+                  <td>type checker</td>
+                  <td><code>[lib.instantiate]</code> instantiation lists</td>
+                  <td>a <code>[lib.instantiate]</code> key that is not an instantiation spelling of the package — not spelled as <code>item[T]</code> (or the checker's <code>__</code>-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its <code>$name</code> link door, so anything else has no door to write</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0243</code></th>
+                  <td>type checker</td>
+                  <td>the link door boundary</td>
+                  <td>a <code>[lib.instantiate]</code> key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling</td>
+                  <th scope="row"><code>E0244</code></th>
+                  <td>type checker</td>
+                  <td>const generic arguments</td>
+                  <td>a <code>const</code> parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the <code>[3, 4]</code> of <code>Mat[3, 4]</code>, the length of <code>[f64; N]</code>) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero; each distinct argument tuple instantiates its own copy (the mangled key spells the value), so the argument must fold to one number the declared width holds — a literal, a <code>const</code> item, a <code>const</code> parameter of the enclosing declaration, or arithmetic over those</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0245</code></th>
+                  <td>type checker</td>
+                  <td>the real-time allocation law</td>
+                  <td>a <code>#[real_time]</code> function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a <code>dyn</code> box, a string template or concatenation, a <code>?</code> propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

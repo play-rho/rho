@@ -1,18 +1,25 @@
 /**
- * The inline value-struct array layout: the shared law behind the group-array
+ * The inline group array layout: the shared law behind the group-array
  * runtime family and the lowering that names it.
  *
- * An `Array[T]` whose element `T` is a value struct (or a fixed array — the
- * anonymous value struct) stores elements INLINE in the array's own data
- * buffer, one packed group per element, exactly the layout a `[T; N]` field
- * uses inside a heap object. The buffer stride is the element's aligned size
- * (`sizeof(T)` rounded up to the group's strictest member alignment, never
- * below one word), so element addresses stay naturally aligned for every
- * member load/store. Value structs carry no reference-count words — the
- * buffer is the array's own object's second allocation, nothing per element —
- * so the group arrays share the scalar arrays' type tag and the disposal
- * walk frees their buffer understated at `cap * 4`, which the free-list law
- * permits because the stride is never below 4.
+ * An `Array[T]` whose element `T` is an inline group — a value struct (or a
+ * fixed array, the anonymous value struct) or an inline enum — stores
+ * elements INLINE in the array's own data buffer, one packed group per
+ * element, no header and no RC word per element. The ELEMENT layout is the
+ * packed member law `layoutFromWidths` spells: each flat member of
+ * `groupTypeMembers(T)` at its width-aligned offset from the element's
+ * start, the stride the aligned total rounded to the strictest member
+ * alignment (never below one word), so element addresses stay naturally
+ * aligned for every member load/store. One law for both group kinds — the
+ * enum's tag word is member 0 and its payload words follow in the same
+ * flat list — and the width list fully determines it, which is why the
+ * runtime helpers can rebuild it from the helper name alone.
+ *
+ * The buffer carries no reference-count words — it is the array's own
+ * object's second allocation, nothing per element — so the group arrays
+ * share the scalar arrays' type tag and the disposal walk frees their
+ * buffer understated at `cap * 4`, which the free-list law permits because
+ * the stride is never below 4.
  *
  * The runtime family is keyed by name suffixes (`rho_array_pushgjfi` and
  * friends): `g` marks the group family, the letters that follow are the
@@ -21,7 +28,12 @@
  * the helper's signature flattens to, and the body closes over the offsets
  * and stride through the layout the caller derived from the same element
  * type. Both halves (the name law and the layout) live here so the lowering
- * and the emitter cannot disagree.
+ * and the emitter cannot disagree. A group value's LOCAL slots ride the same
+ * flat width list (the emitter assigns one wasm slot per member in member
+ * order), so every call operand and every multi-value result speaks the
+ * widths the suffix spells — an inline enum's per-slot word layout never
+ * reaches the buffer: only the member order and widths cross, and the
+ * member words are variant-independent by construction.
  */
 
 import { alignTo, groupTypeMembers, type RhoType, type WasmVal } from "./types.js";
@@ -72,13 +84,15 @@ function letterWidth(letter: string): WasmVal {
 
 /**
  * Whether this element type rides an inline group array: a value struct or
- * fixed array — the `def.value` groups that are neither the slice view (a
- * representational value struct that borrows its owner) nor anything else.
- * Inline enums and tuples keep their existing placements (the collection
- * element refusal names them); heap-typed elements ride the pointer-array
- * families as before.
+ * fixed array — the `def.value` groups that are not the slice view (a
+ * representational value struct that borrows its owner) — or an inline
+ * enum (its tag word plus payload words, the same flat member law). Slices
+ * keep their collection-element refusal (a view cannot ride a slot it
+ * would outlive); heap-typed elements ride the pointer-array families as
+ * before.
  */
 export function isGroupArrayElem(elem: RhoType): boolean {
+  if (elem.kind === "enum") return elem.def.inline === true;
   return (
     elem.kind === "struct" &&
     elem.def.value === true &&

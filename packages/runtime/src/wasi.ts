@@ -73,6 +73,14 @@ export function wasiStreams(options: WasiStreamsOptions): WasiStreams {
     return filled;
   };
   const decoder = new TextDecoder();
+  /**
+   * One span of the module's linear memory, in a shape TextDecoder
+   * accepts: a view over a SHARED buffer (the threads build's memory)
+   * is refused by decode's own law, so a span over one copies before
+   * the decode; a plain memory's spans stay zero-copy subarrays.
+   */
+  const decodable = (bytes: Uint8Array, start: number, end: number): Uint8Array =>
+    bytes.buffer instanceof SharedArrayBuffer ? bytes.slice(start, end) : bytes.subarray(start, end);
   return {
     fd_write: (fd, iovs, iovsLen, nwritten) => {
       if (fd !== 1 && fd !== 2) return EBADF;
@@ -93,7 +101,7 @@ export function wasiStreams(options: WasiStreamsOptions): WasiStreams {
         const ptr = view.getUint32(iovs + i * 8, true);
         const len = view.getUint32(iovs + i * 8 + 4, true);
         if (ptr + len > size) return EBADF;
-        text += decoder.decode(bytes.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });
+        text += decoder.decode(decodable(bytes, ptr, ptr + len), { stream: i < iovsLen - 1 });
         total += len;
       }
       view.setUint32(nwritten, total, true);

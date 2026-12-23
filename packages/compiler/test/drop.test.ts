@@ -474,7 +474,8 @@ fn main() -> i32 {
 
 describe("drop hooks: the byte-identity law", () => {
   // A Drop-free release build must emit exactly the pre-hook bytes. The
-  // hashes (sha256 over the module) and byte lengths were captured from
+  // hashes (sha256 over the module; re-captured on the abi-1.3 freeze — the
+// prologue's minor byte names the link records' minor) and byte lengths were captured from
   // master f501a32c's compiler for these exact sources; a red here means
   // codegen moved for programs that carry no Drop impl — re-record only
   // after verifying the move is intended and hook-free shapes stay honest.
@@ -574,7 +575,7 @@ describe("drop hooks: the byte-identity law", () => {
   // hold (no qualifying loop shape). Hash recomputed on the composite
   // with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "d954f7d27aeb8a750fa049a715ae2c801ab7fe851fb359acb39662af2ca42000" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "136f78785ad2e39c4a7c951549c9e3ac688d078155b24c15eddaf5a7ffe0d2d9" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -591,7 +592,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6699, sha256: "dedfdaba7f6a70cb94faf4be4b71e14cbca1a67e929c95c452816088fabe88da" },
+`, bytes: 6699, sha256: "f246759f3dc2ac66941b19b0ce097236fb7c5d61b6e9aff950ae55954b02d78f" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -601,7 +602,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5291, sha256: "93c684b6f0008e004720e24aad5b9b4c28a291e796fd3c74a36f8ece66b3bea5" },
+`, bytes: 5291, sha256: "d155b3aa99b83b5c81cda3197d6a01b2682bca0dbf0ce981e5911f198feac95e" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;

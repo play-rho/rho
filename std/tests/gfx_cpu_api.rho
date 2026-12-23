@@ -1,0 +1,245 @@
+// title: std/docs — the CPU side of the GPU pipeline: half-float storage,
+// frustum culling, content generation
+//
+// The in-code pins for graphics/linalg's half and frustum forms and
+// graphics/mesh's generators: the half array conversions bit-for-bit
+// beside their scalar twins, the frustum's containment laws on the
+// perspective at the origin, the generators' exact counts and corners —
+// every check a real computation held to the exact value.
+
+import "graphics/linalg";
+import "graphics/mesh";
+import "std/math";
+import "std/test";
+
+fn main() -> i32 {
+  let s = test.suite();
+
+  // --- the half-float bulk storage: the scalar twins, entry for entry ---
+  // A spread of f32 values through the array form and back, each answer
+  // the scalar conversion's own bits (the exact values first: the doc
+  // example's cells, the half max, the subnormal's floor).
+  let mut vs: Array[f32] = Array.new();
+  vs.push(1.0);
+  vs.push(0.0 - 2.0);
+  vs.push(0.5);
+  vs.push(65504.0);
+  vs.push(0.0);
+  vs.push(0.000061);
+  vs.push(3.14159);
+  let bits = linalg.f32ArrayToF16Bits(vs);
+  test.eqI64(s, "half array length", vs.len(), bits.len());
+  test.eqI32(s, "half array 1.0", 15360, bits[0]);
+  test.eqI32(s, "half array -2.0", 49152, bits[1]);
+  test.eqI32(s, "half array max keeps the value", 31743, bits[3]);
+  test.eqI32(s, "half array zero", 0, bits[4]);
+  let back = linalg.f16ArrayToF32(bits);
+  test.eqI64(s, "half round trip length", vs.len(), back.len());
+  // The identity on the half-EXACT values (the storage's lossless set);
+  // the spread's general values ride the scalar twins' own conversion —
+  // the half format is lossy past its 10 mantissa bits, and the array
+  // form's law is the scalar conversion entry for entry, not a claimed
+  // identity on every f32.
+  let mut exacts: Array[f32] = Array.new();
+  exacts.push(1.0);
+  exacts.push(0.0 - 2.0);
+  exacts.push(0.5);
+  exacts.push(65504.0);
+  exacts.push(0.0);
+  let exactBits = linalg.f32ArrayToF16Bits(exacts);
+  let exactBack = linalg.f16ArrayToF32(exactBits);
+  let mut same = true;
+  let mut i = 0;
+  while i < exacts.len() {
+    if exactBack[i] != exacts[i] {
+      same = false;
+    }
+    i += 1;
+  }
+  test.isTrue(s, "half round trip is the identity on the exact set", same);
+  // The array form IS the scalar form, entry for entry (including the
+  // negatives' sign bits and the subnormal's floor).
+  let mut scalarSame = true;
+  let mut i = 0;
+  while i < vs.len() {
+    if linalg.f32ToF16Bits(vs[i]) != bits[i] || linalg.f16BitsToF32(bits[i]) != back[i] {
+      scalarSame = false;
+    }
+    i += 1;
+  }
+  test.isTrue(s, "half array matches the scalar twins", scalarSame);
+
+  // --- the frustum: the perspective at the origin, the six planes ---
+  // The GL perspective looks down -z from the origin (fov 1 rad, square
+  // aspect, near 0.5, far 10). The point the view carries into the
+  // clip cube passes all six planes; the four escapes each fail the
+  // plane the law names.
+  let p = linalg.mat4Perspective(1.0, 1.0, 0.5, 10.0);
+  let f = linalg.frustumFrom(p);
+  // The extraction's shape: the side planes carry through the origin
+  // (their offsets zero), left and right lean opposite ways.
+  test.isTrue(s, "frustum left leans in", f.left.n.x > 0.0);
+  test.isTrue(s, "frustum right leans out", f.right.n.x < 0.0);
+  test.eqF64(s, "frustum side planes pass the origin", 0.0, f.left.d);
+  let inside = linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 - 1.0 };
+  // The plane law the tests compose: n . p + d >= 0 on all six — the
+  // point ahead passes each (the fields are the law's own words).
+  test.isTrue(s, "near plane holds the view point", f.near.n.dot(inside) + f.near.d >= 0.0);
+  test.isTrue(s, "far plane holds the view point", f.far.n.dot(inside) + f.far.d >= 0.0);
+  test.isTrue(s, "left plane holds the view point", f.left.n.dot(inside) + f.left.d >= 0.0);
+  test.isTrue(s, "right plane holds the view point", f.right.n.dot(inside) + f.right.d >= 0.0);
+  test.isTrue(s, "bottom plane holds the view point", f.bottom.n.dot(inside) + f.bottom.d >= 0.0);
+  test.isTrue(s, "top plane holds the view point", f.top.n.dot(inside) + f.top.d >= 0.0);
+  // The containment law per plane, through the point tests the matrix
+  // itself answers: a point the projection carries into the clip cube
+  // survives all six planes.
+  let proj = p.mulVec4(linalg.Vec4[f64] { x: 0.0, y: 0.0, z: 0.0 - 1.0, w: 1.0 });
+  let ndc = linalg.Vec3[f64] { x: proj.x / proj.w, y: proj.y / proj.w, z: proj.z / proj.w };
+  let inCube = ndc.x >= 0.0 - 1.0 && ndc.x <= 1.0 && ndc.y >= 0.0 - 1.0 && ndc.y <= 1.0 &&
+    ndc.z >= 0.0 - 1.0 &&
+    ndc.z <= 1.0;
+  test.isTrue(s, "the view point lands in the clip cube", inCube);
+  let mut spheres: Array[linalg.Sphere[f64]] = Array.new();
+  spheres.push(linalg.Sphere[f64] { center: inside, radius: 0.1 });
+  spheres.push(
+    linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 - 5.0 }, radius: 0.5 },
+  );
+  spheres.push(
+    linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 - 2.0 }, radius: 1.0 },
+  );
+  let mut allIn = true;
+  let mut i = 0;
+  while i < spheres.len() {
+    if !linalg.sphereInFrustum(f, spheres[i]) {
+      allIn = false;
+    }
+    i += 1;
+  }
+  test.isTrue(s, "frustum holds the spheres ahead", allIn);
+  let mut outs: Array[linalg.Sphere[f64]] = Array.new();
+  outs.push(
+    linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 2.0 }, radius: 0.5 },
+  );
+  outs.push(
+    linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 10.0, z: 0.0 - 1.0 }, radius: 0.1 },
+  );
+  outs.push(
+    linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 10.0, y: 0.0, z: 0.0 - 1.0 }, radius: 0.1 },
+  );
+  outs.push(
+    linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 - 20.0 }, radius: 1.0 },
+  );
+  let mut allOut = true;
+  for i in 0..outs.len() {
+    if linalg.sphereInFrustum(f, outs[i]) {
+      allOut = false;
+    }
+  }
+  test.isTrue(s, "frustum culls the escapes", allOut);
+  // The sphere test's slack law: a center outside the top plane survives
+  // when its radius covers the distance (n . c + d >= -r) — the same
+  // center the small sphere died on.
+  let straddle = linalg.Sphere[f64] {
+    center: linalg.Vec3[f64] { x: 0.0, y: 10.0, z: 0.0 - 1.0 },
+    radius: 20.0,
+  };
+  test.isTrue(s, "frustum sphere test is conservative", linalg.sphereInFrustum(f, straddle));
+  // The box test's positive vertex: the unit box at the view axis
+  // survives, the box parked outside the left plane culls, and the
+  // box TOUCHING the near plane survives (a box whose near-side face
+  // sits exactly on the near plane passes that plane's test).
+  let unit = linalg.Aabb[f64] {
+    min: linalg.Vec3[f64] { x: 0.0 - 0.1, y: 0.0 - 0.1, z: 0.0 - 1.1 },
+    max: linalg.Vec3[f64] { x: 0.1, y: 0.1, z: 0.0 - 0.9 },
+  };
+  test.isTrue(s, "frustum holds the view-axis box", linalg.aabbInFrustum(f, unit));
+  let parked = linalg.Aabb[f64] {
+    min: linalg.Vec3[f64] { x: 100.0, y: 0.0 - 1.0, z: 0.0 - 2.0 },
+    max: linalg.Vec3[f64] { x: 102.0, y: 1.0, z: 0.0 },
+  };
+  test.isTrue(s, "frustum culls the parked box", !linalg.aabbInFrustum(f, parked));
+  let touching = linalg.Aabb[f64] {
+    min: linalg.Vec3[f64] { x: 0.0 - 0.1, y: 0.0 - 0.1, z: 0.0 - 10.0 },
+    max: linalg.Vec3[f64] { x: 0.1, y: 0.1, z: 0.0 - 0.5 },
+  };
+  test.isTrue(s, "frustum holds the touching box", linalg.aabbInFrustum(f, touching));
+
+  // --- the generators: the exact counts and corners ---
+  // The ground grid: (cols+1)*(rows+1) vertices, two triangles per cell,
+  // +Y normals, the UV corners exact, the XZ span symmetric.
+  let g = mesh.gridMesh(2, 2, 1.0);
+  test.eqI64(s, "grid vertex count", 9i64, g.vertexCount());
+  test.eqI64(s, "grid triangle count", 8i64, g.triangleCount());
+  test.eqF64(s, "grid first normal is +y", 1.0, g.nrm[1]);
+  test.eqF64(s, "grid first corner x", 0.0 - 0.5, g.pos[0]);
+  test.eqF64(s, "grid first corner z", 0.0 - 0.5, g.pos[2]);
+  test.eqF64(s, "grid last corner x", 0.5, g.pos[24]);
+  test.eqF64(s, "grid last corner z", 0.5, g.pos[26]);
+  test.eqF64(s, "grid uv starts at 0", 0.0, g.uv[0]);
+  test.eqF64(s, "grid uv ends at 1", 1.0, g.uv[17]);
+  let g2 = mesh.gridMesh(4, 3, 2.0);
+  test.eqI64(s, "grid counts scale", 5 * 4, g2.vertexCount());
+  test.eqI64(s, "grid triangles scale", 4 * 3 * 2, g2.triangleCount());
+  // The box: 24 vertices (four per face), 12 triangles, the corners on
+  // the +-half walls, every normal an axis unit.
+  let b = mesh.boxMesh(2.0, 2.0, 2.0);
+  test.eqI64(s, "box vertex count", 24i64, b.vertexCount());
+  test.eqI64(s, "box triangle count", 12i64, b.triangleCount());
+  let mut axisNormals = true;
+  let mut nrmIdx = 0;
+  while nrmIdx < 24 {
+    let x = b.nrm[nrmIdx * 3] as f64;
+    let y = b.nrm[nrmIdx * 3 + 1] as f64;
+    let z = b.nrm[nrmIdx * 3 + 2] as f64;
+    let lensq = x * x + y * y + z * z;
+    if lensq < 0.999 || lensq > 1.001 {
+      axisNormals = false;
+    }
+    nrmIdx += 1;
+  }
+  test.isTrue(s, "box normals are axis units", axisNormals);
+  let mut withinBox = true;
+  let mut posIdx = 0;
+  while posIdx < 24 {
+    let x = b.pos[posIdx * 3] as f64;
+    let y = b.pos[posIdx * 3 + 1] as f64;
+    let z = b.pos[posIdx * 3 + 2] as f64;
+    if x < 0.0 - 1.001 || x > 1.001 || y < 0.0 - 1.001 || y > 1.001 || z < 0.0 - 1.001 ||
+      z > 1.001 {
+      withinBox = false;
+    }
+    posIdx += 1;
+  }
+  test.isTrue(s, "box corners ride the walls", withinBox);
+  // The UV sphere: (lat+1)*(lon+1) vertices, lat*lon*2 triangles, the
+  // poles exact (+-y), every normal the unit length the lighting wants.
+  let sp = mesh.sphereMesh(1.0, 4, 8);
+  test.eqI64(s, "sphere vertex count", 5 * 9, sp.vertexCount());
+  test.eqI64(s, "sphere triangle count", 4 * 8 * 2, sp.triangleCount());
+  test.eqF64(s, "sphere top pole is +y", 1.0, sp.nrm[1]);
+  test.eqF64(s, "sphere top pole rides the radius", 1.0, sp.pos[1]);
+  let mut unitNormals = true;
+  let mut vi = 0;
+  while vi < sp.vertexCount() {
+    let x = sp.nrm[vi * 3] as f64;
+    let y = sp.nrm[vi * 3 + 1] as f64;
+    let z = sp.nrm[vi * 3 + 2] as f64;
+    let lensq = x * x + y * y + z * z;
+    if lensq < 0.9999 || lensq > 1.0001 {
+      unitNormals = false;
+    }
+    vi += 1;
+  }
+  test.isTrue(s, "sphere normals are unit", unitNormals);
+  // Degenerate arguments take the shortest legal shape (the clamp law,
+  // not a trap): the counts hold at the clamped sizes.
+  let dg = mesh.gridMesh(0, 0, 1.0);
+  test.eqI64(s, "grid clamps to one cell", 4i64, dg.vertexCount());
+  let nb = mesh.boxMesh(0.0 - 1.0, 1.0, 1.0);
+  test.eqI64(s, "box clamps a negative width", 24i64, nb.vertexCount());
+  let code = test.exitCode(s);
+  if code != 0 {
+    println(test.report(s));
+  }
+  code
+}

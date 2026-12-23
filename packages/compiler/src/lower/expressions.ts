@@ -105,6 +105,23 @@ return class extends Base {
       this.emit({ k: "convert", dst: dst!.index, src: srcTemp.index, from: widening.from, to: widening.to });
       return;
     }
+    // A dyn-to-dyn upcast (`d as dyn Super` over a supertrait chain): the
+    // source box evaluates whole, then the compare-and-re-box chain over the
+    // source trait's impl receivers answers the fresh `dyn Super` object.
+    const rebox = this.check.dynReboxes.get(expr);
+    if (rebox !== undefined && expr.kind === "CastExpr") {
+      const srcTemp = this.newTemp(this.typeOf(expr.expr), "reboxSrc");
+      this.evalExpr(expr.expr, srcTemp, completedReturns);
+      if (dst === undefined || dst.wasm === "none") {
+        // Discarded position: the fresh box still needs an owner so the RC
+        // pass releases it; a throwaway temp dies at frame end.
+        const box = this.newTemp(this.typeOf(expr), "dynBox");
+        this.emitDynRebox(rebox, box, srcTemp);
+      } else {
+        this.emitDynRebox(rebox, dst, srcTemp);
+      }
+      return;
+    }
     // A trait-object upcast recorded by the checker (`expr as dyn Trait` and
     // every implicit flow into a dyn position): evaluate the concrete value
     // into its own temp, then box it — one heap object carrying the vtable
@@ -408,6 +425,17 @@ return class extends Base {
         this.lowerClosureCreation(expr, dst);
         return;
 
+      case "ComptimeExpr":
+        // The comptime prefix never lowers: a constant whose evaluation
+        // succeeded carries its folded value (the mention path reads
+        // `cnst.value` and never the initializer), and a refused
+        // evaluation already failed the compile with E0239. This case
+        // exists so an error-recovery walk (a value-less def whose
+        // mentions lower defensively) evaluates the wrapped call as the
+        // ordinary runtime call it types as.
+        this.evalExpr((expr as { expr: Expr }).expr, dst);
+        return;
+
       case "ErrorExpr":
         return;
     }
@@ -469,7 +497,25 @@ return class extends Base {
         // Copy (value types) or RC-dup (shared heap types).
         this.emit({ k: "loadLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
       }
-      captures.push({ offset: slotLayout.offset, src: temp.index, wasm: wasm as WasmVal });
+      // A group capture (a value struct, or an inline enum) expands to one
+      // entry per member word: each rides its own offset inside the capture
+      // span the layout packed (offset + member offset), its own width, and
+      // its member index into the source temp's consecutive slots — the
+      // closure object stores the group's words exactly as a struct field
+      // embeds them, no heap object, no RC word.
+      const capMembers = groupTypeMembers(capture.type);
+      if (capMembers !== undefined) {
+        capMembers.forEach((m, k) => {
+          captures.push({
+            offset: slotLayout.offset + m.offset,
+            src: temp.index,
+            wasm: m.wasm as WasmVal,
+            member: k,
+          });
+        });
+      } else {
+        captures.push({ offset: slotLayout.offset, src: temp.index, wasm: wasm as WasmVal });
+      }
     });
 
     this.emit({
@@ -586,7 +632,17 @@ return class extends Base {
           this.emit({ k: "storeLocal", dst: temp.index, src: evaluated.index, wasm: wasm as WasmVal });
         }
       }
-      captures.push({ offset: captureOffset, src: temp.index, wasm: wasm as WasmVal });
+      // A group receiver (a value struct, or an inline enum) expands to one
+      // entry per member word inside the capture span, exactly the closure
+      // capture's shape.
+      const recvMembers = groupTypeMembers(info.recvType);
+      if (recvMembers !== undefined) {
+        recvMembers.forEach((m, k) => {
+          captures.push({ offset: captureOffset + m.offset, src: temp.index, wasm: m.wasm as WasmVal, member: k });
+        });
+      } else {
+        captures.push({ offset: captureOffset, src: temp.index, wasm: wasm as WasmVal });
+      }
     }
 
     this.emit({
