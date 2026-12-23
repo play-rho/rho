@@ -293,11 +293,40 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "wide=1234567890124 oldW=1234567890123 subW=1234567890124 orW=1234567890122 xchgW=1234567890122 raw=1234567890124",
       "poll=1 woke=0 pollW=1",
       "narrow=255,171 65535,52719 127,4660",
+      "packed=1450718226",
       "raw=true load=100",
       "hand=0 handW=0 gen=41 genW=4242 missed=41",
       "barrier=1,0,1 parties=1",
       "",
     ].join("\n"));
+  });
+
+  it("the width matrix's refusal row: no rmw, xchg, cas or poll below 32 bits", () => {
+    // The proposal gives the narrow widths loads and stores only — the
+    // surface spells exactly that matrix, so the rmw/cas/poll spellings at
+    // an 8- or 16-bit cell are undefined members, each refusal naming the
+    // spelling the program reached for.
+    for (const [member, args] of [
+      ["addI8", "0, 1"],
+      ["subI16", "0, 1"],
+      ["xchgI8", "0, 1"],
+      ["andI16", "0, 1"],
+      ["casI8", "0, 1, 2"],
+      ["casI16", "0, 1, 2"],
+      ["pollI8", "0, 1"],
+      ["pollI16", "0, 1"],
+    ]) {
+      const result = compile(
+        `import "std/atomic";\nfn main() -> i32 {\n  atomic.${member}(${args});\n  0\n}\n`,
+        join(rootDir, "prog.rho"),
+        { features: ["threads"] },
+      );
+      assert.equal(result.result.ok, false, `atomic.${member} must refuse`);
+      const first = result.result.diagnostics.find((d) => d.severity === "error");
+      assert.ok(first !== undefined, `atomic.${member} refuses`);
+      assert.equal(first.code, "E0205", `atomic.${member} refuses as an unknown member`);
+      assert.match(first.message, new RegExp(`atomic\\.${member}`), `the refusal names the member: ${first.message}`);
+    }
   });
 });
 
@@ -440,8 +469,10 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
   });
 
   it("--workers 0 refuses the flag with the constraint named", () => {
+    // The exit-code law's side: a bad flag value is a usage refusal — 2,
+    // the invocation's own exit, not the run verdict's 1.
     const run = runCli(["run", "--workers", "0", join(proofsDir, "workers-add.rho")]);
-    assert.equal(run.status, 1);
+    assert.equal(run.status, 2);
     assert.match(run.stderr, /--workers expects an integer in 1..64/);
   });
 

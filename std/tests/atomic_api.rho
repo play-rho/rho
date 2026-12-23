@@ -69,6 +69,16 @@ fn main() -> i32 {
   let bh = narrowHandle.load8();
   let hh = narrowHalf.load16();
   println("narrow=${b1},${b2} ${h1},${h2} ${bh},${hh}");
+  // The packed cell cluster: each narrow store writes exactly its width —
+  // a byte at +96, a byte at +97, a half at +98..99 — and the word read
+  // over all three carries the little-endian byte pattern with every
+  // neighbor kept (a store that wrote its whole word would zero or smear
+  // the adjacent cells).
+  atomic.storeI32(base + 96, 0);
+  atomic.storeI8(base + 96, 0x12);
+  atomic.storeI8(base + 97, 0x34);
+  atomic.storeI16(base + 98, 0x5678);
+  println("packed=${atomic.loadI32(base + 96)}");
   let rawHandle = atomic.rawI32(base + 0);
   println("raw=${rawHandle.address() == base} load=${rawHandle.load()}");
   // The pattern library's single-threaded laws: the handoff answers its
