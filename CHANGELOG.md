@@ -1586,6 +1586,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`std/fs`'s `FileKind` answered a different kind per host — the same
+  file was `File` under `rho run` and `Other` under wasmtime — and a
+  multi-batch `listDir` lost one entry per batch and trapped under
+  wasmtime** — two layered breaks in the fs tier's dirent/filestat
+  reading, both exposed by the selfhost lane's tree walk (a recursive
+  walk of `std/` answered 753 files under `rho run`'s Node shim and 38
+  under `wasmtime run --dir .`, every directory misclassified and the
+  walk never descending). The law is WASI preview1's own filetype enum —
+  unknown 0, block device 1, character device 2, directory 3, regular
+  file 4, socket dgram 5, socket stream 6, symbolic link 7 — and
+  wasmtime 40 writes it exactly (measured raw through a hand-written wat
+  at the filestat struct's filetype byte, offset +16: regular 4,
+  directory 3, a symlink at lookupflags 0 gives 7 and follows to 4 at
+  flags 1; a fifo's `path_filestat_get` answers EINVAL outright). The
+  Node shims were the odd hosts: the CLI's `node:fs` shim wrote
+  1 file / 2 directory / 3 symlink (writeStat and the `fd_readdir`
+  d_type bytes alike) and ignored the lookupflags; `std/fs.rho`'s
+  `kindOf` mapped those invented numbers. All now speak the spec enum —
+  the CLI shim's filestat byte, its dirent d_type byte and its
+  lookupflags law (bit 0 set follows a link, clear lstats it), the page
+  shim's seeded root and the OPFS shim beside it, and `kindOf` maps the
+  spec's numbers — so the same file answers the same kind on every host.
+  The second layer rode behind it: `listDir`'s batched `fd_readdir` walk
+  resumed each 4 KiB batch at `d_next + 1` (one entry lost per batch
+  boundary on BOTH hosts — `std/tests`, the one directory past 4 KiB of
+  records, listed 108 of its 109 files), and wasmtime writes a record
+  the buffer edge cut as a PARTIAL tail (header plus as many name bytes
+  as fit), whose name the unguarded reader read past `used` — a raw
+  trap the moment the cured walk first descended. `listDir` now stops
+  the batch at a cut record and resumes at `d_next` itself, the cookie
+  that names the first entry not yet taken — the next batch re-emits the
+  cut entry whole. Convergence, measured: the selfhost walk probe now
+  answers 755 files and 2,532,581 bytes on BOTH hosts (the tree's real
+  count — the old 753 already carried a batch loss), and the fs tier's
+  own new gate compiles one walk kernel over a seeded tree (a file, a
+  subdirectory, a nested directory and a symlink, entries name-sorted so
+  no host's readdir order rides) and requires byte-equal stdout under
+  `rho run` AND wasmtime, beside a byte-level pin on the shim's
+  filestat/dirent bytes (4/3/7) that runs with no wasmtime at all. The
+  selfhost record's note stands as measured; the probe's raw filetype
+  wat gained the fix its data string needed (`link.txt` had been spelled
+  `blink.txt`, so the symlink and fifo readings were stale directory
+  bytes) and now reads 4/3/7 with the fifo's EINVAL named.
+
 - **a deep self-referential arithmetic chain crashed the compiler with a
   raw `RangeError: Invalid string length`** — constprop's GVN key was a
   STRING that spelled its operands' key texts, and a computation's value

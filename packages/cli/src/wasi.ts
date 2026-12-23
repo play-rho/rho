@@ -43,6 +43,7 @@ import {
   closeSync,
   existsSync,
   fstatSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -129,7 +130,11 @@ function writeStat(view: DataView, buf: number, st: { size: number; mtimeMs: num
   };
   u64(0, 0); // dev
   u64(8, 0); // ino
-  view.setUint8(buf + 16, st.isDirectory() ? 2 : st.isFile() ? 1 : st.isSymbolicLink() ? 3 : 0);
+  // The filetype byte is preview1's own enum (unknown 0, block device 1,
+  // character device 2, directory 3, regular file 4, socket dgram 5,
+  // socket stream 6, symbolic link 7) — the same bytes the reference
+  // engine writes, so std/fs's kindOf answers the same kind on both hosts.
+  view.setUint8(buf + 16, st.isDirectory() ? 3 : st.isFile() ? 4 : st.isSymbolicLink() ? 7 : 0);
   u64(24, 1); // nlink
   u64(32, st.size);
   u64(40, Math.floor(st.atimeMs * 1e6));
@@ -550,8 +555,13 @@ export function wasiByteImports(
       if (target === undefined) return ENOENT;
       const { view, bytes } = refreshViews();
       if (buf < 0 || buf + 64 > bytes.length) return EBADF;
+      // The lookupflags law the reference engine keeps: symlink_follow
+      // (bit 0) clear lstats the path — a link answers preview1's
+      // symbolic_link byte (7), and a walk can name it — set, it follows
+      // to the target.
+      const follow = (flags & 1) !== 0;
       try {
-        writeStat(view, buf, statSync(target));
+        writeStat(view, buf, follow ? statSync(target) : lstatSync(target));
         return 0;
       } catch (err) {
         return errnoOf(err as NodeJS.ErrnoException);
@@ -632,9 +642,10 @@ export function wasiByteImports(
         try {
           e.entries = readdirSync(e.dir, { withFileTypes: true }).map((d) => ({
             name: d.name,
-            // node's dirent type numbers land on preview1's own (1 file,
-            // 2 directory, 3 link; 0 unknown).
-            type: d.isFile() ? 1 : d.isDirectory() ? 2 : d.isSymbolicLink() ? 3 : 0,
+            // The dirent's d_type byte is preview1's filetype enum (the
+            // same law writeStat's byte keeps: 4 regular file, 3 directory,
+            // 7 symbolic link; 0 unknown — node's other types fold there).
+            type: d.isDirectory() ? 3 : d.isFile() ? 4 : d.isSymbolicLink() ? 7 : 0,
           }));
         } catch (err) {
           return errnoOf(err as NodeJS.ErrnoException);

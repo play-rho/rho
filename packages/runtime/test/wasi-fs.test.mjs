@@ -198,13 +198,16 @@ describe("the seeded in-memory preview1 root (wasiFileRootImports)", () => {
     assert.equal(view.getBigUint64(newoffset, true), 2n);
     assert.equal(wasi.fd_seek(view.getUint32(opened, true), -4n, 2, newoffset), 28, "a negative cursor is EINVAL");
     assert.equal(wasi.fd_seek(9, 0n, 0, newoffset), 8, "a never-opened descriptor is EBADF");
-    // filestat: the root is a directory, a file carries its size.
+    // filestat: the root is a directory, a file carries its size. The
+    // filetype byte is preview1's enum (3 directory, 4 regular file) — the
+    // same bytes wasmtime writes, so std/fs's kindOf answers the same kind
+    // on every host.
     const stat = at + 64;
     assert.equal(wasi.fd_filestat_get(3, stat), 0);
-    assert.equal(view.getUint8(stat + 16), 2);
+    assert.equal(view.getUint8(stat + 16), 3);
     assert.equal(view.getBigUint64(stat + 32, true), 0n);
     assert.equal(wasi.fd_filestat_get(view.getUint32(opened, true), stat), 0);
-    assert.equal(view.getUint8(stat + 16), 1);
+    assert.equal(view.getUint8(stat + 16), 4);
     assert.equal(view.getBigUint64(stat + 32, true), 3n);
     assert.equal(wasi.fd_filestat_get(9, stat), 8);
     // Close laws: the root and stdio are no-ops, a real descriptor closes,
@@ -428,13 +431,13 @@ describe("the Origin-Private File System shim (opfsFileRootImports)", () => {
     const at = scratch(memory);
     const stat = at + 64;
     assert.equal(wasi.fd_filestat_get(3, stat), 0);
-    assert.equal(view.getUint8(stat + 16), 2, "the root is a directory");
+    assert.equal(view.getUint8(stat + 16), 3, "the root is a directory (preview1's enum)");
     const namePtr = at + 128;
     new Uint8Array(memory.buffer, namePtr, 64).set(new TextEncoder().encode("sized.txt"));
     const opened = at;
     assert.equal(wasi.path_open(3, 0, namePtr, 9, 0, 0n, 0n, 0, opened), 0);
     assert.equal(wasi.fd_filestat_get(view.getUint32(opened, true), stat), 0);
-    assert.equal(view.getUint8(stat + 16), 1);
+    assert.equal(view.getUint8(stat + 16), 4, "a seeded file is a regular file (preview1's enum)");
     assert.equal(view.getBigUint64(stat + 32, true), 5n);
     assert.equal(wasi.path_filestat_get(3, 0, namePtr, 9, stat), 0);
     assert.equal(view.getBigUint64(stat + 32, true), 5n);

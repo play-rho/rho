@@ -399,10 +399,12 @@ export async function opfsFileRootImports(
       const e = fd === 3 ? undefined : fileEntry(fd);
       if (fd !== 3 && (e === undefined || e.entry.deleted === true)) return EBADF;
       // The preview1 filestat record's fields the flat root can answer:
-      // file type u8@16 (1 file, 2 directory) and size u64@32; the
+      // the filetype u8@16 in preview1's own enum (3 directory for the
+      // root, 4 regular file — the same bytes wasmtime writes, so std/fs's
+      // kindOf answers the same kind on every host) and size u64@32; the
       // timestamps the backing carries none of and stay 0.
       const size = fd === 3 ? 0 : sizeOf(e!.entry);
-      view.setUint8(buf + 16, fd === 3 ? 2 : 1);
+      view.setUint8(buf + 16, fd === 3 ? 3 : 4);
       view.setUint32(buf + 32, size >>> 0, true);
       view.setUint32(buf + 36, Math.floor(size / 4294967296) >>> 0, true);
       return 0;
@@ -473,7 +475,9 @@ export async function opfsFileRootImports(
       const key = pathUnder(path, pathLen);
       const existing = key === undefined ? undefined : entries.get(key);
       if (existing === undefined || existing.deleted === true) return ENOENT;
-      view.setUint8(buf + 16, 1);
+      // The flat root carries only regular files: preview1's regular file
+      // byte, the same one wasmtime writes.
+      view.setUint8(buf + 16, 4);
       const size = sizeOf(existing);
       view.setUint32(buf + 32, size >>> 0, true);
       view.setUint32(buf + 36, Math.floor(size / 4294967296) >>> 0, true);
