@@ -9,6 +9,12 @@ export interface ConstPoolPlan {
   segments: { addr: number; bytes: number[] }[];
   /** The live objects' total byte weight (the report's `constPoolBytes`). */
   bytesTotal: number;
+  /**
+   * The live objects' ids, in id order — the string pool's own liveness walk
+   * reads their bytes (a live object's slots may point at pool literals, and
+   * only a live object's pointers root their literals; see strpool.ts).
+   */
+  liveObjects: number[];
 }
 
 /** Walk every instruction of one body, nested bodies included, in order. */
@@ -41,7 +47,7 @@ function walkBody(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
 export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): ConstPoolPlan {
   if (module.constPool === undefined) {
     setConstPoolEmit(undefined);
-    return { segments: [], bytesTotal: 0 };
+    return { segments: [], bytesTotal: 0, liveObjects: [] };
   }
   const pool = module.constPool;
   const rootIdByName = new Map<string, number>();
@@ -112,5 +118,9 @@ export function planConstPoolSegments(module: IrModule, keptFuncs: IrFunc[]): Co
   for (let i = 0; i < pool.objects.length; i++) {
     if (live.has(i)) bytesTotal += pool.objects[i]!.bytes.length;
   }
-  return { segments, bytesTotal };
+  const liveObjects: number[] = [];
+  for (let i = 0; i < pool.objects.length; i++) {
+    if (live.has(i)) liveObjects.push(i);
+  }
+  return { segments, bytesTotal, liveObjects };
 }

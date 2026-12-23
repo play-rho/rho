@@ -26,6 +26,7 @@ import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildFixArrayHelper, buildGroupArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
 import { collectCalled, collectConcatNShapes, collectDirectHelpers, collectIndirectSigs } from "./reach.js";
+import { planStringPoolSegments } from "./strpool.js";
 import { emitRhoStrConcatNBody } from "./strings.js";
 import { buildWasmSourceMap, embeddedSourceMapUrl } from "./sourcemap.js";
 import { buildGlobalSectionPayload } from "./runtimeglobals.js";
@@ -527,8 +528,21 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // The aggregate-constant pool prunes with the tree shaking (the walk lives
   // in constpool.ts, kept out of this file by the split-layout ceiling); its
-  // segments push into the data section at assembly.
+  // segments push into the data section at assembly. The string pool prunes
+  // the same way (strpool.ts's walk, the same law): a dropped function's
+  // literals leave the section, and the kept entries emit in runs at their
+  // original offsets — the baked pointers never move, `heapStart` keeps its
+  // whole-pool reservation.
   const constPoolPlan = planConstPoolSegments(module, keptFuncs);
+  const stringPoolPlan = planStringPoolSegments({
+    module,
+    poolBase,
+    keptFuncs,
+    keptExterns,
+    liveConstObjects: constPoolPlan.liveObjects,
+    traceNames: traceEmit ? module.traceNames : undefined,
+    keptNames: reachable,
+  });
 
   // Per-function emission plans: which element-access call sites expand in
   // place (the rest keep the runtime call, included by name below), and which
@@ -647,8 +661,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // patched table (the extents' addresses and lengths are identical — only
   // the hook words differ — so the ids match).
   const segmentExtents = buildDataSegments({
-    stringPool: module.stringPool,
-    poolBase,
+    ...(stringPoolPlan !== undefined ? { stringPoolSegments: stringPoolPlan.segments } : {}),
     ...(sourcePath !== undefined ? { sourcePath } : {}),
     skipSourceName: coreProvider,
     ...(gcShapeInfo !== undefined ? { gcShapeWords: gcShapeInfo.words } : {}),
@@ -1722,19 +1735,25 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // The link build's segment-reference hook: this function's pool
     // addresses collect into its own set, riding the IrFunc as `segRefs`
     // for the link record's per-function segment lists. Resolved against
-    // the same segment list the data section serializes.
+    // the same segment list the data section serializes. On every build the
+    // hook is the emission-side net over the pruning walks: a baked static
+    // address must land inside an emitted segment — a mention kind the IR
+    // walk missed would otherwise bake a pointer into bytes the section
+    // never carries, and that fails loudly here instead of shipping a
+    // broken module.
     const fnSegRefs = new Set<number>();
-    if (libraryBuild) {
-      setSegRefEmit((addr) => {
-        for (let i = 0; i < segmentExtents.length; i++) {
-          const seg = segmentExtents[i]!;
-          if (addr >= seg.addr && addr < seg.addr + seg.bytes.length) {
-            fnSegRefs.add(i);
-            return;
-          }
+    setSegRefEmit((addr) => {
+      for (let i = 0; i < segmentExtents.length; i++) {
+        const seg = segmentExtents[i]!;
+        if (addr >= seg.addr && addr < seg.addr + seg.bytes.length) {
+          if (libraryBuild) fnSegRefs.add(i);
+          return;
         }
-      });
-    }
+      }
+      throw new Error(
+        `internal: function '${fn.name}' references static data at ${addr} that no emitted segment carries — a mention kind the pruning walk missed`,
+      );
+    });
     const emitter = new FuncEmitterFull(
       fn,
       funcIndices,
@@ -1915,8 +1934,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the link build's hook resolved against; the ASCII marking is
   // idempotent, so the rebuild produces the same segment order).
   const dataSegments = buildDataSegments({
-    stringPool: module.stringPool,
-    poolBase,
+    ...(stringPoolPlan !== undefined ? { stringPoolSegments: stringPoolPlan.segments } : {}),
     ...(sourcePath !== undefined ? { sourcePath } : {}),
     skipSourceName: coreProvider,
     ...(gcShapeInfo !== undefined ? { gcShapeWords: gcShapeInfo.words } : {}),
@@ -2163,8 +2181,20 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       codeSectionBytes,
       dataSectionBytes,
       moduleBytes,
-      stringPoolEntries: module.stringPool.entries.size,
-      stringPoolBytes: module.stringPool.bytes.length,
+      // The pool's EMITTED facts: what the section carries after the
+      // pruning walk (the totals ride `stringPoolPruned` when they differ —
+      // the report names both, the analysis reading "why is my pool this
+      // size" gets the dropped weight too).
+      stringPoolEntries: stringPoolPlan !== undefined ? stringPoolPlan.liveEntries : 0,
+      stringPoolBytes: stringPoolPlan !== undefined ? stringPoolPlan.bytesTotal : 0,
+      ...(stringPoolPlan !== undefined && stringPoolPlan.liveEntries !== stringPoolPlan.totalEntries
+        ? {
+            stringPoolPruned: {
+              entries: stringPoolPlan.totalEntries - stringPoolPlan.liveEntries,
+              bytes: stringPoolPlan.totalBytes - stringPoolPlan.bytesTotal,
+            },
+          }
+        : {}),
       ...(constPoolPlan.bytesTotal > 0 ? { constPoolBytes: constPoolPlan.bytesTotal } : {}),
       imports: imports.map((imp) => `${imp.module}.${imp.name}`),
       externsKept: keptExterns.map((fn) => fn.name),

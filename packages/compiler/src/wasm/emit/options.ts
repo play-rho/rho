@@ -648,9 +648,22 @@ export interface EmitReport {
   dataSectionBytes: number;
   /** The whole module's byte length. */
   moduleBytes: number;
-  /** Distinct string literals and their total weight in the static data. */
+  /**
+   * Distinct string literals and their total weight in the static data —
+   * the EMITTED ones: the string pool prunes with the tree shaking (item
+   * 104's reachability walk), so a dropped function's literals leave the
+   * section and these answer what the binary actually carries. The
+   * lowering's whole-pool weight rides `stringPoolPruned` when it differs.
+   */
   stringPoolEntries: number;
   stringPoolBytes: number;
+  /**
+   * What the tree shaking pruned out of the string pool: the dropped
+   * literals' count and byte weight (the pool's reservation below
+   * `heapStart` keeps its upper bound — the pruned tail stays zero memory).
+   * Absent when every interned literal stayed live.
+   */
+  stringPoolPruned?: { entries: number; bytes: number };
   /**
    * The aggregate-constant pool's total weight when the program mentions at
    * least one heap-shaped `const` (an `Array`, a heap struct or tuple, a

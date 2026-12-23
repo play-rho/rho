@@ -51,7 +51,12 @@ export function renderBuildReport(
     `module ${report.moduleBytes} bytes; code section ${report.codeSectionBytes} bytes in ${report.functions.length} bodies; ` +
       `data section ${report.dataSectionBytes} bytes`,
   );
-  lines.push(`string pool ${report.stringPoolEntries} literals, ${report.stringPoolBytes} bytes`);
+  lines.push(
+    `string pool ${report.stringPoolEntries} literals, ${report.stringPoolBytes} bytes` +
+      (report.stringPoolPruned !== undefined
+        ? ` (pruned ${report.stringPoolPruned.entries} literals, ${report.stringPoolPruned.bytes} bytes)`
+        : ""),
+  );
   lines.push(
     report.imports.length > 0
       ? `imports ${report.imports.length}: ${report.imports.join(", ")}`
