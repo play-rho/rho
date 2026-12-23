@@ -1,0 +1,170 @@
+// title: std/docs — the FIR's SIMD twin
+//
+// The in-code pins for audio/dsp's convolve capability pair: whatever arm
+// the build selects (the f64x2 block walk under the default build, the
+// scalar walk under a build whose features list omits simd), the answer
+// must be bit-identical to the naive in-driver reference — the scalar
+// twin's own ascending-a tap walk — on the recorded vectors. The edges
+// (empty arguments, single taps, tails past the 4-cell blocks, taps longer
+// than the signal and the other way), the exact zero-sign law (+0.0 where
+// the scalar walk answers it, never -0.0), and the seeded FIR at rounding
+// variety. Every check exact; no tolerance anywhere.
+
+import "audio/dsp";
+import "std/math";
+import "std/test";
+
+// One seeded pseudo-random f64 in [-1, 1) (the LCG the audio drivers use).
+fn nextRand(seed: i32) -> (f64, i32) {
+  let s = seed * 1103515245 + 12345;
+  let unit = (s >> 8 & 0xFFFF) as f64 / 32768.0 - 1.0;
+  (unit, s)
+}
+
+// A seeded array of n values, each scaled by a power of ten cycling
+// 1e-6..1e6 — the rounding variety that makes any reassociation visible.
+fn seeded(n: i32, seed: i32, scale: bool) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  let mut s = seed;
+  let mut i = 0;
+  while i < n {
+    let r = nextRand(s);
+    s = r.1;
+    let v = if scale {
+      r.0 * math.pow(10.0, (i % 13 - 6) as f64)
+    } else {
+      r.0
+    };
+    out.push(v);
+    i += 1;
+  }
+  out
+}
+
+// The naive reference — cell n accumulates a[i] * b[n - i] over the valid
+// taps, ascending i, from +0.0: the scalar twin's own order.
+fn refConvolve(a: Array[f64], b: Array[f64]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  let na = a.len();
+  let nb = b.len();
+  if na == 0 || nb == 0 {
+    return out;
+  }
+  let n = na + nb - 1;
+  let mut k = 0;
+  while k < n {
+    let mut acc = 0.0;
+    let mut i = 0;
+    while i < na {
+      if k - i >= 0 && k - i < nb {
+        acc += a[i] * b[k - i];
+      }
+      i += 1;
+    }
+    out.push(acc);
+    k += 1;
+  }
+  out
+}
+
+// The first index where the two runs differ, -1 when they never do (the
+// exactness probe's counting basis: every element, bit for bit — eqF64
+// compares exactly, and the zero-sign probes cover the ±0 corner == hides).
+fn firstDiff(want: Array[f64], got: Array[f64]) -> i32 {
+  if want.len() != got.len() {
+    return -2;
+  }
+  let mut i = 0;
+  while i < want.len() {
+    if want[i] != got[i] {
+      return i;
+    }
+    i += 1;
+  }
+  -1
+}
+
+// Pin convolve against the reference on one recorded vector: the lengths,
+// the no-diff walk, and three spot elements named for the failure report.
+fn pinPair(s: test.Suite, label: string, a: Array[f64], b: Array[f64]) {
+  let want = refConvolve(a, b);
+  let got = dsp.convolve(a, b);
+  test.eqI32(s, "${label} length", want.len(), got.len());
+  test.eqI32(s, "${label} bits", -1, firstDiff(want, got));
+  if want.len() > 0 {
+    test.eqF64(s, "${label} first", want[0], got[0]);
+    test.eqF64(s, "${label} last", want[want.len() - 1], got[got.len() - 1]);
+  }
+}
+
+// The positive-zero probe: v is +0.0 exactly (the reciprocal's sign
+// answers the zero's, since 1/+0 = +inf and 1/-0 = -inf).
+fn isPosZero(v: f64) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn main() -> i32 {
+  let s = test.suite();
+
+  // --- the recorded vectors: every edge shape the walk has ---
+  pinPair(s, "empty signal", [], [1.0, 2.0]);
+  pinPair(s, "empty taps", [1.0, 2.0], []);
+  pinPair(s, "both empty", [], []);
+  pinPair(s, "one tap", [2.0], [3.0, 4.0, 5.0]);
+  pinPair(s, "one sample", [3.0, 4.0, 5.0], [2.0]);
+
+  // The documented example: [1,2] convolved with [3,4,5] answers
+  // [3, 10, 13, 10] — pinned element-wise, exact.
+  let doc = dsp.convolve([1.0, 2.0], [3.0, 4.0, 5.0]);
+  test.eqI32(s, "doc length", 4, doc.len());
+  test.eqF64(s, "doc [0]", 3.0, doc[0]);
+  test.eqF64(s, "doc [1]", 10.0, doc[1]);
+  test.eqF64(s, "doc [2]", 13.0, doc[2]);
+  test.eqF64(s, "doc [3]", 10.0, doc[3]);
+
+  // The tails: output lengths that put 1..3 cells past the 4-cell blocks
+  // (11 = 2 blocks + 3; 9 = 2 blocks + 1; 5 = 1 block + 1), and the exact
+  // block boundaries (4 = one block, 8 = two, no tail).
+  pinPair(s, "taps 7 x signal 5", seeded(7, 11, true), seeded(5, 12, true));
+  pinPair(s, "taps 3 x signal 9", seeded(3, 13, true), seeded(9, 14, true));
+  pinPair(s, "taps 5 x signal 5", seeded(5, 15, true), seeded(5, 16, true));
+  pinPair(s, "taps 2 x signal 3", seeded(2, 17, true), seeded(3, 18, true));
+  pinPair(s, "taps 4 x signal 5", seeded(4, 19, true), seeded(5, 20, true));
+  pinPair(s, "taps 6 x signal 3", seeded(6, 21, true), seeded(3, 22, true));
+
+  // Taps longer than the signal and the other way: the pad's shape
+  // reverses, the law must not care.
+  pinPair(s, "taps 257 x signal 32", seeded(257, 23, false), seeded(32, 24, false));
+  pinPair(s, "taps 32 x signal 257", seeded(32, 25, false), seeded(257, 26, false));
+
+  // The seeded FIR: 32 taps over a 4096-sample signal at full rounding
+  // variety — every cell bit-identical to the reference.
+  pinPair(s, "fir 32 x 4096", seeded(32, 31, true), seeded(4096, 32, true));
+
+  // --- the zero-sign law: the walks answer +0.0, never -0.0 ---
+  // Every product -0.0 (negative tap times zero sample): the walk starts
+  // at +0.0 and round-to-nearest keeps it there.
+  let negZeros = dsp.convolve([0.0 - 1.0, 0.0 - 2.0], [0.0, 0.0]);
+  test.eqI32(s, "neg zeros length", 3, negZeros.len());
+  test.isTrue(
+    s,
+    "neg zeros all +0",
+    isPosZero(negZeros[0]) && isPosZero(negZeros[1]) && isPosZero(negZeros[2]),
+  );
+  // The one-sided -0.0 product at the edge cells (a single -0.0 tap on
+  // zero samples) answers the same +0.0 the scalar walk answers.
+  let edgeZero = dsp.convolve([0.0 - 1.0], [0.0]);
+  test.isTrue(s, "edge zero +0", isPosZero(edgeZero[0]));
+  // Exact cancellation sums to +0.0 in round-to-nearest from a +0.0
+  // start: cell 1 is 1.0 + (-1.0).
+  let cancel = dsp.convolve([1.0, 0.0 - 1.0], [1.0, 1.0]);
+  test.eqF64(s, "cancel [0]", 1.0, cancel[0]);
+  test.isTrue(s, "cancel [1] +0", isPosZero(cancel[1]));
+  test.eqF64(s, "cancel [2]", 0.0 - 1.0, cancel[2]);
+
+  let code = test.exitCode(s);
+  if code != 0 {
+    println(test.report(s));
+  }
+  code
+}

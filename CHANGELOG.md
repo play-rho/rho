@@ -8,6 +8,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the SIMD library over item 96's families: the hot std routines' SIMD
+  twins** (item 103's library row) — the FIR (`audio/dsp` `convolve`),
+  the resampler (`audio/audio` `resample`) and the color converts
+  (`graphics/image` `yuvFromRgbImage` / `rgbFromYuvImage`, new image-level
+  twins of the per-pixel BT.601 pair) each gain an accelerated arm through
+  the capability pairs (the nn law: `#[cfg(simd)]` over the families, the
+  bit-identical baseline under `#[cfg(not(simd))]`), every arm agreeing
+  with its scalar twin BIT FOR BIT on every input — the FIR by the
+  padded-walk law (the lanes take the scalar walk's own ascending-tap
+  order over a zero-padded signal; the padded ±0.0 terms move no bit of a
+  partial sum that can never be -0.0), the resampler by the per-lane chain
+  law (each frame's position, truncation, fraction and blend through the
+  scalar loop's own operations; the gather and the hold-last tail stay
+  scalar), the converts by the order-free integer law (the byte
+  deinterleave rides `load8x8U` + `i8x16Shuffle`, the dot widens the i16
+  lanes to i32 exactly against [1, 0] pairs — the weights exceed the
+  dot's signed i16 inputs, so the dot widens and the i32 lanes multiply).
+  The pins: `std/tests/dsp_simd_api.rho`, `audio_simd_api.rho` and
+  `yuv_simd_api.rho` hold both arms of each pair to the same naive
+  in-driver references on recorded vectors (every check exact — no
+  tolerance anywhere); `tools/capabilities.test.mjs` runs each driver
+  under both builds and requires identical output; the suite legs ride
+  `tools/std-tests-media.test.mjs` and `tools/std-tests-graphics2.test.mjs`
+  (formatter-clean included). The A/B record
+  (`lab/results/simd-library.json`, `lab/simdlib-ab.mjs` + the
+  `lab/simdlib/` drivers) times each accelerated arm against its own
+  baseline on the tiered steady state — fir 4.3x, resample 1.3x, yuv 12x,
+  and the fir-reversed shape the honest no-go (the accelerated arm slides
+  the second argument; the shape law is on `convolve`'s doc and in
+  `std/simd`'s reference, whose new THE LIBRARY section lists the
+  routines, their determinism notes and the families the library refuses
+  — the one-pole and biquad dependency chains, the FFT's two-array
+  gather — with the refusal law that keeps them scalar).
+
 - **the security report policy and the Chrome re-probe** (item 119) —
   `SECURITY.md` beside the changelog: the private reporting channel (the
   repository's own GitHub vulnerability-reporting flow; public reporting
