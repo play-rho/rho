@@ -23,6 +23,7 @@ import {
   OP_END,
   OP_I32_CONST,
   OP_I32_EQ,
+  OP_I32_EQZ,
   OP_I32_GE_U,
   OP_I32_LOAD,
   OP_I32_SHL,
@@ -54,6 +55,12 @@ export function emitAsyncPushBody(): Uint8Array {
   w.raw(encodeLocals([I, I, I, I, I]));
   w.byte(OP_I32_CONST).s32(ASYNC_TABLE_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
   w.byte(OP_LOCAL_TEE).u32(1);
+  // The init runs on the FIRST use only: the base cell reads 0 before any
+  // push reserved a block (and never reads 0 again). Without the eqz the
+  // condition inverts — every push re-reserved a fresh block, stranding
+  // every ticket written under an earlier base (a single-pending-push
+  // program worked by accident: the take ran before the next re-reserve).
+  w.byte(OP_I32_EQZ);
   w.byte(OP_IF).byte(BLOCK_VOID);
   // First use: reserve 16 slots (64 bytes).
   w.byte(OP_I32_CONST).s32(64).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC));
