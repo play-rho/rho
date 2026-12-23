@@ -54,7 +54,9 @@ tier table touches results.
 The probe grid, answered per engine by `node tools/enginematrix.mjs`
 (`--chrome` adds the browser row; the fast leg `tools/enginematrix.test.mjs`
 pins the Node row and the wasmtime row when one is on PATH, and the Chrome
-row rides `pnpm test:browser` inside `tools/browser-contract.test.mjs`).
+row rides `pnpm test:browser` inside `tools/browser-contract.test.mjs`; the
+Firefox row rides the contract leg
+`node --test tools/browser-contract-firefox.test.mjs` through geckodriver).
 The probes are the glue's own bytes — one tiny module per feature whose
 validation IS the feature's minimum shape — so a cell here is exactly what
 the glue's refusal acts on:
@@ -64,6 +66,29 @@ the glue's refusal acts on:
 | Node (in-process WebAssembly) | yes | yes | yes — the whole tier: shared memory, atomics, `memory.atomic.wait`/`notify` from inside wasm, worker_threads sharing one Memory object | yes | yes | n/a — no probe |
 | wasmtime (the parity sweep's reference runtime) | yes | yes | validates, then refused — two walls: a module DEFINING a shared memory fails at instantiate ("shared memory support is disabled for this engine", `-W threads=y -W shared-memory=y` accepts it), and a rho threads module — whose memory is an IMPORT (`rho.memory`, the host-glue contract) — fails earlier still under plain `wasmtime run` with "unknown import: rho::memory has not been defined", because a plain wasmtime command provides no host glue to create the one shared memory. The documented ceiling, never a default build's shape | yes | yes | n/a — no probe |
 | Chrome / Chromium (headless, `test:browser`) | yes | yes | yes — the whole tier, page-side now: shared memory, atomics, wait/notify from inside wasm, and the runtime package's worker pool (`spawnRhoWorkerPool`) sharing one `WebAssembly.Memory` — the recorded legs run it (`counter=2000` exact, two workers). The PAGE floor is cross-origin isolation: COOP/COEP response headers are what let a page hold a `SharedArrayBuffer`, which the local preview sends on the routes that need them and GitHub Pages cannot — the playground's threads toggle states that law where it holds. The engine floors are the landscape table's threads row below (Chrome 74, Firefox 79; Safari reads `flag` there and no recorded leg claims it) | yes | yes | n/a — no probe |
+
+Measurement law: every cell whose **Measured** column says **CI** is
+re-answered by the engine-matrix workflow on every run of the repository's
+CI (`.github/workflows/engine-matrix.yml`), and the job output carries the
+measured row — the table below is the published view, not the source. The
+cell VALUES below stay the hand measurements until the workflow's first
+green run lands them; the mark only says which cells the legs watch. A
+cell whose value drifts from a CI leg's answer reds the leg (the legs pin
+the published row), so a browser regression is found by CI, not by a user.
+
+| Engine | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | Measured |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Node (in-process WebAssembly) | yes | yes | yes — the whole tier: shared memory, atomics, `memory.atomic.wait`/`notify` from inside wasm, worker_threads sharing one Memory object | yes | yes | n/a — no probe | CI (the fast suite's `enginematrix` leg, every push and PR) |
+| wasmtime (the parity sweep's reference runtime) | yes | yes | validates, then refused — two walls: a module DEFINING a shared memory fails at instantiate ("shared memory support is disabled for this engine", `-W threads=y -W shared-memory=y` accepts it), and a rho threads module — whose memory is an IMPORT (`rho.memory`, the host-glue contract) — fails earlier still under plain `wasmtime run` with "unknown import: rho::memory has not been defined", because a plain wasmtime command provides no host glue to create the one shared memory. The documented ceiling, never a default build's shape | yes | yes | n/a — no probe | hand (the fast leg answers it whenever a wasmtime is on PATH; no CI runner ships one) |
+| Chrome / Chromium (headless, `test:browser`) | yes | yes | yes (the probe validates; the browser pool story — cross-origin isolation headers — is the threads phase plan's, not landed) | yes | yes | n/a — no probe | CI (the `chrome-contract` job's matrix row and boundary suite) |
+| Firefox (headless, geckodriver) | yes | yes | yes (the probe validates; cross-origin isolation still applies to a real sharedMemory, as everywhere) | yes | yes | n/a — no probe | CI (the `firefox-contract` job's matrix row and boundary suite; cells published from the first green run) |
+
+Safari has no row in this FEATURE grid: its CI leg (the `safari-contract`
+job) drives the boundary round-trip contract suites — the value-level half
+of the matrix — through the macOS runner's own `safaridriver`, not the
+feature probes. The landscape table above is where Safari's feature floors
+are recorded; when a probe row for Safari is wanted, it joins the
+`safari-contract` job and this grid gets its row.
 
 An engine that answers NO for a tier a module records is refused by name —
 that row is what the tier law is for, not a defect. The threads row's
@@ -174,11 +199,64 @@ example, project, std driver and language pin running bit-for-bit
 identically under every engine — is the parity sweep:
 
     node tools/wasmparity.mjs        # the whole corpus, Node + wasmtime
-    pnpm test:browser                # the Chrome contract legs
 
 The sweep's exit-status window (wasmtime refuses `proc_exit` codes above
 126) and its skip law (a missing engine skips its leg cleanly) are pinned
-by `tools/wasmparity.test.mjs` and documented in its header.
+by `tools/wasmparity.test.mjs` and documented in its header. The browser
+contract legs — the boundary round-trips of the scalar boundary items, in
+Chrome, Firefox and Safari — are the other program half:
+
+    pnpm test:browser                                   # the Chrome contract legs
+    node --test tools/browser-contract-firefox.test.mjs # the same plans under Firefox (geckodriver)
+    RHO_SAFARI=1 node --test --test-name-pattern "Safari" \
+        tools/browser-contract.test.mjs                 # the Safari boundary suite (safaridriver, opt-in)
+
+Every leg skips by name when its browser or driver is absent (exit 0);
+`tools/browser-contract-corpus.mjs` carries the one corpus — the compiled
+modules, the boundary plans, the mirrors and the assertions — that all
+three drivers share, so a cell here is judged identically per browser.
+
+## The CI legs
+
+The matrix's CI legs (`.github/workflows/engine-matrix.yml`) are the slow
+legs the local gate deliberately does not carry; `pnpm build && pnpm test`
+stays wall-clock-free and browser-free. The workflow runs:
+
+- **`chrome-contract`** (ubuntu, every push and PR): `pnpm test:browser` —
+  the contract suite, the site page test and the vite plugin's browser E2E,
+  plus the feature grid's Chrome row inside the contract suite.
+- **`firefox-contract`** (ubuntu, every push and PR): Firefox and geckodriver
+  from Mozilla's own release channels (the `firefox-latest` installer
+  endpoint and Mozilla's geckodriver repository — official prebuilts,
+  resolved to the current release at run time), then the Firefox contract
+  leg above: the boundary round-trips, the glue round-trips and the
+  feature grid's Firefox row.
+- **`safari-contract`** (macOS runner, every push and PR): `sudo
+  safaridriver --enable`, then the Safari boundary suite under
+  `RHO_SAFARI=1`. Safari ships with macOS; nothing is installed.
+- **`jsc-bench`** (macOS runner, nightly and on dispatch):
+  `node tools/engine-startup.mjs` measures the start-up split
+  (boot/module/instance/first/steady) against the runner's own
+  JavaScriptCore — the runner ships the engine, and the job never builds
+  one. The record (with its machine block and load averages) uploads as an
+  artifact named `engine-startup-<commit sha>`, one record per commit, the
+  shape the regression flags read. bun and SpiderMonkey ride the same
+  tool's skip-if-absent law: measured when present, a named SKIP line when
+  not, never a red exit and never an install step.
+
+**Why the bench has no SpiderMonkey row on CI**: Mozilla ships no official
+prebuilt `jsshell` for the runners — the official product is Firefox; the
+jsshell zips that exist are TaskCluster CI artifacts of in-progress builds,
+and Homebrew's `spidermonkey` formula builds from source. Neither is an
+official prebuilt, and the bench's law is that CI measures engines the
+runner already ships, so the workflow omits the row instead of teaching CI
+to build an engine. A machine with a SpiderMonkey on its PATH (or named by
+`RHO_SPIDERMONKEY`) measures it locally, skip-if-absent.
+
+The contract jobs fail only on a real contract failure or an engine that
+refuses a tier the published row records as yes — a missing browser or
+driver skips with its reason named. The bench is not a gate at all: it is
+a nightly measurement, judged by the regression flags, not by CI red.
 
 ## Where the law lives
 
@@ -187,3 +265,5 @@ by `tools/wasmparity.test.mjs` and documented in its header.
 - The section recording (ABI v5, the feature block): `packages/compiler/src/wasm/emit.ts`, read by `packages/compiler/src/abi.ts`.
 - The host probe and the named refusal: `packages/compiler/src/host.ts` (`RhoFeatureUnsupported`), and the generated glue's probe block in `packages/cli/src/glue.ts`.
 - Target selection from browserslist: `packages/cli/src/browserslist.ts` (the SIMD row pinned; reserved tiers are never auto-enabled by a browserslist — explicit configuration only).
+- The shared contract corpus and the drivers: `tools/browser-contract-corpus.mjs` (the boundary plans every browser leg asserts), `tools/firefox-driver.mjs` (the geckodriver transport), `tools/browser-contract-firefox.test.mjs` (the Firefox contract leg and the grid's Firefox row).
+- The CI legs of everything above: `.github/workflows/engine-matrix.yml`; the start-up bench the JSC row rides: `tools/engine-startup.mjs`.
