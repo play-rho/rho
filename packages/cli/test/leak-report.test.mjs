@@ -225,7 +225,7 @@ fn main() -> i32 {
       const file = join(dir, "main.rho");
       writeFileSync(file, LEAKY);
       const run = rho("run", file, "--leak-report", "--wasmtime");
-      assert.equal(run.status, 1);
+      assert.equal(run.status, 2);
       assert.ok(run.stderr.includes("--leak-report applies to the in-process engine only"), run.stderr);
       // The refusal fires before any spawn: no wasmtime output reaches the
       // streams even when wasmtime sits on PATH.

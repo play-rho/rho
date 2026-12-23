@@ -151,8 +151,9 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0240");
-    assert.equal(documented.get("E02"), "E0243");
+    // The checker block's rows run through E0243 (the link door boundary),
+    // so the block's first free slot is E0244.
+    assert.equal(documented.get("E02"), "E0244");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

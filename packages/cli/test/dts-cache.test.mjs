@@ -162,7 +162,7 @@ describe("rho dts --project", () => {
       mkdirSync(join(bare, "src"), { recursive: true });
       writeFileSync(join(bare, "src", "main.rho"), "fn main() -> i32 {\n  0\n}\n");
       const run = rhoIn(bare, "dts", "--project", ".");
-      assert.equal(run.status, 1, "a bare directory refuses");
+      assert.equal(run.status, 2, "a bare directory refuses");
       assert.match(run.stderr, /no rho\.toml/);
       assert.match(run.stderr, /rho\.toml itself/);
     });

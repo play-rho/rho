@@ -5946,7 +5946,7 @@ async function runCommand(): Promise<void> {
           prevText = readFileSync(comparePath, "utf8");
         } catch {
           console.error(`error: --compare cannot read '${displayPath(comparePath)}' — build with --report=<that file> first`);
-          process.exit(1);
+          process.exit(USAGE_EXIT);
         }
         comparison = renderComparison(comparePath, prevText, report);
       }
