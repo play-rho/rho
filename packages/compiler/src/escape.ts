@@ -462,6 +462,10 @@ function isBaseRole(instr: IrInstr, base: number, kind: CandidateKind): boolean 
  */
 function mentionedLocals(instr: IrInstr): number[] {
   switch (instr.k) {
+    case "loadPacked":
+      return [instr.dst, instr.addr];
+    case "storePacked":
+      return [instr.addr, instr.src];
     case "const":
     case "loadStaticString":
     case "constAddr":

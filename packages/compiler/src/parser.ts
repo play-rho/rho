@@ -618,9 +618,9 @@ class Parser {
       return undefined;
     }
     const word = attrTok.text;
-    if (word !== "cfg" && word !== "requires" && word !== "export" && word !== "real_time") {
+    if (word !== "cfg" && word !== "requires" && word !== "export" && word !== "repr" && word !== "real_time") {
       this.error(
-        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")], #[export(handle)] and #[real_time] on an item, #![requires(name)] at the top of a module`,
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")], #[export(handle)], #[repr(packed)] and #[real_time] on an item, #![requires(name)] at the top of a module`,
         attrTok.span,
       );
       this.syncPastAttribute();
@@ -713,6 +713,53 @@ class Parser {
         nameSpan: attrTok.span,
         ...(rename !== undefined ? { rename, renameSpan: renameSpan! } : {}),
         ...(mode !== undefined ? { mode } : {}),
+        span,
+      };
+    }
+    // `#[repr(packed)]`: the packed memory-layout mark, structs only. The
+    // parentheses carry one LAYOUT name — `packed` today, the whole set the
+    // message spells — and nothing else. The item-kind check lives in
+    // parseItem (the attribute list precedes the item it rides, so the
+    // parser cannot know the kind yet); a repr on any non-struct item
+    // refuses there, keeping the parsed item so the report stays one line.
+    if (word === "repr") {
+      if (endTok !== startTok) {
+        this.error(
+          "the repr mark rides items, not the module — #[repr(packed)] marks one struct; the module-level form is #![requires(name)]",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+      if (!this.at("LParen")) {
+        this.error(
+          "'(' and a layout name — #[repr(packed)] is the supported form",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+      this.advance(); // '('
+      const layoutTok = this.expect("Ident", "a layout name — 'packed' is the supported layout");
+      if (layoutTok === undefined) {
+        this.syncPastAttribute();
+        return undefined;
+      }
+      if (layoutTok.text !== "packed") {
+        this.error(
+          `unknown repr layout '${layoutTok.text}' — the supported layouts are: packed (fields in declaration order at their byte widths, no padding, little-endian, alignment 1)`,
+          layoutTok.span,
+        );
+      }
+      this.expect("RParen", "')' closing the repr name");
+      const rbracket = this.expect("RBracket", "']' closing the attribute");
+      const span = mergeSpans(startTok.span, rbracket?.span ?? layoutTok.span);
+      return {
+        kind: "Attribute",
+        attr: "repr",
+        negated: false,
+        name: layoutTok.text,
+        nameSpan: layoutTok.span,
         span,
       };
     }
@@ -832,6 +879,21 @@ class Parser {
   }
 
   private parseItem(): Item | undefined {
+    const item = this.parseItemBody();
+    // The repr mark rides structs only: the attribute list precedes the item
+    // it annotates, so the item kind is known only now. The refusal keeps
+    // the parsed item (its other attributes still apply), so the report
+    // stays one line and recovery continues at the next item.
+    if (item !== undefined && item.kind !== "StructDecl" && item.attributes?.some((a) => a.attr === "repr")) {
+      this.error(
+        "the #[repr(packed)] mark rides structs only — the packed memory layout names a struct's field placement; remove the attribute here",
+        item.attributes.find((a) => a.attr === "repr")!.span,
+      );
+    }
+    return item;
+  }
+
+  private parseItemBody(): Item | undefined {
     const startTok = this.peek();
     const attributes = this.parseAttributeList(false);
     let isPub = false;
@@ -1897,6 +1959,9 @@ class Parser {
       kind: "StructDecl",
       isPub,
       ...(isValue ? { isValue: true } : {}),
+      // `#[repr(packed)]`: the packed memory layout. The mark implies the
+      // value-struct law — the checker records both flags on the def.
+      ...(attributes.some((a) => a.attr === "repr" && a.name === "packed") ? { isPacked: true } : {}),
       name,
       nameSpan,
       fields,

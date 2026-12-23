@@ -26,6 +26,7 @@ import {
   RhoType,
   StructDef,
   WasmVal,
+  isHalfFloat,
   valueStructMembers,
   wasmOf,
 } from "../types.js";
@@ -270,15 +271,17 @@ export function slotSuffix(type: RhoType | undefined): string {
 
 /**
  * Suffix for the ARRAY-ELEMENT helpers (`rho_array_new/get/set/push/pop` and
- * friends): the scalar width suffixes as before, or the group family's `g` +
- * width-letter suffix when the element is a value struct or fixed array —
- * the inline form whose helpers carry real bodies with multi-value results
- * (see grouparray.ts). Every `rho_array_*` call site names its helpers
- * through this one function, so the scalar and the inline families can never
- * drift apart at a call site.
+ * friends): the scalar width suffixes as before, the half-packed `2` for the
+ * 16-bit float storage types (two bytes per element, item 130), or the group
+ * family's `g` + width-letter suffix when the element is a value struct or
+ * fixed array — the inline form whose helpers carry real bodies with
+ * multi-value results (see grouparray.ts). Every `rho_array_*` call site
+ * names its helpers through this one function, so the scalar and the inline
+ * families can never drift apart at a call site.
  */
 export function arrayElemSuffix(type: RhoType | undefined): string {
   if (type !== undefined) {
+    if (isHalfFloat(type)) return "2";
     const layout = groupArrayLayout(type);
     if (layout !== undefined) return layout.suffix;
   }

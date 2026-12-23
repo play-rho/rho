@@ -1,18 +1,26 @@
 // The type checker, builtin calls: constructor sugar, builtin statics and the builtin function table — Checker members moved verbatim from checker.ts.
 
-import { CallExpr, ClosureExpr, Expr, InterpStringExpr } from "../ast.js";
+import { CallExpr, ClosureExpr, Expr, IdentExpr, InterpStringExpr, PathExpr, StringLitExpr } from "../ast.js";
 import { Span } from "../span.js";
 import {
   RhoType,
+  alignOfType,
+  isFixArray,
   isFormattable,
   isHeap,
+  packedFieldSize,
+  packedScalarByteWidth,
+  sizeOfType,
   typeName,
   typeName as displayTypeNameOf,
   typesEqual,
+  valueStructMembers,
 } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { staticStringLiteral } from "./diverges.js";
+import { unescapeStringLiteral } from "../lexer.js";
+import { valueStructFieldSpan } from "../types.js";
 import { CORE_ONLY_PRIMITIVES, REMOVED_BARE_CONSTRUCTORS, STD_ONLY_PRIMITIVES } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
 
@@ -419,6 +427,166 @@ return class extends Base {
   }
 
   /**
+   * The layout constants (`sizeOf(T)`, `alignOf(T)`, `offsetOf(T, "field")`)
+   * — compile-time answers, the packed layout's user surface. One voice for
+   * all three: the callee names the constant, the first argument names a
+   * TYPE (a registered struct or enum, or a primitive — the argument is
+   * type position, never an expression: nothing evaluates, nothing
+   * internes a string for `"field"`), and the answer is one i32 constant
+   * recorded in `constCalls` for the constant folds and the lowering to
+   * share. The laws, per constant:
+   *
+   * - `sizeOf(T)`: the value's byte size. A packed struct answers the
+   *   packed byte total (the item's `size = 12` law); a value struct or
+   *   fixed array answers its inline span; a heap struct answers its object
+   *   size (the 12-byte header included — that IS the object's size); a
+   *   primitive its byte width (`u16` 2, `bool` 1, `i64` 8). A value that
+   *   rides one word (a heap reference) is 4 — `alignOf` says so too.
+   * - `alignOf(T)`: the placement alignment. A packed struct answers 1 (the
+   *   packed law's own answer); a value struct or fixed array the
+   *   word-slot alignment its members dictate; every heap-typed value is a
+   *   reference — 4.
+   * - `offsetOf(T, "field")`: the field's byte offset in T. A packed
+   *   struct's offsets run from 0 (no header, no padding — `offsetOf(Vertex,
+   *   "u") == 8` in the item's example); a heap struct's from the object
+   *   base (the absolute offset its layout record spells, header included);
+   *   a value struct's from the group start. An unknown field refuses
+   *   naming the struct and its fields (E0251, the layout family's code).
+   *
+   * A user declaration named `sizeOf` shadows the constants whole (the
+   * builtin front door's law — the caller checked before this answers).
+   */
+  tryCheckLayoutConstCall(expr: CallExpr, name: string): RhoType | undefined {
+    if (name !== "sizeOf" && name !== "alignOf" && name !== "offsetOf") return undefined;
+    if (this.functions.has(name) || this.genericFns.has(name)) return undefined;
+    const value = this.layoutConstAnswer(expr);
+    if (value === undefined) return { kind: "error" };
+    // One computed answer, every reader the same number: the constant
+    // folds and the lowering read `constCalls`, the lowering also the
+    // builtin record.
+    this.constCalls.set(expr, value);
+    this.typeOf.set(expr, this.ctx.i32);
+    this.builtinCalls.set(expr, { kind: "layout_const", value, isMethod: false });
+    return this.ctx.i32;
+  }
+
+  /**
+   * The one evaluator the layout constants share: the call's shape and type
+   * arguments resolve here, the answer is the compile-time number, and a
+   * refused shape reports its own E0251 and answers undefined. Called from
+   * the expression path (through `tryCheckLayoutConstCall`) and from the
+   * constant-argument fold directly — a fixed-array length
+   * (`[f32; sizeOf(Vertex) / 4]`) never reaches the expression checker, so
+   * the fold must speak the same law.
+   */
+  layoutConstAnswer(expr: CallExpr): number | undefined {
+    const name = expr.callee.kind === "IdentExpr" ? (expr.callee as IdentExpr).name : undefined;
+    if (name !== "sizeOf" && name !== "alignOf" && name !== "offsetOf") return undefined;
+    const answer = (value: number): number => value;
+    void answer;
+    // The type argument: a bare or module-qualified type name, or a
+    // primitive name. Nothing else is a type here — the refusal names the
+    // shape the slot takes (E0251).
+    const typeArgExpr = expr.args[0];
+    const resolveTypeArg = (): RhoType | undefined => {
+      if (typeArgExpr === undefined) return undefined;
+      let text: string | undefined;
+      if (typeArgExpr.kind === "IdentExpr") text = (typeArgExpr as IdentExpr).name;
+      else if (typeArgExpr.kind === "PathExpr") text = (typeArgExpr as PathExpr).segments.join(".");
+      if (text === undefined) return undefined;
+      const registered = this.ctx.lookup(text);
+      if (registered !== undefined) {
+        if (registered.kind === "prim" || registered.kind === "struct" || registered.kind === "enum") {
+          return registered;
+        }
+      }
+      return undefined;
+    };
+    if (name === "offsetOf") {
+      const second = expr.args[1];
+      if (expr.args.length !== 2 || second === undefined || second.kind !== "StringLitExpr") {
+        this.error(
+          `'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here`,
+          expr.callee.span,
+          "E0251",
+        );
+        return undefined;
+      }
+    } else if (expr.args.length !== 1) {
+      this.error(
+        `'${name}' takes exactly one argument — the type it answers (${name}(Vertex), the type written in type position)`,
+        expr.callee.span,
+        "E0251",
+      );
+      return undefined;
+    }
+    const t = resolveTypeArg();
+    if (t === undefined) {
+      this.error(
+        `'${name}' answers a type's layout — write a type name in the argument (${name}(Vertex), a struct, enum or primitive name)`,
+        (typeArgExpr ?? expr.callee).span,
+        "E0251",
+      );
+      return undefined;
+    }
+    if (name === "sizeOf") {
+      // A packed struct answers the packed byte total; a group the inline
+      // span; a heap struct the object size; a primitive the byte width.
+      if (t.kind === "prim") {
+        return packedScalarByteWidth(t) ?? 4; // string/unit ride a reference/unit — the reference is 4
+      }
+      if (t.kind === "struct") {
+        if (t.def.packed === true) return packedFieldSize(t);
+        if (t.def.value === true) return sizeOfType(t);
+        return t.def.size; // a heap struct's object size, header included
+      }
+      if (t.kind === "enum") return t.def.size;
+      return 4; // a heap reference rides one word
+    }
+    if (name === "alignOf") {
+      if (t.kind === "prim") {
+        return packedScalarByteWidth(t) ?? 4;
+      }
+      if (t.kind === "struct" && t.def.packed === true) return 1;
+      if (t.kind === "struct" || t.kind === "enum") return alignOfType(t);
+      return 4;
+    }
+    // offsetOf(T, "field")
+    const fieldName = unescapeStringLiteral((expr.args[1] as StringLitExpr).value);
+    if (t.kind !== "struct") {
+      this.error(
+        `'offsetOf' answers a struct's field offset — '${typeName(t)}' has no fields to name${t.kind === "enum" ? " (an enum's payload offsets ride its variant slots, not a field name)" : ""}`,
+        expr.callee.span,
+        "E0251",
+      );
+      return undefined;
+    }
+    const fields = t.def.fields;
+    const fieldIndex = fields.findIndex((f) => f.name === fieldName);
+    if (fieldIndex === -1) {
+      const known = fields.map((f) => `'${f.name}'`).join(", ");
+      this.error(
+        `struct '${typeName(t)}' has no field '${fieldName}' — its fields are ${known === "" ? "(none)" : known}`,
+        expr.args[1]!.span,
+        "E0251",
+      );
+      return undefined;
+    }
+    // A packed (or any value) struct: the field's first member's offset,
+    // from the group start (a packed def's member offsets ARE the packed
+    // byte offsets — `offsetOf(Vertex, "u")` answers 8 in the item's
+    // example). A heap struct: the field's absolute object offset (the
+    // header included — the layout record's own number).
+    if (t.def.value === true) {
+      const members = valueStructMembers(t.def);
+      const span = valueStructFieldSpan(t.def, fieldName);
+      const member = span !== undefined ? members[span.start] : undefined;
+      return member !== undefined ? member.offset : 0;
+    }
+    return fields[fieldIndex]!.offset;
+  }
+
+  /**
    * The static builtins a primitive type name carries: the float
    * bit-reinterpretation constructors (`f64.fromBits(b)`, `f32.fromBits(b)`
    * — the user surface of the f64_from_bits/f32_from_bits primitives) and
@@ -441,6 +609,34 @@ return class extends Base {
     }
     if (head === "f32" && member === "fromBits") {
       return this.tryCheckBuiltinFn(expr, "f32_from_bits", expected, "f32.fromBits");
+    }
+    // The 16-bit float storage types' statics (item 130): `fromBits(b)`
+    // moves the 16-bit pattern as an i32 word without conversion; `fromF32(x)`
+    // rounds to nearest even, answers an infinity of the argument's sign on
+    // overflow, reaches zero through the subnormals on underflow, and
+    // answers the target width's canonical quiet NaN for a NaN input.
+    if ((head === "f16" || head === "bf16") && (member === "fromBits" || member === "fromF32")) {
+      const half = this.ctx.lookup(head);
+      if (half !== undefined && half.kind === "prim") {
+        const argType = member === "fromBits" ? this.ctx.i32 : this.ctx.f32;
+        if (expr.args.length !== 1) {
+          this.error(
+            `${head}.${member} expects 1 argument, found ${expr.args.length}`,
+            expr.span,
+            "E0205",
+          );
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, argType);
+        this.unify(at, argType, expr.args[0]!.span, `${head}.${member} argument`);
+        this.builtinCalls.set(expr, {
+          kind: member === "fromBits" ? "half_from_bits" : "half_from_f32",
+          isMethod: false,
+          argType: half,
+          halfKind: head as "f16" | "bf16",
+        });
+        return half;
+      }
     }
     if (head === "string") {
       if (member === "fromBytes") {

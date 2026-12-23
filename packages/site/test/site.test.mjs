@@ -2959,7 +2959,10 @@ describe("built website", () => {
     // registry's E0244 row joined the copy — measures 71.12 on the
     // composite's union; 72 records it. The copy grew past that under
     // master's unrun browser leg — 73.87 measured byte-identical on
-    // master's own tree and this lane's; 76 records the composite.
+    // master's own tree and this lane's; 76 records the composite. Item
+    // 130's packed-layout sections join (the packed structs, views and
+    // half-float storage section beside the E0251 registry row) — 75.74
+    // measured on the union; the 76 budget holds it.
     assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
@@ -3307,8 +3310,12 @@ describe("built website", () => {
     // hygiene closures) measured 395.93 on master's own tree, and this
     // lane's type-registry surface joins on top (+0.30 — registerLinkTypes
     // beside the link's prune and the registry constants; 396.23 measured
-    // on the union); 400 records the composite; the wave gate re-measures.
-    assert.ok(gzipKb("compiler") < 400, "compiler.js grew past its budget");
+    // on the union); 400 records that composite. Item 130's packed-layout
+    // lane joins on top — the half-float conversions' inline expansions,
+    // the packed field/layout laws, the zero-copy views' lowering and the
+    // half-array runtime bodies and window entries — and the union
+    // measures 405.14; 406 records it; the wave gate re-measures.
+    assert.ok(gzipKb("compiler") < 406, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

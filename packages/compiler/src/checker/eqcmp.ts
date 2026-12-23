@@ -64,7 +64,12 @@ return class extends Base {
     visiting.add(tName);
     let ok: boolean;
     if (type.kind === "struct") {
-      if (type.def.fixArray !== undefined) {
+      if (type.def.view !== undefined) {
+        // A packed-struct view orders and equals NOWHERE: its own two words
+        // are an address and an offset, not a value — the honest compare is
+        // the fields' compare, which the user spells field by field.
+        ok = false;
+      } else if (type.def.fixArray !== undefined) {
         ok = this.canEq(type.def.fixArray.elem, visiting);
       } else if (type.def.slice !== undefined) {
         // A slice compares as its window (the builtin `==` walk), under the
@@ -95,7 +100,10 @@ return class extends Base {
     if (type.kind === "prim") return isNumeric(type) || type.name === "char";
     if (type.kind === "bytes") return true;
     if (type.kind !== "struct" && type.kind !== "enum") return false;
-    if (type.kind === "struct" && (type.def.fixArray !== undefined || type.def.slice !== undefined)) {
+    if (
+      type.kind === "struct" &&
+      (type.def.fixArray !== undefined || type.def.slice !== undefined || type.def.view !== undefined)
+    ) {
       return false;
     }
     const tName = typeName(type);
