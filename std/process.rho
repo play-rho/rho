@@ -13,7 +13,7 @@
 ///   the CLI process exits with `code` (truncated to the low byte, the way
 ///   a WASI proc_exit truncates); the hosts' exit-time leak check does not
 ///   run — the program ended itself, and its in-flight locals are the abort
-///   mode's law (item 129's `unwind` mode runs the defers when it lands).
+///   mode's law (the `unwind` mode's pads run the defers).
 ///   Under `rho run --wasmtime` the preloaded bridge forwards the status to
 ///   the engine's own `proc_exit` and the wasmtime process exits with it.
 ///   Under a Node embedder (the register hook, a library over the generated

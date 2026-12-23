@@ -11,7 +11,7 @@ methods), E0207 (type inference), E0219 (From conversion impls),
 E0220 (explicit type arguments, call sites and type expressions alike),
 E0222 (trait impl membership), E0229 (generic declarations & methods),
 E0230 (closure inference), E0231 (the Map/Set key-type law), E0236 (impl
-ownership & extension methods); the registry
+ownership & extension methods), E0244 (the const-argument family); the registry
 — one row per code, the single source of truth — is
 `spec/internals/diagnostics.md`.
 
@@ -138,7 +138,7 @@ modules section).
   the declaration: the integer widths, `bool` and `char` — the families whose values
   have compile-time identities. A float refuses (its bit pattern is not its value), a
   string refuses (a heap reference), a composite refuses (no single value to pin) —
-  E0239. A method never declares const parameters of its own (E0239): a method of an
+  E0244. A method never declares const parameters of its own (E0244): a method of an
   impl or ext block reads the parameters its owner's pattern already names, the same
   freshness law the own-type-parameter section carries.
 - The argument is a **constant expression**: a literal of the parameter's family, a
@@ -151,13 +151,13 @@ modules section).
   zero refuses at compile time (there is no runtime to trap in), a float or string
   literal refuses (no compile-time identity), and a call or a mutable binding refuses
   by name — anything with only a runtime answer names no constant. Every refusal of
-  the family is E0239.
+  the family is E0244.
 - The written list maps onto the parameters **in written order**, a prefix of them,
   exactly the type list's positional law — each slot judged by its parameter's kind.
   A `const` slot takes a constant expression or a bare name reading a constant (the
   enclosing instantiation's parameter or a `const` item); a type slot takes a type.
   The two families stay nameable apart: a constant expression at a type slot refuses
-  (a value is not a type), a type at a const slot refuses (E0239), and a plain type
+  (a value is not a type), a type at a const slot refuses (E0244), and a plain type
   parameter named at a const slot refuses with the spelling that works (declare it
   `const R: i32`).
 - A const argument is never inferred: it is a value the call must spell, and
@@ -183,7 +183,7 @@ modules section).
   repeat count take the same grammar everywhere a type is written: `N` may be a const
   parameter or a constant expression over them (`[f64; SIZE * 2]`), the length
   compare — the literal count's agreement, the runtime bounds check — sees the folded
-  number, and zero refuses (E0239), the fixed-array chapter's law.
+  number, and zero refuses (E0244), the fixed-array chapter's law.
 - **The dimensions law: nothing solves.** `fn mul[const R: i32, const C: i32,
   const K: i32](a: Mat[R, C], b: Mat[C, K]) -> Mat[R, K]` type-checks generically —
   the parameter chains from one argument's position to the next argument's slot, each

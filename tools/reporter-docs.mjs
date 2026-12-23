@@ -10,7 +10,7 @@
  * This is the writers' gate — the documents a runner will consume come out
  * well-formed and internally consistent. The runner-side verification (a
  * test-reporter action on the JUnit document, code scanning on the SARIF
- * document) is todo item 118's.
+ * document) is the CI's consuming side, not this gate.
  */
 
 import { readFileSync } from "node:fs";
