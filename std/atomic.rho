@@ -10,7 +10,9 @@
 /// heap start exactly when the build declares `threads` — coordinated by
 /// the wasm threads proposal's atomic instructions. `regionBase()` answers
 /// the region's first address; every offset a program uses beyond it is the
-/// program's own layout.
+/// program's own layout. The region is 4096 bytes by default; `[build]
+/// shared-region-bytes` spells a larger one for a program whose cells or
+/// chunks outgrow the default.
 ///
 /// THE WORKER LAW (who runs what). Worker pools come from the HOST GLUE,
 /// never from rho source: `rho run --workers N` spawns N workers, each

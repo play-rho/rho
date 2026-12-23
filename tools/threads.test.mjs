@@ -412,6 +412,18 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
     }
   });
 
+  it("a trapped worker's verdict carries its own record, rendered located like main's", () => {
+    // tests/threads/worker-trap.rho: worker 1 divides by zero inside its
+    // own body (the kind-3 record's divisor word), while worker 0 finishes
+    // and signals; main succeeds, and the POOL's verdict fails the run
+    // with the trapped worker's own record — read at trap time from its
+    // instance before the verdict posted — rendered the way main's traps
+    // render, naming the worker, the fault, and the file:line:col.
+    const run = runCli(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]);
+    assert.equal(run.status, 1, `the trapped worker fails the run: ${run.stderr}`);
+    assert.match(run.stderr, /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:27:5/);
+  });
+
   it("--workers refuses a module built without the threads feature, naming the tier", () => {
     // A default-built program (no manifest above tests/language) carries
     // no shared memory: the pool refusal names the tier.

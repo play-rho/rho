@@ -130,6 +130,32 @@ the builtin `std` dependency (see `std` above) — and each imported module
 also gets its own `.d.ts`, compiled standalone with the same builtin (the
 project's wasm exports only the root's `pub fn`s).
 
+## Threads: the `workers` option
+
+`rhoPlugin({ workers: 2 })` mirrors `rho run --workers N`'s law at the
+bundler. A threads build (the module's manifest declares
+`[build] features = ["threads"]`) imports one shared memory under
+`rho.memory`; with `workers` spelled, the plugin refuses a module built
+without the feature or without the designated `workerMain(workerId: i32)`
+entry (each refusal naming its cure, the CLI's texts), the generated glue
+binds the shared memory itself (a memory the host hands in
+`options.imports` wins, and the instance's memory is exposed as
+`module.memory`), the runtime package's pool spawns at the module's import
+— before any export runs — over the same bytes and the same memory, and
+`main()` awaits the pool's `ready` first (a worker's bootstrap is the
+main thread's own task — the Blob URL's script fetch — and a main that
+spins on worker-produced flags never yields it: running main before the
+workers are up livelocks the run), then joins the pool after a successful
+run (status 0) and terminates it on a failed or thrown one, so the
+declared type is `main(): Promise<...>`. A worker body's law is std/atomic's:
+allocation-free, no printing, no reading — pure arithmetic over the
+shared region's raw words. The pool is a client-environment shape: an SSR
+build loads the module without one (a Node host runs the CLI's
+`--workers` pool), and the PAGE needs cross-origin isolation — COOP/COEP
+response headers are what let a page hold the `SharedArrayBuffer` the
+pool shares; hosts that cannot send them (GitHub Pages) cannot run the
+pool.
+
 ## Installed packages
 
 A library built with `rho build --lib` is consumed by bare specifier, with no

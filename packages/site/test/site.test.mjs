@@ -2659,11 +2659,16 @@ describe("built website", () => {
     // (the toml landing's composite measured 526.28; the IO landing's
     // stream and fs units joined, the SPSC ring landing grew parallel's
     // chunk 12.92 to 18.50, and the ordered-map landing's std/omap chunk
-    // joined at 16.31 — the union measures 585.92). The library modules'
-    // sources ship in their own per-package chunks beside these. Raise
-    // when the library's docs or sources grow.
+    // joined at 16.31 — the union measured 585.92; master-tip's
+    // post-recording std growth then rode it past the 592 recording
+    // before this base — item 100's math exact-op family (math's chunk
+    // 29.18 to 41.19), item 96's atomic rmw family and iter's View
+    // rewrite — and the threads landing's futex patterns grew atomic's
+    // chunk to 15.28). The library modules' sources ship in their own
+    // per-package chunks beside these. Raise when the library's docs or
+    // sources grow.
     assert.ok(
-      unitChunkTotal < 592,
+      unitChunkTotal < 612,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2695,11 +2700,10 @@ describe("built website", () => {
       // source the chunk carries (measures 23.01).
       ["regex", 24],
       // math: the integer-scalar family with its clamp/abs/round law docs
-      // plus divFloor's floor-division docs (measures 29.18 — the helper
-      // census gave the floor division one home with its own example,
-      // growing both the generated body and the highlighted source this
-      // chunk carries).
-      ["math", 31],
+      // plus divFloor's floor-division docs, then item 100's exact-op
+      // family (fma/divRound/sqrtRound under RoundMode) joined the unit
+      // after the 29.18 recording — the chunk measures 41.19.
+      ["math", 43],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,

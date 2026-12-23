@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readSharedMemoryImport, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
@@ -757,6 +757,62 @@ for (const [name, src, wantOut, wantRet] of P) {
       fsProbeHost?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
+      } else if (pout !== wantOut) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(wantOut));
+      } else if (plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // THREADS probes: the threads tier's claims through the real pipeline.
+  // "THREADS <source>" compiles with the tier declared — build.features =
+  // ["threads"], the imported shared memory and the reserved region — then
+  // the same result/stdout/leak checks the other probes keep, plus the
+  // tier's own shape: the module must import the shared memory (this
+  // probe's instantiateRho creates it; a single-threaded run's cells live
+  // in the region exactly as a pool run's would, which is what lets the
+  // pattern library's fast paths drive here).
+  if (src.startsWith("THREADS ")) {
+    const pc = compileProject(src.slice("THREADS ".length), {
+      path: join(claimDir, "threads-probe.rho"),
+      resolve: diskResolver(),
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+      build: { features: ["threads"] },
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    if (readSharedMemoryImport(pc.result.wasm.slice()) === undefined) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — the tier's build imports no shared memory");
+      continue;
+    }
+    try {
+      let pout = "";
+      const inst = await instantiateRho(pc.result.wasm.slice(), (chunk, fd) => {
+        if (fd === 1) pout += chunk;
+      });
+      const pret = inst.exports.main();
+      const plive = inst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {
         red++; reds.push(name);
         console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);

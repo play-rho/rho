@@ -805,8 +805,13 @@ fn main() -> i32 { 0 }
     const port = { postMessage: (m) => posts.push(m) };
     rhoPoolWorkerBody({ module, memory, entry: "workerMain", id: 0 }, port);
     rhoPoolWorkerBody({ module, memory, entry: "workerMain", id: 1 }, port);
-    assert.deepEqual(posts.map((m) => m.ok), [true, true]);
-    assert.deepEqual(posts.map((m) => m.result), [42, 84]);
+    // Each body posts its readiness (kind: "ready", the pool's `ready`
+    // answers it) BEFORE the entry's verdict — the ordering `pool.ready`
+    // guarantees, "workers are up before main runs".
+    assert.deepEqual(posts.map((m) => m.kind ?? "verdict"), ["ready", "verdict", "ready", "verdict"]);
+    const verdicts = posts.filter((m) => m.kind === undefined);
+    assert.deepEqual(verdicts.map((m) => m.ok), [true, true]);
+    assert.deepEqual(verdicts.map((m) => m.result), [42, 84]);
     // Both bodies instantiated against the ONE memory the caller handed
     // in (the object IS the sharing — one shared buffer, two instances);
     // a worker body that could not bind rho.memory would have posted a
@@ -821,9 +826,12 @@ fn main() -> i32 { 0 }
     const module = new WebAssembly.Module(wasm);
     const posts = [];
     rhoPoolWorkerBody({ module, memory, entry: "noSuchEntry", id: 3 }, { postMessage: (m) => posts.push(m) });
-    assert.equal(posts.length, 1);
-    assert.equal(posts[0].ok, false);
-    assert.match(posts[0].message, /exports no 'noSuchEntry' function/);
+    // The readiness post lands first (the instance DID come up), the
+    // named refusal second — the pool's `ready` resolves, `joined` fails.
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0].kind, "ready");
+    assert.equal(posts[1].ok, false);
+    assert.match(posts[1].message, /exports no 'noSuchEntry' function/);
   });
 
   it("spawnRhoWorkerPool refuses the --workers law's bounds, naming them", () => {

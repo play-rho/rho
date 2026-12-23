@@ -195,6 +195,7 @@ import {
   RHO_ARRAY_TS_TYPES,
   RHO_SCALAR_TS_TYPES,
   readRhoAbi,
+  readSharedMemoryImport,
   rhoTsNames,
   wasmFeatureProbe,
   rhoValueTsType,
@@ -2293,6 +2294,28 @@ export function generateGlue(
   }
   emit("  const external = options.imports;");
   emit("  const imports = {};");
+  // The threads build's shared memory (the module imports it under
+  // `rho.memory` -- spec/abi.md chapter 6): created here from the import's
+  // own limits, read off the module bytes at generation time and baked as
+  // the two numbers. The branch below binds it unless the host handed its
+  // OWN memory in options.imports (the object its worker pool's workers
+  // already hold -- the caller wins, the way every provided group wins).
+  // A `rho.memory` import with limits this walk cannot read as SHARED is
+  // another producer's shape and refuses at generation, naming it.
+  const memoryImportPair = importPairs.find(([m, f]) => m === "rho" && f === "memory");
+  if (memoryImportPair !== undefined) {
+    const sharedLimits = readSharedMemoryImport(wasm);
+    if (sharedLimits === undefined) {
+      throw new Error(
+        "generateGlue: the module imports 'rho.memory' but its limits are not a shared memory's (initial + maximum + the shared flag) -- a threads build's import is the only shape this glue binds",
+      );
+    }
+    emit("  // The threads build's one shared memory: every instance and every");
+    emit("  // worker the host spawns instantiates against THIS object (a");
+    emit("  // defined memory would give each instantiation its own buffer).");
+    emit("  const __rhoShared = new WebAssembly.Memory({ initial: " + String(sharedLimits.initial) + ", maximum: " + String(sharedLimits.maximum) + ", shared: true });");
+    emit("");
+  }
   // The built-in program environment (std/env's `rho_env` group), emitted
   // only when the module declares it: the process's argv — the module's own
   // name first — and its environment under Node, the playground's own
@@ -2369,6 +2392,16 @@ export function generateGlue(
     emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site, site > 0 ? __LOC(site) : undefined); } };");
   } else {
     emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site); } };");
+  }
+  // The threads build's shared memory (the generation-time `__rhoShared`
+  // above): the host's own wins -- the object its pool's workers already
+  // hold. The branch chains unconditionally after the oom branch, so a
+  // threads module without env or process imports still binds it.
+  if (memoryImportPair !== undefined) {
+    emit("    } else if (module === \"rho\" && field === \"memory\") {");
+    emit("      imports.rho = imports.rho ?? {};");
+    emit("      const providedMemory = external?.rho?.memory;");
+    emit("      imports.rho.memory = providedMemory !== undefined ? providedMemory : __rhoShared;");
   }
   if (hasEnvImports) {
     emit("    } else if (module === \"rho_env\") {");
@@ -3372,6 +3405,11 @@ export function generateGlue(
     emit("    setCancelled: (flag = true) => { PROC_CANCELLED = flag !== false; },");
   }
   emit("    liveObjects: () => M.__rho_live_objects(),");
+  // The instance's linear memory — the surface the threads tier's hosts
+  // need (the worker pool's callers hand `module.memory` to their pool so
+  // main and every worker share one linear memory), and the surface the
+  // declarations' lib shape already spells.
+  emit("    memory: MEM,");
   emit("  };");
   emit("}");
 

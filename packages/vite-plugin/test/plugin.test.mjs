@@ -29,6 +29,7 @@ import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
+const THREADS_FIXTURE = fileURLToPath(new URL("./fixture-threads", import.meta.url));
 const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
 const BROKEN = fileURLToPath(new URL("./fixture-broken", import.meta.url));
 const TSC = join(PACKAGE, "node_modules", "typescript", "bin", "tsc");
@@ -379,6 +380,78 @@ describe("@play-rho/vite-plugin", () => {
         return true;
       },
     );
+  });
+
+  it("the workers option refuses out-of-range pool sizes at plugin construction", async () => {
+    for (const bad of [0, 65, 1.5, "2"]) {
+      assert.throws(
+        () => rhoPlugin({ workers: bad }),
+        /workers' expects an integer in 1..64/,
+        `case: ${String(bad)}`,
+      );
+    }
+    // The valid range constructs.
+    assert.ok(rhoPlugin({ workers: 2 }), "workers: 2 constructs");
+  });
+
+  it("workers refuses a module built without the threads feature, naming the tier", async () => {
+    // The plain fixture (no threads feature) built with workers spelled:
+    // the build fails naming the missing tier.
+    await assert.rejects(
+      buildApp(FIXTURE, join(FIXTURE, "index.ts"), { externs: "./rho-env.ts", workers: 2 }),
+      (error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        assert.match(message, /built without the threads feature/, `the refusal names the tier:\n${message}`);
+        assert.match(message, /workers' needs a module whose/, "naming the option's law");
+        return true;
+      },
+    );
+  });
+
+  it("workers refuses a threads module without the workerMain entry, naming it", async () => {
+    // The threads fixture's app.rho has the entry; a threads build WITHOUT
+    // one (this inline project) refuses at the transform with the CLI's
+    // text.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-noentry-"));
+    try {
+      writeFileSync(join(dir, "rho.toml"), '[package]\nname = "t"\nversion = "0.1.0"\n\n[build]\nfeatures = ["threads"]\n');
+      writeFileSync(join(dir, "app.rho"), 'import "std/atomic";\nfn main() -> i32 {\n  atomic.regionBase();\n  0\n}\n');
+      writeFileSync(join(dir, "index.ts"), 'import { main } from "./app.rho";\nexport const status = main();\n');
+      await assert.rejects(
+        buildApp(dir, join(dir, "index.ts"), { workers: 2 }),
+        (error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          assert.match(message, /exports no 'workerMain/, `the refusal names the entry:\n${message}`);
+          return true;
+        },
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a workers build serves the pool shape and declares main async", async () => {
+    // The threads fixture built with workers: the served entry carries the
+    // pool spawn (the runtime package's, over the module's own memory and
+    // the --workers law's lifecycle wrapper on main), and the generated
+    // .d.ts declares main's async shape.
+    const outDir = await buildApp(THREADS_FIXTURE, join(THREADS_FIXTURE, "index.ts"), { workers: 2 });
+    try {
+      const entry = join(outDir, "index.js");
+      const js = readFileSync(entry, "utf8");
+      assert.match(js, /spawnRhoWorkerPool/, "the entry imports the runtime package's pool");
+      // The bundle minifies: the shapes survive without spaces.
+      assert.match(js, /workers:\s*2/, "the pool size rides the option");
+      assert.match(js, /entry:\s*"workerMain"/, "the designated entry rides the spawn");
+      // The entry's own minification renames the module local; the shape
+      // survives as `memory: <renamed>.memory` in the spawn's object.
+      assert.match(js, /memory:\s*\w+\.memory/, "the pool shares the glue's own memory");
+      assert.match(js, /\.main\s*=\s*async/, "main is wrapped to the join/terminate lifecycle");
+      const dts = readFileSync(join(THREADS_FIXTURE, "app.rho.d.ts"), "utf8");
+      assert.match(dts, /export declare const main: \(\) => Promise<number>/, "main's declaration is async");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
   });
 
   it("generateModuleDeclarations is a pure function of the module bytes", async () => {

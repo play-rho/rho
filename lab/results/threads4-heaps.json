@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-23",
+  "machine": "Darwin arm64 12 cores",
+  "node": "v26.15.0",
+  "method": "per variant: 1 untimed pilot (the functional leg: all four variants print the SAME line — the fold sequence is identical — held against the JS replica of the exact association), then 3 warm-up spawns and 9 timed spawns of `rho run` on the prebuilt module (min reported), then a churn re-check of 3 spawns whose min must stay within 1.5x of the batch min; the timed unit includes one CLI process spawn, measured separately as spawn_baseline_ms — it cancels in the within-record ratios",
+  "probe": "the allocation-shaped workload (per element: the phase-2 128-step f32 kernel, truncated, rendered as decimal digit bytes and folded) measured through the no-allocation lane the worker law keeps: the natural spelling (a fresh heap string per element) is serial by construction — pooling it hands two threads one bump heap; the encoded spelling (two region words per element, digit fold by division) is the exact body a worker runs, measured serial and pooled at 2 and 4 workers. The pooled lane rides [build] shared-region-bytes = 16384 (the phase's knob) at 1362-element chunks — a chunk phase 2's default region could not carry with the two-word payload — and [build].max-pages = 1024, because a shared memory carries a REQUIRED maximum (the threads proposal's law): the pool's host caps the memory at the import's declared maximum, and both the two-array working set (~24 MiB) and the allocator's geometric grow overshoot (the delta carries half the current size; memory.grow refuses the whole delta) must fit under it — the default 256-page ceiling fails on the working set alone and 512 on the overshoot, while the serial variants' defined memories need no maximum and grow past both. niter=128 is the phase-2 crossover's only pooled-win point (w4 0.670x vs serial there, lab/results/threads2-parallel.json), so this probe asks whether that answer survives the allocation-shaped payload and its wider copy",
+  "calibration": {
+    "ratio": 1.005,
+    "verdict": "healthy",
+    "band": 2.5
+  },
+  "load_1m": 26.45,
+  "load_15m": 76.44,
+  "quiet": false,
+  "load_note": "TAKEN UNDER LOAD — the ten-lane machine was busy (load named above, calibration reading named above); the ONLY claims this record makes are the within-record ratio fields, and a quiet re-take should precede quoting any absolute wall",
+  "spawn_baseline_ms": 98.889,
+  "exactness": {
+    "all_variants_bit_exact_vs_replica": true,
+    "note": "natural == enc-serial == enc-w2 == enc-w4 == the JS replica (bit-exact): the digit fold sequence is identical across the four spellings, and the encoded fold derives the bytes fmt.i32 renders"
+  },
+  "kernels": {
+    "natural:serial": {
+      "pool": 0,
+      "reps": 8,
+      "niter": 128,
+      "checksum": "427509492578251936",
+      "checksum_matches_replica": true,
+      "best_ms": 7328.801000000007,
+      "median_ms": 7546.715792000003,
+      "batch_ms": [
+        7422.101,
+        7546.716,
+        7607.166,
+        7633.066,
+        7328.801,
+        7476.019,
+        7692.693,
+        8150.679,
+        7488.259
+      ],
+      "churn_re_min_ms": 7331.366209,
+      "churn_guard": "pass",
+      "ratio_vs_enc_serial": 1.688
+    },
+    "enc:serial": {
+      "pool": 0,
+      "reps": 8,
+      "niter": 128,
+      "checksum": "427509492578251936",
+      "checksum_matches_replica": true,
+      "best_ms": 4341.752750000014,
+      "median_ms": 4385.5381669999915,
+      "batch_ms": [
+        4429.973,
+        4385.538,
+        4384.936,
+        4433.727,
+        4341.753,
+        4382.783,
+        4353.754,
+        4470.264,
+        4548.962
+      ],
+      "churn_re_min_ms": 4301.249000000011,
+      "churn_guard": "pass"
+    },
+    "enc:w2": {
+      "pool": 2,
+      "reps": 8,
+      "niter": 128,
+      "checksum": "427509492578251936",
+      "checksum_matches_replica": true,
+      "best_ms": 5147.262541000033,
+      "median_ms": 5549.631916000013,
+      "batch_ms": [
+        5351.602,
+        7048.14,
+        6675.079,
+        6969.033,
+        5542.803,
+        5549.632,
+        5176.383,
+        5147.263,
+        8910.277
+      ],
+      "churn_re_min_ms": 5302.581084000005,
+      "churn_guard": "pass",
+      "ratio_vs_enc_serial": 1.186,
+      "ratio_vs_natural": 0.702
+    },
+    "enc:w4": {
+      "pool": 4,
+      "reps": 8,
+      "niter": 128,
+      "checksum": "427509492578251936",
+      "checksum_matches_replica": true,
+      "best_ms": 3934.523125000007,
+      "median_ms": 4136.9477080000215,
+      "batch_ms": [
+        4896.071,
+        3934.523,
+        3958.131,
+        4692.296,
+        4009.637,
+        4136.948,
+        4564.85,
+        4000.532,
+        4288.811
+      ],
+      "churn_re_min_ms": 3751.487625000009,
+      "churn_guard": "pass",
+      "ratio_vs_enc_serial": 0.906,
+      "ratio_vs_natural": 0.537
+    }
+  }
+}

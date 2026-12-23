@@ -60,14 +60,15 @@ export interface RhoWorkerVerdict {
 
 export interface RhoWorkerPoolOptions {
   /**
-   * The module BYTES every worker instantiates: the pool compiles them
-   * once (`new WebAssembly.Module`) and posts the module object to each
-   * worker — no recompilation — and reads the shared memory's limits back
-   * out of the same bytes. The bytes, not a compiled `WebAssembly.Module`,
-   * because the limits ride the import section and a Module object does
-   * not expose them; a caller holding a module holds its bytes too.
+   * The module BYTES every worker instantiates (or an already compiled
+   * `WebAssembly.Module` — posted to each worker as-is, no recompilation).
+   * Bytes are the default shape: the pool reads the shared memory's limits
+   * back out of them and creates THE memory itself. A compiled Module
+   * cannot yield the limits (they ride the import section the Module does
+   * not expose), so it must arrive with `memory` spelled — the one shared
+   * memory the caller already created (the generated glue's own, say).
    */
-  source: BufferSource;
+  source: BufferSource | WebAssembly.Module;
   /**
    * The pool size, 1..64: the `--workers` law, mirrored. Each worker is
    * one thread over the one shared memory.
@@ -79,6 +80,15 @@ export interface RhoWorkerPoolOptions {
    * workerMain(workerId: i32) -> i32`).
    */
   entry?: string;
+  /**
+   * The shared memory the workers bind, when the caller owns one (the
+   * generated glue's — the object its main instance was instantiated
+   * against). Absent (the default): the pool creates it from the import's
+   * own limits and hands it back on `pool.memory` for the caller's main
+   * instance. Required alongside a `WebAssembly.Module` source (its
+   * limits are unreadable).
+   */
+  memory?: WebAssembly.Memory;
 }
 
 export interface RhoWorkerPool {
@@ -101,10 +111,28 @@ export interface RhoWorkerPool {
    */
   joined: Promise<RhoWorkerVerdict[]>;
   /**
+   * Settles when every worker holds its instance (each worker posts one
+   * readiness message after `new WebAssembly.Instance`, before its entry
+   * runs), and rejects with the worker's failure when a worker cannot be
+   * brought up at all. THE BLOB-FETCH LAW it exists for: a worker's
+   * bootstrap — the Blob URL's script fetch — is the main thread's own
+   * task, so a page whose main thread runs the module's `main` IMMEDIATELY
+   * after `spawnRhoWorkerPool` can starve it forever: a `main` that spins
+   * on worker-produced flags (a busy `while atomic.loadI32(flag) == 0 {}`)
+   * never yields, the fetch never services, the workers never boot — the
+   * run livelocks. Await `ready` before the first main call and the main
+   * thread stays free until the workers are up. A worker THREAD's main
+   * (the playground's execution worker, the CLI's `worker_threads`) has
+   * no such starvation — but awaiting `ready` there is harmless and keeps
+   * "workers are up before main runs" one law for every host.
+   */
+  ready: Promise<void>;
+  /**
    * Stop every worker now and settle `joined` with a named failure per
    * worker still outstanding: a main that never reached its end leaves
    * parked workers nobody will notify, and waiting for them would hang
-   * the page past its own failure.
+   * the page past its own failure. An unsettled `ready` rejects with the
+   * same named termination.
    */
   terminate(): void;
 }
@@ -135,6 +163,11 @@ export function rhoPoolWorkerBody(task: RhoPoolTask, port: { postMessage(message
         },
       },
     });
+    // The readiness post, BEFORE the entry runs: the caller's `pool.ready`
+    // answers it, and a main that spins on worker-produced flags starts
+    // only after every worker holds its instance (the blob-fetch law —
+    // see RhoWorkerPool.ready).
+    port.postMessage({ id: task.id, kind: "ready" });
     const entry = instance.exports[task.entry];
     if (typeof entry !== "function") {
       port.postMessage({ id: task.id, ok: false, message: `module exports no '${task.entry}' function` });
@@ -165,6 +198,7 @@ const POOL_WORKER_SOURCE = `self.onmessage = (event) => {
         fd_read() { return EBADF; },
       },
     });
+    self.postMessage({ id: task.id, kind: "ready" });
     const entry = instance.exports[task.entry];
     if (typeof entry !== "function") {
       self.postMessage({ id: task.id, ok: false, message: "module exports no '" + task.entry + "' function" });
@@ -274,20 +308,34 @@ export function spawnRhoWorkerPool(options: RhoWorkerPoolOptions): RhoWorkerPool
   if (typeof entry !== "string" || entry.length === 0) {
     throw new Error(`spawnRhoWorkerPool: entry expects a non-empty export name, found ${String(entry)}`);
   }
+  const isModule = options.source instanceof WebAssembly.Module;
   // A plain-ArrayBuffer view for the walk and the compile: the same
   // widening re-wrap every BufferSource entry point in the runtime keeps
   // (no trust added — the bytes came from the caller).
-  const bytes: Uint8Array<ArrayBuffer> = ArrayBuffer.isView(options.source)
-    ? new Uint8Array(options.source.buffer as ArrayBuffer, options.source.byteOffset, options.source.byteLength)
-    : new Uint8Array(options.source as ArrayBuffer);
-  const module = new WebAssembly.Module(bytes);
+  const bytes: Uint8Array<ArrayBuffer> | undefined = isModule
+    ? undefined
+    : ArrayBuffer.isView(options.source)
+      ? new Uint8Array((options.source as ArrayBufferView).buffer as ArrayBuffer, (options.source as ArrayBufferView).byteOffset, (options.source as ArrayBufferView).byteLength)
+      : new Uint8Array(options.source as ArrayBuffer);
+  const module = isModule ? (options.source as WebAssembly.Module) : new WebAssembly.Module(bytes!);
   // The tier's own marker, straight off the compiled module: no shared
   // memory import, no pool — the refusal names the missing feature, the
-  // way `rho run --workers` refuses a non-threads module.
+  // way `rho run --workers` refuses a non-threads module. The byte walk
+  // answers the SHARED flag too; over a Module only the import pair is
+  // checkable (the caller's memory carries the sharing).
   const imports = WebAssembly.Module.imports(module);
+  const hasMemoryImport = imports.some((imp) => imp.module === "rho" && imp.name === "memory" && imp.kind === "memory");
+  // A Module source must arrive with the caller's memory: the limits ride
+  // the import section the Module does not expose, so the pool cannot
+  // create the memory itself — the named refusal is its own, before the
+  // tier check (the module may be perfectly threads-built).
+  if (isModule && hasMemoryImport && options.memory === undefined) {
+    throw new Error(
+      "spawnRhoWorkerPool: the module arrived as a compiled Module with no memory — pass its BYTES (the pool reads the shared memory's limits from them) or hand the memory the caller owns (options.memory)",
+    );
+  }
   const hasSharedMemoryImport =
-    imports.some((imp) => imp.module === "rho" && imp.name === "memory" && imp.kind === "memory") &&
-    readSharedMemoryImport(bytes) !== undefined;
+    hasMemoryImport && (options.memory !== undefined || (bytes !== undefined && readSharedMemoryImport(bytes) !== undefined));
   if (!hasSharedMemoryImport) {
     throw new Error(
       'spawnRhoWorkerPool: the module was built without the threads feature — the pool needs a module whose [build].features list includes "threads" (a shared memory to run the pool against)',
@@ -317,8 +365,17 @@ export function spawnRhoWorkerPool(options: RhoWorkerPoolOptions): RhoWorkerPool
       "spawnRhoWorkerPool: this host offers no Worker/Blob embedding — the browser pool needs a cross-origin-isolated page; on Node, 'rho run --workers N' is the pool's host",
     );
   }
-  const limits = readSharedMemoryImport(bytes)!;
-  const memory = new WebAssembly.Memory({ initial: limits.initial, maximum: limits.maximum, shared: true });
+  const memory =
+    options.memory ??
+    (() => {
+      const limits = bytes !== undefined ? readSharedMemoryImport(bytes) : undefined;
+      if (limits === undefined) {
+        throw new Error(
+          "spawnRhoWorkerPool: the module arrived as a compiled Module with no memory — pass its BYTES (the pool reads the shared memory's limits from them) or hand the memory the caller owns (options.memory)",
+        );
+      }
+      return new WebAssembly.Memory({ initial: limits.initial, maximum: limits.maximum, shared: true });
+    })();
   const url = URL.createObjectURL(new Blob([POOL_WORKER_SOURCE], { type: "text/javascript" }));
   const handles: Worker[] = [];
   const verdicts: (RhoWorkerVerdict | undefined)[] = new Array(workers);
@@ -336,12 +393,45 @@ export function spawnRhoWorkerPool(options: RhoWorkerPoolOptions): RhoWorkerPool
       }
     }
   };
+  // The readiness ledger: one flag per worker, flipped by the readiness
+  // message the body posts after its instantiation. A failure that lands
+  // before the flag (the script's own error, an instantiation throw, a
+  // missing entry) rejects `ready` with it — a caller awaiting `ready`
+  // learns the pool cannot run rather than hanging; a failure AFTER the
+  // flag is the entry's own verdict and rides `joined`.
+  const readied: boolean[] = new Array(workers).fill(false);
+  let readyResolve: (() => void) | undefined;
+  let readyReject: ((reason: Error) => void) | undefined;
+  const ready = new Promise<void>((resolve, reject) => {
+    readyResolve = resolve;
+    readyReject = reject;
+  });
+  const markReady = (id: number): void => {
+    if (!readied[id]) {
+      readied[id] = true;
+      if (readied.every((r) => r) && readyResolve !== undefined) readyResolve();
+    }
+  };
+  const failReady = (verdict: RhoWorkerVerdict): void => {
+    if (!readied[verdict.id] && readyReject !== undefined) {
+      readyReject(new Error(`spawnRhoWorkerPool: the pool's worker ${verdict.id} failed to start (${verdict.message ?? "the entry failed"})`));
+      readyReject = undefined;
+    }
+  };
   for (let id = 0; id < workers; id++) {
     const worker = new Worker(url);
     handles.push(worker);
-    worker.onmessage = (event: MessageEvent<RhoWorkerVerdict>) => settle(event.data);
+    worker.onmessage = (event: MessageEvent<RhoWorkerVerdict & { kind?: string }>) => {
+      const message = event.data;
+      if (message.kind === "ready") {
+        markReady(message.id);
+        return;
+      }
+      settle(message);
+    };
     worker.onerror = (event) => {
       event.preventDefault();
+      failReady({ id, ok: false, message: "the pool worker failed to start (the worker script itself errored)" });
       settle({ id, ok: false, message: "the pool worker failed to start (the worker script itself errored)" });
     };
     const task: RhoPoolTask = { module, memory, entry, id };
@@ -352,6 +442,7 @@ export function spawnRhoWorkerPool(options: RhoWorkerPoolOptions): RhoWorkerPool
     workers,
     entry,
     joined,
+    ready,
     terminate(): void {
       if (terminated) return;
       terminated = true;
@@ -359,6 +450,10 @@ export function spawnRhoWorkerPool(options: RhoWorkerPoolOptions): RhoWorkerPool
         handles[id]!.terminate();
         if (verdicts[id] === undefined) {
           settle({ id, ok: false, message: "the pool was terminated before this worker finished" });
+        }
+        if (!readied[id]) {
+          failReady({ id, ok: false, message: "the pool was terminated before this worker finished" });
+          readied[id] = true;
         }
       }
     },

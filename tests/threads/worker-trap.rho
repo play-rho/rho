@@ -1,0 +1,40 @@
+// The per-worker trap record's proof: worker 1 traps inside its own body
+// (a division by zero — the kind-3 record's divisor word), while worker 0
+// finishes its share and signals done. Main waits only on worker 0, so
+// the run itself succeeds and the POOL's verdict carries the trapped
+// worker's own record — read at trap time from its instance before the
+// verdict posted, which is what makes the report the per-worker record
+// rather than whatever the shared cells held last. The CLI renders it the
+// way main's traps render, naming the worker and the fault.
+import "std/atomic";
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  if workerId == 0 {
+    let mut i = 0;
+    while i < 100 {
+      atomic.addI32(base + 0, 1);
+      i += 1;
+    }
+    atomic.storeI32(base + 8, 1);
+    0
+  } else {
+    // The checked trap: the lowering fills the kind-3 record (the
+    // divisor's low word, the failing site's offset) just before the wasm
+    // division traps.
+    let zero = atomic.loadI32(base + 4);
+    10 / zero
+  }
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  while atomic.loadI32(base + 8) == 0 {}
+  let total = atomic.loadI32(base + 0);
+  print("worker0=${total}");
+  if total != 100 {
+    return 1;
+  }
+  0
+}

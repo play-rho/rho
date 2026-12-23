@@ -832,32 +832,55 @@ names the tier; the plain-wasmtime contract pins the default build.
 the off build and exercised on every engine the matrix names in the
 GitHub Actions leg (item 118).
 
-### 102. Threads, phases 2.5–4
+### 102. Threads, phase 4 — per-worker heap regions, if the numbers ask
 
-**Why.** `std/parallel` carries phase 2; the lab note names what follows:
-the futex patterns (handoff, generation counter, barrier) exist only
-inside `std/parallel`'s implementation and `wait64` has no surface; the
-browser and playground have no worker pool for a threads build (the
-COOP/COEP headers the local preview sends for the debugger are the
-playground's only threads-adjacent plumbing); the shared region is the
-`layout.ts` constant 4096 with no manifest knob; and a worker's trap has
-no per-worker record.
+**Why.** Phases 2.5–3 landed (the lab note, `lab/notes/threads.md`, carries
+them: the futex patterns as documented library shapes in `std/atomic` —
+the handoff, the generation counter, the reusable sense-reversing barrier
+— with their three-round two-worker proofs; the browser embedding —
+`@play-rho/runtime`'s `spawnRhoWorkerPool`, the playground's threads mode
+behind the COOP/COEP headers the local preview sends and GitHub Pages
+cannot, the vite plugin's `workers` option mirroring the `--workers` law —
+with the workers-add proof reading exactly 2N on the page;
+`[build].shared-region-bytes` pinned; the per-worker trap record rendered
+located like main's; and the pool's `ready` signal, the blob-fetch law
+the vite browser E2E exposed — a page-thread main that spins on
+worker-produced flags starves the workers' Blob bootstrap, so main now
+awaits `pool.ready` and the workers-add leg passes). What remained was
+the phase the item always gated on the numbers: partitioning the bump
+heap per worker (a per-instance heap base global the host seeds
+differently per worker) would lift the no-allocation worker law.
 
-**Change.** Phase 2.5: the futex patterns as documented library shapes in
-`std/atomic` (`handoff`, `generation`, `barrier`) and `pollI64`/`wait64`.
-Phase 3: the browser embedding — `@play-rho/runtime` spawns the worker
-pool over the same module bytes and one shared `WebAssembly.Memory`, the
-playground's threads mode behind the COOP/COEP headers it can set in
-preview and states it cannot on GitHub Pages, the `--workers` law
-mirrored in the vite plugin's `workers` option. Phase 4 (if the numbers
-ask): per-worker heap regions. Plus `[build].shared-region-bytes` for the
-region, and a per-worker trap record when the diagnosis story needs it.
+**Change — CLOSED by the probe: the numbers did not ask.** The probe
+(`lab/threads4/`, record `lab/results/threads4-heaps.json`) built the
+workload whose shape needs allocation — per element, the phase-2 128-step
+f32 chain truncated and rendered as its decimal digit bytes, the natural
+spelling a fresh heap string per element — and spelled it allocation-free
+(two region words per element, the digit fold derived by division). All
+four variants (natural serial, encoded serial, encoded at 2 and 4
+workers) print the JS replica's checksum bit for bit; the encoded
+spelling is 1.688x FASTER than the natural one on one thread; the pooled
+encoded lane wins 0.906x against its own serial twin at four workers at
+the phase-2 crossover's winning kernel point (the two-word copy narrowed
+phase 2's 0.670x and did not flip it; at two workers the copy tax flips
+it, 1.186x); and end to end the pooled no-allocation lane beats the
+natural allocating program 1.86x. The tax the numbers name is region
+traffic — copy-in, handshake, copy-out — which a per-worker heap cannot
+remove (the results still cross as bytes; RC never crosses a thread
+survives any partition), and the scratch a partition would buy is a shape
+no workload in the family needs (the encoded body is locals plus region
+words). The record's `probe` note names the law the probe surfaced: a
+pool program's declared maximum must cover the working set AND the
+geometric grow overshoot (`memory.grow` refuses whole deltas — this
+workload spells `[build].max-pages = 1024`, the default 256 failing on
+the working set, 512 on the overshoot).
 
-**Acceptance.** The pattern library's two-worker proofs (handoff,
-generation, barrier) are deterministic across rounds; a browser page runs
-`workers-add` under the runtime package's pool and reads exactly 2N; the
-region knob's pin; the engine matrix's threads row is updated with the
-browser floors.
+**Acceptance.** The probe's numbers decide, recorded under
+`lab/results/threads4-heaps.json` — they did, and they closed the item;
+no partition landed, so the allocator's single-threaded shape is
+untouched and byte-identical by construction, the RC never crosses a
+thread, and the phase-2 proofs still total exactly (the two-worker
+threads suite, 20/20, green on this lane).
 
 ### 103. The real-time, atomics, queue and SIMD-lane rows
 
@@ -1681,7 +1704,7 @@ Wave 3 — the language
 
 Wave 4 — performance
   96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
-  101 reserved tiers · 102 threads 2.5–4 ·
+  101 reserved tiers · 102 threads phase 4 (closed by the probe — the numbers did not ask) ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation

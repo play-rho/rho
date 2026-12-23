@@ -810,7 +810,7 @@ host surfaces, and nothing else until the cross-module link exists:
 | `wasi_snapshot_preview1` | a module that prints, reads or exits with a status | `fd_write` when it writes, `fd_read` when it reads input, `proc_exit` when it has a status-returning `main` (chapter 8) |
 | `rho.core` | a dynamic library (`rho build --lib`) | a core instance's exports: the runtime helpers the module's inclusion set reached (the registry names, chapter 3), the four runtime globals (`g_heap_ptr`, `g_live_objects`, `g_trap_offset`, `g_stack`) in their fixed index order, and the shared linear `memory` — one heap, one bump pointer, the only way imported core bodies and the module's own pointers name the same bytes |
 | `rho.oom` | hook-OOM builds with allocation reachable | `oom()` — the allocator's failure hook; trap-mode builds (the default) report through the kind-2 record and import nothing |
-| `rho.memory` | threads builds | the one shared `WebAssembly.Memory` every instance and worker must receive |
+| `rho.memory` | threads builds | the one shared `WebAssembly.Memory` every instance and worker must receive — the importing host creates it from the import's own limits (chapter 4's walk) or binds one it already holds (the worker pool's); the generated web glue does the same, and exposes the instance's memory as `memory` so a pool's workers and the main instance share one linear memory |
 | the extern namespaces | one entry per reachable REQUIRED `extern` declaration | the declared host functions (chapter 8); an uncalled extern contributes no import, and an optional extern contributes none even when called — its dispatch lives in the module's exported `rho_optional` table (chapter 8) |
 
 A static module without I/O, without the hook and without a called extern
@@ -1144,7 +1144,21 @@ on nothing.
 own wasm asset and resolves the import to the same generated glue,
 instantiated once at import time (top-level await) — under the plugin every
 entry is its own static artifact with the same contract as chapter 8's
-shims. An **installed `--lib` package** rides the same glue: the plugin
+shims. A threads build's glue binds `rho.memory` itself (the limits baked
+from the import's own numbers at generation; a memory the host hands in
+`options.imports` wins) and exposes it as the module's `memory`, and the
+plugin's `workers` option spawns the runtime package's worker pool beside
+that memory — `rhoPlugin({ workers: N })` mirrors `rho run --workers N`'s
+law: N in 1..64, the module threads-built with the designated
+`workerMain(workerId: i32)` entry (each refusal naming its cure), the pool
+spawned before any export runs, `main()` awaiting the pool's `ready`
+before its first call (a worker's bootstrap — the Blob URL's script
+fetch — is the main thread's own task; a main that spins on
+worker-produced flags never yields it, so running main before the
+workers are up livelocks the run), then joining the pool after a
+successful run (status 0) and terminating it on a failed or thrown one.
+The pool is a client-environment shape: an SSR build loads the module
+without one. An **installed `--lib` package** rides the same glue: the plugin
 recognizes the package by its `rho` marker (`{ abi, module, core }`),
 reads the shipped wasm and `abi.json`, and generates the dynamic flavor
 below, so the bare-specifier import keeps the package's own `.d.ts`.
