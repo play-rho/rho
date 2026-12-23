@@ -621,12 +621,28 @@ export function isSlice(type: RhoType): type is SliceType {
 }
 
 /**
- * The lane family of a SIMD operation: four f32 lanes or four i32 lanes. A
- * `V128` carries no lane-type information of its own (exactly like wasm), so
- * every operation names its family explicitly — `a.f32x4Add(b)` versus
+ * The lane family of a SIMD operation: four f32 lanes, four i32 lanes, two
+ * f64 lanes, two i64 lanes, eight i16 lanes or sixteen i8 lanes. A `V128`
+ * carries no lane-type information of its own (exactly like wasm), so every
+ * operation names its family explicitly — `a.f32x4Add(b)` versus
  * `a.i32x4Add(b)` — instead of leaving `add` ambiguous.
  */
-export type SimdLanes = "f32x4" | "i32x4";
+export type SimdLanes = "f32x4" | "i32x4" | "f64x2" | "i64x2" | "i16x8" | "i8x16";
+
+/** The lane count of a SIMD family: the extract/replace immediate's bound. */
+export function simdLaneCount(lanes: SimdLanes): number {
+  switch (lanes) {
+    case "f64x2":
+    case "i64x2":
+      return 2;
+    case "i16x8":
+      return 8;
+    case "i8x16":
+      return 16;
+    default:
+      return 4;
+  }
+}
 
 /** Whether values of this type live on the heap and participate in reference counting. */
 export function isHeap(type: RhoType): boolean {
