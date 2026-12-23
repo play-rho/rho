@@ -583,9 +583,14 @@ return class extends Base {
     // idempotent per binding, so later references (reads, writes, or captures
     // by further closures) all see the same boxed law.
     // A V128 never boxes and never rides the env object (heap placement), so
-    // a capture of one is refused loudly instead. A value struct is refused
-    // for the same reason under its own family (E0214): the env object is a
-    // heap box, and an inline group of locals has nowhere inside it.
+    // a capture of one is refused loudly instead. An INLINE GROUP capture (a
+    // value struct, or an inline enum) rides the env object too since the
+    // group-capture law landed: the layout packs the member words into the
+    // capture span (`layoutClosureCaptures` is group-aware — one slot per
+    // member under the same alignment rule struct fields keep), the creation
+    // stores them member-wise, and every read copies them back out — no heap
+    // object, no RC word per capture. The aggregate law below moves the
+    // value (a `let mut` one boxes into a cell whose field is the group).
     if (isV128(binding.type)) {
       this.error(
         `cannot capture '${name}' in a closure: its type V128 is a pure value that never lives on the heap — pass it as a closure parameter instead`,
@@ -594,10 +599,12 @@ return class extends Base {
       );
       return;
     }
-    if (!this.refuseValueStructPlacement(binding.type, span, "closure capture")) {
-      // The dispatch answered for slices too (E0216, refused — never moved:
+    if (isSlice(binding.type)) {
+      // The dispatch answered for slices (E0216, refused — never moved:
       // a slice is a pure three-word value, and the env object may outlive
-      // the owner's frame entirely).
+      // the owner's frame entirely). The inline groups this refusal used to
+      // cover fall through to the capture law above.
+      this.refuseSlicePlacement(binding.type, span, "closure capture");
       return;
     }
     // A mutable binding with no `let` statement (a `mut` parameter, a `for

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+<<<<<<< HEAD
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -417,6 +418,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the boundary table: a trait object crosses no host boundary in 0.1 (the
   export refusal names the supported types), the law the ABI chapter
   states.
+=======
+- **inline collections: inline enums and value structs as elements, captures
+  and exports** (item 63) — the inline group layout becomes a first-class
+  element layout: an inline enum rides `Array[T]` and fixed-array slots
+  under the same packed-group law a value struct does (one group per
+  element, no header, no RC word per element — the enum's tag word is
+  member 0 of the same flat list), so an `Array[Option[i32]]` of 100 000
+  entries allocates ONE object (the alloc-log pin), answers `for`, `push`,
+  `set` and the fill constructor, and stays leak-free; a value-struct field
+  inside an inline enum inside an array round-trips bit-exact (the
+  mixed-width slot law completed: the width cast gains the cross-size bit
+  routes — i32/f64 through extend+reinterpret, f32/i64 and f32/f64 through
+  the integer class — no float convert anywhere, so a NaN's bits survive
+  the round trip; the shape was previously unreachable and emitted invalid
+  wasm). An inline-enum element joins the builtin structural equality (the
+  member-wise walk `==`, `contains` and `indexOf` answer element-wise), a
+  `Set` takes inline enums and value structs as elements (the key law's
+  member-wise boxing), and the `Map` value side keeps its pointed E0223. A
+  closure capture and a method value take an inline group: the env object's
+  capture span packs the member words under the struct-field alignment
+  rule, a `let mut` capture boxes into a shared cell whose field is the
+  group (every party reads and writes member-wise), the receiver of a
+  method value copies member-wise, and the aggregate move law invalidates
+  the original (E0208) — the old E0214/E0223 capture refusals turned into
+  acceptance. The boundary carries the groups under
+  `[abi] canonical = "flat"`: a value struct or an inline enum — an
+  all-scalar `Option`/`Result` spelling included — crosses the `pub fn`
+  export boundary as its own flat member expansion (the wasm multi-value
+  signature speaks the member words directly; the door assembles a group
+  parameter member-wise, validates the variant tag against the declared
+  set with the kind-13 record, range-checks the narrow scalars, and
+  returns a group result as the body's own words, building no object for
+  either), and an extern's group parameters and results flatten to a
+  multi-value import row; the default pointer wire keeps refusing the
+  signature, its wording naming the flat cure, and a group past the
+  sixteen-word budget or reaching another group refuses outright (a group
+  has no pointer form to keep). Pins: the compiler suite's
+  `group-boundary-flat.test.ts` and the array/value-struct/inline-enum
+  files' flipped acceptance rows, the claimcheck probes
+  `inlcoll/group-array-elements`, `inlcoll/group-captures`,
+  `inlcoll/group-equality-and-fixed`, `inlcoll/flat-boundary-groups` and
+  the flipped `enum/element-and-capture` (all leak-checked);
+  spec/reference/types.md's value-struct and inline-enum chapters and
+  spec/abi.md's layout record and flat-boundary chapter carry the law.
+  Named as the flat wire's remaining host surface (item 125's, shared with
+  every flat shape): the generated declarations and the `--web` glue keep
+  the pointer wire's voice — the raw multi-value signature is the wire the
+  tests pin, and a glue that speaks the flat rows is the flat-boundary
+  slice's own work.
+
+>>>>>>> lane-inlcoll63
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range

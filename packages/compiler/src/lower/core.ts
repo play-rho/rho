@@ -76,6 +76,7 @@ import {
   SliceType,
   StructDef,
   StructType,
+  ValueStructMember,
   VariantLayout,
   WasmVal,
   isHeap,
@@ -722,7 +723,7 @@ export interface Lowerer {
   convertShiftCount(count: IrLocal, leftType: RhoType): IrLocal;
   lowerBinary(expr: BinaryExpr, dst: IrLocal | undefined): void;
   emitTupleCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void;
-  emitGroupCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void;
+  emitGroupCompare(lhs: IrLocal, rhs: IrLocal, all: ValueStructMember[], dst: IrLocal): void;
   emitElemEqCompare(l: IrLocal, r: IrLocal, t: RhoType, dst: IrLocal): void;
   emitArrayEq(lhs: IrLocal, rhs: IrLocal, elem: RhoType, dst: IrLocal): void;
   emitArrayEqWalk(lhs: IrLocal, rhs: IrLocal, elem: RhoType, lenA: IrLocal, dst: IrLocal): void;

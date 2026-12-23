@@ -649,37 +649,47 @@ a heap struct, so a value-struct element is inline words inside it), rho
 function parameters (the ABI is the flattened members — each field becomes
 one wasm parameter in the member order above; instantiations are
 monomorphic, so the expansion stays local to the signature), method
-receivers (`self` copies field-wise), and — landed 2026-12-20, the
-multi-value return ABI — function, method and closure returns. A return is
-the flattened member list mirrored: the callee's `return` pushes one wasm
-value per member in the member order above (member 0 lands at the operand
-stack's bottom) and the caller's call collects the answers into the
-destination group's consecutive locals, popping top-down, with ZERO RC
-operations on both sides — the group is unboxed locals, so a returned value
-struct costs no allocation, no count, no drop (pinned by the compiler
-suite's IR scan and the `vsret/return-zero-rc-law` probe). The same ABI
+receivers (`self` copies field-wise), function, method and closure returns
+(landed 2026-12-20, the multi-value return ABI: the callee's `return`
+pushes one wasm value per member in the member order above — member 0
+lands at the operand stack's bottom — and the caller's call collects the
+answers into the destination group's consecutive locals, popping top-down,
+with ZERO RC operations on both sides; pinned by the compiler suite's IR
+scan and the `vsret/return-zero-rc-law` probe), `Array` and fixed-array
+elements (one packed group per slot, no header, no RC word per element —
+written type and inferred literal alike; landed with the inline-array
+milestone), enum payloads (a qualifying enum carries the struct's members
+beside the tag, a boxed one embeds them member-wise in the payload slot's
+span — the slot model is group-aware), closure captures and method values
+(landed 2026-12-23, the item-63 capture law: the env object's capture span
+packs the member words under the struct-field alignment rule, the creation
+stores them member-wise, every read copies them back out; a `let mut`
+capture boxes into a shared cell whose field is the group, and every party
+reads and writes it member-wise). The same ABI
 carries fixed arrays, opens the operator traits for value structs (`impl
 Add for Vec2` makes `a + b` read as math — a trait method returning `Self`
 is an ordinary group return), and rides `call_indirect` for closures and
 method values unchanged. A heap struct returning through the same ABI is
 untouched: its result list stays one `i32`, its `return` one
 `local.get` — the wasm type section pins both shapes. Refused, each with a
-pointed E0214 diagnostic naming the carrier and the workaround: closure
-captures (the env object is a heap box) and the method-value twin of the
-same law, `dyn Trait` boxing (a dyn box stores one reference),
-`Array` elements and `Map`/`Set` values (slots are reference-sized words — a
-`value struct` still keys a table: the key law boxes the group member-wise),
-enum payloads (payload slots live inside a heap object's tagged layout —
-`Option[P]` and `Result[_, P]` included), `Weak[T]` (a weak reference needs
+pointed E0214 diagnostic naming the carrier and the workaround:
+`dyn Trait` boxing (a dyn box stores one reference), `Map`/`Set` value
+sides (slots are reference-sized words — a `value struct` still keys a
+table and rides a `Set` as an element: the key law boxes the group
+member-wise), `Weak[T]` (a weak reference needs
 a heap object to point at), and the `pub fn` export / `extern` boundary
-(the host ABI carries single values and heap pointers; a `pub fn` export
-returning a value struct keeps its pointed host-ABI refusal). E0214 is the
-family's allocated code. Slices keep their own return refusal (E0216 — a
-returned view would outlive the owner its frame protected; the phase-2 law
-makes a view returnable only over a parameter). Out of scope for 0.1.x,
-each named follow-up rather than a commitment: slice returns (phase 2) and
-`V128` fields (awaiting field layout's 16-byte admission). The third named
-follow-up — inline enums — LANDED 2026-12-20 as the section below.
+unless the build states `[abi] canonical = "flat"` (the flat wire carries
+the group as its own member expansion — the fields in member order, the
+wasm multi-value ABI; the pointer wire keeps the refusal, its wording
+naming the flat cure). E0214 is the
+family's allocated code. Slices keep their own refusal set (E0216 — a view
+cannot ride a slot it would outlive; a slice never captures, never keys a
+table, and returns only over a parameter, the phase-2 law). Out of scope
+for 0.1.x, each named follow-up rather than a commitment: slice returns
+(phase 2) and `V128` fields (awaiting field layout's 16-byte admission).
+The third named follow-up — inline enums — LANDED 2026-12-20 as the
+section below; their element, capture and flat-boundary lifts are the
+section's own law.
 
 ### Fixed-size arrays: `[T; N]`
 
@@ -1066,16 +1076,28 @@ are variant-independent — slot s begins after the widest per-slot span of
 slots 0..s-1 — and each slot's declared WORD is the widest member any
 variant puts at that position (an `Ok(i64)` beside an `Err(pair)` declares
 its first payload word `i64`), so an i64 payload stays bit-exact next to a
-narrower variant whose word reinterprets at the copy sites (float pairs
-bit-reinterpret; integer pairs wrap and zero-extend, both bit-preserving
-for the word itself).
+narrower variant whose word reinterprets at the copy sites. The width-cast
+law is bit-preserving on every route: same-class pairs reinterpre
+(f32/i32, f64/i64) or wrap and zero-extend (i64/i32), and a cross-class
+word — an i32 member under an f64-declared slot, an f32 under an i64, an
+f32 under an f64 — rides the bit route through the declared slot's own
+class (extend and reinterpret; no float convert sits anywhere on the path,
+so a NaN's bits survive the round trip exactly).
 
 Placements: locals (deferred initialization and `let mut` re-assignment
 included), parameters and returns (the multi-value ABI carries an inline
 enum as its tag plus payload words — a `find` answering `Option[i32]`
-allocates nothing over 100 000 calls, the acceptance pin), and heap-struct
+allocates nothing over 100 000 calls, the acceptance pin), heap-struct
 fields (the enum's members embed at the field's offset; a field read or
-write carries exactly the RC traffic a scalar field has — none).
+write carries exactly the RC traffic a scalar field has — none), `Array`
+and fixed-array elements (one packed group per slot, no header, no RC word
+per element — an `Array[Option[i32]]` of 100 000 entries allocates one
+object, the array's own shell; the element read answers a copy), closure
+captures and method values (the env object's capture span packs the member
+words under the struct-field alignment law — a `let mut` capture boxes
+into a shared cell whose field is the group, and every party reads and
+writes it member-wise), and `Set` elements (the key law boxes the group
+member-wise like any table key).
 `match`, `if let`/`while let`, the `?` operator, the method surface
 (`isSome`/`isNone`/`isOk`/`isErr`/`unwrap`/`unwrapOr`/`map`/`mapErr`/
 `andThen` — Result keeps its no-`unwrap` law on both layouts) and the
@@ -1084,20 +1106,25 @@ string lookups gained flat inline flavors (`rho_map_get_o` and friends)
 so a `Map[K, Option[V]]` read allocates nothing when `V` is a value type.
 
 Refused, each naming the carrier and the boxing alternative in a pointed
-E0223 diagnostic (the inline family's code): `Array`/`Map`/`Set` elements
-and keys (collection slots are reference-sized words — the message spells
-the `Array[BoxedOpt]`-over-`struct BoxedOpt { v: ... }` alternative), and
-closure captures (the env object stores reference-sized slots — pass the
-value as a parameter, or capture a holding struct). The `pub fn` export and
-`extern` boundaries refuse an inline enum too (the host ABI carries single
-values and heap pointers — the wasm multi-value results stop at the
-internal call edge): hold the value in a plain struct to cross, or spell
-the enum with a heap payload so it stays boxed. A boxed enum's payload
-slots admit non-heap groups member-wise (the value-struct-payload law), so
-`Option[P]` over a value-struct `P` embeds without a refusal. Out of scope
-for 0.1.x, named follow-ups rather than commitments: inline collection
-elements (the refusal's lifting), inline closure captures, and a multi-
-value export ABI.
+E0223 diagnostic (the inline family's code): a `Map` value side (the slots
+are reference-sized words — the message spells the `Map[i32, BoxedOpt]`
+-over-`struct BoxedOpt { v: ... }` alternative; a `Set` element rides the
+key law's member-wise boxing instead) and a `dyn Trait` box (the box
+stores one reference). The `pub fn` export and `extern`
+boundaries refuse an inline enum unless the build states
+`[abi] canonical = "flat"` — the flat wire carries the group as its own
+member expansion (the variant tag plus the payload words, the wasm
+multi-value ABI; the kind-13 door validates the variant tag before the
+body runs) — hold the value in a plain struct to cross on the pointer
+wire, or spell the enum with a heap payload so it stays boxed. A boxed
+enum's payload slots admit non-heap groups member-wise (the
+value-struct-payload law), so `Option[P]` over a value-struct `P` embeds
+without a refusal. Still outside the flat wire's group crossing: a group
+whose own members reach another group (a value-struct payload, a nested
+inline enum — the record's edge has no embed spelling yet), and the
+element-walking collections over group elements (`Array[Option[i32]]`
+stays off the boundary; the array rides the packed element layout the
+record does not spell yet).
 
 ### Mutating methods: `mut self`
 

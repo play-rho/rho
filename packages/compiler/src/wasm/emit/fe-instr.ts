@@ -1573,7 +1573,10 @@ return class extends Base {
           if (src === undefined) continue;
           const st = storeOp(capture.wasm);
           w.byte(OP_LOCAL_GET).u32(dst);
-          w.byte(OP_LOCAL_GET).u32(src);
+          // A group capture's member entry adds its member index to the
+          // source's base slot — the consecutive-slot law the group copy
+          // shapes (loadLocal/storeLocal) already speak.
+          w.byte(OP_LOCAL_GET).u32(src + (capture.member ?? 0));
           w.byte(st.op).u32(st.align).u32(capture.offset);
           this.zeroIfHeap(capture.src);
         }

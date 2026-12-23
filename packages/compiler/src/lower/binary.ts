@@ -17,7 +17,9 @@ import {
 import {
   RhoType,
   StructDef,
+  ValueStructMember,
   WasmVal,
+  inlineEnumMembers,
   isHeap,
   isSlice,
   valueStructMembers,
@@ -372,14 +374,16 @@ return class extends Base {
 
   /**
    * Member-wise equality of two INLINE GROUP values (a value struct or fixed
-   * array stored in an array slot — `emitElemEqCompare`'s group case): one
-   * `groupGet` pair per flat member and a scalar compare each, folded with
-   * the same and-chain the tuple compare runs. A value struct carries no
-   * heap members, so every pair is one binop — no RC law rides the walk, and
-   * both sides are read in place (no copies move).
+   * array stored in an array slot, or an inline enum — its tag word plus
+   * payload words — `emitElemEqCompare`'s group case): one `groupGet` pair
+   * per flat member and a scalar compare each, folded with the same
+   * and-chain the tuple compare runs. A group carries no heap members, so
+   * every pair is one binop — no RC law rides the walk, and both sides are
+   * read in place (no copies move). `all` is the group's own flat member
+   * list (`valueStructMembers` or `inlineEnumMembers` — one shape both
+   * group kinds share).
    */
-  emitGroupCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void {
-    const all = valueStructMembers(def);
+  emitGroupCompare(lhs: IrLocal, rhs: IrLocal, all: ValueStructMember[], dst: IrLocal): void {
     let started = false;
     for (let k = 0; k < all.length; k++) {
       const m = all[k]!;
@@ -457,7 +461,16 @@ return class extends Base {
       // array slot): member-wise group reads — no heap members exist in a
       // value struct, so every pair is a plain scalar compare folded with
       // the and-chain.
-      this.emitGroupCompare(l, r, t.def, dst);
+      this.emitGroupCompare(l, r, valueStructMembers(t.def), dst);
+      return;
+    }
+    if (t.kind === "enum" && t.def.inline === true) {
+      // An inline-enum element compares member-wise: the tag word (member 0)
+      // plus the payload words — the same flat list the group array's buffer
+      // laid the elements out at, one scalar compare per member, no impl
+      // dispatch (the checker's eligibility walk guarantees every member is
+      // a scalar or a nested group).
+      this.emitGroupCompare(l, r, inlineEnumMembers(t.def), dst);
       return;
     }
     const wasm = wasmOf(t);

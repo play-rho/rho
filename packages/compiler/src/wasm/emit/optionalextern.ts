@@ -147,6 +147,7 @@ export const OPTIONAL_EXTERN_HELPER = "__rho_extern_bound";
 
 import { REFTYPE_FUNCREF } from "./ops.js";
 import { IrFunc, IrModule } from "../../ir.js";
+import { flattenWasmParams, flattenWasmResults, type WasmVal } from "../../types.js";
 import { collectCalled } from "./reach.js";
 
 /**
@@ -236,9 +237,18 @@ export function assembleExternImports(
   internType: (params: number[], results: number[]) => number,
   importCount: () => number,
 ): IrFunc[] {
+  // The import row's widths: the parameter list flattens group-typed
+  // parameters member-wise (flattenWasmParams — the same law every call
+  // site's argument expansion speaks) and the result flattens a group
+  // result to its member list (a multi-value import). For every non-group
+  // shape the two flatten functions answer exactly the placeholder widths
+  // the pre-flat law spelled — scalars are their own width, unit drops,
+  // heap pointers stay one i32 — so every existing module's import rows
+  // are byte-identical; the inline-group extern (the canonical-flat wire)
+  // is the shape that differs, speaking the member words the row records.
   const paramBytesOf = (fn: IrFunc): { params: number[]; results: number[] } => ({
-    params: fn.params.filter((p) => p.wasm !== "none").map((p) => valTypeByte(p.wasm as "i32")),
-    results: fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)],
+    params: flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w as WasmVal)),
+    results: flattenWasmResults(fn.retType).map((w) => valTypeByte(w as WasmVal)),
   });
   for (const fn of keptExterns) {
     const ext = fn.extern!;

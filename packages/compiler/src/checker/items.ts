@@ -36,6 +36,7 @@ import {
   layoutStructFields,
   typeName,
 } from "../types.js";
+import { boundaryAbiValue } from "../abi.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
@@ -1517,10 +1518,27 @@ return class extends Base {
     // single-word-slot refusal is gone). The other carriers keep their
     // refusals below.
     if (carrier === "enum payload") return true;
+    // The flat-boundary lift: under `[abi] canonical = "flat"` the inline
+    // group crosses the export and extern boundaries on the flat wire — the
+    // group's whole representation IS the flat expansion — when the
+    // boundary record is spellable: every field a boundary scalar and the
+    // flat expansion within the slot budget, exactly `boundaryAbiValue`'s
+    // answer (the section writer reads the same table, so the two cannot
+    // drift). An unspellable group falls to the refusal below, whose
+    // wording names the member law.
+    if (
+      (carrier === "export boundary" || carrier === "extern boundary") &&
+      this.canonicalFlat === true &&
+      boundaryAbiValue(t) !== undefined
+    ) {
+      return true;
+    }
     const name = typeName(t);
     const noun = inlineGroupNoun(t);
     const inline = `${noun} is an inline group of wasm locals`;
     const forArray = isFixArray(t);
+    const flatCure =
+      "or build with '[abi] canonical = \"flat\"' so the signature crosses as its flat member expansion (scalar members, sixteen words or fewer)";
     const messages: Record<ValueStructCarrier, string> = {
       "closure capture":
         `cannot capture a '${name}' value in a closure: ${inline} that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead`,
@@ -1533,27 +1551,33 @@ return class extends Base {
         `enum variants cannot carry '${name}': ${inline} and payload slots live inside a heap object's tagged layout — give the variant a plain-struct payload instead`,
       weak: `Weak[${name}] is refused: a weak reference points at a heap object and ${inline} — there is nothing to point at; Weak[T] takes heap-typed T`,
       "export boundary":
-        `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, or flatten the ${forArray ? "elements" : "fields"} into scalar parameters`,
+        `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, ${flatCure}`,
       "extern boundary":
-        `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the ${forArray ? "elements" : "fields"} into scalar parameters instead`,
+        `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the ${forArray ? "elements" : "fields"} into scalar parameters instead, ${flatCure}`,
     };
     this.error(messages[carrier], span, "E0214");
     return false;
   }
 
   /**
-   * The collection element law for the GROUP-AWARE arrays: a value struct or
-   * fixed array element rides an `Array[T]` (and the `Slice[T]` view over it)
-   * INLINE — one packed group per element in the array's own buffer, no heap
-   * object and no RC word per element. The other group kinds keep the
-   * collection-element refusal: a slice cannot ride a slot it would outlive
-   * (its owner word names an array that may die first), and an inline enum
-   * keeps its own refusal. Heap-typed elements and tuples take the pointer
-   * families as before. Returns true when the element may ride the slot.
+   * The collection element law for the GROUP-AWARE arrays: an inline group
+   * element — a value struct, a fixed array, or an inline enum — rides an
+   * `Array[T]` (and the `Slice[T]` view over it) INLINE — one packed group
+   * per element in the array's own buffer, no heap object and no RC word
+   * per element; the enum's tag word is member 0 of the same flat list the
+   * value structs' members speak. The group kinds that cannot ride a slot
+   * keep the collection-element refusal: a slice's owner word names an
+   * array that may die before the slot. Map and Set slots keep their own
+   * refusals (they reach this through the `collection element` carrier,
+   * never this law — their slots are reference-sized words, not packed
+   * groups). Heap-typed elements and tuples take the pointer families as
+   * before. Returns true when the element may ride the slot.
    */
   refuseGroupArrayElem(t: RhoType, span: Span, what: string): boolean {
     if (isSlice(t)) return this.refuseSlicePlacement(t, span, "collection element");
-    if (isInlineEnum(t)) return this.refuseInlineEnumPlacement(t, span, "collection element");
+    if (isV128(t)) {
+      return this.refuseHeapValue(t, span, what);
+    }
     return true;
   }
 
@@ -1571,8 +1595,23 @@ return class extends Base {
    */
   refuseInlineEnumPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
     if (!isInlineEnum(t)) return true;
+    // The flat-boundary lift, the value-struct law's twin: under
+    // `[abi] canonical = "flat"` the inline enum crosses the export and
+    // extern boundaries on the flat wire (the tag word plus the payload
+    // words — the group's own member list), when the boundary record is
+    // spellable. An unspellable shape (a group payload — no embed spelling
+    // on the wire yet) falls to the refusal.
+    if (
+      (carrier === "export boundary" || carrier === "extern boundary") &&
+      this.canonicalFlat === true &&
+      boundaryAbiValue(t) !== undefined
+    ) {
+      return true;
+    }
     const name = typeName(t);
     const inline = `an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap`;
+    const flatCure =
+      "or build with '[abi] canonical = \"flat\"' so the signature crosses as its flat member expansion (the variant tag plus the payload words)";
     switch (carrier) {
       case "closure capture":
         this.error(
@@ -1590,7 +1629,7 @@ return class extends Base {
         return false;
       case "collection element":
         this.error(
-          `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: ${name} }')`,
+          `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Map[i32, BoxedOpt]' over 'struct BoxedOpt { v: ${name} }'; an Array slot rides the inline element layout)`,
           span,
           "E0223",
         );
@@ -1607,14 +1646,14 @@ return class extends Base {
         return true;
       case "export boundary":
         this.error(
-          `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants into scalar parameters`,
+          `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants into scalar parameters, ${flatCure}`,
           span,
           "E0223",
         );
         return false;
       case "extern boundary":
         this.error(
-          `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — pass the pieces as scalar parameters instead`,
+          `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — pass the pieces as scalar parameters instead, ${flatCure}`,
           span,
           "E0223",
         );

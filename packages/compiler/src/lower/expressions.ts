@@ -497,7 +497,25 @@ return class extends Base {
         // Copy (value types) or RC-dup (shared heap types).
         this.emit({ k: "loadLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
       }
-      captures.push({ offset: slotLayout.offset, src: temp.index, wasm: wasm as WasmVal });
+      // A group capture (a value struct, or an inline enum) expands to one
+      // entry per member word: each rides its own offset inside the capture
+      // span the layout packed (offset + member offset), its own width, and
+      // its member index into the source temp's consecutive slots — the
+      // closure object stores the group's words exactly as a struct field
+      // embeds them, no heap object, no RC word.
+      const capMembers = groupTypeMembers(capture.type);
+      if (capMembers !== undefined) {
+        capMembers.forEach((m, k) => {
+          captures.push({
+            offset: slotLayout.offset + m.offset,
+            src: temp.index,
+            wasm: m.wasm as WasmVal,
+            member: k,
+          });
+        });
+      } else {
+        captures.push({ offset: slotLayout.offset, src: temp.index, wasm: wasm as WasmVal });
+      }
     });
 
     this.emit({
@@ -614,7 +632,17 @@ return class extends Base {
           this.emit({ k: "storeLocal", dst: temp.index, src: evaluated.index, wasm: wasm as WasmVal });
         }
       }
-      captures.push({ offset: captureOffset, src: temp.index, wasm: wasm as WasmVal });
+      // A group receiver (a value struct, or an inline enum) expands to one
+      // entry per member word inside the capture span, exactly the closure
+      // capture's shape.
+      const recvMembers = groupTypeMembers(info.recvType);
+      if (recvMembers !== undefined) {
+        recvMembers.forEach((m, k) => {
+          captures.push({ offset: captureOffset + m.offset, src: temp.index, wasm: m.wasm as WasmVal, member: k });
+        });
+      } else {
+        captures.push({ offset: captureOffset, src: temp.index, wasm: wasm as WasmVal });
+      }
     }
 
     this.emit({

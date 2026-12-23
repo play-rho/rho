@@ -58,10 +58,23 @@ import {
   IrWasmType,
   TRAP_KIND_BOUNDARY_SPAN,
 } from "./ir.js";
-import { ArrayType, EnumDef, EnumType, PrimType, RhoType, StructDef, StructType, layoutStructFields, wasmOf } from "./types.js";
+import {
+  ArrayType,
+  EnumDef,
+  EnumType,
+  PrimType,
+  RhoType,
+  StructDef,
+  StructType,
+  inlineEnumMembers,
+  isGroupType,
+  layoutStructFields,
+  valueStructMembers,
+  wasmOf,
+} from "./types.js";
 
 /** The flat form's slot budget: at most 16 wasm values per flat shape. */
-const FLAT_SLOT_BUDGET = 16;
+export const FLAT_SLOT_BUDGET = 16;
 
 /** The rich wire kinds whose pointer the thunk span-checks. */
 type RichKind = { kind: "string" } | { kind: "buffer"; width: number };
@@ -126,14 +139,36 @@ function richKindOf(t: RhoType): RichKind | undefined {
  * is a boundary scalar flattens to its fields in declaration order; a
  * boxed enum whose every variant slot is a boundary scalar and whose
  * slots are positionally uniform flattens to the tag plus the slot list;
- * both within the 16-slot budget. Everything else keeps the wire form it
- * already has — a rich pointer carrying its span check, anything else
- * untouched.
+ * an INLINE GROUP — a value struct, or an inline enum — flattens to its own
+ * member words (the group's whole representation IS the flat expansion: a
+ * value struct's members in declaration order, an inline enum's tag word
+ * plus payload words, variant-independent by construction); all within the
+ * 16-slot budget. Everything else keeps the wire form it already has — a
+ * rich pointer carrying its span check, anything else untouched. A group
+ * past the budget or with a non-scalar member keeps here too, but the
+ * checker's boundary set refuses such a signature outright (a group has no
+ * pointer form to keep — `boundaryAbiValue` answers undefined for it), so
+ * no export carrying one ever reaches this walk.
  */
 function planShape(t: RhoType): ShapePlan {
   if (t.kind === "struct") {
     const def = t.def;
-    if (def.value === true) return keepWithSpan(t);
+    // An inline group element (a value struct, or the anonymous fixed
+    // array): the flat member list is the wire. The slice view keeps (a
+    // borrowing view never crosses), and a member past the boundary
+    // scalars keeps for the checker to refuse. The #[export] class-handle
+    // keep does not apply here — a never-heap type has no instance handle
+    // to pass by pointer, so its annotation rides the same flat wire.
+    if (def.value === true) {
+      if (def.slice !== undefined) return keepWithSpan(t);
+      const slots: FlatSlot[] = [];
+      for (const m of valueStructMembers(def)) {
+        if (!isBoundaryScalar(m.type)) return keepWithSpan(t);
+        slots.push({ type: m.type, wasm: m.wasm as IrWasmType });
+      }
+      if (slots.length === 0 || slots.length > FLAT_SLOT_BUDGET) return keepWithSpan(t);
+      return { kind: "flat", slots };
+    }
     // An #[export]-annotated type's instances pass by pointer as class
     // handles (the dynamic shape's class law) — the flat wire never
     // applies to a type the host side may hold as an instance.
@@ -148,7 +183,24 @@ function planShape(t: RhoType): ShapePlan {
   }
   if (t.kind === "enum") {
     const def: EnumDef = t.def;
-    if (def.inline === true) return keepWithSpan(t);
+    // The INLINE enum: the tag word plus the payload words — the same flat
+    // member list `inlineEnumMembers` spells, whose slot starts are
+    // variant-independent by construction (the uniformity law the boxed
+    // walk checks by hand holds here for free). The slots below exclude
+    // the tag: the synth's enum path adds it back as the wire's first
+    // word. The #[export] class-handle keep does not apply — a never-heap
+    // enum has no instance handle.
+    if (def.inline === true) {
+      const members = inlineEnumMembers(def);
+      if (members.length > FLAT_SLOT_BUDGET) return keepWithSpan(t);
+      const slots: FlatSlot[] = [];
+      for (let j = 1; j < members.length; j++) {
+        const m = members[j]!;
+        if (!isBoundaryScalar(m.type)) return keepWithSpan(t);
+        slots.push({ type: m.type, wasm: m.wasm as IrWasmType });
+      }
+      return { kind: "flat", slots };
+    }
     if (def.exported === true) return keepWithSpan(t);
     const widest = def.variants.reduce((a, v) => Math.max(a, v.slots.length), 0);
     if (widest + 1 > FLAT_SLOT_BUDGET) return keepWithSpan(t);
@@ -251,6 +303,19 @@ class ThunkSynth {
   /** A fresh heap temp local (a constructed composite awaiting its call). */
   private tempHeap(type: RhoType): number {
     const local: IrLocal = { index: this.locals.length, type, wasm: "i32", heap: true, isParam: false, isTemp: true };
+    this.locals.push(local);
+    return local.index;
+  }
+
+  /**
+   * A fresh group temp local (an inline group awaiting its call): the
+   * emitter assigns one wasm slot per member, exactly the lowerer's own
+   * group locals — the call's argument expansion and the multi-value
+   * result collection speak the member widths from the type, never the
+   * placeholder.
+   */
+  private tempGroup(type: RhoType): number {
+    const local: IrLocal = { index: this.locals.length, type, wasm: "i32", heap: false, isParam: false, isTemp: true };
     this.locals.push(local);
     return local.index;
   }
@@ -499,7 +564,9 @@ class ThunkSynth {
       }
     }
 
-    // The construction + call: flat params build their composites, keep
+    // The construction + call: flat params build their composites (an
+    // inline group assembles member-wise into its own group temp — no heap
+    // object, the group's own representation is the flat expansion), keep
     // params pass through, and the body runs on its own heap signature.
     const callArgs: number[] = [];
     for (const w of wire) {
@@ -510,6 +577,26 @@ class ThunkSynth {
         continue;
       }
       const slots = w.slots;
+      if (isGroupType(bodyParam.type)) {
+        // The wire slots ARE the body's member words: one groupInit copies
+        // them into the group temp member by member (the tag leads for an
+        // inline enum — member 0 — and the payload words follow in the
+        // member order the flat plan spelled). The slot locals' declared
+        // types are the member types themselves (both sides read the same
+        // member layout), so no width cast rides the copy.
+        const members =
+          bodyParam.type.kind === "enum"
+            ? inlineEnumMembers((bodyParam.type as EnumType).def)
+            : valueStructMembers((bodyParam.type as StructType).def);
+        const dst = this.tempGroup(bodyParam.type);
+        this.body.push({
+          k: "groupInit",
+          dst,
+          fields: members.map((m, j) => ({ src: slots[j]!, wasm: m.wasm as IrWasmType })),
+        });
+        callArgs.push(dst);
+        continue;
+      }
       if (bodyParam.type.kind === "struct") {
         const def = bodyParam.type.def;
         const dst = this.tempHeap(bodyParam.type);
@@ -557,13 +644,16 @@ class ThunkSynth {
 
     // The call: its result lands in one temp — a heap temp for a heap
     // value (the RC pass homes it in the thunk's frame; the return hands
-    // the ownership to the host), a scalar temp otherwise — and the flat
-    // result's pointer is what the read below walks.
+    // the ownership to the host), a scalar temp otherwise, a group temp
+    // for an inline group (the multi-value answer collects member-wise) —
+    // and the flat result's pointer is what the read below walks.
     const resultLocal =
       fn.wasmRet === "none"
         ? undefined
         : this.resultPlan.kind === "flat"
-          ? this.tempHeap(fn.retType)
+          ? isGroupType(fn.retType)
+            ? this.tempGroup(fn.retType)
+            : this.tempHeap(fn.retType)
           : fn.retType.kind === "prim" && !fn.retType.heap
             ? this.tempScalar(fn.wasmRet as IrWasmType, fn.retType)
             : this.tempHeap(fn.retType);
@@ -574,12 +664,14 @@ class ThunkSynth {
       args: callArgs,
     });
 
-    // The result: the keep forms return the call's own value; the flat
-    // forms read the object out slot by slot, release it, and return the
-    // minted group.
+    // The result: the keep forms return the call's own value; an inline
+    // group result returns the collected group itself (the body's member
+    // words ARE the flat expansion — nothing to read out or release); the
+    // other flat forms read the object out slot by slot, release it, and
+    // return the minted group.
     let retType = fn.retType;
     let wasmRet: IrFunc["wasmRet"] = fn.wasmRet;
-    if (this.resultPlan.kind === "flat" && resultLocal !== undefined) {
+    if (this.resultPlan.kind === "flat" && resultLocal !== undefined && !isGroupType(fn.retType)) {
       const isEnum = fn.retType.kind === "enum";
       const members = this.resultMembers(this.resultPlan.slots, isEnum);
       const key = `${exportName}::ret`;

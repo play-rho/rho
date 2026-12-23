@@ -3,6 +3,7 @@
 import {
   RhoType,
   StructDef,
+  inlineEnumMembers,
   isFloatLike,
   isIntLike,
   valueStructMembers,
@@ -39,10 +40,12 @@ export function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
  * when every element does. The law is the tuple comparison's own, spelled
  * once for every structural carrier: non-unit primitives (string included),
  * `Bytes`, and recursively tuples, `Array[T]` and `[T; N]` whose elements all
- * support it. Struct/enum elements are refused even when an `impl Eq` exists
+ * support it. Boxed enum elements are refused even when an `impl Eq` exists
  * — the collection walk compares elements inline with no per-element impl
  * dispatch (the tuple takes the impl walk instead; arrays and fixed arrays
- * keep the builtin-only law).
+ * keep the builtin-only law). An INLINE enum element joins the structural
+ * law member-wise: its tag word plus payload words are scalars or nested
+ * groups by the eligibility rule, exactly a value struct's members.
  */
 /**
  * The integer literal range law: the signed ranges, with no wrap window. A
@@ -143,6 +146,21 @@ export function firstUnsupportedEqElem(t: RhoType): RhoType | undefined {
       return undefined;
     case "array":
       return firstUnsupportedEqElem(t.elem);
+    case "enum":
+      // An INLINE enum element (or the compared value itself) supports the
+      // structural law member-wise: the tag word plus the payload words —
+      // every member is a scalar or another group by the inline
+      // eligibility rule, so the walk recurses and answers clean. A boxed
+      // enum keeps the element refusal: its payload slots live behind a
+      // pointer, and the builtin walk never dereferences.
+      if (t.def.inline === true) {
+        for (const m of inlineEnumMembers(t.def)) {
+          const bad = firstUnsupportedEqElem(m.type);
+          if (bad !== undefined) return bad;
+        }
+        return undefined;
+      }
+      return t;
     case "struct": {
       const fa = t.def.fixArray;
       if (fa !== undefined) return firstUnsupportedEqElem(fa.elem);

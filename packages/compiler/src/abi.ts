@@ -49,6 +49,8 @@
  */
 
 import type { ParamDefault, RhoType } from "./types.js";
+import { valueStructMembers } from "./types.js";
+import { FLAT_SLOT_BUDGET } from "./canonical.js";
 
 /**
  * The section's ABI version pair — `abiMajor.abiMinor` — as this compiler
@@ -868,9 +870,13 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
     return undefined;
   }
   if (type.kind === "bytes") return { kind: "bytes" };
-  // A value struct never crosses the boundary (E0214): it is an inline
-  // group of wasm locals, not a heap object with a section kind.
-  if (type.kind === "struct" && type.def.value === true) return undefined;
+  // A value struct INSIDE a composite never crosses (E0214): it is an inline
+  // group of wasm locals whose members embed in place — the wire has no
+  // embed-vs-pointer spelling for a nested group yet, so the transitive
+  // refusal keeps naming it. The TOP-LEVEL value struct crosses on the flat
+  // wire (the top-level struct branch below records it), which is why this
+  // refusal is the nested one only.
+  if (nested && type.kind === "struct" && type.def.value === true) return undefined;
   // The element-walking collections cross at any depth (a table, a string
   // array and a struct array are heap objects the walk converts element by
   // element, so no throw/collapse law restricts their nesting the way a
@@ -1000,6 +1006,32 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
     return value !== undefined && value.kind === "enum" ? value : undefined;
   }
   if (type.kind === "struct") {
+    // A top-level VALUE STRUCT crosses on the flat wire (the
+    // `canonical-flat` policy): its record is the same struct shape every
+    // heap struct spells — the def's own heap-form field offsets and size
+    // (layoutStructFields laid them from +12), the tag the def minted —
+    // with every field a boundary scalar. The flat member list the wire
+    // speaks is the group's own member law (`valueStructMembers`
+    // flattened), whose member offsets are the same fields rebased — the
+    // layout record names the element layout the group arrays embed. A
+    // field that is itself a group (a nested value struct, a fixed array,
+    // an inline enum) keeps the boundary refusal: the record's edge has no
+    // embed spelling, and the walk below refuses it transitively. A
+    // signature whose flat expansion would pass the slot budget refuses
+    // the same way — a group has no pointer form to fall back to, so the
+    // budget is a boundary-set law here, not a plan choice.
+    if (type.def.value === true) {
+      if (type.def.slice !== undefined) return undefined;
+      const members = valueStructMembers(type.def);
+      if (members.length === 0 || members.length > FLAT_SLOT_BUDGET) return undefined;
+      const fields: RhoAbiStructField[] = [];
+      for (const field of type.def.fields) {
+        const value = boundaryAbiValueWalk(field.type, true, active);
+        if (value === undefined) return undefined;
+        fields.push({ name: field.name, offset: field.offset, value });
+      }
+      return { kind: "struct", name: type.def.name, size: type.def.size, tag: type.def.typeId, fields };
+    }
     const value = boundaryAbiValueWalk(type, true, active);
     return value !== undefined && (value.kind === "struct" || value.kind === "tuple") ? value : undefined;
   }
