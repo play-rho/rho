@@ -478,11 +478,16 @@ return class extends Base {
     }
     let fnSlots: (number | undefined)[] | undefined;
     if (sig.extern !== undefined) {
+      // The slots align with instr.args — the FULL argument list, the
+      // receiver first — the same index space the emitter's argument walk
+      // reads (an explicit-arg index would hang the fn pair on the
+      // receiver's position: the door read the slot word as the object and
+      // the object as the slot, and the host table answered the mismatch).
       for (let i = 0; i < expr.args.length; i++) {
         const paramType = sig.params[i + argOffset]!.type;
         if (paramType.kind !== "fn") continue;
         this.emit({ k: "closureKeepAlive", src: argTemps[i]! });
-        (fnSlots ??= new Array(expr.args.length))[i] = this.boundaryThunkSlot(paramType).slot;
+        (fnSlots ??= new Array(expr.args.length + argOffset))[i + argOffset] = this.boundaryThunkSlot(paramType).slot;
       }
     }
     const args: number[] = [];

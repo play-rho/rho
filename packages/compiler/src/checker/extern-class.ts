@@ -277,7 +277,7 @@ return class extends Base {
     // the result stays flat), with the member's own door named. The
     // constructor's result is the class's own handle: the host materializes
     // the module-side object, so the handle result is the door's answer.
-    externSignatureDiagnostics(this, `${decl}.${wasmField}`, checkParams, checkReturn, effectiveSpan);
+    externSignatureDiagnostics(this, `${decl.name}.${wasmField}`, checkParams, checkReturn, effectiveSpan);
     // The door's own signature: the instance shapes carry the receiver
     // FIRST — the wasm import reads the object pointer, then the
     // arguments. A method's written `self` already resolved into
