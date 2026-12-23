@@ -266,6 +266,13 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 /// a +0.0 start). The same law covers the tails and the empty arguments:
 /// the arms agree bit for bit, and the pins hold it (std/tests, plus the
 /// identical-results law under both builds in tools/capabilities.test.mjs).
+/// THE SHAPE LAW: the accelerated arm walks `a` as the taps (one splat
+/// and two windows per tap, sliding through the padded `b`), so the FIR
+/// shape — taps in `a`, the long signal in `b` — is where it wins (4.3x
+/// in the A/B record); a call whose `a` is the longer array walks the
+/// long array per output block and pays the padded traffic — the same
+/// bits, several times the scalar's wall (the record's fir-reversed row
+/// is the honest no-go).
 ///
 /// # Example
 ///
