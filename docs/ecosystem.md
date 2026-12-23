@@ -64,7 +64,7 @@ sibling dependency.
 | Package | Goal | Depends on | Units |
 | --- | --- | --- | --- |
 | `@rho-libs/collections` | The ordered containers: ring deque, binary pqueue, bitset, LRU/LFU caches (the ordered map lives in std as `std/omap`). | std | `deque`, `pqueue`, `bitset`, `lru` |
-| `@rho-libs/binary` | The byte-level kit: Bytes Reader/Writer cursors, the wire-format codec (varints, tagged fields, COBS, CRC-32), DEFLATE/GZIP inflate. | std | `io`, `codec`, `inflate` |
+| `@rho-libs/binary` | The byte-level kit: Bytes Reader/Writer cursors, the wire-format codec (varints, tagged fields, COBS, CRC-32), the recorded-host protocol kit (the pending-request table settling out-of-order by sequence, ttl-tick expiry by name, the stream reassembler joining mid-stream and resyncing past damage), DEFLATE/GZIP inflate. | std | `io`, `codec`, `protocol`, `inflate` |
 | `@rho-libs/crypto` | SHA-256/512 with their RFC 2104 HMACs and constant-time equality, pure rho. | std | `crypto` |
 | `@rho-libs/decimal` | The money fixed-point: a five-limb decimal with the total saturating overflow law, exact arithmetic, quantize modes, strict positioned parse. | std | `decimal` |
 | `@rho-libs/csv` | RFC 4180 CSV: parse over plain, quoted, escaped and multi-line fields, record-shape laws, strict positioned errors, both writers. | std | `csv` |
@@ -72,7 +72,7 @@ sibling dependency.
 | `@rho-libs/xml` | The lenient XML/HTML tokenizer: eight token kinds positioned by character index, references riding raw, the recoveries a hostile driver pins. | std | `xml` |
 | `@rho-libs/graphics` | The image and geometry kit: PNG/PPM and the RGBA toolkit, 2D geometry, 3D linear algebra, color spaces, fonts, the SVG subset, the design compositor, hyphenation, the TeX typesetting kernel, the PDF writer. | std, binary | `image`, `geom`, `linalg`, `color`, `font`, `svg`, `design`, `hyphen`, `tex`, `pdf`, `mesh` |
 | `@rho-libs/audio` | The audio and video kit: DSP primitives (FFT, filters, windows), the host audio graph surface, the WAV reader/writer, y4m video frames. | std | `audio`, `dsp`, `wav`, `video`, `blocks` |
-| `@rho-libs/web` | The host web surfaces through the extern groups: `rho_canvas`, `rho_webaudio`, `rho_serial`, `rho_webgl`, `rho_webcodecs`, `rho_webgpu` — each supplied by the host (a built-in recording in `rho run`, the site's real surfaces, or `--extern`), each with its replay contract. | std | `canvas`, `webaudio`, `serial`, `webgl`, `webcodecs`, `webgpu` |
+| `@rho-libs/web` | The host web surfaces through the extern groups: `rho_canvas`, `rho_webaudio`, `rho_serial`, `rho_midi` (the recorded device session, the SMF reader/writer beside it), `rho_webgl`, `rho_webcodecs`, `rho_webgpu` — each supplied by the host (a built-in recording in `rho run`, the site's real surfaces, or `--extern`), each with its replay contract. | std | `canvas`, `webaudio`, `serial`, `midi`, `webgl`, `webcodecs`, `webgpu` |
 | `@rho-libs/nn` | The neural-network kit: dense layers with ReLU/softmax, the training half (gradients, backward passes, optimizers), the SIMD-accelerated matmul. | std | `nn` |
 
 `tools/packages.test.mjs` holds both tables against the disk set-equality

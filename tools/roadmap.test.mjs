@@ -131,11 +131,16 @@ describe("the roadmap's anchored landed statements", () => {
     assert.ok(web, "@rho-libs/web must exist");
     assert.deepEqual(
       web.modules,
-      ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"],
+      ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"],
       "the web package's modules are the host binding groups the roadmap names",
     );
-    for (const group of ["rho_canvas", "rho_webaudio", "rho_serial", "rho_webgl", "rho_webcodecs", "rho_webgpu"]) {
-      const unit = read(`packages/rho-libs/web/${web.modules.find((m) => group.toLowerCase().includes(m))}.rho`);
+    for (const group of ["rho_canvas", "rho_webaudio", "rho_serial", "rho_midi", "rho_webgl", "rho_webcodecs", "rho_webgpu"]) {
+      // A unit is a file module (x.rho) or a directory module (x/mod.rho) —
+      // the module law's two shapes.
+      const stem = web.modules.find((m) => group.toLowerCase().includes(m));
+      const unit = existsSync(`${REPO}/packages/rho-libs/web/${stem}.rho`)
+        ? read(`packages/rho-libs/web/${stem}.rho`)
+        : read(`packages/rho-libs/web/${stem}/mod.rho`);
       assert.ok(unit.includes(group), `the ${group} extern group is spelled in its unit`);
     }
     mustExist("packages/realhw/package.json");

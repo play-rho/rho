@@ -80,12 +80,13 @@ randomness, logging, memory statistics and the system-service units
 versioned, and contributing nothing to a program that does not import it.
 The units a program installs on demand live in the `@rho-libs` packages: the
 ordered containers (`deque`, `pqueue`, `bitset`, `lru`), the byte-level kit
-(cursors, the wire codec, DEFLATE/GZIP), crypto, the money decimal, CSV, INI,
+(cursors, the wire codec, the recorded-host protocol kit, DEFLATE/GZIP),
+crypto, the money decimal, CSV, INI,
 XML, the image and geometry kit (PNG/PPM, the 2D geometry, the 3D linear
 algebra, color, fonts, the SVG subset, the design compositor, hyphenation,
 the TeX typesetting kernel, the PDF writer), the audio and video kit (DSP,
 WAVE, y4m), the neural-network kit, and the host web surfaces (canvas,
-WebAudio, serial, WebGL, WebCodecs, WebGPU); `docs/ecosystem.md` names each
+WebAudio, serial, MIDI, WebGL, WebCodecs, WebGPU); `docs/ecosystem.md` names each
 package's units.
 
 Performance is tracked against a committed record of four kernels (Mandelbrot,
@@ -303,13 +304,17 @@ kernel, the PDF writer; `@rho-libs/audio` — the DSP primitives, the host audio
 graph surface, WAVE and y4m) and the host bindings of `@rho-libs/web` — canvas
 2D (the `rho_canvas` extern group: the offscreen surface, ImageData in and out
 as `Bytes`, the deterministic software canvas `rho run` carries by default,
-`impl Drop` closing the host surface), WebAudio, the serial port, and the
+`impl Drop` closing the host surface), WebAudio, the serial port, the
+recorded MIDI device session (the `rho_midi` extern group, the SMF
+reader/writer beside it), and the
 recorded WebGL, WebCodecs and WebGPU surfaces, each an extern group the host
 supplies and a replay contract the drivers pin byte for byte
 (`packages/rho-libs/web` is the code; `@play-rho/realhw` runs the same
-contract against real hardware). What remains open — the scenario libraries'
-remainder, the worklet-scope module surface, the protocol toolkit, the other
-host APIs — is [`todo.md`](../todo.md)'s.
+contract against real hardware); and the recorded-host protocol kit of
+`@rho-libs/binary` — the pending-request table and the stream reassembler
+with its resync. What remains open — the scenario libraries'
+remainder, the worklet-scope module surface, the deferred host APIs — is
+[`todo.md`](../todo.md)'s.
 
 ### Stage 9 — Toolchain and packaging
 
