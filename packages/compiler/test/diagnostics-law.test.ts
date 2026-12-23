@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0249 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0250 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -128,8 +128,11 @@ describe("diagnostics numbering law", () => {
     // const parameter's law), and E0245 the real-time allocation law (the
     // #[real_time] transitive proof's refusal), and E0246-E0248 the throws
     // extern's wrap families (the boundary catch law's double wrap, its
-    // optional-dispatch and its unit-return refusals)
-    // — so the next family takes E0249 —
+    // optional-dispatch and its unit-return refusals), and E0249 the
+    // layout constants' shape family (sizeOf / alignOf / offsetOf asked
+    // off the law — a type argument that is not a type name, an arity off
+    // the law, an offsetOf whose field name is not a string literal)
+    // — so the next family takes E0250 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -156,7 +159,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0249");
+    assert.equal(documented.get("E02"), "E0250");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {
