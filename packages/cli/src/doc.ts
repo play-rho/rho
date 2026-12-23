@@ -39,6 +39,7 @@
  */
 
 import {
+  BUILD_POLICY_NAMES,
   inferSourceCapabilities,
   parse,
   pubOverloadMessage,
@@ -1061,9 +1062,15 @@ export function inferUnitsCapabilities(units: CapabilitiesUnit[]): {
     for (const d of parsed.diagnostics) diagnostics.push(d);
     const inferred = inferSourceCapabilities(parsed.module, SIMD_SURFACE_METHOD_NAMES);
     const declared = new Set(inferred.features);
+    // The build-policy names the source reading states (an `fn`-typed
+    // extern parameter's `fn-values`) ride the row beside the wasm tiers:
+    // both halves are the maximal source reading the page documents, and
+    // the build-shaped section records the same union per build.
+    const policyNames = new Set<string>(BUILD_POLICY_NAMES);
+    const policies = [...declared].filter((f) => policyNames.has(f));
     rows.push({
       name: unit.name,
-      features: WASM_FEATURES.filter((f) => declared.has(f)),
+      features: [...WASM_FEATURES.filter((f) => declared.has(f)), ...policies],
       hostGroups: inferred.hostGroups,
     });
   }
@@ -1091,7 +1098,7 @@ export function renderCapabilitiesMarkdown(rows: UnitCapabilities[]): string {
   for (const row of rows) out.push(`| ${row.name} | ${render(row)} |`);
   out.push("");
   out.push(
-    "The tiers are the build's feature vocabulary (`simd`, and the reserved `relaxed-simd`, `threads`, `tail-call`, `memory64`, `js-promise-integration` — [the engine matrix](engine-matrix.md) says which engine answers each). The host groups ride the import table: a host that cannot bind one refuses the module at instantiate, naming the group.",
+    "The tiers are the build's feature vocabulary (`simd`, and the reserved `relaxed-simd`, `threads`, `tail-call`, `memory64`, `js-promise-integration` — [the engine matrix](engine-matrix.md) says which engine answers each). The host groups ride the import table: a host that cannot bind one refuses the module at instantiate, naming the group. A policy name (`fn-values` — an `fn`-typed parameter hands the host a callable under the ABI's registration law, spec/abi.md chapter 5) names the boundary surface the compiled module carries.",
   );
   return out.join("\n");
 }

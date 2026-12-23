@@ -36,6 +36,8 @@ export interface ExportSurfaceInput {
   hasObjBoundary: boolean;
   /** A map or set crosses some signature: the two table doors export. */
   hasTableBoundary: boolean;
+  /** An `fn` value crosses some signature: `rho_invoke` and `rho_js_release` export. */
+  hasFnBoundary: boolean;
   /** The collector build: `rho_gc_collect` exports. */
   gcCollectEmit: boolean;
   /** The heap-reset build: `rho_abi_reset` exports. */
@@ -249,6 +251,36 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
           { kind: "scalar", name: "i32" },
         ],
         paramNames: ["", "", "", "", "", ""],
+      },
+    });
+  }
+  // The closures-out slice's two specification exports, present exactly
+  // when a signature carries an `fn` value: `rho_invoke(slot, env) -> i32`,
+  // the one dispatch every host-held callable enters (the boundary thunk's
+  // table slot and the environment pointer the fn-kind record crossed as),
+  // and `rho_js_release(env) -> i32`, the release that drops one
+  // registration from the module-side table (the callable's keep-alive) and
+  // answers the remaining entries. Both join the frozen specification-names
+  // list at spec/abi.md chapter 7.
+  if (input.hasFnBoundary) {
+    exports.push({
+      name: "rho_invoke",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_invoke")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+    exports.push({
+      name: "rho_js_release",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_js_release")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }],
+        paramNames: [""],
+        result: { kind: "scalar", name: "i32" },
       },
     });
   }

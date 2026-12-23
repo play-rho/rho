@@ -109,7 +109,9 @@ other than the compiler building against it is refused naming both pairs,
 and the cure is rebuilding the package with the current toolchain (the
 bundler plugins' gate). The additions so far: 1.1 the panic-hook and
 variadic-exports records, 1.2 the VALUE-kind alphabet's growth, 1.3 the
-link and core records.
+link and core records, 1.4 the `fn` VALUE kind (chapter 5's closures-out
+crossing, the `rho_invoke` / `rho_js_release` specification exports
+beside it — the spec's frozen export list grows by two names).
 
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law).
@@ -277,6 +279,7 @@ An **EDGE** is one inline leaf or one pool reference:
 | 17 | array-ref | EDGE — the element type: a `type-ref` into the pool for a named struct, or an inline `tuple` |
 | 18 | map | EDGE EDGE — the key type, then the value type (the key law, chapter 5) |
 | 19 | set | EDGE — the element type (the map key law) |
+| 20 | fn | `area:u32`, `count:u32`, then `count` × (`offset:u32` EDGE), then a result flag byte (`1` = result present: EDGE, `resultOffset:u32`; `0` = unit) — the closures-out crossing (chapter 5's fn kind): the invoke area's absolute address, the packed argument slots and the optional answer slot. The slots carry the invoke set's leaf kinds only (no composites, no collections, no nested edges to resolve), so the payload parses inline in signature position and the kind never joins the pool |
 
 The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
 POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
@@ -286,11 +289,14 @@ type-ref into the pool — the shape is recorded once, referenced by id.
 The element-walking kinds (15..19) never join the pool: each payload is
 self-delimiting (a tuple's element count, an array-ref's one edge, a
 map's two, a set's one), so the kinds parse inline in edge position —
+and 1.4's `fn` kind (20) rides the same self-delimiting law in SIGNATURE
+position (a leaf-slots payload the reader walks without re-deriving
+anything — the offsets are recorded)
 a tuple interned once would deduplicate an anonymous shape the source
 spells fresh at every site, and the walking kinds' inner `type-ref`s
 still obey the pool's smaller-id law through the pool node whose body
 they ride in. The VALUE-kind alphabet is frozen at this ABI major:
-0..19 assigned (1.2 added 15..19), 20..127 reserved, 128..255 refused;
+0..20 assigned (1.2 added 15..19, 1.4 added 20), 21..127 reserved, 128..255 refused;
 a reader meeting a reserved or refused code in edge position refuses
 naming the number, because an unframed edge cannot be skipped.
 
@@ -525,6 +531,34 @@ wrote. The boundary plumbing (`rho_abi_alloc`, `rho_abi_alloc_obj`,
 `rho_abi_free`, `rho_abi_reset`) is not in the entry set and leaves the
 record alone.
 
+**The entry context saves and restores per depth.** The instance-entry
+prologue's zeroing of the frame-budget counter (`g_stack`, chapter 3's
+stack-budget check) is safe only at the TOP level: a module whose boundary
+carries an `fn` value can be re-entered while an outer frame is still live
+(the host's callable enters `rho_invoke` mid-extern-call), and a nested
+entry that cleared the counter would discard the outer frames' charge —
+every later discharge would then drive the counter negative and the
+budget would stop protecting. The law, in every module whose surface
+carries an `fn` value: an instance entry that finds live outer frames
+saves the running entry context — the budget counter and, in the same
+pairs layout, the trap-entry-live baseline of chapter 3's leak law — on
+the **boundary region's save stack** (a fixed 64-entry block below the
+heap start, beside the invoke area and the registration table), zeroes the
+counter for its own frame, and restores the saved pair on EVERY return
+path. A 65th nested entry has no slot to save into and traps with the
+kind-4 record naming the depth against the bound — the re-entrancy bound
+is part of the entry law, never a silent wrap. The trap path completes the
+law: the trap helper zeroes the counter and the save depth before the
+engine unwinds (nothing will ever restore them), and deliberately leaves
+the trap-entry-live word alone — it holds the trapped call's own baseline,
+which `__rho_trap_leaked()` reads after the trap. A module whose surface
+carries no `fn` value can never be re-entered (`rho_invoke` is not
+exported) and keeps the plain unconditional reset — byte-identical to the
+shape before this law. The re-entrancy rule the whole section serves:
+**calls that go out to JavaScript and back in run on the host's turn** —
+the outer rho frame is parked inside its extern call while the inner
+entry runs a fresh frame of its own, and rho never interleaves the two.
+
 **The record's read side.** Every module exports
 `rho_trap(ptr, cap) -> len` beside the leak counter and its twin — the one
 supported read of the record, so a host never reaches into the low region
@@ -636,21 +670,18 @@ width-dependent placement (an 8-byte inner keeps its natural alignment at
 
 A boundary value is one of the shapes this table maps; anything else (an
 array of non-boundary elements, a Map or Set keyed or elemented outside
-<<<<<<< HEAD
-the key law below, a function type, a trait object — `dyn Trait` crosses
+the key law below, a trait object — `dyn Trait` crosses
 no host boundary in 0.1, so an exported `dyn` parameter refuses with the
-supported types named and its `.d.ts` is never produced — a value
-struct, a weak reference, a recursive composite) is outside the boundary set
-and the checker refuses a signature that carries one. One table, every cell
-=======
-the key law below, a function type, a weak reference, a recursive
-composite) is outside the boundary set
-and the checker refuses a signature that carries one. A **value struct**
-and an **inline enum** are boundary values under the flat wire only (the
-flat boundary below — the default pointer wire refuses the signature,
-its wording naming the flat cure; a group whose members reach another
-group stays outside on both wires). One table, every cell
->>>>>>> lane-inlcoll63
+supported types named and its `.d.ts` is never produced — a weak
+reference, a recursive composite) is outside the boundary set and the
+checker refuses a signature that carries one. A **function type** is a
+boundary value at an EXTERN's parameter position only (the fn kind, the
+law below — an export position refuses naming the cure); a **value
+struct** and an
+**inline enum** are boundary values under the flat wire only (the flat
+boundary below — the default pointer wire refuses the signature, its
+wording naming the flat cure; a group whose members reach another group
+stays outside on both wires). One table, every cell
 round-trip-tested by the glue's suite:
 
 | rho | JavaScript | Generated declaration |
@@ -684,6 +715,60 @@ result reads back 4294967295 for the all-ones word, never -1, and the
 validation refuses the signed spelling on the way in. An i64 parameter
 accepts a safe integer number (inside the i64 range by construction) and
 the glue converts with `BigInt(v)` before anything crosses.
+
+**The fn kind — closures crossing OUT.** A boundary value whose rho type
+is an `fn` type crosses as TWO i32 slots at the signature position: the
+**boundary thunk's** funcref-table slot, then the closure object pointer
+(the environment). The thunk is the module's own hoisted trampoline, one
+per distinct fn signature, of the ONE uniform wasm signature
+`(env: i32, argsPtr: i32) -> i32` — the body reads every parameter at the
+fn record's recorded offset from `argsPtr`, dispatches through the
+environment object's own table slot (+12, the borrowed-env convention
+every fn-value call uses), writes the answer at the recorded result
+offset, and returns 0. Because the signature is uniform, one dispatch
+door serves every fn signature the module carries:
+
+- **`rho_invoke(slot, env) -> i32`** — the host's callable enters here
+  with the pair the import handed over; the body is one `call_indirect`
+  through `slot` with the environment and the **invoke area** (the
+  boundary region's fixed 512-byte block) as the two arguments. Presence
+  law: exported exactly when a signature carries an `fn` value, beside
+  `rho_js_release`.
+- **`rho_js_release(env) -> i32`** — the release: it drops ONE
+  registration of `env` from the module-side table (swap-remove; the
+  object's ordinary disposal walk frees it when the count reaches zero)
+  and answers the table's remaining live entries — the count that pins
+  the crossing's lifetime. An `env` with no row answers the count
+  unchanged: the release is idempotent.
+
+The **registration table** is the lifetime law's keeper: a crossing that
+hands a closure to the host runs the keep-alive first — one strong
+reference into the module-side table per crossing (`__rho_closure_register`
+on the module side, invisible to the reference-counting passes as a
+borrowed read) — so the environment stays alive however long the host
+holds the callable, and dies exactly one `rho_js_release` later. A host
+that never releases leaks its registrations: the leak shows in
+`__rho_live_objects`, and the count `rho_js_release` answers is the pin.
+The **invoke area** is the packed argument/answer buffer both sides read
+by the fn record's own offsets: the parameters in declaration order at
+their recorded offsets (every scalar its own wasm width, every rich kind
+its 4-byte pointer slot, natural alignment), the result slot after them.
+The rich parameter objects the callable stores (a string, `Bytes`) are
+ones the HOST allocated through `rho_abi_alloc` — the trampoline takes
+ownership of the whole tree from the dispatch on, and the callee's frame
+releases it like any parameter; the rich RESULT is the reverse (the
+module allocated it, the callable reads and frees it with one
+`rho_abi_free`). A callable is released exactly once per retained
+crossing; the JS-facing shapes carry a `release()` and ride a
+`FinalizationRegistry` as the fallback. The fn kind's OWN slots carry the
+**invoke set** only — the boundary scalars, `string`, `Bytes` and
+`Array[byte]`, packed within the area's 512 bytes; anything richer
+refuses at the declaration naming the set (E0245), and an `fn` value at
+an export position refuses naming the cure (E0244 — the door serves the
+extern side only). An `optional` extern never carries an `fn` parameter
+(the funcref-table dispatch and the registration pair are different
+laws). Both specification names are **frozen now** (chapter 7), and the
+capability list records `fn-values` when any signature carries the kind.
 
 **The composite law.** A struct, enum, Option or Result crosses as ONE i32 —
 the heap-object pointer it already is. On the way in, the host allocates
@@ -1010,7 +1095,12 @@ The export surface has three classes, and the law separates them:
   `rho_abi_table_new(tag, wide)` / `rho_abi_table_insert(obj, kLo, kHi,
   vLo, vHi, kStr)` (chapter 5's table doors — the Map/Set parameter
   build path, the module's own hash-table machinery; the doors' guards
-  trap with the kind-13 record). Presence follows the boundary's
+  trap with the kind-13 record), and the closures-out pair
+  `rho_invoke(slot, env)` / `rho_js_release(env)` (chapter 5's fn kind —
+  the one dispatch every host-held callable enters, and the release that
+  drops one registration and answers the table's remaining entries;
+  present exactly when a signature carries an `fn` value). Presence
+  follows the boundary's
   needs where this list says so: the boundary allocators
   are present exactly when the boundary needs
   them: a signature carrying a rich or composite value, or the exported-type
@@ -1144,14 +1234,22 @@ the module alone.
 
 **The boundary set.** An extern's RESULT keeps to the flat set: the
 scalars, string, Bytes, Array[byte] and unit — the kinds a host can
-produce through `rho_abi_alloc` alone. An extern's PARAMETERS carry the
+produce through `rho_abi_alloc` alone (an `fn` value refuses here with
+the position law, E0244 — the kind rides a PARAMETER only). An extern's
+PARAMETERS carry the
 export side's set (chapter 5's table): the flat kinds, the typed scalar
 arrays, and the composite kinds — structs, enums, Option, the tuples
 under their own kind, and the element-walking collections (Array[string],
 an array over an exported struct, a Map, a Set — a table parameter
 decodes BORROWED, its entries read from the live table during the call,
 no doors involved: the doors build a table, an import row only reads
-one). The
+one) — and, since abi 1.4, the `fn` kind: a parameter whose rho type is
+an `fn` type crosses as the registration pair chapter 5 spells (the
+boundary thunk's table slot, then the closure object pointer), the host
+receives a callable that enters `rho_invoke`, and the module-side
+registration table keeps the environment alive until the host calls
+`rho_js_release`. The fn kind's own slots keep to the invoke set (the
+checkered refusal names it, E0245). The
 checker refuses the rest with the path named: a parameter's shape whose
 boundary closure reaches a private type or a boundary-crossing shape
 refuses like an export's (the privacy voice and the boundary voice), and

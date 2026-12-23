@@ -90,6 +90,7 @@ export function instrReadsLocal(instr: IrInstr, local: number): boolean {
     case "groupSet":
       return instr.src === local;
     case "storeField":
+    case "closureKeepAlive":
       return instr.src === local;
     default:
       return false;
@@ -119,6 +120,7 @@ export function instrReadLocals(instr: IrInstr): number[] {
     case "groupGet":
     case "groupSet":
     case "storeField":
+    case "closureKeepAlive":
       return [instr.src];
     case "simdReplaceLane":
       return [instr.src, instr.value];

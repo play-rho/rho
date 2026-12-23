@@ -17,9 +17,10 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, FN_VALUES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import { fnv1a64Hex, structuralSpelling } from "../../link.js";
+import { boundaryRegionEmit } from "./state.js";
 import type { EmitOptions } from "./options.js";
 
 /**
@@ -277,7 +278,14 @@ export function emitAbiSection(input: AbiSectionInput): void {
         readonly elems: readonly { readonly offset: number; readonly edge: EdgeSpelling }[];
       }
     | { readonly t: "single"; readonly kind: "array-ref" | "set"; readonly elem: EdgeSpelling }
-    | { readonly t: "pair"; readonly key: EdgeSpelling; readonly value: EdgeSpelling };
+    | { readonly t: "pair"; readonly key: EdgeSpelling; readonly value: EdgeSpelling }
+    | {
+        readonly t: "fn";
+        readonly area: number;
+        readonly slots: readonly { readonly offset: number; readonly edge: EdgeSpelling }[];
+        readonly result?: EdgeSpelling;
+        readonly resultOffset?: number;
+      };
 
   const internEdge = (value: RhoAbiValueType): EdgeSpelling => {
     if (
@@ -300,6 +308,16 @@ export function emitAbiSection(input: AbiSectionInput): void {
     if (value.kind === "array-ref") return { t: "single", kind: "array-ref", elem: internEdge(value.elem) };
     if (value.kind === "map") return { t: "pair", key: internEdge(value.key), value: internEdge(value.value) };
     if (value.kind === "set") return { t: "single", kind: "set", elem: internEdge(value.elem) };
+    if (value.kind === "fn") {
+      return {
+        t: "fn",
+        area: boundaryRegionEmit >= 0 ? boundaryRegionEmit : value.area,
+        slots: value.slots.map((s) => ({ offset: s.offset, edge: internEdge(s.value) })),
+        ...(value.result !== undefined
+          ? { result: internEdge(value.result), resultOffset: value.resultOffset }
+          : {}),
+      };
+    }
     return { t: "plain", kind: value.kind };
   };
 
@@ -322,6 +340,13 @@ export function emitAbiSection(input: AbiSectionInput): void {
         return `${spelling.kind}(${edgeText(spelling.elem)})`;
       case "pair":
         return `map(${edgeText(spelling.key)}=${edgeText(spelling.value)})`;
+      case "fn":
+        return (
+          `fn @${spelling.area} [` +
+          spelling.slots.map((s) => `${s.offset}=${edgeText(s.edge)}`).join(",") +
+          (spelling.result !== undefined ? ` r@${spelling.resultOffset}=${edgeText(spelling.result)}` : "") +
+          "]"
+        );
     }
   };
 
@@ -352,6 +377,20 @@ export function emitAbiSection(input: AbiSectionInput): void {
         out.byte(ABI_VALUE_KIND_CODES.map);
         writeEdge(out, spelling.key);
         writeEdge(out, spelling.value);
+        return;
+      case "fn":
+        out.byte(ABI_VALUE_KIND_CODES.fn).u32(spelling.area).u32(spelling.slots.length);
+        for (const s of spelling.slots) {
+          out.u32(s.offset);
+          writeEdge(out, s.edge);
+        }
+        if (spelling.result !== undefined) {
+          out.byte(1);
+          writeEdge(out, spelling.result);
+          out.u32(spelling.resultOffset!);
+        } else {
+          out.byte(0);
+        }
         return;
     }
   };
@@ -439,6 +478,11 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // functions the loader MAY bind through the `rho_optional` table, and a
   // reduced host is a supported shape, not a load failure.
   if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
+  // The closures-out crossing states its own policy (the source spelled it
+  // — no manifest knob): the boundary carries an `fn` value, so the module
+  // carries the invoke door, the release door and the registration table
+  // (see FN_VALUES_POLICY).
+  if (keptExterns.some((fn) => fn.params.some((p) => p.type.kind === "fn"))) policies.push(FN_VALUES_POLICY);
   // The spelled target states its own policy: the target the cfg(target(…))
   // arms were selected against, read off the section (`target-browser`). The
   // default target records nothing — a build that names no [host].target

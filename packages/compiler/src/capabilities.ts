@@ -229,6 +229,7 @@ export const BUILD_POLICY_NAMES = [
   "overflow-trap",
   "optional-externs",
   "canonical-flat",
+  "fn-values",
   "target-wasm",
   "target-browser",
   "target-node",
@@ -267,6 +268,19 @@ export const OPTIONAL_EXTERNS_POLICY: BuildPolicyName = "optional-externs";
  * wire with the heap convention corrupts the crossing.
  */
 export const CANONICAL_FLAT_POLICY: BuildPolicyName = "canonical-flat";
+
+/**
+ * The build-policy name a build whose boundary carries an `fn` value
+ * records: a signature hands the host a callable — the module carries the
+ * `rho_invoke` / `rho_js_release` specification exports, the boundary
+ * region (the invoke area, the entry-context save stack, the registration
+ * table) and the registration law (spec/abi.md chapter 5's fn kind). A
+ * host reading the list knows the module expects its fn-kind import rows
+ * to be answered with retained callables and released through
+ * `rho_js_release` — the count `rho_js_release` answers is the table's
+ * live entries.
+ */
+export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
 
 /**
  * The build-policy name a build whose manifest names a target records (`[host]
@@ -552,6 +566,17 @@ export function inferSourceCapabilities(
       if (item.module === "wasi_snapshot_preview1" && typeof item.name === "string") {
         const tier = wasiTierForFunction(item.name);
         if (tier !== undefined) hostGroups.add(tier);
+      }
+      // An `fn`-typed parameter hands the host a callable: the unit rides
+      // the fn-kind boundary (the invoke pair, the registration law), the
+      // same policy the build-shaped section records from its kept externs.
+      // The parser spells the type node `FnTypeExpr`.
+      for (const param of item.params ?? []) {
+        const t = param.type as { kind?: unknown } | null | undefined;
+        if (t !== null && typeof t === "object" && t.kind === "FnTypeExpr") {
+          features.add("fn-values");
+          break;
+        }
       }
       continue;
     }

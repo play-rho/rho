@@ -390,6 +390,21 @@ return class extends Base {
     // needs a slot to test (the closure path does the same for the same
     // reason).
     const isExtern = sig.extern !== undefined;
+    // The closures-out crossing (the item-80 law): an fn-typed parameter of
+    // an extern crosses as TWO i32 words — the boundary thunk's table slot
+    // (a constant for the signature) and the closure object pointer. The
+    // keep-alive runs first: one strong reference into the module-side
+    // registration table per crossing, so the host may hold the callable
+    // past the call; the caller's own reference dies by its ordinary law.
+    let fnSlots: (number | undefined)[] | undefined;
+    if (isExtern) {
+      for (let i = 0; i < args.length; i++) {
+        const paramType = sig.params[i]!.type;
+        if (paramType.kind !== "fn") continue;
+        this.emit({ k: "closureKeepAlive", src: args[i]! });
+        (fnSlots ??= new Array(args.length))[i] = this.boundaryThunkSlot(paramType).slot;
+      }
+    }
     // A slice return's owner arguments carry the borrow marks (an extern can
     // never return a slice — the boundary refuses — so the two flags below
     // never combine).
@@ -405,6 +420,7 @@ return class extends Base {
         func: sig.name,
         args,
         ...(isExtern ? { borrowArgs: true } : {}),
+        ...(fnSlots !== undefined ? { fnSlots } : {}),
         ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
         span: expr.span,
       });
@@ -414,6 +430,7 @@ return class extends Base {
         func: sig.name,
         args,
         ...(isExtern ? { borrowArgs: true } : {}),
+        ...(fnSlots !== undefined ? { fnSlots } : {}),
         ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
         span: expr.span,
       });

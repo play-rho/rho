@@ -2638,7 +2638,8 @@ fn main() -&gt; i32 {
               naming the offending function or site)), and
               naming the setting), E0241 the binary dependency link
               family, E0242 the <code>[lib.instantiate]</code> instantiation
-              list family, E0243 the link door boundary family), and
+              list family, E0243 the link door boundary family, E0244 the
+              fn-value position family, E0245 the fn invoke set family), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2999,6 +3000,18 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the link door boundary</td>
                   <td>a <code>[lib.instantiate]</code> key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0244</code></th>
+                  <td>type checker</td>
+                  <td>the fn-value boundary</td>
+                  <td>an <code>fn</code> value at an export's parameter or result — the closures-out door (the registration table and <code>rho_invoke</code>) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0245</code></th>
+                  <td>type checker</td>
+                  <td>the fn invoke set</td>
+                  <td>a member of an <code>fn</code> parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — <code>rho_invoke</code> reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

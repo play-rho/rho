@@ -1379,6 +1379,25 @@ return class extends Base {
       returnType,
       decl.returnType?.span ?? decl.nameSpan,
     );
+    // An OPTIONAL extern cannot carry an fn parameter: the fn kind crosses
+    // the import section as two i32 words the registration machinery
+    // serves, while an optional extern dispatches through its one-slot
+    // funcref table and the JS bridge's flat signature — the two laws do
+    // not meet. The cure names it: drop `optional` (the required import
+    // carries the fn words natively).
+    if (decl.optional === true) {
+      for (const param of params) {
+        if (param.type.kind !== "fn") continue;
+        this.error(
+          externRestriction(
+            decl.name,
+            `is optional and takes an 'fn' parameter ('${param.name}') — an optional extern dispatches through its funcref-table slot, an fn value crosses the import section as the registration pair the required import carries; drop 'optional', or change the parameter to a boundary kind`,
+          ),
+          param.nameSpan,
+          "E0202",
+        );
+      }
+    }
 
     const sig: FnSignature = {
       name: decl.name,

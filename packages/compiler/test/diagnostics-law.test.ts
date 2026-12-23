@@ -123,8 +123,11 @@ describe("diagnostics numbering law", () => {
     // target-selected keeps no arm under this build's target and no
     // fallback), the comptime evaluation law (E0240 — the compile-time
     // evaluation's refusals), E0241 the binary dependency link surfaces,
-    // E0242 the [lib.instantiate] instantiation lists, and E0243 the link
-    // door boundary) — so the next family takes E0244 —
+    // E0242 the [lib.instantiate] instantiation lists, E0243 the link
+    // door boundary, the fn-value position family (E0244 — an fn value
+    // crosses OUT only as an extern's parameter) and the fn invoke set
+    // family (E0245 — the callback's signature carries the invoke set
+    // within the area bound) — so the next family takes E0246 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -151,7 +154,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0244");
+    assert.equal(documented.get("E02"), "E0246");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

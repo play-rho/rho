@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0244` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the fn-value position family, E0245 the fn invoke set family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0246` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1838,6 +1838,68 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:1:1: error[E0243]: the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
+```
+
+<a id="E0244"></a>
+
+### E0244 — fn-value-position
+
+`E0244` · type checker · the fn-value boundary
+
+an `fn` value at a host-boundary position that cannot carry one: an export's parameter or result. An fn value crosses OUT to the host only as an extern declaration's parameter
+
+**Cause.** a closure that crosses to the host is retained by the module's registration table and invoked through the `rho_invoke` specification export — a door only the extern (import) side spells today; an export's surface has no fn-value door yet, so a signature position there cannot carry one
+
+**Fix.** hand the closure to the host through a declared extern (`extern "env" fn onEvent(cb: (i32) -> unit);`) instead of an export, or change the export's signature to a boundary kind
+
+**Example message.**
+
+```text
+exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "env" fn fire(cb: (i32) -> unit);
+pub fn make() -> (i32) -> unit {
+  fn(cb: i32) -> unit {}
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:8: error[E0244]: exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+```
+
+<a id="E0245"></a>
+
+### E0245 — fn-invoke-set
+
+`E0245` · type checker · the fn invoke set
+
+a member of an `fn` parameter's signature is outside the invoke set, or the packed signature passes the invoke area: an fn value's parameters and result carry the boundary scalars, string, Bytes and Array[byte] only, packed within 512 bytes
+
+**Cause.** a closure the host calls runs through `rho_invoke`, which reads its arguments from the module's fixed invoke area — the kinds a host builds and reads through `rho_abi_alloc` alone (the scalars, string, Bytes, Array[byte]); a composite, a collection, a typed scalar array, a nested fn value, or a signature too wide to pack has no invoke-area spelling
+
+**Fix.** keep the callback's parameters and result to the invoke set (the scalars, string, Bytes, Array[byte]), or carry the richer shape in the closure's captures instead of its signature
+
+**Example message.**
+
+```text
+extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct Point { x: i32, y: i32 }
+extern "env" fn fire(cb: (Point) -> i32);
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:22: error[E0245]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
 ```
 
 <a id="E0900"></a>

@@ -124,8 +124,8 @@ describe("the rho_abi load gate", () => {
       }
       throw new Error("no section");
     })();
-    bumped[start + 2] = 4; // the abiMinor low byte
-    assert.deepEqual(readRhoAbiVersion(bumped), { major: RHO_ABI_MAJOR, minor: 4 });
+    bumped[start + 2] = RHO_ABI_MINOR + 1; // the abiMinor low byte: one past this runtime's own
+    assert.deepEqual(readRhoAbiVersion(bumped), { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR + 1 });
   });
 
   it("bytes with no section, or a hostile header, answer undefined — the gate only applies when the section is present", () => {

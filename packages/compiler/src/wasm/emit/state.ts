@@ -106,8 +106,22 @@ export function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-export const RUNTIME_DEF_COUNT = 94; // one entry per `runtimeDefs` entry (fixed runtime + the gc family + the memory statistics)
+export const RUNTIME_DEF_COUNT = 103; // one entry per `runtimeDefs` entry (fixed runtime + the gc family + the memory statistics + the closures-out trio)
 export let rtMap = new Int32Array(RUNTIME_DEF_COUNT).fill(-1);
+
+/**
+ * Grow `rtMap` past a hand-counted size: the def table is the truth, and a
+ * slice that appends helpers (the closures-out trio did) must not depend on
+ * the constant being re-counted — an out-of-bounds typed-array write is a
+ * silent no-op, which would leave the new ordinals permanently "excluded".
+ * The rebuild loop calls this with the def table's length before writing.
+ */
+export function ensureRtMap(length: number): void {
+  if (length <= rtMap.length) return;
+  const grown = new Int32Array(length + 16).fill(-1);
+  grown.set(rtMap);
+  rtMap = grown;
+}
 
 export function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -269,6 +283,16 @@ export let tailCallEmit = false;
  * on every non-threads build, which never meets the inline.
  */
 export let sharedRegionEmit = -1;
+/**
+ * The boundary region's base address (the closures-out slice — layout.ts's
+ * constants name its inhabitants): the invoke area `rho_invoke`'s
+ * trampolines read, the entry-context save stack the nested-entry law
+ * saves and restores, and the registration table's cells. Negative on
+ * every build whose surface carries no fn value — nothing meets the
+ * region. `emitWasm` reserves the block (the heap start bumps past it) and
+ * sets this before any body or prologue emits.
+ */
+export let boundaryRegionEmit = -1;
 
 /**
  * The static-closures build's immortal closure pool (`EmitOptions.staticClosures`):
@@ -364,6 +388,7 @@ export function setGlobalGcWorkTop(v: number): void { globalGcWorkTop = v; }
 export function setGlobalGcWorkCap(v: number): void { globalGcWorkCap = v; }
 export function setThreadsEmit(v: boolean): void { threadsEmit = v; }
 export function setSharedRegionEmit(v: number): void { sharedRegionEmit = v; }
+export function setBoundaryRegionEmit(v: number): void { boundaryRegionEmit = v; }
 export function setClosurePoolEmit(v: Map<IrInstr, number> | undefined): void { closurePoolEmit = v; }
 export function setPoolBaseEmit(v: number): void { poolBaseEmit = v; }
 export function setConstPoolEmit(v: Map<string, number> | undefined): void { constPoolEmit = v; }

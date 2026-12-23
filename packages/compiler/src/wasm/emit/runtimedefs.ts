@@ -11,6 +11,7 @@ import { emitFmtIntBody, emitRhoAllocStringBody, emitRhoBytesCmpBorrowBody, emit
 import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody, emitGcPushBody, emitGcResetBody, emitGcTrailerBody, emitGcWalkBody } from "./gc.js";
 import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBody, emitHtSlotLoad, emitRhoHashBody, emitRhoMapGetBody, emitRhoMapGetInlineBody, emitRhoMapHasBody, emitRhoMapRemoveBody, emitRhoMapSetBody, emitRhoSetAddBody, emitRhoSetHasBody, emitRhoSetRemoveBody } from "./hashtable.js";
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody, emitRhoAbiTableInsertBody, emitRhoAbiTableNewBody } from "../abiwrappers.js";
+import { emitClosureRegisterBody, emitJsReleaseBody, emitRhoInvokeBody } from "./boundaryfns.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
 import { emitRhoStatsAllocBody, emitRhoStatsAllocsBody, emitRhoStatsFreeBody, emitRhoStatsFreesBody, emitRhoStatsHighWaterBody, emitRhoStatsHistBody, emitRhoStatsLiveBytesBody, emitRhoStatsPagesBody } from "./stats.js";
 import { emitRhoAssertTemplateBody, emitRhoPanicDispatchBody, emitRhoPanicHookSetBody, emitRhoTrapBody, emitRhoTrapLeakedBody, emitRhoTrapReadBody } from "./traps.js";
@@ -255,6 +256,15 @@ export function buildRuntimeDefs() {
     // the wide twins assemble the one i64 the 8-byte value slot stores.
     ["rho_abi_table_new", [I, I], [I], true],
     ["rho_abi_table_insert", [I, I, I, I, I, I], [], false],
+    // The closures-out slice (ordinals 100..102, appended so the existing
+    // ordinals never move): the registration table's keep-alive, the host's
+    // release door, and the invoke dispatch. Included and exported exactly
+    // when a boundary signature carries an `fn` value (the hasFnBoundary
+    // scan in emitWasm seeds all three); see wasm/emit/boundaryfns.ts for
+    // the bodies and spec/abi.md chapter 5 for the crossing law.
+    ["__rho_closure_register", [I], [], false],
+    ["rho_js_release", [I], [I], true],
+    ["rho_invoke", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -903,6 +913,13 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     // through the same lazy map every boundary body reads.
     () => emitRhoAbiTableNewBody((name) => funcIndices.get(name)!),
     () => emitRhoAbiTableInsertBody((name) => funcIndices.get(name)!),
+    // The closures-out slice (ordinals 100..102, order-matched with the
+    // runtimeDefs entries above): the keep-alive, the release door, and the
+    // invoke dispatch (its one uniform call_indirect type interned at body
+    // build time, like the gc collector's hook type).
+    () => emitClosureRegisterBody((name) => funcIndices.get(name)!),
+    () => emitJsReleaseBody((name) => funcIndices.get(name)!),
+    () => emitRhoInvokeBody((params, results) => types.intern(params, results)),
   ];
   return fixedBodyEmitters;
 }
@@ -1033,6 +1050,9 @@ export const RUNTIME_DEPS: number[][] = [
   /* 97 __rho_panic_dispatch */ [], // one header load and the indirect dispatch, calls no fixed helper
   /* 98 rho_abi_table_new */ [20, 38], // rho_map_new (and the wide twin through its own seed) hands through; the tag guard reports through __rho_trap
   /* 99 rho_abi_table_insert */ [38], // the tag guard reports through __rho_trap; the borrowed insert family rides its own seed's calls chains
+  /* 100 __rho_closure_register */ [1, 5], // rho_dup (the table's reference) + rho_raw_alloc (the block's growth)
+  /* 101 rho_js_release */ [2], // rho_drop: the released row's reference dies through the ordinary walk
+  /* 102 rho_invoke */ [], // one call_indirect: the thunk's own body serves every dependency
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

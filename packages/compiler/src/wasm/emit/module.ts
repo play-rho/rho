@@ -2,7 +2,7 @@
 
 import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
 import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
-import { DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES, STR_CAP, STR_DATA } from "./layout.js";
+import { BOUNDARY_REGION_SIZE, DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES, STR_CAP, STR_DATA } from "./layout.js";
 import { EmitOptions, EmitReport, ReportFunction } from "./options.js";
 import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DROP_PUSH, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_STATS_ALLOC, FN_RHO_TRACE_PUSH, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
 import { FnPlan, planFunc } from "./plan.js";
@@ -21,7 +21,7 @@ import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, 
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, ensureRtMap, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setBoundaryRegionEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildFixArrayHelper, buildGroupArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
@@ -200,6 +200,30 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     setThreadsEmit(false);
     setSharedRegionEmit(-1);
   }
+  // The boundary region (the closures-out slice — layout.ts's constants):
+  // the invoke area, the entry-context save stack and the registration
+  // table's cells, one fixed zero-initialized block below the heap start.
+  // Reserved when the module's SURFACE could carry an fn value — scanned
+  // coarsely over every function here (reachability has not run yet); the
+  // precise kept-signature scan below decides the exports and the seeding.
+  // A pruned fn crossing leaves an unused immortal region below the heap,
+  // the counter region's own upper-bound law.
+  {
+    const fnSurface = module.funcs.some(
+      (fn) =>
+        (fn.extern !== undefined && fn.params.some((p) => p.type.kind === "fn")) ||
+        (fn.exported === true &&
+          (fn.params.some((p) => p.type.kind === "fn") ||
+            (fn.retType.kind === "fn"))),
+    );
+    if (fnSurface) {
+      const base = (heapStart + 7) & -8;
+      setBoundaryRegionEmit(base);
+      heapStart = base + BOUNDARY_REGION_SIZE;
+    } else {
+      setBoundaryRegionEmit(-1);
+    }
+  }
   setClosurePoolEmit(undefined);
   // The static-closures build's immortal closure pool
   // (`EmitOptions.staticClosures`): reserved here as an UPPER BOUND over
@@ -364,6 +388,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const rawTable: string[] = module.table ?? [];
   const reachable = new Set<string>();
   const reachWorklist: IrFunc[] = [];
+  // The closures-out boundary thunks (`bndry$<slot>`): hoisted bodies no IR
+  // call names — the module's `rho_invoke` dispatches to them through the
+  // registration pair the import handed the host — so the reachability walk
+  // roots them by name and the table-compaction keeps their slots whole.
+  // Whatever fn-kind crossing created them keeps them; a module whose fn
+  // extern was itself pruned carries none.
+  const boundaryThunks = new Set<string>(module.boundaryThunks ?? []);
+  for (const name of boundaryThunks) {
+    if (!allFuncs.has(name)) continue;
+    reachable.add(name);
+    reachWorklist.push(allFuncs.get(name)!);
+  }
   // The keep-reason graph the build report renders: for each discovered
   // function, the edge that FIRST discovered it — the root reason (the
   // program entry or a pub export) or the discovering parent plus the edge
@@ -544,10 +580,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `allocClosure` constants rewrite through `slotRemap` (an identity map when
   // nothing moved, left undefined so bodies emit unchanged).
   const referencedSlots = new Set<number>();
+  for (let slot = 0; slot < rawTable.length; slot++) {
+    if (boundaryThunks.has(rawTable[slot]!)) referencedSlots.add(slot);
+  }
   for (const fn of keptFuncs) {
     const stack: IrInstr[][] = [fn.body];
     while (stack.length > 0) {
       for (const instr of stack.pop()!) {
+        if (instr.k === "call" && instr.fnSlots !== undefined) {
+          for (const slot of instr.fnSlots) {
+            if (slot !== undefined) referencedSlots.add(slot);
+          }
+        }
         if (instr.k === "allocClosure") {
           referencedSlots.add(instr.fnSlot);
         } else if (instr.k === "allocDyn") {
@@ -913,6 +957,25 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // pulls `rho_alloc` in through RUNTIME_DEPS.
     called.add("rho_abi_alloc_obj");
   }
+  let hasFnBoundary = false;
+  for (const fn of keptExterns) {
+    if (fn.params.some((p) => p.type.kind === "fn")) {
+      hasFnBoundary = true;
+      break;
+    }
+  }
+  if (hasFnBoundary) {
+    // The closures-out slice (see wasm/emit/boundaryfns.ts): the keep-alive
+    // the crossing emits (`closureKeepAlive` lowers to
+    // `__rho_closure_register`), the host's release door and the invoke
+    // dispatch — the three specification exports the fn-kind signatures
+    // ride. The rich scan above already pulled the alloc/free pair for the
+    // invoke area's string parameters (the fn kind reads as a non-scalar
+    // boundary value there).
+    called.add("__rho_closure_register");
+    called.add("rho_js_release");
+    called.add("rho_invoke");
+  }
   if (hasTableBoundary) {
     // The table doors (see wasm/abiwrappers.ts): the fresh-table door and
     // the insert door, plus the borrowed insert family the insert door's
@@ -1217,6 +1280,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // body emitter and inlined call site resolves imports exactly like
   // defined functions. `rtMap` now holds the final indices either way.
   const usedFixed: number[] = [];
+  // The def table is the map's size truth (the growth guard in state.ts —
+  // an appended slice's ordinals must resolve without a re-count, and an
+  // out-of-bounds typed-array write would silently drop them).
+  ensureRtMap(runtimeDefs.length);
   runtimeDefs.forEach(([name], ord) => {
     if (called.has(name)) usedFixed.push(ord);
   });
@@ -1666,6 +1733,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     hasAnnotatedTypeFree,
     hasObjBoundary,
     hasTableBoundary,
+    hasFnBoundary,
     gcCollectEmit,
     heapReset: opts?.heapReset === true,
     coreProvider,

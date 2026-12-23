@@ -246,10 +246,22 @@ export function assembleExternImports(
   // heap pointers stay one i32 — so every existing module's import rows
   // are byte-identical; the inline-group extern (the canonical-flat wire)
   // is the shape that differs, speaking the member words the row records.
-  const paramBytesOf = (fn: IrFunc): { params: number[]; results: number[] } => ({
-    params: flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w as WasmVal)),
-    results: flattenWasmResults(fn.retType).map((w) => valTypeByte(w as WasmVal)),
-  });
+  const paramBytesOf = (fn: IrFunc): { params: number[]; results: number[] } => {
+    const params: number[] = [];
+    for (const p of fn.params) {
+      // An fn-typed parameter crosses as TWO i32 words — the boundary
+      // thunk's funcref-table slot, then the closure object pointer the
+      // registration table keeps alive (spec/abi.md chapter 5's fn kind).
+      // An optional extern never carries one (the checker refuses the
+      // shape), so the optional dispatch's own interning never meets it.
+      if (p.type.kind === "fn") {
+        params.push(ValType.I32, ValType.I32);
+        continue;
+      }
+      params.push(...flattenWasmParams([p.type]).map((w) => valTypeByte(w as WasmVal)));
+    }
+    return { params, results: flattenWasmResults(fn.retType).map((w) => valTypeByte(w as WasmVal)) };
+  };
   for (const fn of keptExterns) {
     const ext = fn.extern!;
     if (ext.optional !== undefined) continue;

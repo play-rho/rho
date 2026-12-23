@@ -369,6 +369,93 @@ refused at `pub fn` parameters/returns and `extern` signatures (the
 existing pin), and generic functions instantiated with a slice element
 refuse at the return-type law.
 
+## The closures-out surface (2026-12-23)
+
+The fn-value kind (rho_abi 1.4) is a new boundary surface, so this review
+extends over it before the piece lands: the callable a host receives for
+an `fn`-typed extern parameter, the module-side registration table that
+keeps its environment alive, the `rho_invoke` dispatch export, the
+`rho_js_release` door, and the callable's own invocation path (the glue's
+`__mkFn` machinery: validate, pack into the module's invoke area, enter,
+decode, release). One real hole was found and fixed; the rest of the
+surface held, with pins named below.
+
+**F8 — the callable validated-as-it-stored, and never released what it
+stored.** The first `__mkFn` draft interleaved argument validation with
+argument storing and freed nothing: a callable declared `(string, i32)`
+invoked with a valid string and a malformed integer allocated the string,
+then raised — stranding the allocation the refusal should never have
+made (the boundary's rejected-call law is "leaves nothing live") — and a
+VALID invocation's rich arguments were never released at all, so every
+callback firing with a string or buffer argument leaked one object per
+call (visible in `__rho_live_objects`, permanent for the instance's
+life). **Fixed** (in `packages/cli/src/glue.ts`, `__mkFn`): the callable
+now runs a two-pass invocation — pass one validates every argument
+(scalars and rich shapes alike) allocating nothing, pass two stores and
+enters `rho_invoke`, and the invoke's rich inputs release immediately
+after the call (they are transient inputs the closure borrows for the
+turn, the same law the export path's check-then-store ordering holds).
+The scalar range checks were audited against the export vocabulary while
+re-writing the pass — the first draft missed the i32 range bounds
+(`Number.isSafeInteger` alone accepts 2^31, which the wasm write would
+silently wrap); the boundary fuzzer's new fn leg caught it on seed 6
+before this review ran. Pinned by `tools/boundary-fuzz.test.mjs`'s
+fn-value leg (250 seeds: a malformed invocation raises TypeError naming
+`the callback` and the argument position with the export vocabulary's
+exact phrases, never a wasm trap, the live count unchanged; a valid
+invocation balances; canonical calls still answer exactly after the
+garbage) and by `packages/cli/test/web-closures.test.mjs` (release
+counting, idempotence, and the leak-free recorded-host shape).
+
+**The registration table is module-private state, and its growth is
+bounded by the module's own memory.** The table lives in the boundary
+region below the heap start — unreachable from the host except through
+the two specification exports — and grows through `rho_raw_alloc`
+doubling, never shrunk: a host that registers millions of callables
+grows the module's heap toward its own memory cap, and the growth is
+visible (`__rho_live_objects` counts every retained registration). Not a
+hole: the host asked for the callables. The release door answers the
+table's remaining count and is idempotent — a double release or a
+release of a never-registered environment is a no-op answering the same
+count, so a hostile or buggy host cannot drop a row it does not hold
+(pinned: web-closures "release answers the table's remaining entries
+and is idempotent").
+
+**`rho_invoke` with forged words is the raw-export trust class.** The
+dispatch export takes `(slot, env)` and `call_indirect`s through the
+module's own table; a host that calls it directly with arbitrary words
+meets the engine's table-index/signature containment for a bad slot and
+the wasm bounds checks for a bad pointer — the same containment every
+internal export already answers for, and the same accepted trust model
+(a host that bypasses the generated wrappers and calls raw exports with
+forged arguments has stepped outside the contract the glue is; risks 4
+and 6). The glue never exposes slot/env as properties — the callable
+object carries `release()` and nothing else, so the only route to a raw
+call is reading the module's exports directly.
+
+**The re-entrancy bound is named and enforced.** Host callbacks that
+re-enter (`cb` firing `run`, which fires `cb` again) save the entry
+context per depth on the boundary region's save stack and trap past the
+64-slot bound with the kind-4 record naming depth against the bound —
+the engine's bare stack is never the wall (the same record a budget
+overflow answers). The nested-entry law's pin drives five million
+non-tail recursion levels after nested entries and requires rho's kind-4
+record, not an engine stack exhaustion (`web-closures`, "the budget
+still bites after them"); the module answers normally after the trap.
+
+**The leak law holds across the fn kind.** Zero live objects after: the
+recorded-host acceptance shape (a callable fired across host turns, its
+boxed capture alive between firings, released at the end); release
+idempotence; two registrations of independent closures released
+independently; the typed convenience layer's callable with a rich
+extern call beside it; every fuzz seed's refusal and every canonical
+invocation. A host that never releases leaks its registrations by
+design — the leak is the retained closure, counted by
+`__rho_live_objects`, named in spec/abi.md chapter 5's crossing law, and
+this review records it as the intended shape rather than a hole: the
+module cannot know when the host is done with a callable, so the
+release is the host's explicit word.
+
 
 
 ## Accepted risks
@@ -450,10 +537,15 @@ mechanical contracts the row already named green stay green. The
 2026-12-19 re-verification extended the same standard over the slice-view
 surface: F7 is fixed and pinned, the depth-record shape dependence is
 accepted as risk 7 with its measurements, and the bounds/freeze/leak/shim
-claims carry fresh probe evidence. What would reopen it: a new boundary
-surface (a new shim, a new glue flavor, a new value kind), an ABI version
-bump, an engine-level change to how imports, traps or memory growth
-behave, or a change to the payload-slot sizing for value structs. (The
-depth-limit redesign this review named as a reopener — per-function frame
-budgets, an engine-agnostic stack guard — has since landed as the
-stack-budget check; risk 7's shape dependence is gone with it.)
+claims carry fresh probe evidence. The 2026-12-23 re-verification extended
+it again over the closures-out surface (the fn value kind, rho_abi 1.4):
+F8 is fixed and pinned, the raw-export trust class is accepted for
+`rho_invoke` with the same reasons as risks 4 and 6, and the
+registration/leak claims carry fresh probe evidence. What would reopen it:
+a new boundary surface (a new shim, a new glue flavor, a new value kind),
+an ABI version bump, an engine-level change to how imports, traps or
+memory growth behave, or a change to the payload-slot sizing for value
+structs. (The depth-limit redesign this review named as a reopener —
+per-function frame budgets, an engine-agnostic stack guard — has since
+landed as the stack-budget check; risk 7's shape dependence is gone with
+it.)

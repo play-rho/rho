@@ -192,6 +192,7 @@ import {
   isArrayValue,
   isCollectionValue,
   isObjectValue,
+  invokeSlotWidth,
   RHO_ARRAY_TS_TYPES,
   RHO_SCALAR_TS_TYPES,
   readRhoAbi,
@@ -464,6 +465,11 @@ function expectedOf(value: RhoAbiValueType): string {
   }
   if (value.kind === "string") return "a string";
   if (isArrayValue(value)) return arrayExpectedOf(value.kind);
+  if (value.kind === "fn") {
+    const parts = value.slots.map((slot, i) => `p${i}: ${expectedOf(slot.value)}`);
+    const ret = value.result === undefined ? "void" : expectedOf(value.result);
+    return `a function of (${parts.join(", ")}) => ${ret}`;
+  }
   return "a Uint8Array";
 }
 
@@ -736,6 +742,11 @@ function descNode(value: RhoAbiValueType): unknown {
   if (value.kind === "set") {
     return { k: "set", t: tableTagOf(value), x: descExpected(value), e: descNode(value.elem) };
   }
+  if (value.kind === "fn") {
+    // The fn kind: the callable the wrapper builds — no shape walk, the
+    // descriptor carries only the expected-phrase the refusals name.
+    return { k: "fn", x: descExpected(value) };
+  }
   return {
     k: "result",
     n: "Result",
@@ -825,6 +836,29 @@ function containsArrayValue(value: RhoAbiValueType): boolean {
  * rho_abi_alloc) or a bool cell (the JS boolean <-> wasm i32 conversion the
  * declarations spell). An extern with neither passes through untouched.
  */
+/**
+ * The invoke descriptor one fn-kind parameter carries into the generated
+ * `__mkFn` machinery: the invoke area's absolute address, the packed
+ * argument slots (offset, kind, scalar name, byte width) and the optional
+ * result slot — everything a callable needs to write the packed words,
+ * enter `rho_invoke` and decode the answer, spelled from the section's
+ * own fn record (the offsets are recorded, never re-derived).
+ */
+function fnDescLiteral(value: Extract<RhoAbiValueType, { kind: "fn" }>): string {
+  const slotRow = (slot: { offset: number; value: RhoAbiValueType }): string => {
+    const k = slot.value.kind;
+    const scalar = k === "scalar" ? JSON.stringify(slot.value.name ?? "") : "undefined";
+    const width = invokeSlotWidth(slot.value).width;
+    return `{ o: ${slot.offset}, k: ${JSON.stringify(k)}, s: ${scalar}, w: ${width} }`;
+  };
+  const slots = value.slots.map(slotRow).join(", ");
+  const result =
+    value.result !== undefined
+      ? slotRow({ offset: value.resultOffset ?? 0, value: value.result })
+      : "undefined";
+  return `{ area: ${value.area}, slots: [${slots}], r: ${result} }`;
+}
+
 function needsImportWrapper(imp: RhoAbiImport): boolean {
   const hasBool = (v: RhoAbiValueType | undefined): boolean =>
     v !== undefined && v.kind === "scalar" && v.name === "bool";
@@ -1191,6 +1225,11 @@ class CompositeTsTypes {
       // uncallable and never reaches the declarations, but the walk stays
       // total — spell the raw pointer law's row.
       return "number";
+    }
+    if (value.kind === "fn") {
+      // The callable the wrapper builds: the invoke-set parameters in
+      // order, the result (unit reads void) — rhoValueTsType's fn row.
+      return rhoValueTsType(value) ?? "unknown";
     }
     // result: the Err arm rides the module's error class, its payload the type arg.
     // (A parameter's Err arm is handed back as a value — the parameter side's
@@ -1968,6 +2007,20 @@ export function generateGlue(
   const hasProcExit = wasiFields.has("proc_exit");
   const hasFeatureProbes = abi.features.length > 0;
   const hasWrappedImports = [...importByKey.values()].some((imp) => needsImportWrapper(imp));
+  // The closures-out imports: any import whose signature carries an fn
+  // kind (the callable the host receives; the __mkFn machinery below).
+  const hasFnImports = [...importByKey.values()].some((imp) => imp.params.some((p) => p.kind === "fn"));
+  // The fn machinery's rich side: a callable whose slots or result carry a
+  // string/buffer (the invoke area's packed objects) — the codec and the
+  // alloc/free pair join for these alone, even with no other rich crossing.
+  const hasRichFnSlots = [...importByKey.values()].some((imp) =>
+    imp.params.some(
+      (p) =>
+        p.kind === "fn" &&
+        (p.slots.some((s) => s.value.kind !== "scalar") ||
+          (p.result !== undefined && p.result.kind !== "scalar")),
+    ),
+  );
   // The OPTIONAL externs: no wasm import exists for them — the
   // loader writes the provided pairs into the module's exported
   // `rho_optional` table after instantiation, and a JS function crosses the
@@ -1985,9 +2038,9 @@ export function generateGlue(
   const runtimeNames: string[] = [];
   if (hasWasiStreams || hasProcExit) runtimeNames.push("wasiStreams");
   runtimeNames.push("makeViews"); // the linear-memory view cache, always bound
-  if (hasWrappedImports) runtimeNames.push("makeImportCodec");
-  if (hasBuffers || hasTypeClasses) runtimeNames.push("isDetached");
-  if (hasBuffers || hasTypeClasses) runtimeNames.push("checkSpan"); // the reads' span law
+  if (hasWrappedImports || hasRichFnSlots) runtimeNames.push("makeImportCodec");
+  if (hasBuffers || hasTypeClasses || hasRichFnSlots) runtimeNames.push("isDetached");
+  if (hasBuffers || hasTypeClasses || hasRichFnSlots) runtimeNames.push("checkSpan"); // the reads' span law
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
   if (hasOptionalImports) runtimeNames.push("wasmBridgeFunction", "bridgeValType");
   if (opts?.debug !== undefined) runtimeNames.push("RhoRuntimeError");
@@ -2197,11 +2250,31 @@ export function generateGlue(
       if (!needsImportWrapper(imp)) continue;
       const key = JSON.stringify(`${imp.module}.${imp.name}`);
       const plainKey = `${imp.module}.${imp.name}`;
-      const args = imp.params.map((_, i) => `arg${i}`).join(", ");
+      // The RAW wasm arguments: an fn-typed parameter rides TWO i32 words at
+      // its position (the boundary thunk's table slot, then the closure
+      // object pointer), every other parameter one — the host calls the
+      // wrapper with the raw arity, the provided function receives the
+      // logical one.
+      const rawIndexOf: number[] = [];
+      let rawCount = 0;
+      for (const param of imp.params) {
+        rawIndexOf.push(rawCount);
+        rawCount += param.kind === "fn" ? 2 : 1;
+      }
+      const args = Array.from({ length: rawCount }, (_, i) => `arg${i}`).join(", ");
       emit(`    ${key}: (provided) => (${args}) => {`);
       const callArgs: string[] = [];
       imp.params.forEach((param, i) => {
-        const arg = `arg${i}`;
+        const arg = `arg${rawIndexOf[i]}`;
+        // An fn parameter: the callable built over the invoke door (the
+        // __mkFn machinery emitted beside the codec) — the descriptor's
+        // recorded area and offsets tell it where the packed words live.
+        if (param.kind === "fn") {
+          const desc = fnDescLiteral(param);
+          emit(`      const t${i} = __mkFn(${arg}, arg${rawIndexOf[i]! + 1}, ${desc});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
         if (param.kind === "scalar") {
           callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
           return;
@@ -2782,21 +2855,140 @@ export function generateGlue(
     emit("    return false;");
     emit("  };");
   }
-  if (hasBuffers || hasTypeClasses) {
+  if (hasBuffers || hasTypeClasses || hasRichFnSlots) {
     // The class surface releases its constructed values through the
     // boundary free, so the pair joins whenever a type class rides (the
     // emitter exports `rho_abi_free` for every module with annotated
-    // types — see module.ts's exported-types boundary law).
+    // types — see module.ts's exported-types boundary law). The fn
+    // machinery's rich invoke slots ride the same pair (a callable's
+    // string argument is a module allocation the callable releases).
     emit("  const ALLOC = M.rho_abi_alloc;");
     emit("  const FREE = M.rho_abi_free;");
     emit("  const ENC = new TextEncoder();");
     emit("  const DEC = new TextDecoder(); // non-fatal: invalid UTF-8 reads as U+FFFD");
-    if (hasWrappedImports) {
+    if (hasWrappedImports || hasRichFnSlots) {
       emit("  // The runtime import codec the WRAP wrappers ride: the rich halves of");
       emit("  // the extern boundary (decode a string/buffer parameter out, validate");
       emit("  // and store a rich result through rho_abi_alloc) written once there.");
       emit("  const __codec = makeImportCodec({ views: V, alloc: ALLOC, enc: ENC });");
     }
+    emit("");
+  }
+  if (hasFnImports) {
+    // The closures-out machinery (spec/abi.md chapter 5's fn kind): one
+    // factory per glue, building the callable an fn-kind parameter hands
+    // the host. The callable writes its arguments into the module's invoke
+    // area at the record's offsets (rich arguments stored through the
+    // module's own allocator), enters rho_invoke with the registration
+    // pair the import handed over, and decodes the answer at the recorded
+    // result offset — freeing the module-owned object it read. The
+    // callable carries release() (drops the registration now) and rides a
+    // FinalizationRegistry (the drop-everything fallback).
+    emit("  const __fnRegistry = new FinalizationRegistry((env) => { try { M.rho_js_release(env); } catch {} });");
+    emit("  const __mkFn = (slot, env, d) => {");
+    emit("    const cb = (...args) => {");
+    emit("      const { view: dv } = V();");
+    emit("      // Pass 1 — validate everything, allocate nothing: the boundary's");
+    emit("      // rejected-call law (a refusal leaves no object stranded, nothing");
+    emit("      // crossed). Rich arguments type-check here too; their stores re-");
+    emit("      // validate in pass 2 before the first byte moves.");
+    emit("      for (let i = 0; i < d.slots.length; i++) {");
+    emit("        const s = d.slots[i];");
+    emit("        const v = args[i];");
+    emit(`        if (s.k === "string") {`);
+    emit(`          if (typeof v !== "string") fail("the callback", "argument " + i, "a string");`);
+    emit(`          if (ENC.encode(v).length > ${MAX_BYTES}) fail("the callback", "argument " + i, "a string of at most ${MAX_BYTES} bytes");`);
+    emit("          continue;");
+    emit("        }");
+    emit(`        if (s.k === "bytes" || s.k === "array-byte") {`);
+    emit(`          if (!(v instanceof Uint8Array)) fail("the callback", "argument " + i, "a Uint8Array");`);
+    emit(`          if (v.length > ${MAX_BYTES}) fail("the callback", "argument " + i, "a Uint8Array of at most ${MAX_BYTES} " + (s.k === "array-byte" ? "elements" : "bytes"));`);
+    emit(`          if (v.byteLength === 0 && isDetached(v)) fail("the callback", "argument " + i, "a live Uint8Array (one over a detached ArrayBuffer is refused)");`);
+    emit("          continue;");
+    emit("        }");
+    emit("        switch (s.s) {");
+    emit(`          case "i32":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < -2147483648 || v > 2147483647) fail("the callback", "argument " + i, "an i32 (integer in [-2147483648, 2147483647])");`);
+    emit("            break;");
+    emit(`          case "i64":`);
+    emit(`            if (typeof v !== "bigint" && !(typeof v === "number" && Number.isSafeInteger(v))) fail("the callback", "argument " + i, "an i64 (bigint, or a safe integer number)");`);
+    emit("            break;");
+    emit(`          case "u64":`);
+    emit(`            if (typeof v !== "bigint" && !(typeof v === "number" && Number.isSafeInteger(v))) fail("the callback", "argument " + i, "a u64 (bigint in [0, 18446744073709551615], or a safe integer number)");`);
+    emit("            break;");
+    emit(`          case "f32":`);
+    emit(`            if (typeof v !== "number") fail("the callback", "argument " + i, "a number");`);
+    emit("            break;");
+    emit(`          case "f64":`);
+    emit(`            if (typeof v !== "number") fail("the callback", "argument " + i, "a number");`);
+    emit("            break;");
+    emit(`          case "bool":`);
+    emit(`            if (typeof v !== "boolean") fail("the callback", "argument " + i, "a boolean");`);
+    emit("            break;");
+    emit(`          case "byte":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < 0 || v > 255) fail("the callback", "argument " + i, "a byte (integer in [0, 255])");`);
+    emit("            break;");
+    emit(`          case "u32":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < 0 || v > 4294967295) fail("the callback", "argument " + i, "a u32 (integer in [0, 4294967295])");`);
+    emit("            break;");
+    emit(`          case "u16":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < 0 || v > 65535) fail("the callback", "argument " + i, "a u16 (integer in [0, 65535])");`);
+    emit("            break;");
+    emit(`          case "i8":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < -128 || v > 127) fail("the callback", "argument " + i, "an i8 (integer in [-128, 127])");`);
+    emit("            break;");
+    emit(`          case "i16":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < -32768 || v > 32767) fail("the callback", "argument " + i, "an i16 (integer in [-32768, 32767])");`);
+    emit("            break;");
+    emit(`          case "char":`);
+    emit(`            if (!Number.isSafeInteger(v) || v < 0 || v > 1114111 || (v >= 0xd800 && v <= 0xdfff)) fail("the callback", "argument " + i, "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)");`);
+    emit("            break;");
+    emit("          default:");
+    emit(`            throw new TypeError("the callback: argument " + i + " carries kind " + s.k + ", outside the invoke set");`);
+    emit("        }");
+    emit("      }");
+    emit("      // Pass 2 — store (rich arguments allocate here), then enter.");
+    emit("      const rich = [];");
+    emit("      for (let i = 0; i < d.slots.length; i++) {");
+    emit("        const s = d.slots[i];");
+    emit("        const v = args[i];");
+    emit("        const at = d.area + s.o;");
+    emit(`        if (s.k === "string") { const p = __codec.storeString("the callback's argument " + i, v); dv.setUint32(at, p, true); if (p !== 0) rich.push(p); continue; }`);
+    emit(`        if (s.k === "bytes" || s.k === "array-byte") { const p = __codec.storeBytes("the callback's argument " + i, v, s.k); dv.setUint32(at, p, true); if (p !== 0) rich.push(p); continue; }`);
+    emit("        switch (s.s) {");
+    emit(`          case "i32": dv.setInt32(at, v, true); break;`);
+    emit(`          case "i64": dv.setBigInt64(at, BigInt(v), true); break;`);
+    emit(`          case "u64": dv.setBigUint64(at, BigInt.asUintN(64, BigInt(v)), true); break;`);
+    emit(`          case "f32": dv.setFloat32(at, v, true); break;`);
+    emit(`          case "f64": dv.setFloat64(at, v, true); break;`);
+    emit(`          case "bool": dv.setInt32(at, v ? 1 : 0, true); break;`);
+    emit(`          case "byte": case "u32": case "u16": case "char": dv.setUint32(at, v, true); break;`);
+    emit(`          case "i8": case "i16": dv.setInt32(at, v, true); break;`);
+    emit("        }");
+    emit("      }");
+    emit("      rho_invoke(slot, env);");
+    emit("      // The packed rich arguments were the invoke's transient inputs:");
+    emit("      // the closure borrowed them for the call, so they release now —");
+    emit("      // parameters balance across the boundary, nothing stays live.");
+    emit("      for (let i = 0; i < rich.length; i++) FREE(rich[i]);");
+    emit("      if (d.r === undefined) return;");
+    emit("      const ro = d.area + d.r.o;");
+    emit(`      if (d.r.k === "string") { const p = dv.getUint32(ro, true); const t = __codec.readString("the callback's result", p); FREE(p); return t; }`);
+    emit(`      if (d.r.k === "bytes" || d.r.k === "array-byte") { const p = dv.getUint32(ro, true); const b = __codec.readBytes("the callback's result", p); FREE(p); return b; }`);
+    emit("      switch (d.r.s) {");
+    emit(`        case "i64": return dv.getBigInt64(ro, true);`);
+    emit(`        case "u64": return dv.getBigUint64(ro, true);`);
+    emit(`        case "f32": return dv.getFloat32(ro, true);`);
+    emit(`        case "f64": return dv.getFloat64(ro, true);`);
+    emit(`        case "bool": return dv.getInt32(ro, true) !== 0;`);
+    emit(`        case "u32": case "u16": case "byte": case "char": return dv.getUint32(ro, true);`);
+    emit("        default: return dv.getInt32(ro, true);");
+    emit("      }");
+    emit("    };");
+    emit("    cb.release = () => { __fnRegistry.unregister(cb); return rho_js_release(env); };");
+    emit("    __fnRegistry.register(cb, env, cb);");
+    emit("    return cb;");
+    emit("  };");
     emit("");
   }
   if (hasViews) {

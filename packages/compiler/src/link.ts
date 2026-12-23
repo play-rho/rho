@@ -72,6 +72,15 @@ export function structuralSpelling(value: RhoAbiValueType): string {
   switch (value.kind) {
     case "scalar":
       return `s(${value.name ?? ""})`;
+    case "fn":
+      return (
+        "f([" +
+        value.slots.map((s) => `${s.offset}=${structuralSpelling(s.value)}`).join(",") +
+        (value.result !== undefined
+          ? ` r@${value.resultOffset}=${structuralSpelling(value.result)}`
+          : "") +
+        "])"
+      );
     case "string":
       return "string";
     case "bytes":
