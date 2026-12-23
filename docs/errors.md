@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0243 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0244` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0244 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the real-time allocation law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0245` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1700,31 +1700,11 @@ a name whose declarations all carry a `cfg(target(…))` selection keeps no arm 
 **Cause.** every declaration of the name is selected by a target (`#[cfg(target(browser))]`, `#[cfg(not(target(node)))]`), and none selects under the build's own target — the manifest's `[host].target` names it — so the name has no compiled body at all; silently building an empty arm group would leave every use of the name the dropped-variant error and the program unable to say which target its build failed to serve
 
 **Fix.** add an unconditional fallback declaration of the name, or an arm for the build's target (the message names both the arms the source spells and the target this build compiled for)
-### E0240 — comptime-eval
-
-`E0240` · type checker · the comptime evaluation law
-
-a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function), a reached construct the evaluator does not carry, an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's `[build.comptime]` steps or call-depth ceiling), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert)
-
-**Cause.** the comptime prefix evaluates a pure function at compile time under a stated budget: the callee is a function this compile holds the source of, everything it reaches stays inside that world (no externs — the binary-package law — no I/O, no clocks), its arguments are the constant-expression family (literals, constants declared before it, the arithmetic over them), its computation runs on the language's pure data and control flow (locals, arrays, structs, tuples, enums, if/match/while/for, and the carried pure builtins), and every failure the runtime would trap on refuses instead — a constant has no runtime to trap in. Comptime constants evaluate in declaration order, so a callee reads only constants declared before its own
-
-**Fix.** spell the callee as a plain function whose body this compile carries, keep its computation pure and inside the budgets (raise [build.comptime] max-steps or max-depth when the computation is genuinely large), pass only compile-time argument values, and replace the constructs the evaluator does not carry (closures, fn values, slices, `?`, maps and sets, string templates, variadic gathers) with the carried spellings; a call whose body is an extern or a binary package's function cannot evaluate — compute the value in source, or keep the call at runtime
-### E0241 — binary-dependency-link
-
-`E0241` · type checker, project driver · binary dependency link surfaces
-
-a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship
-
-**Cause.** a binary dependency offers its surface only through its own `rho_abi` section's link record — the doors it shipped, each keyed by a signature content hash — and only the instantiations its rho.toml listed under `[lib.instantiate]` exist as doors; a module without the record is not a linkable package, and a call whose instantiation was never listed has no door to bind
-
-**Fix.** rebuild the dependency with `rho build --lib` (a linked package always ships the section and the record), or — for a generic call — depend on the package's sources so the instantiation compiles into your program, or ask its owner to list the instantiation under `[lib.instantiate]` in its rho.toml and rebuild
 
 **Example message.**
 
 ```text
 no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
-comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
-the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1740,19 +1720,69 @@ fn main() -> i32 { readConfig() }
 ```
 
 ```text
-main.rho:2:4: error[E0241]: no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
+main.rho:2:4: error[E0239]: no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
+```
+
+<a id="E0240"></a>
+
+### E0240 — comptime-eval
+
+`E0240` · type checker · the comptime evaluation law
+
+a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function), a reached construct the evaluator does not carry, an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's `[build.comptime]` steps or call-depth ceiling), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert)
+
+**Cause.** the comptime prefix evaluates a pure function at compile time under a stated budget: the callee is a function this compile holds the source of, everything it reaches stays inside that world (no externs — the binary-package law — no I/O, no clocks), its arguments are the constant-expression family (literals, constants declared before it, the arithmetic over them), its computation runs on the language's pure data and control flow (locals, arrays, structs, tuples, enums, if/match/while/for, and the carried pure builtins), and every failure the runtime would trap on refuses instead — a constant has no runtime to trap in. Comptime constants evaluate in declaration order, so a callee reads only constants declared before its own
+
+**Fix.** spell the callee as a plain function whose body this compile carries, keep its computation pure and inside the budgets (raise [build.comptime] max-steps or max-depth when the computation is genuinely large), pass only compile-time argument values, and replace the constructs the evaluator does not carry (closures, fn values, slices, `?`, maps and sets, string templates, variadic gathers) with the carried spellings; a call whose body is an extern or a binary package's function cannot evaluate — compute the value in source, or keep the call at runtime
+
+**Example message.**
+
+```text
+comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
 extern "rho_clock" fn now() -> f64;
 const T: f64 = comptime now();
-import "image";
 fn main() -> i32 { 0 }
 ```
 
 ```text
 main.rho:2:25: error[E0240]: comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
-main.rho:1:1: error[E0241]: the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
 ```
 
 <a id="E0241"></a>
+
+### E0241 — binary-dependency-link
+
+`E0241` · type checker, project driver · binary dependency link surfaces
+
+a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship
+
+**Cause.** a binary dependency offers its surface only through its own `rho_abi` section's link record — the doors it shipped, each keyed by a signature content hash — and only the instantiations its rho.toml listed under `[lib.instantiate]` exist as doors; a module without the record is not a linkable package, and a call whose instantiation was never listed has no door to bind
+
+**Fix.** rebuild the dependency with `rho build --lib` (a linked package always ships the section and the record), or — for a generic call — depend on the package's sources so the instantiation compiles into your program, or ask its owner to list the instantiation under `[lib.instantiate]` in its rho.toml and rebuild
+
+**Example message.**
+
+```text
+the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+import "image";
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:1: error[E0241]: the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
+```
+
+<a id="E0242"></a>
 
 ### E0242 — lib-instantiate-key
 
@@ -1780,7 +1810,7 @@ fn main() -> i32 { 0 }
 main.rho:1:1: error[E0242]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
 ```
 
-<a id="E0242"></a>
+<a id="E0243"></a>
 
 ### E0243 — link-door-boundary
 
@@ -1808,6 +1838,45 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:1:1: error[E0243]: the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
+```
+
+<a id="E0244"></a>
+
+### E0244 — real-time-allocation
+
+`E0244` · type checker · the real-time allocation law
+
+a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function
+
+**Cause.** `#[real_time]` states the audio-callback law: the audio thread runs the marked function against a deadline budget, and one allocation (or one buffer growth, or one linear-memory growth) can blow it — so the checker proves the whole transitive call graph allocation-free: every function's body is walked once for the direct heap shapes and the direct call edges (the same resolution records the lowering reads — the escape pass and the alloc-log's site table answer the same question from the IR side), dirtiness flows backwards along the edges in one bounded fixpoint, and the first site in source order that reaches an allocation is the refusal, located at that call and naming the allocating callee and the hops that reach it. An indirect call (a fn value, a dyn dispatch) refuses: the callee is a runtime choice no static proof can cover. An extern refuses: the host side is outside the proof. A clean cycle converges — recursion among allocation-free functions passes
+
+**Fix.** make the refused callee allocate nothing (compute into preallocated buffers, return raw words, spell callbacks as named functions instead of closures), or drop the #[real_time] mark from the function that legitimately allocates — a mark that states a law the body cannot keep is the compiler's to refuse, not the reviewer's to catch
+
+**Example message.**
+
+```text
+#[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn build() -> i32 {
+  let mut xs: Array[i32] = Array.new();
+  xs.push(1);
+  xs[0]
+}
+#[real_time]
+fn pull() -> i32 {
+  build()
+}
+fn main() -> i32 {
+  0
+}
+```
+
+```text
+main.rho:8:3: error[E0244]: #[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
 ```
 
 <a id="E0900"></a>

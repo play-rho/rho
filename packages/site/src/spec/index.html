@@ -2635,10 +2635,14 @@ fn main() -&gt; i32 {
               does not carry, an impure builtin, a
               <code>[build.comptime]</code> budget exceeded, or a trap
               the compile-time world has no runtime for — each refusal
-              naming the offending function or site)), and
+              naming the offending function or site)),
               naming the setting), E0241 the binary dependency link
               family, E0242 the <code>[lib.instantiate]</code> instantiation
-              list family, E0243 the link door boundary family), and
+              list family, E0243 the link door boundary family, and E0244
+              the real-time allocation law family (a <code>#[real_time]</code>
+              function whose body — or something its call graph reaches —
+              allocates or grows; the refusal sits at the first allocating
+              call and names the callee)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2999,6 +3003,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the link door boundary</td>
                   <td>a <code>[lib.instantiate]</code> key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0244</code></th>
+                  <td>type checker</td>
+                  <td>the real-time allocation law</td>
+                  <td>a <code>#[real_time]</code> function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a <code>dyn</code> box, a string template or concatenation, a <code>?</code> propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

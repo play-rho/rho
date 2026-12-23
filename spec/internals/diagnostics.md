@@ -89,9 +89,12 @@ The allocation policy:
   not ship), E0242 the `[lib.instantiate]` instantiation list family (a key
   that is not an instantiation spelling of the package — not `item[T]`,
   naming no generic function, the wrong arity, or an unresolvable type
-  argument), and E0243 the link door boundary family (an instantiation whose
+  argument), E0243 the link door boundary family (an instantiation whose
   signature leaves the flat boundary set the two modules' shared-heap call
-  hands over raw)), and the next
+  hands over raw), and E0244 the real-time allocation law family (a
+  `#[real_time]` function whose body — or something its call graph reaches —
+  allocates or grows: the refusal sits at the first allocating call and
+  names the callee)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -169,6 +172,7 @@ The allocation policy:
 | `E0241` | type checker, project driver | binary dependency link surfaces | a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable `rho_abi` section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship, so no door answers the call; rebuild the dependency with `rho build --lib`, depend on its sources, or ask its owner to list the instantiation |
 | `E0242` | type checker | `[lib.instantiate]` instantiation lists | a `[lib.instantiate]` key that is not an instantiation spelling of the package — not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its `$name` link door, so anything else has no door to write |
 | `E0243` | type checker | the link door boundary | a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling |
+| `E0244` | type checker | the real-time allocation law | a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it |
 
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
