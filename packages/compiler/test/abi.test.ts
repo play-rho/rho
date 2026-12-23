@@ -13,6 +13,8 @@ import {
   compileProject,
   RHO_ABI_MAJOR,
   RHO_ABI_MINOR,
+  RHO_CORE_MAJOR,
+  RHO_CORE_MINOR,
   ABI_RECORD,
   ABI_VALUE_KIND_CODES,
   RHO_SCALAR_TS_TYPES,
@@ -374,7 +376,7 @@ describe("abi: readRhoAbi over a real module", () => {
 
   it("carries the ABI version and the compiler version string", () => {
     assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
-    assert.deepEqual(abi.coreVersion, { major: 1, minor: 0 });
+    assert.deepEqual(abi.coreVersion, { major: RHO_CORE_MAJOR, minor: RHO_CORE_MINOR });
     assert.equal(abi.buildId, "");
     assert.equal(abi.compilerVersion, "9.9.9-test");
   });
