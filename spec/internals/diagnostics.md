@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0243` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0244` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the conversion impls (From, TryFrom) family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -88,23 +88,15 @@ The allocation policy:
   not ship), E0242 the `[lib.instantiate]` instantiation list family (a key
   that is not an instantiation spelling of the package — not `item[T]`,
   naming no generic function, the wrong arity, or an unresolvable type
-  argument), and E0243 the link door boundary family (an instantiation whose
+  argument), E0243 the link door boundary family (an instantiation whose
   signature leaves the flat boundary set the two modules' shared-heap call
-  hands over raw)), and the next
-  checker family takes the next number after the highest allocated one (the
-  a type parameter, an ext method shadowing the type's own), and E0238
-  the host surface's wasi-tier gate (the manifest's `[host] wasi` key names
-  the WASI preview1 tiers the build's host offers, and every need whose tier
-  the setting withholds — a `print` under `none`, an fs-tier extern
-  declaration under `streams`, a status-returning `main`'s `proc_exit`
-  wrapper under `none` — refuses at its site, naming the setting), E0244
-  the const-generic-argument family (a `const` parameter or argument breaking
-  the const-generic law: a const parameter over a non-scalar type, a
-  non-constant in a const-argument slot, a constant of the wrong family or out
-  of the declared width, a constant division by zero), and the
-  next checker family takes the next number after the highest allocated one (the
-  designed-not-shipped sections reserve their refusal codes in their own
-  text — design text, not allocations).
+  hands over raw), E0244 the const-generic-argument family (a `const`
+  parameter or argument breaking the const-generic law: a const parameter
+  over a non-scalar type, a non-constant in a const-argument slot, a constant
+  of the wrong family or out of the declared width, a constant division by
+  zero), and the next checker family takes the next number after the highest
+  allocated one (the designed-not-shipped sections reserve their refusal
+  codes in their own text — design text, not allocations).
 - Rule for extension: a new rule takes a new family code (the next free number of
   its phase's block); a code is never reused; a message joins an existing code
   only when the fix is identical; and the registry entry lands in the commit
