@@ -1364,6 +1364,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **std/math's exact-op family reads subnormal operands whole** — the
+  coverage audit's new battery (std/tests/math_round.rho, the RoundMode
+  law table in printed form, riding
+  `tools/std-tests-fmt-parse.test.mjs`'s std/math block) exposed three
+  frame bugs the family's own reference tests shared and so never saw.
+  The shared decode (`decodeAbs`) handed a subnormal's significand out
+  with the raw -1074 exponent while every consumer reconstructs the
+  value as `sig * 2^(e - 52)` — 52 binary scales small — so
+  `divRound` folded exact representable quotients to zero
+  (`divRound(3e-323, 2.0)` answered `0.0`; the true 3 quanta are
+  representable), hid the half-quantum ties from the nearest modes, and
+  `sqrtRound`'s walk answered roots 2^26 times small
+  (`sqrtRound(5e-324)` answered 2^-563; the true root is 2^-537) or
+  ~2^-35 relative off. The decode now returns -1022 (the frame's own
+  convention); `divRound`'s pre-division alignment doubles `sb` until it
+  passes `sa` (a subnormal denominator can sit far below one doubling's
+  reach — a mixed normal-over-subnormal pair once answered garbage
+  `1.9990234375` for the exact 2^52); and `sqrtRound` normalizes the
+  significand to full width before the walk (a small k starves the cut's
+  54 significant bits). The JS references in
+  `tools/std-tests-fmt-parse.test.mjs` rebase the same way — their
+  `scale` was taken before their own subnormal rebase and `refSqrtRound`
+  walked the raw width, so the "exact reference" agreed with the bug it
+  was judging — and the corner tables gain the discriminators (the
+  destroyed exact quotient, the odd-parity half-quantum tie, the mixed
+  pair, 1e-320's root pinned on `Math.sqrt`'s own bits). The doc
+  examples' printed claims that had drifted (divRound's Zero-mode line,
+  fma's composed-form value) re-read the real outputs.
 - **the complexity survey's second pass fixes two more quadratic compile
   paths** — the post-merge acquittal walk (the real-time proof, the
   atomics/MPMC/cancellation row, the SIMD twins, the pass widenings, the

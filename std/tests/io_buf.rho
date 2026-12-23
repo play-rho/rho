@@ -1,0 +1,94 @@
+// std/io buffered adapters test driver: BufWriter's staging law — small
+// writes stay in the buffer (the inner sink sees nothing until the 4 KiB
+// cap or a flush), a write answers the full count it staged, an explicit
+// flush pushes what is staged and repeats harmlessly when nothing is,
+// the auto-drain fires exactly at the cap and carries everything staged
+// so far, and a sink that takes nothing refuses with the position named
+// (the drain's Io(at) law, answered again on the next flush with the
+// staged bytes still held). JS asserts the exact lines and recomputes
+// the ramp bytes with its own oracle.
+import "../hex";
+import "../io";
+
+// A sink that takes nothing: every write answers zero — the drain loop's
+// no-progress refusal lives for exactly this shape. The pad field is the
+// unit's own stateless-struct spelling (Discard's), keeping the
+// fieldless-struct lint quiet.
+struct DeadSink {
+  pad: i32,
+}
+
+fn deadSink() -> DeadSink {
+  DeadSink { pad: 0 }
+}
+
+impl io.Writer for DeadSink {
+  fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
+    Result.Ok(0)
+  }
+}
+
+fn show(e: io.IoError) -> string {
+  "${io.errMsg(e)}@${io.errPos(e)}"
+}
+
+fn main() -> i32 {
+  // The staging law: writes accumulate, the sink stays empty until a
+  // flush, and each write answers the full count it accepted.
+  let sink1 = io.bytesWriter();
+  let inner: dyn io.Writer = sink1;
+  let mut w = io.bufWriter(inner);
+  let _ = w.write("ab".intoBytes());
+  let _ = w.write("cde".intoBytes());
+  println("staged=${sink1.intoBytes().len()}");
+  match w.flush() {
+    Result.Ok(_) => println("flush1=ok ${sink1.intoBytes().len()}"),
+    Result.Err(e) => println("flush1=BAD ${show(e)}"),
+  }
+  // A flush with nothing staged answers ok and moves nothing.
+  match w.flush() {
+    Result.Ok(_) => println("flush2=ok ${sink1.intoBytes().len()}"),
+    Result.Err(e) => println("flush2=BAD ${show(e)}"),
+  }
+  // Writes after a flush stage afresh; the sink moves only on the next
+  // flush.
+  let _ = w.write("f".intoBytes());
+  println("staged2=${sink1.intoBytes().len()}");
+  let _ = w.flush();
+  println("flushed2=${sink1.intoBytes().len()} " + hex.encode(sink1.intoBytes(), false));
+
+  // The auto-drain: the write that reaches the 4 KiB cap pushes
+  // everything staged so far (the earlier small bytes included), then
+  // stages afresh; the sink moves only at the cap or on a flush.
+  let sink2 = io.bytesWriter();
+  let inner2: dyn io.Writer = sink2;
+  let mut w2 = io.bufWriter(inner2);
+  let _ = w2.write("xy".intoBytes());
+  let mut ramp = Bytes.new();
+  let mut i = 0;
+  while i < 4095 {
+    ramp.push(i % 251);
+    i += 1;
+  }
+  let _ = w2.write(ramp);
+  println("cap=${sink2.intoBytes().len()}");
+  let _ = w2.write("z".intoBytes());
+  println("post=${sink2.intoBytes().len()}");
+  let _ = w2.flush();
+  println("tail=${sink2.intoBytes().len()} b0=${sink2.intoBytes()[0]} b1=${sink2.intoBytes()[1]} bk=${sink2.intoBytes()[4096]} bend=${sink2.intoBytes()[4097]}");
+
+  // The no-progress refusal: a sink that takes nothing refuses the
+  // flush with the position named, and the staged bytes stay for the
+  // next attempt (which refuses at the same position again).
+  let mut w3 = io.bufWriter(deadSink());
+  let _ = w3.write("gone".intoBytes());
+  match w3.flush() {
+    Result.Err(e) => println("dead=${show(e)}"),
+    Result.Ok(_) => println("dead=BAD"),
+  }
+  match w3.flush() {
+    Result.Err(e) => println("dead2=${show(e)}"),
+    Result.Ok(_) => println("dead2=BAD"),
+  }
+  0
+}

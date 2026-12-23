@@ -56,8 +56,7 @@
       "js_ms": 8.06,
       "wasmtime_ms": 16.23,
       "ratio_js": 1.41,
-      "bytes": 11122,
-      "bytes_note": "re-recorded 2026-12-24 with the current toolchain: the module grew 8,873 -> 11,122 bytes across master's landings since the record's date (the fixed-runtime additions the ABI's invoke-area and boundary machinery carried ride every module's emission), and the 1.25x size budget checked it red before this re-record; timing fields untouched (the walls-retake sidecar refreshes those, not this field)",
+      "bytes": 11207,
       "churn_guard": {
         "min": 11.379917000000034,
         "reMin": 8.987500000000068,

@@ -106,6 +106,7 @@ import {
   DIAGNOSTIC_CODES,
   Diagnostic,
   EmitOptions,
+  IrModule,
   ProjectCompileResult,
   ProjectModuleInfo,
   ProjectOptions,
@@ -121,7 +122,7 @@ import {
 } from "@play-rho/compiler";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
-import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
+import { rhoCachedProjectCompile, rhoSourcesUnderRoot, type TypeTagRecord } from "./cache.js";
 import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
 import { manifestTextOf, writeStandaloneDeclarations, type StandaloneDeclarationsOptions } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
@@ -2066,6 +2067,48 @@ function unitsToModules(units: Array<{ path: string; base: number; source: strin
     imports: [],
     ast: undefined as never,
   })) as unknown as ProjectModuleInfo[];
+}
+
+/**
+ * The leak report's naming rows off a compile's IR: every struct, enum and
+ * closure tag with the name the report prints, and the structs' drop-hook
+ * flag (the `[Drop]` mark). This is the whole surface the run's leak report
+ * reads off `result.ir` — a cached run's hit has no compile to read, so the
+ * cache record carries exactly these rows beside the bytes.
+ */
+function leakTypeTags(ir: IrModule | undefined): TypeTagRecord[] {
+  if (ir === undefined) return [];
+  return [
+    ...ir.structs.map((s) => ({
+      kind: "struct" as const,
+      tag: s.typeId,
+      name: s.name,
+      ...(s.dropFunc !== undefined ? { drop: true } : {}),
+    })),
+    ...ir.enums.map((e) => ({ kind: "enum" as const, tag: e.typeId, name: e.name })),
+    ...(ir.closures ?? []).map((c) => ({ kind: "closure" as const, tag: c.typeId, name: "closure" })),
+  ];
+}
+
+/**
+ * The IR stub a cache hit answers the leak report's reads with, rebuilt from
+ * the record's naming rows. Only the two readers' tables are carried (see
+ * `leakTypeTags`); the rest of the IR is compile-time-only and no reader
+ * past the run's compile touches it.
+ */
+function tagsToIr(tags: TypeTagRecord[]): IrModule {
+  return {
+    structs: tags
+      .filter((row) => row.kind === "struct")
+      .map((row) => ({ kind: "struct", name: row.name, typeId: row.tag, ...(row.drop === true ? { dropFunc: "" } : {}) })),
+    enums: tags
+      .filter((row) => row.kind === "enum")
+      .map((row) => ({ kind: "enum", name: row.name, typeId: row.tag })),
+    closures: tags
+      .filter((row) => row.kind === "closure")
+      .map((row) => ({ kind: "closure", typeId: row.tag, captures: [], size: 0 })),
+    funcs: [],
+  } as unknown as IrModule;
 }
 
 /**
@@ -5843,6 +5886,12 @@ async function runCommand(): Promise<void> {
           manifestPath: manifest.filePath,
           manifestText: manifestTextOf(manifest.filePath),
           mode: "build",
+          // The module identity the compile records (the trap source name)
+          // and the optimization level: both change the emitted bytes and
+          // both must move the key (the entry spelling rides the manifest's
+          // hash too, but the key spells what the compile reads).
+          modulePath: manifest.entry,
+          opt: overrides.opt,
           build: buildOpts,
           ...(enabledUnitFeatures(manifest, featureOverride) !== undefined
             ? { features: enabledUnitFeatures(manifest, featureOverride)!.enabled }
@@ -5996,7 +6045,13 @@ async function runCommand(): Promise<void> {
           source,
           manifestPath: fileManifestPath,
           manifestText: manifestTextOf(fileManifestPath),
-          mode: "build",          build: buildOpts,
+          mode: "build",
+          // The path as typed is the module identity here (no manifest entry
+          // normalizes it), and `--opt` rides beside the resolved options:
+          // both change the emitted bytes, so both move the key.
+          modulePath: input,
+          opt: overrides.opt,
+          build: buildOpts,
           ...(fileUnitFeatures !== undefined ? { features: fileUnitFeatures.enabled } : {}),
           compile: () => {
             const project = runStandalone();
@@ -6197,8 +6252,8 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", "--features", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", "--no-cache", "--features", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --no-cache, --features <a,b>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
       ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", "--features", ...COMPILE_VALUE_FLAGS],
       false,
       true,
@@ -6307,6 +6362,16 @@ async function runCommand(): Promise<void> {
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values, multiValues);
     const featureOverride = featuresFlagValue(values);
+    // The shared compile cache serves a plain run's compile (the same law
+    // the build paths keep): identity inputs — source, manifest, mode,
+    // module identity, `--opt`, the resolved build options — hash into the
+    // key, the recorded import closure re-hashes on every lookup, and a hit
+    // answers the bytes the compile would have. Three shapes stay outside
+    // it: `--report` (the instrumented build is the report's own product),
+    // `--no-cache` (the debugging escape hatch: compile fresh, touch no
+    // entry), and a link build (a binary dependency's current bytes are the
+    // compile's input, and the key does not hash dependency wasm).
+    const runUseCache = !flags.has("--no-cache");
     // `--build-info` prints the module's build identity — the `rho_abi`
     // section's v9 field — and exits without running: a source or project
     // input compiles with the resolved options (the manifest's
@@ -6368,8 +6433,77 @@ async function runCommand(): Promise<void> {
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const projectCompileStart = Date.now();
-      project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
-      logStep(`compiled the project in ${Date.now() - projectCompileStart} ms`);
+      // The cache bypasses: a reporting run always compiles (the report is
+      // the instrumented build's own product), --no-cache always does, and
+      // so does a link build — the dependency's current wasm bytes are the
+      // compile's input, and the key does not hash dependency wasm.
+      const runBinaryDeps =
+        resolveBinaryDeps(manifest).length > 0 || manifest.linkSeparate.length > 0;
+      if (wantRunReport || !runUseCache || runBinaryDeps) {
+        project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
+        logStep(`compiled the project in ${Date.now() - projectCompileStart} ms`);
+      } else {
+        // The plain run rides the shared cache beside the manifest, the same
+        // law the build arm keeps: a hit answers the bytes the compile would
+        // have. The entry records only a diagnostics-free compile — a
+        // successful compile with warnings prints them on every invocation,
+        // and a hit carries none, so a warning-bearing compile is never
+        // recorded (the compile answers the run, the memoization is skipped).
+        let freshProject: ProjectCompileResult | undefined;
+        const entryAbs = resolve(manifest.dir, manifest.entry);
+        const outcome = rhoCachedProjectCompile({
+          file: entryAbs,
+          source: readSource(displayPath(withManifestErrors(() => entryPath(manifest)))),
+          manifestPath: manifest.filePath,
+          manifestText: manifestTextOf(manifest.filePath),
+          mode: "run",
+          modulePath: manifest.entry,
+          opt: overrides.opt,
+          build: buildOpts,
+          compile: () => {
+            const fresh = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
+            freshProject = fresh;
+            return {
+              ok: true,
+              wasm: fresh.result.wasm,
+              modules: fresh.modules,
+              typeTags: leakTypeTags(fresh.result.ir),
+              ...(fresh.result.diagnostics.length > 0 ? { noStore: true } : {}),
+            };
+          },
+        });
+        if (!outcome.ok) {
+          // compileManifestEntry exits on every failure itself; the cache's
+          // ok:false spelling is unreachable here, spelled for the type.
+          console.error("error: the project run answered no module");
+          process.exit(1);
+        }
+        if (outcome.hit === false && freshProject !== undefined && freshProject.result.ok) {
+          // A miss keeps the compile's own result — the composite, the IR
+          // and the diagnostics are the genuine article, nothing fabricated.
+          project = freshProject;
+        } else {
+          // A hit rebuilds what the run reads off the compile: the composite
+          // source (the units in load order, root first, one newline between
+          // neighbors — the text the hit just re-read and re-hashed) for the
+          // trap reports, and the naming tables' stub for the leak report.
+          project = {
+            result: {
+              ok: true,
+              wasm: outcome.wasm,
+              diagnostics: [],
+              ...(outcome.typeTags !== undefined ? { ir: tagsToIr(outcome.typeTags) } : {}),
+            },
+            composite: outcome.units.map((unit) => unit.source).join("\n"),
+            modules: unitsToModules(outcome.units),
+          };
+        }
+        logStep(
+          outcome.hit
+            ? `served the project's compile from the cache in ${Date.now() - projectCompileStart} ms`
+            : `compiled the project in ${Date.now() - projectCompileStart} ms`,
+        );
+      }
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
       const out = buildArtifactPath(manifest);
@@ -6395,6 +6529,12 @@ async function runCommand(): Promise<void> {
           );
           process.exit(USAGE_EXIT);
         }
+      }
+      if (flags.has("--no-cache")) {
+        console.error(
+          `error: --no-cache applies to a compile — '${displayPath(input)}' is already compiled, and nothing runs through the cache`,
+        );
+        process.exit(USAGE_EXIT);
       }
       const bytes = readModuleBytes(input);
       gatePrebuiltModule(input, bytes);
@@ -6450,37 +6590,113 @@ async function runCommand(): Promise<void> {
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const source = readSource(input);
       const runFileCompileStart = Date.now();
-      project = stdRefusalGuard(() =>
-        compileProject(source, {
-          path: resolve(process.cwd(), input).split(sep).join("/"),
-          // File mode honors the manifest's `std = false` the same way the
-          // project commands do: the builtin steps aside and a std import
-          // names the key that removed it.
-          resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
-          // File mode honors the manifest's `[host]` table the same way:
-          // the wasi setting gates the module's WASI needs at their sites.
-          build:
-            fileManifest?.host.wasi !== undefined
-              ? { ...runBuildOpts, host: fileManifest.host }
-              : runBuildOpts,
-          ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
-          // The scopes: the file's project when a manifest sits above it, the
-          // builtin-std single-file shape otherwise.
-          scopes: runScopes,
-          // The std/dependency unit names, for the forgotten-import diagnostic.
-          dependencyUnits: dependencyUnitsFor(runScopes),
-          ...(runFileUnitFeatures !== undefined ? { unitFeatures: runFileUnitFeatures } : {}),
-        }),
-      );
-      logStep(`compiled ${input} in ${Date.now() - runFileCompileStart} ms`);
-      const result = project.result;
-      if (result.diagnostics.length > 0) {
-        printProjectDiagnostics(result.diagnostics, project.modules, input);
+      const runFileCompile = (): ProjectCompileResult =>
+        stdRefusalGuard(() =>
+          compileProject(source, {
+            path: resolve(process.cwd(), input).split(sep).join("/"),
+            // File mode honors the manifest's `std = false` the same way the
+            // project commands do: the builtin steps aside and a std import
+            // names the key that removed it.
+            resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+            // File mode honors the manifest's `[host]` table the same way:
+            // the wasi setting gates the module's WASI needs at their sites.
+            build:
+              fileManifest?.host.wasi !== undefined
+                ? { ...runBuildOpts, host: fileManifest.host }
+                : runBuildOpts,
+            ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
+            // The scopes: the file's project when a manifest sits above it, the
+            // builtin-std single-file shape otherwise.
+            scopes: runScopes,
+            // The std/dependency unit names, for the forgotten-import diagnostic.
+            dependencyUnits: dependencyUnitsFor(runScopes),
+            ...(runFileUnitFeatures !== undefined ? { unitFeatures: runFileUnitFeatures } : {}),
+          }),
+        );
+      if (wantRunReport || !runUseCache) {
+        // A reporting run always compiles (the report is the instrumented
+        // build's own product); --no-cache always does, touching no entry.
+        project = runFileCompile();
+        logStep(`compiled ${input} in ${Date.now() - runFileCompileStart} ms`);
+        const result = project.result;
+        if (result.diagnostics.length > 0) {
+          printProjectDiagnostics(result.diagnostics, project.modules, input);
+        }
+        if (!result.ok || !result.wasm) {
+          process.exit(1);
+        }
+      } else {
+        // The plain run rides the shared cache beside the file (or the
+        // manifest above it), the same law the build arm keeps: a hit
+        // answers the bytes the compile would have. The entry records only
+        // a diagnostics-free compile — the run prints a warning-bearing
+        // success's diagnostics on every invocation, and a hit carries
+        // none, so a warning-bearing compile is never recorded.
+        let freshProject: ProjectCompileResult | undefined;
+        const outcome = rhoCachedProjectCompile({
+          file: resolve(process.cwd(), input),
+          source,
+          manifestPath: fileManifestPath,
+          manifestText: manifestTextOf(fileManifestPath),
+          mode: "run",
+          modulePath: resolve(process.cwd(), input).split(sep).join("/"),
+          opt: overrides.opt,
+          build: runBuildOpts,
+          compile: () => {
+            const fresh = runFileCompile();
+            const result = fresh.result;
+            if (result.diagnostics.length > 0) {
+              printProjectDiagnostics(result.diagnostics, fresh.modules, input);
+            }
+            // A failed compile exits HERE, with the compiler's own words —
+            // the standalone runner's failure contract, which the cache's
+            // ok:false spelling below only ever spells for the type.
+            if (!result.ok || result.wasm === undefined) {
+              process.exit(1);
+            }
+            freshProject = fresh;
+            return {
+              ok: true,
+              wasm: result.wasm,
+              modules: fresh.modules,
+              typeTags: leakTypeTags(result.ir),
+              ...(result.diagnostics.length > 0 ? { noStore: true } : {}),
+            };
+          },
+        });
+        if (!outcome.ok) {
+          // The standalone runner exits on every failure itself; the cache's
+          // ok:false spelling is unreachable here, spelled for the type.
+          console.error("error: the file run answered no module");
+          process.exit(1);
+        }
+        if (outcome.hit === false && freshProject !== undefined && freshProject.result.ok) {
+          // A miss keeps the compile's own result — the composite, the IR
+          // and the diagnostics are the genuine article, nothing fabricated.
+          project = freshProject;
+        } else {
+          // A hit rebuilds what the run reads off the compile: the composite
+          // source (the units in load order, root first, one newline between
+          // neighbors — the text the hit just re-read and re-hashed) for the
+          // trap reports, and the naming tables' stub for the leak report.
+          project = {
+            result: {
+              ok: true,
+              wasm: outcome.wasm,
+              diagnostics: [],
+              ...(outcome.typeTags !== undefined ? { ir: tagsToIr(outcome.typeTags) } : {}),
+            },
+            composite: outcome.units.map((unit) => unit.source).join("\n"),
+            modules: unitsToModules(outcome.units),
+          };
+        }
+        logStep(
+          outcome.hit
+            ? `served ${input}'s compile from the cache in ${Date.now() - runFileCompileStart} ms`
+            : `compiled ${input} in ${Date.now() - runFileCompileStart} ms`,
+        );
       }
-      if (!result.ok || !result.wasm) {
-        process.exit(1);
-      }
-      wasm = result.wasm;
+      wasm = project.result.wasm!;
       label = input;
     }
 

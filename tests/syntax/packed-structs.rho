@@ -1,4 +1,4 @@
-// title: packed structs — the #[repr(packed)] layout law, sizeOf/alignOf/offsetOf, the zero-copy views, and the 16-bit float storage types
+// title: packed structs — #[repr(packed)], the zero-copy views, and the f16/bf16 storage types
 
 import "std/test";
 
@@ -17,47 +17,92 @@ struct Hdr {
   c: u32,
 }
 
+#[repr(packed)]
+struct Rec {
+  tag: byte,
+  half: f16,
+  other: bf16,
+}
+
+const VERTEX_SIZE: i32 = sizeOf(Vertex);
+
 fn main() -> i32 {
   let s = test.suiteNew();
 
-  // The layout law: the packed byte total, alignment 1, the offsets
-  // running from 0 with no header and no padding.
+  // The layout is the compiler's promise: the fields in declaration order,
+  // byte-packed, no padding, align 1.
   let s = test.eqI32(s, "sizeOf answers the packed byte total", 12, sizeOf(Vertex));
-  let s = test.eqI32(s, "alignOf answers 1 for a packed struct", 1, alignOf(Vertex));
-  let s = test.eqI32(s, "offsetOf runs the packed offsets", 8, offsetOf(Vertex, "u"));
-  let s = test.eqI32(s, "offsetOf answers each field's packed offset", 4, offsetOf(Vertex, "y"));
+  let s = test.eqI32(s, "alignOf answers 1", 1, alignOf(Vertex));
+  let s = test.eqI32(s, "offsetOf answers the packed offsets", 8, offsetOf(Vertex, "u"));
+  let s = test.eqI32(s, "offsetOf reads the last field", 10, offsetOf(Vertex, "v"));
+  let s = test.eqI32(s, "the constants fold inside a const initializer", 12, VERTEX_SIZE);
 
-  // A packed struct is a value: stored, copied and written like the value
-  // structs chapter spells, only the memory placement packs.
-  let mut a = Hdr { a: 2, b: 513, c: 100 };
-  let b = a;
-  let s = test.eqI32(s, "a packed struct copies by value", 513, b.b);
-  a.c = 100000;
-  let s = test.eqI32(s, "a packed struct's field writes in place", 100000, a.c as i32);
-  let s = test.eqI32(s, "the copy kept its own fields", 100, b.c as i32);
+  // A packed value stores, copies and writes like the value struct chapter
+  // spells — only the memory placement packs.
+  let a = Vertex { x: 1.5, y: -2.0, u: 40000, v: 7 };
+  let mut b = a;
+  b.u = 3;
+  b.x = 0.25;
+  let s = test.eqBool(s, "a copy is field-wise and independent", true, a.u == 40000 && a.x == 1.5);
+  let s = test.eqBool(
+    s,
+    "the copy carries its own fields",
+    true,
+    b.u == 3 && b.x == 0.25 && b.v == 7,
+  );
 
-  // The zero-copy view: field access reads and writes the packed fields
-  // at the compile-time offsets, byte-exact against the buffer.
-  let hdr = b"\x02\x01\x02\x64\x00\x00\x00\xFF\xAB\xCD";
-  let view = Hdr.view(hdr, 0);
-  let s = test.eqI32(s, "a view reads byte fields", 2, view.a);
-  let s = test.eqI32(s, "a view reads little-endian u16", 513, view.b);
-  let s = test.eqI32(s, "a view reads little-endian u32", 100, view.c as i32);
-  let mut writer = view;
-  writer.b = 513;
-  writer.c = 100000;
-  let s = test.eqI32(s, "a view write lands in the bytes", 513, writer.b as i32);
-  let s = test.eqI32(s, "the u32 write lands little-endian", 160, hdr.get(3));
-  let s = test.eqI32(s, "the byte past the field keeps its own value", 255, hdr.get(7));
+  // A fixed array over a packed element stores at the packed stride.
+  let mut pair: [Vertex; 2] = [a, a];
+  pair[1].v = 9;
+  let s = test.eqBool(
+    s,
+    "a fixed array's elements sit at the packed stride",
+    true,
+    pair[0].v == 7 && pair[1].v == 9 && pair[1].u == 40000,
+  );
 
-  // The 16-bit float storage types: storage and conversion only, the
-  // 16-bit pattern riding an i32 word through toBits/fromBits.
-  let s = test.eqI32(s, "fromBits takes the 16-bit pattern", 15360, f16.fromBits(0x3C00).toBits());
-  let s = test.eqF64(s, "toF32 widens exactly", 1.0, f16.fromBits(0x3C00).toF32());
-  let s = test.eqF64(s, "toF32 widens 1.5 exactly", 1.5, f16.fromBits(0x3E00).toF32());
-  let s = test.eqI32(s, "fromF32 rounds to the 16-bit pattern", 15872, f16.fromF32(1.5).toBits());
-  let s = test.eqI32(s, "the pattern round-trips", 14336, f16.fromF32(0.5).toBits());
-  let s = test.eqI32(s, "bf16 carries its own width", 16384, bf16.fromF32(2.0).toBits());
+  // The zero-copy view: field access reads and writes the packed bytes at
+  // the compile-time offsets; creation moves the Bytes binding, the
+  // observing reads stay legal.
+  let mut hdr = b"\x02\x01\x02\x64\x00\x00\x00\xFF\xAB\xCD";
+  let v = Hdr.view(hdr, 0);
+  let s = test.eqI32(s, "a view reads its fields at the packed offsets", 2, v.a);
+  let s = test.eqI32(s, "an unaligned u16 loads byte-exact", 513, v.b as i32);
+  let s = test.eqI32(s, "an unaligned u32 loads byte-exact", 100, v.c as i32);
+  let mut v = v;
+  v.b = 513;
+  v.c = 100000;
+  let s = test.eqI32(s, "a view's write reads back through the view", 100000, v.c as i32);
+  let s = test.eqI32(s, "the write lands in the bytes little-endian", 160, hdr.get(3));
+  let s = test.eqI32(s, "the written word's high byte rides too", 134, hdr.get(4));
+  let s = test.eqI32(s, "the untouched neighbor keeps its byte", 171, hdr.get(8));
+
+  // f16 and bf16: storage-only scalars riding the two-byte slots.
+  let s = test.eqI32(s, "fromF32 rounds to the 16-bit pattern", 0x3800, f16.fromF32(0.5).toBits());
+  let s = test.eqBool(s, "toF32 widens exactly", true, f16.fromBits(0x3C00).toF32() == 1.0);
+  let s = test.eqI32(
+    s,
+    "bf16 carries the f32 word's high half",
+    0x3F00,
+    bf16.fromF32(0.5).toBits(),
+  );
+  let mut xs: Array[f16] = [];
+  xs.push(f16.fromBits(0x0400));
+  xs.push(f16.fromF32(-0.5));
+  let s = test.eqI32(s, "the half slots hold their patterns", 0xB800, xs[1].toBits());
+  let s = test.eqI32(s, "the array answers its length", 2, xs.len());
+
+  // A packed struct's f16/bf16 fields are two-byte members at their packed
+  // offsets — size 5, align 1, no padding.
+  let s = test.eqI32(s, "the half members pack tight", 5, sizeOf(Rec));
+  let s = test.eqI32(s, "the half member sits one byte in", 1, offsetOf(Rec, "half"));
+  let mut r = Rec { tag: 7, half: f16.fromF32(1.5), other: bf16.fromBits(0xC000) };
+  let s = test.eqBool(s, "a half field reads back through toF32", true, r.half.toF32() == 1.5);
+  let s = test.eqI32(s, "a bf16 field keeps its pattern", 0xC000, r.other.toBits());
+  r.half = f16.fromF32(-0.5);
+  r.other = bf16.fromF32(2.0);
+  let s = test.eqI32(s, "the half fields write through", 0x4000, r.other.toBits());
+  let s = test.eqI32(s, "the byte neighbor keeps its value", 7, r.tag);
 
   println(test.report(s));
   test.exitCode(s)

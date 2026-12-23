@@ -456,13 +456,110 @@ fn payloadTypes() -> Bytes {
   record(p, 4, pool);
   let mut et = Bytes.new();
   leb(et, 2);
-  // Each row carries its FACE byte beside the pool id (abi 1.5): 0 the
-  // value face, 1 the handle face with its method table behind it. Both
-  // rows spell the value face.
   leb(et, 0);
   et.push(0);
   leb(et, 1);
   et.push(0);
+  record(p, 5, et);
+  record(p, 6, zero);
+  record(p, 7, zero);
+  p
+}
+
+/// The struct node body the handle-face fixtures' pool carries:
+/// struct Pixel { x: i32 @12, on: bool @16 }.
+fn pixelNode() -> Bytes {
+  let mut n0 = Bytes.new();
+  n0.push(4);
+  nameBytes(n0, "Pixel");
+  leb(n0, 20);
+  leb(n0, 16);
+  leb(n0, 2);
+  nameBytes(n0, "x");
+  leb(n0, 12);
+  scalarValue(n0, "i32");
+  nameBytes(n0, "on");
+  leb(n0, 16);
+  scalarValue(n0, "bool");
+  n0
+}
+
+/// The payload whose one exported-type row carries the handle face
+/// (abi 1.5): the face byte 1, then the method table — one name per
+/// method, each naming the wasm export whose row spells the method whole
+/// (`Pixel.bump`).
+fn payloadHandleFace() -> Bytes {
+  let mut p = Bytes.new();
+  prologue(p, 1, 0, 1, 0);
+  record(p, 1, identityBody(""));
+  let zero = zeroBody();
+  record(p, 2, zero);
+  record(p, 3, zero);
+  let mut pool = Bytes.new();
+  leb(pool, 1);
+  poolNode(pool, pixelNode());
+  record(p, 4, pool);
+  let mut et = Bytes.new();
+  leb(et, 1);
+  leb(et, 0);
+  et.push(1);
+  leb(et, 1);
+  nameBytes(et, "bump");
+  record(p, 5, et);
+  let mut ex = Bytes.new();
+  leb(ex, 1);
+  nameBytes(ex, "Pixel.bump");
+  ex.push(0);
+  leb(ex, 0);
+  ex.push(0);
+  record(p, 6, ex);
+  record(p, 7, zeroBody());
+  p
+}
+
+/// The payload whose one exported-type row carries a face byte that is
+/// neither the value face nor the handle face: the row alphabet is frozen
+/// at this ABI major, so the reader refuses.
+fn payloadFaceUnknown() -> Bytes {
+  let mut p = Bytes.new();
+  prologue(p, 1, 0, 1, 0);
+  record(p, 1, identityBody(""));
+  let zero = zeroBody();
+  record(p, 2, zero);
+  record(p, 3, zero);
+  let mut pool = Bytes.new();
+  leb(pool, 1);
+  poolNode(pool, pixelNode());
+  record(p, 4, pool);
+  let mut et = Bytes.new();
+  leb(et, 1);
+  leb(et, 0);
+  et.push(2);
+  record(p, 5, et);
+  record(p, 6, zero);
+  record(p, 7, zero);
+  p
+}
+
+/// The payload whose handle face names a method the section's export table
+/// does not carry: the record's pairing law refuses.
+fn payloadHandleMissing() -> Bytes {
+  let mut p = Bytes.new();
+  prologue(p, 1, 0, 1, 0);
+  record(p, 1, identityBody(""));
+  let zero = zeroBody();
+  record(p, 2, zero);
+  record(p, 3, zero);
+  let mut pool = Bytes.new();
+  leb(pool, 1);
+  poolNode(pool, pixelNode());
+  record(p, 4, pool);
+  let mut et = Bytes.new();
+  leb(et, 1);
+  leb(et, 0);
+  et.push(1);
+  leb(et, 1);
+  nameBytes(et, "gone");
   record(p, 5, et);
   record(p, 6, zero);
   record(p, 7, zero);
@@ -884,6 +981,7 @@ fn main() -> i32 {
   match wasm.readAbi(typed) {
     Option.Some(abi) => {
       s.eqI32("types: count", 2, abi.types.len());
+      s.eqI32("types: no handle faces", 0, abi.handles.len());
       s.eqI32("pool: five records", 5, abi.values.len());
       s.eqI32("types: the struct is pool row 2", 2, abi.types[0]);
       s.eqI32("types: the enum is pool row 4", 4, abi.types[1]);
@@ -907,6 +1005,32 @@ fn main() -> i32 {
       s.eqI32("types: the section must read", 0, 1);
     },
   }
+
+  // The handle face (1.5): the row's face byte 1 carries the method table,
+  // and every method name pairs with the export row spelled whole.
+  let faced = moduleHeader();
+  section(faced, "rho_abi", payloadHandleFace());
+  match wasm.readAbi(faced) {
+    Option.Some(abi) => {
+      s.eqI32("handle face: types", 1, abi.types.len());
+      s.eqI32("handle face: one face", 1, abi.handles.len());
+      s.eqI32("handle face: the face's type row", abi.types[0], abi.handles[0].typeIndex);
+      s.eqI32("handle face: methods", 1, abi.handles[0].methods.len());
+      s.eqStr("handle face: method", "bump", abi.handles[0].methods[0]);
+    },
+    Option.None => {
+      s.eqI32("handle face: the section must read", 0, 1);
+    },
+  }
+  // The row's face byte refuses anything but the two faces.
+  let badface = moduleHeader();
+  section(badface, "rho_abi", payloadFaceUnknown());
+  s.eqI32("face byte 2 refused", 1, refused(badface));
+  // The handle face's pairing law: a method name whose export row the
+  // section does not carry refuses.
+  let orphan = moduleHeader();
+  section(orphan, "rho_abi", payloadHandleMissing());
+  s.eqI32("handle face without its export row refused", 1, refused(orphan));
 
   // The walk steps over non-custom sections and names every custom one.
   let noisy = moduleHeader();
