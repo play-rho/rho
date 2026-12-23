@@ -279,6 +279,18 @@
             differently from the scalar left-to-right order, so code that needs the exact scalar
             order keeps the scalar loop.
           </p>
+          <p>
+            The std library rides the same law at the routine level: the hot routines'
+            accelerated arms (<code>audio/dsp</code>'s FIR <code>convolve</code>,
+            <code>audio/audio</code>'s <code>resample</code>, <code>graphics/image</code>'s BT.601
+            converts) stand beside their scalar twins under <code>#[cfg(simd)]</code>, and a pair
+            lands only when both arms agree bit for bit on every input — the FIR keeps the scalar
+            walk's own tap order over a zero-padded signal, the resampler carries each frame's
+            chain lane for lane, the integer converts wrap identically in any association. A walk
+            whose SIMD shape would reassociate or scatter — a dependency chain one sample deep, a
+            gather no window load spans — stays scalar: the library refuses it. A build without the
+            <code>simd</code> feature runs the bit-identical scalar twin.
+          </p>
           <figure class="code-card" data-inline data-expect="6" data-name="simd-f32x4.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
