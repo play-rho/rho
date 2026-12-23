@@ -8,6 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the documentation sync** — the planning documents take the tree they
+  describe. The roadmap's stage sections keep only what has landed and
+  point at todo.md for what remains (the nine per-stage "Remaining" lists
+  retired): Stage 7 states the landed real-time law, threads tier, SIMD
+  tier, exception-handling tier and the engine matrix instead of "Not
+  landed"; Stage 8 states `@rho-libs/web`'s extern groups and the protocol
+  kit instead of "none of the host bindings exist yet"; Stage 2 states the
+  boundary kinds that landed (tuples, heap-element collections, handles,
+  closures out, `#[export]` classes, the throws extern, the worker export,
+  `RhoError`); Stage 10 states source maps (`rho build --sourcemap`);
+  section 7's decision table keeps only the open rows. `spec/1.0-target.md`
+  takes the module law's two shapes and marks out only what is actually
+  out (`async` syntax, the `#[derive]` pin, DWARF); `spec/versions.md`
+  states the ABI pair the compiler declares and names todo.md's open
+  items; `spec/reference/types.md`'s slices section stops calling landed
+  slice returns out of scope; `spec/style.md`'s allocation block
+  regenerates to the registry's live rows (E0252 / W0215, the next codes
+  named); `spec/internals/abi.md` states the vite plugin's std law after
+  the `stdRoot` removal; and `docs/ecosystem.md` is new — every
+  `@play-rho` and `@rho-libs` package's Goal, Depends on, Shape and
+  Acceptance law, restating the catalog the tests pin. The freshness pins
+  ride in the errors-page pattern: `tools/roadmap.test.mjs` ties the
+  roadmap's landed sentences to their anchors and versions.md's two living
+  numbers (the ABI pair against the compiler source, the item list against
+  todo.md's headings), and `tools/preambles.test.mjs` gains the float
+  literal fit law's pin (the four named spellings answering through the
+  real pipeline, the fit judged at the literal's own precision). Also
+  healed on the way: the syntax inventory's duplicate packed-structs entry
+  the reconciliations both grew.
+
 - **`#[export(worker)]`, the long-export mark** (declaration polish,
   item 84's slice 2) — an exported `pub fn` marked worker (or
   `#[export("jsName", worker)]`) answers the call with a `Promise`: the

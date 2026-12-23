@@ -25,8 +25,7 @@ Revision 2026-12-22 — the production plan. The planning documents
 site plan) were audited against the tree; every gap they name that is in
 scope for a production-ready 0.1.0 is a numbered item here (57 onward),
 ordered by the Order section at the end. The roadmap's "Remaining" lists
-retire into this file (item 123) and the roadmap keeps only what has
-landed. The standard every item is judged against: a language a team can
+retired into this file and the roadmap keeps only what has landed. The standard every item is judged against: a language a team can
 use in production.
 
 Working rules for every item:
@@ -223,50 +222,6 @@ per-commit artifact, and the Firefox cells land in
 `engine-startup-<commit>` artifact and the Firefox row's cells published
 into `docs/engine-matrix.md`.
 
-### 123. The documentation sync
-
-**Why.** The planning documents contradict the tree and each other:
-roadmap Stage 7 says "Not landed" of threads and "none of the host
-bindings exist yet" of five bindings, and lists source maps and DWARF as
-remaining after the Debugging decision; `spec/1.0-target.md` says "a file
-is a module" and excludes attributes that landed; `spec/versions.md`
-says "todo.md, items 1–16"; `types.md` calls slice phase 2 out of scope
-and shows it landed; `style.md`'s diagnostic table stops at E0213; the
-std README and `spec/internals/abi.md` describe the pre-package and
-pre-`stdRoot`-removal shapes.
-
-**Change.** One pass, one commit per document: the roadmap's §3–§11
-describe what has landed and point here for what remains (its
-"Remaining" lists retire into this file); `1.0-target.md` takes the module
-law of `spec/reference/modules.md` and the attribute grammar;
-`versions.md` names this file's current items; the reference's stale
-sentences, `style.md`'s table, the std README and `internals/abi.md`
-regenerate or update; an ecosystem document
-(`docs/ecosystem.md`) states each package's Goal, Depends on, Shape and
-Acceptance law; `AGENTS.md` keeps the map and moves the measurement and
-wall-pin detail to `docs/development.md`; the migration guide and the
-"why is my module slow or large" walkthrough follow the build report's
-why-analyzer (`rho build --report=why:<symbol>`, landed).
-Of the four spec preambles, three are pinned by
-`tools/preambles.test.mjs` — defined behavior, the determinism law and
-the string-building rule — and the fourth, the float literal fit law's
-sentence, is in place beside the law it states
-(`spec/reference/types.md`, the float literals' bullet); its freshness
-pin lands with this item's pass.
-A freshness pin (the kind the errors page already has) ties each
-document's "landed/not landed" sentences to the tree where a test can.
-The pointer law of this file's header is enforced here for the documents
-this item touches (item 124 sweeps the rest of the tree): an "item NN"
-citation is replaced by the spec section that states the law, the
-decisions table above moves into `spec/charter.md` and the reference
-chapters, and the census test of item 124 keeps every document, comment
-and tool free of todo citations.
-
-**Acceptance.** `git grep` for the stale sentences is empty; the
-errors-page-style freshness pin covers the roadmap's landed statements;
-the ecosystem document names every package; the site's spec pages
-regenerate.
-
 ### 124. The cleanup pass — no work records, no dead comments, no compatibility code
 
 **Why.** The tree carries its own history. Work records sit in comments and
@@ -436,8 +391,8 @@ zero; the only lever is publishing).
 ## Settled questions — the spec holds the law, not this file
 
 Do not reopen these without new evidence; each is stated in the spec, and
-the pointer is here only until item 123 has verified every one of them is
-(the ones that are not are that item's first task):
+the pointer is here only until every row has been verified against the
+spec it names:
 
 - `char` is a Unicode scalar compared and printed by code point;
   `string.len()` counts bytes, `charsCount()` counts scalars; `charAt(i)`
@@ -785,6 +740,5 @@ Wave 3 — the language
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
-  118 CI matrix · 120 LSP degrade ·
-  123's document pass
+  118 CI matrix · 120 LSP degrade
 ```

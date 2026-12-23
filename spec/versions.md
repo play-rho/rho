@@ -36,7 +36,7 @@ consumers, and the bump rules below become law.
 
 Publication waits for the pre-publication landing list to land — the
 roadmap's open items (the roadmap keeps only what has landed; the working
-list is todo.md, whose open items are 83, 108, 117–118, 123–124, 126 and
+list is todo.md, whose open items are 83, 108, 117–118, 124, 126 and
 132). Nothing reaches the registry before the whole toolchain
 clears the gates of docs/release-gates.md. The first published line is
 the restart's 0.1.0, and the way to it is graded:
