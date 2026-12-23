@@ -457,7 +457,10 @@ fn payloadTypes() -> Bytes {
   let mut et = Bytes.new();
   leb(et, 2);
   leb(et, 0);
+  // The face byte (abi 1.5): 0 the value face — every row carries one.
+  leb(et, 0);
   leb(et, 1);
+  leb(et, 0);
   record(p, 5, et);
   record(p, 6, zero);
   record(p, 7, zero);

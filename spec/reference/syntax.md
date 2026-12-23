@@ -72,6 +72,7 @@ any of the three surfaces.
 | V128 — the SIMD vector primitive and its named lane operations | `V128` `f32x4Splat` `f32x4ExtractLane` | `tests/syntax/v128.rho` |
 | tuples — anonymous products with positional elements | `(3, "wasm")` `t.0` `t.1.0` | `tests/syntax/tuples.rho` |
 | value struct — the inline, unboxed struct | `value struct Vec2 { x: f64, y: f64 }` | `tests/syntax/value-struct.rho` |
+| packed structs — #[repr(packed)] layout constants, the zero-copy views, and the f16/bf16 storage types | `#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }` `Vertex.view(buf, 0)` `f16.fromF32(1.5)` `half.toBits()` | `tests/syntax/packed-structs.rho` |
 | fixed arrays — [T; N], the inline sequence of exactly N | `[f64; 16]` `[0.0; 16]` | `tests/syntax/fixed-arrays.rho` |
 | slices — a borrowing view over an array or a buffer | `xs[start..end]` `Slice[T]` | `tests/syntax/slices.rho` |
 | slice field paths — a view rooted at a heap struct's field | `img.data[0..3]` | `tests/syntax/slice-field-paths.rho` |
