@@ -546,19 +546,15 @@ function compileChecked(
   };
   const ir = lowerModule(checked, lowerOpts);
   if (process.env.RHO_INCREMENTAL_DEBUG) {
-    const { source: _s, path: _p, reuse: _r, files: _f, ...rest } = lowerOpts;
-    const plain = lowerModule(checked, rest);
-    const dumpDir = process.env.RHO_INCREMENTAL_DUMP;
-    if (dumpDir !== undefined) {
-      console.error(`BEGIN-REUSE ${sha256Hex(JSON.stringify(ir))}`);
-      console.error(JSON.stringify(ir));
-      console.error(`END-REUSE`);
-      console.error(`BEGIN-PLAIN ${sha256Hex(JSON.stringify(plain))}`);
-      console.error(JSON.stringify(plain));
-      console.error(`END-PLAIN`);
-    }
+    // The incremental layer's own trace: the session's counters, one line
+    // per compile (the reuse decisions themselves trace under the same env
+    // in incremental.ts; a cache the host asked to collect names prints
+    // them beside the counts).
+    const session = opts?.reuse?.last;
+    const lowered = session?.names.lowered ?? [];
+    const reused = session?.names.reused ?? [];
     console.error(
-      `[incremental] checked ${sha256Hex(JSON.stringify(checked.fnOrder))}:${checked.typeOf.size}:${checked.functions.size} lower-opts ${JSON.stringify(rest)} files ${JSON.stringify((_f ?? []).map((f) => [f.path, f.base]))} pre-pass ${sha256Hex(JSON.stringify(ir))} plain ${sha256Hex(JSON.stringify(plain))} stored-main-locals ${(() => { try { return (_r as unknown as { entries?: Map<string, { fn: { locals: unknown[] } }> })?.entries?.get("main")?.fn.locals.length; } catch { return "?"; } })()}`,
+      `[incremental] lowered ${session?.stats.lowered ?? 0} reused ${session?.stats.reused ?? 0} fellBack ${session?.stats.fellBack ?? 0}${lowered.length > 0 ? ` lowered=${JSON.stringify(lowered)}` : ""}${reused.length > 0 ? ` reused=${JSON.stringify(reused)}` : ""}`,
     );
   }
   // The canonical-flat thunk doors (canonical.ts): the flat wire form's
