@@ -590,20 +590,21 @@ fuzz.
 ## Re-verification against the throws-and-results surface (2026-12-23)
 
 The boundary gained kinds after the re-probe above recorded its numbers:
-item 79's tuples and heap-element collections (the tuple as the fixed-length
+the composite kinds' tuples and heap-element collections (the tuple as the fixed-length
 array, `Array[string]`, an array over an exported struct, and the two table
-doors Map/Set cross through), item 82's `throws` externs (`extern "ns"
+doors Map/Set cross through — the record grammar's composite kinds, spec/abi.md
+chapter 2), the `throws` externs (`extern "ns"
 throws fn …;` — the auto `Result[T, JsError]` wrapper, E0246–E0248 the
 double-wrap, optional-dispatch and unit-return families) and the
 `[web.results]` value mode (a glue flavor: the named export's Result answers
 `{ ok, value } | { ok, error }` on the Err tag instead of throwing), plus
 landings that touch the boundary's neighborhood without adding a kind.
-Item 88 is the standing law this section closes for them: the boundary fuzz
+This review's standing law is the law this section closes for them: the boundary fuzz
 extended to the kinds, the validation laws pinned (nothing crosses before
 every argument is checked; the refusal names the path), the soak and leak
 oracles green over them, and the recorded corpus re-probed under Chrome.
 
-**The kinds that already carried their rows.** Item 79's collection kinds
+**The kinds that already carried their rows.** The collection kinds
 landed with the fuzz's composite battery (the tuple's wrong arities and
 wrong elements named at `t.0`/`t.1`, the element arrays' out-of-law
 elements named at their index, the two table doors with wrong classes,
@@ -665,24 +666,25 @@ in `packages/cli/test/web-results.test.mjs` ("the export Result's
 hostile-module doors (the security review's probes)").
 
 **The neighborhood landings add no boundary surface.** #[real_time]'s
-allocation proof (E0245) and the f64/i64 reduction families (item 99's
-pass widenings) are compile-time laws and optimization families — no value
+allocation proof (E0245) and the f64/i64 reduction families (the pass
+widenings) are compile-time laws and optimization families — no value
 kind, no shim, no glue flavor; the emitted module's boundary surface does
-not change. Unwinding traps (item 129) change what runs between the trap
+not change. Unwinding traps change what runs between the trap
 and the host — the landing pads replay defers and drops — and the instance
 entries still write the record, fire the hook, and restore the frame
 budget, so the boundary's contract (the trap record, the stranded-object
 law, instance reuse) is unchanged, and `abort` stays the default with
-byte-identical bytes. The rho_abi record grammar's slice 1 (item 125) is a
+byte-identical bytes. The rho_abi record grammar's section layer is a
 section reader — no runtime surface, no new kind.
 
 **The CSP and Subresource Integrity clause has not fired.** It rides the
-shims — item 125's thunks and item 126's adapters, both unlanded — and no
+shims — the record grammar's thunks and the component adapters, not landed
+when this section was written — and no
 landing since the first review added a script-loading path: the throws
 wrapper is a try/catch inside the generated glue, the value mode a branch
 in the export wrapper, and the glue's delivery (the bundler's module
 import) is unchanged. The clause's story lands with the landing that needs
-it, per item 88's own law — the "what would reopen it" list below already
+it, per this review's own standing law — the "what would reopen it" list below already
 names the trigger.
 
 **The corpus re-probe's new numbers.** The leg now runs 3,569 calls — 2,128
@@ -770,7 +772,7 @@ seed.
 
 ## The component face's adapters (2026-12-24)
 
-The component model face (item 126) is a new boundary surface, so this
+The component model face is a new boundary surface, so this
 review extends over it before the piece lands: the canonical wire the
 component's exports speak once embedded (parameters flattened by the
 canonical ABI's rules, results one flat word or one pointer to a layout
@@ -845,7 +847,7 @@ name where no world ever spells it. Pins:
 `packages/compiler/test/component.test.ts`,
 `packages/cli/test/component.test.mjs`. What would reopen this section:
 a new carried kind (the map/set pair-list lifting is the named next
-wave), the WASI import face, or a change to the canonical ABI's
+piece), the WASI import face, or a change to the canonical ABI's
 flatten/area rules this adapter mirrors.
 
 ## The extern-handle surface (2026-12-24)
@@ -856,7 +858,7 @@ surface, so this review extends over it before the piece lands: the
 `[RC header][namespace][id]` pointer), the generated import doors'
 materialization (`__externHandleOut`) and resolution (`__externHandleIn`),
 the `rho.js_release` import the drop walk fires, and the typed externs
-layer's host table (item 80's test host). One real gap was found and
+layer's host table (the externs-from generator's test host). One real gap was found and
 fixed; the rest of the surface held, with pins named below.
 
 **F10 — a materialization refusal did not name the door.** The generated
@@ -914,7 +916,7 @@ host never issued cannot name an object.
 after: the construct-twin-adopt-drive round trip (both handles die at
 scope end, two releases fire, the table empties), every fuzz seed's
 recovery call, the externs-from generator's recorded round trip (the
-item-80 test host's drive ends leak-free, the host table holding no live
+generated declarations' test host's drive ends leak-free, the host table holding no live
 entries). Pinned: `packages/cli/test/externs-from.test.mjs` ("the
 generated declarations compile and the members round-trip against the
 item-80 test host, leak-free") and the fuzz leg's recovery law ("seeds
@@ -1212,7 +1214,7 @@ same standard to where users actually run the boundary: risk 6's Chrome
 gap is closed by the corpus leg, and the browser paths now answer the
 same refusals Node answers, re-run on every browser leg. The second
 2026-12-23 re-verification (the section above) extended the same standard
-over the throws-and-results surface — the first landings under item 88's
+over the throws-and-results surface — the first landings under this review's
 standing law: the fuzz's throws and value-mode batteries, the corpus's
 rows riding the Chrome leg, and the export Result's two hostile-module
 doors pinned — with no hole found and no new accepted risk. What would
@@ -1236,8 +1238,8 @@ the same reasons as risks 4 and 6, and the registry's lazy-init
 inversion is fixed and pinned. What would
 reopen it: a new boundary
 
-2026-12-24 section above extended it over the component face's adapters
-(item 126): no hole found, the raw-export trust class accepted for the
+2026-12-24 section above extended it over the component face's adapters:
+no hole found, the raw-export trust class accepted for the
 post-return and the allocator with the same reasons as risks 4 and 6,
 and the wire's check/leak/containment claims carry the new fuzz's
 evidence. What would reopen it: a new boundary
@@ -1248,7 +1250,7 @@ depth-limit redesign this review named as a reopener — per-function frame
 budgets, an engine-agnostic stack guard — has since landed as the
 stack-budget check; risk 7's shape dependence is gone with it. The value
 mode IS a new glue flavor and the throws extern a new wrapper shape, and
-the section above is their re-run — the list and the boundary items agree:
-each of items 80–85, 126 and 132 names its review extension in its own
-acceptance, and no landing since the first review has fired the shims'
+the section above is their re-run — the reopener list and the review
+sections agree: each boundary surface names its review extension in its
+own section, and no landing since the first review has fired the shims'
 CSP/SRI clause.)

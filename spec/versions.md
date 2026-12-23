@@ -5,12 +5,11 @@ This page keeps only the rules the tree actually relies on today. Release
 scheduling, supported-engine floors, long-term support and a future 1.0 scope
 are open decisions; see "Open owner decisions" below.
 
-The pre-publication state is simple: nothing is on the npm registry yet, every
-package is at `0.1.0`, and the syntax, ABI and library surfaces may still
-change between development commits. The mechanical checks below keep the
-numbers consistent in the meantime. The open implementation work is tracked
-separately (the working list is todo.md, whose open items are 118, 124, 132,
-133, 134, 135, 136, 137 and 138).
+The pre-publication state is simple: nothing is on the npm registry yet,
+every package is at `0.1.0`, and the syntax, ABI and library surfaces may
+still change between development commits. The mechanical checks below keep
+the numbers consistent in the meantime. The open implementation work is
+tracked separately in todo.md, the project's working list.
 
 ## One version for the toolchain
 

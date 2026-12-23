@@ -81,8 +81,8 @@ language — the compiler's `builtins-doc` tables carry them
 and the runtime's own export names live in the ABI
 (`spec/internals/abi.md`, the module boundary). Inside the standard library's own
 files the bare spellings stay accepted for the runtime's own code; the four
-bare constructor spellings are the exception — removed with the deprecation
-lint that used to prefer the `Type.new()` sugar there, the name refusing
+bare constructor spellings are the exception — removed outright, the name
+refusing
 everywhere (std included) with the sugar named.
 
 ## The weak-reference type

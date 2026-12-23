@@ -47,7 +47,7 @@ which passes the pipeline runs. The levels decide only that — a program's
 observable result is identical at every level, and the corpus identity leg
 (`tools/opt-levels.test.mjs`) holds the law on a fourteen-program sample:
 stdout and exit bit-identical across `none`, `size` and `speed`. The level
-is orthogonal to the debug/release profile (item 53's build configuration),
+is orthogonal to the debug/release profile (the build configuration),
 which decides what the passes emit, never which of them run.
 
 - **`speed`** — every pass, byte for byte today's release pipeline. The
@@ -127,8 +127,7 @@ call stays a call), no SIMD folding, no general dead-code elimination.
 
 ### Interprocedural devirtualization
 
-*Landed 2026-12-23 (item 98; the same-frame half's own note,
-`lab/notes/std-iter-lazy.md`, measured the gap this pass closes). The
+*The
 compiler suite's `devirt-inter.test.ts` holds the pins below, the
 `devirt/post-inline-inlined-caller` claimcheck probe pins the end-to-end
 shape, and `lab/iterlazy/interdevirt-ab.mjs` measures the trio record.*
@@ -243,7 +242,7 @@ passes' own laws, and the record carries the residual honestly.
 
 ### The pass widenings
 
-*Landed 2026-12-23 (item 99; the record,
+*The record,
 `lab/results/widenings.json` — one block per widening on its kernel,
 the wasmtime engine leg beside the V8 one, the reference-parity control
 and the corpus compile time riding it. The compiler suite holds every
@@ -272,8 +271,8 @@ the loop.
 
 **Hoist stage C — the per-receiver scan.** A call outside the
 header-neutral set (a user function, a runtime mutator or consumer,
-`rho_str_concat` and friends) no longer rejects the loop wholesale: it
-rejects only the receivers it can actually reach. The reach proof is
+`rho_str_concat` and friends) rejects only the receivers it can actually
+reach, never the loop wholesale. The reach proof is
 alias-identity — each argument's root chased through write-once copies
 (`loadLocal`, `declareLocal` init, `storeLocal` src) to a birth
 instruction; two roots name the same object when they are the same
@@ -292,9 +291,9 @@ push-bearing loops qualify, and that surface is exactly where the
 strength reducer needed its **frozen-value law**: a write-once copy
 whose chain never reaches the induction is a frozen scalar — the
 register reads the copy itself, never a re-derivation through its
-producer chain (descending used to cancel two reads taken at different
-program points into `i - i = 0` and drop a whole term off the register
-base); a copy that DOES reach the induction still descends, because the
+producer chain (a descending re-derivation cancels two reads taken at
+different program points into `i - i = 0` and drops a whole term off the
+register base); a copy that DOES reach the induction still descends, because the
 unroll's substituted index copies must resolve at the induction's own
 rate.
 
@@ -325,7 +324,6 @@ add.** Three widenings to the vectorizer's recognition:
   in the stretch (a shape presize refuses) still keeps the scalar
   loop, pinned.
 - *The min-bound pair.* A second receiver the build law cannot prove
-  used to refuse the candidate wholesale. Now each such receiver
   hoists its own `len(Y)` read into a prelude immediately before the
   main loop and adds one `i + step <= len(Y)` conjunct to the main
   condition — every window the loop executes is in range for it by the
@@ -426,7 +424,7 @@ self-recursion inside its members still eliminates through the singleton path.
 
 ### Tail calls to the engine (`return_call`, the `tail-call` tier)
 
-*Landed 2026-12-21 (todo 20's codegen row: the emitter emitted none). The
+*The
 compiler suite's `tailcall.test.ts` holds the pins below; the engine probes
 and the off-build byte-identity record live in `lab/results/tailcall.json`
 with `lab/notes/tailcall.md`.*
@@ -487,10 +485,9 @@ a heap-typed parameter drops the reference it replaced, loop iterations release
 their own temporaries at the back-edge, and `verifyRcBalance` checks the
 transformed bodies — trampolines included — like any lowered loop.
 
-### Item 96's emit shapes: the extends, the switch dispatch, the constant splat, the identity-pair fold, and the adjacent stack ride
+### The emit shapes: the extends, the switch dispatch, the constant splat, the identity-pair fold, and the adjacent stack ride
 
-*Landed 2026-12-23 (todo 96's emitter half; the SIMD-family remainder
-stays in the item's section). The compiler suite's
+*The compiler suite's
 `instruction-coverage.test.ts` holds the emit-and-run pins,
 `scan.test.ts` the re-recorded vocabulary sweep, and
 `lab/results/opcodes.json` the A/B with `lab/notes/opcode-coverage.md`

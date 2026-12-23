@@ -256,7 +256,8 @@ drivers, documented determinism rule, gallery examples, a semantic version and
 a probe apiece in the claimcheck record. The threads-tier and host-service
 units landed with them: `std/atomic` (the shared region's typed words),
 `std/parallel` (the data-parallel lanes over the shared region, the bounded
-SPSC ring among them), `std/securerandom` (the host's randomness),
+SPSC ring among them), `std/future` (the async face's future kind),
+`std/securerandom` (the host's randomness),
 `std/log` (levels and the pluggable logger), `std/memory` (the statistics),
 `std/net`, `std/env`, `std/fs`, `std/stream`, `std/process` and `std/clock`
 under the WASI tier gate (`docs/capabilities.md` is the generated matrix the

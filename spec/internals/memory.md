@@ -107,8 +107,8 @@ its prologue. After a trap the specification export `__rho_trap_leaked()`
 answers the difference: the trapped call's surviving allocations, the
 objects its locals still owned when the frames were abandoned. The host
 side answers `trapState() -> { kind, leaked }` (kind 0 = nothing pending;
-`leaked` is reported only alongside a nonzero kind), and item 94's
-`memory.stats()` reads the same record. An export entry that calls another
+`leaked` is reported only alongside a nonzero kind), and `memory.stats()`
+reads the same record. An export entry that calls another
 exported fn as ordinary code restarts the window at the inner entry —
 exact for every host-initiated call, and it never overstates the leak.
 Because every kernel traps before it mutates, the leaked blocks are
@@ -243,7 +243,7 @@ untracked slot; a heap-typed field (a string, an array, a nested struct)
 rides an owned slot with exactly the discipline any user local has — reads
 dup, overwrites release the old value, and the scope-end, `break` and
 `continue` walks release it exactly where the object's own disposal walk
-used to release its fields. The rewrite obeys a positional mirror: every
+releases its fields. The rewrite obeys a positional mirror: every
 value-carrying mention of the binding is replaced at the same instruction
 position by the matching slot mention, so the balance verifier's frame
 homing treats the slots as the binding it replaced (the case that matters
@@ -257,8 +257,8 @@ kept-refusal pin byte for byte):
 
 - **Boxed enums.** A boxed `allocEnum` binding dissolves into a tag slot
   plus one payload slot per (offset, heapness, width) word — the key the
-  `loadPayload` instructions themselves carry, the layout item 63's
-  inline-group record names the family of. A variant with fewer payloads
+  `loadPayload` instructions themselves carry, the inline-group layout
+  record (spec/abi.md chapter 2) names the family of. A variant with fewer payloads
   than the widest one leaves real frame slots its construction never
   writes; each such heap slot is seeded with a null word at the slot's
   homing position, so the guarded payload reads balance on every path
