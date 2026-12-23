@@ -57,7 +57,7 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { fixArrayHelperName, groupArrayLayout } from "../grouparray.js";
+import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
 import {
   BOOL_TYPE,
   CaptureSlot,
@@ -414,7 +414,7 @@ return class extends Base {
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
     | { kind: "groupMember"; local: IrLocal; start: number; count: number }
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
-    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: { wasm: WasmVal; offset: number; bytes: number }[]; safe: boolean; type: RhoType }
     | undefined {
     if (target.kind === "VarTarget") {
       const entry = this.lookupEntry(target.name);
@@ -520,7 +520,7 @@ return class extends Base {
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
     | { kind: "groupMember"; local: IrLocal; start: number; count: number }
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
-    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: { wasm: WasmVal; offset: number; bytes: number }[]; safe: boolean; type: RhoType }
     | undefined {
     const objType = this.typeOf(target.object);
     if (!isFixArray(objType)) return undefined;
@@ -605,7 +605,7 @@ return class extends Base {
     target: AssignTarget,
   ):
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
-    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: { wasm: WasmVal; offset: number; bytes: number }[]; safe: boolean; type: RhoType }
     | undefined {
     // The static steps above the runtime one, peeled OUTSIDE-IN (the fold
     // below walks them reversed, receiver-first). The AssignTarget head
@@ -665,6 +665,10 @@ return class extends Base {
       litAdd: number;
       len: number;
       stride: number;
+      /** The addressed slot's MEMORY byte width when it is one scalar: the
+       * packed span the stepped member carries (the whole-element case the
+       * stride speaks). A group-addressed slot rides its own layout. */
+      slotBytes: number;
     } | undefined => {
       let addressed: RhoType = fa.elem;
       let offDelta = 0;
@@ -676,6 +680,7 @@ return class extends Base {
       // RECEIVER level's element stride, narrowing to the inner level's own
       // stride as a literal index step descends into the element's array.
       let stride = fixArrayElementStride(objType.def);
+      let slotBytes = stride;
       for (let s = steps.length - 1; s >= 0; s--) {
         const step = steps[s]!;
         if (step.kind === "field") {
@@ -683,7 +688,9 @@ return class extends Base {
           if (def === undefined) return undefined;
           const span = valueStructFieldSpan(def, step.field);
           if (span === undefined || span.count === 0) return undefined;
-          offDelta += valueStructMembers(def)[span.start]!.offset;
+          const members = valueStructMembers(def);
+          offDelta += members[span.start]!.offset;
+          slotBytes = members[span.start]!.size;
           memberDelta += span.start;
           addressed = def.fields.find((f) => f.name === step.field)!.type;
         } else {
@@ -694,11 +701,12 @@ return class extends Base {
           litAdd = litAdd * innerFa.n + step.lit;
           len *= innerFa.n;
           stride = fixArrayElementStride(addressed.def);
+          slotBytes = stride;
           memberDelta += valueStructFieldSpan(addressed.def, String(step.lit))?.start ?? 0;
           addressed = innerFa.elem;
         }
       }
-      return { addressed, offDelta, memberDelta, flatMul, litAdd, len, stride };
+      return { addressed, offDelta, memberDelta, flatMul, litAdd, len, stride, slotBytes };
     };
 
     // The memory shape: the helper family over the chain's heap base.
@@ -706,7 +714,8 @@ return class extends Base {
     if (place !== undefined) {
       const folded = foldSteps();
       if (folded === undefined) return undefined;
-      const widths = this.fixArrayElemWidths(folded.addressed);
+      const slotMembers = fixSlotMembers(folded.addressed, folded.slotBytes);
+      const memSafe = !fixAccessAligned(place.byteOffset + folded.offDelta, folded.stride, slotMembers);
       let idxArg = idx;
       if (folded.flatMul !== 1 || folded.litAdd !== 0) {
         const mulT = this.newTemp(I32_TYPE, "fixFlatMul");
@@ -718,7 +727,7 @@ return class extends Base {
         idxArg = this.newTemp(I32_TYPE, "fixFlat");
         this.emit({ k: "binop", dst: idxArg.index, op: "add", wasm: "i32", lhs: prod.index, rhs: addT.index });
       }
-      return { kind: "fixMemWrite", base: place.base, off: place.byteOffset + folded.offDelta, idx: idxArg, len: folded.len, stride: folded.stride, widths, type: folded.addressed };
+      return { kind: "fixMemWrite", base: place.base, off: place.byteOffset + folded.offDelta, idx: idxArg, len: folded.len, stride: folded.stride, members: slotMembers, safe: memSafe, type: folded.addressed };
     }
 
     // The switch shape: the chain below roots at a group binding and the
@@ -739,17 +748,6 @@ return class extends Base {
       count: groupTypeMembers(folded.addressed)?.length ?? 1,
       elemType: fa.elem,
     };
-  }
-
-  /**
-   * The flattened member widths one fixed-array element (or any addressed
-   * member type) occupies — the layout the `rho_fix_*g` helper name spells.
-   * Shared with the read path in the indexing mixin.
-   */
-  fixArrayElemWidths(elem: RhoType): WasmVal[] {
-    const layout = groupArrayLayout(elem);
-    if (layout !== undefined) return layout.members.map((m) => m.wasm);
-    return [wasmOf(elem) as WasmVal];
   }
 
   /**
@@ -883,7 +881,7 @@ return class extends Base {
    */
   lowerFixMemWrite(
     stmt: AssignStmt,
-    r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType },
+    r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: { wasm: WasmVal; offset: number; bytes: number }[]; safe: boolean; type: RhoType },
   ): void {
     const off = this.emitConstI32(r.off, "fixOff");
     const len = this.emitConstI32(r.len, "fixLen");
@@ -891,20 +889,20 @@ return class extends Base {
     const setCall = (valueMembers: number[]): void => {
       this.emit({
         k: "call",
-        func: fixArrayHelperName("set", r.widths),
+        func: fixArrayHelperName("set", r.members, r.safe),
         args: [r.base.index, off.index, r.idx.index, len.index, stride.index, ...valueMembers],
         span: stmt.span,
       });
     };
     const valuePieces = (value: IrLocal): number[] => {
-      if (r.widths.length === 1) return [value.index];
+      if (r.members.length === 1) return [value.index];
       // The value's members extract member-wise into their own temps (the
       // group read law): a group source's member m rides groupGet's member.
-      const members = r.type.kind === "struct" ? valueStructMembers(r.type.def) : [];
+      const layoutMembers = r.type.kind === "struct" ? valueStructMembers(r.type.def) : [];
       const pieces: number[] = [];
-      for (let m = 0; m < r.widths.length; m++) {
-        const piece = this.newTemp(members[m]!.type, "fixValPiece");
-        this.emit({ k: "groupGet", dst: piece.index, src: value.index, member: m, wasm: r.widths[m]! });
+      for (let m = 0; m < r.members.length; m++) {
+        const piece = this.newTemp(layoutMembers[m]!.type, "fixValPiece");
+        this.emit({ k: "groupGet", dst: piece.index, src: value.index, member: m, wasm: r.members[m]!.wasm });
         pieces.push(piece.index);
       }
       return pieces;
@@ -920,7 +918,7 @@ return class extends Base {
     this.emit({
       k: "call",
       dst: cur.index,
-      func: fixArrayHelperName("get", r.widths),
+      func: fixArrayHelperName("get", r.members, r.safe),
       args: [r.base.index, off.index, r.idx.index, len.index, stride.index],
       resultConv: this.f32ResultConv(r.type),
       span: stmt.span,
@@ -928,7 +926,7 @@ return class extends Base {
     const overloaded = this.check.compoundAssignCalls.get(stmt);
     const rhs = this.evalToTemp(stmt.value, "rhs");
     if (rhs === undefined) return;
-    if (overloaded !== undefined && r.widths.length > 1) {
+    if (overloaded !== undefined && r.members.length > 1) {
       const result = this.newTemp(r.type, "assignOp");
       this.emit({ k: "call", dst: result.index, func: overloaded, args: [cur.index, rhs.index] });
       setCall(valuePieces(result));

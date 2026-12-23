@@ -117,6 +117,14 @@ return class extends Base {
           return this.checkBuiltinResultCtor(expr, name, expected);
         }
       }
+      // The layout constants (sizeOf/alignOf/offsetOf) answer before the
+      // builtin-function dispatcher: their argument is TYPE position, a
+      // shape the function dispatcher does not speak.
+      const layoutConst = this.tryCheckLayoutConstCall(expr, name);
+      if (layoutConst !== undefined) {
+        return layoutConst;
+      }
+
       // Built-in runtime functions
       const builtinRet = this.tryCheckBuiltinFn(expr, name, expected);
       if (builtinRet !== undefined) {

@@ -47,9 +47,10 @@ export interface Attribute {
   kind: "Attribute";
   /**
    * The attribute's word: `cfg` selects a variant, `requires` states a
-   * contract, `export` marks the host boundary.
+   * contract, `export` marks the host boundary, `repr` states a memory
+   * layout (`#[repr(packed)]`, structs only).
    */
-  attr: "cfg" | "requires" | "export";
+  attr: "cfg" | "requires" | "export" | "repr";
   /** True for the negative selection, `#[cfg(not(simd))]`. */
   negated: boolean;
   /**
@@ -255,6 +256,17 @@ export interface StructDecl {
    * declaration and again at every generic instantiation.
    */
   isValue?: boolean;
+  /**
+   * True for `#[repr(packed)]`: the packed memory layout — fields in
+   * declaration order at their byte widths, no padding, little-endian,
+   * alignment 1. Implies the value-struct law (`isValue`): the value rides
+   * the same flat scalar locals; only the MEMORY placement (a heap field's
+   * span, a fixed array's stride, an array element) differs — byte-packed
+   * instead of word-slotted. The eligibility law is the value struct's
+   * tightened: every field is a scalar, a fixed array over packed-legal
+   * elements, or another `#[repr(packed)]` struct — never a heap type.
+   */
+  isPacked?: boolean;
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
   name: string;

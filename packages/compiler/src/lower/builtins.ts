@@ -113,6 +113,15 @@ return class extends Base {
   }
 
   lowerBuiltinCall(expr: CallExpr, info: BuiltinCallInfo, dst: IrLocal | undefined): void {
+    // The layout constants: one i32 constant — the checker computed the
+    // value at the call's check and recorded it here; no argument evaluates
+    // (the arguments were a type name and a field-name literal).
+    if (info.kind === "layout_const") {
+      if (info.value !== undefined && dst !== undefined && dst.wasm !== "none") {
+        this.emit({ k: "const", dst: dst.index, wasm: "i32", value: info.value });
+      }
+      return;
+    }
     const evalArgs = (): IrLocal[] => {
       const out: IrLocal[] = [];
       if (info.isMethod && expr.callee.kind === "FieldExpr") {

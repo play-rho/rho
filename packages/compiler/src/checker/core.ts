@@ -328,6 +328,14 @@ export class Checker {
   readonly mutMethodCalls = new Set<CallExpr>();
   readonly builtinCalls = new Map<CallExpr, BuiltinCallInfo>();
   /**
+   * The layout-constant calls (`sizeOf(T)`, `alignOf(T)`, `offsetOf(T, "f")`)
+   * resolved to their compile-time i32 answers, keyed by the call node. The
+   * constant machinery (the const initializer fold, the const-argument fold)
+   * and the lowering all read this one map — the value is computed once, at
+   * the call's check, and every reader sees the same number.
+   */
+  readonly constCalls = new Map<Expr, number>();
+  /**
    * Indexed reads `a[i]` resolved to their builtin element-read shape (the
    * same info a `a.get(i)` call would carry). Keyed by the IndexExpr node.
    */
@@ -1486,6 +1494,7 @@ export interface Checker {
   ownerRootBinding(expr: Expr): LocalVar | undefined;
   nameOfLocal(local: LocalVar): string;
   checkValueStructFieldType(field: { name: string; type: TypeExpr }, ft: RhoType, ownerName: string): boolean;
+  checkPackedStructFieldType(field: { name: string; type: TypeExpr }, ft: RhoType, ownerName: string): boolean;
   valueStructReaches(type: RhoType, name: string, seen: Set<string>): boolean;
   collectTypeBodies(module: Module): void;
   indexEnumVariants(def: EnumDef): void;
@@ -1924,6 +1933,10 @@ export interface Checker {
     expected: RhoType | undefined,
     shadowKey?: string,
   ): RhoType | undefined;
+  /** The layout-constant calls (`sizeOf`/`alignOf`/`offsetOf`): the compile-time answer when the call names one, undefined otherwise. */
+  tryCheckLayoutConstCall(expr: CallExpr, name: string): RhoType | undefined;
+  /** The layout constants' one evaluator: the call's shape and subject resolve, the answer is the compile-time number, a refused shape reports its own E0214 and answers undefined. Shared by the expression path and the constant-argument fold. */
+  layoutConstAnswer(expr: CallExpr): number | undefined;
   typeArgsSpan(expr: CallExpr): Span;
   refuseTypedCallOnNonGeneric(expr: CallExpr, name: string): RhoType | undefined;
   checkTypedVariantCtor(expr: CallExpr, enumName: string, variantName: string): RhoType;

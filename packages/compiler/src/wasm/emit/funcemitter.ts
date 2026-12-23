@@ -311,7 +311,7 @@ export class FuncEmitter {
    * constructor assigns consecutive slots); as MEMORY a member k lives at
    * `offset + m.offset` (alignment may skip bytes, e.g. an i64 member).
    */
-  groupMembers(irLocalIndex: number): { wasm: WasmVal; offset: number }[] | undefined {
+  groupMembers(irLocalIndex: number): { wasm: WasmVal; offset: number; size: number }[] | undefined {
     const l = this.fn.locals[irLocalIndex];
     if (l === undefined) return undefined;
     // A group is a value struct (its member list), or an inline enum (its

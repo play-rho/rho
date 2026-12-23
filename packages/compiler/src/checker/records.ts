@@ -122,6 +122,7 @@ export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "unwrap
 
 export interface BuiltinCallInfo {
   kind:
+    | "layout_const"
     | "weak_new"
     | "weak_upgrade"
     | "array_new"
@@ -262,6 +263,8 @@ export interface BuiltinCallInfo {
   | "unreachable"
   | "extern_bound"
   | "enum_method";
+  /** The compile-time i32 answer a `layout_const` call resolved to. */
+  value?: number;
   /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
   isMethod: boolean;
   /** Type arguments / metadata needed by lowering. */

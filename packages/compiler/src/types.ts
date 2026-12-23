@@ -142,6 +142,23 @@ export interface StructDef {
    */
   slice?: { elem: RhoType };
   /**
+   * True for `#[repr(packed)]` — the packed memory layout: fields in
+   * declaration order at their byte widths, no padding, little-endian (the
+   * wasm law), alignment 1. Implies `value`: the value rides the same flat
+   * scalar wasm locals as every group (the locals law never packs — one
+   * local per scalar member), and only the MEMORY placement differs —
+   * `valueStructMembers` lays this def's members out byte-packed (a `u16`
+   * member at a 2-byte span, offsets cumulative with no alignment), so every
+   * memory read of the group (a heap field's span, a fixed array's stride,
+   * an array element, a view) speaks the packed offsets. The eligibility law
+   * is the value struct's tightened: every field is a scalar, a fixed array
+   * over packed-legal elements, or another packed struct — never a heap
+   * type. A fixed array over a packed element is itself packed (its
+   * anonymous def carries the flag too), so `[Vertex; 3]` stores three
+   * 12-byte elements, not three word-slotted groups.
+   */
+  packed?: boolean;
+  /**
    * Lazy name -> field-index memo over `fields`, built on first lookup by
    * `structFieldIndex`. Struct literals address fields by index and never
    * consult it, so the common small struct stays
@@ -934,6 +951,10 @@ export function alignOfType(type: RhoType): number {
   // A group-typed field (a value struct, or an inline enum) embeds the
   // group's members inline: its alignment is the strictest member alignment
   // (V128 can never appear — the checker refuses it inside struct fields).
+  // A PACKED group embeds with alignment 1 — the packed law's own answer,
+  // the field sits byte-packed and the containing cursor advances by the
+  // packed size with no rounding.
+  if (type.kind === "struct" && type.def.packed === true) return 1;
   const members = groupTypeMembers(type);
   if (members !== undefined) {
     return Math.max(4, ...members.map((m) => m.align));
@@ -1010,12 +1031,170 @@ export interface ValueStructMember {
  */
 const valueMembersCache = new Map<StructDef, ValueStructMember[]>();
 
+/**
+ * The BYTE WIDTH one scalar occupies under the packed law: the narrow
+ * widths the word-slotted group layout widens (a `u16` rides a 4-byte wasm
+ * local but a 2-byte packed span; a `bool` or `byte` one byte). Every
+ * packed member load/store in memory is little-endian over exactly this
+ * many bytes (the wasm law — linear memory is little-endian by decree, so
+ * the widening stores and the narrow loads see the same bytes). V128 has no
+ * packed width: the checker refuses it in every packed field position
+ * before layout runs.
+ */
+export function packedScalarByteWidth(type: RhoType): number | undefined {
+  if (type.kind !== "prim") return undefined;
+  switch (type.name) {
+    case "bool":
+    case "byte":
+    case "i8":
+      return 1;
+    case "u16":
+    case "i16":
+      return 2;
+    case "i32":
+    case "u32":
+    case "f32":
+    case "char":
+      return 4;
+    case "i64":
+    case "u64":
+    case "f64":
+      return 8;
+    default:
+      return undefined; // string (heap), unit, v128 — outside the packed law
+  }
+}
+
+/**
+ * The packed member walk of one def's fields: every scalar at its byte
+ * width, offsets cumulative with NO alignment (cursor += width), nested
+ * packed groups splicing where the field sits, a fixed-array field
+ * flattening element by element at the ELEMENT's packed stride (an
+ * `[i32; 3]` field contributes three 4-byte members back to back, a
+ * `[Vertex; 2]` field two 12-byte packed spans). This is
+ * `valueStructMembers`' law for a `packed` def — the flat member LIST (the
+ * wasm locals, the parameter ABI) is identical to the word-slotted walk's;
+ * only the offsets and per-member sizes differ. The per-member `align`
+ * carries the byte width (the width a memory placement must respect to keep
+ * a direct load legal); the containing layout reads `sizeOfType`/
+ * `alignOfType`, which answer the packed size and alignment 1 for a packed
+ * group.
+ */
+function packedMembers(def: StructDef): ValueStructMember[] {
+  const out: ValueStructMember[] = [];
+  let cursor = 0;
+  const pushScalar = (type: RhoType, width: number): void => {
+    out.push({ type, wasm: wasmOf(type) as WasmVal, offset: cursor, align: width, size: width, index: out.length });
+    cursor += width;
+  };
+  const walkType = (type: RhoType): void => {
+    // A nested group flattens where the field sits. A packed struct (or a
+    // fixed array whose def carries the packed flag) splices its own packed
+    // members; a fixed array of packed-legal scalars flattens at the
+    // element's byte width — the anonymous def may still lay out word-slotted
+    // for its own standalone placements, but INSIDE a packed walk every
+    // element contributes its packed span.
+    if (type.kind === "struct" && type.def.fixArray !== undefined) {
+      const { elem, n } = type.def.fixArray;
+      const elemMembers = packedMembersOfType(elem);
+      if (elemMembers === undefined) return; // refused shape: error recovery only
+      for (let i = 0; i < n; i++) {
+        for (const m of elemMembers) {
+          out.push({ type: m.type, wasm: m.wasm, offset: cursor + m.offset, align: m.align, size: m.size, index: out.length });
+        }
+        cursor += elemMembers.reduce((s, m) => Math.max(s, m.offset + m.size), 0);
+      }
+      return;
+    }
+    if (type.kind === "struct" && type.def.packed === true) {
+      for (const m of valueStructMembers(type.def)) {
+        out.push({ type: m.type, wasm: m.wasm, offset: cursor + m.offset, align: m.align, size: m.size, index: out.length });
+      }
+      cursor += sizeOfType(type);
+      return;
+    }
+    const width = packedScalarByteWidth(type);
+    if (width === undefined) return; // refused shape: error recovery only
+    pushScalar(type, width);
+  };
+  for (const field of def.fields) walkType(field.type);
+  return out;
+}
+
+/** The packed member list of one ELEMENT type, or undefined outside the law. */
+function packedMembersOfType(type: RhoType): ValueStructMember[] | undefined {
+  if (type.kind === "struct" && type.def.fixArray !== undefined) {
+    const { elem, n } = type.def.fixArray;
+    const elemMembers = packedMembersOfType(elem);
+    if (elemMembers === undefined) return undefined;
+    if (elemMembers.length === 0) return [];
+    const span = elemMembers.reduce((s, m) => Math.max(s, m.offset + m.size), 0);
+    const out: ValueStructMember[] = [];
+    for (let i = 0; i < n; i++) {
+      for (const m of elemMembers) {
+        out.push({ type: m.type, wasm: m.wasm, offset: i * span + m.offset, align: m.align, size: m.size, index: out.length });
+      }
+    }
+    return out;
+  }
+  const width = packedScalarByteWidth(type);
+  if (width !== undefined) {
+    return [{ type, wasm: wasmOf(type) as WasmVal, offset: 0, align: width, size: width, index: 0 }];
+  }
+  if (type.kind === "struct" && type.def.packed === true) return valueStructMembers(type.def);
+  return undefined;
+}
+
+/**
+ * The BYTE SIZE one type occupies inside a packed layout: the scalar's byte
+ * width, a fixed array's packed element stride times its length, a packed
+ * struct's packed size. Answers `sizeOfType` for anything else (the
+ * word-slot law) — the packed placement law never reaches a shape the
+ * checker refused.
+ */
+export function packedFieldSize(type: RhoType): number {
+  const width = packedScalarByteWidth(type);
+  if (width !== undefined) return width;
+  if (type.kind === "struct" && type.def.fixArray !== undefined) {
+    const { elem, n } = type.def.fixArray;
+    const elemMembers = packedMembersOfType(elem);
+    if (elemMembers !== undefined && elemMembers.length > 0) {
+      const span = elemMembers.reduce((s, m) => Math.max(s, m.offset + m.size), 0);
+      return span * n;
+    }
+  }
+  return sizeOfType(type);
+}
+
+/**
+ * Whether `type` can sit in a packed struct's field — the declaration-time
+ * law `checkPackedStructFieldType` enforces: a scalar with a packed byte
+ * width, a fixed array whose element is packed-legal (recursively), or a
+ * packed struct. Everything else (a non-packed value struct, an inline
+ * enum, V128, unit) is refused at the field.
+ */
+export function packedFieldTypeLegal(type: RhoType): boolean {
+  if (packedScalarByteWidth(type) !== undefined) return true;
+  if (type.kind === "struct") {
+    if (type.def.fixArray !== undefined) return packedFieldTypeLegal(type.def.fixArray.elem);
+    if (type.def.packed === true) return true;
+  }
+  return false;
+}
+
 export function valueStructMembers(def: StructDef): ValueStructMember[] {
   const cached = valueMembersCache.get(def);
   if (cached !== undefined) return cached;
   valueMembersCache.set(def, []); // in-progress: cycle re-entry reads []
   const out: ValueStructMember[] = [];
   let cursor = 0;
+  if (def.packed === true) {
+    // The packed law: no alignment, byte widths, little-endian spans. The
+    // memo keeps one list per def, exactly like the word-slotted walk.
+    const packed = packedMembers(def);
+    valueMembersCache.set(def, packed);
+    return packed;
+  }
   const walk = (fields: FieldLayout[]): void => {
     for (const field of fields) {
       // A group-typed field (a value struct or fixed array, or an inline
@@ -1126,17 +1305,31 @@ export function flattenWasmResults(type: RhoType): WasmVal[] {
 
 /**
  * Lay out struct fields. Fields start after the 8-byte RC header + 4-byte type tag.
+ *
+ * The `packed` form lays out the PACKED law instead: the cursor starts at 0
+ * (a packed struct is never a heap object — no header, no tag), every field
+ * sits at the raw cursor (alignment 1, no padding — the packed def's own
+ * field offsets answer `offsetOf` from 0), and the size is the raw byte
+ * total (no 8-byte rounding). Field sizes are the packed spans
+ * (`sizeOfType` answers the packed size for a packed group), so a nested
+ * packed struct or a fixed array over packed elements contributes exactly
+ * its packed bytes.
  */
 export function layoutStructFields(
   fields: { name: string; type: RhoType; nameSpan: Span }[],
   typeId: number,
+  options?: { packed?: boolean },
 ): StructDef {
   const layouts: FieldLayout[] = [];
-  let cursor = TYPE_TAG_OFFSET + 4;
+  const packed = options?.packed === true;
+  let cursor = packed ? 0 : TYPE_TAG_OFFSET + 4;
   for (const field of fields) {
-    const align = alignOfType(field.type);
-    const size = sizeOfType(field.type);
-    const offset = alignTo(cursor, align);
+    const align = packed ? 1 : alignOfType(field.type);
+    // A packed scalar occupies its byte width (a `u16` two bytes), not the
+    // word slot its wasm local rides; a packed group or fixed-array field
+    // occupies its packed span (`packedFieldSize`).
+    const size = packed ? packedFieldSize(field.type) : sizeOfType(field.type);
+    const offset = packed ? cursor : alignTo(cursor, align);
     layouts.push({
       name: field.name,
       type: field.type,
@@ -1148,7 +1341,7 @@ export function layoutStructFields(
     });
     cursor = offset + size;
   }
-  const size = alignTo(cursor, 8);
+  const size = packed ? cursor : alignTo(cursor, 8);
   return {
     kind: "struct",
     name: "",
@@ -1156,6 +1349,7 @@ export function layoutStructFields(
     fields: layouts,
     size,
     typeId,
+    ...(packed ? { packed: true, value: true } : {}),
   };
 }
 
@@ -1597,9 +1791,17 @@ export class TypeContext {
     }
     const typeId = this.mintTypeId();
     const zeroSpan: Span = { start: 0, end: 0 };
+    // A fixed array over a PACKED element is itself packed: its anonymous
+    // def lays the elements out at the element's packed stride (12-byte
+    // `[Vertex; 3]`, not three word-slotted groups), so every placement the
+    // array travels to — a heap field's span, an inline array element, the
+    // member walk — speaks the packed law. A fixed array over scalars or
+    // non-packed value structs keeps the word-slot law.
+    const elemPacked = elem.kind === "struct" && elem.def.packed === true;
     const def = layoutStructFields(
       Array.from({ length: n }, (_, index) => ({ name: String(index), type: elem, nameSpan: zeroSpan })),
       typeId,
+      { packed: elemPacked },
     );
     def.name = key;
     def.nameSpan = zeroSpan;
