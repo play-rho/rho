@@ -1,0 +1,39 @@
+// title: Unroll across the unswitch guard
+//
+// The composition shape: a constant-trip counting loop whose body tests a
+// loop-invariant guard. The unswitch pass specializes the loop per arm (two
+// copies under one hoisted guard); the counting-loop unroll's init scan was
+// same-list, so each copy's counter init — written before the guard — sat
+// outside its scan and both copies stayed loops. The widening crosses the
+// guard `if` with the branch-exclusivity law, and each 32-trip copy full-
+// unrolls to straight-line body copies.
+//
+// Checksum: exact integer arithmetic (wrapping i64), order-free.
+
+fn main() -> i32 {
+  let mut tbl: Array[i32] = Array.new(2, 0);
+  tbl.set(0, 1);
+  tbl.set(1, 2);
+  let g = tbl.get(0);
+  let mut total: i64 = 0;
+  let mut r = 0;
+  while r < 400000 {
+    let mut acc: i64 = 0;
+    let mut i = 0;
+    let n = 32;
+    while i < n {
+      if g == 1 {
+        acc += (i * 7) as i64;
+        acc += (i & 3) as i64;
+      } else {
+        acc -= (i * 5) as i64;
+        acc ^= (i << 1) as i64;
+      }
+      i += 1;
+    }
+    total += acc;
+    r += 1;
+  }
+  println("checksum ${total + g as i64}");
+  0
+}

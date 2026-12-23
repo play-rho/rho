@@ -558,82 +558,6 @@ emit tests pin the single instructions; `std/simd`'s reference lists
 the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
 
-
-### 99. The pass widenings
-
-**Why.** Each pass refuses shapes it could take, and the lab notes record
-the counts: hoist stage B (the header-neutral `allocStruct`/`allocEnum`/
-`allocClosure`/`concatN`/`storeField` calls, 1,256 pairs qualify) and
-stage C (per-receiver scans, 1,629 pairs — sound, "recorded, not landed");
-the counting-loop unrolls do not take unswitch's loops (the counter init
-sits outside the guard `if` and the init scan is same-list); the
-vectorizer refuses push-built buffers, two-receiver alias pairs and
-horizontal reductions; escape promotion refuses boxed enums, a borrowed
-field read as a mut receiver, whole-value moves between promoted locals,
-branch-select merges and the dying-container move.
-
-**Change.** Five widenings, each with its own proof, pins and A/B:
-hoist B then C; the unroll init scan across the unswitch guard; vec's
-push-built length tracking (through `rho_array_new_cap` + push), the
-alias-aware receiver pair and the horizontal add; escape's boxed-enum
-shape (a tag slot plus per-variant payload slots, with item 63's layout
-record), the field-read receiver, the whole-value move, the branch-select
-merge and the dying-container move.
-
-**Acceptance.** `lab/results/widenings.json` with one block per widening
-on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
-push-built kernel, the enum-churn kernel); every refusal that stays
-refused keeps its byte-identical pin; the compile-scaling pins hold.
-
-
-**Why.** Phases 2.5–3 landed (the lab note, `lab/notes/threads.md`, carries
-them: the futex patterns as documented library shapes in `std/atomic` —
-the handoff, the generation counter, the reusable sense-reversing barrier
-— with their three-round two-worker proofs; the browser embedding —
-`@play-rho/runtime`'s `spawnRhoWorkerPool`, the playground's threads mode
-behind the COOP/COEP headers the local preview sends and GitHub Pages
-cannot, the vite plugin's `workers` option mirroring the `--workers` law —
-with the workers-add proof reading exactly 2N on the page;
-`[build].shared-region-bytes` pinned; the per-worker trap record rendered
-located like main's; and the pool's `ready` signal, the blob-fetch law
-the vite browser E2E exposed — a page-thread main that spins on
-worker-produced flags starves the workers' Blob bootstrap, so main now
-awaits `pool.ready` and the workers-add leg passes). What remained was
-the phase the item always gated on the numbers: partitioning the bump
-heap per worker (a per-instance heap base global the host seeds
-differently per worker) would lift the no-allocation worker law.
-
-**Change — CLOSED by the probe: the numbers did not ask.** The probe
-(`lab/threads4/`, record `lab/results/threads4-heaps.json`) built the
-workload whose shape needs allocation — per element, the phase-2 128-step
-f32 chain truncated and rendered as its decimal digit bytes, the natural
-spelling a fresh heap string per element — and spelled it allocation-free
-(two region words per element, the digit fold derived by division). All
-four variants (natural serial, encoded serial, encoded at 2 and 4
-workers) print the JS replica's checksum bit for bit; the encoded
-spelling is 1.688x FASTER than the natural one on one thread; the pooled
-encoded lane wins 0.906x against its own serial twin at four workers at
-the phase-2 crossover's winning kernel point (the two-word copy narrowed
-phase 2's 0.670x and did not flip it; at two workers the copy tax flips
-it, 1.186x); and end to end the pooled no-allocation lane beats the
-natural allocating program 1.86x. The tax the numbers name is region
-traffic — copy-in, handshake, copy-out — which a per-worker heap cannot
-remove (the results still cross as bytes; RC never crosses a thread
-survives any partition), and the scratch a partition would buy is a shape
-no workload in the family needs (the encoded body is locals plus region
-words). The record's `probe` note names the law the probe surfaced: a
-pool program's declared maximum must cover the working set AND the
-geometric grow overshoot (`memory.grow` refuses whole deltas — this
-workload spells `[build].max-pages = 1024`, the default 256 failing on
-the working set, 512 on the overshoot).
-
-**Acceptance.** The probe's numbers decide, recorded under
-`lab/results/threads4-heaps.json` — they did, and they closed the item;
-no partition landed, so the allocator's single-threaded shape is
-untouched and byte-identical by construction, the RC never crosses a
-thread, and the phase-2 proofs still total exactly (the two-worker
-threads suite, 20/20, green on this lane).
-
 ### 104. Tree-shaking's Stage 3 remainder
 
 **Why.** A dropped function's string literals are still emitted and an
@@ -1120,6 +1044,17 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 99: the pass widenings. Hoist stages B+C (the header-neutral
+  kinds, the per-receiver alias judge), the counting-loop unroll's init
+  scan crossing the unswitch guard, vec's push-built tracking, the
+  min-bound pair and the f64/i64 reduction families (the reduction law
+  stays f32/i32 — the new families gain only the min-bound law), and
+  escape's five promotion shapes behind the strength reducer's
+  frozen-value law — the A/B in lab/results/widenings.json (corpus
+  median 1.005x, reference parity byte-identical), the law in
+  spec/internals/pipeline.md's "The pass widenings" section and
+  spec/internals/memory.md's escape-promotion section.
+
 Landed — 103: the real-time, atomics, queue, cancellation and
   SIMD-library rows. `#[real_time]` proves a callback and its whole call
   graph allocation-free before the program runs (E0245, the first
@@ -1210,7 +1145,7 @@ Wave 3 — the language
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  99 widenings · 104 tree-shaking
+  104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·

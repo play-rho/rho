@@ -792,6 +792,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the optimization passes take the shapes they refused** (item 99) —
+  five widenings, each re-riding its pass's own soundness argument with
+  every kept refusal pinned byte-identical
+  (`lab/results/widenings.json` holds the A/B, one block per widening
+  on its kernel, re-taken on a calibrated-quiet machine with the
+  wasmtime engine leg, the reference-parity control and the corpus
+  compile time riding it). Hoist's loop scan takes the header-neutral
+  allocations (a fresh object has no aliases; a struct field store
+  writes no +12/+20; a dropField releases one reference while
+  survivors pin) and stops rejecting a call wholesale — it poisons
+  only the receivers its arguments can alias, by identity root through
+  write-once copies. The counting-loop unroll's init scan crosses the
+  unswitch's guard `if` under branch exclusivity (`while` ancestors
+  never cross), so guard-specialized loops unroll. The vectorizer
+  tracks push-built lengths through presize's rewrite, admits a second
+  receiver under the min-bound law (one hoisted `len(Y)` read plus one
+  `i + step <= len(Y)` conjunct — aliased receivers included) and
+  rewrites the horizontal add as four lane extracts in the exact
+  scalar association (bit-identical; Bytes and overflow-stamped adds
+  refuse). Escape promotion dissolves boxed enums (a tag slot plus
+  per-(offset, heapness, width)-word payload slots, the partial
+  variant's unwritten heap slots null-seeded), the mut receiver
+  through a borrowed field read, the whole-value move into a
+  qualifying target, the branch-select merge (slot stores out of the
+  arms' allocations, homed at the carrier's bare declare) and the
+  dying-container move (rc-insert's last-use discipline carries the
+  transfer). The widened stage-C surface needed one correctness guard:
+  the strength reducer's frozen-value law (a write-once copy whose
+  chain never reaches the induction reads the copy, never a
+  re-derivation — descending used to cancel two reads taken at
+  different program points into `i - i`). Measured: the
+  unswitch/unroll guard loop ~22x faster compiled, the escape kernels
+  2.4–34x, the push-built vectorized read ~1.5x, the hoist kernels and
+  the min-bound pair within noise to slightly ahead, the reduction
+  within noise; the reference kernels stay byte-identical with flat
+  walls, the corpus compile-time median is 1.005x and the
+  compile-scaling pins hold. The laws live in
+  `spec/internals/pipeline.md` (the pass widenings) and
+  `spec/internals/memory.md` (escape promotion).
+
 - **the compiler devirtualizes across the call boundary by per-site
   specialization** (item 98) — the same-frame pass sees only the closure
   objects its own function constructs, so a function that dispatches
