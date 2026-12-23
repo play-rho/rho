@@ -28,13 +28,13 @@ fn main() -> i32 {
   vs.push(0.000061);
   vs.push(3.14159);
   let bits = linalg.f32ArrayToF16Bits(vs);
-  test.eqI64(s, "half array length", vs.len() as i64, bits.len() as i64);
+  test.eqI64(s, "half array length", vs.len(), bits.len());
   test.eqI32(s, "half array 1.0", 15360, bits[0]);
   test.eqI32(s, "half array -2.0", 49152, bits[1]);
   test.eqI32(s, "half array max keeps the value", 31743, bits[3]);
   test.eqI32(s, "half array zero", 0, bits[4]);
   let back = linalg.f16ArrayToF32(bits);
-  test.eqI64(s, "half round trip length", vs.len() as i64, back.len() as i64);
+  test.eqI64(s, "half round trip length", vs.len(), back.len());
   // The identity on the half-EXACT values (the storage's lossless set);
   // the spread's general values ride the scalar twins' own conversion —
   // the half format is lossy past its 10 mantissa bits, and the array
@@ -130,12 +130,10 @@ fn main() -> i32 {
     linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 - 20.0 }, radius: 1.0 },
   );
   let mut allOut = true;
-  let mut i = 0;
-  while i < outs.len() {
+  for i in 0..outs.len() {
     if linalg.sphereInFrustum(f, outs[i]) {
       allOut = false;
     }
-    i += 1;
   }
   test.isTrue(s, "frustum culls the escapes", allOut);
   // The sphere test's slack law: a center outside the top plane survives
@@ -170,23 +168,23 @@ fn main() -> i32 {
   // The ground grid: (cols+1)*(rows+1) vertices, two triangles per cell,
   // +Y normals, the UV corners exact, the XZ span symmetric.
   let g = mesh.gridMesh(2, 2, 1.0);
-  test.eqI64(s, "grid vertex count", 9i64, g.vertexCount() as i64);
-  test.eqI64(s, "grid triangle count", 8i64, g.triangleCount() as i64);
-  test.eqF64(s, "grid first normal is +y", 1.0, g.nrm[1] as f64);
-  test.eqF64(s, "grid first corner x", 0.0 - 0.5, g.pos[0] as f64);
-  test.eqF64(s, "grid first corner z", 0.0 - 0.5, g.pos[2] as f64);
-  test.eqF64(s, "grid last corner x", 0.5, g.pos[24] as f64);
-  test.eqF64(s, "grid last corner z", 0.5, g.pos[26] as f64);
-  test.eqF64(s, "grid uv starts at 0", 0.0, g.uv[0] as f64);
-  test.eqF64(s, "grid uv ends at 1", 1.0, g.uv[17] as f64);
+  test.eqI64(s, "grid vertex count", 9i64, g.vertexCount());
+  test.eqI64(s, "grid triangle count", 8i64, g.triangleCount());
+  test.eqF64(s, "grid first normal is +y", 1.0, g.nrm[1]);
+  test.eqF64(s, "grid first corner x", 0.0 - 0.5, g.pos[0]);
+  test.eqF64(s, "grid first corner z", 0.0 - 0.5, g.pos[2]);
+  test.eqF64(s, "grid last corner x", 0.5, g.pos[24]);
+  test.eqF64(s, "grid last corner z", 0.5, g.pos[26]);
+  test.eqF64(s, "grid uv starts at 0", 0.0, g.uv[0]);
+  test.eqF64(s, "grid uv ends at 1", 1.0, g.uv[17]);
   let g2 = mesh.gridMesh(4, 3, 2.0);
-  test.eqI64(s, "grid counts scale", (5 * 4) as i64, g2.vertexCount() as i64);
-  test.eqI64(s, "grid triangles scale", (4 * 3 * 2) as i64, g2.triangleCount() as i64);
+  test.eqI64(s, "grid counts scale", 5 * 4, g2.vertexCount());
+  test.eqI64(s, "grid triangles scale", 4 * 3 * 2, g2.triangleCount());
   // The box: 24 vertices (four per face), 12 triangles, the corners on
   // the +-half walls, every normal an axis unit.
   let b = mesh.boxMesh(2.0, 2.0, 2.0);
-  test.eqI64(s, "box vertex count", 24i64, b.vertexCount() as i64);
-  test.eqI64(s, "box triangle count", 12i64, b.triangleCount() as i64);
+  test.eqI64(s, "box vertex count", 24i64, b.vertexCount());
+  test.eqI64(s, "box triangle count", 12i64, b.triangleCount());
   let mut axisNormals = true;
   let mut nrmIdx = 0;
   while nrmIdx < 24 {
@@ -216,10 +214,10 @@ fn main() -> i32 {
   // The UV sphere: (lat+1)*(lon+1) vertices, lat*lon*2 triangles, the
   // poles exact (+-y), every normal the unit length the lighting wants.
   let sp = mesh.sphereMesh(1.0, 4, 8);
-  test.eqI64(s, "sphere vertex count", (5 * 9) as i64, sp.vertexCount() as i64);
-  test.eqI64(s, "sphere triangle count", (4 * 8 * 2) as i64, sp.triangleCount() as i64);
-  test.eqF64(s, "sphere top pole is +y", 1.0, sp.nrm[1] as f64);
-  test.eqF64(s, "sphere top pole rides the radius", 1.0, sp.pos[1] as f64);
+  test.eqI64(s, "sphere vertex count", 5 * 9, sp.vertexCount());
+  test.eqI64(s, "sphere triangle count", 4 * 8 * 2, sp.triangleCount());
+  test.eqF64(s, "sphere top pole is +y", 1.0, sp.nrm[1]);
+  test.eqF64(s, "sphere top pole rides the radius", 1.0, sp.pos[1]);
   let mut unitNormals = true;
   let mut vi = 0;
   while vi < sp.vertexCount() {
@@ -236,9 +234,9 @@ fn main() -> i32 {
   // Degenerate arguments take the shortest legal shape (the clamp law,
   // not a trap): the counts hold at the clamped sizes.
   let dg = mesh.gridMesh(0, 0, 1.0);
-  test.eqI64(s, "grid clamps to one cell", 4i64, dg.vertexCount() as i64);
+  test.eqI64(s, "grid clamps to one cell", 4i64, dg.vertexCount());
   let nb = mesh.boxMesh(0.0 - 1.0, 1.0, 1.0);
-  test.eqI64(s, "box clamps a negative width", 24i64, nb.vertexCount() as i64);
+  test.eqI64(s, "box clamps a negative width", 24i64, nb.vertexCount());
   let code = test.exitCode(s);
   if code != 0 {
     println(test.report(s));

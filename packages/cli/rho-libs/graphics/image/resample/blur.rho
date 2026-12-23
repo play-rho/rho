@@ -303,9 +303,9 @@ pub fn blurGaussian(img: Image, sigma: f64) -> Result[Image, ImageErr] {
           }
         } * 3;
         let wt = kernel[t];
-        s0 += img.pixels[row + sc] as i64 * wt;
-        s1 += img.pixels[row + sc + 1] as i64 * wt;
-        s2 += img.pixels[row + sc + 2] as i64 * wt;
+        s0 += img.pixels[row + sc] * wt;
+        s1 += img.pixels[row + sc + 1] * wt;
+        s2 += img.pixels[row + sc + 2] * wt;
         t += 1;
       }
       pass.push(gaussRound(s0));
@@ -337,9 +337,9 @@ pub fn blurGaussian(img: Image, sigma: f64) -> Result[Image, ImageErr] {
           }
         } * w * 3;
         let wt = kernel[t];
-        s0 += pass[sc + x * 3] as i64 * wt;
-        s1 += pass[sc + x * 3 + 1] as i64 * wt;
-        s2 += pass[sc + x * 3 + 2] as i64 * wt;
+        s0 += pass[sc + x * 3] * wt;
+        s1 += pass[sc + x * 3 + 1] * wt;
+        s2 += pass[sc + x * 3 + 2] * wt;
         t += 1;
       }
       out.pixels[y * w * 3 + x * 3] = gaussRound(s0);

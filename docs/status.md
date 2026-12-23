@@ -146,8 +146,8 @@ registry disagree, so the page cannot drift from the probes.
 - `enum/heap-field`
 - `enum/boxed-still-boxes`
 - `enum/boxed-methods`
-- `enum/refuse-collection`
-- `enum/refuse-closure-capture`
+- `enum/element-and-capture`
+- `enum/refuse-map-value`
 
 ## loop
 

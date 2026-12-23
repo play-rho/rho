@@ -909,7 +909,7 @@ fn triFromSquare(hz: f32, seconds: f32, rate: i32, sq: Array[f32]) -> Array[f32]
   let mut acc = 0.0;
   let mut k = 0;
   while k < n {
-    acc += sq[k] as f64 * scale;
+    acc += sq[k] * scale;
     out.push(acc as f32);
     k += 1;
   }
@@ -975,7 +975,7 @@ pub fn chorus(
       let i0 = readAt as i32;
       let frac = readAt - i0 as f64;
       let i1 = if i0 + 1 >= n { n - 1 } else { i0 + 1 };
-      c.samples[i0] as f64 * (1.0 - frac) + c.samples[i1] as f64 * frac
+      c.samples[i0] as f64 * (1.0 - frac) + c.samples[i1] * frac
     };
     let mut ch = 0;
     while ch < c.channels {
@@ -1013,12 +1013,12 @@ pub fn reverb(c: Clip, ir: Array[f32], mix: f32) -> Result[Clip, AudioErr] {
   let mut wet: Array[f64] = Array.new();
   let mut i = 0;
   while i < c.samples.len() {
-    dry.push(c.samples[i] as f64);
+    dry.push(c.samples[i]);
     i += 1;
   }
   i = 0;
   while i < ir.len() {
-    wet.push(ir[i] as f64);
+    wet.push(ir[i]);
     i += 1;
   }
   let conv = dsp.fftConvolve(dry, wet)?;

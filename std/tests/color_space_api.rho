@@ -48,8 +48,7 @@ fn main() -> i32 {
       while i < corners.len() {
         let mut j = 0;
         while j < corners.len() {
-          let mut k = 0;
-          while k < corners.len() {
+          for k in 0..corners.len() {
             match color.rgb(corners[i], corners[j], corners[k]) {
               Result.Err(_) => {
                 all = false;
@@ -61,7 +60,6 @@ fn main() -> i32 {
                 }
               },
             }
-            k += 1;
           }
           j += 1;
         }
