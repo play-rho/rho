@@ -109,7 +109,7 @@ const HEADER_NEUTRAL: ReadonlySet<string> = new Set(
     // the scalar accesses, so their length/pointer operands hoist too — the
     // array families' element windows, every family's Bytes reinterpret and
     // the extended loads.
-    ...["f32x4", "i32x4", "f64x2", "i64x2"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+    ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
     ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
       `rho_simd_bytes_load_${l}`,
       `rho_simd_bytes_store_${l}`,

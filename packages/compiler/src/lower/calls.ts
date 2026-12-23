@@ -5,12 +5,14 @@ import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB } from "../ir.js";
 import { groupArrayLayout } from "../grouparray.js";
 import {
   ARRAY_BYTE_TYPE_TAG,
+  ARRAY_HALF_TYPE_TAG,
   ARRAY_HEAP_TYPE_TAG,
   ARRAY_TYPE_TAG,
   FnSignature,
   RhoType,
   WasmVal,
   groupTypeMembers,
+  isHalfFloat,
   isHeap,
   isInlineEnum,
   isPackedView,
@@ -781,7 +783,7 @@ return class extends Base {
   emitRestArrayBuild(tail: Expr[], spreadPos: number, elem: RhoType, span: { start: number; end: number }): IrLocal {
     const arrType: RhoType = { kind: "array", elem };
     const tag = this.emitConstI32(
-      isHeap(elem) ? ARRAY_HEAP_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+      isHeap(elem) ? ARRAY_HEAP_TYPE_TAG : isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
       "restTag",
     );
     let countT: IrLocal;

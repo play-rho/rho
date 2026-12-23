@@ -370,14 +370,20 @@ interface WindowShape {
   unchecked?: boolean;
   /** An extended load: the sign/zero-extended 8-byte window shape. */
   ext?: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u";
+  /** The half-storage window: the i16x8 lanes over Array[f16]/Array[bf16]. */
+  half?: boolean;
 }
 
 /**
  * The window load/store methods over the array families: `loadF32x4(i)` /
  * `storeF32x4(i, v)` on Array[f32] (the element index selects a 4-element
  * window) and the i32x4 twins on Array[i32]; the item-96 families add the
- * 2-element windows over Array[f64] and Array[i64]. Bounds-checked like
- * element access, with the window's width: `i + 4 <= len` (or `i + 2`).
+ * 2-element windows over Array[f64] and Array[i64]; item 130 adds the
+ * 8-element i16x8 windows over the 16-bit float storage arrays — the
+ * standard SIMD proposal has no f16x8, so the patterns move as i16x8 (the
+ * element slot is 2 bytes, the lanes contiguous). Bounds-checked like
+ * element access, with the window's width: `i + 4 <= len` (or `i + 2`,
+ * `i + 8`).
  */
 export const SIMD_ARRAY_METHODS: ReadonlyMap<string, WindowShape> = new Map([
   ["loadF32x4", { lanes: "f32x4", store: false }],
@@ -388,6 +394,8 @@ export const SIMD_ARRAY_METHODS: ReadonlyMap<string, WindowShape> = new Map([
   ["storeF64x2", { lanes: "f64x2", store: true }],
   ["loadI64x2", { lanes: "i64x2", store: false }],
   ["storeI64x2", { lanes: "i64x2", store: true }],
+  ["loadI16x8", { lanes: "i16x8", store: false, half: true }],
+  ["storeI16x8", { lanes: "i16x8", store: true, half: true }],
   // The explicit escape hatches (same contract as getUnchecked/setUnchecked):
   // out-of-range access is undefined within the sandbox.
   ["loadF32x4Unchecked", { lanes: "f32x4", store: false, unchecked: true }],
@@ -398,11 +406,23 @@ export const SIMD_ARRAY_METHODS: ReadonlyMap<string, WindowShape> = new Map([
   ["storeF64x2Unchecked", { lanes: "f64x2", store: true, unchecked: true }],
   ["loadI64x2Unchecked", { lanes: "i64x2", store: false, unchecked: true }],
   ["storeI64x2Unchecked", { lanes: "i64x2", store: true, unchecked: true }],
+  ["loadI16x8Unchecked", { lanes: "i16x8", store: false, unchecked: true, half: true }],
+  ["storeI16x8Unchecked", { lanes: "i16x8", store: true, unchecked: true, half: true }],
 ]);
 
 /** The array window methods' element law: the family's own element type. */
 export function simdArrayElemOf(lanes: SimdLanes): string | undefined {
   return arrayElemOf(lanes);
+}
+
+/**
+ * The half-storage arrays' window law: the i16x8 window acts on Array[f16]
+ * AND Array[bf16] alike — the window is pattern-blind (16 bytes of 2-byte
+ * slots), so both storage types admit it (item 130). The width families'
+ * windows answer undefined here (their element law is simdArrayElemOf's).
+ */
+export function simdHalfElemOf(lanes: SimdLanes): boolean {
+  return lanes === "i16x8";
 }
 
 /**

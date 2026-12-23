@@ -1,6 +1,6 @@
 // The fixed runtime's definition tables — signatures (runtimeDefs), the text/wide/borrow/inline-enum helper families, the call graph (RUNTIME_DEPS) and the fixed body list — moved verbatim from wasm/emit.ts behind builders so emitWasm's table locals stay table locals.
 
-import { BYTE_SLOT, F64_SLOT, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitRhoArrayPopBody, emitRhoArrayPushBody, emitRhoBytesCopyBody, emitRhoBytesFillBody, emitRhoFillNewBody, emitRhoFillValBody, emitRhoFillValHeapBody } from "./collections.js";
+import { BYTE_SLOT, F64_SLOT, HALF_SLOT, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitRhoArrayPopBody, emitRhoArrayPushBody, emitRhoBytesCopyBody, emitRhoBytesFillBody, emitRhoFillNewBody, emitRhoFillValBody, emitRhoFillValHeapBody } from "./collections.js";
 import { FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH } from "./ordinals.js";
 import { IrModule } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
@@ -453,6 +453,15 @@ export function buildWideDefs() {
     { name: "rho_array_push1", params: [I, I], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(BYTE_SLOT) },
     { name: "rho_array_pop1", params: [I], results: [I], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(BYTE_SLOT) },
     { name: "rho_array_new8", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(WIDE_SLOT) },
+    // Half-packed scalar arrays (`2` suffix, Array[f16]/Array[bf16], item
+    // 130): the same bodies at slot size 2 — new allocates cap*2 bytes, push
+    // stores the value's low half, pop loads it back zero-extended (the
+    // pattern rides the i32 lane). get/set expand in place like the wide
+    // families (ELEMENT_ACCESS routes `rho_array_get2`/`set2` to the
+    // expander), so no get/set runtime body exists.
+    { name: "rho_array_new2", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(HALF_SLOT) },
+    { name: "rho_array_push2", params: [I, I], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(HALF_SLOT) },
+    { name: "rho_array_pop2", params: [I], results: [I], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(HALF_SLOT) },
     { name: "rho_array_push8", params: [I, J], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT) },
     { name: "rho_array_pop8", params: [I], results: [J], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT) },
     { name: "rho_array_new8f", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(F64_SLOT) },
@@ -461,12 +470,14 @@ export function buildWideDefs() {
     // The preallocating constructor's width twins (the suffix attaches after
     // the `_cap` marker, like the plain `rho_array_new1/8/8f` family).
     { name: "rho_array_new_cap1", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(BYTE_SLOT) },
+    { name: "rho_array_new_cap2", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(HALF_SLOT) },
     { name: "rho_array_new_cap8", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(WIDE_SLOT) },
     { name: "rho_array_new_cap8f", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(F64_SLOT) },
     // The `Array.new(count, fill)` constructor's width twins: byte-packed
     // and wide-slot fills (scalar elements only — a heap-typed fill is a
     // word-slot concern and rides the fixed `rho_array_fill_val_h`).
     { name: "rho_array_fill_val1", params: [I, I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoFillValBody(BYTE_SLOT) },
+    { name: "rho_array_fill_val2", params: [I, I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoFillValBody(HALF_SLOT) },
     { name: "rho_array_fill_val8", params: [I, J, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoFillValBody(WIDE_SLOT) },
     { name: "rho_array_fill_val8f", params: [I, F, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoFillValBody(F64_SLOT) },
     // Like the word-slot access, every wide get/set expands in place (the

@@ -30,6 +30,7 @@ import {
   RhoType,
   SimdLanes,
   isFixArray,
+  isHalfFloat,
   isHeap,
   isInlineEnum,
   isIntLike,
@@ -62,6 +63,7 @@ import {
   laneIndexOf,
   shuffleLanesOf,
   simdArrayElemOf,
+  simdHalfElemOf,
   simdScalarTypeOf,
   simdWindowOf,
 } from "./surfaces.js";
@@ -388,10 +390,18 @@ return class extends Base {
         if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_ARRAY_METHODS.get(methodName)!;
         const elem = recvType.elem;
-        const wantElem = simdArrayElemOf(shape.lanes)!;
-        if (elem.kind !== "prim" || elem.name !== wantElem) {
+        // The element law: the width families' own prim names, the i16x8
+        // window both half-storage types (pattern-blind 2-byte slots, item
+        // 130 — the proposal has no f16x8).
+        const wantElem = simdArrayElemOf(shape.lanes);
+        const elemOk =
+          wantElem !== undefined
+            ? elem.kind === "prim" && elem.name === wantElem
+            : simdHalfElemOf(shape.lanes) && elem.kind === "prim" && isHalfFloat(elem);
+        if (!elemOk) {
+          const want = wantElem ?? "f16, bf16";
           this.error(
-            `SIMD method '${methodName}' is only defined on Array[${wantElem}], found '${typeName(recvType)}'`,
+            `SIMD method '${methodName}' is only defined on Array[${want}], found '${typeName(recvType)}'`,
             expr.span,
             "E0206",
           );
