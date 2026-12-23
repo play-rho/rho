@@ -389,7 +389,8 @@ export interface InitializeResult {
         tokenTypes: readonly string[];
         tokenModifiers: readonly string[];
       };
-      full: true;
+      full: boolean | { delta: boolean };
+      range?: boolean;
     };
     selectionRangeProvider: true;
     workspaceSymbolProvider: true;
@@ -500,9 +501,27 @@ interface SemanticTokensParams {
   textDocument: TextDocumentIdentifier;
 }
 
+interface SemanticTokensRangeParams {
+  textDocument: TextDocumentIdentifier;
+  range?: LspRange;
+}
+
+interface SemanticTokensDeltaParams {
+  textDocument: TextDocumentIdentifier;
+  previousResultId?: string;
+}
+
 /** The encoded semantic tokens: deltas per LSP, five numbers per token. */
 export interface SemanticTokens {
   data: number[];
+  /** Set on a full answer when the client asked for incremental sync. */
+  resultId?: string;
+}
+
+/** The `full/delta` answer: one edit splicing the changed token span. */
+export interface SemanticTokensDelta {
+  resultId: string;
+  edits: Array<{ start: number; deleteCount: number; data?: number[] }>;
 }
 
 interface CodeActionContext {
@@ -1187,6 +1206,9 @@ export class LspServer {
   /** Worker mode: the uri whose next job parks at its checkpoints. */
   private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
+  /** The latest semantic-tokens result per document (the delta sync's base). */
+  private readonly semanticTokensCache = new Map<string, { resultId: string; data: number[] }>();
+  private nextSemanticTokensId = 0;
   /** The server's configuration, seeded by initialize and updated live. */
   private config: RhoServerConfig = DEFAULT_RHO_CONFIG;
   /** The id counter for the server's own outgoing requests. */
@@ -1517,6 +1539,22 @@ export class LspServer {
               request.params as SemanticTokensParams,
             ),
           };
+        case "textDocument/semanticTokens/full/delta":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onSemanticTokensDelta(
+              request.params as SemanticTokensDeltaParams,
+            ),
+          };
+        case "textDocument/semanticTokens/range":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onSemanticTokensRange(
+              request.params as SemanticTokensRangeParams,
+            ),
+          };
         case "textDocument/inlayHint":
           return {
             jsonrpc: "2.0",
@@ -1712,7 +1750,10 @@ export class LspServer {
             tokenTypes: SEMANTIC_TOKEN_TYPES,
             tokenModifiers: SEMANTIC_TOKEN_MODIFIERS,
           },
-          full: true,
+          // Range answers the editor's visible window; delta answers the
+          // incremental re-encode over the client's previous result.
+          full: { delta: true },
+          range: true,
         },
         selectionRangeProvider: true,
         workspaceSymbolProvider: true,
@@ -4943,13 +4984,110 @@ export class LspServer {
    * The document's semantic tokens, LSP delta-encoded: keywords, literals,
    * operators and comments from the exact lexer spans, identifiers classified
    * against the analysis tables. The requested document only — an imported
-   * module's highlighting comes with its own open document.
+   * module's highlighting comes with its own open document. The answer
+   * carries a `resultId` (the cache key a `full/delta` request names) — the
+   * client's signal that incremental sync is available.
    */
   private onSemanticTokens(params: SemanticTokensParams | undefined): SemanticTokens | null {
     if (params?.textDocument === undefined) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
+    const data = this.encodeSemanticTokens(doc);
+    const resultId = this.cacheSemanticTokens(params.textDocument.uri, data);
+    return { data, resultId };
+  }
+
+  /**
+   * The semantic tokens of the requested range only: the tokens whose start
+   * sits inside it, re-encoded relative to the range's own window (the
+   * first token in the range starts at its absolute position, the rest
+   * delta from there, per LSP). An unseen document answers null like the
+   * full request does.
+   */
+  private onSemanticTokensRange(params: SemanticTokensRangeParams | undefined): SemanticTokens | null {
+    if (params?.textDocument === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
     const spans = semanticTokensOf(doc);
+    if (params.range === undefined) {
+      return { data: this.encodeFromSpans(spans) };
+    }
+    const start = params.range.start;
+    const end = params.range.end;
+    const inRange = spans.filter((token) => {
+      if (token.line < start.line) return false;
+      if (token.line > end.line) return false;
+      if (token.line === start.line && token.character < start.character) return false;
+      if (token.line === end.line && token.character > end.character) return false;
+      return true;
+    });
+    return { data: this.encodeFromSpans(inRange) };
+  }
+
+  /**
+   * The incremental answer: the tokens' five-number stream compared against
+   * the cached result `previousResultId` names, spliced as one edit over
+   * the changed middle (the longest common prefix and suffix found, the
+   * span between them replaced). A resultId the cache does not hold — an
+   * older result, another document's, a cache the document's analysis
+   * replaced — answers the whole stream as one edit, the honest
+   * "everything changed" spelling.
+   */
+  private onSemanticTokensDelta(params: SemanticTokensDeltaParams | undefined): SemanticTokens | SemanticTokensDelta | null {
+    if (params?.textDocument === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const uri = params.textDocument.uri;
+    const data = this.encodeSemanticTokens(doc);
+    // The previous result BEFORE the fresh one replaces it in the cache:
+    // the delta is computed against exactly the result the client names.
+    const cached = this.semanticTokensCache.get(uri);
+    const resultId = this.cacheSemanticTokens(uri, data);
+    const previous =
+      params.previousResultId !== undefined &&
+      cached !== undefined &&
+      cached.resultId === params.previousResultId
+        ? cached.data
+        : undefined;
+    if (previous === undefined) {
+      // The id the client names is not the cache's newest result (an older
+      // answer, another document's, a replaced cache): the protocol lets the
+      // delta request answer the FULL result, the honest "compute from
+      // scratch" spelling.
+      return { data, resultId };
+    }
+    // The longest common prefix, then the longest common suffix of what
+    // remains — the changed middle is one edit.
+    let prefix = 0;
+    const limit = Math.min(previous.length, data.length);
+    while (prefix < limit && previous[prefix] === data[prefix]) prefix += 1;
+    let suffix = 0;
+    while (
+      suffix < limit - prefix &&
+      previous[previous.length - 1 - suffix] === data[data.length - 1 - suffix]
+    ) {
+      suffix += 1;
+    }
+    const start = prefix;
+    const deleteCount = previous.length - prefix - suffix;
+    const replacement = data.slice(prefix, data.length - suffix);
+    return {
+      resultId,
+      edits: [
+        deleteCount === 0 && replacement.length === 0
+          ? { start, deleteCount: 0 }
+          : { start, deleteCount, ...(replacement.length > 0 ? { data: replacement } : {}) },
+      ],
+    };
+  }
+
+  /** The document's tokens, encoded relative to each other. */
+  private encodeSemanticTokens(doc: DocumentState): number[] {
+    return this.encodeFromSpans(semanticTokensOf(doc));
+  }
+
+  /** The relative-encode over a token span list: five numbers per token. */
+  private encodeFromSpans(spans: ReturnType<typeof semanticTokensOf>): number[] {
     const data: number[] = [];
     let previousLine = 0;
     let previousStart = 0;
@@ -4960,7 +5098,21 @@ export class LspServer {
       previousLine = token.line;
       previousStart = token.character;
     }
-    return { data };
+    return data;
+  }
+
+  /** Store the document's latest result and mint its id. */
+  private cacheSemanticTokens(uri: string, data: number[]): string {
+    const resultId = `${uri}#${this.nextSemanticTokensId}`;
+    this.nextSemanticTokensId += 1;
+    this.semanticTokensCache.set(uri, { resultId, data });
+    if (this.semanticTokensCache.size > 64) {
+      // Bound the cache: drop the oldest document entries (Map insertion
+      // order); a dropped entry just costs one full re-emission.
+      const oldest = this.semanticTokensCache.keys().next();
+      if (!oldest.done) this.semanticTokensCache.delete(oldest.value);
+    }
+    return resultId;
   }
 
   /**
