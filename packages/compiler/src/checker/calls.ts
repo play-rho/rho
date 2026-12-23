@@ -185,6 +185,15 @@ return class extends Base {
         if (viewCreated !== undefined) {
           return viewCreated;
         }
+        // An extern class's companion door (item 80): `Blob.new(...)` builds
+        // the host object, `Blob.create(...)` names a static. The desugar
+        // keeps the ONE method-call shape the FieldExpr route carries, so
+        // the member resolution below answers unchanged.
+        const externCls = this.externClasses.get(enumName);
+        if (externCls !== undefined) {
+          this.desugarStaticHead(path);
+          return this.checkMethodCallExpr(expr, path as unknown as FieldExpr, expected);
+        }
         // The builtin constructor sugar (`Array.new(...)`, `Map.new[K, V](...)`)
         // rides the same FieldExpr shape the postfix parser built for it — the
         // sugar reads explicit type arguments off the call node itself.

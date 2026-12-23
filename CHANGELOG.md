@@ -18,8 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module posted once and every call reusing it. The module-level law:
   a worker instance binds no host function (a JS function cannot cross
   postMessage), so a worker-marked export beside a REQUIRED extern
-  refuses at the checker (E0252, the checker block's next family after
-  master's fn-value, fn-invoke-set and layout-constants rows); an
+  refuses at the checker (E0252, the worker family row); an
   `optional` extern stays
   legal with its worker-side slot null. A direct print in the
   worker-marked body warns (W0215 — the worker's stdout discards), a
@@ -66,6 +65,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`failNextAnalysesFor`) drives the laws' suite, and the stdio wire
   test carries the two initialized announcements and the single-skip
   size law end to end.
+
+- **externs from: TypeScript → rho declarations** (item 85) —
+  `rho externs from <pkg> [-- members …]` reads a package's `.d.ts` (a
+  path, a directory, or a node_modules name through its types entry) and
+  emits `extern "ns" class …` declarations for the members the project
+  uses: constructors, methods, accessors (a data property maps as the
+  accessor pair, a readonly as the getter), statics, and a package's
+  top-level functions as a PascalCase module-object class's statics. The
+  types map onto the boundary table's kinds (numbers f64, bigint i64,
+  `Uint8Array` Bytes, the typed arrays their `Array[T]` rows, `T | null`
+  `Option[T]` on parameters, callbacks `fn` values guarded to the invoke
+  set, class and interface references extern handles); members outside
+  the set are skipped and NAMED (a `Promise` result, a nullish RESULT —
+  Option crosses as a parameter only, a function-typed property and
+  setter, keyword-collision names); unselected references emit as bare
+  extern types; the file is formatter-shaped (`rho fmt --check` holds)
+  and lands in a project's `src/externs/` by default. The generated
+  declarations compile against item 80's test host and round-trip their
+  members leak-free (the extern class round trip drives a recorded host
+  object through methods, accessors, a static, a constructor and a
+  callback); the extern-handle kind rides ABI minor 1.7 (wire code 23 —
+  the opaque host-object reference, distinct from the handle face's code
+  21), records the `extern-handles` build policy in the capability list,
+  and rides the boundary fuzz and the security corpus (the 2026-12-24
+  review extension: 3,569 → 3,609 calls, the materialization law's
+  refusals byte-identical in Node and headless Chrome, F10's door-naming
+  fix pinned).
 
 - **several entry points over one runtime module: two entries share one
   core instance** — the last tree-shaking slice closes the dynamic shape's

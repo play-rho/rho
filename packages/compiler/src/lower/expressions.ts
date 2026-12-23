@@ -316,6 +316,23 @@ return class extends Base {
           this.lowerMethodValue(expr, methodValue, dst);
           return;
         }
+        // An extern class getter (item 80): the read lowers to the getter
+        // door — the receiver borrowed, the answer into the destination.
+        const getterMangled = this.check.handlePropReads.get(expr);
+        if (getterMangled !== undefined) {
+          const sig = this.check.functions.get(getterMangled);
+          if (sig !== undefined && dst !== undefined) {
+            const recvArg = this.evalBorrowedReceiver(expr.object);
+            if (recvArg !== undefined) {
+              if (dst.wasm !== "none") {
+                this.emit({ k: "call", dst: dst.index, func: sig.name, args: [recvArg], borrowArgs: true, span: expr.span });
+              } else {
+                this.emit({ k: "call", func: sig.name, args: [recvArg], borrowArgs: true, span: expr.span });
+              }
+            }
+          }
+          return;
+        }
         if (dst === undefined) {
           this.evalExpr(expr.object, undefined);
           return;
