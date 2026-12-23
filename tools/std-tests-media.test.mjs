@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   compileProject,
+  format,
   instantiateRho,
   OfflineAudio,
   rhoCanvasGroupFor,
@@ -1351,12 +1352,20 @@ gatedDescribe("std/clock + std/bench", () => {
 // to the same doubles.
 
 gatedDescribe("std/audio + std/dsp platform additions (std/tests drivers)", () => {
-  for (const name of ["audio_fx_api.rho", "dsp_filters_api.rho", "audio_blocks_api.rho", "dsp_simd_api.rho",
-  "audio_simd_api.rho"]) {
+  for (const name of ["audio_fx_api.rho", "dsp_filters_api.rho", "audio_blocks_api.rho"]) {
     it(`${name}: every check passes, leaks nothing`, async () => {
       const { rc, live } = await suiteDriver(name);
       assert.equal(rc, 0, `${name}: test.exitCode must be 0 — a check failed`);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+    });
+  }
+
+  for (const name of ["dsp_simd_api.rho", "audio_simd_api.rho"]) {
+    it(`${name}: every check passes, leaks nothing, is formatter-clean`, async () => {
+      const { rc, live, source } = await suiteDriver(name);
+      assert.equal(rc, 0, `${name}: test.exitCode must be 0 — a check failed`);
+      assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+      assert.equal(format(source), source, `${name}: test suites must be in canonical format`);
     });
   }
 
