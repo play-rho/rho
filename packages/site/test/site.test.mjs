@@ -2890,8 +2890,10 @@ describe("built website", () => {
     // 19.03 on this lane's pre-merge tree). The formatter's postfix paren
     // law joins on top — postfixOperandNeedsParens guarding the six
     // postfix operand sites (the folded negative literal's parentheses,
-    // the seeded fuzz's gen-1613 family) — and the union measures 19.44;
-    // 20 records it.
+    // the seeded fuzz's gen-1613 family) — the union measured 19.44
+    // before lane-tsrho85's extern-handles boundary joined (the
+    // checker's extern-class bodies, landed on master after the last
+    // re-measure) — the union measures 19.90; 20 records it.
     assert.ok(gzipKb("core") < 20, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
@@ -3266,8 +3268,10 @@ describe("built website", () => {
     // merge — the first browser-leg measurement since the landing) —
     // measures 19.40 on master's tree — and item 108's rho_midi replay
     // group joined the merged set beside the other recorded groups (it
-    // measured 19.31 on this lane's pre-merge tree; the union measures 19.72);
-    // 21 records the union.
+    // measured 19.31 on this lane's pre-merge tree; the union measured
+    // 19.72 before lane-tsrho85's extern-handles boundary joined (the
+    // checker's extern-class bodies, landed on master after the last
+    // re-measure) — the union measures 20.18; 21 records the union.
     assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
@@ -3340,9 +3344,13 @@ describe("built website", () => {
     // 410.72 on master's tree. Item 108's rho_midi replay group joins the
     // compiler's host-binding surface beside the other recorded groups
     // (it measured 401.06 over the 400 base on this lane's pre-merge
-    // tree) — the union measures 412.04; 414 records it; the wave gate
-    // re-measures.
-    assert.ok(gzipKb("compiler") < 414, "compiler.js grew past its budget");
+    // tree), and master's const-prop layered-sharing pass joins beside
+    // them (the optsurvey finding 2 lane) — the union measured 412.96
+    // there; lane-tsrho85's extern-handles boundary joins on top (the
+    // checker's extern-class bodies and the release-door lowering,
+    // landed on master after its last re-measure) — the union measures
+    // 418.08; 420 records it; the wave gate re-measures.
+    assert.ok(gzipKb("compiler") < 420, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
