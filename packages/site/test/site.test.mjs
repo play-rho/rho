@@ -2961,7 +2961,7 @@ describe("built website", () => {
     // master's unrun browser leg — 73.87 measured byte-identical on
     // master's own tree and this lane's; 76 records the composite. Item
     // 130's packed-layout sections join (the packed structs, views and
-    // half-float storage section beside the E0249 registry row) — 75.74
+    // half-float storage section beside the E0251 registry row) — 75.74
     // measured on the union; the 76 budget holds it.
     assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit

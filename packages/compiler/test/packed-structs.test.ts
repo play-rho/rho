@@ -312,21 +312,21 @@ describe("packed structs: the refusals", () => {
       '#[repr(packed)] struct Vertex { x: f32, u: u16 }\nfn main() -> i32 { println(offsetOf(Vertex, "z")); 0 }',
     );
     assert.ok(
-      errs.some((e) => e.code === "E0249" && e.message.includes("has no field 'z'")),
+      errs.some((e) => e.code === "E0251" && e.message.includes("has no field 'z'")),
       JSON.stringify(errs),
     );
     const errs2 = errorsOf(
       'fn main() -> i32 { println(offsetOf(i32, "z")); 0 }',
     );
     assert.ok(
-      errs2.some((e) => e.code === "E0249" && e.message.includes("has no fields to name")),
+      errs2.some((e) => e.code === "E0251" && e.message.includes("has no fields to name")),
       JSON.stringify(errs2),
     );
     const errs3 = errorsOf(
       'fn main() -> i32 { println(offsetOf(Vertex, "u")); 0 }',
     );
     assert.ok(
-      errs3.some((e) => e.code === "E0249" && e.message.includes("answers a type's layout")),
+      errs3.some((e) => e.code === "E0251" && e.message.includes("answers a type's layout")),
       JSON.stringify(errs3),
     );
   });

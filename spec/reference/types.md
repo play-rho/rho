@@ -1180,7 +1180,7 @@ example, the packed offsets running from 0 with no header and no padding. A
 heap struct answers its object size (the 12-byte header included) and its
 recorded absolute offsets; a primitive its byte width. A refused shape — a
 type argument that is not a type name, an arity off the law, a field name
-that is not a string literal — is E0249, the layout family's own code.
+that is not a string literal — is E0251, the layout family's own code.
 
 `Array[Vertex]` stores its elements INLINE and tightly: the stride is the
 packed size, no header, no RC word per element — the GPU-upload path. The
