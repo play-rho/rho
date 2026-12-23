@@ -519,6 +519,18 @@ export interface EmitOptions {
    */
   component?: boolean;
   /**
+   * The component face's WIT identity (with `component`): the package id
+   * (`namespace:package@major.minor.0`) and the interface's kebab name the
+   * core export names spell — `<packageId>/<interface>#<kebab-fn>` is the
+   * core export wit-component matches a world function against, and the
+   * post-return names ride the kebab (`cabi_post_return_<kebab>`). The
+   * command face spells wasi's own (`wasi:cli@0.2.0` / `run`), with
+   * `componentMainName` naming the program entry's door (`run`).
+   */
+  componentPackageId?: string;
+  componentInterface?: string;
+  componentMainName?: string;
+  /**
    * Build-time constant overrides: `const NAME: T = …;` declarations whose
    * initializer the BUILD supplies, keyed by the constant's (merged) name,
    * valued by the raw text the host spells — the CLI's `--set NAME=value`,

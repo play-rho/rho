@@ -72,6 +72,8 @@ export interface ExportSurfaceInput {
    * generator reads for its `result<_, E>` spellings.
    */
   componentArms?: boolean;
+  /** The component face is on: `cabi_realloc` exports beside the API. */
+  componentFace?: boolean;
 }
 
 /** The wasm-width scalar name a boundary sig spells a valtype byte with. */
@@ -306,6 +308,30 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       kind: ExportKind.Func,
       index: funcIndices.get("rho_drop")!,
       sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
+    });
+  }
+  // The component face's canonical allocator: the one specification export
+  // the engine's lowering protocol expects beside the API (wit-component's
+  // realloc option reads it by the conventional `cabi_realloc` name). The
+  // runtime definition stays `rho_cabi_realloc` (the rho_ namespace is the
+  // module's own); the export carries the protocol's spelling. Included and
+  // exported exactly when the face is on (the seed in emitWasm pulls the
+  // body).
+  if (input.componentFace === true) {
+    exports.push({
+      name: "cabi_realloc",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_cabi_realloc")!,
+      sig: {
+        params: [
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+        ],
+        paramNames: ["", "", "", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
     });
   }
   // The gc builds' two exports: `rho_gc_collect` (Bacon–Rajan over the

@@ -1040,6 +1040,22 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.add("rho_js_release");
     called.add("rho_invoke");
   }
+  if (opts?.component === true) {
+    // The component face's runtime: the canonical ABI's allocator (the
+    // engine lowers incoming strings and lists through the exported name;
+    // the adapters' result buffers allocate and free through the same
+    // module-local call), the raw memcpy, and the from-raw constructors the
+    // parameter lowering builds with. Seeded whole: a face with a
+    // all-flat-scalar export set still exports the realloc the engine's
+    // lowering protocol expects.
+    called.add("rho_cabi_realloc");
+    called.add("__rho_raw_memcpy");
+    called.add("__rho_bytes_from_raw");
+    called.add("__rho_bytes_array_from_raw");
+    called.add("__rho_word_array_from_raw");
+    called.add("__rho_wide_array_from_raw");
+    called.add("__rho_f64_array_from_raw");
+  }
   if (hasTableBoundary) {
     // The table doors (see wasm/abiwrappers.ts): the fresh-table door and
     // the insert door, plus the borrowed insert family the insert door's
@@ -1877,6 +1893,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const exports = buildExportSurface({
     funcIndices,
     ...(opts?.component === true ? { componentArms: true } : {}),
+    ...(opts?.component === true ? { componentFace: true } : {}),
     hasRichBoundary,
     hasAnnotatedTypeFree,
     hasObjBoundary,

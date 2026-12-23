@@ -21,9 +21,14 @@
  * record joins the interface like any other reached composite. What cannot
  * cross the component face at all: a `handle` position (the class face's
  * method receiver — the dotted `Type.method` rows the walk never reads), a
- * closure (`fn` value), a cyclic shape (the section's `type-ref` leaf) and
- * an unknown pool kind — each omits its export from the world with the kind
- * named, the core module keeping every export it built.
+ * closure (`fn` value), a `map` or a `set` (the 0.1.0 face's carried set —
+ * the pair-list spelling below is the documented mapping for the wave that
+ * lifts the refusal), a cyclic shape (the section's `type-ref` leaf) and an
+ * unknown pool kind — each omits its export from the world with the kind
+ * named, the core module keeping every export it built. The refusal walk is
+ * the one truth for this generator and the adapter synthesis both
+ * (componentabi.ts's `componentRefusal`) — a shape one side carries, the
+ * other does too.
  *
  * WIT names are kebab-case and share one namespace per interface (types and
  * functions cannot collide). The mapping is mechanical — camelCase
@@ -42,6 +47,7 @@
  */
 
 import { readRhoAbi, type RhoAbiValueType } from "./abi.js";
+import { componentRefusal } from "./componentabi.js";
 
 /**
  * The identifiers WIT reserves — the exact keyword set the wit-parser the
@@ -197,7 +203,8 @@ export interface WitGeneration {
    * the export and the kind that refused it. The core module keeps every
    * export — the omission is the component face's alone. The kinds:
    * `handle` (a signature reaching a class-face receiver), `closure` (an
-   * `fn` value), `cyclic shape` (a `type-ref` leaf), `unknown pool kind`
+   * `fn` value), `map` and `set` (outside the 0.1.0 face's carried set),
+   * `cyclic shape` (a `type-ref` leaf), `unknown pool kind`
    * (a record the reader could not materialize — its own reason rides the
    * export's `uncallable` row), `name cannot spell`, `name is a WIT
    * keyword`, `names collide` (two items on one kebab spelling), and the
@@ -387,65 +394,6 @@ function witTypeOf(
 }
 
 /**
- * True when the shape reaches a kind the component face cannot carry at
- * all: a `handle` receiver, a closure, or a cyclic `type-ref` leaf. The
- * kind string is what the omission names.
- */
-function refusesKind(value: RhoAbiValueType): string | undefined {
-  switch (value.kind) {
-    case "handle":
-      return "handle";
-    case "fn":
-      return "closure";
-    case "type-ref":
-      return "cyclic shape";
-    case "scalar":
-    case "string":
-    case "bytes":
-    case "array-byte":
-    case "array-i32":
-    case "array-i64":
-    case "array-f32":
-    case "array-f64":
-    case "array-bool":
-    case "array-char":
-    case "array-string":
-      return undefined;
-    case "array-ref":
-    case "set":
-      return refusesKind(value.elem);
-    case "map":
-      return refusesKind(value.key) ?? refusesKind(value.value);
-    case "tuple":
-      for (const e of value.elems) {
-        const kind = refusesKind(e.value);
-        if (kind !== undefined) return kind;
-      }
-      return undefined;
-    case "option":
-      return refusesKind(value.inner);
-    case "result":
-      return refusesKind(value.ok) ?? refusesKind(value.err);
-    case "struct":
-      for (const f of value.fields) {
-        const kind = refusesKind(f.value);
-        if (kind !== undefined) return kind;
-      }
-      return undefined;
-    case "enum":
-      for (const v of value.variants) {
-        for (const s of v.payloads) {
-          const kind = refusesKind(s.value);
-          if (kind !== undefined) return kind;
-        }
-      }
-      return undefined;
-    default:
-      return "unknown pool kind";
-  }
-}
-
-/**
  * One composite shape's WIT item: the `record`/`variant`/`enum` definition
  * lines (already indented one level, inside the interface). `undefined`
  * when a member cannot spell — the caller refuses the export with the
@@ -621,6 +569,26 @@ export function generateWit(
     name.startsWith("cabi_");
 
   /**
+   * The component face's core export name (`ns:pkg/iface#kebab@x.y.z`) is
+   * the wasm spelling the wit-component toolchain binds; the API row behind
+   * it is the same export. The strip after the `#` recovers the API name;
+   * a plain export name passes through untouched. Undefined when the name
+   * is not a component core spelling (rho identifiers cannot spell `#`, so
+   * every plain name is unambiguous).
+   */
+  const componentApiName = (name: string): string | undefined => {
+    const hash = name.indexOf("#");
+    if (hash === -1) return undefined;
+    const head = name.slice(0, hash);
+    // The version rides the package id (`ns:pkg@1.0.0/iface`, the WIT
+    // package-address law); an interface-scoped version is accepted too.
+    if (!/^[a-z0-9-]+:[a-z0-9.-]+(@[0-9]+\.[0-9]+\.[0-9]+)?\/[a-z0-9-]+(@[0-9]+\.[0-9]+\.[0-9]+)?$/.test(head)) {
+      return undefined;
+    }
+    return name.slice(hash + 1);
+  };
+
+  /**
    * Register one reached composite (recursively through its members),
    * answering true when every composite the value reaches registered
    * cleanly — anonymous kinds register nothing and answer their children's
@@ -687,7 +655,7 @@ export function generateWit(
 
   /** The spelling of one signature side's shape, with its refusal kinds. */
   const spell = (value: RhoAbiValueType): string | undefined => {
-    const kind = refusesKind(value);
+    const kind = componentRefusal(value);
     if (kind !== undefined) return undefined;
     if (!collect(value)) return undefined;
     return witTypeOf(value, collector);
@@ -707,25 +675,32 @@ export function generateWit(
 
   for (const exp of abi.exports) {
     if (exp.kind !== "fn") continue;
-    if (isInternal(exp.name)) continue;
+    // The component face's protocol doors (`cabi_realloc`, the
+    // `cabi_post_return_*` wire) skip before the unwrap: they are the
+    // canonical ABI's own, never world functions. Every other name
+    // unwraps to its API row (a component core spelling's `#kebab`) or
+    // stays itself, and the internal filter runs on that row name.
+    if (exp.name.startsWith("cabi_")) continue;
+    const rowName = componentApiName(exp.name) ?? exp.name;
+    if (isInternal(rowName)) continue;
     if (exp.uncallable !== undefined) {
-      omitted.push({ name: exp.name, kind: exp.uncallable });
+      omitted.push({ name: rowName, kind: exp.uncallable });
       continue;
     }
     // The refusal kinds walk first (a handle or a closure omits with the
     // kind named), then the parameter spellings.
-    const paramKinds = exp.params.map((p) => refusesKind(p));
+    const paramKinds = exp.params.map((p) => componentRefusal(p));
     const resultKind =
-      exp.result !== undefined ? refusesKind(exp.result) : undefined;
+      exp.result !== undefined ? componentRefusal(exp.result) : undefined;
     const kind = paramKinds.find((k) => k !== undefined) ?? resultKind;
     if (kind !== undefined) {
-      omitted.push({ name: exp.name, kind });
+      omitted.push({ name: rowName, kind });
       continue;
     }
-    const fnName = toWitName(exp.name);
+    const fnName = toWitName(rowName);
     if (!isWitName(fnName)) {
       omitted.push({
-        name: exp.name,
+        name: rowName,
         kind: fnName === "" ? "name cannot spell" : "name is a WIT keyword",
       });
       continue;
@@ -734,14 +709,14 @@ export function generateWit(
     if (paramTypes.some((t) => t === undefined)) {
       // The spelling failure's cause is already in `omitted` (the collector
       // reported the member it could not spell); the export cannot cross.
-      if (omitted.every((o) => o.name !== exp.name))
-        omitted.push({ name: exp.name, kind: "type spelling" });
+      if (omitted.every((o) => o.name !== rowName))
+        omitted.push({ name: rowName, kind: "type spelling" });
       continue;
     }
     const resultType = exp.result === undefined ? undefined : spell(exp.result);
     if (exp.result !== undefined && resultType === undefined) {
-      if (omitted.every((o) => o.name !== exp.name))
-        omitted.push({ name: exp.name, kind: "type spelling" });
+      if (omitted.every((o) => o.name !== rowName))
+        omitted.push({ name: rowName, kind: "type spelling" });
       continue;
     }
     // The parameters' source names, kebab-named; the section's defaults
@@ -758,7 +733,7 @@ export function generateWit(
     });
     const head = params.length > 0 ? `func(${params.join(", ")})` : "func()";
     const tail = resultType === undefined ? ";" : ` -> ${resultType};`;
-    const docs = docLines(opts.docs, [exp.name]);
+    const docs = docLines(opts.docs, [rowName]);
     fnLines.push({
       name: fnName,
       lines: [...docBlock(docs, "  "), `  ${fnName}: ${head}${tail}`],

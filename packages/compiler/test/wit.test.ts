@@ -230,14 +230,15 @@ describe("generateWit — the world text", () => {
     );
   });
 
-  it("spells options, results with unit arms, tuples, maps and sets", () => {
+  it("spells options, results with unit arms and tuples, refuses maps and sets by kind", () => {
     const generated = witOf(
       [
         "pub fn o(x: Option[string]) -> Option[string] { x }",
         "pub fn r(x: i32) -> Result[i32, string] { Result.Ok(x) }",
         'pub fn u(x: i32) -> Result[unit, string] { Result.Err("e") }',
         "pub fn t(v: (i32, string)) -> (string, f64) { (v.1, 1.0) }",
-        "pub fn m(mm: Map[string, i32]) -> Set[i32] { let s: Set[i32] = { 1, 2 }; s }",
+        "pub fn m(mm: Map[string, i32]) -> i32 { 0 }",
+        "pub fn s(ss: Set[i32]) -> i32 { 0 }",
       ].join("\n"),
       { component: true },
     );
@@ -251,10 +252,34 @@ describe("generateWit — the world text", () => {
       generated.text,
       /t: func\(v: tuple<s32, string>\) -> tuple<string, f64>;/,
     );
-    assert.match(
-      generated.text,
-      /m: func\(mm: list<tuple<string, s32>>\) -> list<s32>;/,
+    // The 0.1.0 adapter set refuses maps and sets with the kind named (the
+    // pair-list mapping is the documented lift wave's spelling — pinned
+    // below through the reached struct's own field).
+    assert.deepEqual(
+      generated.omitted.filter((o) => o.name === "m" || o.name === "s"),
+      [
+        { name: "m", kind: "map" },
+        { name: "s", kind: "set" },
+      ],
     );
+  });
+
+  it("refuses an export whose struct carries a map field, naming the kind", () => {
+    const generated = witOf(
+      [
+        "pub struct Bag { counts: Map[string, i32] }",
+        "pub fn b(bg: Bag) -> i32 { 0 }",
+      ].join("\n"),
+      { component: true },
+    );
+    // The 0.1.0 face refuses the export with the kind named; the world
+    // carries no function for it (a refused export's orphan record would
+    // serve nothing).
+    assert.deepEqual(
+      generated.omitted.filter((o) => o.name === "b"),
+      [{ name: "b", kind: "map" }],
+    );
+    assert.equal(generated.functions.length, 0);
   });
 
   it("spells a defaulted parameter as an option", () => {
