@@ -799,18 +799,13 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // writes NO record at all: a module with no documented export is
   // byte-identical to a build that knows none. Emitted inline, not through
   // emitRecord: that one sets the bit, and this record must not.
-  const workerExports = exports
-    .filter((exp) => exp.sig?.worker === true)
-    .map((exp) => exp.name);
-  if (workerExports.length > 0) {
-    const workerRecord = new ByteWriter();
-    workerRecord.u32(workerExports.length);
-    for (const name of workerExports) workerRecord.name(name);
-    abiPayload.byte(ABI_RECORD.workerExports)
-      .rawU32(workerRecord.bytes.length)
-      .raw(workerRecord.bytes);
-  }
-
+  // Written BEFORE the worker-exports record below: the reader's order law
+  // is strictly increasing record kinds, and a documented worker export
+  // (`/// doc` above `#[export(worker)]` — the corpus-real shape) carries
+  // both records, so 13 must land before 14. (The declpol84 merge left the
+  // two blocks crossed; every such module's section refused whole —
+  // "record 13 appears out of the fixed order" — and `rho build --web`
+  // silently wrote no glue at all.)
   const docRows = exports
     .filter((exp) => exp.sig?.doc !== undefined)
     .map((exp) => [exp.name, exp.sig!.doc!] as const);
@@ -823,6 +818,23 @@ export function emitAbiSection(input: AbiSectionInput): void {
     abiPayload.byte(ABI_RECORD.docs)
       .rawU32(docsRecord.bytes.length)
       .raw(docsRecord.bytes);
+  }
+
+  // 14 worker-exports, optional: a u32 count, then that many export names —
+  // the exports marked `#[export(worker)]` (the long-export law: the glue
+  // answers the call with a Promise running on a worker instance). Clear
+  // must-understand bit, written only when the list is non-empty, after the
+  // docs record (the kinds must increase).
+  const workerExports = exports
+    .filter((exp) => exp.sig?.worker === true)
+    .map((exp) => exp.name);
+  if (workerExports.length > 0) {
+    const workerRecord = new ByteWriter();
+    workerRecord.u32(workerExports.length);
+    for (const name of workerExports) workerRecord.name(name);
+    abiPayload.byte(ABI_RECORD.workerExports)
+      .rawU32(workerRecord.bytes.length)
+      .raw(workerRecord.bytes);
   }
 
   const abiSection = new ByteWriter();
