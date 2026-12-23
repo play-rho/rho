@@ -16,13 +16,20 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  check,
   compile,
   instantiateRho,
+  insertRc,
+  lowerModule,
   readRhoAbi,
   RhoExit,
+  RHO_DEBUG_NAMESPACE,
+  TRAP_KIND_DIV_FAULT,
   TRAP_KIND_INDEX_OOB,
   trapState,
 } from "../src/index.js";
+import { buildUnwindPads } from "../src/unwind.js";
+import type { IrFunc, IrModule } from "../src/index.js";
 
 /** Compile a program under a panic mode; fail loudly on diagnostics. */
 function compileOk(source: string, panic: "abort" | "unwind") {
@@ -331,5 +338,630 @@ describe("unwind: abort stays byte-identical; the pad facts are unwind-only", ()
     // statement), the frames' boxes at the function's frame-end walk.
     assert.equal(audit(chunks), "defer block\nbefore return\ndefer main\ndrop 2\ndrop 1\n");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The trap-in-cleanup edges: a trap inside a defer's own work (the natural
+// replay's and the pad's replay's own answers), the boundary landing under a
+// trap during its own cleanup, the exit landing's deferred exit and trapping
+// defer, the panic hook's own failure, loops whose slots hold heap values,
+// the two modes' happy-path agreement, the instrumented builds, and the
+// landing-pad refusal ladder. The replay law's answers, pinned.
+// ---------------------------------------------------------------------------
+
+/** A project-shaped unwind compile for the rows that need the std
+ * dependency (`process.exit`) or the hook's composite core route. Returns
+ * an instantiate function so one compile serves several instantiations. */
+async function compileProjectUnwind(source: string) {
+  const { compileProject, rhoProcessGroupFor } = await import("../src/index.js");
+  const { readFileSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const here = dirname(fileURLToPath(import.meta.url));
+  const stdRoot = join(here, "../../../std");
+  const project = compileProject(source, {
+    build: { panic: "unwind" },
+    path: join(stdRoot, "..", "unwind-edge-probe.rho"),
+    scopes: [{ dir: here, dependencies: [{ name: "std", root: stdRoot }] }],
+    resolve: (p, importingFile) => {
+      try {
+        return readFileSync(p.startsWith("std/") ? join(stdRoot, p.slice(4)) : join(dirname(importingFile), p), "utf8");
+      } catch {
+        return null;
+      }
+    },
+  });
+  assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+  const groups = rhoProcessGroupFor(project.result.wasm!);
+  return async () => {
+    const chunks: string[] = [];
+    const instance = await instantiateRho(project.result.wasm!.slice(), (s) => chunks.push(s), () => null, {
+      ...(groups !== undefined ? { imports: groups } : {}),
+    });
+    return { chunks, instance };
+  };
+}
+
+describe("unwind: a trap inside a defer's own work", () => {
+  const TRAPPING_DEFER_SOURCE = [
+    "struct Tag { id: i32 }",
+    "impl Drop for Tag {",
+    "  fn drop(mut self) { println(\"drop\", self.id); }",
+    "}",
+    "fn boom() {",
+    "  println(\"boom enter\");",
+    "  let mut a: Array[i32] = Array.new();",
+    "  a.push(1);",
+    "  let x = a[9];",
+    "}",
+    "pub fn probe() -> i32 { 41 }",
+    "fn main() -> i32 {",
+    "  let g = Tag { id: 3 };",
+    "  defer println(\"defer main\");",
+    "  {",
+    "    defer boom();",
+    "  }",
+    "  println(\"after\");",
+    "  0",
+    "}",
+  ].join("\n");
+
+  it("the natural replay's trap unwinds: the boundary replays the still-armed defers, drops the frames, and the already-run registration never runs twice", async () => {
+    const wasm = compileOk(TRAPPING_DEFER_SOURCE, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    // The block's defer ran naturally and trapped mid-action ("boom enter"
+    // printed exactly once — the pad's guard skips the disarmed
+    // registration); the still-armed defer replays in main's pad, then the
+    // frame's tag drops. "after" never prints — the trap unwound past it.
+    assert.equal(audit(chunks), "boom enter\ndefer main\ndrop 3\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB, "the record is the defer's own trap");
+    assert.equal(state.leaked, 0);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+    // The instance stays usable: the next entry answers and starts clean.
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 });
+  });
+
+  it("under abort the same program is today's shape: the defer ran, nothing cleaned up, the leak counted", async () => {
+    const wasm = compileOk(TRAPPING_DEFER_SOURCE, "abort");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    assert.deepEqual(audit(chunks), "boom enter\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB, "the same record, both modes");
+    assert.ok(state.leaked >= 2, `the tag and boom's array survive (${state.leaked})`);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), state.leaked);
+  });
+
+  it("the boundary's own pad replay trapping still ends as today's trap: the record is the inner trap's own, the state restored", async () => {
+    // main's body traps (a division fault, kind 3); the boundary's pad
+    // replays the deferred boom, whose own trap (an out-of-bounds read,
+    // kind 1) fires INSIDE the landing — the last handler. The guard ends
+    // the run at the ordinary `unreachable` with the inner trap's record
+    // (the kind word stays the trapping operation's own), never as an
+    // uncaught tag at the host.
+    const source = [
+      "fn boom() {",
+      "  println(\"boom enter\");",
+      "  let mut a: Array[i32] = Array.new();",
+      "  a.push(1);",
+      "  let x = a[9];",
+      "}",
+      "fn divpair(n: i32, d: i32) -> i32 { n / d }",
+      "pub fn probe() -> i32 { 41 }",
+      "fn main() -> i32 {",
+      "  defer boom();",
+      "  let z = divpair(1, 0);",
+      "  0",
+      "}",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError,
+      "the host sees today's trap, not an uncaught tag");
+    assert.equal(audit(chunks), "boom enter\n", "the defer ran exactly once, in the boundary's pad");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB, "the inner trap's kind wins over the outer division fault");
+    assert.equal(state.leaked, 0, "boom's own pad released its frame before the rethrow");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+    // The restore ran: the next entry answers exactly and starts clean.
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 });
+  });
+
+  it("an intermediate frame's pad replay trapping escapes to the next enclosing handler: the enclosing cleanup runs, nothing twice, the record the inner trap's own", async () => {
+    // middle's pad replays boom (a division fault) while unwinding
+    // victim's out-of-bounds trap; the escape skips the REST of middle's
+    // pad and lands in main's handler — main's defer still replays, the
+    // unwinding still terminates at the boundary, and the record names the
+    // innermost failure.
+    const source = [
+      "fn divpair(n: i32, d: i32) -> i32 { n / d }",
+      "fn boom() {",
+      "  println(\"boom enter\");",
+      "  let z = divpair(1, 0);",
+      "}",
+      "fn victim() {",
+      "  let mut a: Array[i32] = Array.new();",
+      "  a.push(1);",
+      "  let x = a[9];",
+      "}",
+      "fn middle() {",
+      "  defer boom();",
+      "  victim();",
+      "}",
+      "pub fn probe() -> i32 { 41 }",
+      "fn main() -> i32 {",
+      "  defer println(\"defer main\");",
+      "  middle();",
+      "  0",
+      "}",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    assert.equal(audit(chunks), "boom enter\ndefer main\n", "each action ran exactly once, the enclosing pad included");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_DIV_FAULT, "the record is the innermost trap's own, not victim's out-of-bounds");
+    // The instance survives the escape: the next entry answers and starts clean.
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 });
+  });
+});
+
+describe("unwind: the exit landing's own work", () => {
+  it("a deferred exit during the exit unwinding hands its own status to the host; the record stays clean and the instance usable", async () => {
+    const make = await compileProjectUnwind([
+      'import "std/process" as process;',
+      "pub fn probe() -> i32 { 41 }",
+      "fn main() -> i32 {",
+      "  defer process.exit(7);",
+      "  process.exit(3);",
+      "  0",
+      "}",
+    ].join("\n"));
+    const { chunks, instance } = await make();
+    let status: number | undefined;
+    try {
+      (instance.exports["main"] as () => number)();
+      assert.fail("exit never returns");
+    } catch (e) {
+      assert.ok(e instanceof RhoExit, `the exit surfaces as RhoExit, got ${e?.constructor?.name}`);
+      status = (e as RhoExit).code;
+    }
+    assert.equal(status, 7, "the deferred exit's status wins — the last requested exit hands to the host");
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 }, "exit is not a trap, even mid-cleanup");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+    // The instance stays usable after the exit unwound its pads.
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 });
+    assert.equal(audit(chunks), "");
+  });
+
+  it("a defer that traps during the exit unwinding ends as today's trap with the record written", async () => {
+    const make = await compileProjectUnwind([
+      'import "std/process" as process;',
+      "fn boom() {",
+      "  println(\"boom enter\");",
+      "  let mut a: Array[i32] = Array.new();",
+      "  a.push(1);",
+      "  let x = a[9];",
+      "}",
+      "fn main() -> i32 {",
+      "  defer boom();",
+      "  process.exit(3);",
+      "  0",
+      "}",
+    ].join("\n"));
+    const { chunks, instance } = await make();
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError,
+      "the trapping defer during the exit cleanup ends the run, not an uncaught tag");
+    assert.equal(audit(chunks), "boom enter\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB, "the defer's own trap record replaces the abandoned exit");
+    assert.equal(state.leaked, 0);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("unwind: a panic hook's own failure at the boundary", () => {
+  it("a hook that traps ends as today's trap with the hook's own record; it never fires twice", async () => {
+    const make = await compileProjectUnwind([
+      "fn hook(t: TrapInfo) {",
+      "  println(\"hook fires\");",
+      "  let mut a: Array[i32] = Array.new();",
+      "  a.push(0);",
+      "  let x = a[5];",
+      "}",
+      "fn divpair(n: i32, d: i32) -> i32 { n / d }",
+      "fn main() -> i32 {",
+      "  setPanicHook(hook);",
+      "  let z = divpair(1, 0);",
+      "  0",
+      "}",
+    ].join("\n"));
+    const { chunks, instance } = await make();
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError,
+      "the hook's failure ends the run at the ordinary trap, not an uncaught tag");
+    assert.equal(audit(chunks), "hook fires\n", "the hook fired exactly once — the failure never recurses");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB, "the record is the hook's own trap, over the division fault that armed it");
+    assert.ok(state.leaked <= 0, `nothing of the program's frames survived the unwinding (${state.leaked})`);
+    assert.ok((instance.exports["__rho_live_objects"] as () => number)() <= 0);
+  });
+
+  it("a hook that exits during its fire hands the status through the landing; the armed trap's record stands", async () => {
+    const make = await compileProjectUnwind([
+      'import "std/process" as process;',
+      "fn hook(t: TrapInfo) {",
+      "  println(\"hook fires\");",
+      "  process.exit(7);",
+      "}",
+      "fn main() -> i32 {",
+      "  setPanicHook(hook);",
+      "  let mut a: Array[i32] = Array.new();",
+      "  a.push(1);",
+      "  let x = a[9];",
+      "  0",
+      "}",
+    ].join("\n"));
+    const { chunks, instance } = await make();
+    let status: number | undefined;
+    try {
+      (instance.exports["main"] as () => number)();
+      assert.fail("exit never returns");
+    } catch (e) {
+      assert.ok(e instanceof RhoExit, `the hook's exit surfaces as RhoExit, got ${e?.constructor?.name}`);
+      status = (e as RhoExit).code;
+    }
+    assert.equal(status, 7);
+    assert.equal(audit(chunks), "hook fires\n");
+    // The record was written by the boundary before the fire; the exit
+    // handed to the host leaves it standing (exit is not a trap; only an
+    // entry clears the record).
+    assert.equal(trapState(instance).kind, TRAP_KIND_INDEX_OOB);
+  });
+});
+
+describe("unwind: a trap around a loop whose slots hold heap values", () => {
+  it("a trap below the loop: every completed iteration dropped at its natural end, the pad's walk reads the zeroed slots as no-ops", async () => {
+    const source = [
+      "struct Tag { id: i32 }",
+      "impl Drop for Tag {",
+      "  fn drop(mut self) { println(\"drop\", self.id); }",
+      "}",
+      "fn main() -> i32 {",
+      "  let mut i = 0;",
+      "  while i < 3 {",
+      "    let t = Tag { id: i };",
+      "    i = i + 1;",
+      "  }",
+      "  let mut a: Array[i32] = Array.new();",
+      "  a.push(7);",
+      "  let x = a[9];",
+      "  0",
+      "}",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    // Exactly three drops — one per iteration, at its own scope's end; the
+    // pad's drop walk re-reads those slots as zeros and never prints again.
+    assert.equal(audit(chunks), "drop 0\ndrop 1\ndrop 2\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(state.leaked, 0, "the array the trap interrupted is released by the pad");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a trap inside the loop: the interrupted iteration's slots drop in the pad, reverse-initialization order, every earlier iteration's exactly once", async () => {
+    const source = [
+      "struct Tag { id: i32 }",
+      "impl Drop for Tag {",
+      "  fn drop(mut self) { println(\"drop\", self.id); }",
+      "}",
+      "fn spin(stop: i32) -> i32 {",
+      "  let mut i = 0;",
+      "  while i < 5 {",
+      "    let t = Tag { id: i };",
+      "    let mut a: Array[i32] = Array.new();",
+      "    a.push(i);",
+      "    if i == stop { let x = a[9]; }",
+      "    i = i + 1;",
+      "  }",
+      "  0",
+      "}",
+      "fn main() -> i32 { spin(3); 0 }",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    // Iterations 0-2 completed (their drops at each scope's end); the trap
+    // hit iteration 3 mid-body, and its tag dropped from the PAD — "drop 3"
+    // is the pad's, the interrupted scope never reached its natural end.
+    assert.equal(audit(chunks), "drop 0\ndrop 1\ndrop 2\ndrop 3\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(state.leaked, 0, "nothing leaked: the interrupted iteration's array and tag released");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("unwind: the two modes agree on the happy path", () => {
+  it("the same program's non-trapping run prints the same trail and returns the same value under abort and unwind", async () => {
+    const source = [
+      "struct Box { v: i32 }",
+      "impl Drop for Box {",
+      "  fn drop(mut self) { println(\"drop\", self.v); }",
+      "}",
+      "fn main() -> i32 {",
+      "  let b = Box { v: 1 };",
+      "  defer println(\"defer main\");",
+      "  {",
+      "    let c = Box { v: 2 };",
+      "    defer println(\"defer block\");",
+      "  }",
+      "  println(\"before return\");",
+      "  9",
+      "}",
+    ].join("\n");
+    const trails: string[] = [];
+    const values: number[] = [];
+    for (const panic of ["abort", "unwind"] as const) {
+      const wasm = compileOk(source, panic);
+      const chunks: string[] = [];
+      const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+      values.push((instance.exports["main"] as () => number)());
+      trails.push(audit(chunks));
+      assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, `live objects under ${panic}`);
+    }
+    assert.deepEqual(values, [9, 9]);
+    assert.equal(trails[0], trails[1], "the natural replay order is the pads' replay order");
+    assert.equal(trails[0], "defer block\nbefore return\ndefer main\ndrop 2\ndrop 1\n");
+  });
+});
+
+describe("unwind: the instrumented builds across a trap", () => {
+  const INSTRUMENTED_SOURCE = [
+    "struct Box { v: i32 }",
+    "impl Drop for Box {",
+    "  fn drop(mut self) { println(\"drop\", self.v); }",
+    "}",
+    "fn middle() {",
+    "  let b = Box { v: 2 };",
+    "  defer println(\"defer middle\");",
+    "  let mut a: Array[i32] = Array.new();",
+    "  a.push(1);",
+    "  let x = a[9];",
+    "}",
+    "pub fn probe() -> i32 { let v = 41; v }",
+    "pub fn oob(n: i32) -> i32 {",
+    "  let mut a: Array[i32] = Array.new();",
+    "  a.push(n);",
+    "  let x = a[9];",
+    "  0",
+    "}",
+    "fn main() -> i32 {",
+    "  let e = Box { v: 5 };",
+    "  defer println(\"defer main\");",
+    "  middle();",
+    "  0",
+    "}",
+  ].join("\n");
+
+  it("a debug unwind build: the pads run over the shadow-stack build, the restore leaves a sane counter, and a second entry traps with its own record", async () => {
+    const wasm = compile(INSTRUMENTED_SOURCE, { build: { panic: "unwind", debug: true } });
+    assert.equal(wasm.ok, true, JSON.stringify(wasm.diagnostics));
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.wasm!.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    assert.equal(audit(chunks), "defer middle\ndrop 2\ndefer main\ndrop 5\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(state.leaked, 0);
+    // The next entry answers exactly (the restore left a sane counter), and
+    // a SECOND trap writes its own kind over a sane shadow stack.
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 });
+    assert.throws(() => (instance.exports["oob"] as (n: number) => number)(3), WebAssembly.RuntimeError);
+    const second = trapState(instance);
+    assert.equal(second.kind, TRAP_KIND_INDEX_OOB, "the second trap's own record");
+    assert.equal(second.leaked, 0, "the second unwinding released its frames too");
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+  });
+
+  it("a step-hook unwind build: the steps fire, the trap unwinds its pads, and the instance still steps for the next entry", async () => {
+    const wasm = compile(INSTRUMENTED_SOURCE, { build: { panic: "unwind", debug: "full" } });
+    assert.equal(wasm.ok, true, JSON.stringify(wasm.diagnostics));
+    const chunks: string[] = [];
+    let steps = 0;
+    const instance = await instantiateRho(wasm.wasm!.slice(), (s) => chunks.push(s), () => null, {
+      imports: { [RHO_DEBUG_NAMESPACE]: { step: () => { steps++; } } },
+    });
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    assert.ok(steps > 0, "the step hook drove the instrumented build");
+    assert.equal(audit(chunks), "defer middle\ndrop 2\ndefer main\ndrop 5\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(state.leaked, 0);
+    // The instance stays usable: the next entry steps again through the
+    // same hook.
+    const before = steps;
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+    assert.ok(steps > before, "the next entry still steps");
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 });
+  });
+});
+
+describe("unwind: a value-struct-returning padded function (the multi-value wrapper)", () => {
+  it("a `mut self` method's flattened results ride the wrapper's typed blocks on both paths — the trap unwinding included", async () => {
+    // bump returns a value struct: its wrapper's outermost block carries the
+    // flattened member results (the multi-value blocktype, interned), and
+    // its pad (the defer plus the array slot) composes under that shape.
+    // The happy call answers through the wrapper's normal path; the
+    // trapping call unwinds through the same typed blocks to the boundary.
+    const source = [
+      "struct Pair { a: i32, b: i32 }",
+      "impl Pair {",
+      "  fn bump(mut self, by: i32) -> Pair {",
+      "    defer println(\"defer bump\");",
+      "    if by < 0 {",
+      "      let mut arr: Array[i32] = Array.new();",
+      "      arr.push(0);",
+      "      let x = arr[9];",
+      "    }",
+      "    self.a = self.a + by;",
+      "    self",
+      "  }",
+      "}",
+      "fn main() -> i32 {",
+      "  let mut p = Pair { a: 1, b: 2 };",
+      "  let q = p.bump(5);",
+      "  println(\"q\", q.a);",
+      "  let r = p.bump(-1);",
+      "  0",
+      "}",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    // The happy call's defer at its natural end, the answer printed, then
+    // the trapping call's defer from the pad (the trap hit mid-body — the
+    // natural replay never ran).
+    assert.equal(audit(chunks), "defer bump\nq 6\ndefer bump\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(state.leaked, 0, "the trapping bump's array released by its own pad");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a unit-returning `mut self` method's writeback members ride the wrapper the same way", async () => {
+    // scale mutates its value-struct receiver in place: the writeback
+    // channel's member values are extra results every return path pushes —
+    // the wrapper's typed blocks carry them, the trap landing included.
+    const source = [
+      "struct Pair { a: i32, b: i32 }",
+      "impl Pair {",
+      "  fn scale(mut self, k: i32) {",
+      "    defer println(\"defer scale\");",
+      "    if k < 0 {",
+      "      let mut arr: Array[i32] = Array.new();",
+      "      arr.push(0);",
+      "      let x = arr[9];",
+      "    }",
+      "    self.a = self.a * k;",
+      "  }",
+      "}",
+      "fn main() -> i32 {",
+      "  let mut p = Pair { a: 3, b: 4 };",
+      "  p.scale(2);",
+      "  println(\"p\", p.a);",
+      "  let mut r = Pair { a: 1, b: 1 };",
+      "  r.scale(-1);",
+      "  0",
+      "}",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    // The happy scale's defer at its natural end and the writeback read;
+    // the trapping scale's defer from the pad, its array released there.
+    assert.equal(audit(chunks), "defer scale\np 6\ndefer scale\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(state.leaked, 0);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("unwind: the landing-pad refusal ladder (E0901)", () => {
+  /** A real pipeline's main, then rc-insert — the facts every pad composes
+   * from; each row mutates one fact into a malformed shape and holds the
+   * refusal to its own named message (no generic cover-all). */
+  function loweredMain(): { module: IrModule; fn: IrFunc } {
+    const res = check([
+      "struct Box { v: i32 }",
+      "fn main() -> i32 {",
+      "  let b = Box { v: 1 };",
+      "  let mut n = 0;",
+      "  n = n + 1;",
+      "  0",
+      "}",
+    ].join("\n"));
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    const ir = lowerModule(res, { panic: true });
+    insertRc(ir);
+    const main = ir.funcs.find((f) => f.name === "main");
+    assert.ok(main !== undefined);
+    const heap = main.locals.find((l) => l.heap === true);
+    assert.ok(heap !== undefined, "the box is a heap slot");
+    return { module: ir, fn: main };
+  }
+
+  it("a pad drop naming a local the function does not declare refuses with its own message", () => {
+    const { module, fn } = loweredMain();
+    fn.unwindFrames = [[99]];
+    const result = buildUnwindPads(module);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.diagnostics.map((d) => d.message), [
+      "pad drop names local #99, which the function does not declare",
+    ]);
+  });
+
+  it("a pad drop naming a non-heap slot refuses with the slot's own name", () => {
+    const { module, fn } = loweredMain();
+    const scalar = fn.locals.find((l) => l.heap !== true && l.name !== undefined && !l.name!.startsWith("$"));
+    assert.ok(scalar !== undefined, "the program carries a named scalar local");
+    fn.unwindFrames = [[scalar.index]];
+    const result = buildUnwindPads(module);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.diagnostics.map((d) => d.message), [
+      `pad drop names '${scalar.name}', which is not a heap slot`,
+    ]);
+  });
+
+  it("a pad dropping one slot twice refuses naming the slot", () => {
+    const { module, fn } = loweredMain();
+    const heap = fn.locals.find((l) => l.heap === true)!;
+    fn.unwindFrames = [[heap.index], [heap.index]];
+    const result = buildUnwindPads(module);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.diagnostics.map((d) => d.message), [
+      `pad drops '${heap.name}' twice`,
+    ]);
+  });
+
+  it("a pad defer replaying over an already-consumed slot refuses through the balance verifier's own voice", () => {
+    const { module, fn } = loweredMain();
+    const heap = fn.locals.find((l) => l.heap === true)!;
+    const scratch = fn.locals.find((l) => l.heap !== true)!;
+    fn.unwindFrames = [[heap.index]];
+    fn.padDefers = [
+      {
+        k: "if",
+        cond: scratch.index,
+        then: [
+          { k: "storeLocal", src: heap.index, dst: scratch.index, wasm: "i32" },
+          { k: "dupReg", reg: heap.index },
+        ],
+        else: [],
+      },
+    ];
+    const result = buildUnwindPads(module);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.diagnostics.map((d) => d.message), [
+      `pad defer: dupReg on non-owned slot '${heap.name}'`,
+    ]);
   });
 });
