@@ -15,6 +15,8 @@ import {
 } from "../ast.js";
 import { Span } from "../span.js";
 import {
+  ConstArgValue,
+  constArgText,
   EnumType,
   FnSignature,
   RhoType,
@@ -43,9 +45,17 @@ return class extends Base {
    * fixed positions — every shared fixed position is typesEqual by the
    * match, so the order is total over the matching set's ranks.
    */
-  matchingGenericImpls(base: string, args: RhoType[]): GenericImplEntry[] {
+  matchingGenericImpls(base: string, args: RhoType[], constArgs?: (ConstArgValue | undefined)[]): GenericImplEntry[] {
     const matches = (this.genericImpls.get(base) ?? []).filter((entry: GenericImplEntry) =>
-      entry.free.every((f: boolean, i: number) => f || typesEqual(entry.fixed[i]!, args[i]!)),
+      entry.free.every((f: boolean, i: number) => {
+        if (f) return true;
+        // A fixed const position compares by VALUE (`impl Mat[3, 2]`
+        // matches only the `Mat[3, 2]` instance); a fixed type position
+        // compares by type equality.
+        const c = entry.fixedConst?.[i];
+        if (c !== undefined) return constArgs?.[i] !== undefined && constArgText(constArgs[i]!) === constArgText(c);
+        return typesEqual(entry.fixed[i]!, args[i]!);
+      }),
     );
     // Stable most-specific-first order: rank by fixed-position count, then
     // the fixed masks (a superset ranks before the subset it contains).
@@ -82,7 +92,7 @@ return class extends Base {
     );
     if (rival !== undefined) {
       const params = this.genericParamsOf(base);
-      const spell = (e: GenericImplEntry) => this.implHeaderSpelling(base, e.free, e.fixed, params);
+      const spell = (e: GenericImplEntry) => this.implHeaderSpelling(base, e.free, e.fixed, params, e.fixedConst);
       const diag = this.error(
         `the call on this instance matches two equally specific inherent impls of '${base}' that both declare '${methodName}' — '${spell(first)}' and '${spell(rival)}' — and neither outranks the other; fix another subset of the parameters in one of them, or rename one method`,
         span,
@@ -136,7 +146,7 @@ return class extends Base {
     const base = instance.def.genericBase;
     const args = instance.def.typeArgs;
     if (base === undefined || args === undefined) return undefined;
-    const entries = this.matchingGenericImpls(base, args);
+    const entries = this.matchingGenericImpls(base, args, instance.def.constArgs);
     const resolved = this.declaringEntries(entries, methodName, span, base);
     if (resolved.length === 1) {
       const entry = resolved[0]!;
@@ -181,12 +191,28 @@ return class extends Base {
 
   /** The pattern's argument spellings, for a diagnostic header. */
   implHeaderSpellingArgs(entry: GenericImplEntry, params: string[]): string {
-    return entry.free.map((f: boolean, i: number) => (f ? params[i]! : typeName(entry.fixed[i]!))).join(", ");
+    return entry.free
+      .map((f: boolean, i: number) => {
+        if (f) return params[i]!;
+        const c = entry.fixedConst?.[i];
+        return c !== undefined ? constArgText(c) : typeName(entry.fixed[i]!);
+      })
+      .join(", ");
   }
 
   /** The header spelling of a pattern, delegating to the impl collector's. */
-  implHeaderSpelling(base: string, free: boolean[], fixed: (RhoType | undefined)[], params: string[]): string {
-    const args = free.map((f, i) => (f ? params[i]! : typeName(fixed[i]!)));
+  implHeaderSpelling(
+    base: string,
+    free: boolean[],
+    fixed: (RhoType | undefined)[],
+    params: string[],
+    fixedConst?: (ConstArgValue | undefined)[],
+  ): string {
+    const args = free.map((f, i) => {
+      if (f) return params[i]!;
+      const c = fixedConst?.[i];
+      return c !== undefined ? constArgText(c) : typeName(fixed[i]!);
+    });
     return `impl ${base}[${args.join(", ")}]`;
   }
 
@@ -482,7 +508,15 @@ return class extends Base {
     if (found === undefined) return undefined;
     const { ext, method } = found;
     const bindings = new Map<string, RhoType>();
-    (ext.typeParams ?? []).forEach((param, i) => bindings.set(param, args[i]!));
+    const extConstBindings = new Map<string, ConstArgValue>();
+    (ext.typeParams ?? []).forEach((param, i) => {
+      const c = instance.def.constArgs?.[i];
+      if (c !== undefined) {
+        extConstBindings.set(param, c);
+        return;
+      }
+      bindings.set(param, args[i]!);
+    });
 
     const key = displayTypeName(instance.def.name);
     const mangled = `${instance.def.name}__${methodName}`;
@@ -494,8 +528,10 @@ return class extends Base {
 
     const prevSelf = this.currentSelfType;
     const prevBindings = this.typeBindings;
+    const prevConstBindings = this.constBindings;
     this.currentSelfType = instance;
     this.typeBindings = bindings;
+    this.constBindings = extConstBindings.size > 0 ? extConstBindings : undefined;
     let clone: FnDecl;
     let sig: FnSignature;
     try {
@@ -518,9 +554,11 @@ return class extends Base {
       };
       if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
       clone = deepCloneAst(method);
+      this.prependConstParamLets(clone, extConstBindings, ext.constParams);
     } finally {
       this.currentSelfType = prevSelf;
       this.typeBindings = prevBindings;
+      this.constBindings = prevConstBindings;
     }
 
     this.functions.set(mangled, sig);
@@ -531,6 +569,7 @@ return class extends Base {
       mangled,
       decl: clone,
       bindings,
+      ...(extConstBindings.size > 0 ? { constBindings: extConstBindings } : {}),
       selfType: instance,
       paramBounds: this.bareParamBounds(method.params, ext.typeParams ?? [], ext.typeParamBounds),
       depth: this.instanceDepth + 1,

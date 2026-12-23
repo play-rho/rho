@@ -86,7 +86,9 @@ any of the three surfaces.
 | traits and impls — method calls resolved at compile time | `trait Shape { fn area(self) -> f64; }` `impl Shape for Circle` | `tests/syntax/traits.rho` |
 | trait bounds — what a generic needs from its parameters | `fn draw[T: Shape](x: T)` `struct Box[T: Draw]` | `tests/syntax/trait-bounds.rho` |
 | associated types and consts — a trait names its members, the impls bind them | `trait Iter { type Item; }` `impl Iter for Counter { type Item = i32; }` `const CAP: i32 = 4;` `fn drive[T: Iter[Item = i32]](it: T)` `let mut p: T.Page` `[f32; T.CAP]` | `tests/syntax/associated-types.rho` |
-| dyn Trait — erased dispatch through a vtable box | `dyn Shape` `Array[dyn Shape]` | `tests/syntax/dyn-trait.rho` |
+| dyn Trait — erased dispatch through a vtable box | `dyn Shape` `Array[dyn Shape]` `c: Circle => {` | `tests/syntax/dyn-trait.rho` |
+| supertraits — a trait that requires another, and the dyn upcast | `trait Shape: Described` `shape as dyn Described` | `tests/syntax/trait-super.rho` |
+| default method body — the implementation the impls inherit | `fn doubled(self) -> i32 {` `fn wrap(self) -> Self;` `fn toStr(self, v: i32) -> string {` `fmt.i32(v, self.spec())` | `tests/syntax/trait-defaults.rho` |
 | operator overloading — the predefined traits behind the operators | `impl Add for Vec2` `fn cmp(self, other: T) -> i32` | `tests/syntax/operator-overload.rho` |
 | the deep copy — x.clone() and the synthesized Clone impls | `x.clone()` `impl Clone for T` | `tests/syntax/clone-deep-copy.rho` |
 | generics — generic functions, types and monomorphic recursion | `fn id[T](x: T) -> T` `impl Name[T] { }` | `tests/syntax/generics.rho` |

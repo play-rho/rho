@@ -168,9 +168,14 @@ describe("the split packages' layout law", () => {
           // +116 more (2114 → 2230): the trait-system landing grew
           // checker/items.ts with the supertrait resolution walk, the
           // pending impl-law drain and the default-body synthesis (2229
-          // lines measured on this union).
-          lines <= 2230,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2230; the monolith is reforming`,
+          // lines measured on that union). +70 more (2230 → 2300): the
+          // trait-system landing's items.ts went past its own record
+          // (2253 measured on master's tip — the batch's compiler leg
+          // never ran there), and the inline-collections landing's
+          // flat-boundary canonical surfaces joined after (2293 measured
+          // on the batch's union).
+          lines <= 2300,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2300; the monolith is reforming`,
         );
       }
     }

@@ -206,6 +206,10 @@ function consumesLocal(instr: IrInstr, local: number): boolean {
       return instr.src === local;
     case "simdReplaceLane":
       return instr.src === local || instr.value === local;
+    case "simdBitSelect":
+      return instr.a === local || instr.b === local || instr.mask === local;
+    case "simdShuffle":
+      return instr.a === local || instr.b === local;
     case "concatN":
       return instr.pieces.includes(local);
     case "allocStruct":
@@ -387,6 +391,10 @@ function mentionsLocal(instr: IrInstr, local: number): boolean {
       return instr.lhs === local || instr.rhs === local || instr.dst === local;
     case "simdReplaceLane":
       return instr.src === local || instr.value === local || instr.dst === local;
+    case "simdBitSelect":
+      return instr.a === local || instr.b === local || instr.mask === local || instr.dst === local;
+    case "simdShuffle":
+      return instr.a === local || instr.b === local || instr.dst === local;
     case "dupReg":
       return instr.reg === local;
     case "drop":

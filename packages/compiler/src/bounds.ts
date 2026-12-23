@@ -103,23 +103,26 @@ const ELIDABLE: ReadonlySet<string> = new Set([
  * that path. Only the interval analysis below, whose endpoint algebra folds
  * the window width into the exact comparison, may rename them.
  */
-const SIMD_WINDOWS: ReadonlySet<string> = new Set([
-  "rho_simd_load_f32x4",
-  "rho_simd_store_f32x4",
-  "rho_simd_load_i32x4",
-  "rho_simd_store_i32x4",
-  "rho_simd_bytes_load_f32x4",
-  "rho_simd_bytes_store_f32x4",
-  "rho_simd_bytes_load_i32x4",
-  "rho_simd_bytes_store_i32x4",
-]);
+const SIMD_WINDOWS: ReadonlySet<string> = new Set(
+  [
+    ...["f32x4", "i32x4", "f64x2", "i64x2"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+    ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
+      `rho_simd_bytes_load_${l}`,
+      `rho_simd_bytes_store_${l}`,
+    ]),
+    ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}`),
+  ],
+);
 
 /** The bounds window of a SIMD access, in the length's own units. */
 function simdWindowWidth(func: string): number | undefined {
   const base = baseNameSuffix(func);
   if (!SIMD_WINDOWS.has(base)) return undefined;
-  // Byte-indexed windows cover 16 bytes; element windows cover 4 elements.
-  return base.includes("bytes_") ? 16 : 4;
+  // The extended loads cover 8 bytes; the byte-indexed windows 16; the
+  // element windows their family's own count (4 f32/i32 elements, 2 f64/i64).
+  if (base.includes("_ext")) return 8;
+  if (base.includes("bytes_")) return 16;
+  return base.includes("f64x2") || base.includes("i64x2") ? 2 : 4;
 }
 
 /** Strip the rc/bounds twins' suffixes (`_b`, then `_unchecked`). */
@@ -227,6 +230,10 @@ function readOperandsOf(instr: IrInstr): number[] {
       return [instr.src];
     case "simdReplaceLane":
       return [instr.src, instr.value];
+    case "simdBitSelect":
+      return [instr.a, instr.b, instr.mask];
+    case "simdShuffle":
+      return [instr.a, instr.b];
     case "declareLocal":
       return instr.init !== undefined ? [instr.init] : [];
     case "binop":

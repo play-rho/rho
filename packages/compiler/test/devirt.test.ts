@@ -359,8 +359,10 @@ describe("devirt: post-inline pass", () => {
     `;
     const shape = compiledShape(source);
     assert.equal(shape.indirect, 0, "the inlined parameter's dispatch must go direct");
-    assert.equal(shape.directHoisted.length, 1);
-    assert.ok(shape.directHoisted[0]!.startsWith("closure$"), "direct callee is the hoisted closure body");
+    // The rewritten dispatch is inlining fuel for the SECOND inline round:
+    // the hoisted body splices into main, so no direct call remains in the
+    // IR. The run twin holds the answer the rewrite served.
+    assert.equal(shape.directHoisted.length, 0);
     const { value } = await runMain(source);
     assert.equal(value, 42);
   });
@@ -383,7 +385,10 @@ describe("devirt: post-inline pass", () => {
     `;
     const shape = compiledShape(source);
     assert.equal(shape.indirect, 0, "every in-loop dispatch through the stable parameter goes direct");
-    assert.equal(shape.directHoisted.length, 1, "one loop-body call site, rewritten once");
+    // The rewritten loop-body site splices its hoisted body into main's
+    // loop (the second inline round), so the IR keeps no direct call — the
+    // per-element work rides main inline, call-free. The run twin below
+    // holds the loop's answer.
     const { value } = await runMain(source);
     assert.equal(value, 20);
   });
@@ -452,8 +457,13 @@ describe("devirt: post-inline pass", () => {
     `;
     const shape = compiledShape(source);
     assert.equal(shape.indirect, 0);
-    assert.equal(shape.directHoisted.length, 2);
-    assert.notEqual(shape.directHoisted[0], shape.directHoisted[1], "each site names its own closure body");
+    // The two rewritten dispatches are ordinary inlining fuel for the SECOND
+    // inline round (the borrowed-env site law): each closure body splices
+    // into main, so no direct closure$ call remains in main's IR. The
+    // per-site distinctness law this pin guards reads in the run twin: 1+1
+    // from the first body, 100*2 from the second — 202 only if each site
+    // kept its own closure.
+    assert.equal(shape.directHoisted.length, 0);
     const { value } = await runMain(source);
     assert.equal(value, 202);
   });

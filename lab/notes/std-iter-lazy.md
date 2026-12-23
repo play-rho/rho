@@ -124,12 +124,35 @@ And the one that shapes the measured numbers, not the API:
    note's measured gap — the view's fused loop reads its stages from struct
    FIELDS of a parameter inside the terminal, so the callee's identity is
    interprocedural and stays indirect (lazy/loop 2.25 -> 2.14, the residue
-   being load noise, module bytes identical). Closing the lazy gap still
-   needs the interprocedural half: per-call-site specialization of the
-   terminal on a constant-fields struct argument (thread the known field
-   values as hidden parameters, then this pass's same-frame machinery
-   devirts the clone's loop), with a clone+RC risk register; that half
-   remains unlanded.
+   being load noise, module bytes identical).
+   HAS SINCE LANDED — the interprocedural half (item 98,
+   `src/devirt-inter.ts`, after the same-frame pass): per-call-site
+   SPECIALIZATION rather than hidden parameters — the pass proves each
+   direct call site's argument identities caller-side (the inliner has
+   flattened the view's construction into the caller by then, so the same
+   fact machinery sees `keep` and `f` as specific closure objects and the
+   flag/bound words as constants), clones the terminal per proven argument
+   set, seeds the clone's parameters, and runs this pass's same-frame
+   machinery over the clone; the composed stage closure clones the same way
+   on its capture facts, so the fused loop's two per-element
+   `call_indirect`s become direct calls and the second inline round (the
+   pipeline's new pass-adjacent round, riding the borrowed-env site law)
+   splices the stage bodies into the loop outright. The census is the
+   firing proof (`lab/results/interdevirt-trio.json`): the lazy module's
+   `call_indirect` count 6 -> 4 — the two survivors are the dead
+   table-referenced composition bodies, not the fused loop — with
+   checksums equal and live == 0 across all six A/B variants, and the
+   eager and hand-rolled spellings byte-identical across the switch.
+   Walls: the committed run rode load 355 at calibration 8.3-12.8x with a
+   30% noise floor between IDENTICAL binaries, so its ratios are direction
+   only and the record is marked walls-re-take-owed; the on-side readings
+   (lazy/loop 0.98, eager/loop 1.56, vs off 1.73/2.20) point the way the
+   splice plausibly lands in a quiet window. The take-bound and
+   dormant-flag branches fold their field loads but keep their branch
+   structure: constant propagation's loop regions start fresh by design
+   and the bounds elision's counting law refuses compound conditions, so
+   the specialized loop still pays the take-bound test the hand-rolled
+   loop never spells.
 
 ## Measurement
 

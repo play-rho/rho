@@ -125,6 +125,122 @@ deliberately does not do: no branch elimination (an arm's calls may have
 effects it cannot see), no interprocedural purity analysis (an un-inlined
 call stays a call), no SIMD folding, no general dead-code elimination.
 
+### Interprocedural devirtualization
+
+*Landed 2026-12-23 (item 98; the same-frame half's own note,
+`lab/notes/std-iter-lazy.md`, measured the gap this pass closes). The
+compiler suite's `devirt-inter.test.ts` holds the pins below, the
+`devirt/post-inline-inlined-caller` claimcheck probe pins the end-to-end
+shape, and `lab/iterlazy/interdevirt-ab.mjs` measures the trio record.*
+
+A specialization pass sits immediately after the same-frame devirtualization
+pass (`devirt.ts`), before constant folding, gated behind
+`devirtInterOpt` (default on; `false` holds every site's indirect form so
+the A/B and the byte-identity pins ride one compiler). The same-frame pass
+rewrites a `call_indirect` whose callee local provably holds an object of a
+SAME-FUNCTION `allocClosure`; it cannot see across a call boundary, so the
+function that dispatches through a fn value it received — or through a
+field of a struct it received — kept its dynamic dispatch forever
+(`std/iter`'s lazy view terminal was the measured shape: ~2x the
+hand-rolled loop). The inliner is what makes the boundary visible: by the
+time this pass runs, the callee's construction chain is usually flattened
+into the caller's frame, so a caller-side walk over the same fact machinery
+can prove, at a direct `call` site, what each argument holds — the object
+of a specific `allocClosure` (a fn value), of an `allocDyn` (a trait-object
+box), or of an `allocStruct` whose fields carry facts of their own (a heap
+struct holding fn values, with the scalar constants beside them).
+
+The rewrite is per-site specialization: the pass clones the callee (a fresh
+`IrFunc` named `<base>$d<n>`, body copied verbatim), seeds the clone's
+parameter facts with the site's, and runs the same-frame pass's own
+rewriting walk over the clone — closure dispatches become direct `call`s of
+`table[fnSlot]`, trait-object dispatches become direct `call`s of
+`table[vtableSlot + methodIndex]` (the box's +12 is the vtable base and the
+site's slot operand adds the method's declaration index over a `const`), a
+non-heap field load whose struct fact carries a scalar constant becomes
+that constant (the take-bound and dormant-flag words a view struct
+construction folded into its temps), and a `loadField` through a closure
+fact answers its captures (the written-once capture slots every hoisted
+body reads its environment by). A clone commits only when its walk rewrote
+something; a site whose seed proves nothing keeps the original, and the
+original keeps its indirect form for every unprovable site — the emitter's
+reachability walk drops it only when the last caller redirects and no table
+slot names it.
+
+Soundness rests on the same-frame pass's written-once laws extended across
+the boundary: a closure's funcref slot and a dyn box's vtable slot are
+written exactly once at creation and the surface language cannot name them,
+so "this argument holds the object of THAT allocation" implies "a dispatch
+through it lands on the table entry the site names", wherever the object
+has travelled. A struct field's fact dies at any `storeField` through any
+alias (the kill sweeps every local whose fact names the same construction
+site), and every untracked channel — a call result, a heap read, a
+redefinition, a branch merge whose arms disagree, a loop-carried
+reassignment (the recording pass and stability fixpoint gate rewrites and
+reported seeds identically) — refuses. A statically-dead arm (an `if` whose
+folded condition takes the other side) is walked but not rewritten, so its
+dispatches stay for the path that never runs. Capture-free closure facts
+key on the funcref slot alone (the shared per-function thunk makes two
+spellings dispatch-identical, so their sites share one instance);
+capture-bearing facts keep their allocation site, because the same closure
+expression evaluated twice can hold different capture objects. A local's
+fact also dies at its LAST operand read: the walker counts each local's
+reads over the whole body and drops the entry at zero remaining — a fact
+is consulted only through a read (an argument's proof, a dispatch's
+callee, a load's base, a copy's source), so the kill is invisible to every
+decision, while a dead local's entry stops riding every later branch copy.
+Without it the guard constants of a deeply nested match chain accumulated
+into the map (one per arm level, both branches agreeing) and every `if`
+merge copied, compared and serialized an O(depth) map — the quadratic the
+big-match compile-scaling pin red on this pass's first landing. The loop
+phases snapshot the counts and restore them between the recording walk,
+the gated walk and the post-loop code (each phase re-walks the same text,
+so no phase may see another's decrements), and every walk runs on its own
+copy of an instance's seed — the walk mutates its facts map in place, and
+a stored seed must reach round N+1's collect exactly as round N's rewrite
+walked it in.
+
+The budget is the item's pair: total cloned volume is capped in the
+inliner's own instruction metric at the inliner's global budget value
+(`SPECIALIZE_GLOBAL_INSTR_BUDGET`), and the instance law is the
+monomorphizer's in miniature — one clone per distinct seed key per base
+function (`MAX_INSTANCES_PER_FUNCTION` of them), specialization chains at
+most `MAX_SPECIALIZATION_DEPTH` deep. Instrumented builds refuse every
+clone whose body carries step stamps (a clone runs under a new name; a
+breakpoint armed on the original would never hit). Both optimizing levels
+run the pass — on dispatch-heavy code the pair (the pass plus its second
+inline round) is net-shrink, the dead originals and collapsed dispatch
+frames outweighing the clone copies, so the size level rides it at the
+halved inline budgets exactly as the first round does; `none` builds never
+run it.
+
+The specialization's direct calls are created after the pipeline's inline
+round, so the pipeline runs a SECOND `inlineFunctions` round right after
+this pass (the same budgets and eligibility laws; the size level's halves
+apply there too). That round is what turns the proven dispatches into
+ordinary spliced code — the item's motivating sentence was that a callee
+whose concrete type flows in from a caller "cannot inline", and the splice
+is the compiler-side answer (the wasm engine's own inliner was the
+same-frame pass's fuel; this one shares it). The round rides a widening of
+the inliner's site law: a borrowed-env call site — `borrowRecv` on the
+call, the callee's first parameter `borrowedRecv` (every devirtualized
+fn-value dispatch, and a mut trait-object dispatch's dyn thunk) — now
+inlines, binding the env parameter as a borrowed `loadLocal` read, the
+shape rc-insert already balances alive-at-exit and the frame-end drop skips.
+
+The measured record (`lab/results/interdevirt-trio.json`) rides the
+std/iter trio A/B: the lazy driver's fused loop loses its two per-element
+`call_indirect`s, the specialized terminal's scalar words fold, and the
+splice collapses the per-element call frames; the eager and hand-rolled
+spellings compile byte-identically across the switch (no specialization
+surface). What stays deliberately unproven: the loop condition's
+constant-bound shape (`while i < n && limit < 0 || ...`) folds its field
+load but not the branch structure — constant propagation's loop regions
+start fresh by design, so the constant pass cannot carry the folded bound
+into the condition, and the bounds-check elision's counting law still
+refuses the compound condition; both refusals are the constant/bounds
+passes' own laws, and the record carries the residual honestly.
+
 ### Trait object representation
 
 A `dyn Trait` value reuses the closure object shape. The box is a heap object with the

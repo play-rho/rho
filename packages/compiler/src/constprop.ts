@@ -1450,6 +1450,15 @@ function cleanupOrphans(fn: IrFunc, seeds: Set<number>): void {
         note(instr.src);
         note(instr.value);
         break;
+      case "simdBitSelect":
+        note(instr.a);
+        note(instr.b);
+        note(instr.mask);
+        break;
+      case "simdShuffle":
+        note(instr.a);
+        note(instr.b);
+        break;
       case "declareLocal":
         note(instr.init);
         break;

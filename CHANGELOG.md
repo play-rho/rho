@@ -8,7 +8,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-<<<<<<< HEAD
+- **inline collections: inline enums and value structs as elements, captures
+  and exports** (item 63) — the inline group layout becomes a first-class
+  element layout: an inline enum rides `Array[T]` and fixed-array slots
+  under the same packed-group law a value struct does (one group per
+  element, no header, no RC word per element — the enum's tag word is
+  member 0 of the same flat list), so an `Array[Option[i32]]` of 100 000
+  entries allocates ONE object (the alloc-log pin), answers `for`, `push`,
+  `set` and the fill constructor, and stays leak-free; a value-struct field
+  inside an inline enum inside an array round-trips bit-exact (the
+  mixed-width slot law completed: the width cast gains the cross-size bit
+  routes — i32/f64 through extend+reinterpret, f32/i64 and f32/f64 through
+  the integer class — no float convert anywhere, so a NaN's bits survive
+  the round trip; the shape was previously unreachable and emitted invalid
+  wasm). An inline-enum element joins the builtin structural equality (the
+  member-wise walk `==`, `contains` and `indexOf` answer element-wise), a
+  `Set` takes inline enums and value structs as elements (the key law's
+  member-wise boxing), and the `Map` value side keeps its pointed E0223. A
+  closure capture and a method value take an inline group: the env object's
+  capture span packs the member words under the struct-field alignment
+  rule, a `let mut` capture boxes into a shared cell whose field is the
+  group (every party reads and writes member-wise), the receiver of a
+  method value copies member-wise, and the aggregate move law invalidates
+  the original (E0208) — the old E0214/E0223 capture refusals turned into
+  acceptance. The boundary carries the groups under
+  `[abi] canonical = "flat"`: a value struct or an inline enum — an
+  all-scalar `Option`/`Result` spelling included — crosses the `pub fn`
+  export boundary as its own flat member expansion (the wasm multi-value
+  signature speaks the member words directly; the door assembles a group
+  parameter member-wise, validates the variant tag against the declared
+  set with the kind-13 record, range-checks the narrow scalars, and
+  returns a group result as the body's own words, building no object for
+  either), and an extern's group parameters and results flatten to a
+  multi-value import row; the default pointer wire keeps refusing the
+  signature, its wording naming the flat cure, and a group past the
+  sixteen-word budget or reaching another group refuses outright (a group
+  has no pointer form to keep). Pins: the compiler suite's
+  `group-boundary-flat.test.ts` and the array/value-struct/inline-enum
+  files' flipped acceptance rows, the claimcheck probes
+  `inlcoll/group-array-elements`, `inlcoll/group-captures`,
+  `inlcoll/group-equality-and-fixed`, `inlcoll/flat-boundary-groups` and
+  the flipped `enum/element-and-capture` (all leak-checked);
+  spec/reference/types.md's value-struct and inline-enum chapters and
+  spec/abi.md's layout record and flat-boundary chapter carry the law.
+  Named as the flat wire's remaining host surface (item 125's, shared with
+  every flat shape): the generated declarations and the `--web` glue keep
+  the pointer wire's voice — the raw multi-value signature is the wire the
+  tests pin, and a glue that speaks the flat rows is the flat-boundary
+  slice's own work.
+
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -178,6 +226,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the manifest's `[build.comptime]` (profiles included), and the checker
   options — a program that writes no `comptime` never runs any of it (the
   drain is one queue-length check, the compile-speed pins unchanged).
+- **const generics** — a type parameter may be a `const` of scalar type:
+  `struct Mat[const R: i32, const C: i32]`, `fn eye[const R: i32,
+  const C: i32]() -> Mat[R, C]`, `impl Mat[R, C] { fn transpose(self) ->
+  Mat[C, R]; }`, and `[T; N]` (the type and the `[v; N]` repeat count) with
+  `N` a parameter or a constant expression over one. The const families are
+  the integer widths, `bool` and `char`; an argument is a constant
+  expression — a literal of the family, a `const` item, a `const` parameter
+  of the enclosing declaration, arithmetic over those — folded in exact
+  integers and range-checked into the declared width (E0244 refuses the
+  rest: a non-scalar parameter family, a non-constant or wrong-family or
+  out-of-range argument, a constant division by zero, a method declaring
+  its own const parameters). The written argument list maps onto the
+  parameters in written order (a prefix, each slot judged by its
+  parameter's kind), and a const argument is never inferred — an unpinned
+  const parameter refuses at the call naming the spelling (E0207). Each
+  distinct argument tuple instantiates its own copy under the
+  monomorphizer's budget (the mangled key spells the values,
+  `sumTo__4096`; two call sites with the same tuple share the one body — a
+  `[f64; 4096]` sum stays a loop), and the instance body reads its const
+  parameters as ordinary immutable locals. The dimensions law: nothing
+  solves — `Mat[R, C]` with `Mat[C, K]` type-checks generically, and
+  `Mat[3, 3]` with `Mat[2, 3]` refuses naming the conflict (`const
+  parameter 'C' cannot be both 3 and 2`, E0207). Impl patterns fix const
+  positions with folded constants and match by value under the
+  most-specific law (`impl Tile[8]` beside `impl Tile[N]`); ext blocks take
+  the parameter form whole. Across a binary package an instantiation
+  reaches the consumer only through the list the package records — no
+  const argument is inferable at the link. `spec/reference/generics.md`
+  gains "Const generics"; the fixed-array grammar (types.md, its site twin)
+  takes the constant-expression length.
 - **source maps — the DevTools layer** — `rho build --sourcemap[=embedded|external]`
   (and the manifest's `[build] sourcemap` key, the flag overriding it)
   emits a Source Map v3 in the wasm debugging dialect the browsers'
@@ -418,57 +496,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the boundary table: a trait object crosses no host boundary in 0.1 (the
   export refusal names the supported types), the law the ABI chapter
   states.
-=======
-- **inline collections: inline enums and value structs as elements, captures
-  and exports** (item 63) — the inline group layout becomes a first-class
-  element layout: an inline enum rides `Array[T]` and fixed-array slots
-  under the same packed-group law a value struct does (one group per
-  element, no header, no RC word per element — the enum's tag word is
-  member 0 of the same flat list), so an `Array[Option[i32]]` of 100 000
-  entries allocates ONE object (the alloc-log pin), answers `for`, `push`,
-  `set` and the fill constructor, and stays leak-free; a value-struct field
-  inside an inline enum inside an array round-trips bit-exact (the
-  mixed-width slot law completed: the width cast gains the cross-size bit
-  routes — i32/f64 through extend+reinterpret, f32/i64 and f32/f64 through
-  the integer class — no float convert anywhere, so a NaN's bits survive
-  the round trip; the shape was previously unreachable and emitted invalid
-  wasm). An inline-enum element joins the builtin structural equality (the
-  member-wise walk `==`, `contains` and `indexOf` answer element-wise), a
-  `Set` takes inline enums and value structs as elements (the key law's
-  member-wise boxing), and the `Map` value side keeps its pointed E0223. A
-  closure capture and a method value take an inline group: the env object's
-  capture span packs the member words under the struct-field alignment
-  rule, a `let mut` capture boxes into a shared cell whose field is the
-  group (every party reads and writes member-wise), the receiver of a
-  method value copies member-wise, and the aggregate move law invalidates
-  the original (E0208) — the old E0214/E0223 capture refusals turned into
-  acceptance. The boundary carries the groups under
-  `[abi] canonical = "flat"`: a value struct or an inline enum — an
-  all-scalar `Option`/`Result` spelling included — crosses the `pub fn`
-  export boundary as its own flat member expansion (the wasm multi-value
-  signature speaks the member words directly; the door assembles a group
-  parameter member-wise, validates the variant tag against the declared
-  set with the kind-13 record, range-checks the narrow scalars, and
-  returns a group result as the body's own words, building no object for
-  either), and an extern's group parameters and results flatten to a
-  multi-value import row; the default pointer wire keeps refusing the
-  signature, its wording naming the flat cure, and a group past the
-  sixteen-word budget or reaching another group refuses outright (a group
-  has no pointer form to keep). Pins: the compiler suite's
-  `group-boundary-flat.test.ts` and the array/value-struct/inline-enum
-  files' flipped acceptance rows, the claimcheck probes
-  `inlcoll/group-array-elements`, `inlcoll/group-captures`,
-  `inlcoll/group-equality-and-fixed`, `inlcoll/flat-boundary-groups` and
-  the flipped `enum/element-and-capture` (all leak-checked);
-  spec/reference/types.md's value-struct and inline-enum chapters and
-  spec/abi.md's layout record and flat-boundary chapter carry the law.
-  Named as the flat wire's remaining host surface (item 125's, shared with
-  every flat shape): the generated declarations and the `--web` glue keep
-  the pointer wire's voice — the raw multi-value signature is the wire the
-  tests pin, and a glue that speaks the flat rows is the flat-boundary
-  slice's own work.
-
->>>>>>> lane-inlcoll63
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range
@@ -534,6 +561,86 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the compiler devirtualizes across the call boundary by per-site
+  specialization** (item 98) — the same-frame pass sees only the closure
+  objects its own function constructs, so a function that dispatches
+  through a fn value it received, or through a field of a struct it
+  received, kept its `call_indirect` forever and its callee could not
+  inline (`std/iter`'s lazy driver measured ~2x the hand-rolled loop on
+  exactly that shape). The new pass (`devirt-inter.ts`, immediately after
+  the same-frame pass, before constant folding, `devirtInterOpt` default
+  on) proves each direct call site's argument identities with the
+  same-frame pass's own fact machinery run caller-side — the inliner has
+  by then flattened the construction chain into the caller, so a fn-value
+  argument names a specific `allocClosure`, a trait-object argument names
+  an `allocDyn` vtable, and a struct argument's fields carry their own
+  facts (the stage closures of a view, the scalar constants beside them).
+  A proven site clones its callee (a fresh `$d<n>` function, body verbatim),
+  seeds the clone's parameters with the site's facts, and the seeded walk
+  rewrites the clone's dispatches: closure dispatches direct to
+  `table[fnSlot]`, trait-object dispatches direct to
+  `table[vtable + methodIndex]` (the +12 slot law written once at
+  allocation, the same soundness basis the same-frame pass states, extended
+  with an alias-sweeping field kill and the same refusal discipline — call
+  results, heap reads, redefinitions, disagreeing branch merges and
+  loop-carried reassignment stay indirect), and a non-heap field load
+  whose construction constant is known becomes that constant. A clone
+  commits only when its walk rewrote something; capture-free fn facts
+  share one instance (the shared thunk makes them dispatch-identical);
+  capture-bearing facts keep their allocation site. The walker kills each
+  local's fact at its last operand read — a dead local's entry is pure map
+  weight, and the guard constants of a deeply nested match chain would
+  otherwise accumulate into every later branch copy, the quadratic the
+  big-match compile-scaling pin caught (the loop phases snapshot and
+  restore the read counts, so the record walk, the gated walk and the
+  post-loop code each start from the entry counts; each walk also runs on
+  its own copy of an instance's seed, so the stored seed stays pristine
+  across rounds). The budgets are the
+  item's pair — the inliner's global instruction budget caps total cloned
+  volume, and the instance law is the monomorphizer's in miniature (one
+  clone per distinct seed key, four instances per function, specialization
+  chains four deep); instrumented builds refuse stamped bodies (a clone
+  runs under a new name), and both optimizing levels run the pass — on
+  dispatch-heavy code the pass plus its second inline round is net-shrink,
+  so the size level rides it at the halved budget exactly as the first
+  inline round; `none` builds never run it. Because the proven dispatches
+  are created after the pipeline's
+  inline round, the pipeline now runs a SECOND `inlineFunctions` round
+  right after the pass (same budgets, same eligibility laws) — the item's
+  motivating gap was that such a callee "cannot inline", and the splice is
+  the compiler-side answer. The second round rides one inliner widening:
+  a borrowed-env call site (`borrowRecv` on the call, the callee's first
+  parameter `borrowedRecv` and fn/dyn-typed — every devirtualized
+  fn-value dispatch and a mut trait-object dispatch's dyn thunk) inlines,
+  binding the env as a borrowed `loadLocal` read, the shape rc-insert
+  already balances alive-at-exit; a user `mut self` method's struct-typed
+  borrowed receiver is NOT admitted — rcborrow's read-only-call rewrite
+  judges those sites whole, and they keep their calls. Measured on the
+  std/iter trio A/B (`lab/iterlazy/interdevirt-ab.mjs`,
+  `lab/results/interdevirt-trio.json`): the lazy driver's fused loop loses
+  its two per-element `call_indirect`s (census 6 -> 4; the survivors are
+  the dead table-referenced composition bodies), the specialized
+  terminal's take-bound words fold to constants, and the eager and
+  hand-rolled spellings compile byte-identically across the switch with
+  every variant answering equal checksums and live == 0. The committed
+  walls rode load 355 at calibration 8.3-12.8x with a 30% spread between
+  IDENTICAL binaries — the record is marked walls-re-take-owed and its
+  ratios are direction only (the on side read lazy/loop 0.98, eager/loop
+  1.56, vs off 1.73/2.20); the instance-heavy compile-scaling pins hold
+  (the pass's per-function walks are linear and its cloning is
+  budget-bounded). The specialized loop still pays its take-bound branch:
+  constant propagation's loop regions start fresh by design and the bounds
+  elision's counting law refuses compound conditions, so the branch
+  structure survives even where the field load folded — named in
+  `spec/internals/pipeline.md`'s new interprocedural-devirtualization
+  section. Pins: the `devirt-inter: the specialization law` suite
+  (specialization per proven argument, the unprovable site alongside,
+  instance sharing and the cap, the loop-reassignment refusal, the
+  struct-field chain with its folded constants, the trait-object vtable
+  dispatch, the byte-identity and level laws) and the healed
+  `devirt: post-inline pass` pins whose rewritten dispatches now splice;
+  claimcheck's `devirt/post-inline-inlined-caller` probe asserts the
+  end-to-end splice (zero callIndirect, zero fnref calls left in main).
 - **the i64 constant-division strength reduction is kept only where it
   wins** (item 100's measured verdict) — the shift-plus-bias rewrite keeps
   the power-of-two window (it ties the native division and compiles

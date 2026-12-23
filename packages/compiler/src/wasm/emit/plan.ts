@@ -2,7 +2,7 @@
 
 import { BYTE_SLOT, F64_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT } from "./collections.js";
 import { IrBinOp, IrFunc, IrInstr, isOverflowCheckedBinop } from "../../ir.js";
-import { WasmVal, groupTypeMembers, isGroupType } from "../../types.js";
+import { SimdLanes, WasmVal, groupTypeMembers, isGroupType } from "../../types.js";
 import { chainSpanNeutral, INVERT_CMP, instrReadLocals, instrReadsLocal, isSaturatedByteCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
 import { isPlainIntegerDivision } from "./traps.js";
 
@@ -45,13 +45,23 @@ export type ElementAccessShape =
   /**
    * A SIMD window load/store (std/simd): one v128 moved between locals and
    * linear memory over a bounds-checked window. `over: "array"` indexes
-   * ELEMENTS of an Array[f32]/Array[i32] (address = data + idx*4, memarg
-   * align 4); `over: "bytes"` indexes BYTES of a Bytes object (address =
-   * data + idx, memarg align 1). The window width in LENGTH units (4 array
-   * elements, 16 bytes) drives the bounds check and the range analysis.
+   * ELEMENTS of an Array (address = data + idx*stride; the stride is the
+   * element slot's width — 4 for f32/i32, 8 for f64/i64); `over: "bytes"`
+   * indexes BYTES of a Bytes object (address = data + idx, stride 1). The
+   * window width in LENGTH units (4 f32/i32 elements, 2 f64/i64 elements,
+   * 16 bytes) drives the bounds check and the range analysis; the memarg
+   * align hints the natural width (8-byte elements hint 3, 4-byte hint 2,
+   * bytes 0).
    */
-  | { kind: "loadV"; lanes: "f32x4" | "i32x4"; over: "array" | "bytes" }
-  | { kind: "storeV"; lanes: "f32x4" | "i32x4"; over: "array" | "bytes" }
+  | { kind: "loadV"; lanes: SimdLanes; over: "array" | "bytes"; stride: number; window: number }
+  | { kind: "storeV"; lanes: SimdLanes; over: "array" | "bytes"; stride: number; window: number }
+  /**
+   * A SIMD extended load (std/simd over Bytes/byte views): an 8-byte window
+   * sign/zero-extended into the wide lanes (load8x8_s -> i16x8 and twins).
+   * Address = data + idx (stride 1); window 8 bytes; memarg align 0; loads
+   * only — the proposal has no extended stores.
+   */
+  | { kind: "loadVext"; ext: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u"; window: number }
   /**
    * The threads tier's atomic inlines (std/atomic): one 0xFE-prefixed
    * instruction (or a bare `i32.const` for the region base) replacing the
@@ -75,10 +85,30 @@ export type ElementAccessShape =
   | { kind: "atomicWait64" }
   | { kind: "atomicNotify" };
 
-/** The bounds window of a SIMD access shape, in the length's own units. */
-export const SIMD_WINDOW_OF: Record<"f32x4" | "i32x4", { array: number; bytes: number }> = {
+/** The bounds window of a SIMD access shape, in the length's own units: 4
+ * elements over the 4-byte-slot arrays, 2 over the 8-byte-slot arrays, 16
+ * bytes over Bytes (every family's reinterpret), 8 for the extended loads. */
+export const SIMD_WINDOW_OF: Record<SimdLanes, { array: number; bytes: number }> = {
   f32x4: { array: 4, bytes: 16 },
   i32x4: { array: 4, bytes: 16 },
+  f64x2: { array: 2, bytes: 16 },
+  i64x2: { array: 2, bytes: 16 },
+  i16x8: { array: 8, bytes: 16 },
+  i8x16: { array: 16, bytes: 16 },
+};
+
+/** The element slot stride (in bytes) of an array window's family. */
+const ARRAY_STRIDE_OF: Record<SimdLanes, number> = {
+  f32x4: 4,
+  i32x4: 4,
+  f64x2: 8,
+  i64x2: 8,
+  // No Array spelling exists for the narrow families (an Array[i16]/Array[i8]
+  // element rides a 4-byte slot, so its lanes are not contiguous): the
+  // stride entry exists only to keep the record total — the window surface
+  // never hands one out over an array.
+  i16x8: 4,
+  i8x16: 4,
 };
 
 export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
@@ -119,19 +149,38 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
     }
     // The SIMD window loads/stores (std/simd): same four-spelling law per
     // helper (checked, borrowed, unchecked, unchecked-borrowed). Array
-    // windows index elements of Array[f32]/Array[i32]; the bytes twins index
-    // bytes of a Bytes object.
-    for (const lanes of ["f32x4", "i32x4"] as const) {
+    // windows index elements of the array families (f32/i32 at stride 4,
+    // f64/i64 at stride 8); the bytes twins index bytes of a Bytes object
+    // in every lane family's reinterpret. The extended loads ride Bytes
+    // only (8-byte window, loads only).
+    for (const lanes of ["f32x4", "i32x4", "f64x2", "i64x2"] as const) {
+      const stride = ARRAY_STRIDE_OF[lanes];
+      const window = SIMD_WINDOW_OF[lanes].array;
       const simdEntries: [string, ElementAccessShape][] = [
-        [`rho_simd_load_${lanes}`, { kind: "loadV", lanes, over: "array" }],
-        [`rho_simd_store_${lanes}`, { kind: "storeV", lanes, over: "array" }],
-        [`rho_simd_bytes_load_${lanes}`, { kind: "loadV", lanes, over: "bytes" }],
-        [`rho_simd_bytes_store_${lanes}`, { kind: "storeV", lanes, over: "bytes" }],
+        [`rho_simd_load_${lanes}`, { kind: "loadV", lanes, over: "array", stride, window }],
+        [`rho_simd_store_${lanes}`, { kind: "storeV", lanes, over: "array", stride, window }],
       ];
       for (const [base, shape] of simdEntries) {
         entries.push([base, shape], [`${base}_b`, shape]);
         entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
       }
+    }
+    for (const lanes of ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"] as const) {
+      const window = SIMD_WINDOW_OF[lanes].bytes;
+      const simdEntries: [string, ElementAccessShape][] = [
+        [`rho_simd_bytes_load_${lanes}`, { kind: "loadV", lanes, over: "bytes", stride: 1, window }],
+        [`rho_simd_bytes_store_${lanes}`, { kind: "storeV", lanes, over: "bytes", stride: 1, window }],
+      ];
+      for (const [base, shape] of simdEntries) {
+        entries.push([base, shape], [`${base}_b`, shape]);
+        entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
+      }
+    }
+    for (const ext of ["8x8_s", "8x8_u", "16x4_s", "16x4_u", "32x2_s", "32x2_u"] as const) {
+      const base = `rho_simd_bytes_load_ext${ext}`;
+      const shape: ElementAccessShape = { kind: "loadVext", ext, window: 8 };
+      entries.push([base, shape], [`${base}_b`, shape]);
+      entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
     }
     // The threads tier's atomics (std/atomic), one spelling per name — no
     // checked/borrowed/unchecked quartet, because an atomic site has no
@@ -375,6 +424,10 @@ export function consumerFirstRead(instr: IrInstr, elementInline: Map<IrInstr, In
       return instr.src;
     case "simdReplaceLane":
       return instr.src;
+    case "simdBitSelect":
+      return instr.a;
+    case "simdShuffle":
+      return instr.a;
     case "call": {
       const inline = elementInline.get(instr);
       if (
@@ -723,6 +776,10 @@ export function planFunc(fn: IrFunc): FnPlan {
         return clean(2) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
       case "storeV":
         return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
+      case "loadVext":
+        // The extended loads: (recv, byteIndex) -> v128, the loadV arity —
+        // the same receiver law, loads only.
+        return clean(2) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
       // Atomic sites (std/atomic): raw scalar arguments only, no receiver,
       // no conversions, no heap flags, no dup/drop, no check. The arities
       // are the primitives' own: region base 0, load 1, store/rmw 2, poll

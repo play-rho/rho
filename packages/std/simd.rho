@@ -15,26 +15,38 @@
 /// expansion) each, and the wrappers below are one-liners the inliner folds
 /// away — a hot loop calling this module carries zero runtime calls.
 ///
-/// THE LANES. There are no vector literals and no patterns; `f32x4Splat` /
-/// `i32x4Splat` are the only scalar-to-vector constructors. Lane indexing
+/// THE LANES. A V128 carries no lane type, so every operation names its
+/// family in the name — the six families are f32x4, i32x4, f64x2, i64x2,
+/// i16x8 and i8x16, exactly the wasm instruction families underneath. There
+/// are no vector literals and no patterns; the `*Splat` wrappers are the
+/// scalar-to-vector constructors (the narrow splats take the scalar's low 16
+/// / 8 bits, the same law the wasm splat instructions follow). Lane indexing
 /// (`f32x4ExtractLane(v, 1)`-shaped reads and their replace twins) is a
 /// method on the V128 value itself and takes the lane as a compile-time
-/// integer literal 0..3 — the wasm instruction carries it as an immediate —
-/// so those two methods are the one piece of the surface this module wraps
-/// only in documentation: a runtime lane cannot lower to one instruction.
-/// The `*Unchecked` window spellings are methods on the collections for the
+/// integer literal within the family's lane count (0..3 on the four-lane
+/// families, 0..1 on f64x2/i64x2, 0..7 on i16x8, 0..15 on i8x16) — the wasm
+/// instruction carries it as an immediate — so those methods are the one
+/// piece of the surface this module wraps only in documentation: a runtime
+/// lane cannot lower to one instruction. The same holds for `i8x16Shuffle`
+/// (its sixteen lane indices must be compile-time literals 0..31). The
+/// `*Unchecked` window spellings are methods on the collections for the
 /// same reason the element access escape hatches are.
 ///
-/// THE WINDOWS. The loads and stores here move whole 4-lane windows between
-/// linear memory and v128 locals. Over Array[f32]/Array[i32] the index is an
-/// ELEMENT index and the window is four elements; over Bytes it is a BYTE
-/// index and the window is sixteen bytes. Every checked window traps exactly
-/// like element access when the whole window does not fit (`index + 4 <= len`,
-/// or `index + 16 <= lenBytes`) — same trap kind, same file:line:col record —
-/// and the compiler's ordinary range analysis elides the check where a loop
-/// proves the whole window in range (`while p < n - 4` shapes; a stride-4
-/// block loop keeps its checks by the analysis's wrap-safety law, which is
-/// where the Unchecked spellings earn their keep).
+/// THE WINDOWS. The loads and stores here move whole windows between linear
+/// memory and v128 locals. Over the array families the index is an ELEMENT
+/// index and the window is the family's own count (four f32/i32 elements or
+/// two f64/i64 elements — always sixteen bytes); over Bytes it is a BYTE
+/// index and the window is sixteen bytes, reinterpretable as ANY family's
+/// lanes. Every checked window traps exactly like element access when the
+/// whole window does not fit (`index + 4 <= len`, `index + 2 <= len`, or
+/// `byteIndex + 16 <= lenBytes`) — same trap kind, same file:line:col
+/// record — and the compiler's ordinary range analysis elides the check
+/// where a loop proves the whole window in range (`while p < n - 4` shapes;
+/// a stride-4 block loop keeps its checks by the analysis's wrap-safety law,
+/// which is where the Unchecked spellings earn their keep). The extended
+/// loads (`load8x8S` and twins) read an 8-BYTE window and sign- or
+/// zero-extend each byte (or pair, or four-byte word) into the wide lanes —
+/// loads only, the proposal has no extended stores.
 ///
 /// THE GATE. Every wrapper carries #[cfg(simd)]: the unit is the SIMD
 /// tier's home, and a build whose `[build].features` list omits `simd`
@@ -45,14 +57,34 @@
 /// baseline arm `#[cfg(not(simd))]` — graphics/image's row copy is the worked
 /// example.
 ///
-/// THE ARITHMETIC. f32x4 add/sub/mul/div/min/max/abs/neg/sqrt are the scalar
-/// IEEE methods applied per lane; min/max keep the wasm zero/NaN law the
-/// scalar methods pin. i32x4 add/sub/mul wrap per lane like scalar i32; the
-/// bit ops are the lane-blind and/or/xor on v128. The one determinism note:
-/// reassociating a sum ACROSS lanes or over a loop rounds differently from
-/// the scalar left-to-right order — a reassociated SIMD sum is not
+/// THE ARITHMETIC. f32x4 and f64x2 add/sub/mul/div/min/max/abs/neg/sqrt (and
+/// the rounding family ceil/floor/trunc/nearest) are the scalar IEEE methods
+/// applied per lane; min/max keep the wasm zero/NaN law the scalar methods
+/// pin. The integer families' add/sub/mul wrap per lane exactly like the
+/// scalar ops of the lane's width; the shifts take the count in an i32
+/// operand and wrap it modulo the lane width; the saturating ops
+/// (`addSat`/`subSat`) clamp at the family's lane range instead of wrapping;
+/// `avgrU` rounds `(a + b + 1) / 2` up; `q15mulrSatS` is the fixed-point
+/// `(a * b + 0x4000) >> 15` with the i16 saturation. The compares answer the
+/// wasm lane masks — all-ones where the comparison holds, all-zeros where it
+/// does not — as a V128; `bitselect` is the lane-blind blend
+/// `(a & mask) | (b & ~mask)` the masks feed. The narrow ops truncate with
+/// saturation from two source vectors (the receiver's lanes give the result's
+/// LOW half, the argument's the HIGH half); the extends widen the low or high
+/// half of the narrow lanes. `i32x4DotI16x8S` pairs the i16 lanes' signed
+/// products and sums adjacent pairs into the i32 lanes. The conversions: the
+/// `truncSat` ops round toward zero with saturation (NaN becomes 0, exactly
+/// the scalar truncSat law per lane); `convertLow` reads the low i32 lanes as
+/// f64 (the two-lane families' width law); `demoteF64x2Zero` converts the two
+/// f64 lanes to f32 and zeroes the high half; `promoteLowF32x4` widens the
+/// low two f32 lanes to f64. The one determinism note the float families
+/// carry: reassociating a sum ACROSS lanes or over a loop rounds differently
+/// from the scalar left-to-right order — a reassociated SIMD sum is not
 /// bit-identical to its scalar twin, and code that needs the exact scalar
-/// order keeps the scalar loop.
+/// order keeps the scalar loop. The integer families are bit-exact: every
+/// integer op answers the same lane words its scalar twin spells, so a
+/// windowed loop and its scalar twin are bit-identical where both wrap (the
+/// saturating ops are their own documented clamp, not a scalar twin).
 ///
 /// A second determinism note, measured in lab/notes/relaxsimd.md: the
 /// relaxed-SIMD proposal's spec change made a NaN operand and the +0/-0
@@ -102,6 +134,51 @@ pub fn f32x4Splat(x: f32) -> V128 {
 #[cfg(simd)]
 pub fn i32x4Splat(x: i32) -> V128 {
   x.i32x4Splat()
+}
+
+/// Broadcast one f64 into both lanes of a fresh V128.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // Two windows differ by one step; doubling the difference is the
+///   // two-lane IEEE method applied per lane, exactly like the scalar twin.
+///   let mut a: Array[f64] = [1.5, 2.5, 3.5, 4.5];
+///   let gain = simd.f64x2Splat(2.0);
+///   let d = simd.f64x2Sub(a.loadF64x2(2), a.loadF64x2(0));
+///   let m = simd.f64x2Mul(d, gain);
+///   println("${m.f64x2ExtractLane(0)} ${m.f64x2ExtractLane(1)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `4.0 4.0`.
+#[cfg(simd)]
+pub fn f64x2Splat(x: f64) -> V128 {
+  x.f64x2Splat()
+}
+
+/// Broadcast one i64 into both lanes of a fresh V128.
+#[cfg(simd)]
+pub fn i64x2Splat(x: i64) -> V128 {
+  x.i64x2Splat()
+}
+
+/// Broadcast the low 16 bits of one i32 into all eight i16 lanes (the wasm
+/// splat instruction's own law).
+#[cfg(simd)]
+pub fn i16x8Splat(x: i32) -> V128 {
+  x.i16x8Splat()
+}
+
+/// Broadcast the low 8 bits of one i32 into all sixteen i8 lanes (the wasm
+/// splat instruction's own law).
+#[cfg(simd)]
+pub fn i8x16Splat(x: i32) -> V128 {
+  x.i8x16Splat()
 }
 
 // ------------------------------------------------- f32x4 arithmetic ---
@@ -161,6 +238,87 @@ pub fn f32x4Sqrt(a: V128) -> V128 {
   a.f32x4Sqrt()
 }
 
+/// Per-lane ceiling (the scalar `ceil` law, four lanes).
+#[cfg(simd)]
+pub fn f32x4Ceil(a: V128) -> V128 {
+  a.f32x4Ceil()
+}
+
+/// Per-lane floor.
+#[cfg(simd)]
+pub fn f32x4Floor(a: V128) -> V128 {
+  a.f32x4Floor()
+}
+
+/// Per-lane truncation toward zero.
+#[cfg(simd)]
+pub fn f32x4Trunc(a: V128) -> V128 {
+  a.f32x4Trunc()
+}
+
+/// Per-lane nearest (ties to even — the scalar `nearest` law).
+#[cfg(simd)]
+pub fn f32x4Nearest(a: V128) -> V128 {
+  a.f32x4Nearest()
+}
+
+/// Per-lane equality mask: all-ones where `a` equals `b`, all-zeros where it
+/// does not (NaN equals nothing, the scalar law per lane).
+#[cfg(simd)]
+pub fn f32x4Eq(a: V128, b: V128) -> V128 {
+  a.f32x4Eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn f32x4Ne(a: V128, b: V128) -> V128 {
+  a.f32x4Ne(b)
+}
+
+/// Per-lane less-than mask.
+#[cfg(simd)]
+pub fn f32x4Lt(a: V128, b: V128) -> V128 {
+  a.f32x4Lt(b)
+}
+
+/// Per-lane less-or-equal mask.
+#[cfg(simd)]
+pub fn f32x4Le(a: V128, b: V128) -> V128 {
+  a.f32x4Le(b)
+}
+
+/// Per-lane greater-than mask.
+#[cfg(simd)]
+pub fn f32x4Gt(a: V128, b: V128) -> V128 {
+  a.f32x4Gt(b)
+}
+
+/// Per-lane greater-or-equal mask.
+#[cfg(simd)]
+pub fn f32x4Ge(a: V128, b: V128) -> V128 {
+  a.f32x4Ge(b)
+}
+
+/// Per-lane conversion of the i32 lanes to f32 (signed).
+#[cfg(simd)]
+pub fn f32x4ConvertI32x4S(a: V128) -> V128 {
+  a.f32x4ConvertI32x4S()
+}
+
+/// Per-lane conversion of the i32 lanes to f32 (unsigned; the lanes read as
+/// u32, so values above `i32.MAX` round to the nearest f32 above 2^31).
+#[cfg(simd)]
+pub fn f32x4ConvertI32x4U(a: V128) -> V128 {
+  a.f32x4ConvertI32x4U()
+}
+
+/// Per-lane demotion of the two f64 lanes to f32 (round to nearest even);
+/// the HIGH half of the result is zero — the instruction's own law.
+#[cfg(simd)]
+pub fn f32x4DemoteF64x2Zero(a: V128) -> V128 {
+  a.f32x4DemoteF64x2Zero()
+}
+
 // ------------------------------------------------- i32x4 arithmetic ---
 
 /// Per-lane wrapping i32 addition — the scalar i32 `+` law, four lanes at once.
@@ -197,6 +355,825 @@ pub fn i32x4Or(a: V128, b: V128) -> V128 {
 #[cfg(simd)]
 pub fn i32x4Xor(a: V128, b: V128) -> V128 {
   a.i32x4Xor(b)
+}
+
+/// Per-lane left shift; the count rides an i32 operand and wraps modulo 32
+/// exactly like the scalar shift.
+#[cfg(simd)]
+pub fn i32x4Shl(a: V128, count: i32) -> V128 {
+  a.i32x4Shl(count)
+}
+
+/// Per-lane arithmetic right shift (signed lanes; the count wraps modulo 32).
+#[cfg(simd)]
+pub fn i32x4ShrS(a: V128, count: i32) -> V128 {
+  a.i32x4ShrS(count)
+}
+
+/// Per-lane logical right shift (unsigned lanes; the count wraps modulo 32).
+#[cfg(simd)]
+pub fn i32x4ShrU(a: V128, count: i32) -> V128 {
+  a.i32x4ShrU(count)
+}
+
+/// Per-lane signed minimum.
+#[cfg(simd)]
+pub fn i32x4MinS(a: V128, b: V128) -> V128 {
+  a.i32x4MinS(b)
+}
+
+/// Per-lane unsigned minimum.
+#[cfg(simd)]
+pub fn i32x4MinU(a: V128, b: V128) -> V128 {
+  a.i32x4MinU(b)
+}
+
+/// Per-lane signed maximum.
+#[cfg(simd)]
+pub fn i32x4MaxS(a: V128, b: V128) -> V128 {
+  a.i32x4MaxS(b)
+}
+
+/// Per-lane unsigned maximum.
+#[cfg(simd)]
+pub fn i32x4MaxU(a: V128, b: V128) -> V128 {
+  a.i32x4MaxU(b)
+}
+
+/// Per-lane equality mask over the i32 lanes.
+#[cfg(simd)]
+pub fn i32x4Eq(a: V128, b: V128) -> V128 {
+  a.i32x4Eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn i32x4Ne(a: V128, b: V128) -> V128 {
+  a.i32x4Ne(b)
+}
+
+/// Per-lane signed less-than mask.
+#[cfg(simd)]
+pub fn i32x4LtS(a: V128, b: V128) -> V128 {
+  a.i32x4LtS(b)
+}
+
+/// Per-lane unsigned less-than mask.
+#[cfg(simd)]
+pub fn i32x4LtU(a: V128, b: V128) -> V128 {
+  a.i32x4LtU(b)
+}
+
+/// Per-lane signed greater-than mask.
+#[cfg(simd)]
+pub fn i32x4GtS(a: V128, b: V128) -> V128 {
+  a.i32x4GtS(b)
+}
+
+/// Per-lane unsigned greater-than mask.
+#[cfg(simd)]
+pub fn i32x4GtU(a: V128, b: V128) -> V128 {
+  a.i32x4GtU(b)
+}
+
+/// Per-lane signed less-or-equal mask.
+#[cfg(simd)]
+pub fn i32x4LeS(a: V128, b: V128) -> V128 {
+  a.i32x4LeS(b)
+}
+
+/// Per-lane unsigned less-or-equal mask.
+#[cfg(simd)]
+pub fn i32x4LeU(a: V128, b: V128) -> V128 {
+  a.i32x4LeU(b)
+}
+
+/// Per-lane signed greater-or-equal mask.
+#[cfg(simd)]
+pub fn i32x4GeS(a: V128, b: V128) -> V128 {
+  a.i32x4GeS(b)
+}
+
+/// Per-lane unsigned greater-or-equal mask.
+#[cfg(simd)]
+pub fn i32x4GeU(a: V128, b: V128) -> V128 {
+  a.i32x4GeU(b)
+}
+
+/// Per-lane saturating conversion of the f32 lanes to i32: rounds toward
+/// zero, clamps at the i32 range, NaN becomes 0 — the scalar truncSat law,
+/// four lanes.
+#[cfg(simd)]
+pub fn i32x4TruncSatF32x4S(a: V128) -> V128 {
+  a.i32x4TruncSatF32x4S()
+}
+
+/// Per-lane saturating conversion of the f32 lanes to u32 (the result lanes
+/// are the bit patterns; values read back through the unsigned twin).
+#[cfg(simd)]
+pub fn i32x4TruncSatF32x4U(a: V128) -> V128 {
+  a.i32x4TruncSatF32x4U()
+}
+
+/// Per-lane saturating conversion of the two f64 lanes to i32; the HIGH
+/// i32 lanes are zero — the instruction's own law.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // Toward zero with saturation, NaN to 0 — the scalar truncSat law:
+///   // -1.9 truncates to -1, and the high lanes read 0.
+///   let t = (-1.9).f64x2Splat().i32x4TruncSatF64x2SZero();
+///   println("${t.i32x4ExtractLane(0)} ${t.i32x4ExtractLane(3)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `-1 0`.
+#[cfg(simd)]
+pub fn i32x4TruncSatF64x2SZero(a: V128) -> V128 {
+  a.i32x4TruncSatF64x2SZero()
+}
+
+/// Per-lane saturating conversion of the two f64 lanes to u32; the HIGH i32
+/// lanes are zero.
+#[cfg(simd)]
+pub fn i32x4TruncSatF64x2UZero(a: V128) -> V128 {
+  a.i32x4TruncSatF64x2UZero()
+}
+
+/// The dot product: pairs the i16 lanes' signed products and sums adjacent
+/// pairs into the i32 lanes — `lane[i] = a[2i] * b[2i] + a[2i+1] * b[2i+1]`
+/// over the exact i32 arithmetic (no wrap inside the pair, the products are
+/// exact in i32).
+#[cfg(simd)]
+pub fn i32x4DotI16x8S(a: V128, b: V128) -> V128 {
+  a.i32x4DotI16x8S(b)
+}
+
+// ------------------------------------------------- f64x2 arithmetic ---
+
+/// Per-lane IEEE f64 addition: two independent `+`.
+#[cfg(simd)]
+pub fn f64x2Add(a: V128, b: V128) -> V128 {
+  a.f64x2Add(b)
+}
+
+/// Per-lane IEEE f64 subtraction.
+#[cfg(simd)]
+pub fn f64x2Sub(a: V128, b: V128) -> V128 {
+  a.f64x2Sub(b)
+}
+
+/// Per-lane IEEE f64 multiplication.
+#[cfg(simd)]
+pub fn f64x2Mul(a: V128, b: V128) -> V128 {
+  a.f64x2Mul(b)
+}
+
+/// Per-lane IEEE f64 division.
+#[cfg(simd)]
+pub fn f64x2Div(a: V128, b: V128) -> V128 {
+  a.f64x2Div(b)
+}
+
+/// Per-lane minimum with the wasm zero/NaN law (the scalar `min` law, per
+/// lane).
+#[cfg(simd)]
+pub fn f64x2Min(a: V128, b: V128) -> V128 {
+  a.f64x2Min(b)
+}
+
+/// Per-lane maximum with the wasm zero/NaN law.
+#[cfg(simd)]
+pub fn f64x2Max(a: V128, b: V128) -> V128 {
+  a.f64x2Max(b)
+}
+
+/// Per-lane sign-bit clear.
+#[cfg(simd)]
+pub fn f64x2Abs(a: V128) -> V128 {
+  a.f64x2Abs()
+}
+
+/// Per-lane negation.
+#[cfg(simd)]
+pub fn f64x2Neg(a: V128) -> V128 {
+  a.f64x2Neg()
+}
+
+/// Per-lane correctly rounded IEEE square root.
+#[cfg(simd)]
+pub fn f64x2Sqrt(a: V128) -> V128 {
+  a.f64x2Sqrt()
+}
+
+/// Per-lane ceiling.
+#[cfg(simd)]
+pub fn f64x2Ceil(a: V128) -> V128 {
+  a.f64x2Ceil()
+}
+
+/// Per-lane floor.
+#[cfg(simd)]
+pub fn f64x2Floor(a: V128) -> V128 {
+  a.f64x2Floor()
+}
+
+/// Per-lane truncation toward zero.
+#[cfg(simd)]
+pub fn f64x2Trunc(a: V128) -> V128 {
+  a.f64x2Trunc()
+}
+
+/// Per-lane nearest (ties to even).
+#[cfg(simd)]
+pub fn f64x2Nearest(a: V128) -> V128 {
+  a.f64x2Nearest()
+}
+
+/// Per-lane equality mask over the f64 lanes.
+#[cfg(simd)]
+pub fn f64x2Eq(a: V128, b: V128) -> V128 {
+  a.f64x2Eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn f64x2Ne(a: V128, b: V128) -> V128 {
+  a.f64x2Ne(b)
+}
+
+/// Per-lane less-than mask.
+#[cfg(simd)]
+pub fn f64x2Lt(a: V128, b: V128) -> V128 {
+  a.f64x2Lt(b)
+}
+
+/// Per-lane less-or-equal mask.
+#[cfg(simd)]
+pub fn f64x2Le(a: V128, b: V128) -> V128 {
+  a.f64x2Le(b)
+}
+
+/// Per-lane greater-than mask.
+#[cfg(simd)]
+pub fn f64x2Gt(a: V128, b: V128) -> V128 {
+  a.f64x2Gt(b)
+}
+
+/// Per-lane greater-or-equal mask.
+#[cfg(simd)]
+pub fn f64x2Ge(a: V128, b: V128) -> V128 {
+  a.f64x2Ge(b)
+}
+
+/// Per-lane conversion of the LOW two i32 lanes to f64 (signed; a two-lane
+/// family reads a four-lane source's low half — the instruction's own law).
+#[cfg(simd)]
+pub fn f64x2ConvertLowI32x4S(a: V128) -> V128 {
+  a.f64x2ConvertLowI32x4S()
+}
+
+/// Per-lane conversion of the LOW two i32 lanes to f64 (unsigned).
+#[cfg(simd)]
+pub fn f64x2ConvertLowI32x4U(a: V128) -> V128 {
+  a.f64x2ConvertLowI32x4U()
+}
+
+/// Per-lane promotion of the LOW two f32 lanes to f64 (exact — f32 values
+/// are f64 values).
+#[cfg(simd)]
+pub fn f64x2PromoteLowF32x4(a: V128) -> V128 {
+  a.f64x2PromoteLowF32x4()
+}
+
+// ------------------------------------------------- i64x2 arithmetic ---
+
+/// Per-lane wrapping i64 addition — the scalar i64 `+` law, two lanes.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // The 64-bit wrap law, two lanes at once: 4e9 + 4e9 stays exact in
+///   // i64 where an i32 lane family would have wrapped.
+///   let w = simd.i64x2Splat(4000000000i64);
+///   let s = simd.i64x2Add(w, w);
+///   println("${s.i64x2ExtractLane(1)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `8000000000`.
+#[cfg(simd)]
+pub fn i64x2Add(a: V128, b: V128) -> V128 {
+  a.i64x2Add(b)
+}
+
+/// Per-lane wrapping i64 subtraction.
+#[cfg(simd)]
+pub fn i64x2Sub(a: V128, b: V128) -> V128 {
+  a.i64x2Sub(b)
+}
+
+/// Per-lane wrapping i64 multiplication.
+#[cfg(simd)]
+pub fn i64x2Mul(a: V128, b: V128) -> V128 {
+  a.i64x2Mul(b)
+}
+
+/// Lane-wise bitwise AND.
+#[cfg(simd)]
+pub fn i64x2And(a: V128, b: V128) -> V128 {
+  a.i64x2And(b)
+}
+
+/// Lane-wise bitwise OR.
+#[cfg(simd)]
+pub fn i64x2Or(a: V128, b: V128) -> V128 {
+  a.i64x2Or(b)
+}
+
+/// Lane-wise bitwise XOR.
+#[cfg(simd)]
+pub fn i64x2Xor(a: V128, b: V128) -> V128 {
+  a.i64x2Xor(b)
+}
+
+/// Per-lane left shift; the count wraps modulo 64.
+#[cfg(simd)]
+pub fn i64x2Shl(a: V128, count: i32) -> V128 {
+  a.i64x2Shl(count)
+}
+
+/// Per-lane arithmetic right shift (signed lanes).
+#[cfg(simd)]
+pub fn i64x2ShrS(a: V128, count: i32) -> V128 {
+  a.i64x2ShrS(count)
+}
+
+/// Per-lane logical right shift (unsigned lanes).
+#[cfg(simd)]
+pub fn i64x2ShrU(a: V128, count: i32) -> V128 {
+  a.i64x2ShrU(count)
+}
+
+/// Per-lane equality mask over the i64 lanes.
+#[cfg(simd)]
+pub fn i64x2Eq(a: V128, b: V128) -> V128 {
+  a.i64x2Eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn i64x2Ne(a: V128, b: V128) -> V128 {
+  a.i64x2Ne(b)
+}
+
+/// Per-lane signed less-than mask (the i64x2 compares are signed-only — the
+/// instruction family's own shape).
+#[cfg(simd)]
+pub fn i64x2LtS(a: V128, b: V128) -> V128 {
+  a.i64x2LtS(b)
+}
+
+/// Per-lane signed greater-than mask.
+#[cfg(simd)]
+pub fn i64x2GtS(a: V128, b: V128) -> V128 {
+  a.i64x2GtS(b)
+}
+
+/// Per-lane signed less-or-equal mask.
+#[cfg(simd)]
+pub fn i64x2LeS(a: V128, b: V128) -> V128 {
+  a.i64x2LeS(b)
+}
+
+/// Per-lane signed greater-or-equal mask.
+#[cfg(simd)]
+pub fn i64x2GeS(a: V128, b: V128) -> V128 {
+  a.i64x2GeS(b)
+}
+
+// ------------------------------------------------- i16x8 arithmetic ---
+
+// The extends — `v.i16x8ExtendLowI8x16S()` and its three twins — widen the
+// LOW (or HIGH) half of the i8 lanes into the i16 lanes: `ExtendLow` reads
+// lanes 0..7, `ExtendHigh` lanes 8..15; `_S` sign-extends, `_U` zero-extends.
+// Like the lane reads they are methods on the value, wrapped only in
+// documentation.
+
+/// Per-lane wrapping i16 addition — the scalar 16-bit wrap law, eight lanes.
+#[cfg(simd)]
+pub fn i16x8Add(a: V128, b: V128) -> V128 {
+  a.i16x8Add(b)
+}
+
+/// Per-lane wrapping i16 subtraction.
+#[cfg(simd)]
+pub fn i16x8Sub(a: V128, b: V128) -> V128 {
+  a.i16x8Sub(b)
+}
+
+/// Per-lane wrapping i16 multiplication (the low 16 bits of the product).
+#[cfg(simd)]
+pub fn i16x8Mul(a: V128, b: V128) -> V128 {
+  a.i16x8Mul(b)
+}
+
+/// Per-lane saturating i16 addition (signed lanes clamp at the i16 range).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // Two full-scale signals mixed without wrap: the sum clamps at the
+///   // 16-bit ceiling instead of wrapping through negative.
+///   let loud = simd.i16x8Splat(20000);
+///   let mix = simd.i16x8AddSatS(loud, loud);
+///   println("${mix.i16x8ExtractLaneS(0)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `32767`.
+#[cfg(simd)]
+pub fn i16x8AddSatS(a: V128, b: V128) -> V128 {
+  a.i16x8AddSatS(b)
+}
+
+/// Per-lane saturating addition (unsigned lanes clamp at the u16 range).
+#[cfg(simd)]
+pub fn i16x8AddSatU(a: V128, b: V128) -> V128 {
+  a.i16x8AddSatU(b)
+}
+
+/// Per-lane saturating i16 subtraction (signed lanes clamp).
+#[cfg(simd)]
+pub fn i16x8SubSatS(a: V128, b: V128) -> V128 {
+  a.i16x8SubSatS(b)
+}
+
+/// Per-lane saturating subtraction (unsigned lanes clamp).
+#[cfg(simd)]
+pub fn i16x8SubSatU(a: V128, b: V128) -> V128 {
+  a.i16x8SubSatU(b)
+}
+
+/// Per-lane signed minimum.
+#[cfg(simd)]
+pub fn i16x8MinS(a: V128, b: V128) -> V128 {
+  a.i16x8MinS(b)
+}
+
+/// Per-lane unsigned minimum.
+#[cfg(simd)]
+pub fn i16x8MinU(a: V128, b: V128) -> V128 {
+  a.i16x8MinU(b)
+}
+
+/// Per-lane signed maximum.
+#[cfg(simd)]
+pub fn i16x8MaxS(a: V128, b: V128) -> V128 {
+  a.i16x8MaxS(b)
+}
+
+/// Per-lane unsigned maximum.
+#[cfg(simd)]
+pub fn i16x8MaxU(a: V128, b: V128) -> V128 {
+  a.i16x8MaxU(b)
+}
+
+/// The Q15 fixed-point multiply: `(a * b + 0x4000) >> 15` with the i16
+/// saturation — the audio mixer's rounding multiply, per lane.
+#[cfg(simd)]
+pub fn i16x8Q15MulrSatS(a: V128, b: V128) -> V128 {
+  a.i16x8Q15MulrSatS(b)
+}
+
+/// Per-lane rounded unsigned average: `(a + b + 1) / 2`.
+#[cfg(simd)]
+pub fn i16x8AvgrU(a: V128, b: V128) -> V128 {
+  a.i16x8AvgrU(b)
+}
+
+/// Per-lane left shift; the count wraps modulo 16.
+#[cfg(simd)]
+pub fn i16x8Shl(a: V128, count: i32) -> V128 {
+  a.i16x8Shl(count)
+}
+
+/// Per-lane arithmetic right shift (signed lanes).
+#[cfg(simd)]
+pub fn i16x8ShrS(a: V128, count: i32) -> V128 {
+  a.i16x8ShrS(count)
+}
+
+/// Per-lane logical right shift (unsigned lanes).
+#[cfg(simd)]
+pub fn i16x8ShrU(a: V128, count: i32) -> V128 {
+  a.i16x8ShrU(count)
+}
+
+/// Truncate with signed saturation from two i32x4 sources: the receiver's
+/// lanes give the result's LOW four i16 lanes, the argument's the HIGH four.
+#[cfg(simd)]
+pub fn i16x8NarrowI32x4S(a: V128, b: V128) -> V128 {
+  a.i16x8NarrowI32x4S(b)
+}
+
+/// Truncate with unsigned saturation from two i32x4 sources (the i32 lanes
+/// read as signed; negatives clamp to 0).
+#[cfg(simd)]
+pub fn i16x8NarrowI32x4U(a: V128, b: V128) -> V128 {
+  a.i16x8NarrowI32x4U(b)
+}
+
+/// Per-lane equality mask over the i16 lanes.
+#[cfg(simd)]
+pub fn i16x8Eq(a: V128, b: V128) -> V128 {
+  a.i16x8Eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn i16x8Ne(a: V128, b: V128) -> V128 {
+  a.i16x8Ne(b)
+}
+
+/// Per-lane signed less-than mask.
+#[cfg(simd)]
+pub fn i16x8LtS(a: V128, b: V128) -> V128 {
+  a.i16x8LtS(b)
+}
+
+/// Per-lane unsigned less-than mask.
+#[cfg(simd)]
+pub fn i16x8LtU(a: V128, b: V128) -> V128 {
+  a.i16x8LtU(b)
+}
+
+/// Per-lane signed greater-than mask.
+#[cfg(simd)]
+pub fn i16x8GtS(a: V128, b: V128) -> V128 {
+  a.i16x8GtS(b)
+}
+
+/// Per-lane unsigned greater-than mask.
+#[cfg(simd)]
+pub fn i16x8GtU(a: V128, b: V128) -> V128 {
+  a.i16x8GtU(b)
+}
+
+/// Per-lane signed less-or-equal mask.
+#[cfg(simd)]
+pub fn i16x8LeS(a: V128, b: V128) -> V128 {
+  a.i16x8LeS(b)
+}
+
+/// Per-lane unsigned less-or-equal mask.
+#[cfg(simd)]
+pub fn i16x8LeU(a: V128, b: V128) -> V128 {
+  a.i16x8LeU(b)
+}
+
+/// Per-lane signed greater-or-equal mask.
+#[cfg(simd)]
+pub fn i16x8GeS(a: V128, b: V128) -> V128 {
+  a.i16x8GeS(b)
+}
+
+/// Per-lane unsigned greater-or-equal mask.
+#[cfg(simd)]
+pub fn i16x8GeU(a: V128, b: V128) -> V128 {
+  a.i16x8GeU(b)
+}
+
+// ------------------------------------------------- i8x16 arithmetic ---
+
+/// Per-lane wrapping i8 addition — the scalar 8-bit wrap law, sixteen lanes.
+#[cfg(simd)]
+pub fn i8x16Add(a: V128, b: V128) -> V128 {
+  a.i8x16Add(b)
+}
+
+/// Per-lane wrapping i8 subtraction.
+#[cfg(simd)]
+pub fn i8x16Sub(a: V128, b: V128) -> V128 {
+  a.i8x16Sub(b)
+}
+
+/// Per-lane saturating i8 addition (signed lanes clamp at the i8 range).
+#[cfg(simd)]
+pub fn i8x16AddSatS(a: V128, b: V128) -> V128 {
+  a.i8x16AddSatS(b)
+}
+
+/// Per-lane saturating addition (unsigned lanes clamp at the u8 range).
+#[cfg(simd)]
+pub fn i8x16AddSatU(a: V128, b: V128) -> V128 {
+  a.i8x16AddSatU(b)
+}
+
+/// Per-lane saturating i8 subtraction (signed lanes clamp).
+#[cfg(simd)]
+pub fn i8x16SubSatS(a: V128, b: V128) -> V128 {
+  a.i8x16SubSatS(b)
+}
+
+/// Per-lane saturating subtraction (unsigned lanes clamp).
+#[cfg(simd)]
+pub fn i8x16SubSatU(a: V128, b: V128) -> V128 {
+  a.i8x16SubSatU(b)
+}
+
+/// Per-lane signed minimum.
+#[cfg(simd)]
+pub fn i8x16MinS(a: V128, b: V128) -> V128 {
+  a.i8x16MinS(b)
+}
+
+/// Per-lane unsigned minimum.
+#[cfg(simd)]
+pub fn i8x16MinU(a: V128, b: V128) -> V128 {
+  a.i8x16MinU(b)
+}
+
+/// Per-lane signed maximum.
+#[cfg(simd)]
+pub fn i8x16MaxS(a: V128, b: V128) -> V128 {
+  a.i8x16MaxS(b)
+}
+
+/// Per-lane unsigned maximum.
+#[cfg(simd)]
+pub fn i8x16MaxU(a: V128, b: V128) -> V128 {
+  a.i8x16MaxU(b)
+}
+
+/// Per-lane rounded unsigned average: `(a + b + 1) / 2`.
+#[cfg(simd)]
+pub fn i8x16AvgrU(a: V128, b: V128) -> V128 {
+  a.i8x16AvgrU(b)
+}
+
+/// Per-lane population count of each byte.
+#[cfg(simd)]
+pub fn i8x16Popcnt(a: V128) -> V128 {
+  a.i8x16Popcnt()
+}
+
+/// Per-lane left shift; the count wraps modulo 8.
+#[cfg(simd)]
+pub fn i8x16Shl(a: V128, count: i32) -> V128 {
+  a.i8x16Shl(count)
+}
+
+/// Per-lane arithmetic right shift (signed lanes).
+#[cfg(simd)]
+pub fn i8x16ShrS(a: V128, count: i32) -> V128 {
+  a.i8x16ShrS(count)
+}
+
+/// Per-lane logical right shift (unsigned lanes).
+#[cfg(simd)]
+pub fn i8x16ShrU(a: V128, count: i32) -> V128 {
+  a.i8x16ShrU(count)
+}
+
+/// The byte lookup: result lane `i` is `b[a[i]]` where the second operand is
+/// the table — indices at or above 16 (or into the table's zeroed half)
+/// answer 0 — the runtime spelling of the shuffle.
+#[cfg(simd)]
+pub fn i8x16Swizzle(a: V128, table: V128) -> V128 {
+  a.i8x16Swizzle(table)
+}
+
+/// Truncate with signed saturation from two i16x8 sources: the receiver's
+/// lanes give the result's LOW eight i8 lanes, the argument's the HIGH eight.
+#[cfg(simd)]
+pub fn i8x16NarrowI16x8S(a: V128, b: V128) -> V128 {
+  a.i8x16NarrowI16x8S(b)
+}
+
+/// Truncate with unsigned saturation from two i16x8 sources (negatives clamp
+/// to 0).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // A wide value over the byte ceiling clamps in both halves: the low
+///   // half narrows the receiver, the high half the argument — both read
+///   // 255 here.
+///   let wide = simd.i16x8Splat(300);
+///   let n = simd.i8x16NarrowI16x8U(wide, wide);
+///   println("${n.i8x16ExtractLaneU(0)} ${n.i8x16ExtractLaneU(8)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `255 255`.
+#[cfg(simd)]
+pub fn i8x16NarrowI16x8U(a: V128, b: V128) -> V128 {
+  a.i8x16NarrowI16x8U(b)
+}
+
+/// Per-lane equality mask over the i8 lanes.
+#[cfg(simd)]
+pub fn i8x16Eq(a: V128, b: V128) -> V128 {
+  a.i8x16Eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn i8x16Ne(a: V128, b: V128) -> V128 {
+  a.i8x16Ne(b)
+}
+
+/// Per-lane signed less-than mask.
+#[cfg(simd)]
+pub fn i8x16LtS(a: V128, b: V128) -> V128 {
+  a.i8x16LtS(b)
+}
+
+/// Per-lane unsigned less-than mask.
+#[cfg(simd)]
+pub fn i8x16LtU(a: V128, b: V128) -> V128 {
+  a.i8x16LtU(b)
+}
+
+/// Per-lane signed greater-than mask.
+#[cfg(simd)]
+pub fn i8x16GtS(a: V128, b: V128) -> V128 {
+  a.i8x16GtS(b)
+}
+
+/// Per-lane unsigned greater-than mask.
+#[cfg(simd)]
+pub fn i8x16GtU(a: V128, b: V128) -> V128 {
+  a.i8x16GtU(b)
+}
+
+/// Per-lane signed less-or-equal mask.
+#[cfg(simd)]
+pub fn i8x16LeS(a: V128, b: V128) -> V128 {
+  a.i8x16LeS(b)
+}
+
+/// Per-lane unsigned less-or-equal mask.
+#[cfg(simd)]
+pub fn i8x16LeU(a: V128, b: V128) -> V128 {
+  a.i8x16LeU(b)
+}
+
+/// Per-lane signed greater-or-equal mask.
+#[cfg(simd)]
+pub fn i8x16GeS(a: V128, b: V128) -> V128 {
+  a.i8x16GeS(b)
+}
+
+/// Per-lane unsigned greater-or-equal mask.
+#[cfg(simd)]
+pub fn i8x16GeU(a: V128, b: V128) -> V128 {
+  a.i8x16GeU(b)
+}
+
+// ------------------------------------------------- select ------------
+
+/// The lane-blind blend: `(a & mask) | (b & ~mask)` per bit. The compares'
+/// lane masks drive it — `bitselect(ifTrue, ifFalse, mask)` picks each bit.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // The compare's mask answers all-ones where 1.0 < 9.0 holds, so the
+///   // blend picks the first operand's lane wholesale.
+///   let hi = simd.f64x2Splat(9.0);
+///   let mask = simd.f64x2Splat(1.0).f64x2Lt(hi);
+///   let sel = simd.v128BitSelect(hi, simd.f64x2Splat(1.0), mask);
+///   println("${sel.f64x2ExtractLane(0)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `9.0`.
+#[cfg(simd)]
+pub fn v128BitSelect(a: V128, b: V128, mask: V128) -> V128 {
+  a.v128BitSelect(b, mask)
 }
 
 // ------------------------------------------------- window loads ------
@@ -276,3 +1253,119 @@ pub fn loadBytesI32x4(b: Bytes, byteIndex: i32) -> V128 {
 pub fn storeBytesI32x4(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
   b.storeI32x4(byteIndex, v)
 }
+
+/// Load the 2-element window `index..index+1` of an Array[f64] as one v128
+/// (sixteen bytes, two lanes); same bounds law as loadF32x4 at the 8-byte
+/// slot's stride (`index + 2 <= len` traps like element access).
+#[cfg(simd)]
+pub fn loadF64x2(a: Array[f64], index: i32) -> V128 {
+  a.loadF64x2(index)
+}
+
+/// Store a v128 across an Array[f64]'s 2-element window; same law as
+/// loadF64x2.
+#[cfg(simd)]
+pub fn storeF64x2(mut a: Array[f64], index: i32, v: V128) -> unit {
+  a.storeF64x2(index, v)
+}
+
+/// Load the 2-element window of an Array[i64]; same law as loadF64x2.
+#[cfg(simd)]
+pub fn loadI64x2(a: Array[i64], index: i32) -> V128 {
+  a.loadI64x2(index)
+}
+
+/// Store a v128 across an Array[i64]'s 2-element window; same law as
+/// storeF64x2.
+#[cfg(simd)]
+pub fn storeI64x2(mut a: Array[i64], index: i32, v: V128) -> unit {
+  a.storeI64x2(index, v)
+}
+
+/// Load a 16-byte window of a Bytes object as two f64 lanes; the same
+/// byte law as loadBytesF32x4 (sixteen bytes, any family's lanes).
+#[cfg(simd)]
+pub fn loadBytesF64x2(b: Bytes, byteIndex: i32) -> V128 {
+  b.loadF64x2(byteIndex)
+}
+
+/// Store a v128 into a Bytes object as two f64 lanes.
+#[cfg(simd)]
+pub fn storeBytesF64x2(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
+  b.storeF64x2(byteIndex, v)
+}
+
+/// Load a 16-byte window of a Bytes object as two i64 lanes.
+#[cfg(simd)]
+pub fn loadBytesI64x2(b: Bytes, byteIndex: i32) -> V128 {
+  b.loadI64x2(byteIndex)
+}
+
+/// Store a v128 into a Bytes object as two i64 lanes.
+#[cfg(simd)]
+pub fn storeBytesI64x2(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
+  b.storeI64x2(byteIndex, v)
+}
+
+/// Load a 16-byte window of a Bytes object as eight i16 lanes. There is no
+/// Array[i16] spelling — an i16 element rides a 4-byte slot, so eight lanes
+/// are not contiguous memory — the Bytes and byte-view windows are the i16x8
+/// family's carriers.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // The extended loads read an 8-BYTE window widened: the load8x8S lane
+///   // is the byte sign-extended — byte 120 reads 120, byte 240 would read
+///   // -16 (the _U twin zero-extends).
+///   let mut bs = Bytes.new();
+///   let mut i = 0;
+///   while i < 8 {
+///     bs.push(0);
+///     i += 1;
+///   }
+///   bs.set(0, 120);
+///   let small = bs.load8x8S(0);
+///   println("${small.i16x8ExtractLaneS(0)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `240`.
+#[cfg(simd)]
+pub fn loadBytesI16x8(b: Bytes, byteIndex: i32) -> V128 {
+  b.loadI16x8(byteIndex)
+}
+
+/// Store a v128 into a Bytes object as eight i16 lanes.
+#[cfg(simd)]
+pub fn storeBytesI16x8(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
+  b.storeI16x8(byteIndex, v)
+}
+
+/// Load a 16-byte window of a Bytes object as sixteen i8 lanes; the same
+/// non-array law as the i16x8 twin.
+#[cfg(simd)]
+pub fn loadBytesI8x16(b: Bytes, byteIndex: i32) -> V128 {
+  b.loadI8x16(byteIndex)
+}
+
+/// Store a v128 into a Bytes object as sixteen i8 lanes.
+#[cfg(simd)]
+pub fn storeBytesI8x16(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
+  b.storeI8x16(byteIndex, v)
+}
+// The EXTENDED LOADS — `b.load8x8S(i)` and its five twins — read an 8-BYTE
+// window (`byteIndex + 8 <= len` traps like byte access) and widen each byte
+// into an i16 lane (`load8x8S`/`load8x8U`), each i16 pair into an i32 lane
+// (`load16x4S`/`load16x4U`), or each i32 word into an i64 lane
+// (`load32x2S`/`load32x2U`); `_S` sign-extends, `_U` zero-extends. Loads
+// only — the proposal has no extended stores — and like the lane reads they
+// are methods on the collection, wrapped only in documentation.
+// The Unchecked window spellings — `a.loadF32x4Unchecked(i)` and every twin
+// across the carriers and families — skip the window's bounds check and
+// nothing else, exactly the element access escape hatches' law. They are
+// methods on the collections, wrapped only in documentation.

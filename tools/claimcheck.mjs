@@ -4328,7 +4328,10 @@ for (const [name, src, wantOut, wantRet] of P) {
     const indirect = [];
     let directFnref = 0;
     // main is the reachable root here (apply's pre-inline copy stays in the
-    // IR but the emitter's reachability walk drops it from the module).
+    // IR but the emitter's reachability walk drops it from the module). The
+    // rewritten dispatch is ordinary inlining fuel for the second inline
+    // round: the hoisted body splices into main's loop, so not even a direct
+    // fnref call remains — the per-element work rides main inline, call-free.
     const stack = [main.body];
     while (stack.length > 0) {
       for (const ins of stack.pop()) {
@@ -4340,7 +4343,9 @@ for (const [name, src, wantOut, wantRet] of P) {
       }
     }
     if (indirect.length > 0) why.push("callIndirect survived in " + indirect.join(", "));
-    if (directFnref !== 1) why.push("direct fnref$twice$ sites " + directFnref + ", want exactly 1");
+    if (directFnref !== 0) {
+      why.push("fnref$twice$ calls survived the splice: " + directFnref + ", want 0");
+    }
   }
   // The refusal twin: the same shape with the callee reassigned inside the
   // loop keeps its dispatch indirect (the back-edge can put a different
@@ -4362,7 +4367,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct inside the loop (20, one fnref$twice$ site, zero callIndirect in the module), leak counter 0; the mixed-reassignment twin stays correct (23)");
+    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct and the hoisted body splices into the loop (20, zero callIndirect and zero fnref calls left in main), leak counter 0; the mixed-reassignment twin stays correct (23)");
   }
 }
 
@@ -4855,6 +4860,17 @@ for (const [name, src, wantOut, wantRet] of P) {
       if (!msg.includes("wasi-poll") || !msg.includes("poll_oneoff") || !msg.includes("`await`")) {
         why.push("the refusal's message drifted: " + msg.slice(0, 90));
       }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> sleep holds its floor and answers non-positive spans Ok (wasi-poll recorded), a host binding no poll_oneoff refuses by name naming the await door");
+  }
+}
+
 // COMPTIME SINE TABLE: the acceptance case — a table built through
 // std/math's pure sin at COMPILE time equals the runtime-built one bit for
 // bit, the result rides the aggregate-constant pool, and the comptime
@@ -4914,7 +4930,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> sleep holds its floor and answers non-positive spans Ok (wasi-poll recorded), a host binding no poll_oneoff refuses by name naming the await door");
+    console.log("OK  " + name + " -> the comptime sine table equals the runtime build bit for bit (mismatches=0), rides the const pool (" + report.constPoolBytes + " bytes), and the callee tree-shakes away");
   }
 }
 
@@ -4994,10 +5010,14 @@ for (const [name, src, wantOut, wantRet] of P) {
       if (!String(e?.message ?? e).includes("rho_net")) {
         why.push("the refusal names no group: " + String(e?.message ?? e).slice(0, 90));
       }
-    console.log("RED " + name + " \u2014 " + why.join("; "));
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the comptime sine table equals the runtime build bit for bit (mismatches=0), rides the const pool (" + report.constPoolBytes + " bytes), and the callee tree-shakes away");
+    console.log("OK  " + name + " -> the socket's reader feeds io.readLine over a scripted peer (rho_net recorded, the address bytes cross the named span, leak-free), a host binding no rho_net refuses at instantiate naming the group");
   }
 }
 
@@ -5026,6 +5046,16 @@ for (const [name, src, wantOut, wantRet] of P) {
     if (hit === undefined) {
       why.push(label + ": no E0240 naming '" + fragment + "' in " + JSON.stringify(pc.diagnostics.map((d) => d.code)));
     }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the impure builtin, the extern callee, the step budget and the compile-time trap each refuse with E0240 naming the reason");
+  }
+}
+
 // INLINE COLLECTIONS, the element law (item 63): an inline enum rides an
 // `Array[T]` slot under the same packed-group layout a value struct does —
 // the 100k-entry table costs ONE rho_alloc (the array's own shell, the
@@ -5111,17 +5141,6 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the socket's reader feeds io.readLine over a scripted peer (rho_net recorded, the address bytes cross the named span, leak-free), a host binding no rho_net refuses at instantiate naming the group");
-  }
-}
-
-    console.log("RED " + name + " \u2014 " + why.join("; "));
-  } else {
-    green++;
-    console.log("OK  " + name + " -> the impure builtin, the extern callee, the step budget and the compile-time trap each refuse with E0240 naming the reason");
-  }
-}
-
     console.log("OK  " + name + " -> Array[Option[i32]] of 100k entries answers for/push/set at ONE rho_alloc (the shell, alloc-log tombstoned, live 0), the value-struct-inside-inline-enum round-trips bit-exact through the mixed-width slot (450/7/34), leak-free");
   }
 }

@@ -621,18 +621,18 @@ pub fn resizeArea(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     // products live in i64 (math.minI64/maxI64), so the exactness never
     // leans on the sides staying small.
     let yTop = dy as i64 * sh as i64;
-    let yEdge = (dy as i64 + 1) * sh as i64;
-    let y0 = (yTop / dh as i64) as i32;
-    let mut y1 = ((yEdge + dh as i64 - 1) / dh as i64) as i32;
+    let yEdge = (dy as i64 + 1) * sh;
+    let y0 = (yTop / dh) as i32;
+    let mut y1 = ((yEdge + dh - 1) / dh) as i32;
     if y1 > sh {
       y1 = sh;
     }
     let mut dx = 0;
     while dx < w2 {
       let xLeft = dx as i64 * sw as i64;
-      let xEdge = (dx as i64 + 1) * sw as i64;
-      let x0 = (xLeft / dw as i64) as i32;
-      let mut x1 = ((xEdge + dw as i64 - 1) / dw as i64) as i32;
+      let xEdge = (dx as i64 + 1) * sw;
+      let x0 = (xLeft / dw) as i32;
+      let mut x1 = ((xEdge + dw - 1) / dw) as i32;
       if x1 > sw {
         x1 = sw;
       }
@@ -641,15 +641,17 @@ pub fn resizeArea(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
       let mut acc2: i64 = 0;
       let mut sy = y0;
       while sy < y1 {
-        let oy = math.minI64((sy + 1) as i64 * dh as i64, yEdge) - math.maxI64(sy as i64 * dh as i64, yTop);
+        let oy = math.minI64((sy + 1) as i64 * dh as i64, yEdge) -
+          math.maxI64(sy as i64 * dh as i64, yTop);
         let mut sx = x0;
         while sx < x1 {
-          let ox = math.minI64((sx + 1) as i64 * dw as i64, xEdge) - math.maxI64(sx as i64 * dw as i64, xLeft);
+          let ox = math.minI64((sx + 1) as i64 * dw as i64, xEdge) -
+            math.maxI64(sx as i64 * dw as i64, xLeft);
           let wt = ox * oy;
           let at = (sy * sw + sx) * 3;
-          acc0 += img.pixels[at] as i64 * wt;
-          acc1 += img.pixels[at + 1] as i64 * wt;
-          acc2 += img.pixels[at + 2] as i64 * wt;
+          acc0 += img.pixels[at] * wt;
+          acc1 += img.pixels[at + 1] * wt;
+          acc2 += img.pixels[at + 2] * wt;
           sx += 1;
         }
         sy += 1;

@@ -20,12 +20,10 @@ fn naiveConvolve(x: Array[f32], ir: Array[f32]) -> Array[f64] {
   let mut i = 0;
   while i < n {
     let mut acc = 0.0;
-    let mut k = 0;
-    while k < x.len() {
+    for k in 0..x.len() {
       if i >= k && i - k < ir.len() {
         acc += x[k] as f64 * ir[i - k] as f64;
       }
-      k += 1;
     }
     out.push(acc);
     i += 1;
@@ -57,15 +55,15 @@ fn main() -> i32 {
       test.isTrue(s, "saw bl refused", false);
     },
     Result.Ok(c) => {
-      test.eqI64(s, "saw bl length", 96i64, c.samples.len() as i64);
+      test.eqI64(s, "saw bl length", 96i64, c.samples.len());
       test.eqI32(s, "saw bl rate", 48000, c.rate);
       test.eqI32(s, "saw bl channels", 1, c.channels);
-      test.eqF64(s, "saw bl k0 (leading correction full step)", 0.0, c.samples[0] as f64);
-      test.eqF64(s, "saw bl k1", 0.0 - 0.9583333134651184, c.samples[1] as f64);
-      test.eqF64(s, "saw bl k3", 0.0 - 0.875, c.samples[3] as f64);
-      test.eqF64(s, "saw bl k47 (edge ramp top)", 0.9583333134651184, c.samples[47] as f64);
-      test.eqF64(s, "saw bl k48 (corrected edge)", 0.0, c.samples[48] as f64);
-      test.eqF64(s, "saw bl k49", 0.0 - 0.9583333134651184, c.samples[49] as f64);
+      test.eqF64(s, "saw bl k0 (leading correction full step)", 0.0, c.samples[0]);
+      test.eqF64(s, "saw bl k1", 0.0 - 0.9583333134651184, c.samples[1]);
+      test.eqF64(s, "saw bl k3", 0.0 - 0.875, c.samples[3]);
+      test.eqF64(s, "saw bl k47 (edge ramp top)", 0.9583333134651184, c.samples[47]);
+      test.eqF64(s, "saw bl k48 (corrected edge)", 0.0, c.samples[48]);
+      test.eqF64(s, "saw bl k49", 0.0 - 0.9583333134651184, c.samples[49]);
     },
   }
   match audio.squareBandLimited(1000.0, 0.002, 48000) {
@@ -76,9 +74,9 @@ fn main() -> i32 {
       // The difference of two band-limited saws a half cycle apart: the
       // first half-cycle rides -0.5 (the leading corrections cancel in
       // the difference), and the range stays inside [-1, 1].
-      test.eqF64(s, "square bl k0", 0.0, c.samples[0] as f64);
-      test.eqF64(s, "square bl k1", 0.0 - 0.5, c.samples[1] as f64);
-      test.eqF64(s, "square bl k3", 0.0 - 0.5, c.samples[3] as f64);
+      test.eqF64(s, "square bl k0", 0.0, c.samples[0]);
+      test.eqF64(s, "square bl k1", 0.0 - 0.5, c.samples[1]);
+      test.eqF64(s, "square bl k3", 0.0 - 0.5, c.samples[3]);
       let mut inRange = true;
       let mut k = 0;
       while k < c.samples.len() {
@@ -101,8 +99,8 @@ fn main() -> i32 {
       // the answers agree bit for bit (the k0 and k3 exact cells
       // beside: the walk's start, and the exact quarter-way point the
       // -0.5 ride accumulates to).
-      test.eqF64(s, "triangle bl k0", 0.0, c.samples[0] as f64);
-      test.eqF64(s, "triangle bl k3", 0.0 - 0.125, c.samples[3] as f64);
+      test.eqF64(s, "triangle bl k0", 0.0, c.samples[0]);
+      test.eqF64(s, "triangle bl k3", 0.0 - 0.125, c.samples[3]);
       match audio.squareBandLimited(1000.0, 0.002, 48000) {
         Result.Err(_) => {
           test.isTrue(s, "triangle source refused", false);
@@ -113,7 +111,7 @@ fn main() -> i32 {
           let mut same = true;
           let mut k = 0;
           while k < c.samples.len() {
-            acc += sq.samples[k] as f64 * scale;
+            acc += sq.samples[k] * scale;
             if c.samples[k] != acc as f32 {
               same = false;
             }
@@ -170,10 +168,10 @@ fn main() -> i32 {
       test.isTrue(s, "chorus refused", false);
     },
     Result.Ok(c) => {
-      test.eqI64(s, "chorus keeps the length", 2000i64, c.samples.len() as i64);
+      test.eqI64(s, "chorus keeps the length", 2000i64, c.samples.len());
       test.eqI32(s, "chorus keeps the rate", 48000, c.rate);
-      test.eqF64(s, "chorus head stays dry", 0.25, c.samples[0] as f64);
-      test.eqF64(s, "chorus settled mixes the wobble copy", 0.375, c.samples[1000] as f64);
+      test.eqF64(s, "chorus head stays dry", 0.25, c.samples[0]);
+      test.eqF64(s, "chorus settled mixes the wobble copy", 0.375, c.samples[1000]);
     },
   }
   // Silence stays silence (every read of the zero line is zero).
@@ -248,16 +246,14 @@ fn main() -> i32 {
       test.isTrue(s, "reverb refused", false);
     },
     Result.Ok(c) => {
-      test.eqI64(s, "reverb length carries the tail", (64 + 8 - 1) as i64, c.samples.len() as i64);
+      test.eqI64(s, "reverb length carries the tail", 64 + 8 - 1, c.samples.len());
       let mut worst = 0.0;
-      let mut j = 0;
-      while j < wet.len() {
-        let d = c.samples[j] as f64 - wet[j];
+      for j in 0..wet.len() {
+        let d = c.samples[j] - wet[j];
         let ad = if d < 0.0 { 0.0 - d } else { d };
         if ad > worst {
           worst = ad;
         }
-        j += 1;
       }
       test.approx(s, "reverb answers the direct walk", 0.0, worst, 0, 1e-06);
     },
@@ -326,15 +322,15 @@ fn main() -> i32 {
       test.isTrue(s, "compress loud refused", false);
     },
     Result.Ok(c) => {
-      test.eqI64(s, "compress keeps the length", 480i64, c.samples.len() as i64);
+      test.eqI64(s, "compress keeps the length", 480i64, c.samples.len());
       let over = 20.0 * math.log10(0.9) + 6.0;
       let want = 0.9 * math.pow(10.0, (0.0 - over * (1.0 - 1.0 / 4.0)) / 20.0);
-      test.approx(s, "compress loud rides the ratio law", want, c.samples[479] as f64, 0, 0.01);
+      test.approx(s, "compress loud rides the ratio law", want, c.samples[479], 0, 0.01);
       let reduced = c.samples[479] < 0.9;
       test.isTrue(s, "compress loud is reduced", reduced);
       // Above the hard limiter's floor: the output's own dB sits above
       // the threshold (the ratio law keeps the over-run positive).
-      let outDb = 20.0 * math.log10(c.samples[479] as f64);
+      let outDb = 20.0 * math.log10(c.samples[479]);
       test.isTrue(s, "compress stays above the threshold", outDb > 0.0 - 6.0);
     },
   }

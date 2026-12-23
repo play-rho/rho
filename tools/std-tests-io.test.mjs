@@ -1689,19 +1689,26 @@ gatedDescribe("std/net", () => {
     // the byte spans are (ptr, len) pairs into the module's own memory —
     // the same span law the real host keeps. `peer` queues two reply
     // lines then the clean end; `refused` answers the negated
-    // ECONNREFUSED; `errpeer`'s receive answers the negated EIO. Every
-    // send whose payload starts with 'P' is taken 3 bytes at a time and
-    // counted, so the partial-send loop is a recorded fact.
+    // ECONNREFUSED; `errpeer`'s receive answers the negated EIO. A
+    // payload whose first byte rides 'P' is metered 3 bytes per call
+    // until it lands whole — the meter keys the fd across the loop
+    // (writeAll's retry carries the remaining span, whose head is no
+    // longer the payload's first byte), so the partial-send loop is a
+    // recorded fact.
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
     let instance;
     let memory = () => instance.exports.memory;
     const queues = new Map();
     const errnoPeers = new Set();
+    const partialMeter = new Set();
     let nextHandle = 100n;
     const sendCalls = [];
     const impl = {
-      connect(addrPtr, addrLen, port) {
+      // The keys are the externs std/net declares (the length-then-bytes
+      // raw seam: netConnectHost/netSendHost/netRecvHost/netCloseHost) —
+      // the plain suffix after the qualified import name picks the row.
+      netConnectHost(addrPtr, addrLen, port) {
         const addr = decoder.decode(new Uint8Array(memory().buffer, addrPtr, addrLen));
         if (addr === "refused") return -111n;
         const handle = nextHandle;
@@ -1710,14 +1717,19 @@ gatedDescribe("std/net", () => {
         else queues.set(handle, [encoder.encode("first line\n"), encoder.encode("second line\n")]);
         return handle;
       },
-      send(fd, ptr, len) {
+      netSendHost(fd, ptr, len) {
         const bytes = new Uint8Array(memory().buffer, ptr, len);
-        const take = bytes[0] === 0x50 ? Math.min(3, len) : len;
+        let take = len;
+        if (bytes[0] === 0x50 || partialMeter.has(fd)) {
+          take = Math.min(3, len);
+          if (take < len) partialMeter.add(fd);
+          else partialMeter.delete(fd);
+        }
         sendCalls.push(take);
         return take;
       },
-      recv(fd, ptr, len) {
-        if (errnoPeers.has(fd)) return -29n;
+      netRecvHost(fd, ptr, len) {
+        if (errnoPeers.has(fd)) return -29;
         const queue = queues.get(fd) ?? [];
         if (queue.length === 0) return 0;
         const chunk = queue[0];
@@ -1727,7 +1739,7 @@ gatedDescribe("std/net", () => {
         else queue[0] = chunk.subarray(take);
         return take;
       },
-      close(fd) {
+      netCloseHost(fd) {
         queues.delete(fd);
         errnoPeers.delete(fd);
         return 0;

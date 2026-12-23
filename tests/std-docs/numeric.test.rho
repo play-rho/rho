@@ -394,6 +394,70 @@ fn exSimdWindows() -> string {
   out
 }
 
+fn exSimdF64x2() -> string {
+  let mut out = "";
+  let mut a: Array[f64] = [1.5, 2.5, 3.5, 4.5];
+  let gain = simd.f64x2Splat(2.0);
+  let d = simd.f64x2Sub(a.loadF64x2(2), a.loadF64x2(0));
+  let m = simd.f64x2Mul(d, gain);
+  out += "${m.f64x2ExtractLane(0)} ${m.f64x2ExtractLane(1)}\n";
+  out
+}
+
+fn exSimdI16x8Mix() -> string {
+  let mut out = "";
+  let loud = simd.i16x8Splat(20000);
+  let mix = simd.i16x8AddSatS(loud, loud);
+  out += "${mix.i16x8ExtractLaneS(0)}\n";
+  out
+}
+
+fn exSimdI8x16Narrow() -> string {
+  let mut out = "";
+  let wide = simd.i16x8Splat(300);
+  let n = simd.i8x16NarrowI16x8U(wide, wide);
+  out += "${n.i8x16ExtractLaneU(0)} ${n.i8x16ExtractLaneU(8)}\n";
+  out
+}
+
+fn exSimdI64x2() -> string {
+  let mut out = "";
+  let w = simd.i64x2Splat(4000000000i64);
+  let s = simd.i64x2Add(w, w);
+  out += "${s.i64x2ExtractLane(1)}\n";
+  out
+}
+
+fn exSimdBitSelect() -> string {
+  let mut out = "";
+  let hi = simd.f64x2Splat(9.0);
+  let mask = simd.f64x2Splat(1.0).f64x2Lt(hi);
+  let sel = simd.v128BitSelect(hi, simd.f64x2Splat(1.0), mask);
+  out += "${sel.f64x2ExtractLane(0)}\n";
+  out
+}
+
+fn exSimdTruncSat() -> string {
+  let mut out = "";
+  let t = (-1.9).f64x2Splat().i32x4TruncSatF64x2SZero();
+  out += "${t.i32x4ExtractLane(0)} ${t.i32x4ExtractLane(3)}\n";
+  out
+}
+
+fn exSimdExtLoads() -> string {
+  let mut out = "";
+  let mut bs = Bytes.new();
+  let mut i = 0;
+  while i < 8 {
+    bs.push(0);
+    i += 1;
+  }
+  bs.set(0, 120);
+  let small = bs.load8x8S(0);
+  out += "${small.i16x8ExtractLaneS(0)}\n";
+  out
+}
+
 fn exDecimalFromI64() -> string {
   let mut out = "";
   out += decimal.toDecimalString(decimal.fromI64(-9223372036854775807i64 - 1)) + "\n";
@@ -1143,6 +1207,13 @@ fn main() -> i32 {
   let s = check(s, "random.restore", "574\n283\n283\n", exRandomRngRestore());
   let s = check(s, "simd.f32x4Splat", "2.0 2.0 2.0 2.0\n1.0 4.0 9.0 16.0\n", exSimdSplat());
   let s = check(s, "simd.storeF32x4", "11.0 22.0 33.0 44.0\n", exSimdWindows());
+  let s = check(s, "simd.f64x2Splat", "4.0 4.0\n", exSimdF64x2());
+  let s = check(s, "simd.i16x8AddSatS", "32767\n", exSimdI16x8Mix());
+  let s = check(s, "simd.i8x16NarrowI16x8U", "255 255\n", exSimdI8x16Narrow());
+  let s = check(s, "simd.i64x2Add", "8000000000\n", exSimdI64x2());
+  let s = check(s, "simd.v128BitSelect", "9.0\n", exSimdBitSelect());
+  let s = check(s, "simd.i32x4TruncSatF64x2SZero", "-1 0\n", exSimdTruncSat());
+  let s = check(s, "simd.load8x8S", "120\n", exSimdExtLoads());
   let s = check(s, "decimal.fromI64", "-9223372036854775808\n0\n", exDecimalFromI64());
   let s = check(s, "decimal.add", "true\n0.3\n", exDecimalAdd());
   let s = check(s, "decimal.sub", "0.80\n-2\n", exDecimalSub());

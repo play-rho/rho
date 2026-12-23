@@ -30,6 +30,7 @@
   },
   "files": [
     "audio.rho",
+    "blocks.rho",
     "dsp.rho",
     "wav.rho",
     "video.rho",

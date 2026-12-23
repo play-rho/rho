@@ -215,7 +215,6 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
         "memory:memory",
         "function:__rho_live_objects",
         "function:__rho_trap_leaked",
-      "function:rho_trap",
         "function:rho_trap",
         "function:__rho_stats_allocs",
         "function:__rho_stats_frees",
@@ -262,6 +261,7 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
       "memory:memory",
       "function:__rho_live_objects",
       "function:__rho_trap_leaked",
+      "function:rho_trap",
       "function:__rho_stats_allocs",
       "function:__rho_stats_frees",
       "function:__rho_stats_live_bytes",
@@ -1065,15 +1065,21 @@ describe("reliability: module metadata", { skip: loadSkip }, () => {
       abi.exports.map((e) => e.name).sort(),
       [...WebAssembly.Module.exports(module).map((e) => e.name)].sort(),
     );
-    // This scalar-only module is pure — the empty capability set.
+    // The scalar surface records no feature and no host group; the
+    // status-returning main's `_start` wrapper imports proc_exit, so the
+    // capability list records the wasi-streams seam tier beside it (the
+    // host-surface recording law: the list follows the import section).
     assert.deepEqual(abi.features, []);
-    assert.deepEqual(abi.capabilities, []);
+    assert.deepEqual(abi.capabilities, ["wasi-streams"]);
   });
 
   it("the rho_abi section records the capability set: tiers then host groups", async () => {
     // A module whose kept externs name the clock and whose code carries
     // v128 records both, tier first, then the host group — the
-    // instantiate-time probe list and the capability page's row.
+    // instantiate-time probe list and the capability page's row. The
+    // status-returning main's `_start` wrapper imports proc_exit, so the
+    // list records the wasi-streams seam tier after the group (the
+    // host-surface recording law: the list follows the import section).
     const { compile, readRhoAbi } = await import("../packages/compiler/dist/src/index.js");
     const result = compile(
       'extern "rho_clock" fn monotonicMs() -> f64;\n\nfn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  let _t = monotonicMs();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}\n',
@@ -1081,7 +1087,7 @@ describe("reliability: module metadata", { skip: loadSkip }, () => {
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
     const abi = readRhoAbi(result.wasm);
     assert.deepEqual(abi.features, ["simd"]);
-    assert.deepEqual(abi.capabilities, ["simd", "rho_clock"]);
+    assert.deepEqual(abi.capabilities, ["simd", "rho_clock", "wasi-streams"]);
   });
 
   it("metadata included, the binary compiles byte-identically twice", () => {
@@ -1807,9 +1813,10 @@ describe("reliability: the ABI version walk on hostile bytes", { skip: loadSkip 
 //
 //   - The trap escapes as exactly a WebAssembly.RuntimeError, with the
 //     record's kind word and operands filled.
-//   - The record stays PENDING after later clean calls: it is
-//     write-on-trap, and only main's prologue clears it — the kind word
-//     alone, leaving the operand words of the trapped call readable.
+//   - The record is write-on-trap within a call, and every export entry's
+//     prologue clears the kind word at its door (the entry law,
+//     spec/abi.md chapter 3) — the operand words of the trapped call stay
+//     readable through the clear.
 //   - The trapped call's heap objects stay stranded (traps unwind without
 //     the reference-counting cleanups): exactly +1 live object per trap,
 //     and main() does not reclaim them either.
@@ -1973,15 +1980,21 @@ describe("reliability: the instance contract after a trap", { skip: loadSkip }, 
     await assertReusable(instance, 1);
   });
 
-  it("only main's prologue clears the pending flag; stranded objects stay counted", async () => {
+  it("every export entry's prologue clears the pending kind word; stranded objects stay counted", async () => {
     const instance = await instantiateRho(wasm.slice());
     assert.throws(() => instance.exports.trapOOB(3), WebAssembly.RuntimeError);
     const trapped = trapRecord(instance);
     assert.equal(trapped.kind, 1);
-    // A clean call leaves the record exactly as the trap wrote it.
+    // The entry law (spec/abi.md chapter 3): a clean call after a trap
+    // clears the record at its door — every export entry's prologue wipes
+    // the kind word, so no stale record survives into a clean call.
     assert.equal(instance.exports.add(1, 2), 3);
-    assert.deepEqual(trapRecord(instance), trapped, "a clean call does not touch the record");
-    // main()'s prologue clears the pending flag — the kind word alone.
+    const afterAdd = trapRecord(instance);
+    assert.equal(afterAdd.kind, 0, "the clean export's prologue cleared the kind flag");
+    assert.equal(afterAdd.index, trapped.index, "the operand words survive the clear");
+    assert.equal(afterAdd.length, trapped.length, "the operand words survive the clear");
+    assert.equal(afterAdd.offset, trapped.offset, "the operand words survive the clear");
+    // main()'s prologue clears the same way — the entry law names one set.
     assert.equal(instance.exports.main(), 0);
     const afterMain = trapRecord(instance);
     assert.equal(afterMain.kind, 0, "main's prologue cleared the kind flag");
