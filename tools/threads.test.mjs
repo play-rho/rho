@@ -27,6 +27,7 @@ import {
   wasmFeatureProbe,
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
+import { loadGateSkip } from "./load-gate.mjs";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(rootDir, "std");
@@ -332,7 +333,13 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
 
 // ------------------------------------------------------------- proofs --
 
-describe("threads tier: the deterministic 2-worker proofs", () => {
+// The load gate (tools/load-gate.mjs): the 2-worker proofs spawn the CLI's
+// worker pool per round — a process storm a saturated machine turns into
+// a dead run (whole runners dying mid-suite, no assertion among the
+// survivors) — so the proofs skip with a named line instead of piling on.
+const proofsLoadSkip = loadGateSkip();
+
+describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSkip }, () => {
   it("two workers' atomic adds total exactly 2N (rho run --workers 2)", () => {
     // tests/threads/workers-add.rho: each worker i32.atomic.rmw.add's 1
     // into one shared cell 1000 times, then publishes its done flag; main

@@ -1141,20 +1141,33 @@ loads with the **empty import object** — the conformance path of chapter 10
 exercises exactly this law with the three shims.
 
 **The dynamic module's memory law.** A dynamic module's own static data
-(the string-literal pool) relocates to one 64 KiB page above the low
-region (65536), so the core instance's own static data at the plain 4096
-never collides with it in the shared linear memory. The loader grows the
-core's memory over the module's relocated data, then aims the shared bump
-heap above both pools by writing the module's heap-start fact (its static
+(the string-literal pool) relocates to the dynamic region above the low
+region, so the core instance's own static data at the plain 4096 never
+collides with it in the shared linear memory. The loader grows the core's
+memory over the module's relocated data, then aims the shared bump heap
+above both pools by writing the module's heap-start fact (its static
 data's end, 16-aligned — recorded in its `abi.json`'s `memory` block) into
 the core instance's `g_heap_ptr` global before the first call. Both pools
 sit below the heap and both read immortal to the range check (a pointer
 below the heap base is never counted or freed, chapter 3), so the two
-immortal regions coexist under one bump pointer. Every linked module
-relocates its pool into the same dynamic window, and two pools that
-overlap corrupt each other's literals — so a build links **one** binary
-dependency today and refuses a second naming the window law; the
-all-source build (case (a)) compiles both into one module.
+immortal regions coexist under one bump pointer.
+
+**The per-module window.** Every linked module relocates its pool into
+its OWN window of the dynamic region — one 64 KiB page boundary apart
+from every other linked module's — because two pools that overlap corrupt
+each other's literals. A module the consuming build compiles (a
+`[link] separate` entry, the application itself) takes the next free page
+above the windows already claimed: the build walks the linked modules in
+order and never hands one window to two modules. A shipped artifact's
+window is fixed — its baked pool addresses ride its bytes — and travels
+as the `memory` block's `staticDataBase` and `heapStart` facts; a build
+whose shipped windows overlap refuses naming both modules. The heap aim
+RAISES only: a module loading against a core that an earlier module
+already serves keeps the bump pointer above everything allocated so far,
+so the pointer never travels back over live allocations. Several entry
+modules therefore instantiate against ONE core instance — the chain
+loader instantiates the core once and every entry against it, each entry
+keeping its own literals in its own window.
 
 **The consumer's link.** An application build that binds a binary
 dependency compiles against the dependency's synthesized surface, then
@@ -1572,7 +1585,14 @@ the import list, the per-export configuration and the module's name — same
 module, same name, same config, same glue. Its TypeScript names namespace
 by module (a module `app` declares `AppRhoModule`, `AppRhoError`,
 `AppRhoImports`, `AppLoadOptions`, `loadApp`) so two modules' glues collide
-on nothing.
+on nothing. A call without the bytes reads the sibling module the build
+wrote beside the glue (Node fs or fetch) — unless the module fit the
+`--inline-max-bytes` threshold (`[web] inline-max-bytes` spells the same;
+`0`, never, the default): the glue then carries the module as one base64
+constant and `load()` instantiates that, one self-contained file with no
+sibling fetch, the small-module case the loaders' own embedding has always
+served. The threshold names only what the glue reads — the `.wasm` artifact
+lands beside the glue either way, byte-identical under both shapes.
 
 **The vite plugin** compiles each `.rho` entry the build imports to its
 own wasm asset and resolves the import to the same generated glue,
@@ -1614,9 +1634,14 @@ mismatch by name before anything instantiates, validates the exact
 `rho.core` field set the module imports, grows the shared memory over the
 module's relocated static data, aims the bump heap above it
 (chapter 6's memory law), instantiates, and returns one method per export
-plus the exported types' class surface (chapter 5's class law). Two loads
-answer two core instances — one shared heap per library; a page hosting
-several libraries instantiates one core per library. The same law runs
+plus the exported types' class surface (chapter 5's class law). One load
+answers one instance; several loads compose against ONE core instance
+when their windows are disjoint (chapter 6's per-module window): each
+load grows the shared memory over its own window and raises the bump
+heap past it — never lowers it — so a page hosting several entry modules
+instantiates one core and loads every module against it, the shared heap
+serving all of them without a later load rewinding over an earlier one's
+live allocations. The same law runs
 without the loader: a plain host reads the numbers from `abi.json`, grows
 and patches by hand, and instantiates with `{ "rho.core": coreExports,
 wasi_snapshot_preview1 }` — chapter 10's leg (b) is exactly that host,

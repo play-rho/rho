@@ -92,6 +92,8 @@ const FLAGS = [
   "--report",
   "--compare",
   "--profile",
+  "--features",
+  "--inline-max-bytes",
   "--initial-pages",
   "--max-pages",
   "--stack-budget",
