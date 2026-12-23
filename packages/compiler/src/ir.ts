@@ -684,6 +684,22 @@ export type IrInstr =
   | { k: "loadPayload"; dst: number; local: number; slot: number; offset: number; wasm: WasmVal; heap: boolean; borrowed?: boolean }
   /** Store into a struct field of a borrowed local; src consumed. */
   | { k: "storeField"; local: number; offset: number; wasm: WasmVal; src: number }
+  /**
+   * Load one PACKED member through a dynamic address local (a packed-struct
+   * view's field read): the address is `addr + offset` — `addr` a runtime
+   * word (the view's region pointer plus the view's offset, computed once
+   * per access), `offset` the field's compile-time packed byte offset. The
+   * emitter picks the aligned direct load or the byte-assembly by the
+   * static offset's alignment (the same law the packed group families
+   * speak). Every packed member is a scalar, so no RC interaction.
+   */
+  | { k: "loadPacked"; dst: number; addr: number; offset: number; bytes: 1 | 2 | 4 | 8; wasm: WasmVal; signed?: boolean }
+  /**
+   * Store one PACKED member through a dynamic address local (a view's field
+   * write): `addr + offset` per loadPacked, the value a scalar local the
+   * store re-reads per assembled byte. No RC interaction.
+   */
+  | { k: "storePacked"; addr: number; offset: number; bytes: 1 | 2 | 4 | 8; wasm: WasmVal; src: number }
   /** In-place reference bump of a register-local (inserted by rc-insert). */
   | { k: "dupReg"; reg: number }
   /** Drop the object held by a local slot (inserted by rc-insert). */
@@ -1059,6 +1075,24 @@ export interface IrFunc {
    * the owning form.
    */
   variadicRest?: boolean;
+  /**
+   * The function's attached `///` doc run (the declaration's, one
+   * `\n`-joined string; absent when it carries none). The `rho_abi` section
+   * records it for the exports (the docs record, keyed by the export's
+   * surface name), so the generated `.d.ts` renders the author's words as
+   * JSDoc — the doc-comment pipeline's one carriage, and the only one that
+   * reaches a compiled module's consumers.
+   */
+  doc?: string;
+  /**
+   * True for a `#[export(worker)]` export: the `rho_abi` section marks the
+   * export in the worker-exports record (abi 1.6's name list), and the
+   * generated glue answers the export's call with a `Promise` — the call
+   * running on a worker instance of the same module, the result crossing by
+   * value. Refused at the checker when the module declares a required
+   * extern (E0252), so the glue never meets one.
+   */
+  workerExport?: boolean;
   /**
    * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
    * (each row `undefined` for an ordinary required parameter): the folded

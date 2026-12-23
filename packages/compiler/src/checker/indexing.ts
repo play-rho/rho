@@ -35,6 +35,123 @@ import { looksLikeTypeName } from "./names.js";
 export function WithIndexing<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
+   * The packed-struct view creation — `Vertex.view(bytes, byteOffset)` (the
+   * item-130 zero-copy view). The callee names a `#[repr(packed)]` struct
+   * and its `view` static; the arguments are the Bytes the view borrows and
+   * the view's byte offset. The laws, per the slice view's family (E0216,
+   * the borrowing-view code):
+   *
+   * - The SOURCE is a named `Bytes` binding — the same owner law the slice
+   *   creation runs. A call result, an index result or a literal has no
+   *   owner this scope protects, and is refused naming the binding cure. A
+   *   binding captured by an enclosing closure or boxed (`let mut` shared
+   *   with a closure) refuses the same way, and a binding declared outside
+   *   the loop body refuses inside one (the move law's iteration half).
+   * - THE MOVE: the binding keeps its owned reference (rc-insert still sees
+   *   an ordinary owned slot dropped once at scope end) but every later use
+   *   of the name is refused — until the view's scope ends, when the
+   *   slice's scope-end un-move restores it. The silence is what makes the
+   *   view honest: no write, no replacement, no second root view can run
+   *   under the window.
+   * - The offset unifies to i32 and is checked at RUNTIME (the creation
+   *   lowers a bounds compare against the bytes length — the offset may be
+   *   computed), so `hdr.view(bytes, k * 12)` is an ordinary form.
+   * - The ANSWER is the two-word `View[S]` group; field reads and writes on
+   *   it compile to the elem's packed offsets over the borrowed region.
+   */
+  tryCheckPackedViewCreation(expr: CallExpr, head: string, member: string): RhoType | undefined {
+    if (member !== "view") return undefined;
+    const headType = this.ctx.lookup(head);
+    if (headType === undefined || headType.kind !== "struct" || headType.def.packed !== true) return undefined;
+    const structType = headType as StructType;
+    if (expr.args.length !== 2) {
+      this.error(
+        `'${head}.view' takes the Bytes it borrows and the byte offset — ${head}.view(hdr, 0); the view reads and writes the struct's fields at their packed offsets over that region`,
+        expr.callee.span,
+        "E0216",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    // The offset first, in written order: it may read the source binding
+    // (`v.view(hdr, hdr.len() - 12)`), and the move below silences the name
+    // only for uses after the view is built.
+    const offType = this.checkExpr(expr.args[1]!, this.ctx.i32);
+    if (offType.kind !== "error") {
+      this.unify(offType, this.ctx.i32, expr.args[1]!.span, "view byte offset", expr.args[1]!);
+    }
+    const src = expr.args[0]!;
+    if (src.kind !== "IdentExpr") {
+      this.error(
+        `'${head}.view' borrows a named Bytes binding — the view holds no reference of its own, so the region needs an owner this scope protects; bind the bytes first ('let hdr = Bytes...;') and view the binding`,
+        src.span,
+        "E0216",
+      );
+      this.checkExpr(src, undefined);
+      return { kind: "error" };
+    }
+    const srcType = this.checkExpr(src, undefined);
+    if (srcType.kind === "error") return srcType;
+    const binding = this.lookupLocal(src.name);
+    if (binding === undefined || binding.type.kind !== "bytes") {
+      this.error(
+        `'${head}.view' borrows a Bytes binding, and '${src.name}' is ${binding === undefined ? "no local binding here" : `a '${typeName(binding.type)}'`} — a view over raw bytes takes 'Bytes'; the packed struct's fields read and write the region's bytes in place`,
+        src.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    if (binding.moved) {
+      return { kind: "error" };
+    }
+    if (binding.boxed) {
+      this.error(
+        `cannot view '${src.name}' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = ${src.name};' and view 'snap'`,
+        src.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    const captured = this.captureRecorders.some((r) => r.baseDepth > binding.scopeIndex);
+    if (captured) {
+      this.error(
+        `cannot view '${src.name}' here: the view would borrow a binding a closure captures — the view needs an owner this scope protects; take an owning snapshot first: 'let snap = ${src.name};' and view 'snap'`,
+        src.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    if (this.loopScopes.length > 0 && binding.scopeIndex < Math.max(...this.loopScopes)) {
+      this.error(
+        `cannot view '${src.name}' inside a loop; '${src.name}' is declared outside the loop body and would be read again after being moved — make one root view before the loop and copy it per iteration (a view is two words, freely copied)`,
+        src.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    // The move: the slice law's own mechanism, verbatim — the silence ends
+    // at the creating scope's pop, and the binding keeps its owned
+    // reference so the reference count cannot reach zero under the view.
+    binding.moved = true;
+    binding.movedKind = "slice";
+    const undoFrame = this.frozenUndo[this.frozenUndo.length - 1];
+    if (undoFrame !== undefined) {
+      const undo = (): void => {
+        if (!binding.moved || binding.movedKind !== "slice") return;
+        binding.moved = false;
+        delete binding.movedKind;
+        delete binding.movedBy;
+        this.sliceMoveHolds.delete(binding.id);
+      };
+      undoFrame.push(undo);
+      this.sliceMoveHolds.set(binding.id, { scope: this.scope.length - 1, undo });
+    }
+    const viewType = this.ctx.packedViewType(structType);
+    this.viewCreations.set(expr, viewType);
+    return viewType;
+  }
+
+  /**
    * The compile-time value of an index expression when it IS a plain integer
    * literal (suffix included — `a[1i32]` is still the literal 1); undefined
    * for everything else. The E0215 law keys on this: a fixed array has no

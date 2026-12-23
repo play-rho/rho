@@ -20,6 +20,7 @@ interface TestWorkerTask {
   wasmtime: boolean;
   build: EmitOptions;
   scopes?: ProjectScope[];
+  unitFeatures?: { declared: readonly string[]; enabled: readonly string[] };
   timeoutSec: number;
   serialTranscripts?: SerialTranscript[];
   webcodecsTranscripts?: EncoderTranscript[];
@@ -36,9 +37,10 @@ if (port === null) {
 
 port.on("message", (msg: { kind?: string; task?: TestWorkerTask }) => {
   if (msg?.kind !== "run" || msg.task === undefined) return;
-  const { file, wasmtime, build, scopes, timeoutSec, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, midiTranscripts } = msg.task;
+  const { file, wasmtime, build, scopes, unitFeatures, timeoutSec, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, midiTranscripts } = msg.task;
   void runOneTest(file, wasmtime, build, {
     ...(scopes !== undefined ? { scopes } : {}),
+    ...(unitFeatures !== undefined ? { unitFeatures } : {}),
     timeoutSec,
     ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
     ...(webcodecsTranscripts !== undefined ? { webcodecsTranscripts } : {}),

@@ -305,6 +305,66 @@ describe("rho-lsp stdio handshake", () => {
     }
   });
 
+  it("announces the healthy latch and the identity at initialized, and skips an oversized document with W0214", async () => {
+    const server = await startServer();
+    try {
+      const init = server.request("initialize", {
+        processId: process.pid,
+        rootUri: null,
+        capabilities: {},
+        initializationOptions: {
+          analysis: { maxDocumentBytes: 400, requestTimeoutMs: 5000, analysisTimeoutMs: 20000 },
+        },
+      });
+      await init.response;
+      server.notify("initialized", {});
+
+      // The degrade laws' two initialized announcements: the startup
+      // self-check's identity verdict (a healthy match is a quiet Log
+      // line, not a Warning) and the degraded latch's first state.
+      const identityLog = await server.notification("window/logMessage");
+      assert.match(identityLog.params.message, /compiler identity/);
+      assert.equal(identityLog.params.type, 4, "a healthy verdict logs quietly");
+      const latch = await server.notification("rho/degradedState");
+      assert.deepEqual(latch.params, { degraded: false, failures: 0 });
+
+      // The size law over the wire: the analysis budget rode the
+      // handshake's rho.analysis section, so this buffer — well over the
+      // 400-byte budget — publishes exactly the single skip diagnostic.
+      const uri = "file:///workspace/smoke/huge.rho";
+      const source =
+        "fn main() -> i32 {\n" +
+        "// a padded line to push the byte count over the tiny budget\n".repeat(30) +
+        "  7\n}\n";
+      server.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: source },
+      });
+      const diags = await server.notification("textDocument/publishDiagnostics");
+      assert.equal(diags.params.uri, uri);
+      assert.equal(diags.params.diagnostics.length, 1, "the skip publishes exactly one diagnostic");
+      assert.equal(diags.params.diagnostics[0].code, "W0214");
+      assert.match(diags.params.diagnostics[0].message, /too large to analyze/);
+      assert.equal(diags.params.diagnostics[0].severity, 2, "the skip is a warning, not an error");
+
+      // Under the budget again: the normal analysis returns.
+      server.notify("textDocument/didChange", {
+        textDocument: { uri, version: 2 },
+        contentChanges: [{ text: BROKEN_SOURCE }],
+      });
+      const fixed = await server.notification("textDocument/publishDiagnostics");
+      assert.equal(fixed.params.diagnostics.length, 1);
+      assert.equal(fixed.params.diagnostics[0].code, "E0200");
+
+      const shutdown = server.request("shutdown", null);
+      assert.equal(await shutdown.response, null);
+      server.notify("exit");
+    } finally {
+      server.child.kill();
+      const { code, signal } = await server.exit;
+      assert.equal(code === 0 || signal !== null, true);
+    }
+  });
+
   it("carries a new-surface diagnostic — an ambiguous overload call — with its range end to end", async () => {
     const server = await startServer();
     try {

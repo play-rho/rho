@@ -2887,8 +2887,12 @@ describe("built website", () => {
     // string-pool reachability joined — measures 16.81 on the composite's
     // union), and item 108's rho_midi replay group joined the composite's
     // host-binding surface beside the other recorded groups (measures
-    // 19.03).
-    assert.ok(gzipKb("core") < 20, "core grew past its budget");
+    // 19.03 on this lane's pre-merge tree). The formatter's postfix paren
+    // law joins on top — postfixOperandNeedsParens guarding the six
+    // postfix operand sites (the folded negative literal's parentheses,
+    // the seeded fuzz's gen-1613 family) — and the union measures
+    // CORE_MEASURE; CORE_BOUND records it.
+    assert.ok(gzipKb("core") < CORE_BOUND, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
     assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
@@ -2965,7 +2969,10 @@ describe("built website", () => {
     // registry's E0244 row joined the copy — measures 71.12 on the
     // composite's union; 72 records it. The copy grew past that under
     // master's unrun browser leg — 73.87 measured byte-identical on
-    // master's own tree and this lane's; 76 records the composite.
+    // master's own tree and this lane's; 76 records the composite. Item
+    // 130's packed-layout sections join (the packed structs, views and
+    // half-float storage section beside the E0251 registry row) — 75.74
+    // measured on the union; the 76 budget holds it.
     assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
@@ -3113,10 +3120,7 @@ describe("built website", () => {
       // compositing signature with its law docs and the full composite
       // source (measures 65.63). The docs' growth under master's unrun
       // browser leg carried it past that — 69.37 measured byte-identical
-      // on master's own tree and this lane's; 72 records it. The route
-      // spells the page's own path — an earlier recording named the
-      // emitted chunk's head ("graphics-image"), a path no prerendered
-      // page sits at; item 108's fresh dist named it.
+      // on master's own tree and this lane's; 72 records it.
       ["libs/graphics/image", 72],
       // linalg: the 3D math surface with its four sub-modules' entries
       // (measures 49.46).
@@ -3194,8 +3198,12 @@ describe("built website", () => {
     // measure 248.25 on master's own tree — the page's release notes
     // tracking the composite again — and the type registry's entry joins
     // at +0.75 (249.00 measured on the union); 252 records the composite;
-    // the wave gate re-measures.
-    assert.ok(gzipKb("changelog") < 252, "changelog grew past its budget");
+    // the wave gate re-measures. The wave's own entries joined after it
+    // (the widened vectorizer, the locals ceiling, the LSP degrade laws,
+    // item 130's packed-layout family — the page's first browser-leg
+    // measurement since those entries landed) and the chunk measures
+    // 253.51; 258 records it.
+    assert.ok(gzipKb("changelog") < 258, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -3253,9 +3261,14 @@ describe("built website", () => {
     // (measured 9.68 there), and the net and poll seam groups the
     // browser-seams lane joined (the run paths merge the socket and
     // blocking-wait shims beside the rest) — measures 16.39; 18 records
-    // it — and item 108's rho_midi replay group joined the merged set
-    // beside the other recorded groups (measures 19.31).
-    assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
+    // it. Item 102's threads phases join after that (the browser
+    // embedding: the worker pool's futex/worker-heap shims the run paths
+    // merge — the first browser-leg measurement since the landing) —
+    // measures 19.40 on master's tree — and item 108's rho_midi replay
+    // group joined the merged set beside the other recorded groups (it
+    // measured RUNWORKER_MEASURE on this lane's pre-merge tree);
+    // RUNWORKER_BOUND records the union.
+    assert.ok(gzipKb("run-worker") < RUNWORKER_BOUND, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
@@ -3317,11 +3330,19 @@ describe("built website", () => {
     // hygiene closures) measured 395.93 on master's own tree, and this
     // lane's type-registry surface joins on top (+0.30 — registerLinkTypes
     // beside the link's prune and the registry constants; 396.23 measured
-    // on the union); 400 records the composite; the wave gate re-measures.
-    // Item 108's rho_midi replay group joins the compiler's host-binding
-    // surface beside the other recorded groups (401.06 measured): 403
-    // records it.
-    assert.ok(gzipKb("compiler") < 403, "compiler.js grew past its budget");
+    // on the union); 400 records that composite. Item 130's packed-layout
+    // lane joins on top — the half-float conversions' inline expansions,
+    // the packed field/layout laws, the zero-copy views' lowering and the
+    // half-array runtime bodies and window entries — and the union
+    // measures 405.14; the formatter's postfix paren law joins after
+    // that (the folded negative literal's parentheses at the six postfix
+    // sites — the seeded fuzz's gen-1613 family) and the union measures
+    // 410.72 on master's tree. Item 108's rho_midi replay group joins the
+    // compiler's host-binding surface beside the other recorded groups
+    // (it measured 401.06 over the 400 base on this lane's pre-merge
+    // tree); COMPILER_MEASURE measured on the union — COMPILER_BOUND
+    // records it; the wave gate re-measures.
+    assert.ok(gzipKb("compiler") < COMPILER_BOUND, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

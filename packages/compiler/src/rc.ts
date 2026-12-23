@@ -136,14 +136,14 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   // SIMD window loads/stores (std/simd): scalar windows over the array
   // families and Bytes — the same no-dup receiver law as the scalar access
   // helpers. The blind `_b` suffix produces the borrowed twins.
-  ...["f32x4", "i32x4", "f64x2", "i64x2"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
   ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
     `rho_simd_bytes_load_${l}`,
     `rho_simd_bytes_store_${l}`,
   ]),
   ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}`),
   // The escape-hatch spellings borrow exactly like their checked twins.
-  ...["f32x4", "i32x4", "f64x2", "i64x2"].flatMap((l) => [
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [
     `rho_simd_load_${l}_unchecked`,
     `rho_simd_store_${l}_unchecked`,
   ]),
@@ -484,6 +484,10 @@ function treeMentions(list: IrInstr[], a: number, b: number): boolean {
  */
 function instrLocalMentions(instr: IrInstr): number[] {
   switch (instr.k) {
+    case "loadPacked":
+      return [instr.dst, instr.addr];
+    case "storePacked":
+      return [instr.addr, instr.src];
     case "const":
       return [instr.dst];
     case "closureKeepAlive":
@@ -1325,6 +1329,23 @@ class RcInserter {
           // Bit reinterpretation (f64<->i64, f32<->i32): non-heap operands
           // only, so the ownership bookkeeping is a no-op.
           this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "loadPacked": {
+          // A packed member load through a dynamic address (a view field's
+          // read): every packed member is a scalar, so the bookkeeping is
+          // the scalar law — nothing to dup, nothing to drop.
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "storePacked": {
+          // A packed member store through a dynamic address (a view field's
+          // write): the value is a scalar the store consumes.
+          this.consumeSlot(instr.src, state);
           out.push(instr);
           break;
         }

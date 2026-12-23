@@ -49,7 +49,7 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { fixArrayHelperName, groupArrayLayout } from "../grouparray.js";
+import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
 import {
   BOOL_TYPE,
   BYTE_TYPE,
@@ -949,14 +949,21 @@ return class extends Base {
           // stays with the frame across the whole loop) — the helper's own
           // compare never trips here (the cursor is 0..N-1 by construction),
           // and the flattened members land in the element's own group.
-          const off = this.emitConstI32(srcType.def.fields[0]!.offset, "forSnapOff");
+          const offN = srcType.def.fields[0]!.offset;
+          const off = this.emitConstI32(offN, "forSnapOff");
           const len = this.emitConstI32(fa.n, "forSnapLen");
-          const stride = this.emitConstI32(fixArrayElementStride(srcType.def), "forSnapStride");
+          const strideN = fixArrayElementStride(srcType.def);
+          const stride = this.emitConstI32(strideN, "forSnapStride");
+          // The alignment proof rides the name: the snapshot's addresses are
+          // `snap + off + i * stride + m.offset`; a packed chain names the
+          // `_safe` twin (byte assembly, never assumes).
+          const snapMembers = fixSlotMembers(fa.elem, strideN);
+          const snapSafe = !fixAccessAligned(offN, strideN, snapMembers);
           if (elem.wasm !== "none") {
             this.emit({
               k: "call",
               dst: elem.index,
-              func: `${fixArrayHelperName("get", this.fixArrayElemWidths(fa.elem))}_b`,
+              func: `${fixArrayHelperName("get", snapMembers, snapSafe)}_b`,
               args: [snap.index, off.index, cursor.index, len.index, stride.index],
               borrowRecv: true,
               resultConv: this.f32ResultConv(fa.elem),
@@ -966,7 +973,7 @@ return class extends Base {
           } else {
             this.emit({
               k: "call",
-              func: `${fixArrayHelperName("get", this.fixArrayElemWidths(fa.elem))}_b`,
+              func: `${fixArrayHelperName("get", snapMembers, snapSafe)}_b`,
               args: [snap.index, off.index, cursor.index, len.index, stride.index],
               borrowRecv: true,
               span: iterable.expr.span,

@@ -330,6 +330,14 @@ return class extends Base {
     ) {
       return `operator '${op}' is not defined for '${tName}'; write 'impl ${trait} for ${tName}'`;
     }
+    // A packed-struct view carries neither == nor < — its own two words are
+    // the borrowed window's address and offset, and comparing those is not
+    // a value compare. The fields are the surface; say so.
+    if ((leftType as StructType).kind === "struct" && (leftType as StructType).def.view !== undefined) {
+      const viewName = (leftType as StructType).def.name;
+      const elemName = ((leftType as StructType).def.view!.elem as { def?: { name?: string } }).def?.name ?? "the struct";
+      return `operator '${op}' is not defined for a view: '${viewName}' is a borrowing window over bytes — its own words are an address and an offset, not a value; compare the fields you mean ('a.seq == b.seq') or copy them out of the window first (the '${elemName}' fields read and write in place)`;
+    }
     const r = leftType as StructType | EnumType;
     const refusal = trait === "Eq" ? this.firstEqRefusal(r) : this.firstCmpRefusal(r);
     if (refusal === undefined) {

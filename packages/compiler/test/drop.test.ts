@@ -580,9 +580,25 @@ describe("drop hooks: the byte-identity law", () => {
   // stack pointer) then added +4 to every pin (1374 → 1378, 6699 → 6703,
   // 5291 → 5295, 8858 → 8862): the entry wrapper's prologue carries the
   // save-state store on every module, the same +4 on all four, hashes
-  // recomputed on the composite with that mover named.
+  // recomputed on the composite with that mover named. Item 130's
+  // half-array disposal branch then extended the shared walk by one tag
+  // compare-and-push (Array[f16]/Array[bf16] recycling at cap * 2), +85
+  // (weak +88) on every module that carries the walk (structs 6703 →
+  // 6788, weak 5295 → 5383, strings 8862 → 8947; trivial carries no
+  // disposal walk
+  // and holds), the object size recovery's tag-10 range check widening to
+  // cover 10..11 as part of the same mover, hashes recomputed on the
+  // composite with that mover named. The kind's landing rides the ABI
+  // pair's sixth addition (1.6, beside master's 1.4 `fn` and 1.5
+  // `handle` kinds): the prologue's trailing u16 carries the new minor
+  // value in the same two bytes, the byte lengths unchanged, the four
+  // hashes re-captured beside the abi-1.3 freeze's. The declaration
+  // polish merge then rode the seventh addition alone (1.7, the docs and
+  // worker-exports records): every length holds — the mover is the
+  // prologue's minor half-word's low byte — and the four hashes
+  // re-recorded on the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "274df6c158ea320f76c3c890917d76e083f6adad6ea1edd6a3ef2e050f692cdf" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d003fa88937a12b4778de8abe18b84f8873d3c6ef18edfbdfc28249b3d3e3147" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -599,7 +615,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6703, sha256: "5d2ae249cfe1c83fe73fdfd963c1a86d0202e7d87c61717cb3a88f8c12ef9513" },
+`, bytes: 6788, sha256: "20a7837440cad7c70ccbd294053f4444196b9ec7abea6ff085590f5e3fd87254" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -609,7 +625,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5295, sha256: "dbbae066f51aadbe7e9efc347975adc70514873fc681783dd1708c6bd439af8e" },
+`, bytes: 5383, sha256: "655fb9dacab2612716342ff210ab7b71e54f5cb2f3637825df511bc19418d31b" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -627,7 +643,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8862, sha256: "142bd6be91447eee3fc1458c227aa9e38f648900d8bd4278a88cbfdf947526ff" },
+`, bytes: 8947, sha256: "108d98eb7d3efcb754912ee8fc739fc3c8258463e480fbbba5cac96e79953bb0" },
   ];
 
   for (const pin of PINS) {

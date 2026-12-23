@@ -15,6 +15,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { typedExternImports } from "@play-rho/compiler";
+import { instantiateModule, wasiStreams } from "@play-rho/runtime";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
@@ -270,9 +272,6 @@ describe("web glue: the convenience layer's callables (typedExternImports)", () 
       writeFileSync(join(dir, "mod.rho"), TYPED_SOURCE);
       const build = rho("build", join(dir, "mod.rho"), "-o", join(dir, "mod.wasm"), "--dts");
       assert.equal(build.status, 0, build.stderr);
-      const { typedExternImports } = await import(
-        pathToFileURL(join("/Users/ning/Developer/play-rho/worktrees/bound80/packages/compiler/dist/src/typedexterns.js"))
-      );
       const wasmBytes = readFileSync(join(dir, "mod.wasm"));
       const recorded = [];
       const typed = typedExternImports(wasmBytes, {
@@ -283,9 +282,6 @@ describe("web glue: the convenience layer's callables (typedExternImports)", () 
           },
         },
       });
-      const { instantiateModule, wasiStreams } = await import(
-        pathToFileURL(join("/Users/ning/Developer/play-rho/worktrees/bound80/packages/runtime/dist/index.js"))
-      );
       // The raw module imports the exit door (proc_exit); the typed layer
       // covers only the declared externs, so the streams shim rides beside it.
       const wasi = wasiStreams({ write: () => {} });
@@ -301,6 +297,69 @@ describe("web glue: the convenience layer's callables (typedExternImports)", () 
       ]);
       assert.equal(result, 7);
       assert.equal(instance.exports.__rho_live_objects(), 0);
+    });
+  });
+});
+
+// The declaration polish acceptance (item 84's listener leg): the listener
+// is a rho closure handed out through item 80's extern-fn door, and the
+// event's typed shape is an exported struct the host's generated class
+// carries — the host reads the field off the class face and the firing
+// crosses it into the closure as the invoke-set value.
+describe("web glue: the typed event listener (the declaration polish acceptance)", () => {
+  it("a rho closure attaches as an event listener and fires with a typed event's field, clean heap", async () => {
+    await inScratch(async (dir) => {
+      const source = [
+        "#[export]",
+        "pub struct Event { key: i32, tag: string }",
+        "",
+        'extern "env" fn addEventListener(cb: (i32) -> string);',
+        "",
+        "#[export]",
+        "pub fn install() -> i32 {",
+        '  let prefix = "handled";',
+        '  addEventListener(fn(key: i32) -> string {',
+        '    prefix + ":" + "${key}"',
+        "  });",
+        "  0",
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const stored = [];
+      let app;
+      let dts;
+      {
+        ({ app, dts } = await buildAndLoad(dir, source, {
+          imports: {
+            env: {
+              addEventListener: (cb) => {
+                stored.push(cb);
+              },
+            },
+          },
+        }));
+        assert.equal(app.install(), 0, "the registering call runs before any event");
+      }
+      // The typed event: the exported struct's generated constructor
+      // surface (`Event.new`, the value face's class law) builds the
+      // payload and its accessors read the fields the listener's
+      // signature carries.
+      assert.match(dts, /interface ModEventObj \{/, "the generated surface carries the type whole");
+      assert.match(dts, /key: number;/, "the typed field's row");
+      assert.match(dts, /Event: ModEventCtor;/, "the module surface carries the constructor");
+      const ev = app.Event.new({ key: 42, tag: "click" });
+      assert.equal(ev.key, 42, "the typed field reads off the instance");
+      assert.equal(ev.tag, "click");
+      // The firing: the listener's environment (the boxed capture) is alive
+      // after install returned — the event's turn is never the registering
+      // call's turn.
+      const answers = stored.map((cb) => cb(ev.key));
+      assert.deepEqual(answers, ["handled:42"], "the listener fires with the typed field");
+      ev.free();
+      for (const cb of stored) assert.equal(cb.release(), 0, "the registration drops");
+      assert.equal(app.liveObjects(), 0, "the instance, the closure and its capture are reclaimed");
     });
   });
 });

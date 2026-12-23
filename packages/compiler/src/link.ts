@@ -117,6 +117,11 @@ export function structuralSpelling(value: RhoAbiValueType): string {
       );
     case "array-string":
       return "array-string";
+    case "array-packed":
+      // The packed-element array's shape IS its stride: two modules agree
+      // on the element byte size alone (the tag-free encoding, like the
+      // other element kinds).
+      return `array-packed ${value.size}`;
     case "array-ref":
       return `array-ref(${structuralSpelling(value.elem)})`;
     case "map":

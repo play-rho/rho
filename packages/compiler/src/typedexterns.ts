@@ -59,6 +59,44 @@ import { readRhoAbi, type RhoAbiValueType } from "./abi.js";
  * wasm i32, so anything past 2^31-1 cannot be spelled. The generated glue
  * validates against the same bound (MAX_BYTES in the CLI's glue generator).
  */
+/** The shared byte-view phrase (the runtime walk's BYTE_VIEW_EXPECTED — this file stays inside the compiler, so the words carry, not the import). */
+const BYTE_VIEW_PHRASE = "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)";
+/** The live-view phrase (the runtime walk's BYTE_VIEW_LIVE twin). */
+const BYTE_VIEW_LIVE_PHRASE = "a live byte view (one over a detached ArrayBuffer is refused)";
+
+/**
+ * The byte-view law (declaration polish): the unsigned 8-bit views and a
+ * DataView cross as a Bytes/Array[byte] shape at every crossing — this
+ * layer's parameters, results and composite fields included. Returns the
+ * view's bytes as one Uint8Array, or undefined for a refused shape (the
+ * bare ArrayBuffer, a wrong element type). A view over a DETACHED buffer
+ * answers `{ detached: true }`: the probe reads `buffer.byteLength` (never
+ * throws) and the buffer's own slice answers the rest — the runtime walk's
+ * probe twin.
+ */
+function boundaryViewBytes(v: unknown): { bytes: Uint8Array; detached: boolean } | undefined {
+  if (!(v instanceof Uint8Array || v instanceof Uint8ClampedArray || v instanceof DataView)) {
+    return undefined;
+  }
+  let detached = false;
+  if (v.buffer.byteLength === 0) {
+    try {
+      v.buffer.slice(0, 0);
+    } catch {
+      detached = true;
+    }
+  }
+  const bytes =
+    v instanceof DataView
+      ? detached
+        ? new Uint8Array(0)
+        : new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
+      : detached
+        ? new Uint8Array(0)
+        : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  return { bytes, detached };
+}
+
 const MAX_ALLOC = 2147483647;
 
 const encoder = new TextEncoder();
@@ -160,6 +198,14 @@ export function typedExternImports(
       const data = view.getUint32(ptr + 20, true);
       return bytes.slice(data, data + len);
     }
+    if (value.kind === "array-packed") {
+      // The packed-element array: len elements at the element's packed byte
+      // stride (the descriptor's `size`), the region one contiguous
+      // field-by-field encoding — one copy out, the host owns it.
+      const len = view.getUint32(ptr + 12, true);
+      const data = view.getUint32(ptr + 20, true);
+      return bytes.slice(data, data + len * value.size);
+    }
     if (value.kind.startsWith("array-")) {
       const len = view.getUint32(ptr + 12, true);
       const data = view.getUint32(ptr + 20, true);
@@ -240,12 +286,16 @@ export function typedExternImports(
       bytes.set(encoded, ptr + 24);
       return ptr;
     }
-    if (!(ret instanceof Uint8Array)) throw resultTypeError(key, "a Uint8Array");
-    if (ret.length > MAX_ALLOC) throw resultTypeError(key, `a Uint8Array of at most ${MAX_ALLOC} bytes`);
+    const seen = boundaryViewBytes(ret);
+    if (seen === undefined) throw resultTypeError(key, BYTE_VIEW_PHRASE);
+    if (seen.detached) throw resultTypeError(key, BYTE_VIEW_LIVE_PHRASE);
+    if (seen.bytes.length > MAX_ALLOC) {
+      throw resultTypeError(key, `${BYTE_VIEW_PHRASE} of at most ${MAX_ALLOC} bytes`);
+    }
     const kind = value.kind === "bytes" ? KIND_BYTES : KIND_ARRAY_BYTE;
-    const ptr = alloc(ret.length, kind);
+    const ptr = alloc(seen.bytes.length, kind);
     const { view, bytes } = views();
-    bytes.set(ret, view.getUint32(ptr + 20, true));
+    bytes.set(seen.bytes, view.getUint32(ptr + 20, true));
     return ptr;
   };
 
@@ -307,11 +357,13 @@ export function typedExternImports(
       return;
     }
     // bytes / array-byte: the buffer object, the payload behind its data pointer.
-    if (!(ret instanceof Uint8Array)) throw resultTypeError(key, "a Uint8Array");
+    const seen = boundaryViewBytes(ret);
+    if (seen === undefined) throw resultTypeError(key, BYTE_VIEW_PHRASE);
+    if (seen.detached) throw resultTypeError(key, BYTE_VIEW_LIVE_PHRASE);
     const kind = value.kind === "bytes" ? KIND_BYTES : KIND_ARRAY_BYTE;
-    const ptr = alloc(ret.length, kind);
+    const ptr = alloc(seen.bytes.length, kind);
     const v = views();
-    v.bytes.set(ret, v.view.getUint32(ptr + 20, true));
+    v.bytes.set(seen.bytes, v.view.getUint32(ptr + 20, true));
     setU32(obj + off, ptr);
   };
 
@@ -358,7 +410,7 @@ export function typedExternImports(
       typeof ret === "number" ||
       typeof ret === "boolean" ||
       typeof ret === "bigint" ||
-      ret instanceof Uint8Array
+      (ret instanceof Uint8Array || ret instanceof Uint8ClampedArray || ret instanceof DataView)
     ) {
       const obj = allocObj(value.size, value.tag);
       setU32(obj + 8, value.tag);
@@ -478,12 +530,18 @@ export function typedExternImports(
           return;
         }
         if (slotRow.value.kind === "bytes" || slotRow.value.kind === "array-byte") {
-          if (!(v instanceof Uint8Array)) throw new TypeError(`${key}: argument ${i} must be a Uint8Array`);
-          const ptr = alloc(v.length, slotRow.value.kind === "bytes" ? KIND_BYTES : KIND_ARRAY_BYTE);
+          const seen = boundaryViewBytes(v);
+          if (seen === undefined) {
+            throw new TypeError(`${key}: argument ${i} must be ${BYTE_VIEW_PHRASE}`);
+          }
+          if (seen.detached) {
+            throw new TypeError(`${key}: argument ${i} must be ${BYTE_VIEW_LIVE_PHRASE}`);
+          }
+          const ptr = alloc(seen.bytes.length, slotRow.value.kind === "bytes" ? KIND_BYTES : KIND_ARRAY_BYTE);
           const { view: fresh } = views();
-          fresh.setUint32(ptr + 12, v.length, true);
+          fresh.setUint32(ptr + 12, seen.bytes.length, true);
           const data = fresh.getUint32(ptr + 20, true);
-          new Uint8Array(fresh.buffer).set(v, data);
+          new Uint8Array(fresh.buffer).set(seen.bytes, data);
           view.setUint32(at, ptr, true);
           return;
         }

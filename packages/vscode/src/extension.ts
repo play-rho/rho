@@ -14,7 +14,7 @@ import {
 } from "vscode-languageclient/node";
 import { resolveServerCommand, resolveDapCommand } from "./serverCommand.js";
 import { RhoTaskProvider, cliPathOf, runRhoTask } from "./taskProvider.js";
-import { showToolchainMenu, startStatusBar } from "./statusBar.js";
+import { degradedPresentation, showToolchainMenu, startStatusBar } from "./statusBar.js";
 import { showInstallHelp } from "./cliHelp.js";
 import { probeVersionCached } from "./toolchain.js";
 import { RhoTestPanel } from "./testing.js";
@@ -22,7 +22,7 @@ import { RhoTestPanel } from "./testing.js";
 export { resolveServerCommand, resolveDapCommand } from "./serverCommand.js";
 export type { ResolvedServerCommand } from "./serverCommand.js";
 export { asRhoDefinition, taskArgs, taskName, discoverTasksIn, manifestExistsAbove, TASK_TYPE, PROBLEM_MATCHER } from "./tasks.js";
-export { statusBarPresentation, showToolchainMenu } from "./statusBar.js";
+export { statusBarPresentation, degradedPresentation, showToolchainMenu } from "./statusBar.js";
 export { showInstallHelp } from "./cliHelp.js";
 export { parseVersionOutput, probeVersion, probeVersionCached, versionSpawn } from "./toolchain.js";
 export { RhoTaskProvider, makeTask, runRhoTask, cliPathOf } from "./taskProvider.js";
@@ -35,6 +35,16 @@ export { RhoTestPanel, parseTestFileList, failureSummary } from "./testing.js";
  * answer is never computed from stale text.
  */
 export const CHANGE_DEBOUNCE_MS_DEFAULT = 200;
+
+/**
+ * The server's degraded-latch notification (`rho/degradedState`, the
+ * language server's own method): `{ degraded: boolean, failures: number }`,
+ * announced once after `initialized` and on every latch and recovery
+ * transition. The status bar's second item renders it; the string here is
+ * the wire method the server sends (pinned end-to-end by the integration
+ * tests, which hear the real server's announcement).
+ */
+export const DEGRADED_NOTIFICATION = "rho/degradedState";
 
 /**
  * The semantic token legend the extension understands, in the order the
@@ -65,17 +75,19 @@ export const SEMANTIC_TOKEN_TYPES = [
 export const SEMANTIC_TOKEN_MODIFIERS = ["declaration", "modification"];
 
 /**
- * The `rho` section the extension forwards to the server: the three
+ * The `rho` section the extension forwards to the server: the four
  * namespaces the server serves with (`rho.inlay.*`, `rho.lint.*`,
- * `rho.format.*`), read off the workspace configuration at whatever moment
- * the caller needs them — `initializationOptions` at the handshake, the
- * `settings` of `workspace/didChangeConfiguration` when one of them
- * changes. Exported so a test pins the shape the server merges from.
+ * `rho.format.*` and the degrade budgets `rho.analysis.*`), read off the
+ * workspace configuration at whatever moment the caller needs them —
+ * `initializationOptions` at the handshake, the `settings` of
+ * `workspace/didChangeConfiguration` when one of them changes. Exported so
+ * a test pins the shape the server merges from.
  */
 export function rhoSection(): Record<string, unknown> {
   const inlay = vscode.workspace.getConfiguration("rho.inlay");
   const lint = vscode.workspace.getConfiguration("rho.lint");
   const format = vscode.workspace.getConfiguration("rho.format");
+  const analysis = vscode.workspace.getConfiguration("rho.analysis");
   return {
     inlay: {
       typeHints: inlay.get<boolean>("typeHints", true),
@@ -86,6 +98,11 @@ export function rhoSection(): Record<string, unknown> {
     },
     format: {
       enabled: format.get<boolean>("enabled", true),
+    },
+    analysis: {
+      analysisTimeoutMs: analysis.get<number>("analysisTimeoutMs", 30000),
+      requestTimeoutMs: analysis.get<number>("requestTimeoutMs", 10000),
+      maxDocumentBytes: analysis.get<number>("maxDocumentBytes", 1048576),
     },
   };
 }
@@ -203,12 +220,19 @@ class RhoLspClient implements vscode.Disposable {
     return {
       initializationOptions: rhoSection(),
       documentSelector: [{ language: "rho", scheme: "file" }],
-      configurationSections: ["rho.inlay", "rho.lint", "rho.format"],
+      configurationSections: ["rho.inlay", "rho.lint", "rho.format", "rho.analysis"],
     };
   }
 
   private readonly output: vscode.OutputChannel;
   private readonly extensionPath: string;
+  /**
+   * The degraded-latch listener: the client re-attaches it to every server
+   * instance it starts (the registration must outlive a restart, whose
+   * fresh server re-announces its state at `initialized`). The extension's
+   * activation wires it to the status bar's second item.
+   */
+  onDegradedState: ((state: { degraded: boolean; failures: number }) => void) | undefined;
 
   constructor(extensionPath: string, output: vscode.OutputChannel) {
     this.extensionPath = extensionPath;
@@ -266,7 +290,7 @@ class RhoLspClient implements vscode.Disposable {
       synchronize: {
         // The sections whose change re-fires the section push (the
         // middleware rewrites the wire shape into the server's nested form).
-        configurationSection: ["rho.inlay", "rho.lint", "rho.format"],
+        configurationSection: ["rho.inlay", "rho.lint", "rho.format", "rho.analysis"],
         // A file changed on disk behind the editor's back (an
         // imported-but-closed module): the library forwards the watcher as
         // workspace/didChangeWatchedFiles and the server republishes every
@@ -284,6 +308,15 @@ class RhoLspClient implements vscode.Disposable {
       if (event.newState === State.Stopped) {
         this.output.appendLine("rho-lsp exited.");
       }
+    });
+    // The degrade laws' client half: the server announces its latch's state
+    // (once after initialized, then on every transition) and the listener
+    // renders it. The wire method is the server's `rho/degradedState`.
+    client.onNotification(DEGRADED_NOTIFICATION, (params: { degraded?: boolean; failures?: number }) => {
+      const degraded = params?.degraded === true;
+      const failures = typeof params?.failures === "number" ? params.failures : 0;
+      this.output.appendLine(`rho-lsp analysis ${degraded ? `degraded after ${failures} failures` : "recovered"}.`);
+      this.onDegradedState?.({ degraded, failures });
     });
     this.client = client;
     try {
@@ -707,6 +740,25 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
     appendLine: (line) => output.appendLine(line),
   });
 
+  // The degraded-latch status bar: hidden while the analysis is healthy,
+  // shown while the server's failure streak latched the degraded mode,
+  // hidden again on the recovery notification (and by every fresh server's
+  // initialized announcement, which carries the healthy state). The click
+  // is the restart command.
+  const degradedItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 89);
+  degradedItem.name = "rho analysis health";
+  client.onDegradedState = (state) => {
+    if (!state.degraded) {
+      degradedItem.hide();
+      return;
+    }
+    const presentation = degradedPresentation(state.failures);
+    degradedItem.text = presentation.text;
+    degradedItem.tooltip = new vscode.MarkdownString(presentation.tooltip);
+    degradedItem.command = presentation.command;
+    degradedItem.show();
+  };
+
   // The debug adapter's executable, answered when VS Code resolves a
   // `rho`-type launch (the `debuggers` contribution's
   // adapterExecutableCommand): the same two layouts as rho-lsp — the
@@ -737,8 +789,12 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
     dapCommand,
     taskProvider,
     testPanel,
+    degradedItem,
     {
-      dispose: () => statusBar.dispose(),
+      dispose: () => {
+        client.onDegradedState = undefined;
+        statusBar.dispose();
+      },
     },
   );
   void client.start();

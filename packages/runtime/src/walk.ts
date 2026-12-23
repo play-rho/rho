@@ -72,6 +72,79 @@ const HT_SLOT_KEY = 4;
 const HT_SLOT_VAL = 12;
 
 /**
+ * The human phrase a byte-kind value (Bytes, Array[byte]) expects — the
+ * byte views over the right element type: the two unsigned 8-bit classes
+ * and DataView (byte granularity). The declaration polish law: every
+ * ArrayBufferView over the right element type crosses; an Int8Array is the
+ * WRONG element type (signed) and stays refused.
+ */
+export const BYTE_VIEW_EXPECTED = "a byte view (a Uint8Array, a Uint8ClampedArray or a DataView)";
+
+/** The live-view refusal a detached byte view meets, named like every other: the engine's bare TypeError from the view's own accessors never speaks. */
+export const BYTE_VIEW_LIVE = "a live byte view (one over a detached ArrayBuffer is refused)";
+
+/**
+ * True when the buffer is detached: the boundary's own probe — `slice`
+ * throws exactly on a detached buffer — never the view's accessors, which
+ * throw the engine's bare TypeError on a detached DataView before the
+ * boundary can name anything.
+ */
+export function byteViewBufferIsDetached(v: Uint8Array | Uint8ClampedArray | DataView): boolean {
+  if (v.buffer.byteLength !== 0) return false;
+  try {
+    v.buffer.slice(0, 0);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** True for a byte view over the right element type (see BYTE_VIEW_EXPECTED). */
+export function isByteView(v: unknown): v is Uint8Array | Uint8ClampedArray | DataView {
+  return v instanceof Uint8Array || v instanceof Uint8ClampedArray || v instanceof DataView;
+}
+
+/** The byte view's bytes as one Uint8Array: the typed views pass through (zero copy), a DataView wraps its buffer region. */
+export function bytesOfView(v: Uint8Array | Uint8ClampedArray | DataView): Uint8Array<ArrayBufferLike> {
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof DataView) {
+    // The callers probe detachment FIRST (byteViewBufferIsDetached — the
+    // check path, the codec and byteViewBytes below all do), so the view's
+    // accessors are safe to read here; a zero-length view wraps legally.
+    return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  }
+  // A Uint8ClampedArray: the same 8-bit unsigned bytes under the clamped
+  // write law — set() takes it as a typed-array source, and every read
+  // sees the identical bytes.
+  return v as unknown as Uint8Array<ArrayBufferLike>;
+}
+
+/**
+ * The generated glue's DataView normalization for a Bytes/Array[byte]
+ * parameter: the detached-buffer refusal named here (the boundary's own
+ * probe, never the view's accessors — they throw the engine's bare
+ * TypeError on a detached buffer before any refusal can be spelled), the
+ * live view wrapped as its bytes.
+ */
+export function byteViewBytes(
+  v: DataView,
+  fail: (fn: string, param: string, expected: string) => never,
+  fn: string,
+  param: string,
+): Uint8Array<ArrayBufferLike> {
+  if (byteViewBufferIsDetached(v)) fail(fn, param, BYTE_VIEW_LIVE);
+  return bytesOfView(v);
+}
+
+/** The byte view's length, read the detached-safe way (a DataView's own accessors throw on a detached buffer; its buffer's byteLength never does). */
+export function byteViewLength(v: Uint8Array | Uint8ClampedArray | DataView): number {
+  if (v instanceof DataView) {
+    return v.buffer.byteLength === 0 ? 0 : v.byteLength;
+  }
+  return v.length;
+}
+
+/**
  * The human phrase each leaf kind expects, for the TypeError text the walk
  * (and the glue's top-level checks) name. These strings are contract: the
  * suite pins them, and a host reading a refusal deserves the same words on
@@ -86,8 +159,11 @@ export const LEAF_EXPECTED: Readonly<Record<string, string>> = {
   char: "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)",
   bool: "a boolean",
   string: "a string",
-  bytes: "a Uint8Array",
-  "array-byte": "a Uint8Array",
+  bytes: BYTE_VIEW_EXPECTED,
+  "array-byte": BYTE_VIEW_EXPECTED,
+  // A parameter position never carries one (the checker refuses the
+  // out-only kind there); the row serves the hand-built-section refusal.
+  "array-packed": "a Uint8Array (a packed-element array crosses out only — a parameter takes Bytes or the scalar arrays)",
   "array-i32":
     `an Int32Array or a number[] whose elements are each an i32 (integer in [-2147483648, 2147483647])`,
   "array-i64": `a BigInt64Array or a bigint[] whose elements are each an i64 (bigint, or a safe integer number)`,
@@ -404,6 +480,15 @@ export function makeCompositeWalk(env: CompositeEnv): {
       }
       return;
     }
+    if (k === "array-packed") {
+      // The direction law, at the walk's own gate: the packed-element array
+      // crosses OUT only (the boundary has no door that builds the
+      // module's packed-element array shape), so a build-side value fails
+      // with the named cure — only a hand-built section naming the kind in
+      // a parameter position can reach this branch.
+      fail(fn, param + path, LEAF_EXPECTED["array-packed"]!);
+      return;
+    }
     if (k === "array-i32" || k === "array-i64" || k === "array-f32" || k === "array-f64" || k === "array-bool" || k === "array-char") {
       const a = ARRAY_INFO[k]!;
       const plain = Array.isArray(v);
@@ -456,7 +541,21 @@ export function makeCompositeWalk(env: CompositeEnv): {
       if (typeof v !== "string" || enc.encode(v).length > MAX_BYTES) fail(fn, param + path, descPhrase(d));
       return;
     }
-    if (!(v instanceof Uint8Array) || v.length > MAX_BYTES) fail(fn, param + path, descPhrase(d));
+    // The byte kinds (bytes, array-byte): every ArrayBufferView over the
+    // right element type — the unsigned 8-bit views and DataView. A
+    // DETACHED DataView is refused by name here (its own accessors would
+    // throw the engine's bare TypeError); the length either kind carries
+    // (`length` on the typed views, `byteLength` on a live DataView) is
+    // the byte count the ceiling judges.
+    if (!isByteView(v)) {
+      fail(fn, param + path, descPhrase(d));
+      return;
+    }
+    if (byteViewBufferIsDetached(v)) {
+      fail(fn, param + path, BYTE_VIEW_LIVE);
+      return;
+    }
+    if (byteViewLength(v) > MAX_BYTES) fail(fn, param + path, descPhrase(d));
   };
 
   // Build one checked value into module memory (the module owns the object
@@ -502,8 +601,12 @@ export function makeCompositeWalk(env: CompositeEnv): {
       return;
     }
     if (k === "bytes" || k === "array-byte") {
-      const p = allocate(v.length, k === "bytes" ? 2 : 3);
-      cur.bytes.set(v, cur.view.getUint32(p + 20, true));
+      // The byte views (Uint8Array, Uint8ClampedArray, DataView — check
+      // accepted them) build through their normalized bytes: the typed
+      // views set() directly, a DataView reads through its wrapped region.
+      const bytes = bytesOfView(v);
+      const p = allocate(bytes.length, k === "bytes" ? 2 : 3);
+      cur.bytes.set(bytes, cur.view.getUint32(p + 20, true));
       cur.view.setUint32(obj + off, p, true);
       return;
     }
@@ -563,6 +666,11 @@ export function makeCompositeWalk(env: CompositeEnv): {
     cur.bytes.set(buf, cur.view.getUint32(p + 20, true));
     return p;
   };
+  // The byte views (Uint8Array, Uint8ClampedArray, DataView — check
+  // accepted them) allocate through their normalized bytes, like setSlot's
+  // branch does.
+  const allocByteView = (v: Uint8Array | Uint8ClampedArray | DataView, kind: number): number =>
+    allocBytes(bytesOfView(v), kind);
 
   // A scratch pair for the float bit patterns the wide/word value slots carry.
   const f32Bits = new Float32Array(1);
@@ -581,7 +689,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
   const keyHalves = (dd: any, x: any): { lo: number; hi: number; mode: number } => {
     const k = dd.k;
     if (k === "string") return { lo: allocString(x), hi: 0, mode: 1 };
-    if (k === "bytes") return { lo: allocBytes(x, 2), hi: 0, mode: 2 };
+    if (k === "bytes") return { lo: allocByteView(x, 2), hi: 0, mode: 2 };
     if (k === "i64" || k === "u64") {
       const word = typeof x === "bigint" ? x : BigInt(x);
       const unsigned = BigInt.asUintN(64, word);
@@ -602,7 +710,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
   const valueHalves = (dd: any, x: any): { lo: number; hi: number } => {
     const k = dd.k;
     if (k === "string") return { lo: allocString(x), hi: 0 };
-    if (k === "bytes" || k === "array-byte") return { lo: allocBytes(x, k === "bytes" ? 2 : 3), hi: 0 };
+    if (k === "bytes" || k === "array-byte") return { lo: allocByteView(x, k === "bytes" ? 2 : 3), hi: 0 };
     if (k === "i64" || k === "u64") {
       const unsigned = BigInt.asUintN(64, typeof x === "bigint" ? x : BigInt(x));
       return { lo: Number(unsigned & 0xffffffffn), hi: Number(unsigned >> 32n) };
@@ -694,6 +802,12 @@ export function makeCompositeWalk(env: CompositeEnv): {
         cur.view.setUint32(dptr + 4 * j, buildV(d.e, v[j]), true);
       }
       return arr;
+    }
+    if (d.k === "array-packed") {
+      // Unreachable through a checked call (checkV refuses the kind — it
+      // crosses out only); the throw keeps a hand-built descriptor from
+      // silently building the wrong shape.
+      throw new TypeError("array-packed crosses out only: no boundary door builds a packed-element array");
     }
     if (d.k === "map" || d.k === "set") return buildTable(d, v);
     const obj = allocateObj(d.s, d.t);
@@ -800,6 +914,17 @@ export function makeCompositeWalk(env: CompositeEnv): {
       const out = new Array(d.e.length);
       for (let j = 0; j < d.e.length; j++) out[j] = readSlotInto(d.e[j]![1], ptr, d.e[j]![0]);
       return out;
+    }
+    if (d.k === "array-packed") {
+      // The packed-element group array: len elements at the descriptor's
+      // packed byte stride behind the data pointer — the raw region IS the
+      // field-by-field encoding (little-endian, no padding), so the read
+      // is one contiguous copy out.
+      checkSpan(cur.size, ptr, 24, "the rho array at " + ptr);
+      const len = cur.view.getUint32(ptr + 12, true);
+      const data = cur.view.getUint32(ptr + 20, true);
+      checkSpan(cur.size, data, len * d.s, "the rho array's elements at " + ptr);
+      return cur.bytes.slice(data, data + len * d.s);
     }
     if (d.k === "array-string" || d.k === "array-ref") {
       // The heap-element array: word-pointer slots behind the data pointer,

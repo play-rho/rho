@@ -43,6 +43,8 @@ export interface ConstFoldCtx {
   readonly enumCtors: Map<Expr, { def: import("../types.js").EnumDef; variantIndex: number; payloadTypes: RhoType[] }>;
   /** Present on the checker: the `as`/`as?` sites resolved to project conversions. */
   readonly castCalls?: Map<Expr, string>;
+  /** Present on the checker: the layout-constant calls' compile-time i32 answers (`sizeOf(T)` and friends). */
+  readonly constCalls?: Map<Expr, number>;
   error(message: string, span: Span, code?: string): Diagnostic | undefined;
 }
 
@@ -355,6 +357,16 @@ export function foldConstInit(c: ConstFoldCtx, expr: Expr, expected: RhoType): C
     }
     case "CallExpr":
     case "PathExpr": {
+      // A layout constant (`sizeOf(T)` and friends): the call's check
+      // computed the answer and recorded it here — the same one-value law
+      // the enum constructor table rides.
+      const constValue = c.constCalls?.get(expr);
+      if (constValue !== undefined) {
+        if (leafType === undefined || leafType.kind !== "prim" || !constIntFamily(leafType.name)) {
+          return CONST_FOLD_REFUSED;
+        }
+        return { ok: true, value: constIntLeaf(leafType, BigInt(constValue)) };
+      }
       // An enum constructor: the checked call recorded its variant here.
       const info = c.enumCtors.get(expr);
       if (info === undefined) return CONST_FOLD_REFUSED;

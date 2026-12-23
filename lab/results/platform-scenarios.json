@@ -1,0 +1,173 @@
+{
+ "date": "2026-12-24",
+ "item": "107",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpu": "Apple M4 Pro",
+  "cores": 12
+ },
+ "browser": {
+  "engine": "Google Chrome",
+  "flags": "headless=new, --use-angle=swiftshader (the software GL backend), --enable-unsafe-webgpu, --mute-audio"
+ },
+ "method": "the three platform scenarios through the real hosts (lab/platform-scenarios.mjs): (a) a minute of 22500 128-frame audio callbacks at 48000 Hz on both halves of the seam — the offline engine timed per host render call on the page main thread, the shipped AudioWorkletProcessor timed per process() with Date.now() on the audio thread (whole-millisecond granularity; the hard >= 5 ms count is the honest overrun reading); (b) the recorded WebGL draw at 1920x1080 on a real OffscreenCanvas under SwiftShader, content generated through graphics/mesh, two readings — the command stream alone and the flushed frame (the whole drawing buffer read back per frame, the only completion a headless OffscreenCanvas can be forced to); (c) the CPU-side cull at 200000 half-float-packed particles, one frustum per frame from the rotating view-projection, sphereInFrustum per particle, frame spans from the rho_clock host the harness binds. The Node oracles run the same wasm over the same engines; the checksum and visible-total answers must agree. Every run ends leak-free.",
+ "loadAverageAtStart": "15.78 63.33 84.19",
+ "loadCaveat": "the parallel-agent loaded machine; the recorded numbers rode a busy 1-minute load average and still held every budget with headroom — the ratios (realtime multiples, frames per second against the 60 fps target) are the reading, and the budget assertion re-checks the band before it runs",
+ "budgetBand": "the wall budgets assert when the calibration is healthy and the 1-minute load average sits under 8 — the assert band, not this record's own load (named above): every number here held its budget at the load it rode",
+ "webgpuAdapter": {
+  "api": true,
+  "adapter": true,
+  "vendor": "google",
+  "architecture": "swiftshader"
+ },
+ "scenarios": {
+  "audioOfflineEngine": {
+   "callbacks": 22500,
+   "renderOverruns": 0,
+   "renderP50Ms": 0.005,
+   "renderP99Ms": 0.02,
+   "renderMaxMs": 0.215,
+   "realtimeMultiple": 471.0870332941339,
+   "minuteWallMs": 127.36500000953674,
+   "checksum": "audio-minute callbacks 22500 clock 2880000 check 0.8119512225713712\n",
+   "checksumAgrees": true,
+   "nodeChecksum": "audio-minute callbacks 22500 clock 2880000 check 0.8119512225713712\n",
+   "live": 0
+  },
+  "audioWorkletPath": {
+   "callbackCount": 22500,
+   "timedCallbacks": 22500,
+   "overrunsAt3ms": 0,
+   "hardOverrunsAt5ms": 0,
+   "realtimeMultiple": 331.4825557392372,
+   "minuteWallMs": 181.00499999523163,
+   "maxCallbackMs": 1,
+   "sumCallbackMs": 154
+  },
+  "draw1080": {
+   "submissionMeanMs": 0.0021,
+   "submissionWallMs": 9.314999997615814,
+   "submissionStdout": "draw-1080 frames 600 grid 24576 ball 2304 spin 12.000085\n",
+   "flushedMeanMs": 3.9333,
+   "flushedP50Ms": 2.345,
+   "flushedP99Ms": 4.775,
+   "flushedWallMs": 2367.3799999952316,
+   "flushedStdout": "draw-1080 frames 600 grid 24576 ball 2304 spin 12.000085\n"
+  },
+  "cullFrames": {
+   "cullMeanMs": 5.5417,
+   "cullP99Ms": 5.665,
+   "cullCadence": 1.0222494902286303,
+   "cullWallMs": 1669.6299999952316,
+   "perParticleNs": 27.7085,
+   "visibleTotal": 7162206,
+   "survivorsAgree": true,
+   "nodeVisibleTotal": 7162206
+  }
+ },
+ "budgets": [
+  {
+   "id": "audio-offline-callbacks",
+   "scenario": "audioOfflineEngine",
+   "kind": "equal",
+   "value": 22500,
+   "measure": "callbacks",
+   "red": "the offline engine's callback count broke — the render loop or the rho_webaudio group lost quanta (22500 expected, the minute's 128-frame callbacks at 48000 Hz)"
+  },
+  {
+   "id": "audio-offline-overruns",
+   "scenario": "audioOfflineEngine",
+   "kind": "equal-zero",
+   "measure": "renderOverruns",
+   "wall": true,
+   "red": "a 128-frame callback overran the 2.667 ms quantum deadline — a regression in the audio seam's offline render path (the OfflineAudio engine or the rho_webaudio group's render host)"
+  },
+  {
+   "id": "audio-offline-realtime",
+   "scenario": "audioOfflineEngine",
+   "kind": "min",
+   "value": 60,
+   "measure": "realtimeMultiple",
+   "wall": true,
+   "red": "the minute no longer renders 60x realtime — a regression in the audio seam's offline render path"
+  },
+  {
+   "id": "audio-checksum-agrees",
+   "scenario": "audioOfflineEngine",
+   "kind": "equal",
+   "value": true,
+   "measure": "checksumAgrees",
+   "red": "the minute's samples diverged between the hosts — the seam's render math is host-dependent (the page run and the Node oracle must print the same checksum line)"
+  },
+  {
+   "id": "audio-worklet-callbacks",
+   "scenario": "audioWorkletPath",
+   "kind": "equal",
+   "value": 22500,
+   "measure": "callbackCount",
+   "red": "the worklet's callback count broke — the OfflineAudioContext's audio thread lost quanta (22500 expected)"
+  },
+  {
+   "id": "audio-worklet-overruns",
+   "scenario": "audioWorkletPath",
+   "kind": "equal-zero",
+   "measure": "hardOverrunsAt5ms",
+   "wall": true,
+   "red": "the shipped worklet processor stalled past the quantum on the audio thread (a >= 5 ms process() read against the 2.667 ms deadline; the Date.now() clock's whole-millisecond granularity makes the count conservative) — a regression in webaudioWorkletProcessorSource's per-sample loop"
+  },
+  {
+   "id": "audio-worklet-realtime",
+   "scenario": "audioWorkletPath",
+   "kind": "min",
+   "value": 60,
+   "measure": "realtimeMultiple",
+   "wall": true,
+   "red": "the worklet's minute no longer renders 60x realtime — a regression in webaudioWorkletProcessorSource's per-sample loop"
+  },
+  {
+   "id": "draw-submission-frame",
+   "scenario": "draw1080",
+   "kind": "max",
+   "value": 16.666666666666668,
+   "measure": "submissionMeanMs",
+   "wall": true,
+   "red": "the recorded draw's command stream no longer fits a 60 Hz frame at 1080p — a regression in the recorded host's command path"
+  },
+  {
+   "id": "draw-flushed-frame",
+   "scenario": "draw1080",
+   "kind": "max",
+   "value": 16.666666666666668,
+   "measure": "flushedP50Ms",
+   "wall": true,
+   "red": "the 1080p frame over the recorded draw no longer holds the 60 fps target under the real backend (SwiftShader, the drawing buffer read back per frame; the MEDIAN flushed frame is the reading — the mean is hostage to host-side stalls) — a regression in the recorded host's draw path or the mesh/content path the frame rides"
+  },
+  {
+   "id": "cull-frame",
+   "scenario": "cullFrames",
+   "kind": "max",
+   "value": 16.666666666666668,
+   "measure": "cullMeanMs",
+   "wall": true,
+   "red": "the CPU-side cull at 200000 particles no longer holds the 60 fps target — a regression in linalg's frustum containment tests or the half-float bulk path the cull decodes"
+  },
+  {
+   "id": "cull-stable-cadence",
+   "scenario": "cullFrames",
+   "kind": "ratio",
+   "value": 1.5,
+   "measure": "cullCadence",
+   "wall": true,
+   "red": "the cull's frame cadence is unstable at 200000 particles (p99 runs well past the mean) — a regression in the cull path or a host-side stall the frame budget cannot absorb"
+  },
+  {
+   "id": "cull-survivors-agree",
+   "scenario": "cullFrames",
+   "kind": "equal",
+   "value": true,
+   "measure": "survivorsAgree",
+   "red": "the cull's survivors diverged between the hosts — the frustum math is host-dependent (the page run and the Node oracle must answer the same visible total)"
+  }
+ ]
+}
