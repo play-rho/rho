@@ -273,10 +273,12 @@ export function wasiFileRootImports(
       if (buf < 0 || buf + 40 > mem.length) return EBADF;
       if (fd !== 3 && fileEntry(fd) === undefined) return EBADF;
       // The preview1 filestat record's fields the seeded root can answer:
-      // file type u8@16 (1 file, 2 directory) and size u64@32; the
-      // timestamps a map of bytes carries none of and stay 0.
+      // the filetype u8@16 in preview1's own enum (3 directory, 4 regular
+      // file — the same bytes wasmtime writes, so std/fs's kindOf answers
+      // the same kind on every host) and size u64@32; the timestamps a map
+      // of bytes carries none of and stay 0.
       const size = fd === 3 ? 0 : fileEntry(fd)!.file.bytes.length;
-      view.setUint8(buf + 16, fd === 3 ? 2 : 1);
+      view.setUint8(buf + 16, fd === 3 ? 3 : 4);
       view.setUint32(buf + 32, size >>> 0, true);
       view.setUint32(buf + 36, Math.floor(size / 4294967296) >>> 0, true);
       return 0;
@@ -332,7 +334,9 @@ export function wasiFileRootImports(
       const key = pathUnder(path, pathLen);
       const seeded = key === undefined ? undefined : files.get(key);
       if (seeded === undefined) return ENOENT;
-      view.setUint8(buf + 16, 1);
+      // The seeded root carries only regular files: preview1's regular
+      // file byte, the same one wasmtime writes.
+      view.setUint8(buf + 16, 4);
       view.setUint32(buf + 32, seeded.bytes.length >>> 0, true);
       view.setUint32(buf + 36, Math.floor(seeded.bytes.length / 4294967296) >>> 0, true);
       return 0;

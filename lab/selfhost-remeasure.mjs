@@ -432,10 +432,13 @@ const FILETYPE_WAT = `(module
   (import "wasi_snapshot_preview1" "path_filestat_get" (func $pfg (param i32 i32 i32 i32 i32) (result i32)))
   (import "wasi_snapshot_preview1" "fd_write" (func $fw (param i32 i32 i32 i32) (result i32)))
   (memory 1)
-  (data (i32.const 8) "reg.txtdir.subblink.txtpipe.fifo")
+  (data (i32.const 8) "reg.txtdir.sublink.txtpipe.fifo")
   (func $_start
     (local $b i32)
+    ;; the filetype cell zeroes before every call, so a refused call reads
+    ;; 0 (unknown) instead of the previous subject's stale byte
     ;; reg.txt at path 8 len 7
+    i32.const 1040 i32.const 0 i32.store8
     i32.const 3 i32.const 0 i32.const 8 i32.const 7 i32.const 1024 call $pfg drop
     i32.const 1024 i32.load8_u offset=16 local.set $b
     i32.const 2048 local.get $b i32.const 48 i32.add i32.store8
@@ -444,6 +447,7 @@ const FILETYPE_WAT = `(module
     i32.const 2068 i32.const 2 i32.store
     i32.const 1 i32.const 2064 i32.const 1 i32.const 2072 call $fw drop
     ;; dir.sub at path 15 len 7
+    i32.const 1040 i32.const 0 i32.store8
     i32.const 3 i32.const 0 i32.const 15 i32.const 7 i32.const 1024 call $pfg drop
     i32.const 1024 i32.load8_u offset=16 local.set $b
     i32.const 2048 local.get $b i32.const 48 i32.add i32.store8
@@ -452,6 +456,7 @@ const FILETYPE_WAT = `(module
     i32.const 2068 i32.const 2 i32.store
     i32.const 1 i32.const 2064 i32.const 1 i32.const 2072 call $fw drop
     ;; link.txt at path 22 len 8 (flags=0: no follow)
+    i32.const 1040 i32.const 0 i32.store8
     i32.const 3 i32.const 0 i32.const 22 i32.const 8 i32.const 1024 call $pfg drop
     i32.const 1024 i32.load8_u offset=16 local.set $b
     i32.const 2048 local.get $b i32.const 48 i32.add i32.store8
@@ -460,6 +465,7 @@ const FILETYPE_WAT = `(module
     i32.const 2068 i32.const 2 i32.store
     i32.const 1 i32.const 2064 i32.const 1 i32.const 2072 call $fw drop
     ;; pipe.fifo at path 30 len 9
+    i32.const 1040 i32.const 0 i32.store8
     i32.const 3 i32.const 0 i32.const 30 i32.const 9 i32.const 1024 call $pfg drop
     i32.const 1024 i32.load8_u offset=16 local.set $b
     i32.const 2048 local.get $b i32.const 48 i32.add i32.store8
@@ -554,7 +560,7 @@ async function legFs() {
     const proc = spawnSync("wasmtime", ["run", "--dir", dir, watPath], { encoding: "utf8", timeout: 60000 });
     const lines = (proc.stdout ?? "").trim().split("\n");
     leg.wasmtimeFiletype = {
-      method: "a hand-written wat calls preview1's path_filestat_get raw and prints the filetype byte at struct offset +16 through fd_write (one digit per subject: reg.txt, dir.sub, link.txt at flags=0, pipe.fifo); wasmtime does not pass proc_exit statuses through, so stdout carries the bytes",
+      method: "a hand-written wat calls preview1's path_filestat_get raw and prints the filetype byte at struct offset +16 through fd_write (one digit per subject: reg.txt, dir.sub, link.txt at flags=0, pipe.fifo; the cell zeroes before every call, so a refused call reads 0 rather than the previous subject's stale byte); wasmtime does not pass proc_exit statuses through, so stdout carries the bytes",
       rawLines: lines,
       reading: lines.length >= 4 ? {
         regularFile: lines[0].charCodeAt(0) - 48,
@@ -562,9 +568,10 @@ async function legFs() {
         symlinkNoFollow: lines[2].charCodeAt(0) - 48,
         fifo: lines[3].charCodeAt(0) - 48,
       } : null,
-      nodeShimWrites: { regularFile: 1, directory: 2, note: "packages/runtime/src/wasi-fs.ts:279 and :335 — the values std/fs's kindOf maps (1 File, 2 Directory, 3 Symlink, 0 Unknown, else Other)" },
-      consequence: "under wasmtime 40 the same module's tree walk classifies every directory as non-Directory (kind 3 maps to Symlink) and never descends (37 top-level files, 6 refused subdir reads in the kernel run above), while under rho run's shim the same walk reads the whole tree (752 files) — a two-host portability break in the fs tier's FileKind law",
-      smallestClosingSurface: "std/fs.rho's kindOf + the dirent kind reader (and the wasi-fs.ts shim beside it): re-derive the filetype mapping against both hosts' actual bytes and pin a two-host stdout-equal walk probe in the fs tier's own tests",
+      law: "the WASI preview1 filetype enum is the FileKind law: unknown 0, block device 1, character device 2, directory 3, regular file 4, socket dgram 5, socket stream 6, symbolic link 7 — wasmtime 40 writes it exactly (a fifo's path_filestat_get answers EINVAL 28 outright, which reads 0 through the zeroed cell)",
+      nodeShimWrites: { regularFile: 4, directory: 3, symlink: 7, note: "packages/cli/src/wasi.ts writeStat + fd_readdir, packages/runtime/src/wasi-fs.ts:279 and :335, packages/runtime/src/opfs.ts — every shim writes the spec enum since the filekind cure; std/fs.rho's kindOf maps it" },
+      consequence: "the same walk answers the same file count and kinds under rho run's shim and under wasmtime's native preview1 (the fs leg's gate above is hostsAgree); the pre-cure divergence (shim 1/2/3 versus wasmtime 4/3/7) is cured, and the byte-level pins ride the fs tier's tests (tools/std-tests-io.test.mjs) and the runtime's wasi-fs.test.mjs",
+      smallestClosingSurface: "closed: std/fs.rho's kindOf + the dirent kind reader read the spec enum, and every host shim normalizes to it; the two-host stdout-equal walk gate lives in the fs tier's tests",
     };
   }
   return leg;

@@ -40,9 +40,19 @@ spec, style and interop under one roof · [Language overview](spec/overview.md) 
 
 ## The target
 
-WebAssembly first. rho compiles to standard WebAssembly (linear memory, WASI
-preview1 for I/O: `fd_write` for output, `fd_read` for input). The IR and the
-memory model stay portable ([the charter](spec/charter.md)).
+rho is a general-purpose, statically typed, WebAssembly-first language built
+around deterministic behavior and performance. The first stage makes
+JavaScript/TypeScript libraries excellent on the web and painless on Node —
+write a library in rho, publish it to npm, and call it from JS/TS without
+knowing rho exists. wasmtime, CLI programs and other component/WASI hosts use
+the same compiler through their own artifacts; file, image and data-format
+libraries grow incrementally.
+
+rho compiles to standard WebAssembly (linear memory, WASI preview1 for I/O:
+`fd_write` for output, `fd_read` for input). The IR and the memory model stay
+portable, and native backends remain an open future direction — possibly in
+rho, possibly as a separate `rho-native` project — with no commitment today
+([the charter](spec/charter.md)).
 
 ## A taste of the language
 
@@ -572,17 +582,16 @@ node packages/site/test/browser.mjs --out /tmp/rho-site   # screenshots for revi
 
 ## Roadmap
 
-1. **0.1: close the gaps.** Output, strings, generic types, closures, `for`
-   loops, trait bounds, multi-file programs and the missing operators and
-   patterns are in, each with its tests — the 0.1 pattern work is complete.
-2. **Self-hosting is a long-term option, not the 0.2 goal.** The "compile rho
-   with rho" plan is retired: a self-hosted compiler is a wasm program with
-   its own start-up, size and iteration costs, traded against the property
-   the toolchain is built on — the whole toolchain runs anywhere JavaScript
-   runs. It is re-evaluated against the browser-compiler property once the
-   WebAssembly story meets the release gates ([the charter](spec/charter.md)).
+The first milestone is a usable JavaScript/TypeScript library toolchain:
+write a library in rho, publish it to npm, and call it from JS/TS without
+knowing rho exists — with the browser as the primary experience, Node working
+with the same package, and wasmtime/component artifacts from the same source.
+File formats and more host APIs are added incrementally as separate library
+items. There is no fixed 1.0 scope yet, and native backends are an open
+direction rather than a forbidden one ([the charter](spec/charter.md)).
 
-The stage-by-stage plan is [spec/roadmap.md](spec/roadmap.md).
+The working list is [todo.md](todo.md); the stage-by-stage landed state is
+[spec/roadmap.md](spec/roadmap.md).
 
 ## History
 

@@ -1,0 +1,179 @@
+// std/fs test kernel: the FileKind two-host acceptance walk (the fs tier's
+// own stdout gate). The JS side seeds one deterministic tree — a file, a
+// subdirectory holding a file, a nested directory and a symlink to the
+// file — compiles this kernel once and runs it under BOTH hosts: `rho run`
+// (the Node shim's preview1) and `wasmtime run --dir` (the reference
+// engine's native preview1). The gate is byte-equal stdout: the same tree
+// must answer the same entry kinds (dirent d_type bytes), the same stat
+// kinds (filestat filetype bytes) and the same walk counts on every host,
+// which holds only when the host shim and std/fs's kindOf speak one law —
+// preview1's filetype enum. Entries sort by name before printing and
+// digesting, so the host's readdir order never rides. The walk names the
+// link and skips it by its Symlink kind (reading through a link is the
+// open seam's own host law — named, not exercised here). The listed
+// directory is the seeded `sub`, never the preopen root itself: the
+// reference engine refuses a path_open of `.` on the root (measured raw,
+// EINVAL), while a named subdirectory opens on every host.
+
+import "../fs";
+import "../io";
+import "../sort";
+
+fn fnvByte(mut h: i64, byte: i32) -> i64 {
+  (h ^ (byte & 255) as i64) * 16777619
+}
+
+// Byte-wise name order — the walk's determinism, independent of every
+// host's readdir order.
+fn nameLess(a: fs.DirEntry, b: fs.DirEntry) -> bool {
+  let ab = string.intoBytes(a.name);
+  let bb = string.intoBytes(b.name);
+  let mut i = 0;
+  while i < ab.len() && i < bb.len() {
+    if ab[i] != bb[i] {
+      return ab[i] < bb[i];
+    }
+    i += 1;
+  }
+  ab.len() < bb.len()
+}
+
+fn kindName(k: fs.FileKind) -> string {
+  if k == fs.FileKind.File {
+    return "File";
+  }
+  if k == fs.FileKind.Directory {
+    return "Directory";
+  }
+  if k == fs.FileKind.Symlink {
+    return "Symlink";
+  }
+  if k == fs.FileKind.Unknown {
+    return "Unknown";
+  }
+  "Other"
+}
+
+struct WalkSt {
+  files: i32,
+  dirs: i32,
+  skipped: i32,
+  failed: i32,
+  other: i32,
+  bytes: i64,
+  digest: i64,
+}
+
+fn walk(dir: string, mut st: WalkSt) -> WalkSt {
+  let entries = match fs.listDir(dir) {
+    Result.Ok(e) => sort.sortBy(e, nameLess),
+    Result.Err(_) => {
+      st.failed += 1;
+      return st;
+    },
+  };
+  let n = entries.len();
+  let mut i = 0;
+  while i < n {
+    let e = entries[i];
+    let path = dir + "/" + e.name;
+    match fs.stat(path) {
+      Result.Ok(s) => {
+        if s.kind == fs.FileKind.Directory {
+          st.dirs += 1;
+          st = walk(path, st);
+        } else {
+          if s.kind == fs.FileKind.Symlink {
+            st.skipped += 1;
+          } else {
+            let mut data = Bytes.new();
+            let mut took = false;
+            match fs.readFile(path, 1048576) {
+              Result.Ok(d) => {
+                data = d;
+                took = true;
+              },
+              Result.Err(_) => {
+                st.failed += 1;
+              },
+            }
+            if took {
+              st.files += 1;
+              st.bytes += data.len() as i64;
+              let m = data.len();
+              let mut j = 0;
+              while j < m {
+                st.digest = fnvByte(st.digest, data[j] as i32);
+                j += 1;
+              }
+            }
+          }
+        }
+      },
+      Result.Err(_) => {
+        st.other += 1;
+      },
+    }
+    i += 1;
+  }
+  st
+}
+
+fn main() -> i32 {
+  // The seeded subdirectory's entries with their dirent kinds, name-sorted.
+  let es = match fs.listDir("sub") {
+    Result.Ok(v) => sort.sortBy(v, nameLess),
+    Result.Err(e) => {
+      println("list err ${io.errMsg(e)}");
+      return 1;
+    },
+  };
+  let mut i = 0;
+  while i < es.len() {
+    println("e ${kindName(es[i].kind)} ${es[i].name}");
+    i += 1;
+  }
+  // The stat table: each subject's filestat kind, then a missing path's
+  // refusal — the same errno mapped to the same message on every host.
+  let subjects: Array[string] = ["notes.txt", "sub", "sub/link.txt"];
+  let mut k = 0;
+  while k < subjects.len() {
+    match fs.stat(subjects[k]) {
+      Result.Ok(s) => println("s ${kindName(s.kind)} ${subjects[k]}"),
+      Result.Err(e) => println("s Err ${subjects[k]} ${io.errMsg(e)}"),
+    }
+    k += 1;
+  }
+  match fs.stat("missing.txt") {
+    Result.Err(e) => println("s Err missing.txt ${io.errMsg(e)}"),
+    Result.Ok(_) => println("s BAD missing.txt"),
+  }
+  match fs.stat("notes.txt") {
+    Result.Ok(s) => println("size ${s.size}"),
+    Result.Err(e) => {
+      println("size err ${io.errMsg(e)}");
+      return 1;
+    },
+  }
+  // The walk itself, rooted at the seeded subdirectory.
+  let st = walk(
+    "sub",
+    WalkSt {
+      files: 0,
+      dirs: 0,
+      skipped: 0,
+      failed: 0,
+      other: 0,
+      bytes: 0,
+      digest: -3750763034362895579,
+    },
+  );
+  println("files ${st.files}");
+  println("dirs ${st.dirs}");
+  println("skipped ${st.skipped}");
+  println("failed ${st.failed}");
+  println("other ${st.other}");
+  println("bytes ${st.bytes}");
+  println("checksum ${st.digest}");
+  0
+}

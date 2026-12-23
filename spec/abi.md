@@ -73,7 +73,7 @@ them is the package version.
   sixth addition rides **1.6**: the VALUE-kind alphabet's third growth —
   the `array-packed` kind (edge code 22, chapter 2's edge table), the
   packed-element array an `Array[S]` over a `#[repr(packed)]` struct
-  crosses OUT through (item 130's GPU-upload path), written inline by
+  crosses OUT through (the GPU-upload path), written inline by
   every build whose export signatures reach it. The same refusal law the
   1.2 growth announced holds: a pre-1.6 reader meeting edge code 22
   refuses naming the code, the gate the minor rise announces.
@@ -720,7 +720,7 @@ chapter 2's composite VALUE kinds record: fields in declaration order from
 +12, each at its natural alignment (an 8-byte scalar or an 8-byte-wide
 payload keeps it); an enum's variant rides the +8 word's high half and its
 payload slots begin at +12. **The packed law** is the layout law's
-declaration-selected twin: a struct marked `#[repr(packed)]` (item 130)
+declaration-selected twin: a struct marked `#[repr(packed)]`
 lays its fields out in declaration order from byte 0 with NO alignment and
 NO rounding — `sizeOf` is the packed byte total, `alignOf` is 1 — and its
 record spells those byte offsets whole. A packed struct VALUE crossing the
@@ -1158,8 +1158,8 @@ each has its own law:
   signature under `extern "ns" fn ...` (chapter 8): the foreign module
   imports rho's `memory` and calls the exported functions through their
   flat signatures — shared memory is the whole contract. Composites
-  across a foreign boundary are the component model's business (item
-  126), never this ABI's.
+  across a foreign boundary are the component model's business,
+  never this ABI's.
 - **(d) modules from different compiler versions.** `abiMinor` never
   matters at a link. Two modules link when their `coreMajor`s are equal
   and each side's required `coreMinor` is met by the running core — the
@@ -1267,7 +1267,7 @@ rebuild.
 The export surface has three classes, and the law separates them:
 
 - **Specification names** — fixed by this document, never shortened. The
-  list is **frozen now** (item 125's Layer 0): `memory` (imported as
+  list is **frozen**: `memory` (imported as
   `rho.memory` under threads), `rho_abi_alloc(len, kind)`,
   `rho_abi_alloc_obj(size, tag)`, `rho_abi_free(ptr)`, `rho_trap(ptr,
   cap) -> len` (the trap record's read side, chapter 3 — every module) and

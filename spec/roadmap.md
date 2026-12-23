@@ -1,8 +1,8 @@
 # rho roadmap
 
-> **Status.** This chapter states what rho is for, the capability order the work
-> grows along, what has landed, what remains open, and which decisions stay with
-> the project owner. Everything described as landed is compiled and run by the
+> **Status.** This chapter states the working direction, the capability order
+> the work grows along, what has landed, what remains open, and which decisions
+> stay with the project owner. Everything described as landed is compiled and run by the
 > test suite; [docs/status.md](../docs/status.md) is the complete, tested list,
 > and `docs/release-gates.md` defines what must pass before a release is called
 > production-ready. No dates and no ratios live here — the committed measurement
@@ -10,13 +10,18 @@
 
 ## 1. The aim
 
-rho ships production libraries for compute-intensive browser work — Canvas,
-WebGL/WebGPU, Web Audio, WebCodecs video, Web Serial/USB, and the workers that run
-them — callable from TypeScript, tree-shakable end to end, and fast enough that
-moving a kernel from JavaScript to rho is a win. The positioning charter
-(`spec/charter.md`) states what rho is and is not: every stage below maps to one
-of its pillars or is marked out (`spec/1.0-target.md`'s stage table), and a
-feature enters only when a §5 scenario needs it.
+rho is a general-purpose, statically typed, WebAssembly-first language built
+around deterministic behavior and performance. The first stage makes
+JavaScript/TypeScript libraries excellent on the web and painless on Node:
+write a library in rho, publish it to npm, and call it from JS/TS without
+knowing rho exists. The same source and compiler serve wasmtime, CLI programs
+and other component/WASI hosts through their own artifacts, and file, image,
+data-format and protocol workloads are in scope as libraries grow. Native
+backends remain an open direction — possibly inside rho, possibly as a separate
+`rho-native` project; nothing here rules them out or promises them.
+`spec/charter.md` states the principles; the stages below map to them. The §5
+scenarios are acceptance targets, not a closed feature filter: a real workload
+may add a capability without a pre-existing scenario.
 
 ## 2. Working rules
 
@@ -76,7 +81,7 @@ saturating arithmetic, `bigint`, regular expressions, property-based testing,
 test assertions and benchmarking, the atomics and data-parallel tiers, secure
 randomness, logging, memory statistics and the system-service units
 (`env`, `fs`, `stream`, `net`, `process`, `clock` under the WASI tier gate) —
-40 units shipped in `@play-rho/std`, each independent,
+41 units shipped in `@play-rho/std`, each independent,
 versioned, and contributing nothing to a program that does not import it.
 The units a program installs on demand live in the `@rho-libs` packages: the
 ordered containers (`deque`, `pqueue`, `bitset`, `lru`), the byte-level kit
@@ -149,9 +154,9 @@ function as an event listener; one typed error type (`RhoError`) carrying the
 rho source location in every host; the worker export (`#[export(worker)]`) —
 a long-running export answering a `Promise` from a worker instance of the same
 module; and declaration polish — doc comments carrying into the generated
-`.d.ts` and default export parameters. The open remainder — asynchronous
-externs, the dynamic JavaScript value type, TypeScript-to-rho extern
-generation — is [`todo.md`](../todo.md)'s.
+`.d.ts` and default export parameters. The open remainder — the dynamic JavaScript value type's last slices,
+TypeScript-to-rho extern generation and remaining boundary polish — is
+[`todo.md`](../todo.md)'s.
 
 ### Stage 3 — Tree-shaking
 
@@ -173,9 +178,8 @@ optional offline
 wasm-opt = true`) when a local Binaryen resolves — never required, never in
 the browser compiler, a failed pass shipping nothing, and the lab record
 reading run-speed parity through rho's own pipeline (`lab/notes/wasmopt.md`).
-What remains open here — string-pool reachability's remainder, glue a bundler
-shakes end to end, generic-code sharing between same-layout instantiations —
-is [`todo.md`](../todo.md)'s.
+What remains open here — the remaining size, glue and reachability work — is
+[`todo.md`](../todo.md)'s.
 
 ### Stage 4 — Code generation and performance
 
@@ -205,8 +209,8 @@ windowed main loop plus the original scalar body as the tail (the firing law,
 the trap-parity argument and the committed A/B live in `lab/notes/vec.md`; the
 off-tier build is untouched); loop unswitching; the optimization levels with
 defined semantics (`rho build --opt speed|size|none`, observable results
-identical at every level). The open remainder — tail-call codegen beside the
-rewrite-into-a-loop fallback, the float rounding modes — is
+identical at every level). The open remainder — further code-generation and
+optimization work as real workloads demand it — is
 [`todo.md`](../todo.md)'s.
 
 ### Stage 5 — Language features for demanding code
@@ -241,10 +245,8 @@ the synthesized impls a user impl overrides — `Eq` and `Cmp` on demand for
 members that carry the law, the structural hashing walks that key the tables,
 `Clone`, the `Show` printing, `ToJson`/`FromJson` — plus the panic hook
 (`setPanicHook`, `spec/reference/builtins.md`) for logging and error context
-on the way up. What remains open — the half-precision and fixed-point types,
-strided views, pluggable allocators, the `#[derive]` pin, default method
-bodies and supertraits, trait objects over `Self`/operator traits with
-upcasting — is [`todo.md`](../todo.md)'s.
+on the way up. What remains open — further type-system and layout
+conveniences as real programs need them — is [`todo.md`](../todo.md)'s.
 
 ### Stage 6 — The standard library
 
@@ -254,14 +256,16 @@ drivers, documented determinism rule, gallery examples, a semantic version and
 a probe apiece in the claimcheck record. The threads-tier and host-service
 units landed with them: `std/atomic` (the shared region's typed words),
 `std/parallel` (the data-parallel lanes over the shared region, the bounded
-SPSC ring among them), `std/securerandom` (the host's randomness),
+SPSC ring among them), `std/future` (the async face's future kind),
+`std/securerandom` (the host's randomness),
 `std/log` (levels and the pluggable logger), `std/memory` (the statistics),
 `std/net`, `std/env`, `std/fs`, `std/stream`, `std/process` and `std/clock`
 under the WASI tier gate (`docs/capabilities.md` is the generated matrix the
 test pins). The `@rho-libs` packages hold the units a program installs on
-demand (`docs/ecosystem.md` names each package). What remains open — the
-optional codecs no scenario has asked for yet — is
-[`todo.md`](../todo.md)'s.
+demand (`docs/ecosystem.md` names each package). File/data formats and
+platform libraries are added incrementally as separate library items when
+started; each new unit or format is tracked in [`todo.md`](../todo.md) at that
+point, never as a closed format list in advance.
 
 ### Stage 7 — Real-time, threads and SIMD
 
@@ -288,9 +292,9 @@ the trap tag, the `try_table` landing pads, `defer`/`Drop` running on the
 trap and exit paths; the default stays abort); and the engine matrix —
 `docs/engine-matrix.md`'s measured grid of per-engine floors and probes,
 every host gating a recorded tier with `WebAssembly.validate` and refusing
-by name. What remains open — the reserved tiers' codegen (relaxed SIMD,
-tail calls, memory64, JavaScript Promise Integration) and the SIMD families'
-remainder — is [`todo.md`](../todo.md)'s.
+by name. What remains open — further SIMD breadth, additional wasm tiers as their
+engine floors justify them, and engine-matrix coverage — is
+[`todo.md`](../todo.md)'s.
 
 ### Stage 8 — A platform library per scenario
 
@@ -312,9 +316,9 @@ supplies and a replay contract the drivers pin byte for byte
 (`packages/rho-libs/web` is the code; `@play-rho/realhw` runs the same
 contract against real hardware); and the recorded-host protocol kit of
 `@rho-libs/binary` — the pending-request table and the stream reassembler
-with its resync. What remains open — the scenario libraries'
-remainder, the worklet-scope module surface, the deferred host APIs — is
-[`todo.md`](../todo.md)'s.
+with its resync. What remains open — further format and platform libraries
+and host APIs as real workloads need them — is [`todo.md`](../todo.md)'s;
+each format or host API becomes its own item when started.
 
 ### Stage 9 — Toolchain and packaging
 
@@ -336,9 +340,10 @@ change against `spec/versions.md`); the ABI spelling tool (`rho abi`);
 the publish
 shape — exports maps, the pack gate packing and auditing the public packages
 (`tools/publish.test.mjs` owns the list), tarball-install and two-library
-strict-tsc proofs. What remains open — the versioned registry and git
-dependencies, npm publication (the owner's word, section 8) — is
-[`todo.md`](../todo.md)'s.
+strict-tsc proofs. What remains open — the zero-config standalone npm library
+package, the published core runtime and shared/dynamic library shape, library
+scaffolding, isolated publish gates and npm publication (the owner's word,
+section 8) — is [`todo.md`](../todo.md)'s (items 133–138).
 
 ### Stage 10 — Developer experience
 
@@ -355,14 +360,12 @@ breakpoints and stack lines (`spec/abi.md`'s source-maps chapter carries the
 law); the allocation log (`[build] alloc-log`, implied by the debug build)
 beside the debug backtraces;
 the bilingual migration guide with runnable cards on the site. What remains
-open — DWARF sections for the native debuggers, the lab on every engine with
-per-commit regression flags, the "why is my module slow or large" walkthrough
-built on the why-analyzer and the lab — is [`todo.md`](../todo.md)'s.
+open — further engine coverage, debugging and profiling guides, and library
+experience budgets — is [`todo.md`](../todo.md)'s.
 
 ### Stage 11 — Documentation, stability, release
 
-Landed: accurate wording everywhere (verified command-line tools, nothing called
-"production" ahead of the gates); the tested works/does-not-exist list
+Landed: the tested works/does-not-exist list
 (`docs/status.md`) and the safety contract on the site's spec page;
 `docs/release-gates.md` with its runner and
 lockstep test; `spec/versions.md` with the package semver rules, the ABI format
@@ -374,19 +377,20 @@ with every dependency named in the changelog; the engine matrix as a
 published, CI-tested grid of measured support (`docs/engine-matrix.md`,
 `tools/enginematrix.test.mjs`); the boundary security review, done and its
 findings closed (`docs/security-review.md` — every probe run through the real
-pipeline, every fix and every accepted risk pinned in the default suite); the
-language editions mechanism (`spec/versions.md`'s edition rules); and the
-security-report policy (`SECURITY.md`). What remains open — interop adoption
-outside the repository (a release-gate record, currently zero; the only lever
-is publishing, which is the owner's) — is [`todo.md`](../todo.md)'s, and the
-owner's own steps stay in section 8.
+pipeline, every fix and every accepted risk pinned in the default suite); and
+the security-report policy (`SECURITY.md`). What remains open — interop
+adoption outside the repository (a release-gate record, currently zero; the
+only lever is publishing, which is the owner's), the cleanup pass, and
+doc/plan drift — is [`todo.md`](../todo.md)'s, and the owner's own steps stay
+in section 8.
 
 ## 5. Validation scenarios
 
-Each scenario is a TypeScript project using only what its stage shipped, through
-the same public interop path as any user. Each runs in CI for correctness
-against golden results and for its performance budget. If a scenario needs
-something that is not general yet, the scenario waits.
+These are acceptance targets, not a closed filter: each scenario is a
+TypeScript project using only what its stage shipped, through the same public
+interop path as any user, and runs in CI for correctness against golden results
+and its performance budget. New workloads (for example file or image conversion
+libraries) add their own scenarios and budgets as they are built.
 
 | Validates | Scenario | Budget |
 | --- | --- | --- |
@@ -399,15 +403,24 @@ something that is not general yet, the scenario waits.
 | Stage 6 | A protocol decoder for a real device over Web Serial | Correct decoding of a recorded session |
 | Stages 7–8 | Debugging, profiling and a week-long soak of the above | The release gates |
 
-## 6. Non-goals
+## 6. Current priorities, not permanent limits
 
-- Garbage-collected wasm objects, and JavaScript objects as rho heap types.
-- A JavaScript runtime embedded inside a wasm module.
-- A user-interface framework; the DOM stays with JavaScript.
-- Audio and video codecs (the host's WebCodecs does that); rho processes pixels
-  and samples.
-- Text shaping and layout; the host does that.
-- Replacing GPU compute shaders; rho works alongside them.
+The following are working choices for the current toolchain, not a closed list
+of what rho may become:
+
+- Memory is deterministic reference counting by default; a garbage collector is
+  not mandatory and exists only as an opt-in build flag. Garbage-collected wasm
+  objects and JS objects as rho heap types are not current design choices.
+- rho is a language for libraries and programs, not a UI framework; the DOM and
+  UI stay with the host language. It does not embed a JavaScript runtime inside
+  a wasm module.
+- Native backends are an open direction — possibly in rho, possibly as a
+  separate `rho-native` project — with no decision or date today.
+- File and data format decoders, image/media processing, protocol codecs, text
+  shaping and GPU-adjacent computation are all in scope where a real library or
+  tool needs them. Formats are added incrementally as separate library items;
+  a host API is used where it helps, and a pure-rho implementation where it is
+  the better library. Nothing here is excluded by principle.
 
 ## 7. Open product decisions
 
@@ -432,14 +445,14 @@ the matrix legs having been measured.
 
 | Question | Options | Standing proposal |
 | --- | --- | --- |
-| Asynchronous calls | Promise Integration first; callback first | Callback first, Promise Integration where available |
-| Self-hosting | before, after, or in parallel with the stages above | A long-term option, not the 0.2 goal: re-evaluated against the browser-compiler property (`spec/charter.md`) once the WebAssembly story meets the release gates; no stage depends on it |
+| Native backends | inside rho; a separate `rho-native` line; later or not at all | Open and undecided: do not rule native out and do not promise it |
+| Self-hosting | before, after, or in parallel with the stages above | A long-term option, not a current goal: re-evaluated when it is a clear win (`spec/charter.md`); no stage depends on it |
 
 ## 8. The owner's release steps
 
 The release path itself — the runnable gates, the readiness records and the
 publishing steps — lives in `docs/release-gates.md`. The owner's calls it names:
-the word to publish the public packages to npm (everything mechanical is
-tested and green), the VS Code Marketplace publication, the supported-engine
-minimums now that the matrix legs are measured, and the support window for old
-versions that `spec/versions.md` proposes.
+what publishes and when (public toolchain packages and third-party rho
+libraries), the VS Code Marketplace publication, the supported-engine minimums,
+the support window for old versions, and the decision to declare a 1.0 line
+(none is planned today; see `spec/versions.md`'s open decisions).

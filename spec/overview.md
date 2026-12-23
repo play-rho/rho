@@ -78,9 +78,8 @@ editors complete (`spec/reference/builtins.md`), the diagnostics registry behind
   registry and its allocation policy), `abi.md` (the module boundary: exports, imports,
   WASI), `primitives.md` (the runtime primitives' table).
 - `spec/style.md` — the style guide the formatter and the lints enforce.
-- `spec/versions.md` — the `alpha` dist-tag, the freeze rules and the `rho_abi` versioning law.
+- `spec/versions.md` — the package and std versioning rules, the `rho_abi` versioning law, and open release decisions.
 - `spec/roadmap.md` — the stage-by-stage plan.
-- `spec/charter.md` — the charter: the pillars the toolchain is built on.
-- `spec/1.0-target.md` — what 1.0 adds over 0.1.x.
+- `spec/charter.md` — the charter: positioning, principles and the language's behavioral laws.
 - `docs/errors.md` — the generated errors page (one anchor per diagnostic code).
 - `docs/status.md` — the generated Status page (one line per claimcheck probe).

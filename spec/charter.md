@@ -1,22 +1,40 @@
 # The rho charter
 
-> **Status.** This page is the project's positioning law: what rho is, what rho
-> is not, and how a feature is decided. Every stage of the roadmap
-> (`spec/roadmap.md`) maps to one of the pillars below or is marked out; the
-> 1.0 sketch (`spec/1.0-target.md`) turns the pillars into a feature filter.
-> The wording here outranks stray promises elsewhere in the tree — where a
-> document disagrees with this page, this page wins and the document is a bug.
+> **Status.** This page states what rho is trying to be, the principles it is
+> built on, and the behavioral laws the implementation promises. The technical
+> sections below — "What the language defines" and "The determinism law" — are
+> normative and pinned by tests. The product direction is a working
+> hypothesis, not a closed boundary: it belongs to the project and can change
+> as the language grows. `spec/roadmap.md` records what has landed and points
+> open work at `todo.md`; no document is allowed to turn today's focus into a
+> permanent limitation on the language.
 
 ## What rho is
 
-rho is the language TypeScript projects write wasm kernels in. The libraries
-it ships are for compute-intensive browser work — Canvas, WebGL/WebGPU, Web
-Audio, WebCodecs video, the workers that run them — callable from TypeScript,
-tree-shakable end to end, and fast enough that moving a kernel from JavaScript
-to rho is a win. TypeScript keeps the application shell, the DOM and the UI;
-rho owns the computation and the bytes underneath it.
+rho is a general-purpose, statically typed programming language with
+WebAssembly as its first target. It cares most about **deterministic behavior
+and performance**: reference-counted memory with no collector pause, defined
+arithmetic and failure behavior, explicit types and explicit conversions, and
+code that stays fast and small enough to be used as a library.
 
-## The five pillars
+rho does not belong to one host or one application domain. The current stage
+puts JavaScript and TypeScript libraries first — with the browser as the
+primary experience, a first-class generated JS/TS boundary, and Node working
+with the same package — because that is where the toolchain can deliver the
+best experience soonest. wasmtime, command-line programs, servers, plugins,
+embedded scripts, and other host languages are natural users of the same
+compiler and produce artifacts without a JavaScript layer. File and data
+formats, image and media processing, protocol codecs, tooling, and other
+compute-intensive libraries are all in scope; format coverage grows library
+by library. Host APIs are chosen per workload rather than excluded by a
+fixed list.
+
+The implementation may later gain native backends, either as part of rho or
+in a separate project descended from it (for example a `rho-native`
+toolchain). That decision is deliberately left open: nothing in this charter
+rules native support out, and nothing here promises a date or a shape for it.
+
+## The pillars
 
 1. **Deterministic memory.** Reference counting in the Perceus/ARC style,
    inserted by a dedicated IR pass and verified by the IR balance checker — a
@@ -35,8 +53,8 @@ rho owns the computation and the bytes underneath it.
    ones (`i32`, `i64`, `f32`, `f64`, `byte`, `bool`, `char`, `string`),
    with value structs, fixed arrays, slices and `V128` beside them, and
    generics, traits, operator overloading, `dyn Trait` and closures with
-   function types over them. The type system grows by a scenario needing a
-   construct, never by a construct looking for a use.
+   function types over them. The type system grows where real programs need
+   it, not for a single demo and not for completeness for its own sake.
 3. **A first-class typed boundary.** Every export has a generated TypeScript
    declaration (`rho build --dts`) and generated glue (`rho build --web`),
    every argument is validated before anything crosses — a rejected call
@@ -44,7 +62,9 @@ rho owns the computation and the bytes underneath it.
    `i64` is exact as `bigint` end to end. Typed scalar arrays cross by copy
    or, under `[web.views]`, as zero-copy views with stated release laws. The
    `rho_abi` section rides every module, and a signature the mapping cannot
-   express honestly is refused at compile time, not at run time.
+   express honestly is refused at compile time, not at run time. The JS/TS
+   boundary is the most developed host layer today; the ABI stays portable
+   so other hosts are not second-class citizens.
 4. **A toolchain that compiles in the browser.** The compiler is TypeScript
    with zero runtime dependencies and no Node-only APIs, so the whole
    toolchain runs anywhere JavaScript runs: the website bundles it into one
@@ -61,21 +81,21 @@ rho owns the computation and the bytes underneath it.
    neither prints nor reads instantiates with an empty import object and
    runs on plain `wasmtime run`, and modules start from a few hundred bytes.
 
-## What rho is not
+## Current focus (a priority, not a limitation)
 
-- **General-purpose application development.** The application, the DOM and
-  the UI stay with TypeScript. rho has no strings-to-app framework ambition;
-  it is the kernel layer a TypeScript project calls into.
-- **GC objects.** No garbage-collected wasm objects and no JavaScript objects
-  as rho heap types — that would trade away pillar 1's determinism.
-- **A UI framework.** The DOM stays with JavaScript.
-- **Text shaping and layout.** The host does that. (Case mapping, UTF-8
-  validation and line-break data live in std; shaping is a different trade.)
-- **Audio and video codecs.** The host's WebCodecs does that; rho processes
-  the pixels and samples it hands over. (The data formats in std — DEFLATE,
-  PNG, WAVE — are byte-format work, not media codecs.)
-- **Replacing GPU compute.** rho works alongside shaders — CPU-side
-  simulation, upload paths, the bytes a renderer consumes.
+The first milestone is a JavaScript/TypeScript library experience that is
+excellent on the web and painless on Node: write a library in rho, publish it
+to npm, and let JS/TS users call it without knowing rho exists. wasmtime and
+other component/WASI hosts are supported through their own artifacts from the
+same source. CLI programs, more file formats, and additional host APIs grow
+from real use. The one-way doors are avoided: no host gets to define the
+language, no codec or target is ruled out by principle, and native backends
+remain an open option.
+
+Current technical choices may be stated as such (for example, no
+garbage-collected wasm objects by default; the compiler is written in
+TypeScript today), but a current choice is not a prohibition. Changing a
+choice takes a design note and tests, not a rewrite of first principles.
 
 ## What the language defines
 
@@ -158,35 +178,32 @@ default printer pins that order in its own test.
 
 WebAssembly first. rho compiles to standard WebAssembly (linear memory, WASI
 preview1 for the program path's I/O). The IR and the memory model stay
-portable.
+portable, so future targets — including possible native backends, whether
+inside rho or as a separate `rho-native` line — remain an open direction
+rather than a forbidden one.
 
 ## Self-hosting
 
-Compiling rho with rho is a long-term option, not the 0.2 goal. A
-self-hosted compiler is a wasm program with its own start-up, size and
-iteration costs, and adopting one would trade away pillar 4: the whole
-toolchain runs anywhere JavaScript runs today, and a bootstrap step makes
-every toolchain change a two-compiler change. The option stays open and is
-re-evaluated against the browser-compiler property once the WebAssembly story
-meets the release gates. Until then the compiler stays TypeScript, and no
-stage of the roadmap depends on self-hosting.
+Compiling rho with rho is a long-term option, not a current goal. The
+compiler stays TypeScript for now, which keeps the whole toolchain running
+wherever JavaScript runs, including the browser playground. Self-hosting is
+revisited when the language and its host story make it a clear win; no
+roadmap stage depends on it, and it is not a principle either way.
 
-## How a feature is decided
+## How work is decided
 
-A feature enters only when a scenario needs it: the validation scenarios of
-`spec/roadmap.md` §5 (restated as the filter in `spec/1.0-target.md`) are the
-gate, and a scenario that needs something not general yet waits rather than
-grows a special case. Every roadmap stage maps to a pillar above or is marked
-out in `spec/1.0-target.md`'s stage table. The non-goals list is closed the
-same way the language is: adding to either takes the same deliberateness, and
-"it would be useful" is not an argument — "scenario X at its budget needs it"
-is.
+Work is driven by real programs and explicit priorities, not by a closed list
+of scenarios or non-goals. The validation scenarios in `spec/roadmap.md` are
+useful acceptance targets — they prove a capability compiles, runs, and meets
+a budget — but a useful capability can be added when a real library or tool
+needs it; it does not need permission from a scenario written before that use
+case existed. Conversely, a feature is called working only when a test
+compiles and runs it through the real pipeline.
 
-**The wasm feature tiers decide the same way.** The compiler lowers to the
-tier baseline everywhere; a tier past it enters only through a build's
-`[build].features` declaration, when a scenario needs it AND its engine
-floors are met. The tier table, the per-engine probes and the engine
-landscape live in `docs/engine-matrix.md`; a tier with no scenario stays
-reserved, and each reserved tier carries its evaluation record — the floors,
-the measured costs, the go/no-go and the trigger that re-opens it — under
-`lab/results/`.
+The wasm feature tiers follow the same rule. The compiler lowers to the
+baseline everywhere; a tier past it enters through a build's
+`[build].features` declaration, when a workload needs it and its engine floors
+are met. The tier table, the per-engine probes and the engine landscape live
+in `docs/engine-matrix.md`; a tier with no current need stays reserved, and
+each reserved tier carries its evaluation record — the floors, the measured
+costs, the go/no-go and the trigger that re-opens it — under `lab/results/`.

@@ -108,8 +108,8 @@ const RIGHT_FD_FILESTAT_SET_SIZE: i32 = 1 << 22;
 // fdflags: APPEND 1 << 0.
 
 // The prestat struct: tag u8 at +0, the root name's byte length u32 at +4.
-// The filestat struct: 64 bytes — dev u64, ino u64, filetype u8 at +16,
-// size u64 at +24, atim/mtim/ctim u64 at +32/+40/+48.
+// The filestat struct: 64 bytes — dev u64@0, ino u64@8, filetype u8@16,
+// nlink u64@24, size u64@32, the three timestamps at +40/+48/+56.
 
 // The one internal slice: a fresh copy of `b[at, at+n)` — the same helper
 // std/io keeps; every call site holds a count a host call just answered.
@@ -125,8 +125,14 @@ fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
 
 // ------------------------------------------------------------- paths --
 
-/// The file kind a directory entry or a stat carries, preview1's own
-/// numbering (everything past the link lands as `Other`).
+/// The file kind a directory entry or a stat carries: WASI preview1's own
+/// filetype enum (`unknown=0, block_device=1, character_device=2,
+/// directory=3, regular_file=4, socket_dgram=5, socket_stream=6,
+/// symbolic_link=7`), folded to the five names a source-tree walk needs —
+/// the raw devices and sockets past the link land as `Other`. Every host
+/// shim writes these bytes (`4` regular, `3` directory, `7` symlink), so
+/// the same file answers the same kind under `rho run`'s shim and under
+/// wasmtime's native preview1 alike.
 pub enum FileKind {
   Unknown,
   File,
@@ -136,13 +142,13 @@ pub enum FileKind {
 }
 
 fn kindOf(t: i32) -> FileKind {
-  if t == 1 {
+  if t == 4 {
     return FileKind.File;
   }
-  if t == 2 {
+  if t == 3 {
     return FileKind.Directory;
   }
-  if t == 3 {
+  if t == 7 {
     return FileKind.Symlink;
   }
   if t == 0 {
@@ -593,7 +599,11 @@ fn word64(at: i32) -> i64 {
   raw_load64(at) + (raw_load64(at + 4) << 32)
 }
 
-/// The path's stat, following symlinks (`flags` 0), through the root.
+/// The path's stat through the root, symlinks NOT followed (preview1's
+/// lookupflags with the symlink-follow bit clear): a link answers
+/// `Symlink`, a directory `Directory`, a file `File`. Reading through a
+/// link is `open`'s own law — the handle follows to the target where the
+/// host's open does.
 pub fn stat(path: string) -> Result[FileStat, io.IoError] {
   let root = rootFd();
   if root < 0 {
@@ -666,7 +676,12 @@ pub fn mkdirAll(path: string) -> Result[unit, io.IoError] {
 /// order the host answers. The host's entries arrive as preview1's dirent
 /// records — d_next u64@0, d_ino u64@8, d_namlen u32@16, d_type u8@20,
 /// three bytes of tail padding, the name at 24, the stride 24 + namLen,
-/// the exact bytes wasmtime writes; `.` and `..` never pass.
+/// the exact bytes wasmtime writes; `.` and `..` never pass. The walk is
+/// batched: each `fd_readdir` fills the 4 KiB buffer and d_next resumes
+/// the host at the first entry not yet taken (a record the buffer's edge
+/// cut — wasmtime writes header-plus-as-many-name-bytes-as-fit — is left
+/// for the next batch, which re-emits it whole; a shim that only writes
+/// whole records answers the same entries through the same cookie).
 pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
   let scratch = io.buffer(16);
   let fd = openDirRaw(path, scratch);
@@ -688,13 +703,25 @@ pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
     }
     let mut i = 0;
     while i < used {
+      // A record cut by the buffer's edge stops the batch: the header
+      // needs 24 bytes, the name needs namLen more — anything less is the
+      // host's partial tail, re-emitted whole by the next batch. Reading
+      // past `used` would be a trap.
+      if used - i < 24 {
+        break;
+      }
       let nameLen = raw_load32(raw_bytes_ptr(buf) + i + 16);
+      if i + 24 + nameLen > used {
+        break;
+      }
       let kind = kindOf(raw_load8(raw_bytes_ptr(buf) + i + 20));
       let name = string.fromBytesLossy(sliceOf(buf, i + 24, nameLen));
       if name != "." && name != ".." {
         out.push(DirEntry { name, kind });
       }
-      cookie = word64(raw_bytes_ptr(buf) + i) + 1;
+      // d_next names the FIRST entry not yet taken; that is the cookie the
+      // next batch resumes at.
+      cookie = word64(raw_bytes_ptr(buf) + i);
       i += 24 + nameLen;
     }
   }

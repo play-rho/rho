@@ -1,32 +1,31 @@
 # rho — what remains
 
 Status: pre-0.1.0. Nothing is published, so every item here may break syntax
-and semantics until the 0.1.0 freeze (spec/versions.md). Numbers are never
-reused.
+and semantics until the first published line. Numbers are never reused.
 
 **This file is an implementation reference, nothing else.** It is the list
 of work not yet done, written so an implementer can land each item whole.
 It keeps no record of what is done: an item leaves this file in the commit
 that meets its acceptance, and nothing here says "landed", "stands" or
-"in flight" beyond the lane names in the Order section. The law lives in
-the standard documents only — `spec/` for the language, the ABI, the
-style and the versions; `docs/` for the gates, the status and the
-errors; `lab/results/` for the measurements — and those are the files
-this project maintains. A landing writes its law into the spec and its
-numbers into a record, then deletes its item; it never summarizes itself
-here. Nothing outside this file may cite a todo item: no "item 52" in a
-spec chapter, a lab note, a source comment or a test name — a document
-that needs the law states the law, and points at the spec section that
-holds it.
+"in flight" beyond the lane names in the Order section. The law lives in the
+standard documents only — `spec/` for the language, the ABI, the style and
+the versions; `docs/` for the gates, the status and the errors; `lab/results/`
+for the measurements — and those are the files this project maintains. A
+landing writes its law into the spec and its numbers into a record, then
+deletes its item; it never summarizes itself here. Nothing outside this file
+may cite a todo item: no "item 52" in a spec chapter, a lab note, a source
+comment or a test name — a document that needs the law states the law, and
+points at the spec section that holds it.
 
-Revision 2026-12-22 — the production plan. The planning documents
-(`spec/roadmap.md` §4's per-stage "Remaining" lists, `spec/1.0-target.md`,
-`spec/versions.md`, the `lab/notes/*` verdicts, the package READMEs and the
-site plan) were audited against the tree; every gap they name that is in
-scope for a production-ready 0.1.0 is a numbered item here (57 onward),
-ordered by the Order section at the end. The roadmap's "Remaining" lists
-retired into this file and the roadmap keeps only what has landed. The standard every item is judged against: a language a team can
-use in production.
+Revision 2026-12-24 — the first-library milestone. The positioning charter is
+general-purpose and host-open (`spec/charter.md`): JavaScript/TypeScript
+libraries with a first-class browser experience are the first stage, Node
+works with the same package, and wasmtime/component and other hosts follow
+through their own artifacts. The 0.1.0 milestone is a usable library
+toolchain — write a rho library, publish it to npm, call it from JS/TS
+without knowing rho exists — not a language freeze. A 1.0 target is not
+planned here. Formats are added one library item at a time when started;
+no format list is scheduled in this file.
 
 Working rules for every item:
 
@@ -43,16 +42,13 @@ Working rules for every item:
   performance lever lands with its A/B record under `lab/results/`; a refusal
   lands with its diagnostic, its fix and its page in `docs/errors.md`.
 - The landing commit deletes the item, writes the law into `spec/` (and the
-  site's spec port), the measurement into `lab/results/`, the decision — if
-  the item settled one — into `spec/charter.md` or the reference chapter it
-  belongs to, and removes every "item NN" pointer the work touched. A
-  decision row below leaves with the item that implements it.
+  site's spec port), the measurement into `lab/results/`, and the decision —
+  if the item settled one — into `spec/charter.md` or the reference chapter it
+  belongs to, and removes every "item NN" pointer the work touched.
 - An item in flight names its lane in the Order section; the lane's merge
   deletes the item, it does not annotate it.
 
 ## Language
-
-
 
 ### 132. `dynamic`: JavaScript values without a declaration
 
@@ -89,7 +85,229 @@ calls a method and iterates an array in a recorded-host test (the
 reads and the call are pinned; the iteration rides the last slice); the
 fuzz covers the kind's type tests; the security review names the kind.
 
-## The standard library and the platform libraries
+## Toolchain, libraries and distribution
+
+### 133. `rho build --lib` — the self-contained npm library package (standalone)
+
+**Why.** The only library packaging command today writes the dynamic-core
+shape: its generated loader requires `options.core` (a core provider build's
+exports object), its `package.json` declares no runtime dependency, and
+nothing ships a core provider for ordinary users. A JS/TS user installing a
+rho library therefore meets rho before calling a single function, and the
+first step — write a library, publish it, call it without knowing rho exists —
+is not possible. A standalone build is also the simplest web-first library
+shape: one wasm carries its own runtime, one generated ES module loads it.
+
+**Change.** Make `rho build --lib` emit a standalone, self-contained npm
+package by default:
+- static wasm with the runtime embedded (the ordinary `library: true` build;
+  no `rho.core` import), written as `<name>.wasm`;
+- an ES-module glue `<name>.js` that reads the sibling wasm automatically
+  (Node `fs` / browser `fetch`/bundler asset), initializes once, exposes one
+  direct named export per exported function/member, keeps the module object
+  as the default export, and carries the typed runtime machinery locally
+  (vendored runtime JS or an equivalent frozen bundle) so the tarball has no
+  undeclared import and no network/registry dependency;
+- `<name>.d.ts` with direct named declarations (`export declare const f:
+  <Module>["f"]`) plus the existing module/loader declarations;
+- a complete `package.json` generated from `rho.toml`/the build: name,
+  version, description, `type: "module"`, `exports`, `types`, `files`,
+  `engines`, `sideEffects: false`, license and a `rho` marker naming the wasm
+  and the standalone shape — no hand-filled placeholder and no undeclared
+  runtime import;
+- the artifact set `abi.json` and optional source map as today, and the
+  `--names` flag retained for library authors profiling their own package.
+Keep the existing `load<Name>(source?, options?)`/`compile<Name>` named
+exports for hosts that manage bytes/instances themselves, and keep a default
+module object whose methods remain validated exactly as before.
+
+**Acceptance.** In a fresh empty directory outside the repository (not
+`.scratch`; no upward repo `node_modules`, no `NODE_PATH`), `npm pack` then
+`npm install` the standalone tarball alone and offline: `tsc --strict`
+accepts a bare-specifier import with direct named calls and refuses a
+mis-typed call; Node runs the same program and values round-trip with
+`liveObjects() === 0`; a Vite/esbuild bundle runs it in a browser and in a
+worker; every argument/return kind already covered by the library tests keeps
+its law. `node --test tools/libpack.test.mjs` stays green (updated to the
+shared flag where it exercises dynamic linking), and a new isolated consumer
+gate covers the default path.
+
+### 134. Core runtime package and the shared/dynamic library shape (`--lib --shared`)
+
+**Why.** The dynamic shape is worth keeping: a library module imports its
+runtime from a core instance instead of embedding a copy, so many rho
+libraries can share one runtime artifact and later share a heap and link
+directly. Today the core provider exists only as a compiler provider-mode
+build made transiently by `rho run`, nothing publishes it, and the generated
+library loader demands `options.core` from every user. Publishing core and
+automatically wiring it inside the generated glue turns a good internal shape
+into a zero-configuration library option, while exposing the integration
+surface for hosts that want to own the runtime.
+
+**Change.**
+- Build and ship the core provider from the toolchain: `@play-rho/runtime`
+  carries `core.wasm` (generated during the package build from the compiler's
+  `coreProvider: true, library: true` shape, versioned with the toolchain),
+  a browser-Node `createCore(options?)` / `loadCore()` API with default WASI
+  shims and injectable `imports`/`write`/`read`/memory options, and the core
+  version pair. The exact `rho.core` import list, memory growth, heap start
+  and type registry stay the ABI's law.
+- Add `rho build --lib --shared` (and `--lib --both`; see below): compile the
+  module in the dynamic shape (importing `rho.core`, static pool at the
+  dynamic window, name section stripped unless `--names`), write the shared
+  wasm/glue/declarations/`abi.json`/`package.json`, and declare the
+  `@play-rho/runtime` dependency and required `core` pair.
+- Generated shared glue acquires a core automatically when `options.core` is
+  omitted: it calls the runtime package's `createCore` for the calling
+  host (Node/browser/worker), validates the version pair, grows memory over
+  the module's static data and raises the shared heap start exactly as the
+  explicit path does. `options.core` remains a fully supported override for a
+  host-managed/additional core; `options.write`/`read`/`imports` pass
+  through. Multiple loads against one core instance keep the existing
+  composition law; independently published libraries default to one core
+  instance/heap per library (the same compiled `core.wasm` bytes may serve
+  several instances). Sharing one heap across independently published binaries
+  is not promised here; build-time links (`[link] separate`, binary deps)
+  keep their own law.
+- Expose the integration surface publicly so a host can own the runtime:
+  runtime exports for core creation/loading and version identity, the core
+  wasm as a package asset, and generated loader entry points that accept a
+  caller-provided core or create a default one. Document the advanced path
+  beside the zero-config one.
+
+**Acceptance.** A shared library built with `--shared`, packed and installed
+in a fresh consumer app, is callable with no `options.core` and no direct
+runtime import by the consumer; the generated glue uses the runtime package
+and reports a clear named mismatch when a foreign core has the wrong
+major/minor. Two shared libraries in one app both call correctly, the core
+wasm bytes are loaded/compiled once through the runtime package, and each
+reports zero live objects after disposal. An explicit `options.core` built by
+`createCore`/provider mode works for both; custom `imports`/`write`/`read`
+reach the core; browser (bundled) and worker legs run. Existing dynamic tests
+(`tools/libpack.test.mjs`, CLI library/link suites) pass with `--shared`; the
+ABI conformance legs and boundary fuzz stay green; security review covers the
+new auto-core/default loader path.
+
+### 135. `rho init --lib` / `rho new --lib` and the library-author workflow
+
+**Why.** A library author today has to hand-write `rho.toml`, a public module,
+a test file, the npm build command, and a consumer smoke check before the
+first publishable library exists. The first step must be a single scaffold
+that already follows every packaging law above.
+
+**Change.** Add a library scaffold (`rho init --lib <dir>` / `rho new --lib
+<dir>`, or an equivalent flag) emitting a project with `rho.toml` (package
+name/version, library entry, no dead `main`), `src/<name>.rho` with a small
+public API, `src/<name>.test.rho` using `std/test`, README, `.gitignore` and
+the build scripts/notes for `rho test`, `rho build --lib`, `npm pack` and a
+fresh-consumer smoke test. Ship a concise guide: writing a library, the two
+shapes (standalone default; shared when sharing a runtime), versioning,
+publishing to npm, and how a JS/TS consumer calls it. Update `rho init`'s
+existing program template only where the help/docs list the new mode.
+
+**Acceptance.** From an empty temp directory, `rho new --lib sample` →
+`rho test` → `rho build --lib` → `npm pack` → install in a separate empty
+consumer and call from strict TypeScript and Node succeeds without hand
+edits; the scaffold's generated `rho.toml` and package metadata are pinned in
+the CLI suite and the README's library section is compiled/tested like its
+other examples.
+
+### 136. Isolated publish gate, release pipeline alignment, and third-party library publishing
+
+**Why.** The current consumer gate runs inside the repository's scratch
+directory, so Node can climb to the repo's root `node_modules` and hide an
+undeclared dependency (the runtime import went unnoticed). The publish
+workflow's version check, publish and pack lists emit eight packages while
+`tools/publish.test.mjs` declares eleven public packages (runtime,
+webpack-plugin and prettier-plugin-rho missing), and the pack runbooks cover
+the toolchain and a source zip but not a third-party rho library's npm
+release. A JS user cannot install what is not published, and a library
+author has no verified publish path.
+
+**Change.**
+- Add a truly isolated npm-library gate under `tools/` that creates its
+  consumer in `os.tmpdir()` (not under the repo), uses an empty
+  `NODE_PATH`/npm cache, packs a sample rho library, installs its tarball
+  alone, runs `tsc --strict`, Node and a browser-bundler build (and the shared
+  variant with the packed runtime tarball installed alongside), and asserts
+  zero undeclared imports. Add it to the release gates and fast suite.
+- Align `.github/workflows/release.yml` (version verification, publish and
+  pack lists) with the public package list pinned by `tools/publish.test.mjs`,
+  including `runtime`, `webpack-plugin` and `prettier-plugin-rho`; fix the
+  compiler version source path it reads. Keep `latest`/prerelease tag
+  behavior documented where the workflow implements it.
+- Write the third-party rho library npm runbook (standalone default and
+  shared variant, prerequisites, pack/publish/install verification, version
+  and runtime dependency rules) in `docs/release-gates.md`, and add a local
+  registry or npm pack/publish/install round-trip proof that requires no
+  network. Publishing itself stays an owner step.
+
+**Acceptance.** `node tools/release-gate.mjs --list` and
+`node --test tools/release-gates.test.mjs` stay in lockstep; the isolated
+gate passes from `/tmp` with no repo resolution on both Node and a browser
+bundle; a dry-run/local-registry publish followed by install in an empty
+project runs; the release workflow's lists equal the publish gate's public
+package list; the runbook is pinned by a test or a checked example.
+
+### 137. Multi-host artifact acceptance: browser, Node and wasmtime/component
+
+**Why.** The first stage is a great browser and Node JS library, with
+wasmtime and other hosts painless through their own artifacts. Those outputs
+exist in pieces (`--component`, WASI commands, the static/dynamic libraries)
+but no single acceptance scenario proves the same rho source delivers all of
+them cleanly, nor that bundlers consume the npm library shapes without
+manual asset plumbing.
+
+**Change.**
+- Pin one sample library/program built from the same source into: the npm
+  standalone package and shared package (JS glue for browser + Node), a
+  component (`rho build --component`) with synchronous exported functions and
+  a WIT world, and a WASI command when a `main` exists.
+- Make the bundler integrations consume both npm library shapes: standalone
+  as a plain ESM package whose sibling wasm resolves through the bundler's
+  asset pipeline, shared with the runtime core asset emitted and deduplicated
+  once per app; Vite, esbuild and webpack legs run in Node and the browser
+  contract leg. Keep the plugin's existing installed-package marker law and
+  document the `shared`/`both` shapes.
+- Exercise the component artifact under wasmtime (or the component host the
+  toolchain uses) with scalars, strings, records, variants/`Result`/tuples
+  where the ABI allows, checking zero leaks across calls. Other component
+  import interfaces are not part of this item. wasmtime does not load npm
+  JS glue; its path is the component
+  and WASI-command artifacts.
+
+**Acceptance.** `scripts`/tests build the sample once and assert all four
+artifact paths: strict-TS browser+Node import and call for both npm shapes,
+bundled browser run with a single core asset for shared libraries, wasmtime
+component calls round-trip bit-exactly and leak-free, and a WASI command
+returns its documented exit status. Docs list the host matrix and the exact
+commands.
+
+### 138. Library experience budgets: size, cold start, boundary overhead, throughput
+
+**Why.** "Browser-first, excellent experience" and "performance matters" are
+promises until measured for library consumers. Existing records cover four
+compute kernels and browser-specific platform scenarios; nothing states the
+cost a JS/TS user pays to load and call a rho npm library, or how image/file
+conversion throughput compares across Node and Chrome.
+
+**Change.** Add a library-experience measurement (lab script + committed
+record under `lab/results/` with machine/load notes) using the sample library:
+package size (wasm/JS/vendored runtime for standalone; shared lib + runtime),
+browser cold load/compile/instantiate time, first-call and steady-state call
+overhead for scalars/strings/Bytes/typed arrays, and a realistic conversion
+kernel's throughput in Chrome and Node. Set soft budgets/regression gates
+following the existing wall-pin/load-gate law; record the A/B for each
+optimization lever (for example collocation/bundling, wasm-opt, shared core).
+Do not assert wall-clock against a loaded machine.
+
+**Acceptance.** The record exists and is consumed by the lab/site with
+machine and load notes; a regression gate fails on a real budget breach
+under quiet calibrated conditions and skips with a named reason on a
+saturated machine; the sample library's measured numbers are quoted from the
+record in its README, not hand-written.
+
+## Standard library, release and cleanup
 
 ### 118. The engine matrix's first green composite run
 

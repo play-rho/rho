@@ -508,6 +508,50 @@ describe("@play-rho/vite-plugin", () => {
     }
   });
 
+  it("the workers dev module's served client text parses — the hot cell's accessor arm keeps its braces", async () => {
+    // The dev flavor's workers arm carries its own complete accessor
+    // (`__rhoModule` through the hot cell); the lazy arm's closer rides
+    // its own branch. A splice that shares the closer across the arms
+    // ships a stray `}` and the page's import of the served module dies
+    // as a syntax error — this gate is that parse.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-workers-dev-"));
+    try {
+      for (const name of readdirSync(THREADS_FIXTURE)) {
+        const file = join(THREADS_FIXTURE, name);
+        if (
+          statSync(file).isFile() &&
+          (name.endsWith(".rho") || name.endsWith(".ts") || name.endsWith(".json") || name === "rho.toml")
+        ) {
+          cpSync(file, join(dir, name));
+        }
+      }
+      const server = await createServer({
+        root: dir,
+        logLevel: "silent",
+        plugins: [rhoPlugin({ workers: 2 })],
+        optimizeDeps: { noDiscovery: true },
+        server: { middlewareMode: true, hmr: false },
+      });
+      try {
+        const served = await server.transformRequest("/app.rho");
+        assert.ok(served?.code, "the dev transform answered the client module");
+        assert.match(
+          served.code,
+          /function __rhoModule\(\) \{ return Promise\.resolve\(__rhoHot\.module\); \}/,
+          "the workers arm's accessor reads the hot cell",
+        );
+        const servedFile = join(dir, "served-app.mjs");
+        writeFileSync(servedFile, served.code);
+        const check = spawnSync(process.execPath, ["--check", servedFile], { encoding: "utf8" });
+        assert.equal(check.status, 0, `the served dev module must parse:\n${check.stderr}`);
+      } finally {
+        await server.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
   it("generateModuleDeclarations is a pure function of the module bytes", async () => {
     const source = readFileSync(join(FIXTURE, "app.rho"), "utf8");
     const lib = readFileSync(join(FIXTURE, "lib.rho"), "utf8");

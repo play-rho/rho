@@ -6,10 +6,12 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import zlib from "node:zlib";
 import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import {
   compileProject,
@@ -17,7 +19,12 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
+import { findWasmtime } from "./wasmparity.mjs";
 import { gatedDescribe, testsDir, runDriver, driverLines, makeRandom } from "./std-test-shared.mjs";
+
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+// The two-host gate's engine, probed once per file (RHO_WASMTIME names one).
+const wtBin = findWasmtime();
 
 // -------------------------------------------------------------- inflate --
 //
@@ -927,10 +934,13 @@ gatedDescribe("std/fs", () => {
         "a=5",
         "t2=22:alpha\nbeta\ngamma\ntail\n",
         "st=22:22",
+        "kind file=true dir=false",
         "ex=true ex2=false",
         "mkdir ok",
         "mkdirAll ok",
+        "kind dirStat=true other=false",
         "ld=3 dir=true deep=true notes=true",
+        "ekinds dir=true notes=true",
         "mv ok",
         "ex3=true ex4=false",
         "ref1=not found@0",
@@ -967,6 +977,142 @@ gatedDescribe("std/fs", () => {
     assert.ok(threw.wanted.includes("path_filestat_get"), "the refusal names the module's fs functions");
     assert.match(threw.message, /binds no fs shim/);
     assert.match(threw.message, /wasi_snapshot_preview1/);
+  });
+
+  it("normalizes the shim's filetype bytes to preview1's enum (filestat 4/3/7, dirent d_type 4/3/7)", () => {
+    // The FileKind law at the byte level, no wasmtime needed: the shim's
+    // filestat filetype byte and dirent d_type byte are preview1's enum —
+    // unknown 0, block device 1, character device 2, directory 3, regular
+    // file 4, socket dgram 5, socket stream 6, symbolic link 7 — the same
+    // bytes the reference engine writes, so std/fs's kindOf answers the
+    // same kind on both hosts. A refused stat keeps its errno beside the
+    // byte it declines to write.
+    const fsDir = mkdtempSync(join(tmpdir(), "rho-std-fs-"));
+    try {
+      writeFileSync(join(fsDir, "a.txt"), "x");
+      let linkOk = true;
+      try {
+        symlinkSync("a.txt", join(fsDir, "c.link"));
+      } catch {
+        linkOk = false;
+      }
+      const fsHost = wasiByteImports(() => {}, undefined, { root: fsDir });
+      const memory = new WebAssembly.Memory({ initial: 1 });
+      fsHost.attach({ exports: { memory } });
+      const wasi = fsHost.imports.wasi_snapshot_preview1;
+      const view = new DataView(memory.buffer);
+      const bytes = new Uint8Array(memory.buffer);
+      const at = 1024;
+      const buf = at + 128;
+      const opened = buf + 64;
+      const rbuf = buf + 128;
+      const used = buf + 16;
+      const path = (p) => {
+        const encoded = new TextEncoder().encode(p);
+        bytes.set(encoded, at);
+        return encoded.length;
+      };
+      // path_filestat_get: the enum per subject, flags=0 (no follow).
+      assert.equal(wasi.path_filestat_get(3, 0, at, path("a.txt"), buf), 0);
+      assert.equal(view.getUint8(buf + 16), 4, "a regular file answers preview1's regular_file (4)");
+      assert.equal(wasi.path_create_directory(3, at, path("b.dir")), 0);
+      assert.equal(wasi.path_filestat_get(3, 0, at, path("b.dir"), buf), 0);
+      assert.equal(view.getUint8(buf + 16), 3, "a directory answers preview1's directory (3)");
+      if (linkOk) {
+        assert.equal(wasi.path_filestat_get(3, 0, at, path("c.link"), buf), 0);
+        assert.equal(view.getUint8(buf + 16), 7, "a link at flags=0 answers preview1's symbolic_link (7)");
+        assert.equal(wasi.path_filestat_get(3, 1, at, path("c.link"), buf), 0);
+        assert.equal(view.getUint8(buf + 16), 4, "the same link at flags=1 follows to the regular file");
+      }
+      assert.equal(wasi.path_filestat_get(3, 0, at, path("nope"), buf), 44, "a missing path is ENOENT");
+      // fd_filestat_get: the preopen root is a directory, an opened file
+      // is regular.
+      assert.equal(wasi.fd_filestat_get(3, buf), 0);
+      assert.equal(view.getUint8(buf + 16), 3, "the root answers preview1's directory (3)");
+      assert.equal(wasi.path_open(3, 0, at, path("a.txt"), 0, 0n, 0n, 0, opened), 0);
+      assert.equal(wasi.fd_filestat_get(view.getUint32(opened, true), buf), 0);
+      assert.equal(view.getUint8(buf + 16), 4, "an opened file answers preview1's regular_file (4)");
+      // fd_readdir's d_type byte per record: the same enum, walked by
+      // namlen stride (24 + namlen, the name at 24).
+      assert.equal(wasi.fd_readdir(3, rbuf, 1024, 0n, used), 0);
+      const total = view.getUint32(used, true);
+      const kinds = {};
+      let i = 0;
+      while (i < total) {
+        const namlen = view.getUint32(rbuf + i + 16, true);
+        const name = Buffer.from(bytes.subarray(rbuf + i + 24, rbuf + i + 24 + namlen)).toString("utf8");
+        kinds[name] = view.getUint8(rbuf + i + 20);
+        i += 24 + namlen;
+      }
+      assert.equal(kinds["a.txt"], 4, "the dirent of a file carries regular_file (4)");
+      assert.equal(kinds["b.dir"], 3, "the dirent of a directory carries directory (3)");
+      if (linkOk) {
+        assert.equal(kinds["c.link"], 7, "the dirent of a link carries symbolic_link (7)");
+      }
+    } finally {
+      rmSync(fsDir, { recursive: true, force: true });
+    }
+  });
+
+  it("walks the seeded tree to the same stdout under rho run AND wasmtime (the FileKind two-host gate)", { skip: wtBin === undefined ? "no wasmtime on PATH (set RHO_WASMTIME); the byte-level shim pin above carries the cure" : false }, async (t) => {
+    // The selfhost re-measurement's walk probe shape, as the fs tier's own
+    // gate: one seeded tree (a file, a subdirectory with a file, a symlink
+    // to the file), one kernel (std/tests/fs_walk_hosts.rho — entries
+    // name-sorted so no host's readdir order rides), two hosts. The gate
+    // is byte-equal stdout: the same entry kinds, stat kinds and counts on
+    // both hosts.
+    const seeded = mkdtempSync(join(tmpdir(), "rho-fs-walk-"));
+    try {
+      writeFileSync(join(seeded, "notes.txt"), "alpha");
+      mkdirSync(join(seeded, "sub"));
+      writeFileSync(join(seeded, "sub", "inner.txt"), "beta");
+      mkdirSync(join(seeded, "sub", "deeper"));
+      writeFileSync(join(seeded, "sub", "deeper", "leaf.txt"), "gamma");
+      try {
+        symlinkSync("../notes.txt", join(seeded, "sub", "link.txt"));
+      } catch {
+        t.skip("the symlink seed is not creatable on this host; the gate needs it");
+        return;
+      }
+      const source = readFileSync(join(testsDir, "fs_walk_hosts.rho"), "utf8");
+      const project = compileProject(source, {
+        path: join(testsDir, "fs_walk_hosts.rho"),
+        scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+        resolve: diskResolver(),
+      });
+      assert.equal(
+        project.result.ok,
+        true,
+        `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+      );
+      const wasmPath = join(seeded, "fs_walk_hosts.wasm");
+      writeFileSync(wasmPath, project.result.wasm.slice());
+      const runA = spawnSync(process.execPath, [join(REPO_ROOT, "packages/cli/dist/cli.js"), "run", wasmPath], { encoding: "utf8", timeout: 120000, cwd: seeded });
+      assert.equal(runA.status, 0, `rho run failed: ${runA.stderr?.slice(0, 500)}`);
+      const runB = spawnSync(wtBin, ["run", "--dir", seeded, wasmPath], { encoding: "utf8", timeout: 120000, cwd: seeded });
+      assert.equal(runB.status, 0, `wasmtime run failed: ${runB.stderr?.slice(0, 500)}`);
+      assert.equal(runB.stdout, runA.stdout, `the two hosts' stdout must be byte-equal:\n--- rho run ---\n${runA.stdout}--- wasmtime ---\n${runB.stdout}`);
+      assert.deepEqual(runA.stdout.split("\n"), [
+        "e Directory deeper",
+        "e File inner.txt",
+        "e Symlink link.txt",
+        "s File notes.txt",
+        "s Directory sub",
+        "s Symlink sub/link.txt",
+        "s Err missing.txt not found",
+        "size 5",
+        "files 2",
+        "dirs 1",
+        "skipped 1",
+        "failed 0",
+        "other 0",
+        "bytes 9",
+        "checksum -664094145998402952",
+        "",
+      ]);
+    } finally {
+      rmSync(seeded, { recursive: true, force: true });
+    }
   });
 });
 

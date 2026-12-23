@@ -678,7 +678,7 @@ written type and inferred literal alike; landed with the inline-array
 milestone), enum payloads (a qualifying enum carries the struct's members
 beside the tag, a boxed one embeds them member-wise in the payload slot's
 span — the slot model is group-aware), closure captures and method values
-(landed 2026-12-23, the item-63 capture law: the env object's capture span
+(the capture-span law: the env object's capture span
 packs the member words under the struct-field alignment rule, the creation
 stores them member-wise, every read copies them back out; a `let mut`
 capture boxes into a shared cell whose field is the group, and every party
@@ -1045,8 +1045,8 @@ sites whose index interval stays inside `[0, len)` lose their check
 groups under the same deletion fixpoint, and a loop whose every tracked
 receiver is a view keeps the view's own body law (a heap law beside a
 slice bound stays strict: a foreign call could reach the array). The
-same counting law reached the passes that used to key on collections
-only. The pre-sizing pass accepts a slice view's length as the bound: a
+same counting law reaches the passes beyond the collection keying.
+The pre-sizing pass accepts a slice view's length as the bound: a
 fresh-array push loop whose condition reads the view's own len word (a
 `while i < s.len()` condition snapshot, or its hoisted `let n = s.len()`
 form) pre-allocates exactly that capacity, refusing on any write to the
@@ -1221,8 +1221,8 @@ subnormals on underflow, and answers the canonical quiet NaN of the target
 width for a NaN input (sign kept, no payload); `toBits()` / `fromBits(b)`
 move the 16-bit pattern as an i32 word without conversion. Every one of
 the 65,536 f16 patterns round-trips through `toF32` and `fromF32` to
-itself, the NaNs excepted, and the vector path agrees bit for bit: item
-96's `i16x8` load, store and shuffle act on `Array[f16]` (and
+itself, the NaNs excepted, and the vector path agrees bit for bit: the
+`i16x8` load, store and shuffle act on `Array[f16]` (and
 `Array[bf16]`) directly — the element slot is 2 bytes, eight lanes
 contiguous — because the standard SIMD proposal has no `f16x8`; the
 conversion is software, scalar or four lanes at a time through
@@ -1386,9 +1386,10 @@ mix, because the requirement's own spelling picks the thunk's ABI.
 
 The read-only user call. Inside a mut body, a call whose argument is the
 borrowed receiver itself — `self.report()` with `fn report(self) -> i32`
-on the same type — used to cost a dup-plus-drop pair: the callee's owned
-parameter ABI retained at the site and released at the callee's frame
-end. The borrow-sandwich pass now proves the callee read-only (its
+on the same type — costs a dup-plus-drop pair under the plain owned
+parameter ABI: the callee's owned parameter retained at the site and
+released at the callee's frame
+end. The borrow-sandwich pass proves the callee read-only (its
 receiver parameter is heap-typed, never borrowed already, every mention
 of it in the body a borrow-shaped read, no store of the parameter
 anywhere) and rewrites every direct call site to the borrowed ABI: the

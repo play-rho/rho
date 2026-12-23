@@ -554,10 +554,11 @@ describe("real hardware behind the host replay groups (headless Chrome)", () => 
       const dataPtr = view.getUint32(obj + 20, true);
       new Uint8Array(instance.exports.memory.buffer, dataPtr, packed.length).set(packed);
       // An exported string result crosses as the heap object's pointer,
-      // the UTF-8 payload inline at +20 (the raw boundary's string law).
+      // the length in the header at +12, the side-index slot at +20 and
+      // the UTF-8 payload inline at +24 (the raw boundary's string law).
       const readString = (ptr) => {
         const len = view.getUint32(ptr + 12, true);
-        return new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, ptr + 20, len));
+        return new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, ptr + 24, len));
       };
       const frameAnswer = readString(M.frameLaws(obj, 64, 48));
       const poolAnswer = readString(M.poolLaws());
@@ -588,10 +589,11 @@ describe("real hardware behind the host replay groups (headless Chrome)", () => 
       const dataPtr = view.getUint32(obj + 20, true);
       new Uint8Array(M.memory.buffer, dataPtr, packed.length).set(packed);
       // An exported string result crosses as the heap object's pointer,
-      // the UTF-8 payload inline at +20 (the raw boundary's string law).
+      // the length in the header at +12, the side-index slot at +20 and
+      // the UTF-8 payload inline at +24 (the raw boundary's string law).
       const readString = (ptr) => {
         const len = view.getUint32(ptr + 12, true);
-        return new TextDecoder().decode(new Uint8Array(M.memory.buffer, ptr + 20, len));
+        return new TextDecoder().decode(new Uint8Array(M.memory.buffer, ptr + 24, len));
       };
       const frameAnswer = readString(M.frameLaws(obj, decoded.width, decoded.height));
       const poolAnswer = readString(M.poolLaws());

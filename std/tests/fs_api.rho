@@ -99,7 +99,10 @@ fn main() -> i32 {
   // The metadata helpers: stat answers the size and the File kind,
   // exists mirrors it, a directory lists its own entries.
   match fs.stat("fs_api_notes.txt") {
-    Result.Ok(s) => println("st=${s.size}:${show(Result.Ok("${s.size}"))}"),
+    Result.Ok(s) => {
+      println("st=${s.size}:${show(Result.Ok("${s.size}"))}");
+      println("kind file=${s.kind == fs.FileKind.File} dir=${s.kind == fs.FileKind.Directory}");
+    },
     Result.Err(e) => println("st ERR ${showErr(e)}"),
   }
   println("ex=${fs.exists("fs_api_notes.txt")} ex2=${fs.exists("nope.txt")}");
@@ -111,25 +114,35 @@ fn main() -> i32 {
     Result.Ok(_) => println("mkdirAll ok"),
     Result.Err(e) => println("mkdirAll ERR ${showErr(e)}"),
   }
+  match fs.stat("fs_api_dir") {
+    Result.Ok(s) => println("kind dirStat=${s.kind == fs.FileKind.Directory} other=${s.kind == fs.FileKind.Other}"),
+    Result.Err(e) => println("kind ERR ${showErr(e)}"),
+  }
   match fs.listDir(".") {
     Result.Ok(es) => {
       // Membership, not order: the directory's entry order is the host's
-      // (readdir's), never a law the pin could hold.
+      // (readdir's), never a law the pin could hold. The entry kinds ride
+      // preview1's dirent bytes (4 file, 3 directory) through kindOf.
       let mut dirSeen = false;
+      let mut dirKind = false;
       let mut deepSeen = false;
       let mut notesSeen = false;
+      let mut notesKind = false;
       for e in es {
         if e.name == "fs_api_dir" {
           dirSeen = true;
+          dirKind = e.kind == fs.FileKind.Directory;
         }
         if e.name == "fs_api_deep" {
           deepSeen = true;
         }
         if e.name == "fs_api_notes.txt" {
           notesSeen = true;
+          notesKind = e.kind == fs.FileKind.File;
         }
       }
       println("ld=${es.len()} dir=${dirSeen} deep=${deepSeen} notes=${notesSeen}");
+      println("ekinds dir=${dirKind} notes=${notesKind}");
     },
     Result.Err(e) => println("ld ERR ${showErr(e)}"),
   }

@@ -666,6 +666,11 @@ function epilogueJs(
     lines.push(POOL_IMPORT_JS);
     lines.push(`const __module = await ${loadName}(__rhoWasmBytes, ${optionsExpr});`);
     lines.push(...poolJs(workers));
+    // The wrapper exports dispatch through the same accessor the lazy
+    // flavor defines — the workers flavor instantiates at import, so the
+    // accessor answers the one module (the dev flavor's workers arm
+    // carries its own through the hot cell).
+    lines.push(`function __rhoModule() { return Promise.resolve(__module); }`);
   }
   for (const method of methods) {
     lines.push(`export const ${method} = (...args) => __rhoModule().then((m) => m.${method}(...args));`);
@@ -740,8 +745,11 @@ function devEpilogueJs(
           `    });`,
           `  }`,
           `  return __rhoHot.promise;`,
+          // The function's closer rides this arm: the workers arm's accessor
+          // is the complete one-liner above, and a shared closer here would
+          // hang unbalanced off it.
+          `}`,
         ]),
-    `}`,
     `if (__rhoHot.write) __write = __rhoHot.write;`,
     `if (import.meta.hot) import.meta.hot.accept(() => {});`,
     ``,

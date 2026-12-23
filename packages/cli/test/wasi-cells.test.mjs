@@ -81,14 +81,14 @@ describe("the process shim's span law (every result cell checked)", () => {
   it("the filestat records and the readdir walk refuse out-of-range cells", () => {
     const stat = at + 32;
     assert.equal(wasi.fd_filestat_get(3, stat), 0);
-    assert.equal(view.getUint8(stat + 16), 2, "the root is a directory");
+    assert.equal(view.getUint8(stat + 16), 3, "the root is a directory (preview1's filetype enum)");
     assert.equal(wasi.fd_filestat_get(3, instance.exports.memory.buffer.byteLength), 8);
     const namePtr = at + 200;
     new Uint8Array(instance.exports.memory.buffer, namePtr, 64).set(
       new TextEncoder().encode("seeded.txt"),
     );
     assert.equal(wasi.path_filestat_get(3, 0, namePtr, 10, stat), 0);
-    assert.equal(view.getUint8(stat + 16), 1);
+    assert.equal(view.getUint8(stat + 16), 4, "a regular file (preview1's filetype enum)");
     assert.equal(view.getBigUint64(stat + 32, true), 3n, "the seeded file's size");
     assert.equal(wasi.path_filestat_get(3, 0, namePtr, 10, instance.exports.memory.buffer.byteLength), 8);
     // The readdir walk: the honest buffer carries the seeded name, the
