@@ -299,23 +299,6 @@ inside an array round-trips; a closure capturing an inline enum compiles
 and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
 layout record names the element layout.
 
-### 69. Path aliases and `#[cfg(target(…))]`
-
-**Why.** A long qualified path (`graphics.linalg.transform.compose(…)`)
-is spelled in full at every use, and conditional compilation knows
-features (`#[cfg(simd)]`, `#[cfg(threads)]`) but not targets — a program
-cannot say "wasmtime or Node: files; browser: the shim" in one source.
-
-**Change.** `use graphics.linalg.transform as xf;` binds a module path to
-an alias at file scope (aliases only, as imports are); `#[cfg(target(wasm))]`,
-`#[cfg(target(browser))]`, `#[cfg(target(node))]` and `#[cfg(not(…))]`
-select by the build's target as the manifest's `[host]` names it, with the
-law that every `cfg` arm has a fallback or the build refuses by name.
-
-**Acceptance.** An example aliases a three-deep path and the formatter and
-LSP rename respect it; a file with browser/node/wasmtime arms compiles
-under each target and the capability page shows which arm built.
-
 ### 76. Compile-time evaluation, opt-in
 
 **Why.** Lookup tables that are not literals (a sine table, a CRC table, a
@@ -1525,6 +1508,20 @@ Landed — 79: tuples and the heap-element collections cross the host
   frozen specification list, the section's VALUE alphabet at 0..19
   (abi 1.2), the law in spec/abi.md chapters 1, 2, 4, 5, 7 and 8.
 
+Landed — 69: path aliases and `#[cfg(target(…))]` — the module
+  binding's dotted spelling (`use stage.linalg.transform as xf;`, the
+  quoted import's twin over one resolution machinery, aliases only, the
+  plain form binding the last segment), the target selection
+  (`cfg(target(wasm))`/`cfg(target(browser))`/`cfg(target(node))` and the
+  `not` twins, the manifest's new `[host] target` row naming the build's
+  target, `wasm` the default) with the fallback law (E0239,
+  `target-arm-coverage` — a target-armed name keeps an arm under the
+  build's target or an unconditional fallback, or the build refuses by
+  name), the `target-<name>` build policies recording which arm built in
+  the `rho_abi` section (the default records nothing), the law in
+  spec/reference/modules.md's dotted-binding and conditional-compilation
+  sections.
+
 Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   (one memory.fill / memory.copy through the view's owner word, the view
   words materialized for the splice), presize's slice-len bound, the
@@ -1550,7 +1547,7 @@ Wave 2 — the boundary
 
 Wave 3 — the language
   61 the trait system · 63 inline
-  collections · 69 aliases and cfg(target) · 73 variadics ·
+  collections · 73 variadics ·
   129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)

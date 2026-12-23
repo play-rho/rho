@@ -1,0 +1,22 @@
+// title: cfg target — the conditional compilation that selects by the build's target
+
+use std.test;
+
+#[cfg(target(node))]
+fn readConfig() -> i32 {
+  7
+}
+
+#[cfg(not(target(node)))]
+fn readConfig() -> i32 {
+  3
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let s = test.eqI32(s, "the build's target selects one arm of the pair", 3, readConfig());
+
+  println(test.report(s));
+  test.exitCode(s)
+}

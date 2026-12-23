@@ -1,0 +1,31 @@
+// title: linalg — the dotted path alias
+
+// The `use` spelling binds the three-deep module path to a short alias;
+// every use after it qualifies through the alias exactly like an import
+// ("xf.compose", "xf.SCALE"). The transform unit carries the target arms'
+// dual shape under the fallback law: the browser arm and the wasm/node arm
+// of one helper, one of which every build keeps.
+
+use stage.linalg.transform as xf;
+use std.test;
+
+#[cfg(target(browser))]
+fn hostName() -> string {
+  "browser"
+}
+
+#[cfg(not(target(browser)))]
+fn hostName() -> string {
+  "wasm"
+}
+
+fn main() -> i32 {
+  println("host arm: ${hostName()}");
+  println("compose(5) = ${xf.compose(5)}, scale ${xf.SCALE}");
+
+  let s = test.suiteNew();
+  let s = test.eqI32(s, "the alias qualifies like an import", 11, xf.compose(5));
+  let s = test.eqI32(s, "the alias reads the module's consts", 2, xf.SCALE);
+  println(test.report(s));
+  test.exitCode(s)
+}

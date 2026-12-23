@@ -489,7 +489,7 @@ describe("corpus: multi-file imports", () => {
     const hit = findDiag(project.result.diagnostics, [
       "import 'geom/vec' is ambiguous",
       "resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'",
-      "an import must resolve to exactly one module",
+      "a module binding must resolve to exactly one module",
     ]);
     assert.equal(hit.code, "E0212");
   });

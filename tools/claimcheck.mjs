@@ -951,6 +951,83 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
+  // TARGET-RUN: the target-selection claims. The probe compiles under
+  // wantRet.target (the manifest's [host].target spelling), runs main and
+  // pins the return, the stdout and the leak law — the run itself names the
+  // arm that built.
+  if (wantOut === "TARGET-RUN") {
+    const c = compile(wantRet.src, { build: { target: wantRet.target } });
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      let out = "";
+      const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      const why = [];
+      if (!typeEq(ret, wantRet.want)) why.push("main()=" + ret + ", want " + wantRet.want);
+      if (out !== (wantRet.out ?? "")) why.push("stdout=" + JSON.stringify(out) + ", want " + JSON.stringify(wantRet.out ?? ""));
+      if (live !== 0) why.push("leaked " + live + " objects");
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + ret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // USE-PROJECT: the dotted-module-binding claims. wantRet.files keys the
+  // candidate FILE paths the resolver answers ("transform.rho" beside
+  // "main.rho" — the importing file's directory join), optionally under
+  // wantRet.target; the probe compiles through the real multi-file
+  // pipeline, runs main and pins the return, the stdout and the leak law.
+  if (wantOut === "USE-PROJECT") {
+    const files = wantRet.files;
+    const pc = compileProject(files["main.rho"], {
+      path: "src/main.rho",
+      ...(wantRet.target !== undefined ? { build: { target: wantRet.target } } : {}),
+      resolve: (candidate) => files[candidate] ?? null,
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      let uout = "";
+      const uinst = await instantiateRho(pc.result.wasm.slice(), (t) => { uout += t; });
+      const uret = uinst.exports.main();
+      const ulive = uinst.exports.__rho_live_objects();
+      const uwhy = [];
+      if (!typeEq(uret, wantRet.want)) uwhy.push("main()=" + uret + ", want " + wantRet.want);
+      if (uout !== (wantRet.out ?? "")) uwhy.push("stdout=" + JSON.stringify(uout) + ", want " + JSON.stringify(wantRet.out ?? ""));
+      if (ulive !== 0) uwhy.push("leaked " + ulive + " objects");
+      if (uwhy.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + uwhy.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + uret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
   // TRAP-KIND and EXTERN-RUN probes carry their own build options (REPORT
   // compiles itself inside its branch, with the report sink and counters).
   const c = compile(src, {

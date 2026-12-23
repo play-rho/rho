@@ -27,9 +27,9 @@ import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { attributesSelect, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { injectCanonicalThunks } from "./canonical.js";
-import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
+import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
 import {
   IrModule,
   TRAP_RECORD_ADDR,
@@ -155,6 +155,30 @@ export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
  * blocks have none, their methods key through the target type at the drop
  * site).
  */
+/** The target names one attribute run's `cfg(target(…))` selections spell. */
+function targetArmsOf(attrs: Item["attributes"]): string[] {
+  const out: string[] = [];
+  for (const attr of attrs ?? []) {
+    if (attr.attr === "cfg" && attr.isTarget === true && !out.includes(attr.name)) out.push(attr.name);
+  }
+  return out;
+}
+
+/** The declared name's span of a single-file item, for the coverage refusal. */
+function singleFileItemSpan(item: Item): Span | undefined {
+  switch (item.kind) {
+    case "FnDecl":
+    case "StructDecl":
+    case "EnumDecl":
+    case "TraitDecl":
+    case "ConstDecl":
+    case "ExternDecl":
+      return item.nameSpan;
+    default:
+      return undefined;
+  }
+}
+
 function singleFileItemName(item: Item): string | undefined {
   switch (item.kind) {
     case "FnDecl":
@@ -192,6 +216,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // the dropped table so a use is the ordinary undefined-name error
     // naming the variant.
     const features = enabledFeatures(opts?.build);
+    const target = buildTarget(opts?.build);
     const cfgDropped = new Map<string, string>();
     let fileRefused = false;
     const unmetContractNames: string[] = [];
@@ -217,6 +242,13 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
         if (name !== undefined) cfgDropped.set(name, note);
       }
     } else {
+      // The target-arm coverage law (E0239), the single-file twin of the
+      // project driver's pass: one file is one module, so the same groups
+      // answer — a name armed with `cfg(target(…))` declarations keeps at
+      // least one surviving arm or an unconditional fallback, or the build
+      // refuses by name.
+      const armed = new Map<string, { span: Span; targets: string[] }>();
+      const keptNames = new Set<string>();
       for (const item of parsed.module.items) {
         if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
           const target = item.targetType.kind === "NamedType" ? item.targetType.name : undefined;
@@ -224,7 +256,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           // dropped variant of the whole block, and every method it carries
           // joins the dropped table (keyed `T.m`) before the block
           // disappears.
-          const implVariant = firstFailingCfg(item.attributes, features);
+          const implVariant = firstFailingCfg(item.attributes, features, target);
           if (implVariant !== undefined) {
             if (target !== undefined) {
               for (const method of item.methods) {
@@ -237,8 +269,8 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           // the variant of `Type.method`.
           const keptMethods: FnDecl[] = [];
           for (const method of item.methods) {
-            if (!attributesSelect(method.attributes, features)) {
-              const variant = firstFailingCfg(method.attributes, features);
+            if (!attributesSelect(method.attributes, features, target)) {
+              const variant = firstFailingCfg(method.attributes, features, target);
               if (variant !== undefined && target !== undefined) {
                 cfgDropped.set(`${target}.${method.name}`, variant);
               }
@@ -250,13 +282,39 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           selectedItems.push(item);
           continue;
         }
-        if (!attributesSelect(item.attributes, features)) {
-          const variant = firstFailingCfg(item.attributes, features);
+        if (!attributesSelect(item.attributes, features, target)) {
+          const variant = firstFailingCfg(item.attributes, features, target);
           const name = singleFileItemName(item);
           if (variant !== undefined && name !== undefined) cfgDropped.set(name, variant);
+          const droppedArms = targetArmsOf(item.attributes);
+          if (droppedArms.length > 0 && name !== undefined) {
+            const entry = armed.get(name) ?? { span: singleFileItemSpan(item) ?? item.span, targets: [] };
+            entry.targets = [...new Set([...entry.targets, ...droppedArms])];
+            armed.set(name, entry);
+          }
           continue;
         }
+        const keptArms = targetArmsOf(item.attributes);
+        const keptName = singleFileItemName(item);
+        if (keptName !== undefined) {
+          if (keptArms.length > 0) {
+            const entry = armed.get(keptName) ?? { span: singleFileItemSpan(item) ?? item.span, targets: [] };
+            entry.targets = [...new Set([...entry.targets, ...keptArms])];
+            armed.set(keptName, entry);
+          }
+          keptNames.add(keptName);
+        }
         selectedItems.push(item);
+      }
+      for (const [name, entry] of armed) {
+        if (keptNames.has(name)) continue;
+        parsed.diagnostics.push(
+          makeError(
+            `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${target}' — add an unconditional fallback declaration, or an arm for target '${target}' (the manifest's [host].target names the build's target)`,
+            entry.span,
+            "E0239",
+          ),
+        );
       }
       parsed.module.items = selectedItems;
     }
@@ -1406,8 +1464,8 @@ export type { RecordedCall, WebglTranscript, WebglContext, WebglContextMaker } f
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
-export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting } from "./capabilities.js";
+export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, BUILD_TARGETS, DEFAULT_BUILD_TARGET, isBuildTargetName, buildTarget, buildTargetPolicyName, BUILD_TARGET_POLICY_PREFIX, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting, BuildTargetName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";

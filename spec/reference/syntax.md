@@ -144,6 +144,8 @@ any of the three surfaces.
 | imports — a multi-file program, qualified access and cross-module sugar | `import "vector";` `import "x" as y;` | `tests/syntax/imports.rho` |
 | the std dependency — an import the host registers without a manifest | `import "std/json";` | `tests/syntax/imports-std.rho` |
 | pub — the item notation that marks a module's surface | `pub fn f()` `pub struct S` | `tests/syntax/pub.rho` |
+| use — the dotted module binding and its alias | `use graphics.linalg.transform as xf;` `use std.json;` | `tests/syntax/use-path-alias.rho` |
+| cfg target — the conditional compilation that selects by the build's target | `#[cfg(target(node))]` `#[cfg(not(target(node)))]` | `tests/syntax/cfg-target.rho` |
 
 ## Printing
 

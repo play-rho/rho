@@ -40,6 +40,7 @@ import { idxconv } from "./claims/idxconv.mjs";
 import { variadics } from "./claims/variadics.mjs";
 import { genmethods } from "./claims/genmethods.mjs";
 import { panichook } from "./claims/panichook.mjs";
+import { aliastgt } from "./claims/aliastgt.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
 // and the host — this probe, exactly like the CLI — registers the builtin
@@ -106,5 +107,6 @@ export const P = [
   ...variadics,
   ...genmethods,
   ...panichook,
+  ...aliastgt,
 ];
 

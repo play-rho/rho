@@ -222,7 +222,7 @@ describe("project dependencies: resolution", () => {
         "/proj/vendor/geom/vec.rho": VEC_SOURCE,
       },
       GEOM_SCOPES,
-      "import 'geom/vec' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'; an import must resolve to exactly one module",
+      "import 'geom/vec' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'; a module binding must resolve to exactly one module",
     );
   });
 

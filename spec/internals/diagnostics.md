@@ -68,13 +68,16 @@ The allocation policy:
   array length `[f32; T.CAP]` read the binding the impl makes), E0237 the
   impl-ownership and extension-method families (an inherent impl outside the
   type's own module, a trait impl in a third module, an ext header that fixes
-  a type parameter, an ext method shadowing the type's own), and E0238
-  the host surface's wasi-tier gate (the manifest's `[host] wasi` key names
-  the WASI preview1 tiers the build's host offers, and every need whose tier
-  the setting withholds — a `print` under `none`, an fs-tier extern
-  declaration under `streams`, a status-returning `main`'s `proc_exit`
-  wrapper under `none` — refuses at its site, naming the setting), and the
-  next checker family takes the next number after the highest allocated one (the
+  a type parameter, an ext method shadowing the type's own), E0238 the host
+  surface's wasi-tier gate (the manifest's `[host] wasi` key names the WASI
+  preview1 tiers the build's host offers, and every need whose tier the
+  setting withholds — a `print` under `none`, an fs-tier extern declaration
+  under `streams`, a status-returning `main`'s `proc_exit` wrapper under
+  `none` — refuses at its site, naming the setting), and E0239 the target-arm
+  coverage family (a name whose every declaration is target-selected keeps no
+  arm under this build's target and no unconditional fallback — the build
+  refuses by name)), and the next checker family takes the next number after
+  the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
 - Rule for extension: a new rule takes a new family code (the next free number of
@@ -146,6 +149,7 @@ The allocation policy:
 | `E0236` | type checker | associated types and consts | an impl that does not answer its trait's associated members exactly: a member the trait declares (`type Item;`, `const CAP: i32;`) left unbound, a binding naming a member the trait does not declare, one member bound twice, an associated const declared over a non-integer type, or an associated binding carried in an impl that declares no trait — the projection (`T.Item`, `Self.Item`, the fixed-array length `[f32; T.CAP]`) reads the binding the impl makes, so the omission refuses at the impl with the binding spelling named |
 | `E0237` | type checker | impl ownership & extension methods | the impl-ownership and ext-header laws: an inherent impl written outside the type's own module, a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — `ext[T] List[T]` — a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare |
 | `E0238` | type checker | the host surface's wasi-tier gate | a use or declaration whose WASI tier the build's `[host] wasi` setting withholds: `print`/`println`/`eprint`/`eprintln` and `readLine` lower to the streams tier (the `fd_write`/`fd_read` imports), a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration is the import need itself — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs; the refusal names the setting and the raise-to spellings (`none | streams | fs | full`, the default `full` offering every tier) |
+| `E0239` | project driver | target arm coverage | a name whose declarations all carry a `cfg(target(…))` selection keeps no arm under this build's target (the manifest's `[host].target` names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target) |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

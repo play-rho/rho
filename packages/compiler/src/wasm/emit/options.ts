@@ -503,6 +503,19 @@ export interface EmitOptions {
    */
   define?: Record<string, string>;
   /**
+   * The build's target (the manifest's `[host].target`; default `"wasm"`):
+   * the plain engine target, or one of the JS hosts (`browser`, `node`) the
+   * `#[cfg(target(…))]` arms select against. The selection itself is the
+   * check stage's work (the driver reads the same option); the emitter's
+   * part is the record: a SPELLED target writes its build-policy name
+   * (`target-browser`) into the `rho_abi` section's capability list, so
+   * every host that reads the module sees which arm of every target group
+   * compiled. The default target records nothing — a build that names no
+   * `[host].target` stays byte-identical to the shape before the vocabulary
+   * existed. Unknown names are a compile error naming the known set.
+   */
+  target?: string;
+  /**
    * The build's host surface, spelled as the manifest's `[host]` table
    * (`host = { wasi: "none" }` is `[host] wasi = "none"`). Today one key:
    * `wasi` — the WASI preview1 tiers the module's host offers, one of

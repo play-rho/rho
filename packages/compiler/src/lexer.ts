@@ -152,18 +152,19 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = Object.assign(
     dyn: "Dyn",
     extern: "Extern",
     defer: "Defer",
+    // The module-binding declaration's dotted-path spelling (`use a.b.c as
+    // x;` — the quoted `import`'s twin), wired at item position like `import`.
+    use: "Use",
     // Reserved, not yet wired: one keyword per roadmap construct the tree
     // has not grown yet, each carried by the lexer so the word cannot
     // drift into use as an identifier before its construct lands — the
     // parser refuses every other position with the reserved-word message
     // naming the pin. `derive` pins the future `#[derive]` attribute (the
     // spelling that will pin a synthesized impl — `Eq`, `Cmp`, `Show`, the
-    // json pair — to its type); `use` the future `use` declaration binding
-    // a module path to an alias; `ext` the future `ext` extension impl
+    // json pair — to its type); `ext` the future `ext` extension impl
     // (methods added to a type another module owns); `async` and `await`
     // the future asynchronous-call forms.
     derive: "Derive",
-    use: "Use",
     ext: "Ext",
     async: "Async",
     await: "Await",

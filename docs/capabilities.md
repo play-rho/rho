@@ -162,13 +162,13 @@ declaring the package.
 - The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.
 - The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `env`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.
 - The WASI seam tiers (`wasi-streams`, `wasi-fs`) are preview1's two function sets declared in exactly two std units — fd 0/1/2 (`fd_read`, `fd_write`) in std/stream, the `path_*` file functions and the remaining `fd_*` in std/fs — the host surface the manifest's `[host] wasi` tiers name (`none | streams | fs | full`; absent is `full`). The setting is enforced, not advisory: the print family and `readLine` refuse under `none` at their call sites, a status-returning `main` refuses (its `_start` wrapper imports `proc_exit`; a unit main imports nothing), and an extern declaration whose tier the setting withholds refuses at the declaration (E0238, each naming the setting) — a `none` build instantiates from the empty import object. Hosts bind them per tier: wasmtime natively (a preopen is the fs tier's root), `rho run` over the process's stdio and working directory, the browser shims per page. A host binding neither function of the fs tier refuses the module at instantiate with `RhoFsUnavailable` — the named refusal names the module's fs functions and the cure (bind a shim over `wasi_snapshot_preview1`) — so an fs-tier program under a host with no file system fails with its reason, never a bare missing-import trap; the shared loader (`@play-rho/runtime`'s `instantiateModule`) applies the same gate. The recording follows the imports, not the setting: print's `fd_write` alone records `wasi-streams`, a std/fs call records both tiers, a `none` build records none.
-- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
+- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The same law selects by the build's TARGET: `#[cfg(target(browser))]` / `#[cfg(target(node))]` / `#[cfg(target(wasm))]` (and the `not` twins) select by the manifest's `[host].target`, with the fallback law — a target-armed name keeps an arm under the build's target or the build refuses by name (E0239, `target-arm-coverage`). The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
 
 ## The build policies
 
 The section's capability list also carries the *build-policy names* —
 not needs but decisions stated about the build itself, appended after
-the host groups. Four exist today:
+the host groups. Seven exist today:
 
 - `allow-leaks` — the build opted out of the hosts' exit-time
   live-objects check (`[build] allow-leaks = true`); a conforming host
@@ -193,11 +193,22 @@ the host groups. Four exist today:
   wire is their flat expansion. A host that does not implement the
   flat wire refuses a module carrying the name — calling the flat
   wire with the heap convention corrupts the crossing.
+- `target-wasm` / `target-browser` / `target-node` — the manifest named
+  the build target (`[host] target = "browser"`), and the
+  conditional-compilation grammar's `#[cfg(target(…))]` arms were
+  selected against it: this is the record of WHICH ARM BUILT, read
+  straight off the section (the selection law above; the language law
+  is spec/reference/modules.md's conditional compilation section). The
+  default target (`wasm`) records nothing — a build that names no
+  `[host].target` stays byte-identical to the shape before the
+  vocabulary existed.
 
 The first two are the manifest's decisions; the third rides the
 source's own `optional` spelling on an extern declaration; the
-fourth is the manifest's `[abi]` table. The section records all
-four so every host that runs the module sees them.
+fourth is the manifest's `[abi]` table; the target names are the
+manifest's `[host]` table. The section records all of them so every
+host that runs the module sees them — which checks it may skip, which
+wire it must speak, and which arm of every target group compiled.
 
 ## The engines
 

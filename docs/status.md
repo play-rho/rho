@@ -1319,3 +1319,20 @@ registry disagree, so the page cannot drift from the probes.
 ## stderror
 
 - `stderror/context-chain-three-hops`
+
+## usetgt
+
+- `usetgt/alias-three-deep`
+- `usetgt/plain-form-binds-stem`
+- `usetgt/directory-module`
+- `usetgt/alias-file-local`
+
+## cfgt
+
+- `cfgt/node-arm-under-node`
+- `cfgt/complement-arm-under-default`
+- `cfgt/browser-arm-under-browser`
+- `cfgt/wasm-arm-under-wasm`
+- `cfgt/aliased-use-target-arm`
+- `cfgt/no-arm-refuses-by-name`
+- `cfgt/fallback-closes-the-group`

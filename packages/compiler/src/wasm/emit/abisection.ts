@@ -17,7 +17,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, CANONICAL_FLAT_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import type { EmitOptions } from "./options.js";
 
@@ -397,6 +397,14 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // functions the loader MAY bind through the `rho_optional` table, and a
   // reduced host is a supported shape, not a load failure.
   if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
+  // The spelled target states its own policy: the target the cfg(target(…))
+  // arms were selected against, read off the section (`target-browser`). The
+  // default target records nothing — a build that names no [host].target
+  // stays byte-identical to the pre-vocabulary shape.
+  if (opts?.target !== undefined) {
+    buildTarget({ target: opts.target }); // validates, naming the known set
+    policies.push(buildTargetPolicyName(opts.target));
+  }
   const capabilities = recordedCapabilities(
     recordedFeatures,
     [

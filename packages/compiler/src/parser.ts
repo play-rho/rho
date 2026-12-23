@@ -29,6 +29,7 @@ import {
   IfExpr,
   ImplDecl,
   ImportDecl,
+  UseDecl,
   IntLitExpr,
   InterpFormatSpec,
   StringLitExpr,
@@ -71,6 +72,7 @@ import {
   RECOVERY_NAME,
 } from "./ast.js";
 import { WASM_FEATURES } from "./features.js";
+import { BUILD_TARGETS } from "./capabilities.js";
 import {
   Token,
   TokenKind,
@@ -137,6 +139,7 @@ const ITEM_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Enum",
   "Pub",
   "Import",
+  "Use",
   "Const",
   "Trait",
   "Impl",
@@ -210,7 +213,7 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
  */
 const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: string; example: string }> = new Map([
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
-  ["Use", { word: "use", pin: "a future 'use' path alias", what: "'use' declaration", example: "uses" }],
+  ["Ext", { word: "ext", pin: "a future 'ext' extension impl", what: "'ext' impl form", example: "extras" }],
   ["Async", { word: "async", pin: "a future 'async fn' declaration", what: "'async fn' form", example: "asyncTask" }],
   ["Await", { word: "await", pin: "a future 'await' expression", what: "'await' expression", example: "awaited" }],
 ]);
@@ -555,6 +558,10 @@ class Parser {
    * - `#[cfg(name)]` / `#[cfg(not(name))]` on an item: the item is one
    *   variant of its name, compiled only under the builds whose features the
    *   predicate selects;
+   * - `#[cfg(target(name))]` / `#[cfg(not(target(name)))]`: the same variant
+   *   law over the build's TARGET — `wasm` (the plain engine target, the
+   *   default), `browser` and `node` — as the manifest's `[host].target`
+   *   names it;
    * - `#[requires(name)]` on an item: the item's own contract, the loud
    *   spelling a bare cfg hides;
    * - `#![requires(name)]` at the top of a module: the module-level contract
@@ -565,12 +572,14 @@ class Parser {
    * - `#[export("jsName")]`: the same mark with a JS-facing rename for the
    *   function export.
    *
-   * cfg/requires carry one of the build's wasm feature names. Anything else
-   * — an unknown attribute word, a missing name, an unknown capability name,
-   * `requires(not(..))` — is a pointed E0100 naming the supported set. A
-   * hyphenated feature name (`relaxed-simd`) reads as one name: identifiers
-   * carry no `-` anywhere else in the grammar, so the join inside the
-   * parentheses is unambiguous.
+   * cfg carries one of the build's wasm feature names, or one of the build's
+   * target names spelled `target(name)`; requires carries a feature name.
+   * Anything else — an unknown attribute word, a missing name, an unknown
+   * capability or target name, `requires(not(..))`, `target(...)` inside
+   * `requires` — is a pointed E0100 naming the supported set. A hyphenated
+   * feature name (`relaxed-simd`) reads as one name: identifiers carry no
+   * `-` anywhere else in the grammar, so the join inside the parentheses is
+   * unambiguous.
    */
   private parseAttribute(allowBang: boolean): Attribute | undefined {
     const startTok = this.advance(); // the '#'
@@ -602,7 +611,7 @@ class Parser {
     const word = attrTok.text;
     if (word !== "cfg" && word !== "requires" && word !== "export") {
       this.error(
-        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export("jsName")] on an item, #![requires(name)] at the top of a module`,
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export] and #[export("jsName")] on an item, #![requires(name)] at the top of a module`,
         attrTok.span,
       );
       this.syncPastAttribute();
@@ -649,7 +658,7 @@ class Parser {
         span,
       };
     }
-    if (!this.expect("LParen", "'(' and a capability name — for example #[cfg(simd)] or #[requires(threads)]")) {
+    if (!this.expect("LParen", "'(' and a capability name — for example #[cfg(simd)], #[cfg(target(browser))] or #[requires(threads)]")) {
       this.syncPastAttribute();
       return undefined;
     }
@@ -668,7 +677,29 @@ class Parser {
       this.syncPastAttribute();
       return undefined;
     }
-    const nameTok = this.expect("Ident", `a capability name — the build's feature set: ${WASM_FEATURES.join(", ")}`);
+    // The target selection: `cfg(target(name))` — and its negative twin
+    // `cfg(not(target(name)))` — reads `target` as the predicate's word, the
+    // way `not` reads as the negation's. A feature name cannot collide (no
+    // tier is named `target`), so the spelling is unambiguous.
+    let isTarget = false;
+    if (word === "cfg" && this.at("Ident") && this.peek().text === "target" && this.peek(1).kind === "LParen") {
+      isTarget = true;
+      this.advance(); // 'target'
+      this.advance(); // '('
+    } else if (word === "requires" && this.at("Ident") && this.peek().text === "target") {
+      this.error(
+        "requires carries a plain capability name — a target is cfg's selection: #[cfg(target(browser))] compiles the item only under that target",
+        this.peek().span,
+      );
+      this.syncPastAttribute();
+      return undefined;
+    }
+    const nameTok = this.expect(
+      "Ident",
+      isTarget
+        ? `a target name — the build's targets: ${BUILD_TARGETS.join(", ")} (the manifest's [host].target names which one this build compiles for)`
+        : `a capability name — the build's feature set: ${WASM_FEATURES.join(", ")}`,
+    );
     if (nameTok === undefined) {
       this.syncPastAttribute();
       return undefined;
@@ -676,24 +707,42 @@ class Parser {
     let name = nameTok.text;
     let nameEnd = nameTok.span;
     // `relaxed-simd`, `tail-call`: the hyphen-joined spellings read as one
-    // capability name here (an identifier cannot carry '-' elsewhere).
+    // capability name here (an identifier cannot carry '-' elsewhere). A
+    // target name never carries one, so a hyphen there fails the same
+    // validation every other unknown name does.
     while (this.at("Minus") && this.peek(1).kind === "Ident") {
       this.advance(); // '-'
       const part = this.advance();
       name = `${name}-${part.text}`;
       nameEnd = part.span;
     }
-    if (!(WASM_FEATURES as readonly string[]).includes(name)) {
+    if (isTarget) {
+      if (!(BUILD_TARGETS as readonly string[]).includes(name)) {
+        this.error(
+          `unknown target name '${name}' — the conditional-compilation targets are the build's targets: ${BUILD_TARGETS.join(", ")}; the manifest's [host].target names which one this build compiles for`,
+          mergeSpans(nameTok.span, nameEnd),
+        );
+      }
+    } else if (!(WASM_FEATURES as readonly string[]).includes(name)) {
       this.error(
         `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}`,
         mergeSpans(nameTok.span, nameEnd),
       );
     }
     this.expect("RParen", "')' after the capability name");
+    if (isTarget) this.expect("RParen", "')' closing target(...)");
     if (negated) this.expect("RParen", "')' closing cfg(not(...))");
     const rbracket = this.expect("RBracket", "']' closing the attribute");
     const span = mergeSpans(startTok.span, rbracket?.span ?? nameEnd);
-    return { kind: "Attribute", attr: word as Attribute["attr"], negated, name, nameSpan: nameTok.span, span };
+    return {
+      kind: "Attribute",
+      attr: word as Attribute["attr"],
+      negated,
+      ...(isTarget ? { isTarget: true } : {}),
+      name,
+      nameSpan: nameTok.span,
+      span,
+    };
   }
 
   /**
@@ -774,6 +823,9 @@ class Parser {
     if (kind === "Import" && !isPub) {
       return this.parseImportDecl(attributes);
     }
+    if (kind === "Use" && !isPub) {
+      return this.parseUseDecl(attributes);
+    }
     if (kind === "Const") {
       return this.parseConstDecl(isPub, startTok.span, attributes);
     }
@@ -798,7 +850,7 @@ class Parser {
       return undefined;
     }
     this.error(
-      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'const', or 'extern'), found ${this.tokenDesc(got)}`,
+      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'use', 'const', or 'extern'), found ${this.tokenDesc(got)}`,
       got.span,
     );
     this.synchronizeItem();
@@ -891,6 +943,68 @@ class Parser {
     const semi = this.expect("Semi", "';'");
     const end = semi ? semi.span : this.prev().span;
     const decl: ImportDecl = { kind: "ImportDecl", path, span: mergeSpans(start, end) };
+    if (attributes.length > 0) decl.attributes = attributes;
+    if (alias !== undefined && aliasSpan !== undefined) {
+      decl.alias = alias;
+      decl.aliasSpan = aliasSpan;
+    }
+    return decl;
+  }
+
+  /**
+   * `use a.b.c as x;` — the module binding's dotted-path spelling, the
+   * quoted `import`'s twin: the dot-separated segments read as the slash
+   * path's (`a.b.c` names what `import "a/b/c"` names) and the alias binds
+   * the module at file scope under the same laws — per-file name, reserved
+   * and collision checks, qualified use. The alias is optional: the plain
+   * form binds the last segment's name. Attributes ride the declaration
+   * like an import's (`#[cfg(target(node))] use std.fs as fs;`), and `pub`
+   * is refused the same way — a module binding is an import, never an
+   * export. One segment at least; `use` with no path is the E0100 at the
+   * first token the path expectation names.
+   */
+  private parseUseDecl(attributes: Attribute[]): UseDecl {
+    const start = this.advance().span; // 'use'
+
+    const segments: string[] = [];
+    const segmentSpans: Span[] = [];
+    const nameTok = this.expect("Ident", "the path's first segment after 'use' — a dotted module path, for example use graphics.linalg.transform as xf");
+    if (nameTok !== undefined) {
+      segments.push(nameTok.text);
+      segmentSpans.push(nameTok.span);
+      while (this.at("Dot")) {
+        this.advance(); // '.'
+        const part = this.expect("Ident", "a segment after the dot — the path is dot-separated module names (use a.b.c as x)");
+        if (part === undefined) break;
+        segments.push(part.text);
+        segmentSpans.push(part.span);
+      }
+    }
+
+    // The optional `as IDENT`, the quoted import's law verbatim: any token
+    // that is not an identifier refuses at the same position without a
+    // cascade (the semicolon expectation below reuses the offending token).
+    let alias: string | undefined;
+    let aliasSpan: Span | undefined;
+    if (this.eat("As")) {
+      const aliasTok = this.expect(
+        "Ident",
+        "an identifier after 'as' — the alias names the module in this file (for example use graphics.linalg.transform as xf)",
+      );
+      if (aliasTok !== undefined) {
+        alias = aliasTok.text;
+        aliasSpan = aliasTok.span;
+      }
+    }
+
+    const semi = this.expect("Semi", "';'");
+    const end = semi ? semi.span : segments.length > 0 ? segmentSpans[segmentSpans.length - 1]! : this.prev().span;
+    const decl: UseDecl = {
+      kind: "UseDecl",
+      segments,
+      segmentSpans,
+      span: mergeSpans(start, end),
+    };
     if (attributes.length > 0) decl.attributes = attributes;
     if (alias !== undefined && aliasSpan !== undefined) {
       decl.alias = alias;

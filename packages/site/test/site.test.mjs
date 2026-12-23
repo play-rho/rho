@@ -2662,12 +2662,16 @@ describe("built website", () => {
     // carries its generated body plus its complete highlighted source
     // (the toml landing's composite measured 526.28; the IO landing's
     // stream and fs units joined, the SPSC ring landing grew parallel's
-    // chunk 12.92 to 18.50, and the ordered-map landing's std/omap chunk
-    // joined at 16.31 — the union measures 585.92). The library modules'
-    // sources ship in their own per-package chunks beside these. Raise
-    // when the library's docs or sources grow.
+    // chunk 12.92 to 18.50, the ordered-map landing's std/omap chunk
+    // joined at 16.31, and the std-side doc landings after the 592
+    // record — the implementations listing, the byte-surface rows, the
+    // Show reference — grew the generated bodies: the union measures
+    // 603.69 on master's own tip; the path-aliases/targets lane adds no
+    // std unit). The library modules' sources ship in their own
+    // per-package chunks beside these. Raise when the library's docs or
+    // sources grow.
     assert.ok(
-      unitChunkTotal < 592,
+      unitChunkTotal < 604,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2698,12 +2702,11 @@ describe("built website", () => {
       // landing moved its cells onto Slot/Cell, growing the highlighted
       // source the chunk carries (measures 23.01).
       ["regex", 24],
-      // math: the integer-scalar family with its clamp/abs/round law docs
-      // plus divFloor's floor-division docs (measures 29.18 — the helper
-      // census gave the floor division one home with its own example,
-      // growing both the generated body and the highlighted source this
-      // chunk carries).
-      ["math", 31],
+      // math: the integer-scalar family with its clamp/abs/round law docs,
+      // divFloor's floor-division docs and the implementations listing's
+      // per-impl rows (the listing era's generated body measures 41.19 on
+      // master's own tip — the ceiling's 31 predates the listing).
+      ["math", 42],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,
@@ -2843,9 +2846,13 @@ describe("built website", () => {
     // union over the same base), and the generic-methods surface joins
     // beside them (checker/genmethods.ts, the probe-first method dispatch,
     // the partial-impl and ext collectors, the generic-fn-value
-    // materialization — 343.00 on the generic-methods union); 348 records
-    // the composite with all four movers.
-    assert.ok(gzipKb("compiler") < 348, "compiler.js grew past its budget");
+    // materialization — 343.00 on the generic-methods union. The
+    // path-aliases/targets landing's surfaces join last (the dotted-use
+    // parser and printer, the driver's target-arm selection and its
+    // coverage refusal, the target vocabulary and its manifest plumbing —
+    // 349.24 on the item-69 union); 352 records the composite with all
+    // five movers.
+    assert.ok(gzipKb("compiler") < 352, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

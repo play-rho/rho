@@ -30,7 +30,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isWasiSettingName, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
+import { BUILD_TARGETS, isWasiSettingName, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
 import type { ProjectDependency, WasiSetting } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml, TomlValue } from "./toml.js";
@@ -252,20 +252,33 @@ export interface BuildConfig {
 
 /**
  * The `[host]` section of rho.toml: the host surface the project's builds
- * name. Today one key — `wasi`, the WASI preview1 tiers the module's host
- * offers, spelled `"none" | "streams" | "fs" | "full"`. The compiler
- * enforces the named surface at every need (the E0236 gate): `print` and
+ * name. Two keys. `wasi`, the WASI preview1 tiers the module's host
+ * offers, spelled `"none" | "streams" | "fs" | "full"` — the compiler
+ * enforces the named surface at every need (the E0238 gate): `print` and
  * `readLine` need the streams tier, a status-returning `main`'s `_start`
  * wrapper imports `proc_exit` (the same tier), and std/fs's file functions
  * need the fs tier — a need the setting withholds refuses at its site,
  * naming the setting, and a module built under `none` instantiates from
  * the empty import object. Absent (the whole table or the key): `"full"` —
  * the surface every build offered before the key existed, so no build
- * changes shape or bytes.
+ * changes shape or bytes. `target`, the build target the
+ * conditional-compilation grammar's `#[cfg(target(…))]` arms select
+ * against, and the name the built module's `rho_abi` section records (the
+ * `target-<name>` build policy, so every host reading the module sees which
+ * arm of every target group compiled; the default records nothing, keeping
+ * a build that names no target byte-identical to the shape before the
+ * vocabulary existed).
  */
 export interface HostConfig {
   /** The WASI preview1 tiers the build's host offers (`"none" | "streams" | "fs" | "full"`; absent = `"full"`). */
   wasi?: WasiSetting;
+  /**
+   * The build target: `"wasm"` (the plain engine target — every conforming
+   * wasm host, wasmtime its reference engine; the default), `"browser"` or
+   * `"node"` (the two JS hosts). The spelled name is exact: an unknown name
+   * is a hard manifest error naming the three the vocabulary carries.
+   */
+  target?: string;
 }
 
 /**
@@ -358,8 +371,12 @@ export interface Manifest {
   web: WebConfig;
   /**
    * The resolved `[host]` section: the host surface the project's builds
-   * name. `{}` when the table is absent — every key keeps its default
-   * (`wasi`: `"full"`).
+   * name — `wasi`, the WASI tiers the host offers (default `"full"`), and
+   * `target`, the build target the conditional-compilation grammar's
+   * `#[cfg(target(…))]` arms select against (`"wasm"`, the plain engine
+   * target, is the default when the table is absent or names none;
+   * `"browser"` and `"node"` are the JS hosts). `{}` when the table is
+   * absent — every key keeps its default.
    */
   host: HostConfig;
   /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
@@ -528,14 +545,18 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
-  // The `[host]` table: the host surface the project's builds name. Today
-  // one key — `wasi`, the WASI preview1 tiers the module's host offers
-  // ("none" | "streams" | "fs" | "full"; absent = "full"). The compiler
+  // The `[host]` table: the host surface the project's builds name. Two
+  // keys. `wasi` — the WASI preview1 tiers the module's host offers
+  // ("none" | "streams" | "fs" | "full"; absent = "full"): the compiler
   // enforces the named surface at every need (a print under "none", an
   // fs-tier declaration under "streams" refuse at their sites, naming the
   // setting), and the module's rho_abi section records the tiers the
   // import section carries either way — the setting names the surface, the
-  // recording states what the module itself needs.
+  // recording states what the module itself needs. `target` — the build
+  // target the `#[cfg(target(…))]` arms select against and the name the
+  // module's `rho_abi` section records; the spelled name is exact, anything
+  // outside the compiler's target vocabulary a hard error naming the known
+  // set, the way every other key's value law is.
   let host: HostConfig = {};
   if (root["host"] !== undefined) {
     const hostTable = root["host"];
@@ -551,9 +572,21 @@ export function loadManifest(filePath: string): Manifest {
           );
         }
         host.wasi = value;
+      } else if (key === "target") {
+        if (typeof value !== "string") {
+          throw new ManifestError(
+            `${disp(filePath)}: '[host] target' must be a quoted string, found ${typeName(value)}`,
+          );
+        }
+        if (!(BUILD_TARGETS as readonly string[]).includes(value)) {
+          throw new ManifestError(
+            `${disp(filePath)}: unknown '[host] target' '${value}' — the build targets are: ${BUILD_TARGETS.join(", ")}`,
+          );
+        }
+        host.target = value;
       } else {
         throw new ManifestError(
-          `${disp(filePath)}: unknown '[host]' key '${key}' — known keys: wasi`,
+          `${disp(filePath)}: unknown '[host]' key '${key}' — known keys: wasi, target`,
         );
       }
     }

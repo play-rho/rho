@@ -182,6 +182,8 @@ describe("tree-sitter rho lockstep", () => {
       ["extern and const", 'extern "rho_clock" fn monotonicMs() -> f64;\nconst MAX_RETRY: i32 = 3;\nfn f() -> i32 {\n  MAX_RETRY\n}\n'],
       ["aggregate constants — literals, nesting and constant expressions", 'struct Range {\n  lo: i32,\n  hi: i32,\n}\nconst TABLE: Array[i32] = [1, 2, 3];\nconst SPAN: Range = Range { lo: 1, hi: 2 };\nconst PAIR: (i32, string) = (7, "tup");\nconst BASE: i32 = 21;\nconst TWICE: i32 = BASE * 2;\nfn f() -> i32 {\n  SPAN.lo + PAIR.0 + TWICE\n}\n'],
       ["aliased import", 'import "std/hex" as hx;\nfn f() -> i32 {\n  hx.encode(Bytes.new(), false).len()\n}\n'],
+      ["dotted use alias", 'use graphics.linalg.transform as xf;\nuse std.json;\nfn f() -> i32 {\n  xf.compose(1)\n}\n'],
+      ["cfg target arms", '#[cfg(target(browser))]\nfn shim() -> i32 { 1 }\n#[cfg(not(target(browser)))]\nfn shim() -> i32 { 2 }\n#[cfg(target(node))]\nfn files() -> i32 { 3 }\nfn f() -> i32 {\n  shim() + files()\n}\n'],
       ["or and range patterns with guards", 'fn f(n: i32) -> string {\n  match n {\n    1 | 2 => "low",\n    3..=9 => "mid",\n    _ if n > 100 => "big",\n    _ => "other",\n  }\n}\n'],
       ["slices and for with index", 'fn f(v: Slice[i32]) -> i32 {\n  let s = v[1..3];\n  for i, x in s {\n    if x < 0 {\n      return i;\n    }\n  }\n  -1\n}\n'],
       ["mut self receiver and default parameter", 'struct C {\n  n: i32,\n}\nimpl C {\n  pub fn bump(mut self, by: i32 = 1) -> C {\n    C { n: self.n + by }\n  }\n}\n'],

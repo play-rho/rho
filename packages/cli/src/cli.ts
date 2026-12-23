@@ -1282,6 +1282,7 @@ function activeBuildBase(
 function resolveBuildOptions(
   manifestBuild: BuildConfig | undefined,
   overrides: BuildFlagOverrides,
+  hostTarget?: string,
 ): EmitOptions {
   const base = manifestBuild ?? DEFAULT_BUILD;
   const initialPages = overrides.initialPages ?? base.initialPages;
@@ -1322,6 +1323,9 @@ function resolveBuildOptions(
     ...(define !== undefined ? { define } : {}),
     ...(overrides.buildId !== undefined ? { buildId: overrides.buildId } : {}),
     ...(overrides.sourcemap !== undefined ? { sourcemap: overrides.sourcemap } : {}),
+    // The [host].target: the cfg(target(…)) arms' selection input, and the
+    // name the module's rho_abi section records (the target-<name> policy).
+    ...(hostTarget !== undefined ? { target: hostTarget } : {}),
   };
 }
 
@@ -5055,7 +5059,7 @@ async function runCommand(): Promise<void> {
       // profile's keys over it (build defaults to release) or the selected
       // profile's (--profile). Flags still override either layer below.
       const base = activeBuildBase(manifest, values, flags, { name: "build" });
-      buildOpts = resolveBuildOptions(base, overrides);
+      buildOpts = resolveBuildOptions(base, overrides, manifest?.host.target);
       // The output spelling, decided BEFORE the compile: the source map's
       // section URL is baked into the module (the map file's name beside
       // the artifact), and the artifact pair's identity must not depend on
@@ -5072,9 +5076,6 @@ async function runCommand(): Promise<void> {
           console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
           process.exit(1);
         }
-        buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
-      }
-      if (buildOpts.sourcemap !== undefined) {
         buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
       }
       if (reportValue !== undefined) {
@@ -5194,7 +5195,7 @@ async function runCommand(): Promise<void> {
       let fileManifestWasmOpt: boolean | undefined;
       if (fileManifest !== undefined) {
         const base = activeBuildBase(fileManifest, values, flags, { name: "build", fileMode: resolve(process.cwd(), input) });
-        buildOpts = resolveBuildOptions(base, overrides);
+        buildOpts = resolveBuildOptions(base, overrides, fileManifest?.host.target);
         fileManifestWasmOpt = base.wasmOpt;
         buildScopes = compilerScopes(fileManifest);
       } else {
@@ -5584,7 +5585,7 @@ async function runCommand(): Promise<void> {
       // Project mode: run defaults to the dev profile when the manifest
       // defines one (item 53), --profile selects explicitly, --debug is the
       // one-off flag over either.
-      const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values, flags, { name: "run" }), overrides);
+      const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values, flags, { name: "run" }), overrides, manifest?.host.target);
       leakCheckActive = baseOpts.allowLeaks !== true;
       // --report instruments the counters; --leak-report turns the
       // allocation log on for the run's own build — the run owns its shape,
@@ -5651,7 +5652,7 @@ async function runCommand(): Promise<void> {
       let runScopes: ProjectScope[];
       if (fileManifest !== undefined) {
         const base = activeBuildBase(fileManifest, values, flags, { name: "run", fileMode: resolve(process.cwd(), input) });
-        baseOpts = resolveBuildOptions(base, overrides);
+        baseOpts = resolveBuildOptions(base, overrides, fileManifest?.host.target);
         runScopes = compilerScopes(fileManifest);
       } else {
         baseOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "run" }), overrides);
@@ -6201,6 +6202,7 @@ async function runCommand(): Promise<void> {
       const resolvedTestBuild = resolveBuildOptions(
         activeBuildBase(manifest, values, flags, fileModeNote !== undefined ? { name: "test", fileMode: fileModeNote } : { name: "test" }),
         overrides,
+        manifest?.host.target,
       );
       // The `[host]` table rides the group's compile options: the wasi
       // setting gates each test file's WASI needs at their sites, the same
@@ -6485,6 +6487,7 @@ async function runCommand(): Promise<void> {
           fileModeNote !== undefined ? { name: "bench", fileMode: fileModeNote } : { name: "bench" },
         ),
         overrides,
+        manifest?.host.target,
       );
       // The `[host]` table rides the group's compile options, the same
       // shape a build or run of the project gets.
@@ -7565,7 +7568,7 @@ async function runCommand(): Promise<void> {
     }
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const base = activeBuildBase(manifest, values, flags, { name: "package" });
-    const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values));
+    const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values), manifest?.host.target);
     const project = compileManifestEntry(manifest, buildOpts, undefined, buildFlagOverrides(flags, values).opt);
     // `[build] wasm-opt = true` ships the archive's module optimized, the
     // same pass `rho build` runs — the artifact-producing commands honor the

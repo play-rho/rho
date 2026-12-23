@@ -291,7 +291,7 @@ return class extends Base {
     // the project path because imports ARE supported — by the project
     // driver, which this entry point does not run.
     for (const item of module.items) {
-      if (item.kind === "ImportDecl") {
+      if (item.kind === "ImportDecl" || item.kind === "UseDecl") {
         this.error(
           "imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import",
           item.span,

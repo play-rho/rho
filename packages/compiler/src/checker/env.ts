@@ -132,7 +132,15 @@ return class extends Base {
     if (variant.startsWith("#![requires(")) flag = variant.slice("#![requires(".length, -2);
     else if (variant.startsWith("cfg(not(")) flag = variant.slice("cfg(not(".length, -2);
     else if (variant.startsWith("cfg(")) flag = variant.slice("cfg(".length, -1);
-    const flagNote = flag !== undefined ? ` (the build's [build].features list omits '${flag}')` : "";
+    // The flag note names the build knob the arm reads: a feature variant
+    // points at the [build].features list, a target variant at the
+    // [host].target that names this build's target.
+    const isTargetVariant = variant.includes("target(");
+    const flagNote = flag !== undefined
+      ? isTargetVariant
+        ? ` (the build's target is '${flag}', the manifest's [host].target names it)`
+        : ` (the build's [build].features list omits '${flag}')`
+      : "";
     const attr = variant.startsWith("#!") ? variant : `#[${variant}]`;
     return ` — the name is declared only under ${attr}, which this build does not select${flagNote}`;
   }

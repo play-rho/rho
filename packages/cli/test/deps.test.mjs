@@ -279,7 +279,7 @@ describe("rho path dependencies", () => {
       assert.match(
         run.stderr,
         new RegExp(
-          `import 'geom/vec' is ambiguous: it resolves to both '${join(realpathSync(dir), "src/geom/vec.rho")}' and '${join(realpathSync(dir), "vendor/geom/vec.rho")}'; an import must resolve to exactly one module`,
+          `import 'geom/vec' is ambiguous: it resolves to both '${join(realpathSync(dir), "src/geom/vec.rho")}' and '${join(realpathSync(dir), "vendor/geom/vec.rho")}'; a module binding must resolve to exactly one module`,
         ),
       );
     }));
