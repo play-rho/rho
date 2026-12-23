@@ -88,7 +88,7 @@ export const STD_COPY: Copy = {
       "Off-thread decode/process/encode with bounded queues. Waits for the threads tier's worker story and a program long enough to need it.",
     "std.deferred.capture.t": "Camera and screen capture",
     "std.deferred.capture.d":
-      "getUserMedia/getDisplayMedia over the async host seam. The async extern tier it needs is item 83's; the recorded-transcript replay does not cover live devices.",
+      "getUserMedia/getDisplayMedia over the async host seam. The async extern tier it needs is not landed; the recorded-transcript replay does not cover live devices.",
     "std.deferred.avsync.t": "Audio alongside video",
     "std.deferred.avsync.d":
       "A muxing/demuxing seam over webcodecs' frames and chunks. Waits for a program that produces finished files rather than streams.",

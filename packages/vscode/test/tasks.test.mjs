@@ -234,7 +234,7 @@ describe("task discovery over real workspace layouts", () => {
       const passing = spawnSync(process.execPath, [CLI, "test"], { cwd: withSuite, encoding: "utf8" });
       assert.equal(passing.status, 0, `a suite passes bare rho test: ${passing.stdout} ${passing.stderr}`);
       const refusing = spawnSync(process.execPath, [CLI, "test"], { cwd: withoutSuite, encoding: "utf8" });
-      assert.equal(refusing.status, 1, "no suite anywhere is a refusal, not an empty pass");
+      assert.equal(refusing.status, 2, "no suite anywhere is a usage refusal (item 116's exit-code law: an input that does not resolve exits 2), not an empty pass");
       assert.match(
         (refusing.stdout ?? "") + (refusing.stderr ?? ""),
         /no '\*\.test\.rho' test files found/,

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   check,
   compile,
+  compileProject,
   format,
   formatResult,
   instantiateRho,
@@ -396,5 +397,298 @@ fn main() -> i32 { 0 }
     assert.equal(again, out, "fmt∘fmt is idempotent over the comptime form");
     const res = formatResult(source);
     assert.equal(res.unplacedComments, 0, "no comment placement loss");
+  });
+});
+
+// -- the audit's edges: recursion shapes, modules, strings, budgets, and the
+//    fixed-array family --
+//
+// Five surfaces the original pins never exercised: MUTUAL recursion through
+// the depth budget, the callee reading ANOTHER MODULE's constants (its own
+// and, in its body, a qualified one), the STRING family (whole-string
+// values move, the concatenation form refuses), FIXED arrays of value
+// structs landing in a constant initializer (the evaluator's index reads
+// and writes need the checker's typeOf records, and the evaluator's copy
+// law must match the runtime's member-wise copy), and the budget's STEP
+// ACCOUNTING (the exact thresholds a 256-entry table build rides).
+
+/** Compile+run a project over an in-memory module map, asserting a clean run. */
+async function runProject(
+  main: string,
+  map: Record<string, string>,
+): Promise<{ value: number | bigint; live: number }> {
+  const project = compileProject(main, {
+    resolve: (candidate: string) => map[candidate] ?? null,
+  });
+  assert.equal(
+    project.result.ok,
+    true,
+    `compile failed: ${JSON.stringify(project.result.diagnostics.map((d) => d.message))}`,
+  );
+  assert.ok(project.result.wasm, "expected wasm output");
+  assert.ok(project.result.rcVerify?.ok, "RC balance verification failed");
+  const instance = await instantiateRho(project.result.wasm.slice());
+  const value = (instance.exports["main"] as () => number | bigint)();
+  const live = (instance.exports["__rho_live_objects"] as () => number)();
+  return { value, live };
+}
+
+describe("comptime: recursion shapes and the depth budget", () => {
+  it("mutual recursion answers through the depth budget's ordinary frames", async () => {
+    await expectMain(
+      `fn isEven(n: i32) -> bool {
+  if n == 0 {
+    true
+  } else {
+    isOdd(n - 1)
+  }
+}
+fn isOdd(n: i32) -> bool {
+  if n == 0 {
+    false
+  } else {
+    isEven(n - 1)
+  }
+}
+const E10: bool = comptime isEven(10);
+const O7: bool = comptime isOdd(7);
+fn main() -> i32 {
+  if E10 && O7 {
+    1
+  } else {
+    0
+  }
+}`,
+      1,
+    );
+  });
+
+  it("mutual recursion past the call-depth ceiling refuses naming the budget", () => {
+    expectDiags(
+      `fn isEven(n: i32) -> bool {
+  if n == 0 {
+    true
+  } else {
+    isOdd(n - 1)
+  }
+}
+fn isOdd(n: i32) -> bool {
+  if n == 0 {
+    false
+  } else {
+    isEven(n - 1)
+  }
+}
+const E: bool = comptime isEven(100000);
+fn main() -> i32 { 0 }`,
+      [{ code: "E0240", fragment: "exceeded the call-depth budget" }],
+      { maxDepth: 64 },
+    );
+  });
+});
+
+describe("comptime: the callee and the constants of other modules", () => {
+  it("a comptime callee defined in another module reads its own constants", async () => {
+    const { value, live } = await runProject(
+      `import "lib";
+
+const S: i32 = comptime lib.scale(6);
+fn main() -> i32 { S * 10 - 60 }`,
+      {
+        "lib.rho": `pub const SCALE: i32 = 7;
+
+pub fn scale(n: i32) -> i32 {
+  n * SCALE
+}
+`,
+      },
+    );
+    assert.equal(value, 360);
+    assert.equal(live, 0);
+  });
+
+  it("a main-defined callee reads a module-qualified constant during the evaluation", async () => {
+    const { value, live } = await runProject(
+      `import "lib";
+
+fn scale(n: i32) -> i32 {
+  n * lib.SCALE
+}
+const S: i32 = comptime scale(92);
+fn main() -> i32 { S - 644 }`,
+      {
+        "lib.rho": `pub const SCALE: i32 = 7;
+`,
+      },
+    );
+    assert.equal(value, 0);
+    assert.equal(live, 0);
+  });
+});
+
+describe("comptime: the string family", () => {
+  it("whole strings move through the evaluation and the constant", async () => {
+    await expectMain(
+      `fn greet(n: i32) -> string {
+  if n > 0 {
+    "positive"
+  } else {
+    "nonpositive"
+  }
+}
+const S: string = comptime greet(3);
+fn main() -> i32 {
+  if S == "positive" {
+    1
+  } else {
+    0
+  }
+}`,
+      1,
+    );
+  });
+
+  it("building a string refuses: concatenation is a runtime form", () => {
+    expectDiags(
+      `fn bang(s: string) -> string {
+  s + "!"
+}
+const S: string = comptime bang("hi");
+fn main() -> i32 { 0 }`,
+      [{ code: "E0240", fragment: "applied '+' to a pair the compile-time evaluator does not carry" }],
+    );
+  });
+});
+
+describe("comptime: fixed arrays of value structs into const initializers", () => {
+  const CELLS = `value struct Cell {
+  w: i32,
+}
+
+fn table() -> [Cell; 4] {
+  let mut t: [Cell; 4] = [Cell { w: 0 }; 4];
+  t[0] = Cell { w: 5 };
+  t[3] = Cell { w: 7 };
+  t
+}
+`;
+
+  it("the built table lands in the constant and reads back member-wise", async () => {
+    // Regression: the fixed-array index read and write used to leave the
+    // index expression unchecked, so the evaluator hit an internal type
+    // gap on the first integer literal it read.
+    await expectMain(
+      `${CELLS}
+const T: [Cell; 4] = comptime table();
+fn main() -> i32 { T[0].w * 10 + T[3].w + T[1].w }`,
+      57,
+    );
+    await expectMain(
+      `fn build() -> [i32; 4] {
+  let mut x: [i32; 4] = [0; 4];
+  x[0] = 5;
+  x[3] = 9;
+  x
+}
+const T: [i32; 4] = comptime build();
+fn main() -> i32 { T[0] * 10 + T[3] }`,
+      59,
+    );
+  });
+
+  it("the evaluator copies a fixed array at every binding, exactly the runtime's law", async () => {
+    // Regression: the evaluator used to share the fixed array where the
+    // runtime copies it member-wise, so the comptime answer diverged from
+    // the same source function's runtime answer.
+    await expectMain(
+      `fn build() -> i32 {
+  let mut a: [i32; 4] = [1, 2, 3, 4];
+  let b: [i32; 4] = a;
+  a[0] = 100;
+  b[0] * 10 + a[0]
+}
+const T: i32 = comptime build();
+fn main() -> i32 { T }`,
+      110,
+    );
+    await expectMain(
+      `fn build() -> i32 {
+  let mut a: [i32; 4] = [1, 2, 3, 4];
+  let b: [i32; 4] = a;
+  a[0] = 100;
+  b[0] * 10 + a[0]
+}
+fn main() -> i32 { build() }`,
+      110,
+    );
+  });
+});
+
+describe("comptime: the budget's step accounting", () => {
+  // The exact step thresholds the evaluator spends on a 256-entry table
+  // build — one statement or expression a step, so the per-iteration cost
+  // is the evaluator's own shape: a for-range iteration answers at 1,543
+  // steps, the while spelling (its condition and both assignments extra)
+  // at 2,826. The ceiling one step under refuses naming the budget.
+  const FOR_TABLE = `fn build(n: i32) -> Array[i32] {
+  let mut t: Array[i32] = Array.new();
+  for i in 0..n {
+    t.push(i * i);
+  }
+  t
+}
+const T: Array[i32] = comptime build(256);
+fn main() -> i32 { T[255] }`;
+  const WHILE_TABLE = `fn build(n: i32) -> Array[i32] {
+  let mut t: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    t.push(i * i);
+    i += 1;
+  }
+  t
+}
+const T: Array[i32] = comptime build(256);
+fn main() -> i32 { T[255] }`;
+
+  it("a 256-entry for-range table builds in exactly 1,543 steps, the while spelling in 2,826", async () => {
+    await expectMain(FOR_TABLE, 65025, { maxSteps: 1543 });
+    await expectMain(WHILE_TABLE, 65025, { maxSteps: 2826 });
+  });
+
+  it("one step under each threshold refuses naming the budget and the constant", () => {
+    // The refusal names the ceiling that was exceeded — the configured
+    // budget, not the threshold computed here.
+    expectDiags(FOR_TABLE, [{ code: "E0240", fragment: "exceeded the step budget (1542 steps" }], {
+      maxSteps: 1542,
+    });
+    expectDiags(WHILE_TABLE, [{ code: "E0240", fragment: "exceeded the step budget (2825 steps" }], {
+      maxSteps: 2825,
+    });
+  });
+
+  it("a chained comptime constant names the constant whose evaluation ran over, not its reader", () => {
+    // B's loop runs past the budget; the refusal names B. A (which reads
+    // B) gets the coherent follow-on: its argument is value-less. The
+    // error names the right call.
+    const src = `fn spin(n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < n {
+    s += i;
+    i += 1;
+  }
+  s
+}
+fn id(x: i32) -> i32 { x }
+const B: i32 = comptime spin(500);
+const A: i32 = comptime id(B + 1);
+fn main() -> i32 { 0 }`;
+    const result = check(src, { build: { comptime: { maxSteps: 1000 } } });
+    assert.equal(result.ok, false);
+    const named = result.diagnostics.find(
+      (d) => d.code === "E0240" && d.message.includes("comptime evaluation of 'B' exceeded the step budget (1000 steps"),
+    );
+    assert.ok(named !== undefined, `expected the budget refusal naming 'B', got: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
   });
 });

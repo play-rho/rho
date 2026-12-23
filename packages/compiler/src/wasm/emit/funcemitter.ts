@@ -638,7 +638,16 @@ export class FuncEmitter {
    *   2. the two id operands the import signature carries — this frame's
    *      id, then the statement's id;
    *   3. the import call itself, a plain `call` of the `rho_debug.step`
-   *      extern the reachability walk kept.
+   *      extern the reachability walk kept;
+   *   4. one reload per local the site names — the shadow slot's value
+   *      written back into the wasm local (a boxed cell's field) — the
+   *      write a debugger's setVariable lands while the import has the
+   *      debuggee parked. Without the reload the shadow block would be a
+   *      one-way mirror: the panel would show the written value while the
+   *      program computed with the old one. Every binding owns a distinct
+   *      wasm local for the function's whole body (the lowerer allocates
+   *      by append, never reuse), so a reload of a local that is dead at
+   *      this site cannot clobber a live neighbor.
    * The host import names the stop from the two ids alone and reads the
    * slots (typed by the `rho_debug` section) to render the locals. A local
    * whose wasm slot the emitter never assigned (its value provably dead)
@@ -662,6 +671,38 @@ export class FuncEmitter {
     this.w.byte(OP_I32_CONST).s32(frame?.id ?? 0);
     this.w.byte(OP_I32_CONST).s32(stmtId);
     this.w.byte(OP_CALL).u32(calleeIdx);
+    if (frame !== undefined && site !== undefined) {
+      for (const local of site.locals) {
+        this.emitStepReload(local, ctx.base + frame.base + local.slot);
+      }
+    }
+  }
+
+  /** One shadow-slot reload: the value loaded out of the slot (at the
+   * local's own width) written back into the wasm local — or, for a boxed
+   * `let mut`, into the cell's field the spill read it from. The pointer
+   * local itself never reloads: the box the binding owns does not change
+   * across a stop, and a debugger writing the pointer's slot is the
+   * corrupt-the-header lie the section refuses. */
+  emitStepReload(local: DebugStepLocal, addr: number): void {
+    const idx = this.wIdx(local.local);
+    if (idx === undefined) return;
+    if (local.cellOffset !== undefined) {
+      // Stack for the store: the cell pointer (the address), then the
+      // value — loaded out of the shadow slot at the value's width.
+      this.w.byte(OP_LOCAL_GET).u32(idx);
+      this.w.byte(OP_I32_CONST).s32(addr);
+      const ld = loadOp(local.wasm);
+      this.w.byte(ld.op).u32(ld.align).u32(0);
+      const st = storeOp(local.wasm);
+      this.w.byte(st.op).u32(st.align).u32(local.cellOffset);
+      return;
+    }
+    // Stack for the set: the value loaded out of the shadow slot.
+    this.w.byte(OP_I32_CONST).s32(addr);
+    const ld = loadOp(local.wasm);
+    this.w.byte(ld.op).u32(ld.align).u32(0);
+    this.w.byte(OP_LOCAL_SET).u32(idx);
   }
 
   /** One shadow-slot spill: the value (directly from the local's slot, or

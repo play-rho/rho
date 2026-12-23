@@ -51,6 +51,12 @@ export function startStdioServer(
     sendNotification: (method, params) => {
       transport.sendNotification(method, params);
     },
+    // The server-to-client request channel: the configuration pull rides it
+    // (and any future server-initiated request); the client's responses come
+    // back through the same message stream and the server routes them by id.
+    sendRequest: (request) => {
+      transport.send(request);
+    },
     onExit: (code) => {
       transport.close();
       onExit(code);

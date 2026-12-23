@@ -1,0 +1,17 @@
+// title: Reporter Fixture Leak
+
+// A leaking suite: two nodes linked through an Option payload survive to
+// the exit check — the run's verdict is the leak's own line, and the
+// report (the type and the allocation site per object, the fix note
+// last) rides the failure as its evidence.
+struct Node {
+  peer: Option[Node],
+}
+
+fn main() -> i32 {
+  let mut a = Node { peer: None };
+  let mut b = Node { peer: None };
+  a.peer = Some(b);
+  b.peer = Some(a);
+  0
+}

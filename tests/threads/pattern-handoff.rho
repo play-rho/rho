@@ -1,54 +1,76 @@
 // The handoff pattern's two-worker proof: the store-then-notify order
-// carries a value to a worker with NO LOST WAKE, and that law is exact.
-// Each worker polls a token cell (expected 0 — a fresh region reads
-// zero) and records which side of the handoff it rode: 0 when the park
-// was woken by main's notify, 1 when the poll's not-equal fast path
-// answered because the token was already there. Main's single
-// handoffI32 either woke the park or preceded it — never both, never
-// neither — so woken + fast-path totals EXACTLY 1 for each width,
-// whatever the interleaving; a reversed store/notify order could sleep
-// through (0 + 0) and the totals would say so. The value itself is the
-// other half of the law: each worker answers the exact token main
-// handed, stored before the wake that announced it.
+// carries a value to a worker with NO LOST WAKE, and the proof puts a
+// worker on the PARKED side of that law, not just the fast path. Each
+// worker stores an at-the-door flag FIRST (a plain store main can spin
+// on), then polls its token cell — so by the time main's handoff lands,
+// each worker is parked on (or one instruction from entering) its wait.
+// A worker that parked is woken by the notify and answers 0; a worker
+// whose wait-side load read the stored token fast-paths and answers 1.
+// Both outcomes are the protocol working; what the proof refuses is a
+// LOST wake: a reversed store/notify order parks a worker the already-
+// spent notify never reaches, the run hangs in main's done-flag spin,
+// and the watchdog fails it — the failure mode the order exists to
+// prevent. The token itself is the other half of the law: each worker
+// answers the exact value main stored, before the wake that announced
+// it (a waiter reading 0 would mean the store landed after the load it
+// announced — impossible under store-then-notify for a woken parker,
+// because the notify is ordered after the store and the wake after the
+// park).
+//
+// Layout (the program's data area, parallel.dataBase() onward): the
+// narrow token at +0 (i32), its answer at +4 (0 woken / 1 fast path),
+// the wide answer at +8, the wide token at +16 (i64, 8-aligned), the
+// at-the-door flags at +64 and +68, the token echoes at +72 (i32) and
+// +80 (i64), the done flags at +84 and +88.
 import "std/atomic";
+import "std/parallel";
 
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
-  let base = atomic.regionBase();
+  let base = parallel.dataBase();
   if workerId == 0 {
-    // The narrow handoff: park on the token cell, record the path.
-    let woken = atomic.pollI32(base + 0, 0);
+    // The narrow handoff: announce the poll door, park on the token
+    // cell, record the path and the token.
+    atomic.storeI32(base + 64, 1);
+    let path = atomic.pollI32(base + 0, 0);
     let token = atomic.loadI32(base + 0);
-    atomic.addI32(base + 4, woken);
-    atomic.storeI32(base + 8, token);
-    atomic.storeI32(base + 12, 1);
+    atomic.storeI32(base + 4, path);
+    atomic.storeI32(base + 72, token);
+    atomic.storeI32(base + 84, 1);
   } else {
-    // The wide twin: pollI64 parks on the i64 word itself.
-    let woken = atomic.pollI64(base + 16, 0i64);
+    // The wide twin: the poll rides memory.atomic.wait64 on the i64
+    // word itself.
+    atomic.storeI32(base + 68, 1);
+    let path = atomic.pollI64(base + 16, 0i64);
     let token = atomic.loadI64(base + 16);
-    atomic.addI32(base + 4, woken);
-    atomic.storeI64(base + 24, token);
-    atomic.storeI32(base + 20, 1);
+    atomic.storeI32(base + 8, path);
+    atomic.storeI64(base + 80, token);
+    atomic.storeI32(base + 88, 1);
   }
   0
 }
 
 fn main() -> i32 {
-  let base = atomic.regionBase();
-  // The handoffs land after the pool spawned (the pool's law), in the
-  // pattern's own order: each store first, then the notify.
+  let base = parallel.dataBase();
+  // The workers are spawned before main runs; this spin holds the
+  // handoff until both are at their polls, so the run exercises the
+  // parked side of the law instead of racing it.
+  while atomic.loadI32(base + 64) == 0 {}
+  while atomic.loadI32(base + 68) == 0 {}
+  // The pattern's own order: each store FIRST, then the notify.
   atomic.handoffI32(base + 0, 4117, 1);
   atomic.handoffI64(base + 16, 123456789i64, 1);
-  while atomic.loadI32(base + 12) == 0 {}
-  while atomic.loadI32(base + 20) == 0 {}
-  let paths = atomic.loadI32(base + 4);
-  let narrow = atomic.loadI32(base + 8);
-  let wide = atomic.loadI64(base + 24);
-  print("paths=${paths} narrow=${narrow} wide=${wide}");
-  if paths != 2 {
-    return 1;
-  }
-  if narrow != 4117 || wide != 123456789i64 {
+  while atomic.loadI32(base + 84) == 0 {}
+  while atomic.loadI32(base + 88) == 0 {}
+  let narrowPath = atomic.loadI32(base + 4);
+  let widePath = atomic.loadI32(base + 8);
+  let narrow = atomic.loadI32(base + 72);
+  let wide = atomic.loadI64(base + 80);
+  let mut ok = narrow == 4117 && wide == 123456789i64;
+  ok = ok && (narrowPath == 0 || narrowPath == 1);
+  ok = ok && (widePath == 0 || widePath == 1);
+  print("handoff=${ok} tokens=${narrow},${wide}");
+  if !ok {
     return 1;
   }
   0

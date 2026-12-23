@@ -174,7 +174,7 @@ describe("the split packages' layout law", () => {
           // never ran there), and the inline-collections landing's
           // flat-boundary canonical surfaces joined after (2293 measured
           // on the batch's union). +200 more (2300 → 2500): the
-          // const-generics landing (item 131) grew items.ts with the
+          // const-generics landing grew items.ts with the
           // const-argument slot mapping, the WithConstArgs folding and
           // the monomorphizer's per-tuple instantiation (2493 lines
           // measured on the batch's union).

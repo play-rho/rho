@@ -328,8 +328,176 @@ fn main() -> i32 {
 
   it("answers unknown commands with a failed response naming the command", async () => {
     const client = new DapClientStub();
-    const reply = await client.request("setVariable", { variablesReference: 1, name: "x", value: "1" });
+    const reply = await client.request("restartFrame", { frameId: 0 });
     assert.equal(reply.success, false);
-    assert.match(reply.message ?? "", /setVariable/);
+    assert.match(reply.message ?? "", /restartFrame/);
+  });
+
+  it("advertises setVariable and conditional breakpoints on initialize", async () => {
+    const client = new DapClientStub();
+    const init = await client.request("initialize", { adapterID: "rho" });
+    assert.equal((init.body as { supportsSetVariable: boolean }).supportsSetVariable, true);
+    assert.equal((init.body as { supportsConditionalBreakpoints: boolean }).supportsConditionalBreakpoints, true);
+  });
+
+  const SET_PROGRAM = `fn main() -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 3 {
+    total += i * 10;
+    i += 1;
+  }
+  total
+}`;
+
+  it("writes a visible local through setVariable, and the run's result carries the write", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    await client.waitEvent("initialized");
+    const launch = await client.request("launch", { source: SET_PROGRAM, path: "set.rho" });
+    assert.equal(launch.success, true);
+    const bpLine = lineOf(SET_PROGRAM, "total += i * 10;");
+    const bps = await client.request("setBreakpoints", { lines: [bpLine] });
+    assert.equal((bps.body as { breakpoints: { verified: boolean }[] }).breakpoints[0]!.verified, true);
+    await client.request("configurationDone");
+    await client.waitEvent("stopped");
+
+    // The write lands in linear memory: the panel reads it back...
+    const scopes = await client.request("scopes", { frameId: 0 });
+    const ref = (scopes.body as { scopes: { variablesReference: number }[] }).scopes[0]!.variablesReference;
+    const set = await client.request("setVariable", { variablesReference: ref, name: "total", value: "100" });
+    assert.equal(set.success, true, `setVariable: ${set.message ?? ""}`);
+    assert.equal((set.body as { value: string }).value, "100", "the display is the value as re-decoded");
+    assert.deepEqual(await localsSorted(client), [
+      ["i", "0"],
+      ["total", "100"],
+    ]);
+    // ...evaluate agrees...
+    const evalOk = await client.request("evaluate", { frameId: 0, expression: "total" });
+    assert.equal((evalOk.body as { result: string }).result, "100");
+
+    // ...and the program itself runs on with the written value: with the
+    // breakpoints cleared, the loop adds 0, 10 and 20 to the written 100,
+    // so main returns 130.
+    await client.request("setBreakpoints", { lines: [] });
+    await client.request("continue", { threadId: 1 });
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined, "the run exits");
+    assert.equal((exited!.body as { exitCode: number }).exitCode, 130);
+    await client.request("disconnect", {});
+
+    // A second session proves the refusal shapes: a non-scalar value text,
+    // a name that is not visible, and a write with no paused frame.
+    const client2 = new DapClientStub();
+    await client2.request("initialize", {});
+    await client2.waitEvent("initialized");
+    await client2.request("launch", { source: SET_PROGRAM, path: "set2.rho" });
+    await client2.request("setBreakpoints", { lines: [bpLine] });
+    await client2.request("configurationDone");
+    await client2.waitEvent("stopped");
+    const badValue = await client2.request("setVariable", { name: "total", value: "not-a-number" });
+    assert.equal(badValue.success, false);
+    assert.match(badValue.message ?? "", /not a whole number/);
+    const badName = await client2.request("setVariable", { name: "ghost", value: "1" });
+    assert.equal(badName.success, false);
+    assert.match(badName.message ?? "", /is not visible/);
+    await client2.request("disconnect", {});
+    const client3 = new DapClientStub();
+    await client3.request("initialize", {});
+    const noFrame = await client3.request("setVariable", { name: "x", value: "1" });
+    assert.equal(noFrame.success, false);
+    assert.match(noFrame.message ?? "", /paused frame/);
+    await client3.request("disconnect", {});
+  });
+
+  it("honors a conditional breakpoint: the iterations the condition refuses never stop", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    await client.waitEvent("initialized");
+    const launch = await client.request("launch", { source: SET_PROGRAM, path: "cond.rho" });
+    assert.equal(launch.success, true);
+    const bpLine = lineOf(SET_PROGRAM, "total += i * 10;");
+    // The condition refuses i = 0 and i = 1: the FIRST stop carries i = 2.
+    const bps = await client.request("setBreakpoints", {
+      source: { path: "cond.rho" },
+      breakpoints: [{ line: bpLine, condition: "i >= 2" }],
+    });
+    assert.equal(bps.success, true);
+    const bpBody = bps.body as { breakpoints: { verified: boolean; line: number; condition?: string }[] };
+    assert.equal(bpBody.breakpoints[0]!.verified, true);
+    assert.equal(bpBody.breakpoints[0]!.condition, "i >= 2");
+    await client.request("configurationDone");
+    const stopped = await client.waitEvent("stopped");
+    assert.ok(stopped !== undefined, "the debuggee stops once the condition first holds");
+    const evalAt = await client.request("evaluate", { frameId: 0, expression: "i" });
+    assert.equal((evalAt.body as { result: string }).result, "2", "the skipped iterations never stopped");
+    // Exactly one stopped event for the whole run: the refused iterations
+    // resumed silently, no event was emitted for them.
+    await client.request("continue", { threadId: 1 });
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined, "the run exits clean");
+    assert.equal(client.events("stopped").length, 1, JSON.stringify(client.events("stopped").map((e) => e.body)));
+    await client.request("disconnect", {});
+  });
+
+  it("a condition that never holds runs to exit without a stop, and an unparseable one is unverified", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    await client.waitEvent("initialized");
+    await client.request("launch", { source: SET_PROGRAM, path: "never.rho" });
+    const bpLine = lineOf(SET_PROGRAM, "total += i * 10;");
+    const bps = await client.request("setBreakpoints", {
+      breakpoints: [{ line: bpLine, condition: "i > 99" }],
+    });
+    assert.equal((bps.body as { breakpoints: { verified: boolean }[] }).breakpoints[0]!.verified, true);
+    await client.request("configurationDone");
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined, "the run finishes with the breakpoint never firing");
+    assert.equal((exited!.body as { exitCode: number }).exitCode, 30, "the program's own result");
+    assert.equal(client.events("stopped").length, 0, "no stopped event ever fires");
+    await client.request("disconnect", {});
+
+    // An unparseable condition can never hit: the breakpoint answers
+    // unverified with the reason, the message the editor shows.
+    const client2 = new DapClientStub();
+    await client2.request("initialize", {});
+    await client2.waitEvent("initialized");
+    await client2.request("launch", { source: SET_PROGRAM, path: "badcond.rho" });
+    const bad = await client2.request("setBreakpoints", {
+      breakpoints: [{ line: bpLine, condition: "i ==" }],
+    });
+    const badBody = bad.body as { breakpoints: { verified: boolean; message?: string }[] };
+    assert.equal(badBody.breakpoints[0]!.verified, false);
+    assert.match(badBody.breakpoints[0]!.message ?? "", /condition/);
+    // A bare boolean local is a condition too: `flag` hits when it reads
+    // true.
+    const flagProgram = `fn main() -> i32 {
+  let mut flag = false;
+  let mut n = 0;
+  while n < 3 {
+    flag = n == 1;
+    n += 1;
+  }
+  n
+}`;
+    await client2.request("disconnect", {});
+    const client3 = new DapClientStub();
+    await client3.request("initialize", {});
+    await client3.waitEvent("initialized");
+    const launch3 = await client3.request("launch", { source: flagProgram, path: "flag.rho" });
+    assert.equal(launch3.success, true);
+    const nLine = lineOf(flagProgram, "n += 1;");
+    const flagBps = await client3.request("setBreakpoints", {
+      breakpoints: [{ line: nLine, condition: "flag" }],
+    });
+    assert.equal((flagBps.body as { breakpoints: { verified: boolean }[] }).breakpoints[0]!.verified, true);
+    await client3.request("configurationDone");
+    await client3.waitEvent("stopped");
+    const nEval = await client3.request("evaluate", { frameId: 0, expression: "n" });
+    assert.equal((nEval.body as { result: string }).result, "1", "the bare condition fires on the true iteration");
+    await client3.request("continue", { threadId: 1 });
+    await client3.waitEvent("exited");
+    assert.equal(client3.events("stopped").length, 1);
+    await client3.request("disconnect", {});
   });
 });

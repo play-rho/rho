@@ -40,6 +40,7 @@ import {
   encodeMessage,
   type JsonRpcMessage,
   type JsonRpcNotification,
+  type JsonRpcRequest,
   type JsonRpcResponse,
 } from "../src/transport.js";
 import { serverInfo, startStdioServer } from "../src/server.js";
@@ -329,16 +330,26 @@ describe("LSP lifecycle and stdio wiring", () => {
     running.stop();
 
     assert.equal(exitCode, 0);
-    assert.equal(received.length, 3);
+    // The stdio host wires the server-to-client request channel, so the
+    // configuration pull goes out once `initialized` confirms the handshake
+    // — a request, not a notification, ahead of the diagnostics publish.
+    assert.equal(received.length, 4);
     const initResp = received[0] as JsonRpcResponse;
     assert.equal(initResp.id, 1);
     assert.equal((initResp.result as InitializeResult).capabilities.hoverProvider, true);
 
-    const diagNotif = received[1] as JsonRpcNotification;
+    const configPull = received[1] as JsonRpcRequest;
+    assert.equal(configPull.method, "workspace/configuration");
+    assert.deepEqual(
+      (configPull.params as { items: Array<{ section: string }> }).items,
+      [{ section: "rho" }],
+    );
+
+    const diagNotif = received[2] as JsonRpcNotification;
     assert.equal(diagNotif.method, "textDocument/publishDiagnostics");
     assert.deepEqual((diagNotif.params as PublishDiagnosticsParams).diagnostics, []);
 
-    const shutdownResp = received[2] as JsonRpcResponse;
+    const shutdownResp = received[3] as JsonRpcResponse;
     assert.equal(shutdownResp.id, 2);
     assert.equal(shutdownResp.result, null);
   });

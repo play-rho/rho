@@ -40,6 +40,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   closes — the doors, the instantiation lists, `[link] separate`, the
   shared memory and the pruning having landed with item 125's slices.
 
+- **the LSP's expected surface** — the editor side grows the whole
+  editor-grade surface one expects of a language: parameter-name inlay
+  hints at call sites (the checker's pinned overload instance names the
+  callee's own rows; single-argument calls and sites where overload
+  resolution stays uncertain stay quiet — a hint never guesses), the
+  configuration surface (`workspace/configuration` pull and
+  `workspace/didChangeConfiguration` push over `rho.inlay.*`,
+  `rho.lint.*`, `rho.format.*`, seeded from `initializationOptions` at the
+  handshake and republished the moment a section changes — a lint knob's
+  change re-publishes every open document), auto-import as part of
+  completion: a name the prefix matches that exactly one sibling file
+  `pub`-exports rides with the `import "file";` line as the item's
+  `additionalTextEdits` (a file the document already imports is never
+  offered again), Go to Declaration, Go to Type Definition and the Type
+  Hierarchy (prepare → supertypes/subtypes, rooted on types and answered
+  across the project's files), semantic tokens' `range` and delta shapes
+  beside the full answer, the Testing panel — a `TestController` over
+  `rho test --list` whose Run profile streams each file's `rho test
+  <file>` and reads the exit status as the verdict and whose Debug
+  profile launches the file through the `rho` debugger — and the debugger
+  gains `setVariable` (a visible local edited in the variables panel, the
+  run's later output carrying the write) and conditional breakpoints (a
+  small comparison over the frame's visible locals; the iterations the
+  condition refuses never stop, an unparseable condition is refused up
+  front). The extension's hand-written JSON-RPC client is gone:
+  `vscode-languageclient` owns the wire — framing, request ids,
+  cancellation, progress, dynamic registration — and registers the editor
+  providers from the server's own capabilities, while the extension keeps
+  the rho-specific shape (the launch resolution, the debounced didChange
+  coalescer, the rho section's push, the save participant). The server's
+  wire answers move to the shapes the spec spells: inlay hints carry the
+  nested position, `callHierarchy/*` and `typeHierarchy/*` drop the bogus
+  `textDocument` prefix, and document highlights number their kinds by
+  the protocol (the client library converts).
+
 - **unwinding traps: `defer` and `Drop` run on the trap and exit paths**
   (item 129) — `[build] panic = "abort" | "unwind"` joins the manifest
   and the profiles (`abort` the default). Under `unwind` a trap — and a
@@ -644,6 +679,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   const argument is inferable at the link. `spec/reference/generics.md`
   gains "Const generics"; the fixed-array grammar (types.md, its site twin)
   takes the constant-expression length.
+
 - **source maps — the DevTools layer** — `rho build --sourcemap[=embedded|external]`
   (and the manifest's `[build] sourcemap` key, the flag overriding it)
   emits a Source Map v3 in the wasm debugging dialect the browsers'

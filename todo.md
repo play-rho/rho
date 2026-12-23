@@ -137,29 +137,6 @@ scalar one bit for bit on all of them; the escape and RC records are
 unchanged;
 the layouts record names the packed form.
 
-### 131. Const generics
-
-**Why.** A fixed array's length and a matrix's dimensions are values the
-type system cannot name: `impl[R, C] Mat[R, C]` cannot be written, so a
-program with a 5×7 matrix has no type to use; the reference's generics
-chapter has no value parameter at all.
-
-**Change.** A type parameter may be a `const` of scalar type: `fn eye[R,
-C]() -> Mat[R, C]`, `impl[R, C] Mat[R, C] { pub fn transpose() -> Mat[C,
-R]; }`, `[T; N]` with `N` a parameter; the arguments are constant
-expressions, each distinct argument tuple instantiates under the
-monomorphizer's budget, and a generic function cannot fix a value
-parameter by arithmetic — `Mat[R, C] × Mat[C, K]` type-checks and
-`Mat[3, 3] × Mat[2, 3]` is refused naming the dimensions. Across a binary
-package the law is the decisions table's: an instantiation reaches it
-only through its list (item 52). The laws land in
-`spec/reference/generics.md`.
-
-**Acceptance.** `Mat[3, 3]` times `Mat[3, 1]` compiles and `Mat[3, 3]`
-times `Mat[2, 3]` is refused naming `3` and `2`; a `[f64; N]` summing
-function instantiates at 4,096 without unrolling; the compile-scaling
-pins hold; the reference states the law.
-
 ## The JavaScript boundary
 
 ### 80. Closures out, opaque JS references, and `extern "ns" class`
@@ -348,7 +325,7 @@ new path written into `spec/abi.md` and the site's deployment page.
 **Acceptance.** Each of items 78–87, 125 and 126 names its review extension
 in its own acceptance; the review's "what would reopen it" list and the items
 agree; the Chrome leg re-probes the browser paths the review read only
-(item 119).
+(`tools/security-corpus-chrome.mjs`).
 
 ### 132. `dynamic`: JavaScript values without a declaration
 
@@ -510,76 +487,71 @@ list is on the site's library pages with its reason.
 
 ## Toolchain, site and documentation
 
-### 112. The LSP's expected surface
+### 116. The CLI's machine-readable surface
 
-**Why.** The server has hover, completion, signature help, definition,
-references, rename, symbols, semantic tokens, inlay hints of one kind,
-quick fixes, folding, selection, highlight, call hierarchy and links —
-and no parameter-name inlay hints, no configuration of any kind, auto
-import as a quick fix rather than part of completion, no type hierarchy,
-declaration or type definition, semantic tokens without range/delta, no
-Testing panel (the `rho test` runner is invisible to the editor), a debugger
-without `setVariable` or conditional breakpoints, and a hand-written JSON-RPC
-client in the extension instead of `vscode-languageclient`.
+**Why.** `test` has no JUnit or JSON reporter, `lint` no SARIF or JSON,
+`fmt` only a diff; a usage error and a compile failure exit with the
+same code; and there is no global `--quiet`/`--verbose`.
 
-**Change.** Parameter-name inlay hints at call sites (quiet on
-single-argument calls and where overload resolution is uncertain, the
-roadmap's rule); `workspace/configuration` and `initializationOptions`
-(`rho.inlay.*`, `rho.lint.*`, `rho.format.*`); auto-import through
-completion's `additionalTextEdits`; `typeHierarchy`, `declaration`,
-`typeDefinition`; semantic tokens `range` and `delta`; the Testing panel
-(`TestController` over `rho test --list`, run and debug through `rho-dap`);
-`setVariable` and conditional breakpoints in the debugger;
-`vscode-languageclient` for cancel, progress and dynamic registration.
+**Change.** `rho test --reporter junit|json`, `rho lint --format
+sarif|json`, `rho fmt --format json`; exit 2 for usage errors against 1
+for compile failures (bench's gate keeps its own code); `--quiet` and
+`--verbose` as global flags with the per-command logs keyed to them.
 
-**Acceptance.** The LSP suite pins each (inlay kinds, configuration
-change re-publishing, completion with an import edit, a `relatedInformation`
-note, the Testing panel's run and debug in the VS Code integration test,
-a conditional breakpoint in the DAP test); the feature-parity test lists
-the new capabilities.
+**Acceptance.** Each reporter's schema is pinned on a fixture and a CI
+workflow consumes the JUnit and SARIF outputs; the exit-code law is in
+the CLI suite and every manual's *Exit* row.
 
-### 118. CI: the engine matrix as GitHub Actions legs
+### 117. Packaging: incremental builds, API stability, publishing
 
-**Why.** The engine matrix is measured by hand (`tools/enginematrix.mjs`
-runs Chrome; Safari's contract leg is opt-in on one machine; Firefox
-has no driver — "Firefox remains unpinned"); the lab measures JSC and
-bun on one laptop. No workflow runs them, so a browser regression in
-Firefox or Safari is found by a user.
+**Why.** Builds are whole-project (a watch mode landed, no invalidation by
+file or function, no cache, no scaling test on a large code base); no
+tool diffs a package's public API between releases against semver; and
+the publish shape is built and tested but the flow — npm, the VS Code
+Marketplace — is unwritten (the word to publish is the owner's, section
+"Owner decisions"). Installing dependencies is npm's job and stays
+there: `rho.toml` carries no registry resolution, no git resolution and
+no lockfile (`manifest.ts` says so), and a binary package is a `*.wasm`
+and its section (the decisions table) — no intermediate form is shipped.
 
-**Change.** GitHub Actions legs (never the local gate, which stays
-`pnpm build && pnpm test`): the browser contract suite under Firefox
-(geckodriver) and Safari (the macOS runner's `safaridriver`) beside
-Chrome; the engine-startup bench leg for JSC (the macOS runner's JavaScriptCore)
-recorded per commit as the regression flags read them, and for
-SpiderMonkey only where Mozilla ships an official prebuilt `jsshell` for
-the runner — a nightly bench, never a build of the engine; the interop
-round-trip legs of the boundary value items under the three browsers. Slow legs stay
-separate scripts and separate workflow jobs; the fast suite stays
-wall-clock-free.
+**Change.** Incremental and parallel builds over the compile cache (item
+114) with invalidation by file and function and a scaling test on a
+synthetic 2,000-file project; `rho api diff <from> <to>` classifying each
+public-API change against `spec/versions.md`; the publishing runbooks
+(`rho package`'s tarball, the npm dist-tag law of `spec/versions.md`, the
+Marketplace package) in `docs/release-gates.md`.
 
-**Acceptance.** The workflow files run the three browsers and the JSC bench
-leg green on the composite (the SpiderMonkey leg when its prebuilt
-exists); the bench legs upload their records;
-`docs/engine-matrix.md` is regenerated from the legs' output and says
-which cells are CI-measured.
+**Acceptance.** The scaling test's compile time is recorded and the
+regression gate watches it; an incremental rebuild after a one-function
+edit re-emits that function and its callers only; `rho api diff`
+classifies a sample of breaking, additive and patch changes correctly;
+the runbooks' steps are the ones the release workflow runs.
 
-### 119. The security report policy and the Chrome re-probe
+### 118. The engine matrix's first green composite run
 
-**Why.** There is no `SECURITY.md` and no stated way to report a
-boundary bug; and the security review's risk 6 was "reviewed by reading,
-not probed under Chrome" — the browser legs were never re-probed where
-users run them.
+**Why.** The repository's GitHub Actions has never run a workflow — no
+run is registered. The four legs in
+`.github/workflows/engine-matrix.yml` (the Chrome, Firefox and Safari
+contract jobs and the nightly JSC bench) exist, and their local
+equivalents answer where a machine can — the Chrome contract suite
+green, the bench measuring JSC with SpiderMonkey skipping by name, the
+Firefox leg skipping by name without a browser, the Safari leg failing
+loudly with its one-line cure (`safaridriver --enable`) — but no
+composite run has ever answered them, and `docs/engine-matrix.md`'s
+Firefox row publishes its cells from the first green run.
 
-**Change.** `SECURITY.md` beside the changelog discipline: supported
-versions, the private reporting address, the response window, the
-disclosure law; a CI leg that runs the boundary fuzz's recorded
-adversarial corpus through the production glue in headless Chrome and
-asserts the same refusals Node answers; the review document's risk 6
-closed by the leg.
+**Change.** The workflows ride the repository's first pushed state and
+the legs answer on the composite: the three browser jobs and the nightly
+bench run green (SpiderMonkey stays out — Mozilla ships no official
+prebuilt `jsshell` for the runners), the bench record uploads as its
+per-commit artifact, and the Firefox cells land in
+`docs/engine-matrix.md` from the green run.
 
-**Acceptance.** `SECURITY.md` exists and the release checklist names it;
-the Chrome corpus leg is green and the review's findings section records
-its closure.
+**Acceptance.** The workflow's runs are green on the composite —
+`chrome-contract`, `firefox-contract`, `safari-contract` and the nightly
+`jsc-bench` — with the bench record uploaded as the
+`engine-startup-<commit>` artifact and the Firefox row's cells published
+into `docs/engine-matrix.md`.
 
 ### 120. The LSP's degrade laws
 
@@ -877,6 +849,43 @@ Landed — 52: the ABI's phase 5 closes — the cross-module link whole. The
   one-id resolution) — the law in spec/abi.md's chapters 1, 2, 4, 6, 7,
   9 and 10.
 
+Landed — 131: const generics. A type parameter may be a `const` of
+  scalar type — `struct Mat[const R: i32, const C: i32]`,
+  `fn mul[const R: i32, const C: i32, const K: i32](a: Mat[R, C], b:
+  Mat[C, K]) -> Mat[R, K]`, `[f64; N]` with `N` a parameter — the
+  arguments constant expressions folded in exact integers (the family,
+  range, division-by-zero and runtime-answer refusals one family,
+  E0244; an unpinned const at a generic call refuses E0207), one
+  compiled body per argument tuple under the monomorphizer's budget
+  (the mangled key spells the values), and nothing solves: the
+  dimensions law chains parameters by position — `Mat[3, 3]` times
+  `Mat[3, 1]` compiles and computes, `Mat[3, 3]` times `Mat[2, 3]`
+  refuses naming `3` and `2` — and a `[f64; 4096]` sum compiles the
+  loop once (two same-N call sites share the one body, a second N adds
+  exactly one). The law lives in spec/reference/generics.md's "Const
+  generics" section (its site twin with it); the pins in the compiler
+  suite's const-generics.test.ts (17 checks: instantiation, the
+  dimensions law, every refusal family, the formatter's round trip),
+  the compile-scaling pins holding beside it (scaling, constprop, the
+  soak).
+
+Landed — 119: the security report policy and the Chrome re-probe.
+  `SECURITY.md` beside the changelog: the private reporting channel
+  (the repository's own GitHub advisory flow, public reporting
+  refused), the supported-versions law (pre-0.1.0: `master` only), the
+  response windows (acknowledgment in 5 business days, a verdict in 90)
+  and the coordinated-disclosure law; the release checklist's
+  `security-policy` gate (`tools/security-policy.test.mjs`) joins the
+  runner and the doc's gate table in lockstep. The review's risk 6
+  closes: `tools/security-corpus-chrome.mjs` rides `pnpm test:browser`
+  and re-probes the boundary where users run it — the boundary fuzz's
+  recorded adversarial corpus through the production glue in headless
+  Chrome, the identical calls answered identically in both engines
+  (3,440 calls: 2,088 refusals byte for byte, 1,352 valid calls bit
+  exact, zero live objects either side), Node's leg auditing the
+  corpus's own law first; docs/security-review.md carries the dated
+  re-probe section and the findings row's closure.
+
 Landed — 117: packaging — incremental builds, API stability, publishing.
   The function-level reuse layer over the compile cache (item 114's
   cache, compiler incremental.ts, ProjectOptions.reuse): a function's
@@ -1053,7 +1062,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 the measured scenarios · 108 the protocol toolkit ·
-  112 LSP surface · 118 CI matrix ·
+  118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·
   123's document pass
 ```
