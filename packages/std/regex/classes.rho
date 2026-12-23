@@ -3,6 +3,28 @@
 
 // ------------------------------------------------------------- classes --
 
+// The builtin range tables, built once by the compiler: the builders below
+// are pure functions, and the comptime constants fold their results into
+// static pool objects at compile time — every escape read answers from the
+// one segment instead of rebuilding an Array per backslash (the comptime
+// law's first users). The complements chain the same way: a comptime
+// constant's argument is the constant declared before it. The std build
+// carries no [build.comptime] raise: the six tables evaluate under the
+// compiler's default budget (4,000,000 steps / 256 call frames), by a wide
+// margin — the builders are a few dozen steps each, the complements a few
+// hundred (their loops walk the 2-4 entry tables).
+const DIGIT_RANGES: Array[CharRange] = comptime digitRanges();
+
+const DIGIT_COMPLEMENT: Array[CharRange] = comptime complementRanges(DIGIT_RANGES);
+
+const WORD_RANGES: Array[CharRange] = comptime wordRanges();
+
+const WORD_COMPLEMENT: Array[CharRange] = comptime complementRanges(WORD_RANGES);
+
+const SPACE_RANGES: Array[CharRange] = comptime spaceRanges();
+
+const SPACE_COMPLEMENT: Array[CharRange] = comptime complementRanges(SPACE_RANGES);
+
 fn digitRanges() -> Array[CharRange] {
   let mut r: Array[CharRange] = Array.new();
   r.push(CharRange { lo: 0x30, hi: 0x39 });
@@ -135,12 +157,12 @@ fn readEscape(pat: Array[char], pos: i32) -> Result[(EscOut, i32), RegexErr] {
   }
   if v >= 0x41 && v <= 0x5A || v >= 0x61 && v <= 0x7A {
     match c {
-      'd' => Result.Ok((EscOut.Ranges(digitRanges()), pos + 2)),
-      'D' => Result.Ok((EscOut.Ranges(complementRanges(digitRanges())), pos + 2)),
-      'w' => Result.Ok((EscOut.Ranges(wordRanges()), pos + 2)),
-      'W' => Result.Ok((EscOut.Ranges(complementRanges(wordRanges())), pos + 2)),
-      's' => Result.Ok((EscOut.Ranges(spaceRanges()), pos + 2)),
-      'S' => Result.Ok((EscOut.Ranges(complementRanges(spaceRanges())), pos + 2)),
+      'd' => Result.Ok((EscOut.Ranges(DIGIT_RANGES), pos + 2)),
+      'D' => Result.Ok((EscOut.Ranges(DIGIT_COMPLEMENT), pos + 2)),
+      'w' => Result.Ok((EscOut.Ranges(WORD_RANGES), pos + 2)),
+      'W' => Result.Ok((EscOut.Ranges(WORD_COMPLEMENT), pos + 2)),
+      's' => Result.Ok((EscOut.Ranges(SPACE_RANGES), pos + 2)),
+      'S' => Result.Ok((EscOut.Ranges(SPACE_COMPLEMENT), pos + 2)),
       'n' => Result.Ok((EscOut.Ch('\n'), pos + 2)),
       't' => Result.Ok((EscOut.Ch('\t'), pos + 2)),
       'r' => Result.Ok((EscOut.Ch('\r'), pos + 2)),

@@ -309,6 +309,20 @@ return class extends Base {
         this.checkExpr(expr.expr, undefined);
         return { kind: "error" };
 
+      case "ComptimeExpr": {
+        // The comptime prefix is a constant-initializer form, not a value
+        // expression: the const collection decides the shape (mono.ts's
+        // queue) before this general check ever sees one. Reaching here
+        // means the prefix sits inside a larger initializer or a body — the
+        // refusal names the whole-initializer spelling.
+        this.error(
+          "comptime is a constant-initializer form — write the whole initializer as 'const NAME: T = comptime f(...);' (E0240)",
+          expr.span,
+          "E0240",
+        );
+        return { kind: "error" };
+      }
+
       case "ErrorExpr":
         return { kind: "error" };
     }

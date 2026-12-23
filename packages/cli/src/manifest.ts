@@ -167,6 +167,15 @@ export interface BuildConfig {
    */
   define?: Record<string, string>;
   /**
+   * The comptime evaluation's budgets, spelled as the `[build.comptime]`
+   * table: `max-steps` caps the evaluator steps one
+   * `const NAME: T = comptime f(args);` evaluation may spend and `max-depth`
+   * its call frames — exceeding either is the compile error E0239 naming
+   * the budget and the raise. Absent: the compiler's defaults apply
+   * (4,000,000 steps, 256 frames).
+   */
+  comptime?: { maxSteps?: number; maxDepth?: number };
+  /**
    * The whole-heap reset: true exports `rho_abi_reset() -> i32`, which drops
    * every object in the registry (each Drop hook running exactly once, in
    * allocation order), rewinds the allocator — the bump pointer back to the
@@ -1034,9 +1043,42 @@ function parseBuildTable(
         }
       }
       if (Object.keys(define).length > 0) build.define = define;
+    } else if (key === "comptime") {
+      // The comptime evaluation budgets: a table of `max-steps` and
+      // `max-depth` integers (the ceilings one `comptime f(args)` constant
+      // evaluation may spend; E0239 names the budget when one is exceeded).
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new ManifestError(
+          `${disp(filePath)}: 'comptime' must be a table ([build.comptime] with max-steps and max-depth), found ${typeName(value)}`,
+        );
+      }
+      const comptimeTable = value as Record<string, TomlValue | undefined>;
+      let maxSteps: number | undefined;
+      let maxDepth: number | undefined;
+      for (const name of Object.keys(comptimeTable)) {
+        const raw = comptimeTable[name];
+        if (name !== "max-steps" && name !== "max-depth") {
+          throw new ManifestError(
+            `${disp(filePath)}: unknown '[build.comptime]' key '${name}' — known keys: max-steps, max-depth`,
+          );
+        }
+        if (typeof raw !== "number" || !Number.isInteger(raw) || raw <= 0) {
+          throw new ManifestError(
+            `${disp(filePath)}: '[build.comptime] ${name}' must be a positive integer, found ${typeName(raw)}`,
+          );
+        }
+        if (name === "max-steps") maxSteps = raw;
+        else maxDepth = raw;
+      }
+      if (maxSteps !== undefined || maxDepth !== undefined) {
+        build.comptime = {
+          ...(maxSteps !== undefined ? { maxSteps } : {}),
+          ...(maxDepth !== undefined ? { maxDepth } : {}),
+        };
+      }
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
       );
     }
   }

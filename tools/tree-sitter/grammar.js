@@ -239,7 +239,20 @@ module.exports = grammar({
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
+        // The opt-in compile-time evaluation prefix: `const T: T2 =
+        // comptime f(args);`. The real parser accepts `comptime` before any
+        // prefix expression and the checker confines the form to a whole
+        // constant initializer wrapping one call; the grammar parses the
+        // written shape (the prefix over a call), which is the only one
+        // valid modules spell.
+        $.comptime_expression,
         $._const_value_expression,
+      ),
+
+    comptime_expression: ($) =>
+      prec.right(
+        PREC.UNARY,
+        seq("comptime", field("expression", $._simple_expression)),
       ),
 
     // The aggregate-constant families: an array, struct, enum-variant or

@@ -2536,7 +2536,18 @@ fn main() -&gt; i32 {
               <code>none | streams | fs | full</code> — and every need
               whose tier the setting withholds refuses at its site,
               naming the setting), E0239 the target-arm coverage
-              family), and
+              family (a name whose every declaration is target-selected keeps
+              no arm under this build's target and no unconditional fallback —
+              the build refuses by name),               E0240 the comptime evaluation
+              family (a <code>const NAME: T = comptime f(args);</code>
+              evaluation the law refuses — a prefix that wraps anything
+              but one call, an argument that is not a compile-time value,
+              a callee whose body the compiler does not hold (an extern
+              or binary-package function), a construct the evaluator
+              does not carry, an impure builtin, a
+              <code>[build.comptime]</code> budget exceeded, or a trap
+              the compile-time world has no runtime for — each refusal
+              naming the offending function or site)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2873,6 +2884,9 @@ fn main() -&gt; i32 {
                   <td>project driver</td>
                   <td>target arm coverage</td>
                   <td>a name whose declarations all carry a <code>cfg(target(…))</code> selection keeps no arm under this build's target (the manifest's <code>[host].target</code> names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target)</td>
+                  <td>type checker</td>
+                  <td>the comptime evaluation law</td>
+                  <td>a <code>const NAME: T = comptime f(args);</code> evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function — comptime evaluates source this compile carries only), a reached construct the evaluator does not carry (closures, fn values, slices, <code>?</code>, maps and sets, string templates, variadic gathers, loop expressions), an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's <code>[build.comptime]</code> <code>max-steps</code>/<code>max-depth</code> ceilings), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert); every refusal names the offending function or site, and comptime constants evaluate in declaration order</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

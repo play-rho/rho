@@ -1117,6 +1117,15 @@ export interface ConstDef {
    */
   value?: ConstValue;
   /**
+   * The opt-in comptime family (`const NAME: T = comptime f(args);`): the
+   * initializer is one call the checker evaluates after every function body
+   * has checked, under the build's stated budgets. The value lands in the
+   * same `value` slot the aggregate family reads — the mention and pool
+   * paths are the aggregate family's, byte for byte. A refused evaluation
+   * is a compile error (E0240), so no value-less mention ever lowers.
+   */
+  comptime?: boolean;
+  /**
    * The wasm tiers the declaration's `#[requires(...)]` contract states
    * (capabilities.ts carries the vocabulary). The checker's E0213 enforces
    * the contract at every use site — a constant is its inlined value, so

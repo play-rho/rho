@@ -3150,6 +3150,24 @@ class Parser {
   }
 
   private parsePrefixExpr(allowStructLit: boolean, allowBraceLit: boolean, stmtHead = false): Expr {
+    if (this.at("Comptime")) {
+      // The compile-time evaluation prefix: `comptime f(args)`. The operand
+      // is the prefix expression that follows — the postfix loop completes
+      // the call INSIDE this node (`comptime buildTable(256)` wraps the
+      // call, not the callee) — so `comptime f() + 1` parses the sum
+      // outside and refuses at the check (comptime names a whole constant
+      // initializer). One nesting charge, like every prefix form.
+      if (!this.enterNesting(this.peek().span)) {
+        return { kind: "ErrorExpr", span: this.peek().span };
+      }
+      try {
+        const kw = this.advance();
+        const expr = this.parsePrefixExpr(allowStructLit, allowBraceLit, stmtHead);
+        return { kind: "ComptimeExpr", expr, span: mergeSpans(kw.span, expr.span) };
+      } finally {
+        this.leaveNesting();
+      }
+    }
     if (this.at("Minus") || this.at("Bang")) {
       // Unary operators chain by direct recursion (`- - - x`), so each level
       // is guarded like any other nesting construct.

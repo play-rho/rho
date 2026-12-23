@@ -18,6 +18,7 @@ import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.j
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
+import { WithComptime } from "./checker/comptime.js";
 import { WithGenMethods } from "./checker/genmethods.js";
 import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
@@ -89,6 +90,7 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
+  WithComptime(
   WithGenMethods(
   WithVariadics(
   WithDefaults(
@@ -144,6 +146,7 @@ const CheckerFull =
   )
   )
   )
+  )
   );
 
 
@@ -164,6 +167,8 @@ export function checkModule(
     hostWasi?: WasiSetting;
     /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
     libraryBuild?: boolean;
+    /** The comptime evaluation budgets (`EmitOptions.comptime`); absent: the defaults. */
+    comptime?: { maxSteps?: number; maxDepth?: number };
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);
@@ -232,6 +237,13 @@ export function checkModule(
   // printer bodies it queued check with everything else in this drain.
   checker.ensureMainErrShow();
   checker.processPendingInstances();
+  // The comptime family: every body (and every queued instance) has checked,
+  // so the queued `comptime f(args)` calls evaluate now — each callee's
+  // checked types and resolution records are complete, and the constants
+  // registered before them carry their final values. A refusal is this
+  // compile's error (the E0239 family); a success fills the def's `value`,
+  // which the lowering reads exactly as the aggregate family's.
+  checker.runComptimeEvals();
   // The variadic refinement: every body (and every queued instance) has
   // checked, so the per-callee "never stores rest" fact is complete and the
   // refined signatures' rest rows flip to the borrowing view the lowering

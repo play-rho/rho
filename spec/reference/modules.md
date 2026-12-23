@@ -650,6 +650,50 @@ else is E0217):
   Division or remainder by a folded zero refuses at compile time — there is no
   runtime to trap in.
 
+- A **comptime call** — the opt-in compile-time evaluation: `const NAME: T =
+  comptime f(args);`. The prefix wraps exactly one call and is the whole
+  initializer; the checker evaluates the call after every function body has
+  checked, and the result lands in the aggregate family's value slot — a
+  heap aggregate in the static pool, a scalar the folded family carries —
+  so the mention and lowering paths are the aggregate family's, byte for
+  byte. The law it evaluates under (every refusal is E0239, naming the
+  offending function or site):
+
+  - **Purity.** The callee is a function whose body this compile holds — a
+    plain function or method of the merged source — and everything it
+    reaches stays inside that world: no extern (the binary-package law — a
+    binary package's functions have no source here to evaluate, and the
+    call refuses by name), no I/O, no clocks, no allocation side. The
+    evaluator carries the pure data builtins (the Array constructors and
+    accessors, the float math and classification instructions, the bit
+    intrinsics, the checked arithmetic, the float bit reinterprets, the
+    Option/Result data methods, the assertions) and refuses every other
+    builtin by name.
+  - **Budget.** One evaluation spends at most `maxSteps` evaluator steps
+    and `maxDepth` call frames — the build's `[build.comptime]` table
+    (`max-steps`, `max-depth`; defaults 4,000,000 and 256). Exceeding a
+    budget refuses, naming the ceiling and the raise.
+  - **Determinism.** Integer arithmetic wraps at the type's width (the
+    constant-expression law), float arithmetic runs in IEEE doubles (f32
+    rounds after every op — the wasm semantics), and every failure the
+    runtime would trap on — a division by zero, an out-of-range index, a
+    failed assert — refuses at compile time: a constant has no runtime to
+    trap in. A table built in `comptime` equals the same function's
+    runtime-built table bit for bit.
+  - **The carried surface.** Locals, the arithmetic and bitwise operators,
+    calls by name (plain functions, methods, generic instances, operator
+    impls), arrays, structs, tuples, enums, `if`/`match`/`while`/`for`,
+    and deferred declarations. Closures, fn values, slices, `?`, maps and
+    sets, string templates, variadic gathers and `loop` expressions are
+    not compile-time forms — a callee that reaches one refuses, naming the
+    construct. Comptime constants evaluate in declaration order, so a
+    callee reads only constants declared before its own; a comptime call's
+    arguments are the constant-expression family (literals, constants
+    declared before it, the arithmetic over them).
+
+  The callees tree-shake away like any other unreachable function: a
+  `comptime` constant's callee that nothing else calls emits no code.
+
 The families share the immutable law: a constant is a value, not a place. An index
 write, a field write or a mutator call through a constant's name refuses (bind the
 value to a `let mut` first). The bound alias is then an ordinary binding over the

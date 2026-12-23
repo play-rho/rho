@@ -37,6 +37,7 @@ any of the three surfaces.
 | method values and variants-as-functions — calls without calling | `let step = c.bumped` `apply(Tag.Id, 8)` | `tests/syntax/method-values.rho` |
 | top-level constants — const NAME: T = EXPR, inlined at every use | `const NAME: T = EXPR` | `tests/syntax/const.rho` |
 | aggregate constants — const NAME: T = [ ... ], nested literals and constant expressions, one static segment | `const NAME: T = [ ... ]` `const NAME: T = N * 2` | `tests/syntax/const-aggregates.rho` |
+| comptime constants — const NAME: T = comptime f(args), one pure function evaluated into a static segment | `const NAME: T = comptime f(args)` | `tests/syntax/comptime-constants.rho` |
 
 ## Control flow
 

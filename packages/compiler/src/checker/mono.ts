@@ -86,6 +86,7 @@ import { OverloadMember, overloadMangledName } from "./overload-types.js";
 import { ConstValue, GenericImplEntry, MethodTemplate, moduleOfName } from "./records.js";
 import { CONST_INIT_LAW_MESSAGE, foldConstInit } from "./const-fold.js";
 import { DEFINE_MISMATCH_CODE, DEFINE_UNKNOWN_CODE, overrideLiteral } from "./builddefine.js";
+import { COMPTIME_CODE } from "./comptime.js";
 import { exportSignatureDiagnostics, externSignatureDiagnostics } from "./signatures.js";
 
 /**
@@ -1885,21 +1886,59 @@ return class extends Base {
           );
         }
       }
-      const initType = this.checkExpr(decl.init, type);
+      // The comptime family checks the WRAPPED call (the prefix itself is
+      // the collection's shape decision below, never a general expression);
+      // every other initializer checks as itself.
+      const checkedInit = decl.init.kind === "ComptimeExpr" ? decl.init.expr : decl.init;
+      const initType = this.checkExpr(checkedInit, type);
       // Literals ADAPT to their expected type, so a mismatched pair never
       // errors inside checkExpr — the annotation is the contract, and this
       // unify is the check that the initializer honors it.
       if (initType.kind !== "error" && type.kind !== "error") {
-        this.unify(initType, type, decl.init.span, `constant '${decl.name}'`);
+        this.unify(initType, type, checkedInit.span, `constant '${decl.name}'`);
       }
       this.popScope();
       this.currentModule = prevModule;
+
+      // The opt-in comptime family: `const NAME: T = comptime f(args);`.
+      // The law lives in two places. Here (constants register before any
+      // body checks, so the call resolves against full signatures) the
+      // SHAPE is decided: the prefix must wrap exactly one call, the call
+      // must have checked clean, and the whole form must BE the
+      // initializer — a comptime nested inside a larger initializer
+      // expression refuses with the pointed spelling. The evaluation
+      // itself waits: the callee's body (and every body it reaches) only
+      // checks in the body pass that follows, so the def joins the
+      // comptime queue and `runComptimeEvals` fills `value` once every
+      // body has checked. A refused evaluation is the compile's error
+      // (E0240), so the def never lowers value-less.
+      let comptime = false;
+      if (decl.init.kind === "ComptimeExpr") {
+        if (decl.init.expr.kind !== "CallExpr") {
+          if (type.kind !== "error" && initType.kind !== "error") {
+            this.error(
+              `the comptime prefix wraps one call — write 'const ${decl.name}: ${typeName(type)} = comptime f(...);' (E0240); the evaluation needs a function to evaluate`,
+              decl.init.expr.span,
+              COMPTIME_CODE,
+            );
+          }
+        } else if (type.kind === "error" || initType.kind === "error") {
+          // The initializer's own check already refused: one report per
+          // root cause (the poison-or-answer law).
+        } else {
+          comptime = true;
+          this.comptimeQueue.push({ name: decl.name, call: decl.init.expr, type });
+        }
+      }
 
       // The folded family evaluates only when the initializer's own check
       // came back clean: a site the checker already refused keeps its one
       // diagnostic (the same poison-or-answer law the annotation follows).
       let folded: ConstValue | undefined;
-      if (decl.name.startsWith("rho_")) {
+      if (comptime) {
+        // The comptime family's value lands later; the registration below
+        // carries the `comptime` mark so the queue and the def agree.
+      } else if (decl.name.startsWith("rho_")) {
         this.error(`constant name '${decl.name}' is reserved`, decl.nameSpan, "E0217");
       } else if (
         this.functions.has(decl.name) ||
@@ -1918,7 +1957,7 @@ return class extends Base {
         this.error(`constant '${decl.name}' is already defined`, decl.nameSpan, "E0217");
         // The first declaration owns the name and is already registered.
         continue;
-      } else if (!this.constInitShape(decl.init)) {
+      } else if (!this.constInitShape(decl.init) && decl.init.kind !== "ComptimeExpr") {
         if (type.kind !== "error" && initType.kind !== "error") {
           const outcome = foldConstInit(this, decl.init, type);
           if (outcome.ok) {
@@ -1943,6 +1982,7 @@ return class extends Base {
         init: decl.init,
         isPub: decl.isPub,
         ...(folded !== undefined ? { value: folded } : {}),
+        ...(comptime ? { comptime: true } : {}),
         ...(stated.length > 0 ? { requires: stated } : {}),
       });
     }

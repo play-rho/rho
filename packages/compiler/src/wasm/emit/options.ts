@@ -533,6 +533,16 @@ export interface EmitOptions {
    */
   host?: { wasi?: WasiSetting };
   /**
+   * The comptime evaluation's budgets (`[build.comptime]` in rho.toml): the
+   * ceilings one `const NAME: T = comptime f(args);` evaluation may spend —
+   * `maxSteps` over the evaluator's statement/expression steps and
+   * `maxDepth` over its call frames. The checker enforces them where the
+   * evaluation runs; exceeding either refuses with E0239 naming the budget
+   * and the raise. Absent: the defaults the checker states (4,000,000
+   * steps, 256 frames) — the std range tables build well inside them.
+   */
+  comptime?: { maxSteps?: number; maxDepth?: number };
+  /**
    * The source map (`build.sourcemap`): `"external"` writes the module's
    * `sourceMappingURL` custom section pointing at the map file the caller
    * writes beside the artifact (`<name>.wasm.map`), `"embedded"` points the

@@ -1,0 +1,127 @@
+// title: comptime constants — const NAME: T = comptime f(args), one pure function evaluated into a static segment
+
+import "std/math";
+import "std/test";
+
+struct Cell {
+  weight: f64,
+  flag: i32,
+}
+
+// The callee is an ordinary function: the checker evaluates it after every
+// body has checked, under the build's budgets. Everything it reaches stays
+// in the compile's own source, and the result rides the aggregate-constant
+// pool — one static segment, the mentions read it without allocating.
+fn squares(n: i32) -> Array[i32] {
+  let mut t: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    t.push(i * i);
+    i += 1;
+  }
+  t
+}
+
+fn fib(n: i32) -> i64 {
+  if n < 2 {
+    n as i64
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+// Recursion, heap literals, struct payloads and std's own pure functions all
+// evaluate: the sine table builds through std/math's sin at compile time and
+// equals the runtime-built one bit for bit.
+fn sineTable(n: i32) -> Array[f64] {
+  let mut t: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < n {
+    t.push(math.sin(i as f64 * 0.1));
+    i += 1;
+  }
+  t
+}
+
+fn cells(n: i32) -> Array[Cell] {
+  let mut t: Array[Cell] = Array.new();
+  let mut i = 0;
+  while i < n {
+    t.push(Cell { weight: i as f64 * 0.5, flag: i % 3 });
+    i += 1;
+  }
+  t
+}
+
+const SQUARES: Array[i32] = comptime squares(16);
+
+const F20: i64 = comptime fib(20);
+
+const SINES: Array[f64] = comptime sineTable(64);
+
+const CELLS: Array[Cell] = comptime cells(9);
+
+// A comptime argument is the constant-expression family: a literal, a
+// constant declared before it, or the arithmetic over them.
+const SCALE: i32 = 4;
+
+const SCALED: Array[i32] = comptime squares(SCALE * 4);
+
+// The scalar result of a comptime call reads like any folded constant. The
+// arithmetic lives in the callee — the function is the unit of compile-time
+// evaluation, and the constant carries its result.
+fn halfValue() -> f64 {
+  fib(6) as f64 / 8.0
+}
+
+const HALF: f64 = comptime halfValue();
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let mut sum = 0;
+  for v in SQUARES {
+    sum += v;
+  }
+  let s = test.eqI32(s, "the comptime table iterates without rebuilding", 1240, sum);
+  let s = test.eqI32(s, "an element reads back", 25, SQUARES[5]);
+
+  let s = test.eqI64(s, "a comptime recursion answers its value", 6765, F20);
+
+  // The bit-for-bit law: the same source function builds the second table at
+  // runtime, and every entry agrees exactly.
+  let runtimeSines = sineTable(64);
+  let mut mismatches = 0;
+  for i, v in runtimeSines {
+    if v != SINES[i] {
+      mismatches += 1;
+    }
+  }
+  let s = test.eqI32(
+    s,
+    "the comptime sine table equals the runtime-built one bit for bit",
+    0,
+    mismatches,
+  );
+
+  let mut weights = 0.0;
+  for c in CELLS {
+    weights += c.weight;
+  }
+  let s = test.eqF64(s, "a comptime struct array's fields read back", 18.0, weights);
+  let s = test.eqI32(s, "a struct field's payload matches", 1, CELLS[4].flag);
+
+  let s = test.eqI32(s, "a comptime argument folds the constant expression", 1240, sumOf(SCALED));
+  let s = test.eqF64(s, "a scalar comptime result adapts to the declared type", 1.0, HALF);
+
+  println(test.report(s));
+  test.exitCode(s)
+}
+
+fn sumOf(xs: Array[i32]) -> i32 {
+  let mut acc = 0;
+  for v in xs {
+    acc += v;
+  }
+  acc
+}

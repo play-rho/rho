@@ -347,6 +347,9 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       // the WASI needs at their sites. (A single file is a program build —
       // a status-returning main carries the `_start` wrapper.)
       ...(opts?.build?.host?.wasi !== undefined ? { hostWasi: opts.build.host.wasi } : {}),
+      // The comptime budgets ride the single-file path exactly as the
+      // project driver applies them.
+      ...(opts?.build?.comptime !== undefined ? { comptime: opts.build.comptime } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),

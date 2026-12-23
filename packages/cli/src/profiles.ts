@@ -107,6 +107,9 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
     ...(pick("define", config.define, base.define) !== undefined
       ? { define: pick("define", config.define, base.define)! }
       : {}),
+    ...(pick("comptime", config.comptime, base.comptime) !== undefined
+      ? { comptime: pick("comptime", config.comptime, base.comptime)! }
+      : {}),
   };
 }
 

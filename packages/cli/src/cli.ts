@@ -1321,6 +1321,9 @@ function resolveBuildOptions(
     ...(base.staticClosures === true ? { staticClosures: true } : {}),
     ...(base.allowLeaks === true ? { allowLeaks: true } : {}),
     ...(define !== undefined ? { define } : {}),
+    // The comptime budgets: the manifest's `[build.comptime]` ceilings, handed
+    // to the compiler the checker drain reads.
+    ...(base.comptime !== undefined ? { comptime: base.comptime } : {}),
     ...(overrides.buildId !== undefined ? { buildId: overrides.buildId } : {}),
     ...(overrides.sourcemap !== undefined ? { sourcemap: overrides.sourcemap } : {}),
     // The [host].target: the cfg(target(…)) arms' selection input, and the

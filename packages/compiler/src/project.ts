@@ -1919,6 +1919,13 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteBlock(expr.body, ctx, inner);
       return;
     }
+    case "ComptimeExpr":
+      // The comptime prefix's operand is an ordinary expression position:
+      // the wrapped call's callee and arguments rewrite like any call's, or
+      // the merged checker sees the unrewritten names and reports them
+      // undefined.
+      rewriteExpr(expr.expr, ctx, shadowed);
+      return;
     case "InterpStringExpr":
       for (const part of expr.parts) {
         if (part.kind === "expr") rewriteExpr(part.expr, ctx, shadowed);
@@ -2588,6 +2595,9 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     // library flag (a library's main has no `_start` wrapper to refuse).
     ...(options.build?.host?.wasi !== undefined ? { hostWasi: options.build.host.wasi } : {}),
     ...(options.build?.library === true ? { libraryBuild: true } : {}),
+    // The comptime budgets: the build's `[build.comptime]` ceilings, handed
+    // to the checker whose drain runs the evaluations.
+    ...(options.build?.comptime !== undefined ? { comptime: options.build.comptime } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

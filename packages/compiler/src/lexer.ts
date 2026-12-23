@@ -32,6 +32,7 @@ export type TokenKind =
   | "Dyn"
   | "Extern"
   | "Defer"
+  | "Comptime"
   // Reserved for the roadmap's unwired constructs: keywords of the lexer,
   // refused in every position an identifier is expected (the parser names
   // each word's pin).
@@ -155,6 +156,7 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = Object.assign(
     // The module-binding declaration's dotted-path spelling (`use a.b.c as
     // x;` — the quoted `import`'s twin), wired at item position like `import`.
     use: "Use",
+    comptime: "Comptime",
     // Reserved, not yet wired: one keyword per roadmap construct the tree
     // has not grown yet, each carried by the lexer so the word cannot
     // drift into use as an identifier before its construct lands — the

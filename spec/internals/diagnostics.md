@@ -73,10 +73,16 @@ The allocation policy:
   preview1 tiers the build's host offers, and every need whose tier the
   setting withholds — a `print` under `none`, an fs-tier extern declaration
   under `streams`, a status-returning `main`'s `proc_exit` wrapper under
-  `none` — refuses at its site, naming the setting), and E0239 the target-arm
+  `none` — refuses at its site, naming the setting), E0239 the target-arm
   coverage family (a name whose every declaration is target-selected keeps no
   arm under this build's target and no unconditional fallback — the build
-  refuses by name)), and the next checker family takes the next number after
+  refuses by name), and E0240 the comptime evaluation law (a
+  `const NAME: T = comptime f(args);` evaluation the compile-time law refuses —
+  a prefix that wraps anything but one call, an argument that is not a
+  compile-time value, a callee whose source this compile does not hold, a
+  construct the evaluator does not carry, an impure builtin, a budget
+  exceeded, or a trap the compile-time world has no runtime for), and the
+  next checker family takes the next number after
   the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -150,6 +156,7 @@ The allocation policy:
 | `E0237` | type checker | impl ownership & extension methods | the impl-ownership and ext-header laws: an inherent impl written outside the type's own module, a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — `ext[T] List[T]` — a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare |
 | `E0238` | type checker | the host surface's wasi-tier gate | a use or declaration whose WASI tier the build's `[host] wasi` setting withholds: `print`/`println`/`eprint`/`eprintln` and `readLine` lower to the streams tier (the `fd_write`/`fd_read` imports), a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration is the import need itself — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs; the refusal names the setting and the raise-to spellings (`none | streams | fs | full`, the default `full` offering every tier) |
 | `E0239` | project driver | target arm coverage | a name whose declarations all carry a `cfg(target(…))` selection keeps no arm under this build's target (the manifest's `[host].target` names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target) |
+| `E0240` | type checker | the comptime evaluation law | a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function — comptime evaluates source this compile carries only), a reached construct the evaluator does not carry (closures, fn values, slices, `?`, maps and sets, string templates, variadic gathers, loop expressions), an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's `[build.comptime]` `max-steps`/`max-depth` ceilings), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert); every refusal names the offending function or site, and comptime constants evaluate in declaration order |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

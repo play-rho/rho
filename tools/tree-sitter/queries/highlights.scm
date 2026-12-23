@@ -37,7 +37,7 @@
 [
   "fn" "let" "mut" "struct" "enum" "match" "if" "else"
   "while" "loop" "for" "in" "return" "break" "continue" "defer"
-  "pub" "import" "use" "as" "const" "trait" "impl" "ext" "extern"
+  "pub" "import" "use" "as" "const" "trait" "impl" "ext" "extern" "comptime"
   "dyn" "value" "type"
 ] @keyword
 

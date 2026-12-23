@@ -429,7 +429,7 @@
       "patterns": [
         {
           "name": "keyword.control.rho",
-          "match": "\\b(if|else|match|while|loop|for|return|break|continue|as|const)\\b"
+          "match": "\\b(if|else|match|while|loop|for|return|break|continue|as|const|comptime)\\b"
         },
         {
           "name": "keyword.declaration.rho",

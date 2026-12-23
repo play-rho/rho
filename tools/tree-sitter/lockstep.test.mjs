@@ -181,6 +181,7 @@ describe("tree-sitter rho lockstep", () => {
       ["map set and bytes literals", 'fn f() -> i32 {\n  let m: Map[string, i32] = { "k": 1 };\n  let one: Set[i32] = { 5, };\n  let xs: Bytes = b"\\x00\\n";\n  m.get("k").unwrapOr(0) + one.len() + xs.len()\n}\n'],
       ["extern and const", 'extern "rho_clock" fn monotonicMs() -> f64;\nconst MAX_RETRY: i32 = 3;\nfn f() -> i32 {\n  MAX_RETRY\n}\n'],
       ["aggregate constants — literals, nesting and constant expressions", 'struct Range {\n  lo: i32,\n  hi: i32,\n}\nconst TABLE: Array[i32] = [1, 2, 3];\nconst SPAN: Range = Range { lo: 1, hi: 2 };\nconst PAIR: (i32, string) = (7, "tup");\nconst BASE: i32 = 21;\nconst TWICE: i32 = BASE * 2;\nfn f() -> i32 {\n  SPAN.lo + PAIR.0 + TWICE\n}\n'],
+      ["comptime constant initializer", 'fn build(n: i32) -> Array[i32] {\n  let mut t: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    t.push(i * i);\n    i += 1;\n  }\n  t\n}\nconst SQUARES: Array[i32] = comptime build(16);\nfn f() -> i32 {\n  SQUARES.len()\n}\n'],
       ["aliased import", 'import "std/hex" as hx;\nfn f() -> i32 {\n  hx.encode(Bytes.new(), false).len()\n}\n'],
       ["dotted use alias", 'use graphics.linalg.transform as xf;\nuse std.json;\nfn f() -> i32 {\n  xf.compose(1)\n}\n'],
       ["cfg target arms", '#[cfg(target(browser))]\nfn shim() -> i32 { 1 }\n#[cfg(not(target(browser)))]\nfn shim() -> i32 { 2 }\n#[cfg(target(node))]\nfn files() -> i32 { 3 }\nfn f() -> i32 {\n  shim() + files()\n}\n'],

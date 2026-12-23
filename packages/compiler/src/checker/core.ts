@@ -920,6 +920,24 @@ export class Checker {
   readonly define: Readonly<Record<string, string>> | undefined;
 
   /**
+   * The comptime family's queue, filled while the constants collect and
+   * drained after every function body has checked (`runComptimeEvals`, the
+   * comptime fragment): one entry per `const NAME: T = comptime f(args);`.
+   * The def carries the `comptime` mark; the queue carries the pieces the
+   * evaluation reads at drain time — the def's merged name (the consts
+   * registry key), the wrapped call (its check recorded the argument and
+   * callee types), and the declared constant type the result adapts to.
+   */
+  readonly comptimeQueue: { name: string; call: CallExpr; type: RhoType }[] = [];
+
+  /**
+   * The build's comptime budgets (`EmitOptions.comptime` — the manifest's
+   * `[build.comptime]`): the step and call-depth ceilings one compile-time
+   * evaluation may spend. Absent: the defaults the comptime fragment states.
+   */
+  readonly comptimeBudgets: { maxSteps?: number; maxDepth?: number } | undefined;
+
+  /**
    * The `#[cfg]`-dropped names the project driver (or the single-file path)
    * removed before checking, keyed by the merged name a use would spell
    * (`fast`, `simd.f32x4Splat` through a dropped import, `Type.method` for a
@@ -1057,6 +1075,8 @@ export class Checker {
     define?: Readonly<Record<string, string>>;
     hostWasi?: WasiSetting;
     libraryBuild?: boolean;
+    /** The comptime budgets (`EmitOptions.comptime`); absent: the defaults. */
+    comptime?: { maxSteps?: number; maxDepth?: number };
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
@@ -1066,6 +1086,7 @@ export class Checker {
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
     this.define = opts?.define;
+    this.comptimeBudgets = opts?.comptime;
     this.hostWasi = opts?.hostWasi ?? DEFAULT_WASI_SETTING;
     this.libraryBuild = opts?.libraryBuild === true;
   }
@@ -1462,6 +1483,7 @@ export interface Checker {
   collectExternSignature(decl: ExternDecl, ordinal: number): void;
   collectFnSignatures(module: Module): void;
   collectConsts(module: Module): void;
+  runComptimeEvals(): void;
   constInitShape(init: Expr): boolean;
   checkParamDefaults(module: Module): void;
   checkDeclParamDefaults(decl: FnDecl): void;
