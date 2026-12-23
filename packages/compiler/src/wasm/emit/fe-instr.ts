@@ -1801,7 +1801,14 @@ return class extends Base {
         // Stack shape: [env, args..., tableSlot]. call_indirect pops the
         // element index on top, then the arguments, then the env parameter.
         w.byte(OP_LOCAL_GET).u32(callee);
-        this.zeroIfHeap(instr.callee);
+        // A borrowed callee (the mut dyn dispatch, the fn-value call) stays
+        // with the caller — clearing the slot would sever the local's own
+        // reference, whose frame-end drop balances the dup the capture read
+        // took. The consumed law clears it exactly as the plain call's arg
+        // walk does.
+        if (instr.borrowRecv !== true) {
+          this.zeroIfHeap(instr.callee);
+        }
         for (const arg of instr.args) {
           const idx = this.wIdx(arg);
           if (idx === undefined) continue;

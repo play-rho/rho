@@ -1387,6 +1387,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `instantiate_ms` and `first_call_ms`) in the `--json` record and a
   start-up line under each file's kernel lines.
 
+### Fixed
+
+- **binary/io's `overReader` leaked its whole source chain per
+  construction** — `overReader(r)` over any std/io trait object left the
+  dyn box, its concrete cursor and the source bytes alive past every
+  scope (3 stray live objects per overReader at the exit census, 3 more
+  for every further construction). Two compiler halves on the mut dyn
+  dispatch's fallback path — the receiver that is not a borrowable
+  place, here the pull closure's capture of the dyn parameter. The
+  lowering materialized an owned receiver temp and still dispatched
+  under the consumed-box law, so the reference-count insert transferred
+  the temp to the vtable thunk and the thunk (built for the borrowed
+  convention, which never releases the box) dropped it never; and the
+  `call_indirect` emitter cleared the callee slot unconditionally where
+  the plain-call and tail-call paths already skip the clear for a
+  borrowed receiver — with the borrowed spelling in place the clear
+  zeroed the slot before its frame-end drop could fire. A mut dispatch
+  now always takes the borrowed shape at every receiver (the call reads
+  the box; the caller's own reference drops at the frame end), and the
+  indirect dispatch skips the clear exactly as the other two paths
+  spell. Programs end with zero live objects again; the leak oracle
+  (std/memory.liveObjects) rides the binary/io battery
+  (`std/tests/io_api.rho`) with one baseline across four stages — the
+  first read, the typed round trip, the drained read-to-end, and a
+  three-iteration construction loop — each pinned at zero.
+
 ### Changed
 
 - **the incremental lowering's rebuild short-circuits fingerprinting by
@@ -9490,6 +9516,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   keeps translating every page's chrome and copy layer; those three bodies
   now stay English under either chrome, and the heading-hash, slug-parity
   and bullet-count pins that held the twins together leave with them.
+
+### Changed
+
+- **std/regex's search scratch is built once per `Regex`** — the Pike
+  VM's scratch (the prog-x-slots working memory) rides on the compiled
+  `Regex` instead of being rebuilt by every public call: `isMatch` pays
+  1 allocation per call instead of 9, `find` 4 instead of 12, `findAll`
+  8 instead of 16, `replaceAll` 38 instead of 46 (std/memory's allocator
+  counters, deterministic and engine-independent). Correctness is
+  unchanged — every battery row is byte-identical; the engine never
+  calls user code, so one `Regex` has at most one driver and the reuse
+  needs no pool.
+
+### Fixed
+
+- **the wide-array disposal walk leaked its element buffers** — an
+  `Array[f64]`/`Array[i64]` (and the other wide-element arrays) grown to
+  its large-class capacity leaked its buffer on drop: the walk stated
+  the small class's byte width, so the exact-class free lists never saw
+  the block back (818 pages leaked per 20,000 create/fill/drop cycles
+  against the `Array[i32]` twin's 0). The disposal walk now names each
+  array's element width through the one tag function every
+  array-building site shares, the GC shape table carries the wide tag,
+  and the leak probe's 20k churn cycle reports 0 pages.
 
 ## [0.1.0] - 2026-12-11
 
