@@ -729,26 +729,6 @@ worth its complexity.
 compute kernels with bit-identical results and the compile-speed pin
 holding; if no-go, the verdict is recorded and this item closes.
 
-### 98. Interprocedural devirtualization
-
-**Why.** The devirt pass in the tree sees the construction of a `dyn` or fn value
-only in the same function that calls it; when the concrete type flows in
-from a caller, the `call_indirect` stays and the callee cannot inline —
-`std/iter`'s lazy chain runs 1.5–2x behind the eager loop where the
-callee cannot see the construction (`lab/notes/std-iter-lazy.md:107-114`).
-
-**Change.** A call-graph pass: for a function taking a `dyn`/fn
-parameter, the pass finds the call sites whose argument's concrete type it
-can prove and specializes the function per concrete type (bounded by the
-same budget the inliner uses), leaving the indirect form for the rest;
-the monomorphizer's instance budget applies. Escape analysis supplies the
-proof for constructions that do not escape.
-
-**Acceptance.** `std/iter`'s lazy driver measures within noise of the
-eager loop through two call layers (the record); the instance-heavy
-compile-scaling pin holds; the off-build (pass disabled) is byte-identical
-and every output bit-identical.
-
 ### 99. The pass widenings
 
 **Why.** Each pass refuses shapes it could take, and the lab notes record
@@ -1607,7 +1587,8 @@ Wave 3 — the language
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
+  98 devirt — landed: the specialization pass (2026-12-23, see the CHANGELOG) ·
+  96's SIMD-families remainder · 97 scheduling · 99 widenings ·
   101 reserved tiers · 102 threads 2.5–4 ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 

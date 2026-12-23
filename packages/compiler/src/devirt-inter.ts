@@ -80,8 +80,9 @@
  *
  * Budgets (the item's two bounds):
  * - the inliner's budget mechanism: total cloned volume is capped in the
- *   inliner's own instruction metric at the inliner's global budget value,
- *   and a clone is attempted only when the site carries at least one fact;
+ *   inliner's own instruction metric at the inliner's global budget value
+ *   (halved at the size level, the inliner's own `budgetScale` law), and a
+ *   clone is attempted only when the site carries at least one fact;
  * - the monomorphizer's instance law: one clone per distinct seed key per
  *   base function (the key serializes the seeded facts, so two sites with
  *   provably equal arguments share one instance), at most
@@ -100,8 +101,11 @@
  * after the inliner (the flattened construction chain is the analysis's
  * evidence) and after the same-frame pass (whose rewrites have already
  * taken every dispatch this pass would otherwise re-prove inside the
- * caller). Size builds stand down (cloning is code growth, like the other
- * growth passes); `none` builds never run it.
+ * caller). Both optimizing levels run it — on dispatch-heavy code the pair
+ * (this pass plus its second inline round) is net-shrink, the dead
+ * originals and collapsed dispatch frames outweighing the clone copies, so
+ * the size level rides it at the halved inline budgets exactly as the
+ * first round does — and `none` builds never run it.
  *
  * Determinism: functions walk in module order (clones appended at the end
  * join the same order), sites report in body walk order, clone names serial,
@@ -215,6 +219,94 @@ function factKey(f: DevirtFact): string {
 /** A key no real fact serializes to (every fact key starts with a kind tag). */
 const UNKNOWN_KEY = "?";
 
+/**
+ * The locals one instruction reads as operands (the same mapping the
+ * same-frame pass's read counter spells). The walker consumes each operand
+ * read exactly once, so a fact whose reader is gone can be dropped: a dead
+ * local's entry is pure map weight, and on deeply nested match chains the
+ * accumulated guard constants would otherwise ride every later branch copy
+ * (a quadratic the big-match scaling pin caught: the map at depth k held
+ * ~4k entries and every `if` merge copied, compared and serialized all of
+ * them). Soundness: a fact is consulted only through a read of its local —
+ * an argument's `provable`, a dispatch's callee, a load's base, a copy's
+ * source — and the consume runs after that read, so the kill is invisible
+ * to every decision the walk makes.
+ */
+function readLocals(instr: IrInstr): number[] {
+  switch (instr.k) {
+    case "loadLocal":
+    case "storeLocal":
+    case "dup":
+    case "unop":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+    case "groupGet":
+    case "groupSet":
+    case "simdSplat":
+    case "simdExtractLane":
+      return [instr.src];
+    case "simdReplaceLane":
+      return [instr.src, instr.value];
+    case "binop":
+      return [instr.lhs, instr.rhs];
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+    case "drop":
+    case "dropField":
+      return [instr.local];
+    case "call":
+      return instr.args;
+    case "callIndirect":
+      return [instr.callee, instr.slot, ...instr.args];
+    case "if":
+    case "switch":
+      return [instr.cond];
+    case "while":
+      return [instr.cond];
+    case "return":
+      return instr.src !== undefined ? [instr.src] : [];
+    case "declareLocal":
+      return instr.init !== undefined ? [instr.init] : [];
+    case "concatN":
+      return [...instr.pieces];
+    case "allocStruct":
+      return instr.fields.map((f) => f.src);
+    case "allocEnum":
+    case "enumInit":
+      return instr.payloads.map((p) => p.src);
+    case "allocClosure":
+      return instr.captures.map((c) => c.src);
+    case "allocDyn":
+      return [instr.payload];
+    case "groupInit":
+      return instr.fields.map((f) => f.src);
+    case "storeField":
+      return [instr.local, instr.src];
+    default:
+      return [];
+  }
+}
+
+/** Total operand reads of every local in one body (explicit stack, not recursion). */
+function countReads(body: IrInstr[]): Map<number, number> {
+  const reads = new Map<number, number>();
+  const stack: IrInstr[][] = [body];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      for (const local of readLocals(instr)) {
+        reads.set(local, (reads.get(local) ?? 0) + 1);
+      }
+      if (instr.k === "if") stack.push(instr.then, instr.else);
+      else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
+      else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
+      else if (instr.k === "blockScope") stack.push(instr.body);
+    }
+  }
+  return reads;
+}
+
 // ------------------------------------------------------- the reusing helpers --
 
 /** The dst this instruction writes (a fresh value into a local), if any. */
@@ -301,16 +393,48 @@ class Walker {
   private rewrites: { list: IrInstr[]; index: number; build: () => IrInstr }[] = [];
   /** The work stack: every walkList call schedules its driver here. */
   private readonly work: (() => void)[] = [];
+  /**
+   * Remaining operand reads per local over the walked body's whole text.
+   * A fact whose count reached zero is dropped (`consume`): a dead local's
+   * entry is pure map weight riding every later branch copy. Loop phases
+   * re-walk the same text, so a `while` snapshots the map and restores it
+   * between the record walk, the gated walk and the post-loop code — each
+   * phase starts from the entry counts, and no phase sees another's
+   * decrements.
+   */
+  private remaining: Map<number, number>;
   /** Rewrites + folds collected (the clone commit gate reads this). */
   rewriteCount = 0;
 
   constructor(
     private readonly locals: IrLocal[],
     private readonly table: string[],
+    body: IrInstr[],
     private readonly rewriteMode: boolean,
     private readonly siteId: (instr: IrInstr) => number,
     private readonly onCall: ((report: CallSiteReport) => void) | undefined,
-  ) {}
+  ) {
+    this.remaining = countReads(body);
+  }
+
+  /**
+   * Consume one operand read per listed local: decrement its remaining
+   * count and, at zero, drop its fact — after the instruction's own use of
+   * that fact, never before (a fact is consulted only through a read, so a
+   * read-exhausted entry can hold no future decision).
+   */
+  private consume(facts: Map<number, DevirtFact>, reads: number[]): void {
+    for (const local of reads) {
+      const left = this.remaining.get(local);
+      if (left === undefined) continue;
+      if (left <= 1) {
+        this.remaining.delete(local);
+        facts.delete(local);
+      } else {
+        this.remaining.set(local, left - 1);
+      }
+    }
+  }
 
   private recordAssign(local: number, source: AssignSource): void {
     if (this.recs === null) return;
@@ -518,6 +642,7 @@ class Walker {
             // each branch walks a copy and a local survives the merge only
             // when both branches leave it holding the same value.
             const cond = facts.get(instr.cond);
+            this.consume(facts, [instr.cond]);
             if (cond?.kind === "num" && cond.wasm === "i32") {
               const taken = cond.value !== 0 ? instr.then : instr.else;
               this.work.push(step);
@@ -558,8 +683,17 @@ class Walker {
             const condInstrs = instr.condInstrs;
             const loopBody = instr.body;
             let stable: Map<number, DevirtFact> | undefined;
-            // LIFO: record walk, stability fixpoint, gated walk (always —
-            // both modes need it), post-loop facts, resume this list.
+            // The read counts snapshot: every loop phase re-walks the same
+            // text, so each starts from the entry counts and no phase sees
+            // another's decrements.
+            this.consume(facts, [instr.cond]);
+            const entryCounts = new Map(this.remaining);
+            const restoreCounts = (): void => {
+              this.remaining = new Map(entryCounts);
+            };
+            // LIFO: record walk, count restore, stability fixpoint, gated
+            // walk (always — both modes need it), count restore, post-loop
+            // facts, resume this list.
             this.work.push(step);
             this.work.push(() => {
               // Post-loop facts: the cycle's stable locals keep their entry
@@ -571,6 +705,7 @@ class Walker {
                 if (kept === undefined || factKey(kept) !== factKey(fact)) facts.delete(local);
               }
             });
+            this.work.push(restoreCounts);
             if (savedRecs === null) {
               this.work.push(() => {
                 this.stable = savedStable ?? stable!;
@@ -588,6 +723,7 @@ class Walker {
               stable = this.stabilityMap(rec, entry);
               this.recs = savedRecs;
             });
+            this.work.push(restoreCounts);
             this.recs = savedRecs === null ? [rec] : [rec, ...savedRecs];
             this.work.push(() => {
               this.walkList(condInstrs, new Map(entry));
@@ -599,6 +735,7 @@ class Walker {
             // The match dispatch's arms: each walks a copy of the facts, and
             // a local survives the merge only when every arm leaves it
             // holding the same value (the `if`'s two-branch rule over N+1).
+            this.consume(facts, [instr.cond]);
             const armFacts = instr.cases.map(() => new Map(facts));
             armFacts.push(new Map(facts));
             const arms = [...instr.cases.map((c) => c.body), instr.fallback];
@@ -638,6 +775,10 @@ class Walker {
             break;
           }
         }
+        // The instruction's operand reads are consumed after its own use of
+        // the facts (the control kinds above return early and consume their
+        // conditionals in their cases).
+        this.consume(facts, readLocals(instr));
       }
     };
     this.work.push(step);
@@ -869,13 +1010,18 @@ function bodyHasDispatch(list: IrInstr[]): boolean {
   return false;
 }
 
+/** A walk's own copy of an instance's seed (the stored map stays pristine). */
+function freshSeed(seed: Map<number, DevirtFact> | undefined): Map<number, DevirtFact> {
+  return seed === undefined ? new Map() : new Map(seed);
+}
+
 /**
  * The pass entry: find direct-call sites whose arguments' identities the
  * caller-side facts prove, specialize each target per proven argument set,
  * and rewrite the dispatches inside the clones. Mutates the module in place
  * (call sites redirect, clone functions append); `module.table` is untouched.
  */
-export function devirtualizeAcrossCalls(module: IrModule): void {
+export function devirtualizeAcrossCalls(module: IrModule, budgetScale = 1): void {
   const table = module.table ?? [];
   const siteIds = new Map<IrInstr, number>();
   let nextSiteId = 0;
@@ -888,7 +1034,7 @@ export function devirtualizeAcrossCalls(module: IrModule): void {
     return id;
   };
 
-  let budgetRemaining = SPECIALIZE_GLOBAL_INSTR_BUDGET;
+  let budgetRemaining = Math.floor(SPECIALIZE_GLOBAL_INSTR_BUDGET * budgetScale);
   let cloneSerial = 0;
   const instanceNames = new Set<string>();
   const instanceCount = new Map<string, number>();
@@ -909,8 +1055,18 @@ export function devirtualizeAcrossCalls(module: IrModule): void {
       const caller = module.funcs[fi]!;
       if (caller.extern !== undefined) continue;
       const sites: CallSiteReport[] = [];
-      const walker = new Walker(caller.locals, table, false, siteId, (report) => sites.push(report));
-      walker.walkList(caller.body, instanceSeeds.get(caller.name) ?? new Map());
+      const walker = new Walker(
+        caller.locals,
+        table,
+        caller.body,
+        false,
+        siteId,
+        (report) => sites.push(report),
+      );
+      // The walk mutates its facts map in place; the stored seed stays
+      // pristine (a fresh copy per walk — round N+1's collect must see the
+      // same parameter facts round N's rewrite walked in).
+      walker.walkList(caller.body, freshSeed(instanceSeeds.get(caller.name)));
       walker.run();
 
       for (const site of sites) {
@@ -952,8 +1108,8 @@ export function devirtualizeAcrossCalls(module: IrModule): void {
 
         const cloneName = `${base.name}$d${cloneSerial++}`;
         const clone = cloneIrFunc(base, cloneName);
-        const rw = new Walker(clone.locals, table, true, siteId, undefined);
-        rw.walkList(clone.body, seed);
+        const rw = new Walker(clone.locals, table, clone.body, true, siteId, undefined);
+        rw.walkList(clone.body, freshSeed(seed));
         rw.run();
         if (rw.rewriteCount === 0) continue; // nothing proven: keep the original
 

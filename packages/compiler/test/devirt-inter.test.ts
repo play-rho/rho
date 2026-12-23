@@ -350,7 +350,7 @@ describe("devirt-inter: the specialization law", () => {
     );
   });
 
-  it("the growth-pass levels stand down: none and size never clone, and all levels answer alike", async () => {
+  it("none stands down entirely; size specializes at the halved budgets; every level answers alike", async () => {
     const source = `
       fn twice(x: i32) -> i32 { return x * 2; }
       ${BIG_APPLY}
@@ -358,10 +358,10 @@ describe("devirt-inter: the specialization law", () => {
         return apply(twice, 1);
       }
     `;
-    for (const opt of ["none", "size"] as const) {
-      const { ir } = compiledIr(source, { opt });
-      assert.equal(ir.funcs.some((f) => f.name.includes("$d")), false, `${opt}: no clones`);
-    }
+    const none = compiledIr(source, { opt: "none" });
+    assert.equal(none.ir.funcs.some((f) => f.name.includes("$d")), false, "none: no clones");
+    const { ir: sizeIr } = compiledIr(source, { opt: "size" });
+    assert.equal(sizeIr.funcs.some((f) => f.name.startsWith("apply$d")), true, "size specializes at the halved budgets");
     const answers = new Set<string>();
     for (const opt of ["none", "size", "speed"] as const) {
       const { value } = await runMain(source, { opt });

@@ -53,7 +53,7 @@ const SIDES = [
   { flag: "on", opts: {} },
 ];
 const WARMUPS = 3;
-const PASSES = 8;
+const PASSES = 32;
 
 function compileOne(file, opts) {
   const pc = compileProject(readFileSync(file, "utf8"), {
@@ -165,6 +165,16 @@ for (const p of PROGRAMS) {
 }
 
 const ms = (k) => best.get(k);
+// The noise floor: loop's two sides are the SAME module (the switch moves
+// nothing on a no-surface program), so their best-wall spread is the
+// machine's measurement resolution for this run — readings closer than it
+// are ties, not verdicts.
+const loopSpread = Math.abs(ms("loop:off") - ms("loop:on")) / Math.min(ms("loop:off"), ms("loop:on"));
+record.noiseFloor = {
+  identicalBinarySpread: Number(loopSpread.toFixed(3)),
+  note: "loop:off and loop:on compile byte-identical; their best-wall spread is this run's resolution",
+};
+
 record.ratios = {
   off: {
     eagerOverLoop: Number((ms("eager:off") / ms("loop:off")).toFixed(3)),
@@ -210,7 +220,7 @@ const payload = {
     node: process.version,
     platform: `${process.platform} ${process.arch}`,
     loadAverageAtRun: loadavg()[0].toFixed(2),
-    calibrationKernelMs: [Number(cal0.ms.toFixed(2)), Number(cal1.ms.toFixed(2))],
+    calibrationKernelMs: [Number(cal0.observedMs.toFixed(2)), Number(cal1.observedMs.toFixed(2))],
     calibrationFactor: [Number(cal0.ratio.toFixed(2)), Number(cal1.ratio.toFixed(2))],
     calibrationQuietAnchorMs: 8.0,
     loadCaveat:

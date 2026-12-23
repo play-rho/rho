@@ -499,11 +499,15 @@ function compileChecked(
   // argument (after the inliner, whose flattened construction chains give a
   // caller-side walk the argument identities, and after the same-frame pass,
   // whose rewrites took every dispatch provable inside the caller) and the
-  // specialization/instance-budget laws. A growth pass like the unrolls: a
-  // size build stands down, and the explicit off switch exists for the lab
-  // A/B harness and the byte-identity pins.
-  if (!skipOpts && !sizeMode && opts?.devirtInterOpt !== false) {
-    devirtualizeAcrossCalls(ir);
+  // specialization/instance-budget laws. On dispatch-heavy code the pair is
+  // net-shrink (the dead originals and collapsed dispatch frames outweigh
+  // the clone copies — the corpus leg holds size no larger than speed only
+  // with the pair running at both levels), so it rides the inliner's own
+  // size treatment: both levels run it, the size level at the halved
+  // budgets. The explicit off switch exists for the lab A/B harness and the
+  // byte-identity pins.
+  if (!skipOpts && opts?.devirtInterOpt !== false) {
+    devirtualizeAcrossCalls(ir, sizeMode ? 0.5 : 1);
     // The specialization's direct calls were created after the first inline
     // round ran — the item's motivating gap is exactly that a callee whose
     // concrete argument flows in from a caller could not inline. The second
@@ -511,11 +515,7 @@ function compileChecked(
     // same-frame pass's alike) the same compiler-side inlining every
     // hand-written call gets: the hoisted closure bodies splice into the
     // specialized loops under the same budgets and eligibility laws, and the
-    // constant pass then folds what the spliced frames expose. Runs only
-    // when the pass above produced work is unnecessary — an unchanged
-    // module's second round fixes nothing and costs one sweep; the gates
-    // match the first round's (the growth gating above already scopes the
-    // pair).
+    // constant pass then folds what the spliced frames expose.
     inlineFunctions(ir, sizeMode ? 0.5 : 1);
   }
   // Scalar constant folding/propagation + block-local GVN: see constprop.ts

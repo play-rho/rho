@@ -1,6 +1,7 @@
 /**
  * User-function inlining: an IR pass between tail-recursion elimination and
- * bounds-check elision.
+ * bounds-check elision. The ENV_KINDS set below names the fn/dyn parameter
+ * kinds the borrowed-env site law reads.
  *
  * Pipeline position, and why it holds:
  * - AFTER `eliminateTailRecursion`: a tail-recursive function's body is by
@@ -271,6 +272,15 @@ function cyclicNames(names: string[], edges: Map<string, string[]>): Set<string>
   return cyclic;
 }
 
+/**
+ * The parameter kinds the borrowed-env convention carries: a hoisted closure
+ * body's `$env` (the fn type itself) and a dyn thunk's box (the dyn type).
+ * A user `mut self` method's borrowed receiver is a STRUCT-typed parameter —
+ * rcborrow's read-only-call rewrite judges those call sites whole, so they
+ * keep their calls and this pass never admits them.
+ */
+const ENV_KINDS: ReadonlySet<string> = new Set(["fn", "dyn"]);
+
 /** One call site's checks, independent of the caller's budgets. */
 function siteEligible(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): boolean {
   // A borrowed receiver is only picked by rc-insert, after inlining — except
@@ -279,10 +289,15 @@ function siteEligible(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): bo
   // whose `$env` parameter is itself `borrowedRecv` (and a mut trait-object
   // dispatch the same pair on the dyn thunk's box). The pair inlines: the
   // env binding maps to a borrowed `loadLocal` read (see paramBindings), the
-  // shape rc-insert already balances alive-at-exit. A borrowRecv site whose
-  // callee's first parameter is not borrowedRecv is a shape the lowerer
-  // never produces — refuse it like any other borrowed receiver.
-  if (call.borrowRecv === true && callee.params[0]?.borrowedRecv !== true) return false;
+  // shape rc-insert already balances alive-at-exit. The env KIND is the
+  // gate — a struct-typed borrowed receiver is a user mut method's, whose
+  // sites rcborrow owns; a borrowRecv site without a borrowed fn/dyn first
+  // parameter is a shape the lowerer never produces, refused like any other
+  // borrowed receiver.
+  if (call.borrowRecv === true) {
+    const recv = callee.params[0];
+    if (recv?.borrowedRecv !== true || !ENV_KINDS.has(recv.type.kind)) return false;
+  }
   if (call.argConv !== undefined && call.argConv.some((c) => c !== undefined)) return false;
   if (call.resultConv !== undefined) return false;
   // A value-struct `mut self` site carries the writeback channel (`dst2` —
