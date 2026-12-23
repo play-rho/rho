@@ -1,19 +1,26 @@
 /**
- * The roadmap's freshness pin: the errors-page pattern applied to the
- * capability stages. `spec/roadmap.md` keeps only what has landed — the
- * open work retired into todo.md — and every landed statement it makes is
- * anchored to the place that makes it true: the spec chapter that states
- * the law, the CLI help that spells the flag, the package catalog that owns
- * the package list, the lab record that carries the numbers. This file ties
- * each anchored sentence to its anchor, so a change that moves the tree
- * away from what the roadmap says (a flag renamed, a unit moved out of
- * std, a tier's codegen landing or a chapter moving) fails here, and so
- * does an edit that re-grows a remaining list the roadmap retired.
+ * The planning documents' freshness pin: the errors-page pattern applied
+ * to the roadmap and the versions policy. `spec/roadmap.md` keeps only
+ * what has landed — the open work retired into todo.md — and every landed
+ * statement it makes is anchored to the place that makes it true: the spec
+ * chapter that states the law, the CLI help that spells the flag, the
+ * package catalog that owns the package list, the lab record that carries
+ * the numbers. This file ties each anchored sentence to its anchor, so a
+ * change that moves the tree away from what the roadmap says (a flag
+ * renamed, a unit moved out of std, a tier's codegen landing or a chapter
+ * moving) fails here, and so does an edit that re-grows a remaining list
+ * the roadmap retired.
+ *
+ * `spec/versions.md` pins two living numbers the same way: the ABI pair it
+ * states must be the pair the compiler source declares, and the todo item
+ * numbers it names as the working plan must be exactly todo.md's open
+ * headings — landing an item means deleting it there and regenerating this
+ * sentence in the same change.
  *
  * Deliberately out of scope: prose whose truth the test suite already pins
  * elsewhere (docs/status.md is the complete tested list; the capabilities
  * matrix and the errors page have their own pins). This file pins only the
- * roadmap's own landed sentences and their anchors.
+ * two documents' own living sentences and their anchors.
  */
 
 import { describe, it } from "node:test";
@@ -154,5 +161,52 @@ describe("the roadmap's anchored landed statements", () => {
     mustExist("docs/security-review.md");
     mustExist("SECURITY.md");
     assert.match(read("spec/versions.md"), /^## Breaking after 0\.1\.0 — the minor slot, then editions$/m);
+  });
+});
+
+describe("the versions policy's living numbers", () => {
+  const versions = read("spec/versions.md");
+
+  /** todo.md's open items: the `### NN.` headings, sorted. */
+  function todoItems() {
+    return [...read("todo.md").matchAll(/^### (\d+)\./gm)].map((m) => Number(m[1])).sort((a, b) => a - b);
+  }
+
+  /** The numbers a versions.md sentence names: `80–85, 96, 107–108, … and 132` */
+  function expand(numbersText) {
+    const out = [];
+    for (const part of numbersText.replace(/\s+and\s+/g, ",").split(",").map((s) => s.trim())) {
+      const range = /^(\d+)[–-](\d+)$/.exec(part);
+      if (range) {
+        for (let n = Number(range[1]); n <= Number(range[2]); n++) out.push(n);
+      } else {
+        out.push(Number(part));
+      }
+    }
+    return out.sort((a, b) => a - b);
+  }
+
+  it("the ABI pair versions.md states is the pair the compiler declares", () => {
+    const abiSource = read("packages/compiler/src/abi.ts");
+    const major = /RHO_ABI_MAJOR = (\d+)/.exec(abiSource);
+    const minor = /RHO_ABI_MINOR = (\d+)/.exec(abiSource);
+    assert.ok(major && minor, "the compiler source declares the ABI pair");
+    const stated = new RegExp(`ABI pair\\s+${major[1]}\\.${minor[1]} \\(`).exec(versions.replace(/\n/g, " "));
+    assert.ok(
+      stated,
+      `versions.md must state the ABI pair the compiler declares (${major[1]}.${minor[1]}) — regenerate the sentence`,
+    );
+  });
+
+  it("the todo items versions.md names are exactly todo.md's open headings", () => {
+    const sentence = /the working\s+list is todo\.md, whose open items are ([^)]*)\)/.exec(versions);
+    assert.ok(sentence, "versions.md carries the working-plan sentence with its item numbers");
+    const named = expand(sentence[1]);
+    const open = todoItems();
+    assert.deepEqual(
+      named,
+      open,
+      `versions.md's item list drifted from todo.md — the open items are ${open.join(", ")}; regenerate the sentence`,
+    );
   });
 });
