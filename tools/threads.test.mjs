@@ -241,6 +241,7 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "counter=100 flag=0",
       "wide=1234567890124 oldW=1234567890123 subW=1234567890124 orW=1234567890122 xchgW=1234567890122 raw=1234567890124",
       "poll=1 woke=0 pollW=1",
+      "narrow=255,171 65535,52719 127,4660",
       "raw=true load=100",
       "",
     ].join("\n"));
@@ -287,5 +288,20 @@ describe("threads tier: the deterministic 2-worker proofs", () => {
     const run = runCli(["run", "--workers", "0", join(proofsDir, "workers-add.rho")]);
     assert.equal(run.status, 1);
     assert.match(run.stderr, /--workers expects an integer in 1..64/);
+  });
+
+  it("two workers hold the seq_cst publish-then-flag law across 500 rounds (rho run --workers 2)", () => {
+    // tests/threads/orderings.rho: worker 0 stores two payload words and
+    // then the round's flag; worker 1 spins on the flag and then reads the
+    // payload. Sequential consistency is exactly the claim that the reader
+    // observing the flag observes the payload too — the message-passing
+    // litmus the whole tier's protocols stand on, proved over 500 rounds
+    // with alternating patterns (a stale or reordered word counts as bad).
+    // Deterministic across rounds; run three, so a flaky verdict says so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "orderings.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("mp=ok rounds=500 bad=0"), `round ${round} stdout: ${run.stdout}`);
+    }
   });
 });

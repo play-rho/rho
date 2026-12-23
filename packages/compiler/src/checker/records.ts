@@ -201,8 +201,12 @@ export interface BuiltinCallInfo {
   // lowering turns each into the `rho_atomic_*` call the emit plan expands
   // into its one wasm atomic instruction).
   | "atomic_region_base"
+  | "atomic_load_i8"
+  | "atomic_load_i16"
   | "atomic_load_i32"
   | "atomic_load_i64"
+  | "atomic_store_i8"
+  | "atomic_store_i16"
   | "atomic_store_i32"
   | "atomic_store_i64"
   | "atomic_add_i32"

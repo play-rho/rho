@@ -8,7 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-<<<<<<< HEAD
+- **the atomics' width matrix and the orderings chapter** (item 103's
+  atomics row) — `std/atomic` at 8/16/32/64 bits: `loadI8`/`loadI16`/
+  `storeI8`/`storeI16` join the 32/64 family (the narrow widths are i32
+  words at the site — a load zero-extends, a store truncates, the rmw
+  family and the wait stay at 32/64 exactly as the proposal gives), each
+  lowering to its one 0xFE instruction (`i32.atomic.load8_u`/`load16_u`,
+  `store8`/`store16`) with the stack-depth scan's pinned vocabulary
+  extended beside them; the `AtomicI32` handle gains the narrow twin
+  methods (`load8`/`load16`/`store8`/`store16`); the module doc carries
+  THE ORDERINGS section — every operation sequentially consistent, the one
+  total order the proposal gives, no acquire/release spellings to reach
+  for and no relaxed load in the surface — and THE WIDTH MATRIX, and
+  `spec/reference/atomics.md` states the law in prose (the publish-then-
+  flag shape, the rmw's last-write answer, the cas claim, the wait/notify
+  inheritance, the alignment law per width); the two-worker orderings
+  proof (`tests/threads/orderings.rho`, run three times by
+  `tools/threads.test.mjs`) pins the publish-then-flag behavior across
+  500 rounds with alternating payload patterns — a reordered store or a
+  hoisted read counts `bad`, and the run is deterministic across rounds;
+  the std/atomic API driver exercises the narrow widths at their
+  documented truncation/zero-extension boundary.
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point
@@ -418,7 +438,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the boundary table: a trait object crosses no host boundary in 0.1 (the
   export refusal names the supported types), the law the ABI chapter
   states.
-=======
+
 - **inline collections: inline enums and value structs as elements, captures
   and exports** (item 63) — the inline group layout becomes a first-class
   element layout: an inline enum rides `Array[T]` and fixed-array slots
@@ -468,7 +488,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tests pin, and a glue that speaks the flat rows is the flat-boundary
   slice's own work.
 
->>>>>>> lane-inlcoll63
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range

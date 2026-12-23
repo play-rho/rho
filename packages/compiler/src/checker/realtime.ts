@@ -47,8 +47,12 @@ const CLEAN_BUILTIN_KINDS: ReadonlySet<BuiltinCallKind> = new Set([
   // The threads tier's atomics (std/atomic's vocabulary): one wasm atomic
   // instruction each — no allocation, no growth.
   "atomic_region_base",
+  "atomic_load_i8",
+  "atomic_load_i16",
   "atomic_load_i32",
   "atomic_load_i64",
+  "atomic_store_i8",
+  "atomic_store_i16",
   "atomic_store_i32",
   "atomic_store_i64",
   "atomic_add_i32",

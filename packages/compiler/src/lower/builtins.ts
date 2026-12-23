@@ -349,8 +349,12 @@ return class extends Base {
       // direction — the site's wasm signature is exactly (i32[, i32|i64])
       // -> i32|i64, which is what the expansion's stack discipline assumes.
       case "atomic_region_base":
+      case "atomic_load_i8":
+      case "atomic_load_i16":
       case "atomic_load_i32":
       case "atomic_load_i64":
+      case "atomic_store_i8":
+      case "atomic_store_i16":
       case "atomic_store_i32":
       case "atomic_store_i64":
       case "atomic_add_i32":
