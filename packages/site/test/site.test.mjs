@@ -3091,22 +3091,37 @@ describe("built website", () => {
       libChunkTotal < 830,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
-    for (const [module, ceiling] of [
+    // The per-module ceilings resolve each module's chunk from the module's
+    // own prerendered page — the page's asset reference is the ground truth
+    // of which emitted chunk carries the module's body (the emitted name can
+    // grow a build-graph dedup segment — this lane's union emitted
+    // lib-graphics-linalg-d-<hash>.js for the same 374,315 bytes master's
+    // build emitted as lib-graphics-linalg-<hash>.js — and the name, not the
+    // body, would break a name-keyed lookup).
+    const moduleChunkOf = (route) => {
+      const html = readFileSync(join(DIST, route, "index.html"), "utf8");
+      const match = /assets\/(lib-[A-Za-z0-9_-]+\.js)/.exec(html);
+      assert.ok(match !== undefined, `libs/${route}: its page carries no module chunk reference`);
+      return match[1];
+    };
+    for (const [route, ceiling] of [
       // image: the media stack's reference — every resampling, tone and
       // compositing signature with its law docs and the full composite
       // source (measured 65.63; the SIMD-library row's yuv chapter grew
       // the generated body past the 69 recording — measures 69.37 on
       // this lane's union; 72 records it).
-      ["graphics-image", 72],
+      ["libs/graphics/image", 72],
       // linalg: the 3D math surface with its four sub-modules' entries
       // (measures 49.46).
-      ["graphics-linalg", 53],
+      ["libs/graphics/linalg", 53],
       // webcodecs: the frames-and-encoders surface (measures 36.48).
-      ["web-webcodecs", 40],
+      ["libs/web/webcodecs", 40],
     ]) {
+      const name = moduleChunkOf(route);
+      const kb = gzipSync(readFileSync(join(assets, name))).length / 1024;
       assert.ok(
-        libChunks.get(module) < ceiling,
-        `libs/${module.replace("-", "/")}'s chunk grew past its budget (${libChunks.get(module)?.toFixed(2)})`,
+        kb < ceiling,
+        `${route}'s chunk grew past its budget (${name}: ${kb.toFixed(2)})`,
       );
     }
     let pkgChunkTotal = 0;
