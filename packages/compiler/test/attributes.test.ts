@@ -222,6 +222,34 @@ import "a";
     assert.equal(again.text, out.text, "format is idempotent");
   });
 
+  it("prints the export mark's arguments whole: the face, the worker word, the comma form", () => {
+    // Every argument the parser carries prints back: a dropped argument
+    // changes the mark's meaning (a bare `#[export]` on a fn is the plain
+    // export, not the worker face), so the parenthesized forms — the face
+    // identifier, the worker word, and rename and worker together, the
+    // rename first — each come back exactly as written, idempotently.
+    const src = [
+      "#[export(handle)] pub struct H { n: i32 }",
+      "",
+      "#[export(value)] pub struct V { n: i32 }",
+      "",
+      "#[export(worker)] pub fn crunch(n: i32) -> i32 { n }",
+      "",
+      '#[export("crunchLong", worker)] pub fn grind(n: i32) -> i32 { n }',
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const canonical =
+      "#[export(handle)]\npub struct H {\n  n: i32,\n}\n\n#[export(value)]\npub struct V {\n  n: i32,\n}\n\n#[export(worker)]\npub fn crunch(n: i32) -> i32 {\n  n\n}\n\n#[export(\"crunchLong\", worker)]\npub fn grind(n: i32) -> i32 {\n  n\n}\n\nfn main() -> i32 {\n  0\n}\n";
+    const out = formatResult(src);
+    assert.equal(out.unplacedComments, 0);
+    assert.equal(out.diagnostics.length, 0);
+    assert.equal(out.text, canonical, "every export argument prints whole");
+    const again = formatResult(out.text);
+    assert.equal(again.text, canonical, "format is idempotent");
+  });
+
   it("formats a scrambled attribute spelling back onto one line", () => {
     const src = "#[cfg(simd)] pub fn fast() -> i32 { 1 }\n";
     const out = formatResult(src);
