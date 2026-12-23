@@ -77,7 +77,7 @@ function boundaryHost(ex) {
     },
     passText: (text) => h.pass(encoder.encode(text), 1),
     // A rich result is the object's pointer; the length sits in the
-    // object header at +12 (a string's bytes inline at +20, a buffer
+    // object header at +12 (a string's bytes inline at +24, a buffer
     // kind's data pointer at +20).
     readText: (ptr) => {
       const dv = new DataView(ex.memory.buffer);

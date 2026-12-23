@@ -21,7 +21,14 @@ import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
 import { rhoPlugin } from "../dist/index.js";
 
-const RUNTIME_DIST = fileURLToPath(new URL("../../../runtime/dist/index.js", import.meta.url));
+// Two levels up from this file's directory: test/ -> @play-rho/vite-plugin
+// -> packages/, where the runtime's dist lives beside it. The alias must
+// land on the real file — a wrong depth resolves to nothing and vite
+// answers "Failed to resolve import \"@play-rho/runtime\"" on every
+// served .rho module, the page's import dying with it (URL resolution
+// drops the file name first, so the one-dot-too-many spelling climbed
+// past packages/ to a path no runtime ever occupied).
+const RUNTIME_DIST = fileURLToPath(new URL("../../runtime/dist/index.js", import.meta.url));
 
 const root = process.argv[2];
 if (root === undefined) {

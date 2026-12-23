@@ -12,8 +12,11 @@ setWrite((text) => {
 
 const status = await main();
 
+// The wrappers answer promises (item 104's lazy glue — every export
+// dispatches through the module promise), so the leak read awaits like
+// every other call.
 export const results = {
   status,
   printed,
-  leaks: liveObjects(),
+  leaks: await liveObjects(),
 };
