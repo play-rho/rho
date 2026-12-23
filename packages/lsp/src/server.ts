@@ -6,11 +6,33 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { VERSION } from "@play-rho/compiler";
-import { LspServer } from "./handlers.js";
+import { LspServer, MessageType, type LogMessageParams } from "./handlers.js";
+import { identityCheckMessage, selfCheckCompilerIdentity } from "./identity.js";
 import { StdioTransport, type JsonRpcMessage } from "./transport.js";
 
 export function serverInfo(): { name: string; version: string } {
   return { name: "@play-rho/lsp", version: VERSION };
+}
+
+/**
+ * The startup self-check of the compiler's identity: the artifact's
+ * recorded hash against the compiler this process actually resolved.
+ * Inert by law — the answer only lands in the client's log (a warning on a
+ * mismatch, a quiet line otherwise) and the session always continues. The
+ * degrade laws' page documents the shape; the identity module owns the
+ * mechanics.
+ */
+export function runStartupSelfCheck(notify: (method: string, params: unknown) => void): void {
+  try {
+    const result = selfCheckCompilerIdentity();
+    notify("window/logMessage", {
+      type: result.status === "mismatch" ? MessageType.Warning : MessageType.Log,
+      message: identityCheckMessage(result),
+    } satisfies LogMessageParams);
+  } catch {
+    // The check itself threw: inert means inert — the session continues
+    // with no verdict logged rather than a startup failure.
+  }
 }
 
 export interface RunningServer {
@@ -27,6 +49,16 @@ export interface StdioServerOptions {
    * exact output ordering) opts into explicitly. The default is the worker.
    */
   workerAnalysis?: boolean;
+  /**
+   * The degrade budgets the session starts with (the client's
+   * `rho.analysis.*` section overrides them per value at the handshake):
+   * the analysis budget in ms, the deferred-request wait in ms (0
+   * disables either), and the document size above which analysis is
+   * skipped (W0214). Defaults: 30s / 10s / 1 MiB.
+   */
+  analysisTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  maxDocumentBytes?: number;
 }
 
 /**
@@ -51,6 +83,13 @@ export function startStdioServer(
     sendNotification: (method, params) => {
       transport.sendNotification(method, params);
     },
+    ...(options.analysisTimeoutMs !== undefined || options.requestTimeoutMs !== undefined || options.maxDocumentBytes !== undefined
+      ? {
+          analysisTimeoutMs: options.analysisTimeoutMs,
+          requestTimeoutMs: options.requestTimeoutMs,
+          maxDocumentBytes: options.maxDocumentBytes,
+        }
+      : {}),
     // The server-to-client request channel: the configuration pull rides it
     // (and any future server-initiated request); the client's responses come
     // back through the same message stream and the server routes them by id.
@@ -80,6 +119,12 @@ export function startStdioServer(
     },
   });
 
+  // The startup self-check rides the same transport the session uses; its
+  // log line is the first thing in the client's output channel.
+  runStartupSelfCheck((method, params) => {
+    transport.sendNotification(method, params);
+  });
+
   return {
     transport,
     server,
@@ -107,6 +152,15 @@ if (isMainModule()) {
 }
 
 export { LspServer } from "./handlers.js";
+export {
+  DEGRADED_AFTER_FAILURES,
+  DEGRADED_NOTIFICATION_METHOD,
+  DEFAULT_RHO_ANALYSIS_CONFIG,
+  DOCUMENT_TOO_LARGE_CODE,
+  type DegradedStateParams,
+  type RhoAnalysisConfig,
+} from "./handlers.js";
+export { selfCheckCompilerIdentity, type IdentityCheckResult } from "./identity.js";
 export {
   ContentLengthParser,
   JSON_RPC_ERROR_CODES,
