@@ -504,6 +504,56 @@ describe("constprop: block-local GVN", () => {
   });
 });
 
+describe("constprop: deep value chains (the GVN key's growth law)", () => {
+  // The GVN key was a STRING spelling its operands' key texts, and a
+  // computation's value number was that full text: a binding feeding TWO
+  // operand slots per rung (`acc += (acc * a) / b;` reads acc as the add's
+  // left operand and again inside the mul) doubled the text per rung —
+  // measured 49,103 chars at rung 10 and 50.3 M at 20 — until the template
+  // literal blew Node's max string length at rung 24 with a raw
+  // RangeError, no diagnostic. The key is now an interned identity
+  // compared structurally, so these pins hold at any depth.
+
+  it("a deep self-referential ladder compiles and runs exactly", async () => {
+    // An opaque seed (a parameter, not a literal) keeps every rung on the
+    // GVN path — constant operands would take the folding path instead.
+    // 40 rungs sit well past the old crash point. The answer is the
+    // recurrence's exact i32 value: acc' = acc + trunc(acc*3/2), wrapping
+    // at every step, seeded 1.
+    const rungs = 40;
+    const source = `fn ladder(seed: i32, a: i32, b: i32) -> i32 {
+  let mut acc = seed;
+${"  acc += (acc * a) / b;\n".repeat(rungs)}  acc
+}
+
+fn main() -> i32 {
+  ladder(1, 3, 2)
+}`;
+    assert.equal(await runMain(source), 361285570);
+  });
+
+  it("a moderate all-constant ladder still folds to a single answer", async () => {
+    // The same recurrence with every operand constant: the folding path
+    // takes the whole chain down — no binop survives — and the run answers
+    // the exact value, byte-identical to the pre-intern compiler.
+    const rungs = 30;
+    const source = `fn main() -> i32 {
+  let mut acc: i32 = 1;
+  let a: i32 = 3;
+  let b: i32 = 2;
+${"  acc += (acc * a) / b;\n".repeat(rungs)}  acc
+}`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    let binops = 0;
+    walkFn(result.ir!, "main", (instr) => {
+      if (instr.k === "binop") binops += 1;
+    });
+    assert.equal(binops, 0, "the whole ladder folds away");
+    assert.equal(await runMain(source), 532756545);
+  });
+});
+
 describe("constprop: the if-join merge laws", () => {
   // The inlined callee's Some arm assigns the accumulator under a NESTED if
   // (the arm's own `v == const` test), so the then-arm's final table no
