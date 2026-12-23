@@ -1273,6 +1273,15 @@ class ComptimeEngine {
           "matched a slice pattern, which the compile-time evaluator does not carry — a comptime callee matches fixed shapes, variants and literals",
           span,
         );
+      case "typedBind":
+        // The traits merge's dyn downcast arm: the evaluator carries no
+        // dyn boxes to test a vtable base against, so it aborts like the
+        // slice pattern — a comptime callee matches fixed shapes,
+        // variants and literals.
+        throw new ComptimeAbort(
+          "matched a typed dyn arm, which the compile-time evaluator does not carry — a comptime callee matches fixed shapes, variants and literals",
+          span,
+        );
       case "guarded":
         return this.matchPattern(info.inner, value, bindings, span);
     }

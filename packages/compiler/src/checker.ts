@@ -168,7 +168,6 @@ export function checkModule(
     hostWasi?: WasiSetting;
     /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
     libraryBuild?: boolean;
-<<<<<<< HEAD
     /** The comptime evaluation budgets (`EmitOptions.comptime`); absent: the defaults. */
     comptime?: { maxSteps?: number; maxDepth?: number };
     /**
@@ -186,10 +185,8 @@ export function checkModule(
      * generic item names the two fixes instead of a plain undefined name).
      */
     linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
-=======
     /** The build's `[abi] canonical = "flat"` policy — the flat wire carries the inline groups at the boundary. */
     canonicalFlat?: boolean;
->>>>>>> lane-inlcoll63
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);
