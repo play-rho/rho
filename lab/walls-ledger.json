@@ -28,14 +28,14 @@
    "record": "bench-2026-12-17.json",
    "kind": "dated-copy",
    "harness": "lab/run.mjs",
-   "reason": "a dated copy of baseline.json's run (identical numbers); it is refreshed by the baseline row's next default run, not re-taken on its own",
+   "reason": "a dated run of the four-kernel baseline (the record's date field names its day); baseline.json carries a later run by the promotion law, so the copy's numbers hold only within its own era; the row exists so the coverage law sees the file, no re-take of its own",
    "note": "row exists so the coverage law sees the file; no independent re-take"
   },
   {
    "record": "bench-2026-12-19.json",
    "kind": "dated-copy",
    "harness": "lab/run.mjs",
-   "reason": "a dated copy of baseline.json's run (identical numbers); it is refreshed by the baseline row's next default run, not re-taken on its own",
+   "reason": "a dated run of the four-kernel baseline (the record's date field names its day); baseline.json carries a later run by the promotion law, so the copy's numbers hold only within its own era; the row exists so the coverage law sees the file, no re-take of its own",
    "note": "row exists so the coverage law sees the file; no independent re-take"
   },
   {
@@ -718,10 +718,10 @@
     ],
     "out": "results/walls-retake/",
     "headlines": [
-     "walls.sortNocap.base",
-     "walls.sortNocap.ref",
-     "walls.argNocap.base",
-     "walls.argNocap.ref",
+     "walls.sortNocap.base.min_ms",
+     "walls.sortNocap.ref.min_ms",
+     "walls.argNocap.base.min_ms",
+     "walls.argNocap.ref.min_ms",
      "microbench.ns_per_dispatch"
     ]
    },
@@ -741,10 +741,10 @@
     ],
     "out": "results/walls-retake/",
     "headlines": [
-     "walls.sortNocap.base",
-     "walls.sortNocap.ref",
-     "walls.argNocap.base",
-     "walls.argNocap.ref"
+     "walls.sortNocap.base.min_ms",
+     "walls.sortNocap.ref.min_ms",
+     "walls.argNocap.base.min_ms",
+     "walls.argNocap.ref.min_ms"
     ]
    },
    "note": "one run of lab/funcref-ab.mjs serves both sides \u2014 this row and funcref-node.json's share it (the compspeed-after precedent); the harness writes both records per invocation"
@@ -787,7 +787,7 @@
      "jsort.sizes.5.afterMs",
      "wide.sizes.3.perCharMs",
      "wide.sizes.3.onceMs",
-     "inisec.sizes.4.parseMs"
+     "inisec.sizes[4].afterMs"
     ]
    },
    "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge \u2014 checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
@@ -857,8 +857,8 @@
     ],
     "out": "results/walls-retake/",
     "headlines": [
-     "v8",
-     "wasmtime"
+     "summary.big_worst_kernel_ratio_v8",
+     "summary.big_worst_kernel_ratio_wasmtime"
     ]
    },
    "note": "the engine-prize probe (the hand-spelled std/simd shape against the scalar spelling, both through the same compiler): per-config whole-spawn and kernel-only simd/scalar ratios on both engines; the kernel-only ratios are the reading and the whole-spawn ratios the conservative bound (wasmtime spawn startup and the fill/checksum dilution are shared equally by both sides); the machine runs many lanes \u2014 the churn_ok flags are the validity instrument, load_note carries the load"
@@ -878,8 +878,8 @@
     ],
     "out": "results/walls-retake/",
     "headlines": [
-     "v8",
-     "wasmtime"
+     "summary.big_worst_kernel_ratio_v8",
+     "summary.big_worst_kernel_ratio_wasmtime"
     ]
    },
    "note": "the landed vectorizer's A/B: the same scalar element-wise kernel compiled twice by this compiler \u2014 the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar) \u2014 so both sides re-run on the current tree era-free; per-config whole-spawn and kernel-only ratios on both engines, the scalar twin keeping its checked sites; the run asserts the vec side's IR carries the pass's window calls and the scalar side's carries none"
@@ -988,8 +988,8 @@
     "out": "results/walls-retake/tierbudget.json",
     "headlines": [
      "series.configs.kb100.kneeRobustMedian",
-     "trace.sizes.kb100.runs.turbofanMs",
-     "trace.sizes.kb100.runs.liftoffMs",
+     "trace.sizes.kb100.runs[0].turbofanMs",
+     "trace.sizes.kb100.runs[0].liftoffMs",
      "wasmtime_leg.plans.kb100/C/default.wallMinMs",
      "corpus.bodyBytes.max"
     ]
@@ -1193,7 +1193,7 @@
     "out": "results/walls-retake/memory64.json",
     "headlines": [
      "engines.node.sweep.m64_above_line_min_ms",
-     "engines.node.boundary_tax.tax_ratio",
+     "grow_boundary.boundary_tax.tax_ratio",
      "realistic.rows"
     ]
    },
@@ -1363,7 +1363,7 @@
     "command": [
      "node",
      "lab/constprop-cow-ab.mjs",
-     "--out",
+     "--json",
      "{out}"
     ],
     "cwd": "repo",
@@ -1373,8 +1373,8 @@
      "clonedEntries.newCopiedAtSplits",
      "wasmShaOld",
      "wasmShaNew",
-     "wallMs.oldMin",
-     "wallMs.newMin"
+     "walls.old.minMs",
+     "walls.new.minMs"
     ]
    },
    "note": "the constprop per-arm constant-table sharing A/B over the 20000-arm match shape: the load-fair reading is the clone counts (24,738,176 entries copied at splits on the flat walk vs 0 under the layered-sharing law \u2014 load-independent, deterministic); the walls ride min-of-5 interleaved legs with the load average named in the record (1555.1 ms vs 612.7 ms, ratio 0.394, at loadavg 51.8 on 12 cores); byteIdentical true pins the sharing law (same wasm sha both sides). The quiet re-take is owed the next time the machine sits under its saturation bar."
@@ -1383,7 +1383,7 @@
    "record": "wide-drop-strand.json",
    "kind": "absolute",
    "harness": "lab/optsurvey-wide-drop.mjs",
-   "note": "the wide-array drop strand: the record holds the measured page-delta proof (818 pages stranded per 20k create+fill+drop on the pre-fix walk, 0 on the fixed walk \u2014 the channel is deterministic and load-independent); the retake is the probe itself, re-verifying the strand after any disposal-walk change",
+   "note": "the wide-array drop strand: the record holds the measured page-delta proof (818 pages stranded per 20k create+fill+drop on the pre-fix walk, 0 on the fixed walk \u2014 the channel is deterministic and load-independent); the fix is cdf861d4e (the disposal walk recycles every array's element buffer by the width its tag names), so a tree carrying it retakes at 0 pages both sides and the probe's shape-did-not-fire verdict line is the fixed walk's correct reading; the retake is the probe itself, re-verifying the disposal walk after any change",
    "retake": {
     "command": [
      "node",
@@ -1394,9 +1394,9 @@
     "cwd": "repo",
     "out": "results/walls-retake/wide-drop-strand.json",
     "headlines": [
-     "pages.deltaWide",
-     "pages.deltaScalar",
-     "liveObjects"
+     "wide.pagesGrown",
+     "word.pagesGrown",
+     "wide.liveObjects"
     ]
    }
   },
