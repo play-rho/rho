@@ -1643,8 +1643,11 @@ function formatExternDecl(ex: ExternDecl): string {
   // carry them, and formatting never rewrites a declaration's tokens.
   const tp = formatTypeParams(ex.typeParams, ex.typeParamBounds);
   const ret = ex.returnType !== undefined ? ` -> ${formatTypeExpr(ex.returnType)}` : "";
+  // The contextual marks print in the grammar's canonical order (the parser
+  // takes them in either order): throws first, optional second.
   const opt = ex.optional === true ? " optional" : "";
-  return `extern "${ex.module}"${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
+  const thr = ex.throws === true ? " throws" : "";
+  return `extern "${ex.module}"${thr}${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
 /** The module bindings print through the run printer; every other item prints here. */

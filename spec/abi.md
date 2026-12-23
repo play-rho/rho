@@ -232,10 +232,14 @@ today's only table export is the optional externs' `rho_optional`
 dispatch table, chapter 8's protocol); `param = EDGE name
 hasDefaultByte default?` on the export side, `param = EDGE name` on the
 import side (an extern refuses defaults); `import = name name paramCount
-param^n hasResultByte result? optional?` with `optional = 0 | 1 slot` —
+param^n hasResultByte result? optional? throws?` with `optional = 0 | 1 slot` —
 the optional cells: `1` spells an `optional` extern (`extern "ns"
 optional fn ...;`) and its slot in the module's exported `rho_optional`
-table, `0` the hard import every row carried before — the two names are
+table, `0` the hard import every row carried before — and `throws = 0 | 1`
+after them: `1` spells a `throws`-marked group (`extern "ns" throws fn
+...;`), the boundary-catch law whose row's result edge is always the
+wrapped `Result[T, JsError]` composite (chapter 8), `0` the default
+propagate law every row carried before — the two names are
 the (module, field) pair the wasm import section carries. An OPTIONAL
 extern's row is here with its optional cells set, but it contributes no
 wasm import — chapter 8 carries its protocol. The compiler's own plumbing
@@ -1138,7 +1142,21 @@ the module alone.
 
 **The boundary set.** An extern's RESULT keeps to the flat set: the
 scalars, string, Bytes, Array[byte] and unit — the kinds a host can
-produce through `rho_abi_alloc` alone. An extern's PARAMETERS carry the
+produce through `rho_abi_alloc` alone. The one composite answer is the
+`throws` mark's (`extern "ns" throws fn ...;`): the checker wraps the
+declared return into `Result[T, JsError]` — T itself stays inside the
+flat set, `JsError { name, message }` is the compiler-provided struct
+carrying the caught exception's constructor name and message text — and
+the section's import row records the wrapped composite beside the throws
+cell (chapter 2). The boundary's wrapper (a generated glue, or a raw host
+implementing the same law) catches the host function's exception and
+BUILDS the Err arm the composite law's way — the `rho_abi_alloc_obj`
+shell, the JsError fields, the variant tag — and answers the pointer; a
+group without the mark keeps the default law, the exception propagating
+out of the export call uncaptured. The mark refuses beside `optional`
+(the optional dispatch runs inside the module, no boundary to catch at)
+and beside a source-declared Result return (the wrap is the mark's own
+doing — a double wrap refuses, E0245). An extern's PARAMETERS carry the
 export side's set (chapter 5's table): the flat kinds, the typed scalar
 arrays, and the composite kinds — structs, enums, Option, the tuples
 under their own kind, and the element-walking collections (Array[string],

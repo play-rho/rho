@@ -490,6 +490,18 @@ export interface RhoAbiImport {
    */
   optional?: { slot: number };
   /**
+   * A `throws`-marked group (`extern "ns" throws fn ...;`): the boundary
+   * catches the group's host exceptions and answers the row's own result
+   * composite — `Result[T, JsError]`, whose Err arm carries the caught
+   * exception's constructor name and message text (`JsError { name,
+   * message }`). A generated glue reads this cell to know the import needs
+   * the catching wrapper; a raw host reads it to know a throw from the
+   * bound function is answered, not propagated, only under a wrapper
+   * implementing the same law. Absent for the default law: the host
+   * exception propagates out of the export call uncaptured.
+   */
+  throws?: boolean;
+  /**
    * Present only when the import's signature cannot be decoded for this
    * reader (an unknown pool kind on its edge): the named reason, with the
    * signature rows read empty. The same law an uncallable export lives by.
@@ -1882,6 +1894,13 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       const optionalByte = readByte();
       if (optionalByte !== 0 && optionalByte !== 1) refuse(`an optional byte reads ${optionalByte} (0 or 1)`);
       const optional = optionalByte === 1 ? { slot: readU32() } : undefined;
+      // The throws cell: a 0 byte spells the default law (a host exception
+      // propagates out of the export call uncaptured); a 1 spells a
+      // `throws`-marked group — the boundary catches the exception and
+      // answers the row's own result composite (Result[T, JsError]).
+      const throwsByte = readByte();
+      if (throwsByte !== 0 && throwsByte !== 1) refuse(`a throws byte reads ${throwsByte} (0 or 1)`);
+      const throws = throwsByte === 1 ? true : undefined;
       // The row is consumed whole before the pool references resolve, so an
       // uncallable import cannot leave the cursor mid-row.
       const at = `import '${impModule}.${impName}'`;
@@ -1901,6 +1920,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
         name: impName,
         ...sig,
         ...(optional !== undefined ? { optional } : {}),
+        ...(throws !== undefined ? { throws } : {}),
       });
     }
     return rows;

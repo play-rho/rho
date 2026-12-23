@@ -1376,10 +1376,16 @@ export function generateGlueDeclarations(
   // The imports' composite parameters join the same declaration walk: an
   // extern's composite argument decodes into the same shape the export side
   // names (a Result never rides an extern parameter — the checker refuses
-  // it — so the error class is untouched here).
+  // it). A `throws` row's composite RESULT joins too — the auto
+  // `Result[T, JsError]`: its Err arm interns the JsError shape (the caught
+  // exception's name and message, a plain interface the rho side reads) and
+  // lights the error class the boundary hands the arm back as.
   for (const imp of walked.imports) {
     for (const p of imp.params) {
       if (isObjectValue(p) || isCollectionValue(p)) types.type(p);
+    }
+    if (imp.result !== undefined && imp.result.kind === "result") {
+      types.type(imp.result);
     }
   }
   if (types.decls.length > 0 || types.hasResult) {
@@ -1546,6 +1552,15 @@ export function generateGlueDeclarations(
       lines.push(" * otherwise — a call to the unbound extern traps with a record naming it,");
       lines.push(" * and the rho program can probe boundness with `externBound(ns, name)`.");
     }
+    if (walked.imports.some((imp) => imp.throws === true)) {
+      lines.push(" *");
+      lines.push(" * A THROWS extern (`extern \"ns\" throws fn …;`) catches at the boundary:");
+      lines.push(" * return the plain value, or throw — the wrapper answers the module's own");
+      lines.push(" * `Result[T, JsError]` either way, the Err arm built from the exception's");
+      lines.push(" * `name` and `message` (the rho side matches on them without parsing a");
+      lines.push(" * message). A group without the mark keeps the default law: the exception");
+      lines.push(" * propagates out of the export call.");
+    }
     lines.push(" */");
     lines.push(`export interface ${names.imports} {`);
     const byModule = new Map<string, RhoAbiImport[]>();
@@ -1571,11 +1586,21 @@ export function generateGlueDeclarations(
         // The import-side spelling is one law, `rhoValueTsType`'s
         // `"glue-import"` flavor: a rich result spells `| null` — the
         // allocation-failure report the wrapper's 0 crossing carries — and
-        // a scalar result spells exactly as the exports do. An OPTIONAL
-        // extern spells the property optional: the host may omit it, the
-        // glue binds the `rho_optional` slot when provided, and a call to
-        // the unbound slot traps naming the extern.
-        const result = imp.result === undefined ? "void" : (rhoValueTsType(imp.result, "glue-import") ?? "number");
+        // a scalar result spells exactly as the exports do. A THROWS row's
+        // result spells the Ok arm (the host answers the plain value and
+        // the boundary catches the throws — the Result composite never
+        // reaches host code), the same `| null` law on a rich Ok arm. An
+        // OPTIONAL extern spells the property optional: the host may omit
+        // it, the glue binds the `rho_optional` slot when provided, and a
+        // call to the unbound slot traps naming the extern.
+        const importResultText = (value: RhoAbiValueType): string =>
+          isObjectValue(value) || isCollectionValue(value) ? types.type(value, "result") : (rhoValueTsType(value, "glue-import") ?? "number");
+        const result =
+          imp.result === undefined
+            ? "void"
+            : imp.throws === true && imp.result.kind === "result"
+              ? importResultText(imp.result.ok)
+              : (rhoValueTsType(imp.result, "glue-import") ?? "number");
         const optionalMark = imp.optional !== undefined ? "?" : "";
         lines.push(`    ${JSON.stringify(imp.name)}${optionalMark}(${params}): ${result};`);
       }
@@ -1851,8 +1876,8 @@ export function generateGlue(
   /** True when the value crosses as ONE pointer the shape records describe (the shape kinds plus the collections). */
   const isShapeValue = (value: RhoAbiValueType): boolean => isObjectValue(value) || isCollectionValue(value);
   const compositeInfo = new Map<string, CompositeInfo>();
-  /** The import side's composite parameters, keyed "module.field". */
-  const importCompositeInfo = new Map<string, { params: (string | undefined)[] }>();
+  /** The import side's composite parameters — and, on a `throws` row, its composite RESULT — keyed "module.field". */
+  const importCompositeInfo = new Map<string, { params: (string | undefined)[]; result?: { name: string; kind: string } }>();
   let hasComposites = false;
   let hasResultClass = false;
   let hasArrayComposites = false;
@@ -1891,15 +1916,28 @@ export function generateGlue(
   // The IMPORT side joins the same descriptor law: an extern's composite
   // parameter crosses as the borrowed object it already is, and the wrapper
   // decodes it through the same shape records (no Result ever rides an
-  // extern parameter — the checker refuses it — and an import carries no
-  // composite result, so neither the error class nor the result slots
-  // concern this walk).
+  // extern parameter — the checker refuses it). A `throws`-marked row's
+  // RESULT is the one composite an import carries — the auto
+  // `Result[T, JsError]` the checker wrapped: its descriptor is what the
+  // wrapper builds (the Ok arm from the host's answer, the Err arm from the
+  // caught exception), and its presence lights the error class the Err arm
+  // is handed back as.
   for (const imp of abi.imports) {
     const params = imp.params.map((p) => (isShapeValue(p) ? descOf(p) : undefined));
-    if (params.some((p) => p !== undefined)) {
-      importCompositeInfo.set(`${imp.module}.${imp.name}`, { params });
+    const result =
+      imp.throws === true && imp.result !== undefined && isShapeValue(imp.result)
+        ? { name: descOf(imp.result), kind: imp.result.kind }
+        : undefined;
+    if (params.some((p) => p !== undefined) || result !== undefined) {
+      importCompositeInfo.set(`${imp.module}.${imp.name}`, { params, ...(result !== undefined ? { result } : {}) });
       hasComposites = true;
+      if (result !== undefined && result.kind === "result") {
+        hasResultClass = true;
+      }
       if (imp.params.some((p, i) => params[i] !== undefined && containsArrayValue(p))) {
+        hasArrayComposites = true;
+      }
+      if (result !== undefined && imp.result !== undefined && containsArrayValue(imp.result)) {
         hasArrayComposites = true;
       }
     }
@@ -2241,6 +2279,26 @@ export function generateGlue(
       const result = imp.result;
       if (result === undefined) {
         emit(`      ${call};`);
+      } else if (result.kind === "result" && importCompositeInfo.get(plainKey)?.result !== undefined) {
+        // The `throws` mark's catch law: the row's result is the auto
+        // `Result[T, JsError]` composite, and this wrapper is the boundary
+        // that answers it. The host's exception does not propagate — it is
+        // caught here and built into the Err arm (`JsError { name,
+        // message }`: the constructor name and the message text of the
+        // thrown Error, the two facts a rho `match` tells apart without
+        // parsing anything). The Ok arm is the host's plain answer, built
+        // through the same descriptor. Validation runs before either build
+        // (the boundary's reading law 1), and the module owns the whole
+        // tree from the call on.
+        const desc = importCompositeInfo.get(plainKey)?.result?.name;
+        emit(`      let r;`);
+        emit(`      try {`);
+        emit(`        r = ${call};`);
+        emit(`      } catch (e) {`);
+        emit(`        r = new ${names.error}({ name: e instanceof Error ? e.name : typeof e, message: e instanceof Error ? e.message : String(e) });`);
+        emit(`      }`);
+        emit(`      checkV(${JSON.stringify(plainKey)}, "result", ${desc}, r, "");`);
+        emit(`      return buildV(${desc}, r);`);
       } else if (result.kind === "scalar" && result.name === "bool") {
         emit(`      const r = ${call};`);
         emit(`      if (typeof r !== "boolean") throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a boolean`)});`);

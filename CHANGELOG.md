@@ -8,6 +8,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`throws` extern groups: JS exceptions caught into `Result` at the
+  boundary** (item 82, piece 1) — `extern "dom" throws fn parse(s: string)
+  -> i32;` marks a group as the catch-at-the-boundary kind: the checker
+  wraps the declared return into the extern's own
+  `Result[T, JsError]` (the call site's `?`, `match` and `unwrap` see an
+  ordinary Result; the declared T stays inside the extern result's flat
+  set), the section's import row records the mark in a new trailing
+  `throws` cell beside the wrapped composite, and the boundary's wrapper —
+  the generated `--web` glue's import dispatch and the compiler package's
+  `typedExternImports` convenience layer alike — catches the host function's
+  exception and builds the Err arm: `JsError { name, message }`, a
+  compiler-provided struct carrying the thrown Error's constructor name and
+  message text, the two facts a rho `match` tells apart without parsing a
+  message. A group without the mark keeps the default law (the exception
+  propagates out of the export call uncaptured). The mark refuses beside
+  `optional` (the optional dispatch runs inside the module — no JS boundary
+  to catch at, E0246), beside a source-declared `Result` return (the wrap
+  is the mark's own doing — a double wrap refuses, E0245) and on a
+  unit-returning extern (a unit Ok arm has no boundary spelling, E0247 —
+  three new checker codes in the throws-wrap family, `docs/errors.md`
+  regenerated). The declarations spell the plain Ok arm on the imports
+  interface (the host answers the value; the boundary catches) and intern
+  the `JsError` shape, and a throws group's module exports
+  `rho_abi_alloc_obj` (the shells the wrapper builds go through it). The
+  grammar carries the mark either order beside `optional`
+  (`extern "dom" throws optional fn` is legal source that the refusal
+  names), the formatter prints it in the canonical order, and the ABI
+  conformance parser reads the new cell.
+
 - **the security report policy and the Chrome re-probe** (item 119) —
   `SECURITY.md` beside the changelog: the private reporting channel (the
   repository's own GitHub vulnerability-reporting flow; public reporting

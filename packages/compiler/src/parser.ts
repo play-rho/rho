@@ -1042,15 +1042,28 @@ class Parser {
 
     // The optional mark: `extern "env" optional fn now();` — the host may
     // omit the function (no wasm import exists; the loader binds the
-    // exported optional-extern table instead). The word is a contextual
-    // identifier exactly here: between the module name and `fn`, spelled
-    // `optional`, it is the mark; anything else falls through to the `fn`
-    // expectation's own error, so `extern "env" optionall fn` reports once.
+    // exported optional-extern table instead). And the throws mark:
+    // `extern "dom" throws fn parse(s: string) -> i32;` — the boundary
+    // catches the group's host exceptions into the extern's own Result.
+    // Both words are contextual identifiers exactly here: between the
+    // module name and `fn`, in either order; anything else falls through to
+    // the `fn` expectation's own error, so `extern "env" optionall fn`
+    // reports once.
     let optional: boolean | undefined;
-    const optTok = this.peek();
-    if (optTok.kind === "Ident" && optTok.text === "optional") {
-      this.advance();
-      optional = true;
+    let throws: boolean | undefined;
+    for (;;) {
+      const markTok = this.peek();
+      if (markTok.kind === "Ident" && markTok.text === "optional" && optional === undefined) {
+        this.advance();
+        optional = true;
+        continue;
+      }
+      if (markTok.kind === "Ident" && markTok.text === "throws" && throws === undefined) {
+        this.advance();
+        throws = true;
+        continue;
+      }
+      break;
     }
 
     this.expect("Fn", "'fn' after the extern's module name");
@@ -1087,6 +1100,7 @@ class Parser {
     };
     if (attributes.length > 0) decl.attributes = attributes;
     if (optional) decl.optional = true;
+    if (throws) decl.throws = true;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
