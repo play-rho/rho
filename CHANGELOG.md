@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **incremental and parallel builds over the compile cache (item 117)** —
+  the host-held `FunctionReuseCache` (compiler `incremental.ts`, passed as
+  `ProjectOptions.reuse`): the lowering stage fingerprints every function's
+  lowering inputs (its checked declaration, signature, the checker's
+  resolved view, and — recursively — every resolved callee's fingerprint)
+  and re-lowers only the functions whose inputs moved — an edited function
+  and its callers — replaying every other function's recorded delta
+  (pool interning, funcref-table claims, slot maps, hoisted thunks, closure
+  sites) against the running lowerer, verified by state markers and rolled
+  back to a fresh lowering on any mismatch. The rebuilt module is pinned
+  byte-identical to a from-scratch compile. The watch loop and the vite,
+  esbuild and webpack plugins hold one cache per project across rebuilds;
+  `rho dts` runs the declaration pass over a worker pool once a tree is big
+  enough (the plugins' build-start pass), printing the serial pass's exact
+  lines; `lab/incremental-scaling.mjs` records the 2,000-file numbers (the
+  record: one leaf edit re-lowered 3 of 22,002 functions, byte-identical),
+  and the fast suite's `incremental-scaling` gate watches them under the
+  wall-pins law.
 - **the security report policy and the Chrome re-probe** (item 119) —
   `SECURITY.md` beside the changelog: the private reporting channel (the
   repository's own GitHub vulnerability-reporting flow; public reporting

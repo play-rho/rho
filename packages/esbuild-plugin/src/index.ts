@@ -73,7 +73,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { compileProject } from "@play-rho/compiler";
+import { compileProject, FunctionReuseCache } from "@play-rho/compiler";
 import { parseWasmSourceMap } from "@play-rho/runtime";
 import type { Diagnostic, ProjectModuleInfo } from "@play-rho/compiler";
 import {
@@ -219,6 +219,11 @@ export class RhoCompileError extends Error {
  * story.
  */
 export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin {
+  // The incremental-lowering caches, one per entry file, held across the
+  // watch rebuilds: a rebuild re-lowers only the functions whose lowering
+  // inputs moved and replays the rest, verified (see the compiler's
+  // incremental.ts). A fresh process starts cold.
+  const reuseCaches = new Map<string, FunctionReuseCache>();
   if (typeof options !== "object" || options === null) {
     throw new Error(`rhoEsbuildPlugin options must be an object, found ${typeof options}`);
   }
@@ -423,6 +428,15 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
               const disk = rhoDiskResolver();
               const project = compileProject(source, {
                 path: file,
+                // One incremental-lowering cache per entry file (see reuseCaches).
+                reuse: (() => {
+                  let cache = reuseCaches.get(file);
+                  if (cache === undefined) {
+                    cache = new FunctionReuseCache();
+                    reuseCaches.set(file, cache);
+                  }
+                  return cache;
+                })(),
                 // std: false refuses a std import naming the setting, before
                 // the compiler can report a bare unresolved import — the
                 // host's own option spelling, or the manifest's

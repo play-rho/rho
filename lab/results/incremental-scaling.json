@@ -1,0 +1,36 @@
+{
+  "recordedAt": "2026-12-23T02:25:43.602Z",
+  "machine": {
+    "platform": "darwin arm64",
+    "cores": 12,
+    "model": "Apple M4 Pro"
+  },
+  "load": {
+    "loadavg1m": 154.11,
+    "loadavg5m": 91.07,
+    "saturationBarPerCore": 10,
+    "note": "the wall numbers ride the load-gate law: a loaded machine inflates every reading uniformly; the fast-suite gate over these numbers skips on load, so this record wants a quiet run to mean anything absolute"
+  },
+  "project": {
+    "files": 2000,
+    "funcsPerFile": 10,
+    "functionsLoweredCold": 22002,
+    "node": "v26.15.0"
+  },
+  "wallMs": {
+    "cold": 40325,
+    "incremental": 21795.7,
+    "fullRecompile": 8032.5
+  },
+  "incremental": {
+    "lowered": 3,
+    "reused": 21999,
+    "fellBack": 0,
+    "loweredNames": [
+      "main",
+      "mod0.helper_0_9",
+      "mod0.entry_0"
+    ],
+    "byteIdenticalToFull": true
+  }
+}
