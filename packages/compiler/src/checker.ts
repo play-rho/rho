@@ -19,6 +19,7 @@ import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
 import { WithConstArgs } from "./checker/const-args.js";
+import { WithComptime } from "./checker/comptime.js";
 import { WithGenMethods } from "./checker/genmethods.js";
 import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
@@ -91,6 +92,7 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
+  WithComptime(
   WithConstArgs(
   WithGenMethods(
   WithVariadics(
@@ -119,6 +121,7 @@ const CheckerFull =
   WithPatterns(
   WithStatements(
     Checker,
+  )
   )
   )
   )
