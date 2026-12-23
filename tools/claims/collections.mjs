@@ -561,6 +561,22 @@ fn main() -> i32 {
     'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame.Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame.Node("node", i) }\n  else { Frame.Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = Weak.new(f);\n      acc += match w.upgrade() {\n        Some(frame) => match frame {\n          Frame.Empty => 1,\n          Frame.Node(s, v) => s.len() + v,\n          Frame.Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = Weak.new(pick(i));\n      acc += match w.upgrade() {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
     "TWICE",
     { }],
+  // The wide-array drop-walk strand (optfix1): the disposal walk recycles an
+  // array's element buffer by the width the object's tag names, and the wide
+  // scalar arrays (Array[i64]/Array[u64]/Array[f64], tag 12) were once
+  // recycled at cap * 4 — one class below the block's bump reservation — so
+  // the exact-class free lists (no split) stranded the block per
+  // create-then-drop and the churn below grew 818 pages (~2.7 KB per
+  // iteration) while the Array[i32] twin held flat 0. The fix states cap * 8
+  // for the wide tag, and the churn recycles exactly like the word twin: the
+  // page cap below holds the churn shape to flat (the fixed shape measures 1
+  // page; the strand's 818 is the red this cap exists to bite). The
+  // one-iteration warm run first so the growth reallocs' one-time recycle
+  // effects cannot mask the churn shape.
+  ["mem/wide-array-drop-churn",
+    'fn churn(n: i32) -> i32 {\n  let mut sink = 0;\n  let mut i = 0;\n  while i < n {\n    let mut a: Array[f64] = Array.new();\n    let mut j = 0;\n    while j < 256 { a.push(1.5); j += 1; }\n    sink += a.len();\n    i += 1;\n  }\n  sink\n}\nfn main() -> i32 {\n  let warm = churn(1);\n  let churned = churn(20000);\n  warm + churned\n}\n',
+    "PAGECAP",
+    { ret: 5120256, maxPages: 2 }],
   // Deferred initialization: reads before the initializing assignment are
   // compile errors on every path shape (DIAG probes pin the pointed
   // message); the sound paths compile, run and leak nothing.

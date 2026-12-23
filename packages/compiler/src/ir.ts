@@ -1076,6 +1076,24 @@ export interface IrFunc {
    */
   variadicRest?: boolean;
   /**
+   * The function's attached `///` doc run (the declaration's, one
+   * `\n`-joined string; absent when it carries none). The `rho_abi` section
+   * records it for the exports (the docs record, keyed by the export's
+   * surface name), so the generated `.d.ts` renders the author's words as
+   * JSDoc — the doc-comment pipeline's one carriage, and the only one that
+   * reaches a compiled module's consumers.
+   */
+  doc?: string;
+  /**
+   * True for a `#[export(worker)]` export: the `rho_abi` section marks the
+   * export in the worker-exports record (abi 1.6's name list), and the
+   * generated glue answers the export's call with a `Promise` — the call
+   * running on a worker instance of the same module, the result crossing by
+   * value. Refused at the checker when the module declares a required
+   * extern (E0252), so the glue never meets one.
+   */
+  workerExport?: boolean;
+  /**
    * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
    * (each row `undefined` for an ordinary required parameter): the folded
    * constant VALUE the `rho_abi` section spells per defaulted parameter, so

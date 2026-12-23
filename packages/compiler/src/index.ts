@@ -4,6 +4,8 @@
  */
 
 import { parse, ParseResult } from "./parser.js";
+import { scanComments } from "./lexer.js";
+import { attachedDocRun } from "./doc-text.js";
 import type { FnDecl, Item } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
@@ -65,6 +67,7 @@ import { contentIdentityInput } from "./checker/builddefine.js";
 import { lintModule, redundantCastLints, lintVoiceFor, unwrapOrLints } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
+  attachDocRuns,
   buildProject,
   isUnderAny,
   locateDiagnostic,
@@ -220,14 +223,24 @@ function stemOf(path: string): string {
 
 export function check(source: string, opts?: ProjectOptions): CheckResult {
   if (opts?.resolve === undefined) {
-    const parsed = parse(source);
-    // The build's selection law rides the single-file path exactly as the
+    // The project features' declared names join the cfg vocabulary here
+    // exactly as the project driver's parse does (the same selection law,
+    // the single-file spelling of it).
+    const parsed = parse(source, opts?.unitFeatures?.declared);
+    // The doc attach pass, the single-file twin of the project driver's
+    // (the loader's): each top-level declaration's `///` run rides the AST,
+    // so a documented export's doc reaches the section's docs record on
+    // this path too.
+    attachDocRuns(source, parsed.module.items);    // The build's selection law rides the single-file path exactly as the
     // project driver applies it: a `#![requires(name)]` contract the build
     // does not provide refuses the file (E0213 at the attribute), and a
     // cfg'd-out item drops before anything type-checks, its name joining
     // the dropped table so a use is the ordinary undefined-name error
     // naming the variant.
-    const features = enabledFeatures(opts?.build);
+    // The selection set joins the enabled project features, exactly the
+    // project driver's law (a `requires` contract still spells a tier — the
+    // parser refused a project name there).
+    const features = [...enabledFeatures(opts?.build), ...(opts?.unitFeatures?.enabled ?? [])];
     const target = buildTarget(opts?.build);
     const cfgDropped = new Map<string, string>();
     let fileRefused = false;
@@ -1610,7 +1623,7 @@ export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKi
 export { generateAbiJson } from "./abijson.js";
 export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
 export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, CORE_REGISTRY_EXPORT, CORE_TYPE_ID_BASE, CORE_REGISTRY_MAX_ENTRIES, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_COUNT_ADDR, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
-export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
+export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix, jsDocComment } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {
   emitMinimalModule,

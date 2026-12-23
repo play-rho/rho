@@ -661,6 +661,25 @@ function fieldDotNeedsSpace(object: Expr, field: string): boolean {
   );
 }
 
+/**
+ * The postfix operand shapes that re-parse differently without
+ * parentheses: the binary and unary expressions, and the folded negative
+ * literal. The parser folds `-` into a bare integer literal only when no
+ * postfix suffix follows (the prefix site's own fold law), so a negative
+ * literal before a `.field`/`[index]`/`as` suffix must keep its
+ * parentheses: `(-26).i32x4Splat()` printed bare re-reads as
+ * `-(26.i32x4Splat())` — a different program (fuzz gen seeds 1613, 2215,
+ * 2416: the formatted source refused to compile or answered a different
+ * value).
+ */
+function postfixOperandNeedsParens(expr: Expr): boolean {
+  if (expr.kind === "BinaryExpr" || expr.kind === "UnaryExpr") return true;
+  return (
+    (expr.kind === "IntLitExpr" || expr.kind === "FloatLitExpr") &&
+    expr.raw.startsWith("-")
+  );
+}
+
 function formatAssignTarget(ctx: FormatContext, target: AssignTarget, level: number): string {
   if (target.kind === "VarTarget") return target.name;
   if (target.kind === "IndexTarget") {
@@ -961,7 +980,9 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return prec < parentPrec ? `(${str})` : str;
     }
     case "CallExpr": {
-      const callee = formatExpr(ctx, expr.callee, level);
+      const callee = postfixOperandNeedsParens(expr.callee)
+        ? `(${formatExpr(ctx, expr.callee, level)})`
+        : formatExpr(ctx, expr.callee, level);
       // Explicit type arguments ride the call (`f[T, U](x)`), printed inline
       // like a struct literal's; a comment inside the list has no unit of its
       // own here and leaves the printer no legal slot, so the ordinary
@@ -974,10 +995,9 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return `${callee}${tyArgs}(${args})`;
     }
     case "FieldExpr": {
-      const obj =
-        expr.object.kind === "BinaryExpr" || expr.object.kind === "UnaryExpr"
-          ? `(${formatExpr(ctx, expr.object, level)})`
-          : formatExpr(ctx, expr.object, level);
+      const obj = postfixOperandNeedsParens(expr.object)
+        ? `(${formatExpr(ctx, expr.object, level)})`
+        : formatExpr(ctx, expr.object, level);
       // `1 . 0` must not print joined: `1.0` re-lexes as one float token and
       // re-parses as a different program (fieldDotNeedsSpace).
       const dot = fieldDotNeedsSpace(expr.object, expr.field) ? ". " : ".";
@@ -985,11 +1005,11 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
     }
     case "IndexExpr": {
       // Indexing is postfix like field access: only operands that re-parse
-      // differently without parentheses need them (`(a + b)[0]`, `(-x)[0]`).
-      const obj =
-        expr.object.kind === "BinaryExpr" || expr.object.kind === "UnaryExpr"
-          ? `(${formatExpr(ctx, expr.object, level)})`
-          : formatExpr(ctx, expr.object, level);
+      // differently without parentheses need them (`(a + b)[0]`, `(-x)[0]`,
+      // the folded negative literal beside them).
+      const obj = postfixOperandNeedsParens(expr.object)
+        ? `(${formatExpr(ctx, expr.object, level)})`
+        : formatExpr(ctx, expr.object, level);
       return `${obj}[${formatExpr(ctx, expr.index, level)}]`;
     }
     case "SliceExpr": {
@@ -1000,27 +1020,25 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       // brackets has no unit of its own here — like an interior comment in a
       // binary operand list it leaves the printer no legal slot, and the
       // ordinary never-lose-a-comment law returns the source untouched.
-      const obj =
-        expr.object.kind === "BinaryExpr" || expr.object.kind === "UnaryExpr"
-          ? `(${formatExpr(ctx, expr.object, level)})`
-          : formatExpr(ctx, expr.object, level);
+      const obj = postfixOperandNeedsParens(expr.object)
+        ? `(${formatExpr(ctx, expr.object, level)})`
+        : formatExpr(ctx, expr.object, level);
       return `${obj}[${formatExpr(ctx, expr.start, level)}..${formatExpr(ctx, expr.end, level)}]`;
     }
     case "TryExpr": {
-      const inner =
-        expr.expr.kind === "BinaryExpr" || expr.expr.kind === "UnaryExpr"
-          ? `(${formatExpr(ctx, expr.expr, level)})`
-          : formatExpr(ctx, expr.expr, level);
+      const inner = postfixOperandNeedsParens(expr.expr)
+        ? `(${formatExpr(ctx, expr.expr, level)})`
+        : formatExpr(ctx, expr.expr, level);
       return `${inner}?`;
     }
     case "CastExpr": {
       // `as`/`as?` is postfix and binds tighter than every binary and prefix
       // operator, so only operands that re-parse differently without
-      // parentheses need them (`(-x) as i64`, `(a + b) as i64`).
-      const inner =
-        expr.expr.kind === "BinaryExpr" || expr.expr.kind === "UnaryExpr"
-          ? `(${formatExpr(ctx, expr.expr, level)})`
-          : formatExpr(ctx, expr.expr, level);
+      // parentheses need them (`(-x) as i64`, `(a + b) as i64`, the folded
+      // negative literal beside them).
+      const inner = postfixOperandNeedsParens(expr.expr)
+        ? `(${formatExpr(ctx, expr.expr, level)})`
+        : formatExpr(ctx, expr.expr, level);
       return `${inner} as${expr.fallible === true ? "?" : ""} ${formatTypeExpr(expr.targetType)}`;
     }
     case "StructLitExpr": {

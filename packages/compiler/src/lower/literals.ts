@@ -21,10 +21,6 @@ import {
   IrLocal,
 } from "../ir.js";
 import {
-  ARRAY_BYTE_TYPE_TAG,
-  ARRAY_HALF_TYPE_TAG,
-  ARRAY_HEAP_TYPE_TAG,
-  ARRAY_TYPE_TAG,
   MAP_KHEAP_TYPE_TAG,
   MAP_KVHEAP_TYPE_TAG,
   MAP_TYPE_TAG,
@@ -49,6 +45,7 @@ import {
 import {
   I32_TYPE,
   arrayElemSuffix,
+  arrayElemTag,
   isByteType,
   slotSuffix,
   wideSlotSuffix,
@@ -848,7 +845,7 @@ return class extends Base {
     }
     const elemHeap = elem !== undefined && isHeap(elem);
     const tag = this.emitConstI32(
-      elemHeap ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isHalfFloat(elem) ? ARRAY_HALF_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+      arrayElemTag(elem, elemHeap),
       "arrTag",
     );
     this.emitLiteralCall(dst, `rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);

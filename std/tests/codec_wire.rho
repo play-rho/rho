@@ -221,6 +221,20 @@ fn main() -> i32 {
     }
   }
   println("flip=${showFrame(codec.unframeCrc32(bad))}");
+
+  // --- the raw fixed words: rawFixed32/rawFixed64 append the wire's
+  // fixed-width payload (least significant first, no tag), the masking
+  // law of a negative word rides the same append, and the raw
+  // fixed32/fixed64 reads answer them in order — the round trip the
+  // JS DataView oracle spells byte for byte.
+  let mut e8 = codec.encoder();
+  e8.rawFixed32(0 - 1);
+  e8.rawFixed64(0 - 2i64);
+  e8.rawFixed32(305419896);
+  println("rf=" + hex.encode(e8.intoBytes(), false));
+  let mut r8 = io.overBytes(e8.intoBytes());
+  let mut d8 = codec.decoder(r8);
+  println("rf32=${showI(d8.fixed32())} rf64=${showL(d8.fixed64())} rf32b=${showI(d8.fixed32())}");
   0
 }
 

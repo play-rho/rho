@@ -73,7 +73,7 @@ import { installedStdRoot } from "@play-rho/compiler/node";
 import { generateGlue } from "./glue.js";
 import type { GlueCharSpec, GlueDebugCarry, GlueResultSpec, GlueViewSpec, ModuleImport } from "./glue.js";
 import { rhoCachedProjectCompile } from "./cache.js";
-import { findManifest, loadDependencyScopes, loadManifest, type BuildConfig, type WebConfig } from "./manifest.js";
+import { enabledUnitFeaturesOf, findManifest, loadDependencyScopes, loadManifest, type BuildConfig, type WebConfig } from "./manifest.js";
 import type { HostLogLine, HostMode, ModeDecision } from "./hostmode.js";
 import { resolveHostBuild } from "./hostmode.js";
 import { builtinStdRoot, dependencyUnitsFor, withBuiltinStd, withBuiltinPackages } from "./std.js";
@@ -319,10 +319,15 @@ export function rhoHostContextForFile(
       stdRoot,
     ),
   );
+  // The manifest's `[features]` selection rides the compile options beside
+  // the `[build]` ones: the table's declared names join the cfg vocabulary,
+  // its default-on names compile in — the same law a CLI build applies.
+  const unitFeatures = enabledUnitFeaturesOf(manifest);
   return {
     projectOptions: {
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),
+      ...(unitFeatures !== undefined ? { unitFeatures } : {}),
       // The mode-resolved [build] (profiles layered, the explicit debug
       // option applied), with the loader's own feature gate and define
       // table last — each the host's explicit configuration over the
@@ -979,12 +984,14 @@ export function generateModuleDeclarations(
     params: string[];
     paramNames: string[];
     paramDefaults?: (ParamDefault | undefined)[];
+    doc?: string;
     result: string;
   }[] = walked.methods.map((method) => ({
     name: method.name,
     params: method.params,
     paramNames: method.paramNames,
     ...(method.paramDefaults !== undefined ? { paramDefaults: method.paramDefaults } : {}),
+    ...(method.doc !== undefined ? { doc: method.doc } : {}),
     result: method.result,
   }));
   // `main` rides the walk itself (`includeMain`): the section declares it
@@ -1016,6 +1023,15 @@ export function generateModuleDeclarations(
       })
       .join(", ");
     const result = (opts?.asyncMain === true && method.name === "main") || lazy ? `Promise<${method.result}>` : method.result;
+    // The export's attached `///` run (the docs record) renders as JSDoc
+    // directly above the row — one law with the raw and glue flavors.
+    if (method.doc !== undefined) {
+      lines.push("/**");
+      for (const line of method.doc.split("\n")) {
+        lines.push(line.trim() === "" ? " *" : ` * ${line}`);
+      }
+      lines.push(" */");
+    }
     lines.push(`export declare const ${method.name}: (${params}) => ${result};`);
   }
   lines.push(

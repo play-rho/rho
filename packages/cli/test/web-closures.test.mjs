@@ -300,3 +300,66 @@ describe("web glue: the convenience layer's callables (typedExternImports)", () 
     });
   });
 });
+
+// The declaration polish acceptance (item 84's listener leg): the listener
+// is a rho closure handed out through item 80's extern-fn door, and the
+// event's typed shape is an exported struct the host's generated class
+// carries — the host reads the field off the class face and the firing
+// crosses it into the closure as the invoke-set value.
+describe("web glue: the typed event listener (the declaration polish acceptance)", () => {
+  it("a rho closure attaches as an event listener and fires with a typed event's field, clean heap", async () => {
+    await inScratch(async (dir) => {
+      const source = [
+        "#[export]",
+        "pub struct Event { key: i32, tag: string }",
+        "",
+        'extern "env" fn addEventListener(cb: (i32) -> string);',
+        "",
+        "#[export]",
+        "pub fn install() -> i32 {",
+        '  let prefix = "handled";',
+        '  addEventListener(fn(key: i32) -> string {',
+        '    prefix + ":" + "${key}"',
+        "  });",
+        "  0",
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const stored = [];
+      let app;
+      let dts;
+      {
+        ({ app, dts } = await buildAndLoad(dir, source, {
+          imports: {
+            env: {
+              addEventListener: (cb) => {
+                stored.push(cb);
+              },
+            },
+          },
+        }));
+        assert.equal(app.install(), 0, "the registering call runs before any event");
+      }
+      // The typed event: the exported struct's generated constructor
+      // surface (`Event.new`, the value face's class law) builds the
+      // payload and its accessors read the fields the listener's
+      // signature carries.
+      assert.match(dts, /interface ModEventObj \{/, "the generated surface carries the type whole");
+      assert.match(dts, /key: number;/, "the typed field's row");
+      assert.match(dts, /Event: ModEventCtor;/, "the module surface carries the constructor");
+      const ev = app.Event.new({ key: 42, tag: "click" });
+      assert.equal(ev.key, 42, "the typed field reads off the instance");
+      assert.equal(ev.tag, "click");
+      // The firing: the listener's environment (the boxed capture) is alive
+      // after install returned — the event's turn is never the registering
+      // call's turn.
+      const answers = stored.map((cb) => cb(ev.key));
+      assert.deepEqual(answers, ["handled:42"], "the listener fires with the typed field");
+      ev.free();
+      for (const cb of stored) assert.equal(cb.release(), 0, "the registration drops");
+      assert.equal(app.liveObjects(), 0, "the instance, the closure and its capture are reclaimed");
+    });
+  });
+});
