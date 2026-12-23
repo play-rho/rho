@@ -18,8 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module posted once and every call reusing it. The module-level law:
   a worker instance binds no host function (a JS function cannot cross
   postMessage), so a worker-marked export beside a REQUIRED extern
-  refuses at the checker (E0251, the checker block's next family after
-  master's fn-value and fn-invoke-set rows); an `optional` extern stays
+  refuses at the checker (E0252, the checker block's next family after
+  master's fn-value, fn-invoke-set and layout-constants rows); an
+  `optional` extern stays
   legal with its worker-side slot null. A direct print in the
   worker-marked body warns (W0215 — the worker's stdout discards), a
   `[web.views]` entry naming a worker-marked export refuses the build,
