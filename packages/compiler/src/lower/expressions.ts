@@ -105,6 +105,23 @@ return class extends Base {
       this.emit({ k: "convert", dst: dst!.index, src: srcTemp.index, from: widening.from, to: widening.to });
       return;
     }
+    // A dyn-to-dyn upcast (`d as dyn Super` over a supertrait chain): the
+    // source box evaluates whole, then the compare-and-re-box chain over the
+    // source trait's impl receivers answers the fresh `dyn Super` object.
+    const rebox = this.check.dynReboxes.get(expr);
+    if (rebox !== undefined && expr.kind === "CastExpr") {
+      const srcTemp = this.newTemp(this.typeOf(expr.expr), "reboxSrc");
+      this.evalExpr(expr.expr, srcTemp, completedReturns);
+      if (dst === undefined || dst.wasm === "none") {
+        // Discarded position: the fresh box still needs an owner so the RC
+        // pass releases it; a throwaway temp dies at frame end.
+        const box = this.newTemp(this.typeOf(expr), "dynBox");
+        this.emitDynRebox(rebox, box, srcTemp);
+      } else {
+        this.emitDynRebox(rebox, dst, srcTemp);
+      }
+      return;
+    }
     // A trait-object upcast recorded by the checker (`expr as dyn Trait` and
     // every implicit flow into a dyn position): evaluate the concrete value
     // into its own temp, then box it — one heap object carrying the vtable

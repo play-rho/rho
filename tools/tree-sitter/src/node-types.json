@@ -158,6 +158,10 @@
         "named": true
       },
       {
+        "type": "typed_pattern",
+        "named": true
+      },
+      {
         "type": "variant_pattern",
         "named": true
       },
@@ -664,6 +668,10 @@
           },
           {
             "type": "tuple_pattern",
+            "named": true
+          },
+          {
+            "type": "typed_pattern",
             "named": true
           },
           {
@@ -2797,6 +2805,10 @@
           "named": true
         },
         {
+          "type": "typed_pattern",
+          "named": true
+        },
+        {
           "type": "variant_pattern",
           "named": true
         },
@@ -3417,6 +3429,21 @@
     }
   },
   {
+    "type": "supertrait_list",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "_type_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "trait_bounds",
     "named": true,
     "fields": {},
@@ -3441,6 +3468,16 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "supertraits": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "supertrait_list",
             "named": true
           }
         ]
@@ -3473,6 +3510,16 @@
     "type": "trait_method_signature",
     "named": true,
     "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -3832,6 +3879,32 @@
         "types": [
           {
             "type": "type_arguments",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "typed_pattern",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type_expression",
             "named": true
           }
         ]

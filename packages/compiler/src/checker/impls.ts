@@ -163,6 +163,13 @@ return class extends Base {
       // the binding types materialized per instantiation like the method
       // signatures.
       this.collectImplAssocBindings(decl, traitDecl.name, traitDecl, params);
+      // The supertrait law on the template: the drain waits for every impl to
+      // register (the paired supertrait template may sit below in the file),
+      // and a default body the template omits joins its written methods so
+      // the completeness loop and the per-instantiation materializer read it
+      // like a written one.
+      this.pendingSupertraitChecks.push({ traitName: traitDecl.name, base: baseName, span: decl.span });
+      this.synthesizeInheritedDefaults(decl, traitDecl, (name) => name);
       // Completeness against the trait is checked on the template: method
       // names and parameter counts. Return-type agreement is re-checked with
       // concrete bindings when a method materializes.
@@ -562,6 +569,13 @@ return class extends Base {
     // (`Self.Item`, and the trait's bare `Item`) from the tables.
     if (traitDecl !== undefined) {
       this.collectImplAssocBindings(decl, traitDecl.name, traitDecl, undefined);
+      // The supertrait law queues here (drained after every impl registers —
+      // the file's impl order must not turn a later impl into a false
+      // refusal), and a method the impl omits but the trait gives a default
+      // body joins the written methods, so every law below reads it like a
+      // written one.
+      this.pendingSupertraitChecks.push({ traitName: traitDecl.name, target: targetType, span: decl.span });
+      this.synthesizeInheritedDefaults(decl, traitDecl, (name) => `${tName}__${name}`);
       // The Index trait's trap law, at the binding: an impl whose `Item`
       // answers `Option[...]` would make `t[i]` answer an Option — the one
       // shape the index surface exists to refuse. The non-trapping read is

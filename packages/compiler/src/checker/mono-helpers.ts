@@ -59,6 +59,11 @@ export function walkBodyTypeExprs(node: unknown, visit: (te: TypeExpr) => void):
   if (obj.kind === "CastExpr") {
     visit(obj.targetType as TypeExpr);
   }
+  if (obj.kind === "TypedBindPat") {
+    // A downcast arm's written type: validated like any body annotation, so
+    // an unknown name reports even when the match never runs.
+    visit(obj.ty as TypeExpr);
+  }
   if (obj.kind === "StructLitExpr" && Array.isArray(obj.typeArgs)) {
     for (const te of obj.typeArgs as TypeExpr[]) visit(te);
   }

@@ -1,0 +1,78 @@
+// title: supertraits — a trait that requires another, and the dyn upcast
+
+import "std/test";
+
+trait Described {
+  fn describe(self) -> string;
+}
+
+// `trait Shape: Described` — every impl of Shape must come with an impl of
+// Described for the same type, and a `dyn Shape` upcasts to `dyn Described`
+// with `as` (the box re-boxes under the supertrait's vtable).
+trait Shape: Described {
+  fn area(self) -> i32;
+}
+
+struct Circle {
+  r: i32,
+}
+
+struct Square {
+  w: i32,
+}
+
+impl Described for Circle {
+  fn describe(self) -> string {
+    "circle"
+  }
+}
+
+impl Described for Square {
+  fn describe(self) -> string {
+    "square"
+  }
+}
+
+impl Shape for Circle {
+  fn area(self) -> i32 {
+    3 * self.r * self.r
+  }
+}
+
+impl Shape for Square {
+  fn area(self) -> i32 {
+    self.w * self.w
+  }
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let shape: dyn Shape = Square { w: 6 };
+  let up = shape as dyn Described;
+  let s = test.eqStr(
+    s,
+    "a dyn of the trait upcasts to a dyn of its supertrait",
+    "square",
+    up.describe(),
+  );
+
+  // The upcast re-boxes under the supertrait's vtable and keeps the concrete
+  // payload, so the downcast match still finds the Square inside.
+  let mut kind = 0;
+  match up {
+    c: Circle => {
+      kind = 1 + c.area();
+    },
+    sq: Square => {
+      kind = 2 + sq.area();
+    },
+    _ => {
+      kind = -1;
+    },
+  }
+  let s = test.eqI32(s, "the upcast keeps the concrete type for the downcast", 38, kind);
+
+  println(test.report(s));
+  test.exitCode(s)
+}

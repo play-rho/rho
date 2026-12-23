@@ -58,6 +58,8 @@
               <li><a href="#associated">Associated types and consts</a></li>
               <li><a href="#fn-overloads">Function overloads</a></li>
               <li><a href="#dyn">Dynamic dispatch: <code>dyn Trait</code></a></li>
+              <li><a href="#supertraits">Supertraits</a></li>
+              <li><a href="#trait-defaults">Default method bodies</a></li>
               <li><a href="#strings">Strings</a></li>
               <li><a href="#printing">Printing</a></li>
             </ol>
@@ -1712,16 +1714,39 @@ fn main() -> i32 {
               struct fields and collection elements hold trait objects like any other heap value.
             </li>
             <li>
+              <strong>Downcasting</strong> is the downcast match, not a cast: a typed binding in a
+              match arm over a trait object — <code>match s { c: Circle =&gt; ..., _ =&gt; ... }</code>
+              — tests the box's concrete type and binds the payload as that type (the arm's own
+              methods dispatch statically). A type outside the scrutinee's trait's impls refuses at
+              compile time (the box only ever holds an impl receiver, so the arm could never match),
+              and the typed form on a non-<code>dyn</code> scrutinee refuses with the form named.
+              <code>expr as Circle</code> on a trait object refuses too, naming the match. The
+              downcast match never proves exhaustiveness — impls outside the written set are always
+              possible, so a catch-all arm stays required.
+            </li>
+            <li>
+              <strong>Object upcasts</strong> widen along the supertrait chain:
+              <code>d as dyn Super</code> where <code>Super</code> is a (transitive) supertrait of
+              <code>d</code>'s trait re-boxes the payload under the (supertrait, concrete type)
+              vtable — the box's stored slot names the concrete type, the upcast compares it against
+              the impls it was ever built from, and the fresh object dispatches and downcasts exactly
+              like a directly boxed one. An upcast between unrelated traits refuses (declare the
+              supertrait first); the implicit widening refuses with it — the explicit form is the one
+              that visibly allocates.
+            </li>
+            <li>
+              A trait using <code>Self</code> in the receiver position — or as the result of a
+              Self-free method (<code>fn wrap(self) -&gt; Self</code>) — keeps its object form: the
+              vtable entry calls the impl method and <strong>boxes the answer</strong> into a fresh
+              <code>dyn Trait</code>, so <code>d.wrap()</code> on a <code>dyn Wrap</code> answers
+              another trait object holding the concrete result. A <code>Self</code> parameter (or a
+              nested result shape like <code>Array[Self]</code>) keeps the trait out of
+              <code>dyn</code> — the operator traits all declare <code>other: Self</code>, which is
+              what keeps them static-only.
+            </li>
+            <li>
               Not supported in 0.1:
               <ul>
-                <li>
-                  <strong>Downcasting</strong> — a trait object cannot be matched on or cast back
-                  to a concrete type; there is no runtime type test.
-                </li>
-                <li>
-                  <strong>Sub-trait upcasts</strong> — <code>dyn Sub</code> cannot widen to
-                  <code>dyn Super</code>; a box is tied to one trait.
-                </li>
                 <li>
                   <strong>Non-heap payloads</strong> — the source type must be heap-allocated; a
                   scalar cannot be boxed even when a trait declares a method for it.
@@ -1729,6 +1754,12 @@ fn main() -> i32 {
                 <li>
                   <strong>Dyn method values</strong> — <code>d.area</code> without a call is
                   rejected; a method value needs a concrete receiver.
+                </li>
+                <li>
+                  <strong>Upcasts over generic template impls</strong> — when a trait's impls are a
+                  generic template (<code>impl Shape for Box[T]</code>), the concrete types a box may
+                  carry are not enumerable and the upcast's compare chain has no closed arm set;
+                  upcast the concrete value before boxing it.
                 </li>
               </ul>
             </li>
@@ -1738,14 +1769,52 @@ fn main() -> i32 {
               method, in declaration order — covers the whole trait.
             </li>
             <li>
-              A signature may name <code>Self</code>
-              (<code>fn join(self, other: Self) -&gt; Self</code>), which only the implementing type
-              can resolve, and a trait may declare associated members (<code>type Item;</code>,
-              <code>const CAP: i32;</code>), which are per-impl names for the same reason: such a
-              trait — every predefined operator trait among the <code>Self</code> half, the lazy
-              view's <code>View</code> among the associated half — has no trait object form in 0.1
-              (<code>dyn Join</code>, <code>dyn View</code> are rejected) and is reached through a
-              bound (<code>[T: Join]</code>) or an impl.
+              A signature naming <code>Self</code> only in the receiver or as a plain boxed result is
+              dyn-safe too (see above). A trait with a <code>Self</code> parameter or nested
+              <code>Self</code> result, or one declaring associated members (<code>type Item;</code>,
+              <code>const CAP: i32;</code>), has no trait object form in 0.1 (<code>dyn Join</code>,
+              <code>dyn View</code> are rejected) and is reached through a bound
+              (<code>[T: Join]</code>) or an impl.
+            </li>
+          </ul>
+          <h3 id="supertraits">Supertraits</h3>
+          <ul class="spec-list">
+            <li>
+              A trait may require another: <code>trait Shape: Described</code> — the name list after
+              the colon is the trait's <strong>supertraits</strong>, comma-separated for several
+              (<code>trait S: A, B</code>). An impl of the trait must come with an impl of each
+              transitive supertrait for the same type: <code>impl Shape for Circle</code> refuses
+              until <code>impl Described for Circle</code> exists, wherever in the file the two sit
+              (the law reads the full impl registry, so the impl order never turns a later impl into
+              a false refusal). A generic template impl wants the matching template of each
+              supertrait, and a cycle refuses at the declaration — no type could implement either.
+            </li>
+            <li>
+              The supertrait relation is what the object upcasts ride: a <code>dyn Shape</code>
+              upcasts to <code>dyn Described</code> (see the dyn chapter above). Bound checking stays
+              per-trait — a bound <code>T: Shape</code> answers with Shape's methods, not Described's;
+              call the supertrait's methods through the upcast.
+            </li>
+          </ul>
+          <h3 id="trait-defaults">Default method bodies</h3>
+          <ul class="spec-list">
+            <li>
+              A trait method may carry a <strong>default method body</strong>:
+              <code>fn harvest(self) -&gt; i32 { ... }</code> spelled whole in the trait itself,
+              beside the bare requirement form. An impl that omits the method inherits it — the
+              impls inherit the default: the checker synthesizes the impl-side method from the
+              trait's own signature and body, so the body checks exactly like a written impl method
+              — <code>Self</code> is that impl's target type, and the body sees the trait's other
+              methods through <code>self</code>, the inherited defaults included. An impl that writes
+              the method overrides the default, and the other defaults dispatch to the override.
+              Defaults ride static dispatch, bound dispatch and the dyn vtable alike — an inherited
+              method materializes per impl exactly like a written one.
+            </li>
+            <li>
+              A malformed default body answers with one diagnostic (the block's own parse error); the
+              trait's remaining members parse on, never a cascade off every token inside the block. A
+              requirement signature still refuses parameter defaults: the requirement is the surface
+              every impl and every bound call must match.
             </li>
           </ul>
           <figure class="code-card" data-inline data-expect="7" data-name="dyn-dispatch.rho">

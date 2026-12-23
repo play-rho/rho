@@ -1356,6 +1356,21 @@ class Parser {
     const nameTok = this.expect("Ident", "trait name");
     const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
+    // The supertrait list: `trait Shape: Show` or `trait S: A, B`. Each name
+    // is a type position (module-qualified spellings ride the project merge's
+    // rewrite); the list ends at the body's `{`, which starts no type, so the
+    // comma-separated read is the whole shape. Resolution and the impl law
+    // live in the checker.
+    let supertraits: TypeExpr[] | undefined;
+    if (this.at("Colon")) {
+      this.advance();
+      supertraits = [];
+      for (;;) {
+        supertraits.push(this.parseTypeExpr());
+        if (this.eat("Comma")) continue;
+        break;
+      }
+    }
     this.expect("LBrace", "'{'");
 
     const assocTypes: AssocTypeDecl[] = [];
@@ -1437,26 +1452,40 @@ class Parser {
       if (this.eat("Arrow")) {
         returnType = this.parseTypeExpr();
       }
-      // A default body is the not-yet-language shape Rust users reach for:
-      // in rho every trait method is a requirement — an impl supplies the
-      // body. One diagnostic, then the block is consumed whole, so the
-      // trait's remaining methods parse on instead of cascading off every
-      // token inside the block.
+      // The default body: `fn m(self) -> i32 { ... }` in the trait itself.
+      // An impl that omits the method inherits it — the checker synthesizes
+      // the impl-side method from the trait's signature and this body, so
+      // the body checks exactly like a written impl method. A MALFORMED one
+      // (a broken block, a stray token after it) reports once — the block's
+      // own parse error, or the missing `;`'s single word below — and the
+      // trait's remaining members parse on, never a cascade off every token
+      // inside the block.
+      let body: BlockExpr | undefined;
       if (this.at("LBrace")) {
-        this.error(
-          "a trait method cannot carry a default body yet — every trait method is a requirement; move the body into the impl of the trait",
-          this.peek().span,
-          "E0100",
-          { help: "declare the requirement bare ('fn m(self) -> i32;') and spell the body in 'impl T for X { fn m(self) -> i32 { ... } }'" },
-        );
-        this.skipBalancedBraces();
+        body = this.parseBlockExpr();
       }
       const semi = this.eat("Semi");
-      const endSpan = semi?.span ?? returnType?.span ?? this.prev().span;
+      if (body === undefined && semi === undefined) {
+        // The missing terminator answers once — and only where no member
+        // follows: a `}` closing the trait, or the next member's own keyword,
+        // is the recovery the requirement form always tolerated (one line's
+        // `;` missing never cascades into a fake diagnostic).
+        const at = this.peek();
+        const startsMember =
+          at.kind === "Fn" || at.kind === "Const" || (at.kind === "Ident" && at.text === "type");
+        if (!startsMember && at.kind !== "RBrace" && !this.atEof()) {
+          this.error(
+            `expected ';' or a default body after the trait method's signature — write 'fn ${mName}(...);' for the requirement form, or 'fn ${mName}(...) { ... }' for the default the impls inherit`,
+            at.span,
+          );
+        }
+      }
+      const endSpan = semi?.span ?? body?.span ?? returnType?.span ?? this.prev().span;
       const sig: TraitMethodSig =
         returnType !== undefined
           ? { name: mName, nameSpan: mNameSpan, params, returnType, span: mergeSpans(fnTok.span, endSpan) }
           : { name: mName, nameSpan: mNameSpan, params, span: mergeSpans(fnTok.span, endSpan) };
+      if (body !== undefined) sig.body = body;
       methods.push(sig);
       if (this.pos === before) this.advance();
     }
@@ -1471,6 +1500,7 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (supertraits !== undefined && supertraits.length > 0) decl.supertraits = supertraits;
     if (assocTypes.length > 0) decl.assocTypes = assocTypes;
     if (assocConsts.length > 0) decl.assocConsts = assocConsts;
     if (attributes.length > 0) decl.attributes = attributes;
@@ -2730,7 +2760,7 @@ class Parser {
     // while the pattern matches, re-evaluating the expression each iteration.
     let letPattern: Pattern | undefined;
     if (this.eat("Let")) {
-      letPattern = this.parsePattern();
+      letPattern = this.parsePattern(true);
       this.expect("Eq", "'=' after the pattern in 'while let'");
     }
     const cond = this.parseExpr(false);
@@ -4488,7 +4518,7 @@ class Parser {
       // below re-enters this same function.
       let letPattern: Pattern | undefined;
       if (this.eat("Let")) {
-        letPattern = this.parsePattern();
+        letPattern = this.parsePattern(true);
         this.expect("Eq", "'=' after the pattern in 'if let'");
       }
       const cond = this.parseExpr(false);
@@ -4534,7 +4564,7 @@ class Parser {
       const arms: MatchArm[] = [];
       while (!this.at("RBrace") && !this.atEof()) {
         const before = this.pos;
-        const pattern = this.parsePattern();
+        const pattern = this.parsePattern(true);
         // Optional guard: `pat if cond => body`. The condition expression stops
         // at `'=>'` because the arrow is not an operator.
         let guard: Expr | undefined;
@@ -4616,14 +4646,14 @@ class Parser {
    * Parse a pattern, including or-pattern alternatives (`A(x) | B(x)`).
    * Alternatives are tried left to right by the checker/lowerer.
    */
-  private parsePattern(): Pattern {
+  private parsePattern(allowTyped = false): Pattern {
     // Variant patterns nest by direct recursion (`S(S(_))`), so the entry is
     // guarded like the expression entry points.
     if (!this.enterNesting(this.peek().span)) {
       return { kind: "ErrorPat", span: this.peek().span };
     }
     try {
-      return this.parsePatternInner();
+      return this.parsePatternInner(allowTyped);
     } finally {
       this.leaveNesting();
     }
@@ -4650,13 +4680,13 @@ class Parser {
   }
 
 
-  private parsePatternInner(): Pattern {
-    const first = this.parsePatternPrimary();
+  private parsePatternInner(allowTyped = false): Pattern {
+    const first = this.parsePatternPrimary(allowTyped);
     if (!this.at("Pipe")) return first;
 
     const alts: Pattern[] = [first];
     while (this.eat("Pipe")) {
-      alts.push(this.parsePatternPrimary());
+      alts.push(this.parsePatternPrimary(allowTyped));
     }
     const span = mergeSpans(first.span, alts[alts.length - 1]!.span);
     const or: OrPat = { kind: "OrPat", alts, span };
@@ -4664,7 +4694,7 @@ class Parser {
   }
 
   /** Parse one alternative of a pattern (no leading `|`). */
-  private parsePatternPrimary(): Pattern {
+  private parsePatternPrimary(allowTyped = false): Pattern {
     const tok = this.peek();
 
     // The Rust borrow spellings (`ref x`, `ref mut x`) name a shape the
@@ -4859,6 +4889,24 @@ class Parser {
           nameSpan: tok.span,
           pattern: sub,
           span: mergeSpans(tok.span, sub.span),
+        };
+      }
+
+      // Typed binding: `c: Circle` in a match arm over a trait object — the
+      // downcast form. The colon is only a pattern grammar shape at the ARM
+      // positions (match arms, if let, while let): the plain `let` reads its
+      // annotation itself, so it never hands a colon to this loop. A typed
+      // binding is itself an atom (an or-alternative may be one), and its
+      // type expression stops at `=>` because the arrow starts no type.
+      if (allowTyped && this.at("Colon")) {
+        this.advance();
+        const ty = this.parseTypeExpr();
+        return {
+          kind: "TypedBindPat",
+          name: tok.text,
+          nameSpan: tok.span,
+          ty,
+          span: mergeSpans(tok.span, ty.span),
         };
       }
 

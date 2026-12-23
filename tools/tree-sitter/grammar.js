@@ -342,10 +342,15 @@ module.exports = grammar({
         "trait",
         field("name", $.identifier),
         optional($.type_parameters),
+        // The supertrait list: `trait Shape: Show` — the required traits,
+        // comma-separated, ending at the body's `{`.
+        optional(seq(":", field("supertraits", $.supertrait_list))),
         "{",
         repeat(choice($.trait_method_signature, $.associated_type, $.associated_const)),
         "}",
       ),
+
+    supertrait_list: ($) => seq($._type_expression, repeat(seq(",", $._type_expression))),
 
     trait_method_signature: ($) =>
       seq(
@@ -353,7 +358,9 @@ module.exports = grammar({
         field("name", $.identifier),
         $.parameter_list,
         optional(seq("->", field("return_type", $._type_expression))),
-        ";",
+        // The default body the impls inherit; a bare `;` keeps the
+        // requirement-only form.
+        choice(";", field("body", $.block)),
       ),
 
     // An associated type a trait requires (`type Item;`) — the impls bind
@@ -1066,6 +1073,7 @@ module.exports = grammar({
         // The bare qualified spelling: `Tree.Tip` with no payload parens.
         $.qualified_path,
         $.identifier,
+        $.typed_pattern,
         $.at_pattern,
         $.slice_pattern,
       ),
@@ -1075,6 +1083,12 @@ module.exports = grammar({
     // or-alternative), matching the parser's grouping of `x @ 1 | 2`.
     at_pattern: ($) =>
       seq(field("name", $.identifier), "@", field("pattern", $._pattern_atom)),
+
+    // The typed binding: `c: Circle` in a match arm over a trait object —
+    // the downcast form. The type expression ends at the arm's `=>`, which
+    // starts no type, so one `_type_expression` read is the whole shape.
+    typed_pattern: ($) =>
+      seq(field("name", $.identifier), ":", field("type", $._type_expression)),
 
     // The slice pattern: a fixed prefix of element patterns plus at most
     // one `..rest` tail, always last when written (`[a, b, ..rest]`,

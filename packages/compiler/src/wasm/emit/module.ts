@@ -418,6 +418,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
               reachWorklist.push(callee);
             }
           }
+        } else if (instr.k === "const" && instr.slotRef !== undefined) {
+          // A vtable-compare arm (the downcast match, the dyn-to-dyn
+          // upcast): the slot names the (trait, type) thunk the box may
+          // dispatch through, and the compare is what makes the arm live —
+          // the thunk roots here even where no box of the pair is allocated
+          // in this function.
+          const name = rawTable[instr.slotRef];
+          const callee = name !== undefined ? allFuncs.get(name) : undefined;
+          if (name !== undefined && callee !== undefined && !reachable.has(name)) {
+            reachable.add(name);
+            keptVia.set(name, { parent: from, how: "vtable" });
+            reachWorklist.push(callee);
+          }
         } else if (instr.k === "if") {
           stack.push(instr.else, instr.then);
         } else if (instr.k === "switch") {
@@ -541,6 +554,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           for (let s = instr.vtableSlot; s < instr.vtableSlot + instr.vtableCount; s++) {
             referencedSlots.add(s);
           }
+        } else if (instr.k === "const" && instr.slotRef !== undefined) {
+          // A vtable-compare arm: the slot is the compare's identity, kept
+          // alive and remapped beside the boxes that store it.
+          referencedSlots.add(instr.slotRef);
         } else if (instr.k === "if") {
           stack.push(instr.else, instr.then);
         } else if (instr.k === "switch") {

@@ -213,32 +213,6 @@ item 118's matrix names the engines whose default is `unwind`.
 
 ## Language
 
-### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
-
-**Why.** A `dyn Shape` cannot be downcast to its concrete type or upcast to
-a `dyn` of a supertrait; a trait whose signature uses `Self` or an
-operator has no object form; a trait method cannot carry a default body
-(and writing one yields three parser cascades of E0100 with no
-explanation); a trait cannot require another. Every generic library in a
-production codebase leans on these.
-
-**Change.** (1) `expr as dyn Super` and `dyn Sub` ↔ `dyn Super` upcasts
-(the object's type id is already in its vtable); downcast by `match` on a
-`dyn` value's concrete type (`match s { c: Circle => … }`), refusing at
-compile time when the concrete type is not a subtype. (2) A trait using
-`Self` only in the receiver position or as the result of a `Self`-free
-method gains an object form (the result boxes); operator traits keep
-their static-only form, stated. (3) Default method bodies: a trait
-method may carry a body; an impl that omits the method inherits it, and
-the body sees the trait's other methods through `self`; the parser gives
-one diagnostic for a malformed one. (4) Supertraits: `trait Shape: Show`
-— an impl of `Shape` requires an impl of `Show`, and a `dyn Shape` upcasts
-to `dyn Show`.
-
-**Acceptance.** Each of the four lands with its `tests/syntax` fixtures,
-its refusals (a downcast to a non-subtype, an operator trait as `dyn`) and
-its LSP hover; `std/fmt`'s `Show` gains a default `toStr` in the test tree;
-the `.d.ts` of an exported `dyn` parameter states the law.
 
 ### 63. Inline collections: inline enums and value structs as elements, captures and exports
 
@@ -1281,7 +1255,7 @@ Wave 2 — the boundary
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  61 the trait system · 63 inline
+  63 inline
   collections ·
   129 unwinding traps (after 74) ·
   130 packed layout (after 63) · 131 const generics ·

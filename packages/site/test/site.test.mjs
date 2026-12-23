@@ -2729,9 +2729,10 @@ describe("built website", () => {
       // plus divFloor's floor-division docs (measures 29.18 — the helper
       // census gave the floor division one home with its own example,
       // growing both the generated body and the highlighted source this
-      // chunk carries); the numeric-levers landing's lever family then
-      // carried it to 41.19 (its law docs and per-item examples riding the
-      // same unrun leg as the union total above).
+      // chunk carries); the numeric-levers landing's exact-op family then
+      // grew the unit's source ~900 lines (RoundMode, the exact division
+      // and sqrt kernels) — 41.19 on this union, a master-tip drift this
+      // lane heals naming the mover.
       ["math", 43],
     ]) {
       assert.ok(
@@ -2882,8 +2883,13 @@ describe("built website", () => {
     // the composite with all four movers. The link landing's compiler-side
     // surface joins on top (the section's link and core records, the door
     // planners and the checker's instantiation seed — 351.95 on the link
-    // union); 356 records the composite with all five movers.
-    assert.ok(gzipKb("compiler") < 356, "compiler.js grew past its budget");
+    // union), and the trait-system landing's four pieces join beside it
+    // (the supertrait resolution and impl-law drain, the dyn-to-dyn
+    // upcast's compare-and-re-box plan, the boxed-result object form and
+    // the default-body synthesis — 350.64 on its union; comptime's own
+    // union measured 358.00). The composite's own number lands with the
+    // gate's re-record over all movers; 364 holds it meanwhile.
+    assert.ok(gzipKb("compiler") < 364, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

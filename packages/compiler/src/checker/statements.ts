@@ -1743,6 +1743,17 @@ return class extends Base {
   checkFnBody(decl: FnDecl, sig: FnSignature): void {
     const prevModule = this.currentModule;
     this.currentModule = moduleOfName(sig.name);
+    // An impl method's body reads `Self` as its impl's target type — the
+    // receiver carries it. A trait's DEFAULT body (`fn toStr(self) -> string
+    // { ... }`) lands here through its synthesized impl-side method, and it
+    // is spelled against the trait's `Self`, so the body check answers the
+    // name the same way the signature registration did. (Generic instances
+    // set the type themselves around this call; the undefined guard keeps
+    // their answer.)
+    const prevSelf = this.currentSelfType;
+    if (this.currentSelfType === undefined && sig.isImplMethod === true && sig.params[0] !== undefined) {
+      this.currentSelfType = sig.params[0].type;
+    }
     this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [] };
     // The phase-2 slice-return law's seat: a slice-returning signature
     // opens the body law — every `return` of a slice value and the body's
@@ -1829,6 +1840,7 @@ return class extends Base {
     }
     this.fnCtx = undefined;
     this.currentModule = prevModule;
+    this.currentSelfType = prevSelf;
   }
 };
 }

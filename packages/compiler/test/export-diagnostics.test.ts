@@ -186,6 +186,16 @@ describe("export restrictions (E0201)", () => {
       9,
       11,
     );
+    // A trait object crosses no host boundary in 0.1: the flat-shape refusal
+    // names the supported set, and the `.d.ts` of such an export is never
+    // produced — the refusal IS the stated law (the ABI chapter's values
+    // table carries no `dyn` row).
+    expectExportError(
+      "trait Area { fn area(self) -> i32; }\nstruct Circle { r: i32 }\nimpl Area for Circle { fn area(self) -> i32 { return self.r; } }\npub fn d(s: dyn Area) -> i32 { 0 }",
+      "exported function 'd' takes a 'dyn Area' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far",
+      136,
+      137,
+    );
     expectExportError(
       "pub struct Pt { x: i32 }\npub fn m(m0: Map[Pt, i32]) -> i32 { 0 }",
       "exported function 'm' takes a 'Map[Pt, i32]' whose export closure carries a member that cannot cross the host boundary: Map[Pt, i32].key → Pt — a Map/Set crosses the boundary only over the key kinds its table row serves (the integer scalars, bool, char, string, Bytes) — a composite key has no equality the boundary's insert door can carry; key the entries by a scalar or a string, or export the pairs as a plain struct",
@@ -229,6 +239,15 @@ describe("export restrictions (E0201)", () => {
       "exported function 'g' returns 'Array[E]' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far",
       32,
       33,
+    );
+    // The result side keeps the same law: a trait object is no boundary
+    // value, the refusal spans the function name, and no `.d.ts` row can
+    // exist for a `dyn` result.
+    expectExportError(
+      'trait Area { fn area(self) -> i32; }\nstruct Circle { r: i32 }\nimpl Area for Circle { fn area(self) -> i32 { return self.r; } }\npub fn g() -> dyn Area { unreachable("x") }',
+      "exported function 'g' returns 'dyn Area' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far",
+      134,
+      135,
     );
     expectExportError(
       "pub enum E { A(string) }\npub struct S { items: Array[E] }\npub fn h() -> S { S { items: Array.new() } }",

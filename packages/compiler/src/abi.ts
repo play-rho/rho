@@ -795,7 +795,11 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * built-in enums they lower to, with their own kinds so the glue spells the
  * absence/failure mapping (`T | null`, a typed throw) rather than a generic
  * tagged object. Arrays of non-boundary elements, maps, sets, fn types and
- * dyn objects stay outside: no mapping layer exists for them yet.
+ * dyn objects stay outside: no mapping layer exists for them — a trait
+ * object crosses no host boundary in 0.1, and an exported `dyn` parameter
+ * refuses at compile time with the supported boundary types named (the
+ * .d.ts of the refused export is never produced; the refusal IS the stated
+ * law).
  *
  * `nested` marks a position INSIDE a composite (a struct field, an enum
  * payload, an Option's inner value): the error-throwing `Result` mapping

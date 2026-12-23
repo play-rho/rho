@@ -527,7 +527,10 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     // structured fields the compiler attaches, mapped by diagnosticToLsp.
     const h = createHarness();
     const uri = "file:///workspace/noted.rho";
-    const source = 'trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { let x: i32 = "s"; 0 }';
+    // (The parser-refusal sample was the trait default body's footer until
+    // the trait system made that shape the language; the reserved word's
+    // pin carries the same help field now.)
+    const source = 'fn main() -> i32 { let await = 1; let x: i32 = "s"; 0 }';
     h.notify("textDocument/didOpen", {
       textDocument: { uri, languageId: "rho", version: 1, text: source },
     });
@@ -540,11 +543,11 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     const note = mismatch.relatedInformation![0]!;
     assert.equal(note.message, "expected 'i32' because of this annotation");
     assert.equal(note.location.uri, uri);
-    assert.deepEqual(note.location.range, { start: { line: 1, character: 26 }, end: { line: 1, character: 29 } });
+    assert.deepEqual(note.location.range, { start: { line: 0, character: 41 }, end: { line: 0, character: 44 } });
 
-    const body = published.diagnostics.find((d) => d.message.startsWith("a trait method cannot carry a default body yet"));
-    assert.ok(body !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
-    assert.match(body.message, /\n\nhelp: declare the requirement bare/);
+    const reserved = published.diagnostics.find((d) => d.message.startsWith("'await' is a reserved word"));
+    assert.ok(reserved !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
+    assert.match(reserved.message, /\n\nhelp: /);
   });
 
   it("publishes the structured quick-fix payload as the diagnostic's data", () => {

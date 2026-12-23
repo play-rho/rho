@@ -1026,6 +1026,19 @@ return class extends Base {
     return t;
   }
 
+  /**
+   * An i32 const whose value is a funcref-table slot: a vtable-compare arm
+   * (the downcast match's and the dyn-to-dyn upcast's slot identity). The
+   * slot rides the const as `slotRef`, so the emitter's table compaction
+   * keeps it and rewrites the value to the final numbering — the box's +12
+   * word was stored through the same remap.
+   */
+  emitVtableSlotConst(slot: number, label: string): IrLocal {
+    const t = this.newTemp(I32_TYPE, label);
+    this.emit({ k: "const", dst: t.index, wasm: "i32", value: slot, slotRef: slot });
+    return t;
+  }
+
   emitConstI64(value: bigint, label: string): IrLocal {
     const t = this.newTemp(I64_TYPE, label);
     this.emit({ k: "const", dst: t.index, wasm: "i64", value });

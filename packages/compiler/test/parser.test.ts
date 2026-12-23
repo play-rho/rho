@@ -444,22 +444,41 @@ describe("parser: closures and function types", () => {
 
 describe("parser: not-yet-language shapes answer exactly one diagnostic", () => {
   // Each fixture is a shape the language does not have (Rust muscle memory:
-  // a trait method's default body, the `ref` borrow pattern, a `where`
-  // clause). The parser recognizes the shape, answers ONCE, and consumes the
-  // whole construct so no cascade of `expected` lines follows it.
-  it("a trait method with a default body answers once and the trait parses on", () => {
+  // the `ref` borrow pattern, a `where` clause). The parser recognizes the
+  // shape, answers ONCE, and consumes the whole construct so no cascade of
+  // `expected` lines follows it. (The trait method's default body was on
+  // this list until the trait-system landing made it the language — it now
+  // parses whole; its pins live beside the checker's trait-defaults suite.)
+  it("a trait method with a default body parses whole — the form the impls inherit", () => {
     const src = "trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { 0 }";
-    const { diagnostics } = check(src);
-    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics.map((d) => d.message)));
-    assert.equal(diagnostics[0]!.code, "E0100");
-    assert.match(diagnostics[0]!.message, /a trait method cannot carry a default body yet/);
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics.map((d) => d.message)));
+    const trait = module.items.find((item) => item.kind === "TraitDecl") as {
+      methods: { body?: unknown }[];
+    };
+    assert.equal(trait.methods.length, 1);
+    assert.ok(trait.methods[0]!.body !== undefined, "the default body rode the signature");
   });
 
-  it("two trait methods, one with a default body, cascade nothing past the first", () => {
+  it("two trait methods, one with a default body, keep both members", () => {
     const src = "trait T { fn a(self) -> i32 { 1 } fn b(self) -> i32; }\nfn main() -> i32 { 0 }";
-    const { diagnostics } = check(src);
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics.map((d) => d.message)));
+    const trait = module.items.find((item) => item.kind === "TraitDecl") as {
+      methods: { name: string; body?: unknown }[];
+    };
+    assert.deepEqual(trait.methods.map((m) => m.name), ["a", "b"]);
+    assert.ok(trait.methods[0]!.body !== undefined);
+    assert.ok(trait.methods[1]!.body === undefined);
+  });
+
+  it("a malformed default body answers once and the trait parses on", () => {
+    // The default-body law's one-diagnostic voice: the block's own error is
+    // the whole answer — the trait's remaining member parses on, never a
+    // cascade off every token inside the block.
+    const src = "trait T { fn m(self) -> i32 { return self.n } fn j(self) -> i32; }";
+    const { diagnostics } = parse(src);
     assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics.map((d) => d.message)));
-    assert.match(diagnostics[0]!.message, /a trait method cannot carry a default body yet/);
   });
 
   it("a `ref mut` pattern answers once; the arm recovers as the binding it names", () => {
@@ -505,7 +524,10 @@ describe("parser: not-yet-language shapes answer exactly one diagnostic", () => 
     ].join("\n");
     const { module, diagnostics } = parse(src);
     const errors = diagnostics.filter((d) => d.severity === "error");
-    assert.equal(errors.length, 3, JSON.stringify(diagnostics.map((d) => [d.code, d.message])));
+    // Two, not three: the trait method's default body joined the language
+    // (the trait-system landing), so only the `ref` pattern and the `where`
+    // clause still answer.
+    assert.equal(errors.length, 2, JSON.stringify(diagnostics.map((d) => [d.code, d.message])));
     // The recovered constructs parsed whole: the trait kept both methods,
     // the function kept its body, the where-clause fn kept its signature.
     const trait = module.items.find((item) => item.kind === "TraitDecl");

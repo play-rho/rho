@@ -39,6 +39,17 @@ return class extends Base {
   }
 
   /**
+   * The byte offset of the payload slot inside a `dyn Trait` box (the +16
+   * word beside the vtable base at +12 — the closure object's capture slot).
+   * The offset reads off the payload layout so the shape stays the one
+   * source of truth.
+   */
+  dynPayloadOffset(payloadType: RhoType): number {
+    const layout = this.check.ctx.dynLayout(payloadType);
+    return layout.captures[0]?.offset ?? 16;
+  }
+
+  /**
    * The switch dispatch: every pre-terminator arm a payload-free variant
    * pattern (no guard) whose tags are contiguous, the terminator the
    * wildcard. The match lowers to one IR `switch` node - the `enumTag`
@@ -325,6 +336,47 @@ return class extends Base {
       case "bind": {
         this.emitPatternBind(info.name, info.type, value, bindingTargets);
         onMatch();
+        return;
+      }
+
+      case "typedBind": {
+        // The downcast test: the box's +12 word is the (trait, concrete
+        // type) vtable base the allocation stored — claim the same pair's
+        // vtable here (memoized, so an upcast site's slots return) and
+        // compare. Equality IS the concrete type: the slot is claimed once
+        // per (trait, type) pair in this module's funcref table, so no other
+        // type's box can carry it. On a match, the payload (+16) binds as
+        // the concrete type — a fresh reference (the RC pass retains the
+        // heap load), the box itself stays owned by the match until its
+        // scope ends.
+        const box = this.readMatchValue(value, "dynBox");
+        if (box === undefined) {
+          onMatch();
+          return;
+        }
+        const dynType = this.check.ctx.internDyn(info.traitName);
+        const vtable = this.claimDynVtable(info.traitName, info.type, info.entries, dynType);
+        const slotWord = this.newTemp(I32_TYPE, "dynSlot");
+        this.emit({ k: "loadField", dst: slotWord.index, local: box.index, offset: 12, wasm: "i32", heap: false });
+        const slotConst = this.emitVtableSlotConst(vtable.slot, "dynSlotVal");
+        const eqTemp = this.newTemp(BOOL_TYPE, "dynSlotEq");
+        this.emit({
+          k: "binop",
+          dst: eqTemp.index,
+          op: "eq",
+          wasm: "i32",
+          lhs: slotWord.index,
+          rhs: slotConst.index,
+        });
+        const thenList: IrInstr[] = [];
+        this.intoList(thenList, () => {
+          const payloadView = { local: box, slot: { index: 0, offset: this.dynPayloadOffset(info.type) }, type: info.type };
+          this.emitPatternBind(info.name, info.type, payloadView, bindingTargets);
+          onMatch();
+        });
+        const elseList: IrInstr[] = [];
+        this.intoList(elseList, onFail);
+        this.emit({ k: "if", cond: eqTemp.index, then: thenList, else: elseList });
         return;
       }
 
@@ -874,6 +926,11 @@ return class extends Base {
     switch (info.kind) {
       case "bind":
         if (!out.some((b) => b.name === info.name)) out.push(info);
+        return;
+      case "typedBind":
+        if (!out.some((b) => b.name === info.name)) {
+          out.push({ kind: "bind", name: info.name, type: info.type });
+        }
         return;
       case "variant":
       case "struct":

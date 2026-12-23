@@ -49,7 +49,7 @@ import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.
 import type { CheckerCtor } from "./core.js";
 import { headSegmentSpan } from "./names.js";
 import { overloadSigSpelling } from "./overload-types.js";
-import { CAST_TARGETS, DynVtableEntry, EnumCtorInfo } from "./records.js";
+import { CAST_TARGETS, DynReboxTarget, DynVtableEntry, EnumCtorInfo } from "./records.js";
 
 export function WithExpressions<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -73,7 +73,11 @@ return class extends Base {
   maybeRecordDynUpcast(expr: Expr, type: RhoType, expected: RhoType | undefined): RhoType {
     if (expected === undefined || expected.kind !== "dyn") return type;
     if (type.kind === "error") return type;
-    if (type.kind === "dyn") return type; // identity only; sub-trait upcasts are unsupported
+    // Identity only: a dyn value flows into the same trait's positions as
+    // itself. A DIFFERENT trait's object needs the explicit form (`d as dyn
+    // Super`) — the implicit widening would hide a re-box (an allocation)
+    // behind an annotation.
+    if (type.kind === "dyn") return type;
     if (typesEqual(type, expected)) return type;
     // A value struct never boxes (E0214): the dyn box stores one reference,
     // and an inline group of locals has no reference to store.
@@ -161,6 +165,14 @@ return class extends Base {
         paramTypes,
         returnType: sig.returnType,
         ...(req.params[0]?.mutSelf === true || sig.mutSelf === true ? { mutRecv: true } : {}),
+        // The boxed-result object form: the requirement answers the plain
+        // `Self`, so the vtable entry's thunk boxes the concrete answer into
+        // this trait's own object (the dyn call site reads the boxed type).
+        ...(req.returnType !== undefined &&
+        req.returnType.kind === "NamedType" &&
+        req.returnType.name === "Self"
+          ? { boxesSelf: true as const }
+          : {}),
       });
     }
     return entries;
@@ -905,7 +917,7 @@ return class extends Base {
     }
     if (fromType.kind === "dyn") {
       this.error(
-        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': downcasting a trait object is not supported`,
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': a trait object's concrete type is tested with the downcast match, not a cast — write 'match obj { c: ${typeName(targetType)} => ..., _ => ... }'`,
         expr.span,
       );
       return { kind: "error" };
@@ -1056,20 +1068,68 @@ return class extends Base {
   /**
    * `expr as dyn Trait`. A concrete heap value whose type implements the
    * trait is recorded as an upcast site (the lowerer boxes it); a value that
-   * already is a `dyn` of the same trait re-wraps into a fresh box; any
-   * other source — a different trait's object (sub-trait upcasts are
-   * unsupported), a scalar, a function value — is a compile error.
+   * already is a `dyn` of the same trait re-wraps into a fresh box; a `dyn`
+   * of a SUB-trait upcasts when the written trait is one of its
+   * (transitive) supertraits — the compare-and-re-box chain over the source
+   * trait's impl receivers, the box's own vtable slot naming the concrete
+   * type; any other source — an unrelated trait's object, a scalar, a
+   * function value — is a compile error.
    */
   checkDynCastExpr(expr: CastExpr, targetType: DynType, fromType: RhoType): RhoType {
     if (fromType.kind === "dyn") {
       if (typesEqual(fromType, targetType)) {
         return targetType;
       }
-      this.error(
-        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': upcasting between trait objects (dyn Sub to dyn Super) is not supported`,
-        expr.span,
-      );
-      return { kind: "error" };
+      if (!this.isSupertraitOf(targetType.traitName, fromType.traitName)) {
+        this.error(
+          `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': an object upcasts only to a trait its own trait requires — declare it with 'trait ${fromType.traitName}: ${targetType.traitName}' and impl '${targetType.traitName}' beside every impl of '${fromType.traitName}', then this cast answers a fresh '${typeName(targetType)}'`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      // A generic template impl of the source trait makes the concrete-pair
+      // universe open-ended (`impl[T] Shape for Box[T]` answers for every
+      // instantiation), so no closed compare chain exists — refused, the
+      // template named.
+      for (const [base, byTrait] of this.genericTraitImpls) {
+        if (!byTrait.has(fromType.traitName)) continue;
+        this.error(
+          `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}' yet: '${fromType.traitName}' has a generic template impl ('impl[..] ${fromType.traitName} for ${base}[..]'), so the concrete types a box may carry are not enumerable and the upcast's compare chain has no closed arm set — upcast the concrete value before boxing it`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      const targets: DynReboxTarget[] = [];
+      const byType = this.traitImpls.get(fromType.traitName);
+      if (byType !== undefined) {
+        for (const tName of byType.keys()) {
+          const t = this.ctx.lookup(tName);
+          if (t === undefined || !this.dynUpcastable(t)) continue;
+          // Every impl of a trait with supertraits carries the supertrait's
+          // impl too (the drained law), so the destination side materializes;
+          // a miss is refused here rather than silently dropping the arm the
+          // chain would need.
+          if (!this.hasTraitImpl(targetType.traitName, t)) {
+            this.error(
+              `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': '${tName}' implements '${fromType.traitName}' but not '${targetType.traitName}' — the supertrait law wants an impl of '${targetType.traitName}' for every impl of '${fromType.traitName}'`,
+              expr.span,
+              "E0206",
+            );
+            return { kind: "error" };
+          }
+          const fromEntries = this.materializeDynVtable(fromType.traitName, t, expr.span);
+          if (fromEntries === undefined) return { kind: "error" };
+          const toEntries = this.materializeDynVtable(targetType.traitName, t, expr.span);
+          if (toEntries === undefined) return { kind: "error" };
+          targets.push({ type: t, fromEntries, toEntries });
+        }
+      }
+      this.dynReboxes.set(expr, {
+        srcTrait: fromType.traitName,
+        dstTrait: targetType.traitName,
+        targets,
+      });
+      return targetType;
     }
     if (isValueStruct(fromType)) {
       this.refuseValueStructPlacement(fromType, expr.span, "dyn box");

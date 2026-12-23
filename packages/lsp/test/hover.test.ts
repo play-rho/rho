@@ -689,3 +689,84 @@ describe("LSP hover: a doc run renders the doc-text conventions", () => {
     );
   });
 });
+
+describe("LSP hover: the trait system", () => {
+  const h = createHarness();
+  const SOURCE = [
+    "trait Described {",
+    "  fn describe(self) -> string;",
+    "}",
+    "",
+    "trait Shape: Described {",
+    "  fn area(self) -> i32;",
+    "",
+    "  fn frame(self) -> i32 {",
+    "    return self.area() + 1;",
+    "  }",
+    "}",
+    "",
+    "struct Circle {",
+    "  r: i32,",
+    "}",
+    "",
+    "impl Described for Circle {",
+    "  fn describe(self) -> string { return \"circle\"; }",
+    "}",
+    "",
+    "impl Shape for Circle {",
+    "  fn area(self) -> i32 { return 3 * self.r; }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let d: dyn Shape = Circle { r: 2 };",
+    "  let up = d as dyn Described;",
+    "  let mut acc = 0;",
+    "  match up {",
+    "    c: Circle => {",
+    "      acc = c.area();",
+    "    }",
+    "    _ => {",
+    "      acc = -1;",
+    "    }",
+    "  }",
+    "  return acc + d.frame();",
+    "}",
+  ].join("\n");
+  const uri = "file:///workspace/trait-system.rho";
+  h.open(uri, SOURCE);
+  assert.deepEqual(
+    h.diagnostics(uri).map((d) => d.message),
+    [],
+    "the fixture compiles clean",
+  );
+
+  it("a downcast arm's binding hovers with its concrete type", () => {
+    assert.equal(
+      hoverText(h.hover(uri, positionOf(SOURCE, "c: Circle", "match up")), "downcast binding"),
+      "let c: Circle",
+    );
+    assert.equal(
+      hoverText(h.hover(uri, positionOf(SOURCE, "c.area", "acc = ")), "downcast binding at use"),
+      "let c: Circle",
+    );
+  });
+
+  it("the supertrait name in the trait header hovers like any trait reference", () => {
+    assert.equal(
+      hoverText(h.hover(uri, positionOf(SOURCE, "Described", "trait Shape: ")), "supertrait name"),
+      "trait Described { fn describe(self) -> string; }",
+    );
+  });
+
+  it("a default method hovers with its resolved signature", () => {
+    const text = hoverText(h.hover(uri, positionOf(SOURCE, "frame", "fn frame")), "default method");
+    assert.match(text, /fn frame\(self: Circle\) -> i32/, text);
+  });
+
+  it("a dyn binding of a Self-boxing call site hovers as the trait object", () => {
+    assert.equal(
+      hoverText(h.hover(uri, positionOf(SOURCE, "up = d as dyn Described", "let ")), "upcast binding"),
+      "let up: dyn Described",
+    );
+  });
+});

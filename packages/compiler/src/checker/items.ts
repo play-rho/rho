@@ -6,6 +6,7 @@ import {
   DynTypeExpr,
   EnumDecl,
   Expr,
+  FnDecl,
   FieldExpr,
   IdentExpr,
   IfExpr,
@@ -37,7 +38,7 @@ import {
 } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
-import { typeExprMentionsAny } from "./mono-helpers.js";
+import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
@@ -213,6 +214,11 @@ return class extends Base {
       // module-free law they have always had.
       this.userTraitModules.set(item.name, moduleOfName(item.name));
     }
+
+    // Pass 0b: the supertrait lists resolve after every trait name registers,
+    // so `trait A: B` may name a `B` declared later in the file (or in another
+    // module of the merge).
+    this.resolveSupertraits(module);
 
     // Pass 1: register every type name — concrete structs/enums in the
     // TypeContext, generic templates in the checker — so member validation and
@@ -648,6 +654,181 @@ return class extends Base {
       }
     }
     return false;
+  }
+
+  /**
+   * Resolve every trait's written supertrait list (`trait Shape: Show`,
+   * several names comma-separated): each entry is a trait name in type
+   * position — the project merge already rewrote the module-qualified
+   * spellings — that must name a registered trait, never the trait itself,
+   * and never a cycle. The resolved list rides `traitSupertraits` beside the
+   * written span, so a violation points at the name that caused it.
+   */
+  resolveSupertraits(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind !== "TraitDecl") continue;
+      const written = item.supertraits;
+      if (written === undefined || written.length === 0) continue;
+      const resolved: { name: string; span: Span }[] = [];
+      const seen = new Set<string>();
+      for (const te of written) {
+        const span = te.span;
+        if (te.kind !== "NamedType") {
+          this.error(
+            `a supertrait names a trait — this position reads a trait's name, so write it plainly ('trait ${item.name}: Show')`,
+            span,
+            "E0206",
+          );
+          continue;
+        }
+        const target = this.traits.get(te.name);
+        if (target === undefined) {
+          this.error(
+            `unknown trait '${te.name}' in the supertrait list of '${item.name}' — a supertrait must name a declared trait`,
+            span,
+            "E0206",
+          );
+          continue;
+        }
+        if (te.name === item.name) {
+          this.error(
+            `trait '${item.name}' cannot require itself as a supertrait`,
+            span,
+            "E0206",
+          );
+          continue;
+        }
+        if (seen.has(te.name)) {
+          this.error(
+            `trait '${item.name}' names supertrait '${te.name}' twice — one requirement per name`,
+            span,
+            "E0206",
+          );
+          continue;
+        }
+        seen.add(te.name);
+        resolved.push({ name: te.name, span });
+      }
+      this.traitSupertraits.set(item.name, resolved);
+      // The transitive cycle: A requires B and B requires A makes every impl
+      // of either impossible — the impl law would demand an impl of A for a
+      // type impl-ing B which demands A again. Refused at the declaration
+      // whose supertrait closes the loop.
+      const visiting = new Set<string>([item.name]);
+      const walk = (traitName: string): { name: string; span: Span } | undefined => {
+        for (const sup of this.traitSupertraits.get(traitName) ?? []) {
+          if (visiting.has(sup.name)) return sup;
+          visiting.add(sup.name);
+          const deeper = walk(sup.name);
+          if (deeper !== undefined) return deeper;
+        }
+        return undefined;
+      };
+      const cycle = walk(item.name);
+      if (cycle !== undefined) {
+        this.error(
+          `the supertrait requirement of '${item.name}' closes a cycle through '${cycle.name}' — no type could implement either trait; break the chain by dropping one of the requirements`,
+          cycle.span,
+          "E0206",
+        );
+      }
+    }
+  }
+
+  /**
+   * The transitive supertrait names of `traitName`, nearest first (an empty
+   * list when the trait declares none). Cycle-safe: the walk remembers every
+   * name it entered, so a (refused-at-declaration) cycle cannot hang it.
+   */
+  supertraitClosure(traitName: string): string[] {
+    const out: string[] = [];
+    const entered = new Set<string>([traitName]);
+    const stack = [...(this.traitSupertraits.get(traitName)?.map((s) => s.name) ?? [])];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (entered.has(cur)) continue;
+      entered.add(cur);
+      out.push(cur);
+      for (const sup of this.traitSupertraits.get(cur)?.map((s) => s.name) ?? []) stack.push(sup);
+    }
+    return out;
+  }
+
+  /** Whether `superName` is a transitive supertrait of `traitName`. */
+  isSupertraitOf(superName: string, traitName: string): boolean {
+    if (superName === traitName) return true;
+    return this.supertraitClosure(traitName).includes(superName);
+  }
+
+  /**
+   * Drain the queued supertrait laws: every concrete impl's transitive
+   * supertraits must have an impl for the same target, and every generic
+   * template's must have the matching template for the same base. Runs after
+   * all impls register, so the file's impl order never turns a later impl
+   * into a false refusal.
+   */
+  checkPendingSupertraitImpls(): void {
+    for (const pending of this.pendingSupertraitChecks) {
+      for (const superName of this.supertraitClosure(pending.traitName)) {
+        if (pending.target !== undefined) {
+          if (this.hasTraitImpl(superName, pending.target)) continue;
+          const tName = typeName(pending.target);
+          this.error(
+            `the impl of '${pending.traitName}' for '${tName}' requires an impl of '${superName}' for the same type — the trait declares '${superName}' as a supertrait, so the impl comes with it; write 'impl ${superName} for ${tName}'`,
+            pending.span,
+            "E0206",
+          );
+        } else if (pending.base !== undefined) {
+          if (this.genericTraitImpls.get(pending.base)?.has(superName)) continue;
+          const params =
+            this.genericStructs.get(pending.base)?.typeParams ??
+            this.genericEnums.get(pending.base)?.typeParams ?? [];
+          const paramList = params.join(", ");
+          this.error(
+            `the impl of '${pending.traitName}' for '${pending.base}[${paramList}]' requires an impl of '${superName}' for the same parameterized form — the trait declares '${superName}' as a supertrait; write 'impl ${superName} for ${pending.base}[${paramList}]'`,
+            pending.span,
+            "E0206",
+          );
+        }
+      }
+    }
+    this.pendingSupertraitChecks.length = 0;
+  }
+
+  /**
+   * A trait impl that omits a method whose trait declaration carries a
+   * default body inherits it: the trait's own signature and body become an
+   * impl-side method, appended to the impl's written methods so every later
+   * law (registration, the agreement checks, the dyn vtable, the ext
+   * uniqueness) reads the inherited method exactly like a written one. The
+   * body checks in the impl's context — `Self` is this impl's target type,
+   * and `self.other()` resolves through the impl's own method set, the other
+   * defaults included. The mangle callback names the concrete impl's
+   * registration key (a template passes the bare name — templates register
+   * per instantiation).
+   */
+  synthesizeInheritedDefaults(decl: ImplDecl, traitDecl: TraitDecl, mangle: (name: string) => string): void {
+    for (const req of traitDecl.methods) {
+      if (req.body === undefined) continue;
+      if (decl.methods.some((m) => m.name === req.name)) continue;
+      if (this.functions.has(mangle(req.name))) continue;
+      // The synthesized method owns a DEEP CLONE of the trait's signature
+      // and body: the checker and the lowerer key their answers by AST node
+      // identity, and two impls inheriting the same default must not share
+      // the nodes — the second body's check would overwrite the first's
+      // resolutions (a `self` in Plot's bundle resolving to Row's methods).
+      const fnDecl: FnDecl = {
+        kind: "FnDecl",
+        isPub: false,
+        name: req.name,
+        nameSpan: req.nameSpan,
+        params: req.params.map((p) => deepCloneAst(p)),
+        ...(req.returnType !== undefined ? { returnType: deepCloneAst(req.returnType) } : {}),
+        body: deepCloneAst(req.body),
+        span: req.span,
+      };
+      decl.methods.push(fnDecl);
+    }
   }
 
   /**
@@ -1146,8 +1327,8 @@ return class extends Base {
       const why = assocNames.length > 0
         ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
         : OPERATOR_TRAIT_NAMES.has(typeExpr.name)
-          ? `the operator traits declare their methods over 'Self', which only the implementing type resolves`
-          : `a method signature names 'Self', which only the implementing type resolves`;
+          ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form`
+          : `a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give`;
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
         typeExpr.span,

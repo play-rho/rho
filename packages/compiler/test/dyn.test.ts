@@ -372,7 +372,7 @@ describe("dyn trait objects: errors", () => {
     );
   });
 
-  it("rejects downcasting a trait object back to a concrete type", () => {
+  it("rejects `as` to a concrete type: the downcast match is the form", () => {
     expectError(
       `
       ${TWO_IMPLS}
@@ -382,11 +382,11 @@ describe("dyn trait objects: errors", () => {
         return c.area();
       }
       `,
-      "downcasting a trait object is not supported",
+      "a trait object's concrete type is tested with the downcast match, not a cast",
     );
   });
 
-  it("rejects sub-trait upcasts (dyn Sub as dyn Super)", () => {
+  it("rejects an upcast between unrelated traits (no supertrait chain)", () => {
     expectError(
       `
       struct A { x: i32 }
@@ -400,7 +400,7 @@ describe("dyn trait objects: errors", () => {
         return 0;
       }
       `,
-      "upcasting between trait objects",
+      "an object upcasts only to a trait its own trait requires",
     );
   });
 
@@ -437,18 +437,85 @@ describe("dyn trait objects: errors", () => {
     );
   });
 
-  it("rejects match on a trait object (no downcast, no scrutinee support)", () => {
+  it("downcasts by match on the concrete type and keeps the arm static", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let d: dyn Shape = Square { w: 5 };
+        let mut acc = 0;
+        match d {
+          c: Circle => { acc = c.area() * 100; }
+          s: Square => { acc = s.area(); }
+          _ => { acc = -1; }
+        }
+        return acc;
+      }
+    `);
+    // The Square arm matched; `s` is a static Square inside the arm.
+    assert.equal(value, 25);
+    assert.equal(live, 0);
+  });
+
+  it("downcast arms fall through to the catch-all for the other type", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let d: dyn Shape = Circle { r: 2 };
+        match d {
+          c: Circle => { return c.area(); }
+          _ => { return -1; }
+        }
+      }
+    `);
+    assert.equal(value, 12);
+    assert.equal(live, 0);
+  });
+
+  it("a typed arm requires the written type to implement the scrutinee's trait", () => {
+    expectError(
+      `
+      ${TWO_IMPLS}
+      struct Triangle { s: i32 }
+      fn main() -> i32 {
+        let d: dyn Shape = Circle { r: 1 };
+        match d {
+          t: Triangle => { return t.s; }
+          _ => { return 0; }
+        }
+      }
+      `,
+      "does not implement 'Shape'",
+    );
+  });
+
+  it("a typed arm refuses on a non-dyn scrutinee (the form names the downcast)", () => {
+    expectError(
+      `
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let c = Circle { r: 1 };
+        match c {
+          x: Circle => { return x.area(); }
+        }
+      }
+      `,
+      "its scrutinee must be a 'dyn' value",
+    );
+  });
+
+  it("a typed arm refuses a dyn written type (the arm names the impl type)", () => {
     expectError(
       `
       ${TWO_IMPLS}
       fn main() -> i32 {
         let d: dyn Shape = Circle { r: 1 };
         match d {
-          _ => { return 0; }
+          x: dyn Shape => { return 0; }
+          _ => { return 1; }
         }
       }
       `,
-      "match scrutinee",
+      "downcasts to a concrete type",
     );
   });
 
@@ -607,22 +674,22 @@ describe("a trait's bare name is not a type", () => {
     `;
     expectError(
       `${join} fn main() -> i32 { let m = Money { cents: 1 } as dyn Join; return 0; }`,
-      "'dyn Join' has no trait-object form: a method signature names 'Self', which only the implementing type resolves; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
+      "'dyn Join' has no trait-object form: a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
     );
     expectError(
       `${join} fn take(j: dyn Join) -> i32 { return 0; }`,
-      "'dyn Join' has no trait-object form: a method signature names 'Self', which only the implementing type resolves; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
+      "'dyn Join' has no trait-object form: a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
     );
     expectError(
       `${join} fn main() -> i32 { let x: dyn Join = unreachable("x"); return 0; }`,
-      "'dyn Join' has no trait-object form: a method signature names 'Self', which only the implementing type resolves; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
+      "'dyn Join' has no trait-object form: a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
     );
   });
 
   it("refuses dyn over the operator traits the same way", () => {
     expectError(
       `fn main() -> i32 { let x = 1 as dyn Add; return x.add(2); }`,
-      "the operator traits declare their methods over 'Self', which only the implementing type resolves; bound a type parameter with '[T: Add]' instead — 'dyn' is for traits whose signatures stay concrete",
+      "the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form; bound a type parameter with '[T: Add]' instead — 'dyn' is for traits whose signatures stay concrete",
     );
   });
 

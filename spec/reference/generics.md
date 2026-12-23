@@ -501,21 +501,72 @@ modules section).
   a `dyn Shape` argument, and the `render[dyn Shape]` instantiation keeps dispatching
   through the vtable inside its body. `Option[dyn Shape]`, `weak[dyn Shape]`, struct
   fields and collection elements hold trait objects like any other heap value.
+- **Downcasting** is the downcast match, not a cast: a typed binding in a match arm over a trait
+  object — `match s { c: Circle => ..., _ => ... }` — tests the box's concrete type and
+  binds the payload as that type (the arm's own methods dispatch statically). A type
+  outside the scrutinee's trait's impls refuses at compile time (E0206: the box only
+  ever holds an impl receiver, so the arm could never match), and the typed form on a
+  non-`dyn` scrutinee refuses with the form named (E0204). `expr as Concrete` on a trait
+  object refuses too, naming the match. The downcast match never proves exhaustiveness —
+  impls outside the written set are always possible, so a catch-all arm stays required.
+- **Object upcasts** widen along the supertrait chain: `d as dyn Super` where `Super` is
+  a (transitive) supertrait of `d`'s trait re-boxes the payload under the
+  (supertrait, concrete type) vtable — the box's stored slot names the concrete type, the
+  upcast compares it against the impls it was ever built from, and the fresh object
+  dispatches and downcasts exactly like a directly boxed one. An upcast between unrelated
+  traits refuses (declare the supertrait first); the implicit widening (`let e: dyn Super
+  = d`) refuses with it — the explicit form is the one that visibly allocates.
+- A trait using `Self` in the receiver position — or as the RESULT of a Self-free method
+  (`fn wrap(self) -> Self`) — keeps its object form: the vtable entry calls the impl
+  method and **boxes the answer** into a fresh `dyn Trait`, so `d.wrap()` on a `dyn Wrap`
+  answers another trait object holding the concrete result. A `Self` PARAMETER (or a
+  nested result shape like `Array[Self]`) keeps the trait out of `dyn` — the operator
+  traits all declare `other: Self`, which is what keeps them static-only.
 - Not supported in 0.1:
-  - **Downcasting** — a trait object cannot be matched on or cast back to a concrete
-    type; there is no runtime type test.
-  - **Sub-trait upcasts** — `dyn Sub` cannot widen to `dyn Super`; a box is tied to one
-    trait.
   - **Non-heap payloads** — the source type must be heap-allocated; a scalar cannot be
     boxed even when a trait declares a method for it.
   - **Dyn method values** — `d.area` without a call is rejected; a method value needs a
     concrete receiver.
+  - **Upcasts over generic template impls** — when a trait's impls are a generic template
+    (`impl Shape for Box[T]`), the concrete types a box may carry are not enumerable and
+    the upcast's compare chain has no closed arm set; upcast the concrete value before
+    boxing it.
 - A trait whose method signatures stay concrete is dyn-safe by construction: trait
   declarations cannot introduce type parameters, so a flat vtable — one slot per trait
-  method, in declaration order — covers the whole trait. A signature may name `Self`
-  (`fn join(self, other: Self) -> Self`), which only the implementing type can resolve,
-  and a trait may declare associated members (`type Item;`, `const CAP: i32;`), which
-  are per-impl names for the same reason: such a trait — every predefined operator
-  trait among the `Self` half, the lazy view's `View` among the associated half — has
-  no trait object form in 0.1 (`dyn Join`, `dyn View` are rejected) and is reached
-  through a bound (`[T: Join]`) or an impl.
+  method, in declaration order — covers the whole trait. A signature naming `Self` only
+  in the receiver or as a plain boxed result is dyn-safe too (see above). A trait with a
+  `Self` parameter or nested `Self` result, a trait declaring associated members
+  (`type Item;`, `const CAP: i32;`), has no trait object form (`dyn Join`, `dyn View` are
+  rejected) and is reached through a bound (`[T: Join]`) or an impl.
+
+### Supertraits
+
+- A trait may require another: `trait Shape: Described` — the name list after the colon
+  is the trait's **supertraits**, comma-separated for several (`trait S: A, B`). An impl
+  of the trait must come with an impl of each transitive supertrait for the same type:
+  `impl Shape for Circle` refuses until `impl Described for Circle` exists, wherever in
+  the file the two sit (the law reads the full impl registry, so the impl order never
+  turns a later impl into a false refusal). A generic template impl wants the matching
+  template of each supertrait (`impl Described for Box[T]` beside `impl Shape for
+  Box[T]`), and a cycle (`trait A: B` requiring `trait B: A`) refuses at the declaration —
+  no type could implement either.
+- The supertrait relation is what the object upcasts ride: a `dyn Shape` upcasts to
+  `dyn Described` (see the dyn chapter above). Bound checking stays per-trait — a bound
+  `T: Shape` answers with Shape's methods, not Described's; call the supertrait's methods
+  through the upcast.
+
+### Default method bodies
+
+- A trait method may carry a **default method body**: `fn harvest(self) -> i32 { ... }`
+  spelled whole in the trait itself, beside the bare requirement form
+  (`fn seed(self) -> i32;`). An impl that omits the method inherits it — **the impls inherit** the default: the
+  checker synthesizes the impl-side method from the trait's own signature and body, so
+  the body checks exactly like a written impl method — `Self` is that impl's target type,
+  and the body sees the trait's other methods through `self`, the inherited defaults
+  included. An impl that writes the method overrides the default, and the other defaults
+  dispatch to the override. Defaults ride static dispatch, bound dispatch and the dyn
+  vtable alike — an inherited method materializes per impl exactly like a written one.
+- A malformed default body answers with one diagnostic (the block's own parse error);
+  the trait's remaining members parse on, never a cascade off every token inside the
+  block. A requirement signature still refuses parameter defaults: the requirement is
+  the surface every impl and every bound call must match.

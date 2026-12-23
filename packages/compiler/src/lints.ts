@@ -821,6 +821,7 @@ function isBareName(expr: Expr, name: string): boolean {
 function patternBinds(pattern: Pattern, into: Set<string>): void {
   switch (pattern.kind) {
     case "IdentPat":
+    case "TypedBindPat":
       into.add(pattern.name);
       return;
     case "TuplePat":

@@ -394,10 +394,31 @@ export const SYNTAX_INVENTORY = [
   {
     file: "dyn-trait.rho",
     group: "composite",
-    spellings: ["dyn Shape", "Array[dyn Shape]"],
-    spec: ["dyn Trait", "downcasting", "vtable"],
+    spellings: ["dyn Shape", "Array[dyn Shape]", "c: Circle => {"],
+    spec: ["dyn Trait", "downcasting", "vtable", "the downcast match"],
     readme: [],
     sections: ["Dynamic dispatch: `dyn Trait`"],
+  },
+  {
+    file: "trait-super.rho",
+    group: "composite",
+    spellings: ["trait Shape: Described", "shape as dyn Described"],
+    spec: ["supertrait", "trait Shape: Described", "upcasts"],
+    readme: [],
+    sections: ["Supertraits"],
+  },
+  {
+    file: "trait-defaults.rho",
+    group: "composite",
+    spellings: [
+      "fn doubled(self) -> i32 {",
+      "fn wrap(self) -> Self;",
+      "fn toStr(self, v: i32) -> string {",
+      "fmt.i32(v, self.spec())",
+    ],
+    spec: ["default method body", "the impls inherit", "boxes the answer"],
+    readme: [],
+    sections: ["Default method bodies"],
   },
   {
     file: "operator-overload.rho",

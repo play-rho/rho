@@ -521,6 +521,10 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
       return "_";
     case "IdentPat":
       return pat.name;
+    case "TypedBindPat":
+      // The downcast arm: the binding and its written type print back
+      // exactly as spelled (`c: Circle`).
+      return `${pat.name}: ${formatTypeExpr(pat.ty)}`;
     case "LitPat":
       return formatExpr(ctx, pat.value, 0);
     case "VariantPat": {
@@ -1380,15 +1384,25 @@ function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
   for (const m of t.methods) {
     members.push({
       span: m.span,
-      print: () => {
+      print: (level: number) => {
         const ret = m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : "";
+        // The default body prints whole: a trait method that carries one is
+        // the form the impls inherit, and the body's own comments place by
+        // span inside it like any method body's.
+        if (m.body !== undefined) {
+          return `fn ${m.name}(${formatParams(m.params)})${ret} ${formatBlock(ctx, m.body, level)}`;
+        }
         return `fn ${m.name}(${formatParams(m.params)})${ret};`;
       },
     });
   }
+  const supers =
+    t.supertraits !== undefined && t.supertraits.length > 0
+      ? `: ${t.supertraits.map(formatTypeExpr).join(", ")}`
+      : "";
   return printBraced(
     ctx,
-    `${pub}trait ${t.name} `,
+    `${pub}trait ${t.name}${supers} `,
     members,
     t.nameSpan.end,
     t.span.end,
