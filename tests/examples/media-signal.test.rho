@@ -10,8 +10,11 @@ import "audio/dsp";
 import "audio/wav";
 import "std/bytesio";
 import "std/fmt";
+import "std/hex";
+import "std/io";
 import "std/math";
 import "std/test";
+import "web/midi";
 
 // --- 34-pendulum-table.rho: T = 2 pi sqrt(L/g), one fmt.Spec per column ---
 
@@ -207,6 +210,50 @@ fn audioChainEx44() -> (i32, string) {
   (normalized.samples.len(), out)
 }
 
+// --- 96-midi-scale.rho: the message law and a Standard MIDI File ---
+
+// The example's exact printed lines and main's answer, built the same way.
+fn midiScaleEx96() -> (i32, string) {
+  let mut out = "";
+  let on = midi.encode(midi.Msg.NoteOn(0, 60, 90)).unwrapOr(Bytes.new());
+  out += "note on spells ${hex.encode(on, false)}";
+  match midi.decode(on) {
+    Result.Err(e) => return (0 - 1, "decode: ${midi.errMsg(e)}"),
+    Result.Ok(m) => match m {
+      midi.Msg.NoteOn(ch, note, vel) => {
+        out += "\ndecodes to channel ${ch} note ${note} velocity ${vel}";
+      },
+      _ => return (0 - 1, "decoded to another shape?!"),
+    },
+  }
+  match midi.encode(midi.Msg.NoteOn(0, 60, 200)) {
+    Result.Ok(_) => return (0 - 1, "velocity 200 encoded?!"),
+    Result.Err(e) => {
+      out += "\nvelocity 200 refused: ${midi.errMsg(e)}";
+    },
+  }
+  let bend = midi.encode(midi.Msg.PitchBend(0, 8192)).unwrapOr(Bytes.new());
+  out += "\ncenter bend spells ${hex.encode(bend, false)}";
+  let mut t = midi.track();
+  let _ = t.push(0, midi.metaTrackName("scale"));
+  let _ = t.push(0, midi.metaTempo(500000));
+  let _ = t.push(0, midi.Kind.Channel(midi.Msg.NoteOn(0, 60, 90)));
+  let _ = t.push(480, midi.Kind.Channel(midi.Msg.NoteOff(0, 60, 0)));
+  let _ = t.push(0, midi.metaEndOfTrack());
+  let mut f = midi.newFile(0, 480);
+  f.addTrack(t);
+  let bytes = midi.write(f).unwrapOr(Bytes.new());
+  out += "\nfile is ${bytes.len()} bytes, header ${hex.encode(io.slice(bytes, 0, 14), false)}";
+  match midi.read(bytes) {
+    Result.Err(e) => return (0 - 1, "read: ${midi.errMsg(e)}"),
+    Result.Ok(back) => {
+      out += "\nreads back format ${back.format()} division ${back.division()} tracks ${back.trackCount()} events ${back.tracks()[0].len()}";
+      out += "\nwrite(read(file)) is the file: ${midi.write(back).unwrapOr(Bytes.new()) == bytes}";
+    },
+  }
+  (bytes.len() as i32, out)
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -226,6 +273,9 @@ fn main() -> i32 {
   s.eqI32("44-audio-chain: 2000 frames + four taps of 800", 5200, acValue);
   s.eqStr("44-audio-chain: printed lines", "tone: 2000 frames at 8000 Hz, peak 1.0\nfade-in: frame 0 is 0.0, frame 400 rides the tone: true\necho: 5200 frames (2000 + four taps of 800)\nnormalized: peak 1, rms 0.48381278, level -6.306453 dBFS", acLines);
 
+  let (midiValue, midiLines) = midiScaleEx96();
+  s.eqI32("96-midi-scale: the file is 51 bytes", 51, midiValue);
+  s.eqStr("96-midi-scale: printed lines", "note on spells 903c5a\ndecodes to channel 0 note 60 velocity 90\nvelocity 200 refused: out of range\ncenter bend spells e00040\nfile is 51 bytes, header 4d546864000000060000000101e0\nreads back format 0 division 480 tracks 1 events 5\nwrite(read(file)) is the file: true", midiLines);
   println(s.report());
   s.exitCode()
 }

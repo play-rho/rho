@@ -111,4 +111,9 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "90-parallel-filter.rho": { en: "Parallel filter — the pool maps the frame", zh: "并行滤波 —— 工作线程池映射整帧" },
   "91-ring-pipeline.rho": { en: "Ring pipeline — a bounded queue between the threads", zh: "环形队列流水线 —— 线程间的有界队列" },
   "92-index-and-conversions.rho": { en: "Index and conversions — t[i] through impl Index, s as T and s as? T", zh: "索引与转换 —— 通过 impl Index 的 t[i]，以及 s as T 和 s as? T" },
+  "93-toml-config.rho": { en: "TOML — a config file parsed, read and canonically rewritten", zh: "TOML —— 配置文件的解析、读取与规范化重写" },
+  "94-decimal-money.rho": { en: "Decimal — money math that stays exact", zh: "Decimal —— 始终精确的金额计算" },
+  "95-device-session.rho": { en: "A device session — replies matched, timeouts named, streams mended", zh: "设备会话 —— 按序号匹配应答、点名超时、修复字节流" },
+  "96-midi-scale.rho": { en: "MIDI — the message law and a Standard MIDI File", zh: "MIDI —— 消息法则与标准 MIDI 文件" },
+  "97-packed-frames.rho": { en: "Packed structs — layout as a promise, zero-copy views over bytes", zh: "packed 结构体 —— 布局即承诺，字节上的零拷贝视图" },
 };
