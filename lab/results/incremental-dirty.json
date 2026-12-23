@@ -1,13 +1,13 @@
 {
-  "recordedAt": "2026-12-23T19:54:31.264Z",
+  "recordedAt": "2026-12-23T20:20:08.837Z",
   "machine": {
     "platform": "darwin arm64",
     "cores": 12,
     "model": "Apple M4 Pro"
   },
   "load": {
-    "loadavg1m": 126.12,
-    "loadavg5m": 135.01,
+    "loadavg1m": 71.03,
+    "loadavg5m": 58.57,
     "saturationBarPerCore": 10,
     "note": "the wall numbers ride the load-gate law: a loaded machine inflates every reading uniformly; the A/B legs share one process and one machine, so the between-legs RATIO and the fingerprint phase share are the load-fair readings, and the absolute walls want a quiet re-measure"
   },
@@ -18,46 +18,46 @@
     "node": "v26.15.0"
   },
   "wallMs": {
-    "cold": 39408,
-    "dirtyOff": 51466.4,
-    "dirtyOn": 50265.7,
-    "noEditTick": 24672.7,
-    "fullRecompile": 38410.2
+    "cold": 26212.7,
+    "dirtyOff": 19187.1,
+    "dirtyOn": 13088.4,
+    "noEditTick": 12167.4,
+    "fullRecompile": 36476.6
   },
   "wallLoad": {
     "cold": {
-      "before": 126.88,
-      "after": 129.87
+      "before": 58.82,
+      "after": 65.87
     },
     "dirtyOff": {
-      "before": 135.94,
-      "after": 145.14
+      "before": 65.45,
+      "after": 72.76
     },
     "dirtyOn": {
-      "before": 145.14,
-      "after": 168.25
+      "before": 68.97,
+      "after": 59.1
     },
     "noEditTick": {
-      "before": 168.25,
-      "after": 147.34
+      "before": 59.1,
+      "after": 51.87
     },
     "fullRecompile": {
-      "before": 147.34,
-      "after": 126.12
+      "before": 51.87,
+      "after": 71.03
     }
   },
   "fingerprintPhase": {
     "cold": {
       "computed": 22002,
-      "ms": 4450.8
+      "ms": 3584.2
     },
     "dirtyOff": {
       "computed": 22002,
-      "ms": 6880.2
+      "ms": 1297.9
     },
     "dirtyOn": {
       "computed": 12,
-      "ms": 324.1
+      "ms": 61.7
     },
     "noEditTick": {
       "computed": 0,
