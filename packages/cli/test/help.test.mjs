@@ -104,6 +104,7 @@ const FLAGS = [
   "--opt",
   "--sourcemap",
   "--build-info",
+  "--no-cache",
   "--wasmtime",
   "--extern",
   "--serial-transcripts",
