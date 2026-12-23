@@ -256,7 +256,8 @@ parameter is checked against the instance and the type.
 **Acceptance.** A JS caller constructs a `Decoder`, calls methods,
 disposes it and the live-object count returns to zero; a use after
 `dispose` is refused by name; a `using` block in TS (explicit resource
-management) releases it; the boundary fuzz covers the handle kind; the
+management) releases it; the boundary fuzz and the security review
+(item 88) cover the handle kind; the
 `.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
 
 ### 83. Asynchronous calls
@@ -309,7 +310,8 @@ hand-written callback version's (slices 2–3), with the leak check at zero
 and the balance checker green; an exported `async fn` answers a `Promise`
 a browser `await`s (slice 4, the Chrome leg); a cancelled loop stops at
 its next `await`; a future awaited twice is refused by name; the engine
-matrix row records Promise Integration's floors (item 118).
+matrix row records Promise Integration's floors (item 118); the security
+review (item 88) covers the future kind and the resume boundary.
 
 ### 84. Declaration polish
 
@@ -340,7 +342,8 @@ buffer.
 export answers a `Promise` in the Chrome leg; an event listener fires;
 every error a consumer can catch is a named `RhoError` with a location;
 `readonly` arrays, `Int32Array`, `Uint8ClampedArray` and `DataView`
-arguments pass the boundary tests.
+arguments pass the boundary tests, and the security review (item 88)
+rides the landing.
 
 ### 85. TypeScript → rho extern declarations
 
@@ -358,28 +361,8 @@ edits and commits.
 
 **Acceptance.** Generating from a recorded `.d.ts` produces declarations
 that compile against item 80's test host and round-trip its members;
-an unsupported member is listed; the generated file is formatted.
-
-### 88. The boundary security review rides every new kind
-
-**Why.** `docs/security-review.md` states what reopens it — "a new
-boundary surface (a new shim, a glue flavor, a value kind), an ABI
-version bump" — and items 78–87 add all three, but no acceptance clause
-anywhere says the review re-runs.
-
-**Change.** Every item that adds a boundary kind, a shim or a glue flavor
-— the thunks of item 125 with their tag and span checks, the adapters of
-item 126 included — lands with: the boundary fuzz extended to the kind, the validation laws
-pinned (nothing crosses before every argument is checked; the refusal
-names the path), the soak and leak oracles green over it, the review
-document's findings section extended and closed, and — for the shims —
-the CSP (`'wasm-unsafe-eval'`) and Subresource Integrity story of the
-new path written into `spec/abi.md` and the site's deployment page.
-
-**Acceptance.** Each of items 78–87, 125 and 126 names its review extension
-in its own acceptance; the review's "what would reopen it" list and the items
-agree; the Chrome leg re-probes the browser paths the review read only
-(`tools/security-corpus-chrome.mjs`).
+an unsupported member is listed; the generated file is formatted; the
+generated kinds ride the boundary fuzz and the security review (item 88).
 
 ### 132. `dynamic`: JavaScript values without a declaration
 
@@ -921,6 +904,30 @@ Landed — 119: the security report policy and the Chrome re-probe.
   corpus's own law first; docs/security-review.md carries the dated
   re-probe section and the findings row's closure.
 
+Landed — 88: the boundary security review rides every new kind. The
+  standing law lands with its first re-run: every landing that adds a
+  boundary kind, a shim or a glue flavor carries the boundary fuzz extended
+  to the kind, the validation laws pinned (nothing crosses before every
+  argument is checked; the refusal names the path), the soak and leak
+  oracles green over it, and docs/security-review.md's findings extended
+  and closed — the shims' CSP (`'wasm-unsafe-eval'`) and Subresource
+  Integrity story rides the landing that adds shims (item 125's thunks and
+  item 126's adapters are unlanded, and no landing since the first review
+  has fired the clause). The first re-run covers the throws-and-results
+  surface — item 82's throws externs and [web.results] value mode, item
+  79's collection kinds confirmed riding their existing rows, and
+  #[real_time], the f64/i64 reduction families, the unwind panic mode and
+  the record grammar's slice 1 reviewed as adding no boundary surface: the
+  fuzz's throws battery (the catch law's two facts, the poisoned Ok arm's
+  fresh-instance refusal over the audited Ok-arm pool) and value-mode
+  battery (the argument law unchanged, both arms values, the leak law on
+  both), the corpus leg extended to 3,569 calls — 2,128 refusals byte for
+  byte in both engines — and the export Result's two hostile-module doors
+  (the span law, the tag law) probed with hand-built modules under both
+  modes and pinned in packages/cli/test/web-results.test.mjs. The record's
+  dated section closes with no hole found and no new accepted risk, and
+  items 81, 83, 84 and 85 name their review extension in their own
+  acceptance now.
 
 Landed — 117: packaging — incremental builds, API stability, publishing.
   The function-level reuse layer over the compile cache (item 114's
