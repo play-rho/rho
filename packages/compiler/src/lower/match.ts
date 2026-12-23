@@ -23,11 +23,11 @@ import {
   BOOL_TYPE,
   I32_TYPE,
   MatchValue,
+  arrayElemSuffix,
   irOpForCompare,
   isByteType,
   isStringType,
   isUnitType,
-  slotSuffix,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
@@ -738,7 +738,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: dst.index,
-              func: `rho_array_get${slotSuffix(elem)}`,
+              func: `rho_array_get${arrayElemSuffix(elem)}`,
               args: [arr.index, idxT.index, heapFlag.index],
               resultConv: this.f32ResultConv(elem),
             });
@@ -758,7 +758,7 @@ return class extends Base {
           this.emit({
             k: "call",
             dst: dst.index,
-            func: `rho_array_get${slotSuffix(elem)}_unchecked`,
+            func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
             args: [owner.index, addr.index, heapFlag.index],
             borrowRecv: true,
             resultConv: this.f32ResultConv(elem),

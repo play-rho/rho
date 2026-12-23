@@ -1307,6 +1307,28 @@
    "harness": "lab/memsurvey/stress.mjs (the per-candidate back-to-back N=200/N=2000 stress pairs; lab/memsurvey/widen-judge.mjs the judge probe)",
    "reason": "one-shot complexity audit: the numbers are the audit's before/after stress exponents and the acquittal walk's verdicts, produced by an inspection-plus-measurement process rather than a re-takeable harness; the next audit writes its own dated survey file",
    "note": "the memsurvey lane's toolchain audit (six quadratic sites fixed, the acquittal walk over the merged landings); the timings it carries are the stress pairs' measured exponents, not wall baselines"
+  },
+  {
+   "record": "vec-widened.json",
+   "kind": "absolute",
+   "harness": "lab/vec-widened-ab.mjs",
+   "engines": "rho on V8 (3 warm-ups, min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction; stdout bit-equality enforced per config on both engines",
+   "retake": {
+    "command": [
+     "node",
+     "lab/vec-widened-ab.mjs",
+     "--out-dir",
+     "{out}"
+    ],
+    "out": "results/walls-retake/",
+    "headlines": [
+     "kernels.i32shr-4m.kernel_ratio",
+     "kernels.i64shr-2m.kernel_ratio",
+     "kernels.f64round-2m.kernel_ratio",
+     "wasmtime.i32shr-4m.kernel_ratio"
+    ]
+   },
+   "note": "the vectorizer's widened-ops A/B (todo 96's vectorizer remainder, the lane-simd96 landing): the same scalar element-wise kernel compiled twice by the current compiler — the len-bound spelling (the shifts and the rounding family the pass now maps onto the lane instructions) against the const-bound spelling (refused, stays scalar) — era-free, so the quiet re-take re-runs both arms; the landing run's after-calibration breached the trust band on the loaded lane machine and the record names walls re-take owed for absolute walls, the within-record interleaved ratios standing"
   }
  ]
 }

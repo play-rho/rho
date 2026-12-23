@@ -189,6 +189,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kind into its batteries, the browser contract drives the face's glue
   in Chrome, and spec/abi.md's chapters 2, 5 and 7 spell the law.
 
+- **packed structs, their zero-copy views, and the 16-bit float storage
+  types** (item 130) — `#[repr(packed)] struct Vertex { x: f32, y: f32,
+  u: u16, v: u16 }` is a value type whose layout is the compiler's
+  promise: `sizeOf(Vertex) == 12`, `alignOf(Vertex) == 1`,
+  `offsetOf(Vertex, "u") == 8` — fields in declaration order, no padding,
+  little-endian; the eligibility law tightens the value struct's (a field
+  is a scalar, a fixed array over packed-legal elements, or another packed
+  struct — E0214 names each refusal), and `sizeOf` / `alignOf` /
+  `offsetOf` fold at the call for every type (a refused shape is E0251,
+  the layout family's own code). `Array[Vertex]` stores its elements
+  inline and tightly (the stride is the packed size) and crosses to the
+  host as ONE `Uint8Array` of `len * size` bytes equal to the
+  field-by-field encoding — an `Array[Vertex]` of 1,000 entries hands the
+  host one 12,000-byte view with no serialization, through the new
+  `array-packed` boundary kind (the ABI pair rides 1.5 → 1.6 —
+  master's `fn` and `handle` kinds took edges 20 and 21 while this lane
+  was in flight, so the kind lands at edge 22; the kind crosses OUT of a
+  module only).
+  `Vertex.view(bytes, byteOffset)` is the zero-copy view: field reads and
+  writes at the compile-time offsets, bounds-checked at creation, the
+  `Bytes` binding moved-and-silenced under the slices' law. `f16` and
+  `bf16` are storage-only scalar types (`sizeOf` 2, riding the i32 lane as
+  the bit pattern): no arithmetic, no literals, no ordering, no formatting
+  — storage and conversion only. `toF32()` is exact; `fromF32` rounds to
+  nearest with ties to even, answers an infinity of the argument's sign on
+  overflow, reaches zero through the subnormals on underflow, and answers
+  the canonical quiet NaN of the target width for a NaN input;
+  `toBits()`/`fromBits(b)` move the pattern as an i32 word. Every one of
+  the 65,536 f16 patterns round-trips through `toF32` and `fromF32` to
+  itself, the NaNs excepted, and the vector path agrees bit for bit:
+  item 96's `i16x8` load, store and shuffle act on `Array[f16]` (and
+  `Array[bf16]`) directly — the element slot is 2 bytes, eight lanes
+  contiguous — the standard proposal having no `f16x8`; the conversion is
+  software, scalar or four lanes at a time through `i16x8`/`i32x4`, one
+  inline expansion shared by both paths. An `Array[f16]` carries its own
+  runtime tag (11, the half-packed array) so the disposal walk recycles at
+  cap * 2. The escape and RC records are unchanged (a packed struct's
+  slots follow the scalar path; the sweeps run leak-free), and the
+  layouts record names the packed form (the type pool's struct record
+  spells the packed byte offsets; the flat wire's crossing re-lays them
+  to the object form past the header). The law lives in
+  `spec/reference/types.md` (the packed section), `spec/abi.md` (the 1.6
+  addition, the edge table's kind 22, the packed layout law and the
+  half-packed tag in chapter 4, the boundary table's row in chapter 5)
 - **the type registry: cross-module type identity resolves at
   instantiation** (item 52 phase 5's slice, over the link item 125's
   slices landed) — a core provider build exports

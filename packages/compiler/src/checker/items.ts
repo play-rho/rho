@@ -35,6 +35,7 @@ import {
   isValueStruct,
   layoutEnumVariants,
   layoutStructFields,
+  packedFieldTypeLegal,
   typeName,
 } from "../types.js";
 import { boundaryAbiValue } from "../abi.js";
@@ -245,6 +246,12 @@ return class extends Base {
         }
         const registered = this.ctx.defineStruct(item.name, item.nameSpan, []);
         if (item.isValue === true) registered.def.value = true;
+        // `#[repr(packed)]`: the packed layout implies the value law (the
+        // value rides the same flat scalar locals; only the placement packs).
+        if (item.isPacked === true) {
+          registered.def.packed = true;
+          registered.def.value = true;
+        }
         if (exportFace !== undefined) {
           registered.def.exported = true;
           registered.def.exportHandle = exportFace === "handle";
@@ -2247,15 +2254,6 @@ return class extends Base {
     return true;
   }
 
-  /** Whether `type` is, or contains (through value-struct fields only), a value struct named `name`. */
-  valueStructReaches(type: RhoType, name: string, seen: Set<string>): boolean {
-    if (type.kind !== "struct" || type.def.value !== true) return false;
-    if (typeName(type) === name) return true;
-    if (seen.has(typeName(type))) return false;
-    seen.add(typeName(type));
-    return type.def.fields.some((f) => this.valueStructReaches(f.type, name, seen));
-  }
-
   /**
    * Whether a struct/enum declaration is a valid `#[export]` mark the def
    * records: a root-module, `pub`, concrete type. The refusals for the
@@ -2368,6 +2366,7 @@ return class extends Base {
         const seen = new Set<string>();
         const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
         let duplicate = false;
+        const isPacked = item.isPacked === true;
         for (const field of item.fields) {
           if (seen.has(field.name)) {
             this.error(`duplicate field '${field.name}' in struct '${item.name}'`, field.nameSpan);
@@ -2377,11 +2376,13 @@ return class extends Base {
           seen.add(field.name);
           const ft = this.resolveTypeExpr(field.type);
           // A value struct runs the eligibility law on every field: non-heap
-          // only, no self-containment, V128 keeps its refusal. A plain
-          // struct keeps its V128-only field check. Both refuse a slice
-          // field (E0216): a field lives as long as its containing object,
-          // and a borrowing view cannot ride a life no one scope protects.
-          if (isValue) {
+          // only, no self-containment, V128 keeps its refusal. A PACKED
+          // struct runs the tightened law (every field packed-legal). A
+          // plain struct keeps its V128-only field check. All three refuse
+          // a slice field (E0216): a field lives as long as its object.
+          if (isPacked) {
+            this.checkPackedStructFieldType(field, ft, item.name);
+          } else if (isValue) {
             this.checkValueStructFieldType(field, ft, item.name);
           } else {
             this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of struct '${item.name}'`);
@@ -2399,7 +2400,7 @@ return class extends Base {
             item.nameSpan,
           );
         }
-        const updated = layoutStructFields(fieldTypes, structType.def.typeId);
+        const updated = layoutStructFields(fieldTypes, structType.def.typeId, { packed: isPacked });
         structType.def.fields = updated.fields;
         structType.def.size = updated.size;
         if (duplicate) {
@@ -2465,6 +2466,10 @@ return class extends Base {
       const restructured = layoutStructFields(
         def.fields.map((f) => ({ name: f.name, type: f.type, nameSpan: { start: 0, end: 0 } })),
         def.typeId,
+        // A packed def re-lays out under the packed law (cursor from 0, no
+        // alignment, no rounding) — the sweep must not undo the packed
+        // field offsets the collection pass produced.
+        { packed: def.packed === true },
       );
       def.fields = restructured.fields;
       def.size = restructured.size;
