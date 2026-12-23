@@ -1138,7 +1138,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     cause:
       "the `throws` mark on an extern group (`extern \"ns\" throws fn ...;`) is the boundary's catch law: the declared return type becomes the extern's own `Result[T, JsError]` automatically, the Err arm built from the caught host exception (`JsError { name, message }`). A source-declared Result return leaves the mark nothing to do that it does not already do — the spelling the source wrote would be wrapped AGAIN, a Result whose Ok arm is itself a Result no boundary mapping answers",
     fix:
-      "declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, MyErr]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers",
+      "declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, string]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers",
     example:
       "extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
     repro: {

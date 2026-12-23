@@ -1923,12 +1923,12 @@ a `throws`-marked extern whose declared return is already a `Result` — the mar
 
 **Cause.** the `throws` mark on an extern group (`extern "ns" throws fn ...;`) is the boundary's catch law: the declared return type becomes the extern's own `Result[T, JsError]` automatically, the Err arm built from the caught host exception (`JsError { name, message }`). A source-declared Result return leaves the mark nothing to do that it does not already do — the spelling the source wrote would be wrapped AGAIN, a Result whose Ok arm is itself a Result no boundary mapping answers
 
-**Fix.** declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, MyErr]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers
+**Fix.** declare the plain Ok type as the return (`-> i32`, not `-> Result[i32, string]`) and let the mark add the Result; keep the error type only where the source spells real rho code, not on an extern the boundary answers
 
 **Example message.**
 
 ```text
-extern 'parse' already returns 'Result[i32, MyErr]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
+extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1957,7 +1957,7 @@ an extern marked both `optional` and `throws` — the optional dispatch runs ins
 **Example message.**
 
 ```text
-extern 'bonus' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
+extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:

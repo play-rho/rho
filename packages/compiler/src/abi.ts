@@ -845,9 +845,11 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
  * between two modules hands over raw (the scalars, `string`, `Bytes`, the
  * scalar arrays). Everything else the host boundary takes (a heap struct,
  * an enum, `Option`, `Result`) stays outside: a door's two sides agree on
- * nothing but the flat shapes today — a composite crossing resolves its
- * type identity at instantiation (`rho.core.register_type`, the link's
- * registry rows), which is the handle wave's business, not this slice's.
+ * nothing but the flat shapes — whose heap forms are the built-in tags, so
+ * a raw crossing needs no id agreement; a composite crossing reads its
+ * identity through the link's type registry (the chain resolves every
+ * linked module's registry rows at instantiation, spec/abi.md chapter 6),
+ * and the door spelling that would carry one is the handle wave's work.
  * A value struct, a fn value, `unit`, a weak reference and a recursive
  * type are outside both sets (the host walk refuses them first), so the
  * door check is this table's flat kinds on top of the host walk.
