@@ -180,8 +180,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   packages through `pnpm publish` because workspace:^ substitution is why
   release tarballs are always pnpm-built, the tarball collection and the
   GitHub Release; the freeze criterion and a clean `rho api diff` as the
-  pre-tag gates, the diff's output the evidence the changelog's
-  ### Breaking entry is the classification of record), and the editor's
+  pre-tag gates, the diff's output the evidence, the classification of
+  record in the changelog's Breaking section), and the editor's
   package (the workflow's `vsce package` step landing the .vsix on the
   GitHub Release; the Marketplace publish the owner's manual step at the
   tag's version — nothing is uploaded by the flow itself).

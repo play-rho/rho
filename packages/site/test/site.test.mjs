@@ -953,10 +953,15 @@ describe("built website", () => {
     // count the arrivals' two-file shape (77 = 2 project cards + 75 ?std=
     // projects) — and the real-time, atomics and cancellation landings'
     // fences and cards joined on master after, on the pages' existing
-    // units (no new ?std= arrival): the sweep reads 670 here, the drift
-    // healed naming the mover.
+    // units (no new ?std= arrival): the sweep read 670 on the healer's
+    // union — the merged tree measures 672 (the same unrun-leg drift
+    // class, the pin recorded one union away from the tree it landed on;
+    // healed here against the merged tree), and this lane's interactive
+    // lesson card adds its playground link beside them: 673 records the
+    // merged tree plus the lesson. The ?std= and multi-file counts stand
+    // (75 / 77 — the lesson is a ?code= payload).
     assert.equal(stdPayloads, 75, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 670, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 673, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 77, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2953,8 +2958,11 @@ describe("built website", () => {
     // flat-boundary value-struct rows): 68.59 over the earlier batch's
     // union tree, then the const-generics chapters and the diagnostics
     // registry's E0244 row joined the copy — measures 71.12 on the
-    // composite's union; 72 records it.
-    assert.ok(gzipKb("spec-alias") < 72, "spec-alias grew past its budget");
+    // composite's union; 72 records it. The unwinding landing's panic-mode
+    // section and the packaging landing's versions-enforcement section rode
+    // the alias body after (measures 73.86 on this lane's union); 76
+    // records it.
+    assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -3086,8 +3094,10 @@ describe("built website", () => {
     for (const [module, ceiling] of [
       // image: the media stack's reference — every resampling, tone and
       // compositing signature with its law docs and the full composite
-      // source (measures 65.63).
-      ["graphics-image", 69],
+      // source (measured 65.63; the SIMD-library row's yuv chapter grew
+      // the generated body past the 69 recording — measures 69.37 on
+      // this lane's union; 72 records it).
+      ["graphics-image", 72],
       // linalg: the 3D math surface with its four sub-modules' entries
       // (measures 49.46).
       ["graphics-linalg", 53],
@@ -3156,8 +3166,11 @@ describe("built website", () => {
     // own entries joined beside it (the trait system, comptime, the
     // link slice, the platform libraries, the browser seams, the path
     // aliases, scheduling and the index/conversions card): measures
-    // 231.59 over the batch's union tree; 240 records it.
-    assert.ok(gzipKb("changelog") < 240, "changelog grew past its budget");
+    // 231.59 over the batch's union tree; 240 records it. The unwinding
+    // and packaging landings' entries joined after (measures 241.92 on
+    // the union), and this lane's item-121 entry joined beside them —
+    // measures 248.42; 252 records it.
+    assert.ok(gzipKb("changelog") < 252, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -3273,8 +3286,12 @@ describe("built website", () => {
     // 369.45 on the batch's union tree, and the merged tree lands the
     // lane's fully un-shadowed trait-system and inline-collection bodies
     // beside master's const-generic, devirtualization and real-time
-    // additions at once — measures 388.27; 392 records it.
-    assert.ok(gzipKb("compiler") < 392, "compiler.js grew past its budget");
+    // additions at once — measures 388.27; 392 records it. The packaging
+    // landing's incremental reuse layer, the unwinding landing's pad
+    // emitter and the placement remainder's library-reference surfaces
+    // rode in after — measures 395.81 on this lane's union; 398 records
+    // it.
+    assert.ok(gzipKb("compiler") < 398, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
