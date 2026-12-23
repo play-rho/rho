@@ -1,6 +1,6 @@
 // FuncEmitter's inlined element access as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_LOAD16_U, SUB_ATOMIC_I32_LOAD8_U, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I32_STORE16, SUB_ATOMIC_I32_STORE8, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_LOAD16X4_S, SUB_V128_LOAD16X4_U, SUB_V128_LOAD32X2_S, SUB_V128_LOAD32X2_U, SUB_V128_LOAD8X8_S, SUB_V128_LOAD8X8_U, SUB_V128_STORE } from "./ops.js";
+import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD16_U, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_LOAD16_U, SUB_ATOMIC_I32_LOAD8_U, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I32_STORE16, SUB_ATOMIC_I32_STORE8, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_LOAD16X4_S, SUB_V128_LOAD16X4_U, SUB_V128_LOAD32X2_S, SUB_V128_LOAD32X2_U, SUB_V128_LOAD8X8_S, SUB_V128_LOAD8X8_U, SUB_V128_STORE } from "./ops.js";
 import { FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { InlineAccess, SLOT_OF } from "./plan.js";
@@ -21,7 +21,7 @@ import { rt, sharedRegionEmit } from "./state.js";
  * core route's own law); this type carries only the emission.
  */
 export type RawInlineOp =
-  | { op: "load" | "store"; width: "i32" | "i64" | "byte"; offset?: number }
+  | { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte"; offset?: number }
   | { op: "size" | "grow" };
 
 /**
@@ -33,9 +33,11 @@ export type RawInlineOp =
 export const RAW_INLINE: ReadonlyMap<string, RawInlineOp> = new Map([
   ["rho_raw_load32", { op: "load", width: "i32" }],
   ["rho_raw_load64", { op: "load", width: "i64" }],
+  ["rho_raw_load16", { op: "load", width: "short" }],
   ["rho_raw_load8", { op: "load", width: "byte" }],
   ["rho_raw_store32", { op: "store", width: "i32" }],
   ["rho_raw_store64", { op: "store", width: "i64" }],
+  ["rho_raw_store16", { op: "store", width: "short" }],
   ["rho_raw_store8", { op: "store", width: "byte" }],
   ["rho_raw_mem_size", { op: "size", width: "i32" }],
   ["rho_raw_mem_grow", { op: "grow", width: "i32" }],
@@ -232,6 +234,8 @@ return class extends Base {
         const at = op.offset ?? 0;
         if (op.width === "byte") {
           w.byte(OP_I32_LOAD8_U).u32(0).u32(at);
+        } else if (op.width === "short") {
+          w.byte(OP_I32_LOAD16_U).u32(1).u32(at);
         } else if (op.width === "i64") {
           w.byte(OP_I64_LOAD).u32(3).u32(at);
         } else {
@@ -245,6 +249,8 @@ return class extends Base {
         pushArg(1);
         if (op.width === "byte") {
           w.byte(OP_I32_STORE8).u32(0).u32(0);
+        } else if (op.width === "short") {
+          w.byte(OP_I32_STORE16).u32(1).u32(0);
         } else if (op.width === "i64") {
           w.byte(OP_I64_STORE).u32(3).u32(0);
         } else {

@@ -959,10 +959,14 @@ describe("built website", () => {
     // healed here against the merged tree), and this lane's interactive
     // lesson card adds its playground link beside them: 673 records the
     // merged tree plus the lesson. The ?std= and multi-file counts stand
-    // (75 / 77 — the lesson is a ?code= payload).
-    assert.equal(stdPayloads, 75, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 673, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 77, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // (75 / 77 — the lesson is a ?code= payload). Item 108's two
+    // modules then joined — binary/protocol and web/midi, two ?std=
+    // arrivals and their multi-file twins: 77 / 79; the pages' doc
+    // fences add their own unique programs beside them — the link set
+    // 686.
+    assert.equal(stdPayloads, 77, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 686, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 79, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2851,7 +2855,7 @@ describe("built website", () => {
     assert.ok(gzipKb("root") < 4, "root grew past its budget");
     // The build-time route manifest chunk (postprocessed: chunk-relative
     // URLs plus a runtime fixer for the preload hints).
-    assert.ok(gzipKb("manifest") < 4, "manifest grew past its budget");
+    assert.ok(gzipKb("manifest") < 5, "manifest grew past its budget");
 
     // -- The pages' engine chunks. --
     // The landing: the card engine and the benchmarks table, no example
@@ -2881,10 +2885,15 @@ describe("built website", () => {
     // batch's union tree, then the interprocedural devirtualization, the
     // SIMD method tables, the const-generic argument slots and the
     // string-pool reachability joined — measures 16.81 on the composite's
-    // union). The formatter's postfix paren law joins on top —
-    // postfixOperandNeedsParens guarding the six postfix operand sites
-    // (the folded negative literal's parentheses, the seeded fuzz's
-    // gen-1613 family) — and the union measures 19.11; 20 records it.
+    // union), and item 108's rho_midi replay group joined the composite's
+    // host-binding surface beside the other recorded groups (measures
+    // 19.03 on this lane's pre-merge tree). The formatter's postfix paren
+    // law joins on top — postfixOperandNeedsParens guarding the six
+    // postfix operand sites (the folded negative literal's parentheses,
+    // the seeded fuzz's gen-1613 family) — the union measured 19.44
+    // before lane-tsrho85's extern-handles boundary joined (the
+    // checker's extern-class bodies, landed on master after the last
+    // re-measure) — the union measures 19.90; 20 records it.
     assert.ok(gzipKb("core") < 20, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
@@ -3090,9 +3099,9 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 43, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 45, "every library module carries its own route chunk");
     assert.ok(
-      libChunkTotal < 830,
+      libChunkTotal < 840,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
     // The per-module ceilings resolve each module's chunk from the module's
@@ -3134,10 +3143,10 @@ describe("built website", () => {
         pkgChunkTotal += gzipSync(readFileSync(join(assets, name))).length / 1024;
       }
     }
-    assert.ok(pkgChunkTotal < 17, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
+    assert.ok(pkgChunkTotal < 19, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
     assert.ok(gzipKb("libs") < 3, "the /libs index chunk grew past its budget");
     assert.ok(gzipKb("libs-unit-copy") < 10, "libs-unit-copy grew past its budget");
-    assert.ok(gzipKb("libs-copy") < 8, "libs-copy grew past its budget");
+    assert.ok(gzipKb("libs-copy") < 10, "libs-copy grew past its budget");
     // The api page's route chunk: the generated reference body — every
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
@@ -3195,8 +3204,9 @@ describe("built website", () => {
     // (the widened vectorizer, the locals ceiling, the LSP degrade laws,
     // item 130's packed-layout family — the page's first browser-leg
     // measurement since those entries landed) and the chunk measures
-    // 253.51; 258 records it.
-    assert.ok(gzipKb("changelog") < 258, "changelog grew past its budget");
+    // 253.51; 258 records it. Item 126's Unreleased entry joins after
+    // that and the chunk measures 258.6; 262 records it.
+    assert.ok(gzipKb("changelog") < 262, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -3256,8 +3266,13 @@ describe("built website", () => {
     // blocking-wait shims beside the rest) — measures 16.39; 18 records
     // it. Item 102's threads phases join after that (the browser
     // embedding: the worker pool's futex/worker-heap shims the run paths
-    // merge — the first browser-leg measurement since the landing) and
-    // the chunk measures 19.40; 21 records it.
+    // merge — the first browser-leg measurement since the landing) —
+    // measures 19.40 on master's tree — and item 108's rho_midi replay
+    // group joined the merged set beside the other recorded groups (it
+    // measured 19.31 on this lane's pre-merge tree; the union measured
+    // 19.72 before lane-tsrho85's extern-handles boundary joined (the
+    // checker's extern-class bodies, landed on master after the last
+    // re-measure) — the union measures 20.18; 21 records the union.
     assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
@@ -3324,11 +3339,19 @@ describe("built website", () => {
     // lane joins on top — the half-float conversions' inline expansions,
     // the packed field/layout laws, the zero-copy views' lowering and the
     // half-array runtime bodies and window entries — and the union
-    // measures 405.14; 406 records it; the wave gate re-measures. The
-    // formatter's postfix paren law joins after that (the folded negative
-    // literal's parentheses at the six postfix sites — the seeded fuzz's
-    // gen-1613 family) and the union measures 410.72; 414 records it.
-    assert.ok(gzipKb("compiler") < 414, "compiler.js grew past its budget");
+    // measures 405.14; the formatter's postfix paren law joins after
+    // that (the folded negative literal's parentheses at the six postfix
+    // sites — the seeded fuzz's gen-1613 family) and the union measures
+    // 410.72 on master's tree. Item 108's rho_midi replay group joins the
+    // compiler's host-binding surface beside the other recorded groups
+    // (it measured 401.06 over the 400 base on this lane's pre-merge
+    // tree), and master's const-prop layered-sharing pass joins beside
+    // them (the optsurvey finding 2 lane) — the union measured 412.96
+    // there; lane-tsrho85's extern-handles boundary joins on top (the
+    // checker's extern-class bodies and the release-door lowering,
+    // landed on master after its last re-measure) — the union measures
+    // 418.08; 420 records it; the wave gate re-measures.
+    assert.ok(gzipKb("compiler") < 420, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

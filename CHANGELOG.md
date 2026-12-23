@@ -8,6 +8,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`rho build --component`, the component-model face** (item 126) — an
+  output target, not a second ABI: the same core module, its exports
+  speaking the canonical ABI the component model embeds, wrapped by an
+  offline `wasm-tools component embed` + `component new` step (the tool
+  resolved like `--wasm-opt`'s: `RHO_WASM_TOOLS`, `$PATH`, the Homebrew
+  locations; refused with the install hint when absent — the component IS
+  the artifact, there is no plain shape to fall back to). The face has
+  three pieces. (1) The WIT world generated from the `#[export]` surface
+  (`rho:<pkg>@<major>.<minor>.0`, the manifest's `[package] namespace`
+  key for everyone else — a WIT namespace is a producer convention, not a
+  registry): every export an interface function, every exported type a
+  `record`/`variant`/`enum`/`list`/`option`/`result`/`tuple`, `map` and
+  `set` as a list of pairs, defaults as optional parameters, docs as WIT
+  doc comments, and the kebab naming law refusing what it cannot spell —
+  a keyword landing, an unspellable name, two items on one spelling. (2)
+  The canonical lift/lower adapters emitted for this target only, from
+  the type pool by the same alignment, flatten and discriminant rules
+  Layer 0 borrows — parameters flattened, strings and lists as (ptr, len)
+  pairs, the whole list into memory past sixteen words, results one flat
+  word or one pointer to a layout area whose buffers this module's own
+  `cabi_realloc` allocates and whose `cabi_post_return_<name>` frees
+  deepest-first — while `rho_abi_*` stays on the JavaScript path. (3) The
+  walls: `--lib`/`--web`/`--dts`/`--sourcemap` refuse beside the face,
+  an import-carrying module refuses naming the import (the WASI import
+  face is the backlog's own item), and an export outside the 0.1.0
+  face's carried set — a handle, a closure, a `map`, a `set`, a cyclic
+  shape — omits with the kind named, the core module still building. The
+  command face is `wasi:cli/run@0.2.6`: `main`'s status lifts 0 → Ok,
+  nonzero → Err, zero status exiting 0 and nonzero exiting 1 under
+  wasmtime, and a command component carries no imports at all. A build
+  with the face on records `component` into the capability list, the
+  capability page and the packaging runbook describe the target, and the
+  security review (item 88) covers the adapters — the seeded boundary
+  fuzz instantiates the core module raw, no glue, and holds the law that
+  a malformed crossing traps inside the module with the kind-13 boundary
+  record while a canonical crossing answers exactly and the live-object
+  count returns to zero after every post-return. Two builds of one
+  module are byte-identical, the emitted world parses with
+  `wasm-tools component wit` printing the signatures the `.d.ts`
+  declares, and a library component round-trips strings, records and
+  `result` bit-exactly through a wasmtime host. Pins:
+  `packages/compiler/test/component.test.ts`,
+  `packages/cli/test/component.test.mjs`,
+  `tools/component-face-fuzz.test.mjs`.
+
 - **`#[export(worker)]`, the long-export mark** (declaration polish,
   item 84's slice 2) — an exported `pub fn` marked worker (or
   `#[export("jsName", worker)]`) answers the call with a `Promise`: the
@@ -826,6 +871,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hoisted read counts `bad`, and the run is deterministic across rounds;
   the std/atomic API driver exercises the narrow widths at their
   documented truncation/zero-extension boundary.
+- **the protocol toolkit's first cut and Web MIDI** (item 108) — the
+  device-protocol session layer over the codec's framing, and the MIDI
+  host seam. `@rho-libs/binary/protocol` is new: the pending-request
+  table (`send` arms a request with its sequence number and ttl,
+  `settle` matches a reply to its request OUT of order by sequence,
+  the deadline tick expires the aged requests by name, the duplicate
+  sequence, unknown-sequence re-settle and negative-ttl refusals, the
+  pending/settled/expired counters) and the stream reassembler (arbitrary
+  chunk cuts rebuild the framed stream, a stream joined mid-frame finds
+  its next boundary, and resynchronization walks past damage to the
+  next frame start — the driver injects a break at EVERY byte position
+  of a recorded stream, byte corrupted and byte removed, and the
+  recovery is always an in-order subsequence of the recorded payloads
+  missing one contiguous window). `@rho-libs/web/midi` is new on the
+  recorded-transcript pattern: the device session over the `rho_midi`
+  extern group (the shared input and output pair, the spontaneous
+  delivery, the prefix-matched send, the completed exchange, the empty
+  recorded farm answering every open with no-such-device), the message
+  law (the channel voice messages and the SysEx envelope, their byte
+  spellings and range laws, decode and encode) and the Standard MIDI
+  File reader and writer (format 0/1, the header and track chunks,
+  running status, SysEx events, the tempo and time-signature metas,
+  the end-of-track; a recorded file round-trips byte-exact). The
+  compiler carries `rho_midi` beside the other recorded groups (the
+  replay devices over a JSON transcript directory, the same shape
+  rho_serial keeps), `rho run` and `rho test` accept
+  `--midi-transcripts <dir>`, and the capability page, the CLI manuals
+  and the site's library pages (binary/protocol, web/midi) follow. The
+  deferred list — schema-first codecs, Web Bluetooth, WebHID, binary
+  WebSocket/WebTransport frames, the File System Access API, the
+  compression streams, the Web Crypto host seam, structured clone,
+  each with its reason — is on the site's library pages. Drivers:
+  `std/tests/protocol_api.rho` and `midi_api.rho` (the exit-code
+  suites whose JS oracles in `tools/std-tests-protocol.test.mjs`,
+  `tools/std-tests-midi.test.mjs` and `packages/cli/test/midi.test.mjs`
+  pin the exact lines and host laws), and the new modules' reference
+  pages generate from their sources.
 - **the platform libraries' remainder** (item 107) — the first-release
   library cut, each surface with its in-code driver, its recorded vectors
   and its reference agreement: `graphics` grows the separable fixed-point

@@ -1087,8 +1087,12 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * never drift apart. A `char` needs no section format change — it rides the
  * existing scalar encoding (kind byte plus prim name).
  */
-export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType | undefined {
-  return boundaryAbiValueWalk(type, nested, new Set<object>());
+export function boundaryAbiValue(
+  type: RhoType,
+  nested = false,
+  opts?: { componentArms?: boolean },
+): RhoAbiValueType | undefined {
+  return boundaryAbiValueWalk(type, nested, new Set<object>(), opts);
 }
 
 /**
@@ -1126,7 +1130,12 @@ export function flatDoorValue(type: RhoType): RhoAbiValueType | undefined {
 }
 
 /** The walk behind `boundaryAbiValue`: `active` holds the composite defs on the current path. */
-function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object>): RhoAbiValueType | undefined {
+function boundaryAbiValueWalk(
+  type: RhoType,
+  nested: boolean,
+  active: Set<object>,
+  opts?: { componentArms?: boolean },
+): RhoAbiValueType | undefined {
   if (type.kind === "prim") {
     if (RHO_SCALAR_TS_TYPES[type.name] !== undefined && type.name !== "unit") {
       return { kind: "scalar", name: type.name };
@@ -1301,15 +1310,31 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
       const okType = type.def.typeArgs?.[0];
       const errType = type.def.typeArgs?.[1];
       if (okType === undefined || errType === undefined) return undefined;
-      const ok = boundaryAbiValueWalk(okType, true, extendActive(active, type.def));
-      const err = boundaryAbiValueWalk(errType, true, extendActive(active, type.def));
+      const isUnit = (t: RhoType): boolean => t.kind === "prim" && t.name === "unit";
+      const ok = isUnit(okType)
+        ? // A unit Ok arm records the unit scalar on the component face only
+          // (opts.componentArms): the JS throw face serves the export with
+          // the Err-as-throw convention and records no row at all, so a
+          // component build is the one shape where the arm must ride the
+          // section for the WIT generator's `result<_, E>` spelling.
+          opts?.componentArms === true
+          ? ({ kind: "scalar", name: "unit" } as const)
+          : undefined
+        : boundaryAbiValueWalk(okType, true, extendActive(active, type.def), opts);
+      const err = isUnit(errType)
+        ? opts?.componentArms === true
+          ? ({ kind: "scalar", name: "unit" } as const)
+          : undefined
+        : boundaryAbiValueWalk(errType, true, extendActive(active, type.def), opts);
       if (ok === undefined || err === undefined) return undefined;
       return {
         kind: "result",
         size: type.def.size,
         tag: type.def.typeId,
-        okOffset: type.def.variants[0]!.slots[0]!.offset,
-        errOffset: type.def.variants[1]!.slots[0]!.offset,
+        // A unit arm's variant carries no slot; the offset word reads 0 (the
+        // same 0-law the kind-2 record keeps for shared runtime helpers).
+        okOffset: type.def.variants[0]!.slots[0]?.offset ?? 0,
+        errOffset: type.def.variants[1]!.slots[0]?.offset ?? 0,
         ok,
         err,
       };

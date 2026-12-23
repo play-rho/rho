@@ -65,6 +65,15 @@ export interface ExportSurfaceInput {
   startIdx: number;
   /** The kept optional externs' count — their dispatch table exports when nonzero. */
   optionalExternCount: number;
+  /**
+   * The component face: the export table records the throw-face Results'
+   * arms (`-> Result[unit, E]` carries `{ok: unit, err: E}` where the
+   * JavaScript throw face records no row) — the rows the WIT world
+   * generator reads for its `result<_, E>` spellings.
+   */
+  componentArms?: boolean;
+  /** The component face is on: `cabi_realloc` exports beside the API. */
+  componentFace?: boolean;
 }
 
 /** The wasm-width scalar name a boundary sig spells a valtype byte with. */
@@ -301,6 +310,30 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
     });
   }
+  // The component face's canonical allocator: the one specification export
+  // the engine's lowering protocol expects beside the API (wit-component's
+  // realloc option reads it by the conventional `cabi_realloc` name). The
+  // runtime definition stays `rho_cabi_realloc` (the rho_ namespace is the
+  // module's own); the export carries the protocol's spelling. Included and
+  // exported exactly when the face is on (the seed in emitWasm pulls the
+  // body).
+  if (input.componentFace === true) {
+    exports.push({
+      name: "cabi_realloc",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_cabi_realloc")!,
+      sig: {
+        params: [
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+        ],
+        paramNames: ["", "", "", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+  }
   // The gc builds' two exports: `rho_gc_collect` (Bacon–Rajan over the
   // registry, answering the cycles freed) and `rho_abi_reset` (drop
   // everything, rewind the allocator, answer the objects dropped). The
@@ -394,7 +427,9 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   // main and its `_start` wrapper export only in a program build. A library
   // build never reaches here with main reachable unless a pub export's body
   // calls `main()` itself — the guard keeps even that corner a library.
-  const mainIdx = input.libraryBuild ? undefined : funcIndices.get("main");
+  // The component face's command surface is the run door: the plain
+  // main/_start exports stay off beside the library build's.
+  const mainIdx = input.libraryBuild || input.componentFace === true ? undefined : funcIndices.get("main");
   if (mainIdx !== undefined) {
     const mainIr = input.allFuncs.get("main")!;
     // main is checker-restricted to i32, i64 and unit results, so its
@@ -455,7 +490,9 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       // — the host packs a real array the callee owns.
       ...(boundary.variadicRest === true ? { variadicRest: true } : {}),
     };
-    if (boundary.wasmRet !== "none") sig.result = boundaryAbiValue(boundary.retType)!;
+    if (boundary.wasmRet !== "none") {
+      sig.result = boundaryAbiValue(boundary.retType, false, input.componentArms === true ? { componentArms: true } : undefined)!;
+    }
     // The entry-export naming law: an `#[export("jsName")]` rename names the
     // wasm export (the name the ABI section, the declarations and the glue
     // carry); the bare `#[export]` and the default mode's `pub fn` exports

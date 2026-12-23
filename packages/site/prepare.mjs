@@ -114,7 +114,7 @@ const STD_UNITS = [
  */
 const LIB_PKG = new Map([
   ["collections", ["deque", "pqueue", "bitset", "lru"]],
-  ["binary", ["io", "codec", "inflate"]],
+  ["binary", ["io", "codec", "protocol", "inflate"]],
   ["crypto", ["crypto"]],
   ["decimal", ["decimal"]],
   ["csv", ["csv"]],
@@ -122,9 +122,25 @@ const LIB_PKG = new Map([
   ["xml", ["xml"]],
   ["graphics", ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"]],
   ["audio", ["audio", "dsp", "wav", "video", "blocks"]],
-  ["web", ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"]],
+  ["web", ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
 ]);
+// Item 108's deferred list: the host APIs and codec shapes the first
+// release did not take, recorded on the library pages with the reason —
+// each returns as its own item when a program asks for it. The slugs
+// name the LIBS_COPY reason keys (`libs.deferred.reason.<slug>`, en and
+// zh); the names are API names and stay literal.
+const LIBS_DEFERRED = [
+  { name: "Schema-first codecs", pkg: "binary", slug: "schema-codecs" },
+  { name: "Web Bluetooth", pkg: "web", slug: "web-hosts" },
+  { name: "WebHID", pkg: "web", slug: "web-hosts" },
+  { name: "Binary WebSocket/WebTransport frames", pkg: "web", slug: "binary-hosts" },
+  { name: "The File System Access API", pkg: "web", slug: "fs-access" },
+  { name: "The compression streams", pkg: "web", slug: "compression" },
+  { name: "Web Crypto (the host seam)", pkg: "web", slug: "web-crypto" },
+  { name: "Structured clone", pkg: "web", slug: "structured-clone" },
+];
+
 const LIB_UNITS = new Map();
 for (const [pkg, mods] of LIB_PKG) {
   for (const mod of mods) LIB_UNITS.set(mod, pkg);
@@ -3358,6 +3374,35 @@ function libUnitBodyHtml(info, linkTable, stemRoute, siblings) {
  * and the packages' module/sub shape for postprocess.mjs's search index
  * and the site tests.
  */
+// The deferred list's section: the heading and lede, then one entry per
+// item — the API name literal, the reason through its i18n key — the
+// shape both the index page and the binary and web package pages carry
+// (a package page filters its own).
+function deferredSectionHtml(entries) {
+  if (entries.length === 0) return "";
+  return (
+    `\n    <section class="section" id="deferred">\n` +
+    `      <div class="wrap">\n` +
+    `        <div class="section-head">\n` +
+    `          <h2 data-i18n="libs.deferred.title">${esc(LIBS_COPY.en["libs.deferred.title"])}</h2>\n` +
+    `          <p data-i18n-html="libs.deferred.lede">${LIBS_COPY.en["libs.deferred.lede"]}</p>\n` +
+    `        </div>\n` +
+    `        <div class="std-units-index">\n` +
+    entries
+      .map(
+        (item) =>
+          `<div class="std-unit-card std-unit-card-static">\n` +
+          `      <span class="std-unit-card-name">${esc(item.name)}</span>\n` +
+          `      <span class="std-unit-card-desc" data-i18n="libs.deferred.reason.${item.slug}">${esc(LIBS_COPY.en[`libs.deferred.reason.${item.slug}`])}</span>\n` +
+          `    </div>`,
+      )
+      .join("\n") +
+    `\n  </div>\n` +
+    `      </div>\n` +
+    `    </section>`
+  );
+}
+
 function writeLibsPages(libDocs, linkTable, stemRoute) {
   // Each package's page list: the modules in the catalog's order, each
   // followed by its own sub-modules (sorted) — the sibling order the
@@ -3413,7 +3458,8 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
       .join("\n") +
     `\n  </div>\n` +
     `      </div>\n` +
-    `    </section>`;
+    `    </section>` +
+    deferredSectionHtml(LIBS_DEFERRED);
   writeFileSync(join(GENERATED, "libs.json"), `${JSON.stringify({ mainClass: "", body: libsIndexBody })}\n`);
 
   // The package pages and the module pages, with the per-route copy layer
@@ -3488,7 +3534,8 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
         .join("\n") +
       `\n  </div>\n` +
       `      </div>\n` +
-      `    </section>`;
+      `    </section>` +
+      deferredSectionHtml(LIBS_DEFERRED.filter((item) => item.pkg === pkg));
     writeFileSync(join(GENERATED, "libs-pkg", `${pkg}.json`), `${JSON.stringify({ mainClass: "", body: pkgBody })}\n`);
 
     const pkgModuleId = `pages/libs-packages/pkg-${pkg}.tsx`;

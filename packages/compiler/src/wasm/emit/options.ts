@@ -507,6 +507,30 @@ export interface EmitOptions {
    */
   canonical?: "off" | "flat";
   /**
+   * The component face (`[build] component = true` / `rho build
+   * --component`): the build targets the WebAssembly component model, and
+   * the section's export table records the THROW-face Results' arms — a
+   * `-> Result[unit, E]` export records `{ok: unit scalar, err: E}` where
+   * the JavaScript throw face records no row at all. The rows are what the
+   * WIT world generator reads, so the component face's `result<_, E>`
+   * spelling cannot silently swallow the Err arm. Shapes no emitted byte
+   * beyond the section's own rows: the code, the adapters and the flat
+   * boundary compile exactly as the plain build.
+   */
+  component?: boolean;
+  /**
+   * The component face's WIT identity (with `component`): the package id
+   * (`namespace:package@major.minor.0`) and the interface's kebab name the
+   * core export names spell — `<packageId>/<interface>#<kebab-fn>` is the
+   * core export wit-component matches a world function against, and the
+   * post-return names ride the kebab (`cabi_post_return_<kebab>`). The
+   * command face spells wasi's own (`wasi:cli@0.2.0` / `run`), with
+   * `componentMainName` naming the program entry's door (`run`).
+   */
+  componentPackageId?: string;
+  componentInterface?: string;
+  componentMainName?: string;
+  /**
    * Build-time constant overrides: `const NAME: T = …;` declarations whose
    * initializer the BUILD supplies, keyed by the constant's (merged) name,
    * valued by the raw text the host spells — the CLI's `--set NAME=value`,

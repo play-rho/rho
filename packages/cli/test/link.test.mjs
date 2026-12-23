@@ -316,6 +316,58 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
     });
   });
 
+  it("a [lib.instantiate] key that is not an instantiation spelling refuses with E0242 naming the fix", async () => {
+    await inScratch(async (dir) => {
+      const libBuild = (instantiate, source) => {
+        const pkg = join(dir, `dep-${Math.random().toString(36).slice(2, 8)}`);
+        mkdirSync(join(pkg, "src"), { recursive: true });
+        writeFileSync(
+          join(pkg, "rho.toml"),
+          `[package]\nname = "dep"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[lib.instantiate]\n"${instantiate}" = true\n`,
+        );
+        writeFileSync(join(pkg, "src", "main.rho"), source);
+        return rhoIn(pkg, "build", "--lib");
+      };
+      const generic = "pub fn dup[T](x: T) -> T {\n  x\n}\n";
+      // The bare item name is not an instantiation spelling.
+      const bare = libBuild("dup", generic);
+      assert.notEqual(bare.status, 0, "a key without type arguments refuses");
+      assert.match(bare.stderr, /E0242/);
+      assert.match(bare.stderr, /the \[lib\.instantiate\] key 'dup' is not an instantiation spelling/);
+      assert.match(bare.stderr, /with its type arguments in brackets/);
+      // A key naming no generic item of the package refuses too.
+      const absent = libBuild("nosuch[i32]", "pub fn keep() -> i32 {\n  1\n}\n");
+      assert.notEqual(absent.status, 0, "a key naming no generic item refuses");
+      assert.match(absent.stderr, /E0242/);
+      assert.match(absent.stderr, /'nosuch\[i32\]' names no generic function of this package/);
+      // An arity mismatch refuses with both counts named.
+      const arity = libBuild("dup[i32, string]", generic);
+      assert.notEqual(arity.status, 0, "a key with the wrong arity refuses");
+      assert.match(arity.stderr, /E0242/);
+      assert.match(arity.stderr, /carries 2 type argument\(s\) but 'dup' declares 1/);
+    });
+  });
+
+  it("a [lib.instantiate] key whose signature leaves the flat door boundary refuses with E0243", async () => {
+    await inScratch(async (dir) => {
+      const pkg = join(dir, "dep");
+      mkdirSync(join(pkg, "src"), { recursive: true });
+      writeFileSync(
+        join(pkg, "rho.toml"),
+        '[package]\nname = "dep"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[lib.instantiate]\n"pick[Map[i32, i32]]" = true\n',
+      );
+      writeFileSync(join(pkg, "src", "main.rho"), "pub fn pick[T](x: T) -> T {\n  x\n}\n");
+      const build = rhoIn(pkg, "build", "--lib");
+      assert.notEqual(build.status, 0, "a door over a table refuses");
+      assert.match(build.stderr, /E0243/);
+      assert.match(
+        build.stderr,
+        /door 'pick\[Map\[i32, i32\]\]' cannot carry 'Map\[i32, i32\]'[\s\S]*boundary set only/,
+        `the refusal names the type and the boundary set:\n${build.stderr}`,
+      );
+    });
+  });
+
   it("a consumer reaching two of a forty-export dependency prunes the other thirty-eight bodies to `unreachable` and drops their data segments", async () => {
     await inScratch(async (dir) => {
       // The dependency: forty self-contained exports — ten scalar, ten
@@ -572,6 +624,138 @@ describe("several entry modules over one core instance", () => {
       assert.equal(decode(g2), "alpha-mark-padding-padding", "the first entry's literal keeps its bytes");
       assert.equal(alpha.instance.exports.$bump(41), 42);
       assert.equal(beta.instance.exports.$bump(41), 42);
+    });
+  });
+
+  it("three separately linked entries take three disjoint windows in walk order and the chain runs bit-identically to the all-source build", async () => {
+    await inScratch(async (dir) => {
+      // Three entries: the build's window walk hands each the next free page
+      // above the windows already claimed, in manifest order — never one
+      // window to two modules, and the app relocates above all three.
+      const app = join(dir, "app");
+      mkdirSync(join(app, "src"), { recursive: true });
+      const names = ["alpha", "beta", "gamma"];
+      const literals = {
+        alpha: "alpha-mark-padding-padding",
+        beta: "beta-mark-more-padding-padding",
+        gamma: "gamma-mark-the-third-entry",
+      };
+      for (const name of names) writeEntrySources(app, name, literals[name]);
+      writeFileSync(
+        join(app, "rho.toml"),
+        `[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\n${names.map((n) => `${n} = "${n}"`).join("\n")}\n\n[link]\nseparate = [${names.map((n) => `"${n}"`).join(", ")}]\n`,
+      );
+      writeFileSync(
+        join(app, "src", "main.rho"),
+        [
+          'import "alpha" as a;',
+          'import "beta" as b;',
+          'import "gamma" as g;',
+          "",
+          "fn main() -> i32 {",
+          "  println(a.mark());",
+          "  println(b.mark());",
+          "  println(g.mark());",
+          "  println(a.bump(40) + b.bump(40) + g.bump(40));",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const build = rhoIn(app, "build");
+      assert.equal(build.status, 0, `the three-entry build failed:\n${build.stderr}`);
+      const manifest = JSON.parse(readFileSync(join(app, "target", "app", "app.link.json"), "utf8"));
+      assert.equal(manifest.dependencies.length, 3, "all three entries ride the link manifest");
+      assert.deepEqual(manifest.dependencies.map((d) => d.name), names, "the manifest rows keep the walk order");
+      let top = 0;
+      let nextWindow = 65536; // the dynamic base: the walk's first window
+      for (const row of manifest.dependencies) {
+        assert.equal(row.staticDataBase % 65536, 0, `${row.name}'s window is page-aligned`);
+        assert.equal(
+          row.staticDataBase,
+          nextWindow,
+          `${row.name}'s window is the first page boundary past everything claimed before it`,
+        );
+        assert.ok(row.heapStart > row.staticDataBase, `${row.name}'s pool is not empty`);
+        top = row.heapStart;
+        nextWindow = Math.ceil(top / 65536) * 65536;
+      }
+      assert.ok(manifest.app.heapStart > top, "the app relocates above all three entries");
+      const run = rhoIn(app, "run", "target/app/app.wasm");
+      assert.equal(run.status, 0, `the three-entry run failed:\n${run.stderr}`);
+      assert.equal(
+        run.stdout,
+        "alpha-mark-padding-padding\nbeta-mark-more-padding-padding\ngamma-mark-the-third-entry\n123\n",
+        `all three literals read whole over one core:\n${run.stdout}`,
+      );
+
+      // The all-source twin prints the same bytes.
+      const twin = join(dir, "appsrc");
+      mkdirSync(join(twin, "src"), { recursive: true });
+      writeFileSync(join(twin, "rho.toml"), '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n');
+      for (const name of names) {
+        writeFileSync(join(twin, "src", `${name}.rho`), readFileSync(join(app, name, `${name}.rho`), "utf8"));
+      }
+      writeFileSync(join(twin, "src", "main.rho"), readFileSync(join(app, "src", "main.rho"), "utf8"));
+      assert.equal(rhoIn(twin, "build").status, 0, "the all-source twin builds");
+      const srcRun = rhoIn(twin, "run", "target/app/app.wasm");
+      assert.equal(srcRun.status, 0, srcRun.stderr);
+      assert.equal(run.stdout, srcRun.stdout, "the three-entry run is bit-identical to the all-source build");
+    });
+  });
+
+  it("an entry whose static pool spans several pages pushes the next window past its whole pool", async () => {
+    await inScratch(async (dir) => {
+      // The first entry carries a literal pool over 64 KiB: its window is
+      // more than one page, and the NEXT entry's window must start past the
+      // pool's end — the walk's `next page past the heap start` shape over
+      // a multi-page pool — with the long literal reading whole through the
+      // chain (a window landing inside the pool would corrupt its tail).
+      const app = join(dir, "app");
+      mkdirSync(join(app, "src"), { recursive: true });
+      const longTail = `${"B".repeat(70000)}-END`;
+      writeEntrySources(app, "big", longTail);
+      writeEntrySources(app, "small", "small-mark");
+      writeFileSync(
+        join(app, "rho.toml"),
+        '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\nbig = "big"\nsmall = "small"\n\n[link]\nseparate = ["big", "small"]\n',
+      );
+      writeFileSync(
+        join(app, "src", "main.rho"),
+        [
+          'import "big" as b;',
+          'import "small" as s;',
+          "",
+          "fn main() -> i32 {",
+          "  println(b.mark().len() as i32);",
+          "  println(s.mark());",
+          "  println(b.bump(41));",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const build = rhoIn(app, "build");
+      assert.equal(build.status, 0, `the multi-page build failed:\n${build.stderr}`);
+      const manifest = JSON.parse(readFileSync(join(app, "target", "app", "app.link.json"), "utf8"));
+      assert.equal(manifest.dependencies.length, 2);
+      const [big, small] = manifest.dependencies;
+      assert.equal(big.name, "big");
+      assert.equal(big.staticDataBase, 65536, "the first entry takes the dynamic base");
+      assert.ok(big.heapStart >= 65536 + 65536, `the big pool spans past its first page (heap at ${big.heapStart})`);
+      assert.equal(
+        small.staticDataBase,
+        Math.ceil(big.heapStart / 65536) * 65536,
+        `the next window starts at the first page boundary past the big pool's end (${small.staticDataBase})`,
+      );
+      assert.ok(small.staticDataBase > big.heapStart, "the windows never overlap");
+      const run = rhoIn(app, "run", "target/app/app.wasm");
+      assert.equal(run.status, 0, `the multi-page run failed:\n${run.stderr}`);
+      assert.equal(
+        run.stdout,
+        `70004\nsmall-mark\n42\n`,
+        `the 70004-char literal reads whole over its multi-page window:\n${run.stdout}`,
+      );
     });
   });
 

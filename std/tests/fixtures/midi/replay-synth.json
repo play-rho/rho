@@ -1,0 +1,9 @@
+{
+  "name": "replay-synth",
+  "manufacturer": "rho instruments",
+  "exchanges": [
+    { "reply": "b00764" },
+    { "sent": "f07e7f0901f7", "reply": "f07e7f0902f7" },
+    { "sent": "903c40", "reply": "803c40" }
+  ]
+}

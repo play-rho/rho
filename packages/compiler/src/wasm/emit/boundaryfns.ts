@@ -18,6 +18,15 @@ import {
   BOUNDARY_SAVE_SLOTS,
   BOUNDARY_SAVE_STACK,
 } from "./layout.js";
+/**
+ * The helper names the module's export seeding adds when the module carries
+ * handle declarations (module.ts reads this list): the drop walk's per-tag
+ * branch calls the one release helper, which hands the host table's id back
+ * through the module's `rho.js_release` import — the host entry's lifetime
+ * mirrors the module-side references exactly.
+ */
+export const HANDLE_RUNTIME_SEEDS: readonly string[] = ["__rho_handle_drop", "rho_drop"];
+
 import { boundaryRegionEmit } from "./state.js";
 
 const I = ValType.I32;

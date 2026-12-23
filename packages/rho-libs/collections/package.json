@@ -29,10 +29,10 @@
     "./*": "./*"
   },
   "files": [
-    "deque.rho",
-    "pqueue.rho",
     "bitset.rho",
+    "deque.rho",
     "lru.rho",
+    "pqueue.rho",
     "README.md",
     "LICENSE"
   ],

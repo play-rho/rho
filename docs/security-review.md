@@ -708,6 +708,86 @@ E0246 refusal) and `packages/cli/test/web-results.test.mjs`'s original
 battery (the strict manifest configuration, the throw law on unnamed
 exports).
 
+## The component face's adapters (2026-12-24)
+
+The component model face (item 126) is a new boundary surface, so this
+review extends over it before the piece lands: the canonical wire the
+component's exports speak once embedded (parameters flattened by the
+canonical ABI's rules, results one flat word or one pointer to a layout
+area), the validation law every crossing runs before the body reads a
+word, the buffer lifecycle the adapters own (`cabi_realloc` allocates,
+the `cabi_post_return_*` walk frees deepest-buffer-first), and the
+allocator itself. The harness is new —
+`tools/component-face-fuzz.test.mjs`, because the JS glue's harness
+drives wrappers that do not exist here — and the law it pins is the
+boundary's own: a malformed crossing traps INSIDE the module with the
+kind-13 boundary record, a canonical crossing answers exactly, and the
+live-object count returns to zero after every call's post-return.
+
+**No hole found.** The seeded fuzz (400 seeds against every checked
+shape — the narrow scalar's range, bool, char's unicode-scalar law, the
+string pair's span, the variant's discriminant and payload pair, the
+option's arm selector — plus targeted canonical crossings between the
+seeds) found no crossing where malformed wire words reached the body, no
+trap outside the module, and no refused call that left anything live.
+The check ordering is the exported path's own check-then-construct law:
+every discriminant, range and span check runs before the adapter
+allocates anything for that parameter, so a malformed third parameter
+cannot strand the buffers the first two built (the walker bails at the
+first bad word; nothing has been built yet).
+
+**The post-return is the engine's contract, and forgery is the accepted
+raw-export trust class.** The engine's canonical lift calls
+`cabi_post_return_<name>` exactly once per call with the area pointer
+the exported thunk itself returned — the walk's reads and frees ride
+addresses the adapter wrote, never host words. A host that calls the
+post-return directly with forged words has stepped outside the contract
+(the review's risks 4 and 6, the same class as `rho_invoke` with forged
+slot/env words): the containment pin is that the outcome stays inside
+the wasm sandbox — the engine's bounds checks turn an out-of-range area
+into a wasm trap, and an in-range forged area can only corrupt module
+memory, which the host already owns wholesale. The fuzz pins this on its
+OWN instance, deliberately: a mid-heap forged word can name the free
+list's own cells, and the corruption a forgery causes is exactly the
+outside-the-contract damage this class accepts — the sandbox held is
+the pin, not module sanity after it.
+
+**`cabi_realloc` answers the canonical allocator's law, and its `align`
+argument rides the signature, not the math.** The seeded allocator probe
+(fresh, grow, free under 200 seeded sizes) holds: size 0 frees and
+answers the non-null stub (the canonical ABI's own convention — a host
+that dereferences the stub meets the engine's bounds checks), fresh
+blocks zero-fill at 8 bytes alignment (the raw allocator's own classing,
+which covers every canonical alignment the component types carry — both
+top out at 8), a grow copies `min(old, new)` rounded bytes and frees the
+old block, and the raw blocks carry no rho live objects. A host calling
+the allocator directly with a lying `oldSize` makes the copy read past
+the old block but inside linear memory — memory the host can already
+read in full through the exported memory, so no capability is granted;
+with forged words it is the raw-export trust class again. Accepted, same
+reasons as risks 4 and 6.
+
+**The empty crossing is a real crossing.** A zero-length string or list
+lowers as `(ptr, 0)` — the span check's zero-length law admits any
+in-bounds pointer, the adapter allocates nothing, and the post-return
+frees nothing it did not allocate (the walk reads the sizes back from
+the layout words the write stored, so a zero count frees zero bytes).
+Pinned by the fuzz's empty-pair seeds and the compiler suite's
+empty-string round-trip.
+
+The CLI walls ride the same review: `rho build --component` refuses an
+import-carrying module naming the import (the WASI import face is the
+backlog's own item — a component this item builds cannot be driven to
+call host code by import), and an export outside the carried set omits
+with the kind named, the core module keeping the export under its rho
+name where no world ever spells it. Pins:
+`tools/component-face-fuzz.test.mjs`,
+`packages/compiler/test/component.test.ts`,
+`packages/cli/test/component.test.mjs`. What would reopen this section:
+a new carried kind (the map/set pair-list lifting is the named next
+wave), the WASI import face, or a change to the canonical ABI's
+flatten/area rules this adapter mirrors.
+
 ## The extern-handle surface (2026-12-24)
 
 The extern-handle kind (rho_abi 1.7, wire code 23) is a new boundary
@@ -986,8 +1066,12 @@ class is accepted for `rho_invoke` with the same reasons as risks 4 and
 day's review extended it once more over the handle surface (the handle
 kind, rho_abi 1.5): F9 is fixed and pinned, the raw-export trust class
 is accepted for `__rhoWrap` and `rho_release` with the same reasons as
-risks 4 and 6, and the guard/leak claims carry fresh probe evidence. What would
-reopen it: a new boundary
+risks 4 and 6, and the guard/leak claims carry fresh probe evidence. The
+2026-12-24 section above extended it over the component face's adapters
+(item 126): no hole found, the raw-export trust class accepted for the
+post-return and the allocator with the same reasons as risks 4 and 6,
+and the wire's check/leak/containment claims carry the new fuzz's
+evidence. What would reopen it: a new boundary
 surface (a new shim, a new glue flavor, a new value kind), an ABI version
 bump, an engine-level change to how imports, traps or memory growth
 behave, or a change to the payload-slot sizing for value structs. (The
