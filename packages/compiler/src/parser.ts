@@ -573,6 +573,10 @@ class Parser {
    *   JavaScript can construct);
    * - `#[export("jsName")]`: the same mark with a JS-facing rename for the
    *   function export;
+   * - `#[export(handle)]` / `#[export(value)]`: the export FACE an annotated
+   *   struct's instances cross with — a live handle the host class holds and
+   *   releases, or the plain by-value object (the bare mark lets the
+   *   explicit mode's default answer);
    * - `#[real_time]` on a function: the item states the real-time law — its
    *   body, and everything it calls, must allocate nothing and grow nothing
    *   (the checker's transitive proof refuses the first allocating call).
@@ -616,7 +620,7 @@ class Parser {
     const word = attrTok.text;
     if (word !== "cfg" && word !== "requires" && word !== "export" && word !== "repr" && word !== "real_time") {
       this.error(
-        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")], #[repr(packed)] and #[real_time] on an item, #![requires(name)] at the top of a module`,
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[cfg(target(name))], #[requires(name)], #[export], #[export("jsName")], #[export(handle)], #[repr(packed)] and #[real_time] on an item, #![requires(name)] at the top of a module`,
         attrTok.span,
       );
       this.syncPastAttribute();
@@ -653,9 +657,10 @@ class Parser {
         span: mergeSpans(startTok.span, rbracket?.span ?? attrTok.span),
       };
     }
-    // `#[export]`'s parentheses are OPTIONAL and carry a string, never a
-    // capability name: the bare form exports under the item's own rho name,
-    // the string form renames the JS-facing export.
+    // `#[export]`'s parentheses are OPTIONAL and carry a string (the
+    // JS-facing rename) or the face identifier `handle` / `value` (how an
+    // annotated type's instances cross), never a capability name: the bare
+    // form exports under the item's own rho name.
     if (word === "export") {
       // The export mark rides ITEMS: a module has one host surface assembled
       // from its annotated items, not a mark of its own — the module-level
@@ -670,16 +675,32 @@ class Parser {
       }
       let rename: string | undefined;
       let renameSpan: Span | undefined;
+      let mode: "handle" | "value" | undefined;
       let endSpan = attrTok.span;
       if (this.at("LParen")) {
         this.advance(); // '('
-        const strTok = this.expect("StringLit", 'a JavaScript name in quotes — #[export("jsName")]; the bare #[export] takes no parentheses');
-        if (strTok === undefined) {
+        if (this.at("StringLit")) {
+          const strTok = this.advance();
+          rename = unescapeStringLiteral(strTok.text);
+          renameSpan = strTok.span;
+        } else if (this.at("Ident")) {
+          const modeTok = this.advance();
+          if (modeTok.text !== "handle" && modeTok.text !== "value") {
+            this.error(
+              `unknown export mode '${modeTok.text}' — the parentheses carry a JavaScript name in quotes (#[export("jsName")]) or the face identifier handle or value (#[export(handle)] crosses the type's instances as live handles the host class holds and releases; #[export(value)] keeps the plain by-value object)`,
+              modeTok.span,
+            );
+          } else {
+            mode = modeTok.text as "handle" | "value";
+          }
+        } else {
+          this.error(
+            'a JavaScript name in quotes or the face identifier handle or value — #[export("jsName")], #[export(handle)], #[export(value)]; the bare #[export] takes no parentheses',
+            this.peek().span,
+          );
           this.syncPastAttribute();
           return undefined;
         }
-        rename = unescapeStringLiteral(strTok.text);
-        renameSpan = strTok.span;
         this.expect("RParen", "')' closing the export name");
       }
       const rbracket = this.expect("RBracket", "']' closing the attribute");
@@ -691,6 +712,7 @@ class Parser {
         name: "",
         nameSpan: attrTok.span,
         ...(rename !== undefined ? { rename, renameSpan: renameSpan! } : {}),
+        ...(mode !== undefined ? { mode } : {}),
         span,
       };
     }

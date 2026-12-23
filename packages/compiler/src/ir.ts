@@ -564,6 +564,16 @@ export type IrInstr =
    * member never touches the others and never touches memory.
    */
   | { k: "groupSet"; dst: number; member: number; src: number; wasm: WasmVal }
+  /**
+   * Register a closure object with the module-side boundary registration
+   * table: the keep-alive the closures-out crossing performs before an
+   * extern call hands the host the callable (`__rho_closure_register(env)`,
+   * one strong reference into the table per crossing). The read is BORROWED
+   * — the caller keeps its own reference, the table's reference is the
+   * helper's own doing, and `rho_js_release` drops it when the host is done
+   * — so the RC passes see nothing: no dup, no drop, no ownership move.
+   */
+  | { k: "closureKeepAlive"; src: number }
   /** Bump-copy a heap local into a new owned slot (inserted by rc-insert). */
   | { k: "dup"; dst: number; src: number }
   /** Transfer a value into a user local (assignment); src consumed. */
@@ -712,6 +722,19 @@ export type IrInstr =
    * slots are untracked). The two flags never combine.
    */
   | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean; borrowArgs?: boolean;
+  /**
+   * The closures-out expansion of an EXTERN call: one entry per argument
+   * position whose declared parameter is an `fn` value (the wire's first
+   * word), carrying the boundary thunk's funcref-table slot for that
+   * parameter's signature. The emitter pushes `i32.const slot; local.get
+   * env` for such a position — the two i32 words the import row spells —
+   * instead of the one operand every other position pushes; the slot
+   * constant rides the table compaction's remap at emit time (the same map
+   * `allocClosure`'s stored slots read). Undefined for every other build
+   * (no fn-typed extern parameter in the signature): the field is absent
+   * and the bytes are exactly the plain shape's.
+   */
+      fnSlots?: (number | undefined)[];
   /**
    * The step-site marker of the instrumented build's debug hook
    * (`EmitOptions.debug === "full"`): the lowering inserts one zero-argument
@@ -1000,6 +1023,15 @@ export interface IrFunc {
    */
   exportName?: string;
   /**
+   * True on a handle-exported struct's method export (item 81's handle face):
+   * parameter 0 crosses as the boundary's HANDLE kind — the live pointer the
+   * host class holds across calls, forwarded by the glue's own instance
+   * check, never built from a plain object or copied. The export surface
+   * spells the section row's first edge from this mark, and the handle
+   * policy's presence reads it.
+   */
+  handleSelf?: boolean;
+  /**
    * The canonical-flat thunk's back-reference (canonical.ts): the name of
    * the heap-signature body whose surface this thunk carries. The export
    * section points its wasm entry at the thunk (the flat wire form), while
@@ -1281,6 +1313,14 @@ export interface IrModule {
    * Empty (or omitted) when the program has no function values.
    */
   table?: string[];
+  /**
+   * The boundary thunks' names (`bndry$<slot>` — the uniform `(env, argsPtr)
+   * -> i32` trampolines behind the fn-value kind): hoisted bodies no IR call
+   * names, kept only through this list (the reachability walk roots them;
+   * the table compaction keeps their slots). Absent when no fn value
+   * crossed to the host.
+   */
+  boundaryThunks?: string[];
   /** Concatenated UTF-8 bytes of all string literals (offsets are pool-relative). */
   stringPool: {
     bytes: number[];

@@ -317,6 +317,16 @@ export class Lowerer {
    */
   readonly variantCtorSlots = new Map<string, { slot: number; name: string }>();
   /**
+   * Invoke-spelling key -> funcref slot/name of the shared boundary thunk
+   * behind every closures-out crossing of that signature (`bndry$<slot>`):
+   * the uniform `(env, argsPtr) -> i32` trampoline `rho_invoke` dispatches
+   * through, one per distinct invoke spelling, whatever closure lands in
+   * the environment.
+   */
+  readonly boundaryThunkSlots = new Map<string, { slot: number; name: string }>();
+  /** The boundary thunks' names, in creation order (IrModule.boundaryThunks). */
+  readonly boundaryThunkNames: string[] = [];
+  /**
    * "(trait, concrete type)" -> vtable base slot and entry count. One vtable
    * per pair actually upcast in the program; every box of the pair stores the
    * same base and dispatches with base + method index.
@@ -658,6 +668,7 @@ export interface Lowerer {
   emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined, site?: number): void;
   emitFnRefAllocConsumed(info: FnValueInfo, dst: IrLocal | undefined): void;
   buildConsumedFnRefThunk(name: string, info: FnValueInfo): IrFunc;
+  boundaryThunkSlot(fnType: FnType): { slot: number; name: string };
   emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined, site?: number): void;
   emitCallIndirect(callee: IrLocal, args: number[], paramTypes: RhoType[], retType: RhoType, dst: IrLocal | undefined, slotBias?: any, span?: Span, borrowEnv?: boolean): void;
   borrowedRead(local: IrLocal, label: string): IrLocal | undefined;

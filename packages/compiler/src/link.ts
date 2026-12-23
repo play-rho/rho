@@ -73,6 +73,15 @@ export function structuralSpelling(value: RhoAbiValueType): string {
   switch (value.kind) {
     case "scalar":
       return `s(${value.name ?? ""})`;
+    case "fn":
+      return (
+        "f([" +
+        value.slots.map((s) => `${s.offset}=${structuralSpelling(s.value)}`).join(",") +
+        (value.result !== undefined
+          ? ` r@${value.resultOffset}=${structuralSpelling(value.result)}`
+          : "") +
+        "])"
+      );
     case "string":
       return "string";
     case "bytes":
@@ -125,6 +134,12 @@ export function structuralSpelling(value: RhoAbiValueType): string {
         value.elems.map((e) => `${e.offset}=${structuralSpelling(e.value)}`).join(",") +
         "]"
       );
+    case "handle":
+      // The handle position spells its REFERENT (the struct shape whole) —
+      // the wire word is the same pointer either face spells, and two
+      // modules that name one struct must agree on the signature hash
+      // whichever face they cross it by.
+      return `handle(${structuralSpelling(value.type)})`;
     case "type-ref":
       // A decoded surface materializes references whole; a hand-built tree
       // that still carries a leaf spells its node id — stable within one

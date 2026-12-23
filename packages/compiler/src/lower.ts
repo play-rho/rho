@@ -383,6 +383,7 @@ export function lowerModule(
     cells: check.ctx.cellDefs(),
     funcs,
     table: lowerer.table,
+    ...(lowerer.boundaryThunkNames.length > 0 ? { boundaryThunks: [...lowerer.boundaryThunkNames] } : {}),
     stringPool: {
       bytes: lowerer.poolBytes,
       entries: new Map(

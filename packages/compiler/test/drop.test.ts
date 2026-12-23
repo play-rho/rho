@@ -575,19 +575,26 @@ describe("drop hooks: the byte-identity law", () => {
   // widened hoist's header/receiver claims, a few hoisted-load setup
   // pairs around an otherwise unchanged walk; trivial, structs and weak
   // hold (no qualifying loop shape). Hash recomputed on the composite
-  // with that mover named. Item 130's half-array disposal branch then
-  // extended the shared walk by one tag compare-and-push
-  // (Array[f16]/Array[bf16] recycling at cap * 2), +85 on every module
-  // that carries the walk (structs 6699 → 6784, weak 5291 → 5379, strings
-  // 8858 → 8943; trivial carries no disposal walk and holds), the object
-  // size recovery's tag-10 range check widening to cover 10..11 as part
-  // of the same mover, hashes recomputed on the composite with that
-  // mover named. The kind's landing rides the ABI pair's fourth addition
-  // (1.4): the prologue's trailing u16 carries the new minor value in the
-  // same two bytes, the byte lengths unchanged, the four hashes
-  // re-captured beside the abi-1.3 freeze's.
+  // with that mover named. The handles landing's entry-context save-state
+  // init (the closures-out fn value's rho_invoke re-entry needs the saved
+  // stack pointer) then added +4 to every pin (1374 → 1378, 6699 → 6703,
+  // 5291 → 5295, 8858 → 8862): the entry wrapper's prologue carries the
+  // save-state store on every module, the same +4 on all four, hashes
+  // recomputed on the composite with that mover named. Item 130's
+  // half-array disposal branch then extended the shared walk by one tag
+  // compare-and-push (Array[f16]/Array[bf16] recycling at cap * 2), +85
+  // (weak +88) on every module that carries the walk (structs 6703 →
+  // 6788, weak 5295 → 5383, strings 8862 → 8947; trivial carries no
+  // disposal walk
+  // and holds), the object size recovery's tag-10 range check widening to
+  // cover 10..11 as part of the same mover, hashes recomputed on the
+  // composite with that mover named. The kind's landing rides the ABI
+  // pair's sixth addition (1.6, beside master's 1.4 `fn` and 1.5
+  // `handle` kinds): the prologue's trailing u16 carries the new minor
+  // value in the same two bytes, the byte lengths unchanged, the four
+  // hashes re-captured beside the abi-1.3 freeze's.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "5bec10dd1ead2451c66205b6daa81e787d11c95584d3784d56d031470b386feb" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "3933e3ebf32bb2c29eb9aabcac2c07dc9a20948068e3181d3335c07008e5eea6" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -604,7 +611,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6784, sha256: "a1512f84cb04084c1648a3afae8073dca0a55e496e54b2132d56e7701bdc66d4" },
+`, bytes: 6788, sha256: "1a4636c9c555e3d8b16e41f8d14465c676e242a6386f1d4a1cc58b18065c6b94" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -614,7 +621,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5379, sha256: "e75ccbcb6d4823961cc637e87fbc4bf03a9cd3680348d9de6670224b1523a747" },
+`, bytes: 5383, sha256: "70ead5dccb5bbebfbbd7a09a011f91b8fbf6c64b3984703a3a6ba477ecf45b78" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -632,7 +639,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8943, sha256: "2b2f86b7ed40ee667478f4385ce947e4495e7e370ce0b42087427450480260c8" },
+`, bytes: 8947, sha256: "82bc8040565ac69fcafacbe127cdcc03876eec24c11d1f006d2936ca9f71eee1" },
   ];
 
   for (const pin of PINS) {

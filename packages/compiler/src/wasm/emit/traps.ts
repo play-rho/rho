@@ -3,10 +3,10 @@
 import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { FN_RHO_TRAP } from "./ordinals.js";
-import { GLOBAL_LIVE_OBJECTS, GLOBAL_TRAP_OFFSET } from "./layout.js";
+import { BOUNDARY_SAVE_DEPTH, GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES, GLOBAL_TRAP_OFFSET } from "./layout.js";
 import { IrInstr, PANIC_HOOK_FN, PANIC_HOOK_IN, TRAP_ENTRY_LIVE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
 import { encodeLocals } from "./typetable.js";
-import { rt, smSiteMark } from "./state.js";
+import { boundaryRegionEmit, rt, smSiteMark, stackEmit } from "./state.js";
 
 /**
  * Emit `__rho_trap(kind: i32, index: i32, length: i32, offset: i32, msgPtr:
@@ -52,6 +52,20 @@ export function emitRhoTrapBody(resolve: (name: string) => number, fireName: str
   const hook = fireName !== "";
   const w = new ByteWriter();
   w.raw(encodeLocals([]));
+  if (stackEmit.on) {
+    // The trap path's budget reset (the nested-entry law's third leg): the
+    // trap unwinds the whole wasm stack — no return path will ever
+    // discharge the charged frames or restore the save stack — so the
+    // helper zeroes both before the engine unwinds, and the next entry
+    // finds exactly the clean state the pre-slice law's reset assumed. The
+    // trap-entry-live word is deliberately NOT touched: it holds the
+    // trapped call's own baseline, which `__rho_trap_leaked` reads after
+    // the trap.
+    w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+    if (boundaryRegionEmit >= 0) {
+      w.byte(OP_I32_CONST).s32(boundaryRegionEmit + BOUNDARY_SAVE_DEPTH).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    }
+  }
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 4).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 8).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 12).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(0);

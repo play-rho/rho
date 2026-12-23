@@ -3,7 +3,7 @@
 import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_THROW, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_EXTEND8_S, OP_I32_EXTEND16_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_RETURN_CALL_INDIRECT, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_NEG, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, SUB_I8X16_SHUFFLE, SUB_V128_BITSELECT, SUB_V128_CONST, binOpOpcode, loadOp, simdBinOpEnc, simdLaneOpEnc, simdSplatEnc, simdUnOpEnc, storeOp } from "./ops.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
 import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, flattenWasmResults, groupTypeMembers, inlineEnumSlotSpan, isInlineEnum, isWeak } from "../../types.js";
-import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
+import { FN_CLOSURE_REGISTER, FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
 import { INVERT_CMP } from "./plan-chain.js";
@@ -1372,6 +1372,18 @@ return class extends Base {
         return;
       }
 
+      case "closureKeepAlive": {
+        // The closures-out crossing's keep-alive: one registration of the
+        // closure object into the module-side table (the helper dups inside
+        // its own body — the RC passes see a borrowed read, no traffic
+        // here). `rho_js_release` drops the row when the host is done.
+        const loc = this.wIdx(instr.src);
+        if (loc === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_CALL).u32(rt(FN_CLOSURE_REGISTER));
+        return;
+      }
+
       case "drop": {
         const loc = this.wIdx(instr.local);
         if (loc === undefined) return;
@@ -1506,6 +1518,18 @@ return class extends Base {
         for (let i = 0; i < instr.args.length; i++) {
           const idx = this.wIdx(instr.args[i]!);
           if (idx === undefined || idx === foldArg) continue;
+          // An fn-typed parameter of an extern crosses as TWO words: the
+          // boundary thunk's table slot (a constant, remapped through the
+          // table compaction like every stored slot) and the closure object
+          // pointer. The keep-alive instruction the lowering emitted just
+          // before this call already registered the object; the import's
+          // flattened signature reads (slot, env) in this order.
+          const fnSlot = instr.fnSlots?.[i];
+          if (fnSlot !== undefined) {
+            w.byte(OP_I32_CONST).s32(this.slotRemap?.get(fnSlot) ?? fnSlot);
+            w.byte(OP_LOCAL_GET).u32(idx);
+            continue;
+          }
           // A const-at-use argument emits its constant's bytes (the planner
           // only pairs arguments whose case emits them verbatim — no
           // argConv conversion rides).

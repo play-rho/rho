@@ -127,7 +127,7 @@ describe("the rho_abi load gate", () => {
       }
       throw new Error("no section");
     })();
-    bumped[start + 2] = RHO_ABI_MINOR + 1; // the abiMinor low byte: a value above this reader's
+    bumped[start + 2] = RHO_ABI_MINOR + 1; // the abiMinor low byte: one past this runtime's own
     assert.deepEqual(readRhoAbiVersion(bumped), { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR + 1 });
   });
 

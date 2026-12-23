@@ -17,9 +17,10 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import { fnv1a64Hex, structuralSpelling } from "../../link.js";
+import { boundaryRegionEmit } from "./state.js";
 import type { EmitOptions } from "./options.js";
 
 /**
@@ -280,8 +281,16 @@ export function emitAbiSection(input: AbiSectionInput): void {
         readonly tag: number;
         readonly elems: readonly { readonly offset: number; readonly edge: EdgeSpelling }[];
       }
+    | { readonly t: "handle"; readonly id: number }
     | { readonly t: "single"; readonly kind: "array-ref" | "set"; readonly elem: EdgeSpelling }
-    | { readonly t: "pair"; readonly key: EdgeSpelling; readonly value: EdgeSpelling };
+    | { readonly t: "pair"; readonly key: EdgeSpelling; readonly value: EdgeSpelling }
+    | {
+        readonly t: "fn";
+        readonly area: number;
+        readonly slots: readonly { readonly offset: number; readonly edge: EdgeSpelling }[];
+        readonly result?: EdgeSpelling;
+        readonly resultOffset?: number;
+      };
 
   const internEdge = (value: RhoAbiValueType): EdgeSpelling => {
     if (
@@ -305,6 +314,26 @@ export function emitAbiSection(input: AbiSectionInput): void {
     if (value.kind === "array-ref") return { t: "single", kind: "array-ref", elem: internEdge(value.elem) };
     if (value.kind === "map") return { t: "pair", key: internEdge(value.key), value: internEdge(value.value) };
     if (value.kind === "set") return { t: "single", kind: "set", elem: internEdge(value.elem) };
+    if (value.kind === "fn") {
+      return {
+        t: "fn",
+        area: boundaryRegionEmit >= 0 ? boundaryRegionEmit : value.area,
+        slots: value.slots.map((s) => ({ offset: s.offset, edge: internEdge(s.value) })),
+        ...(value.result !== undefined
+          ? { result: internEdge(value.result), resultOffset: value.resultOffset }
+          : {}),
+      };
+    }
+    if (value.kind === "handle") {
+      // The handle edge's wire payload is the referenced node's id alone
+      // (byte 21, then the u32 — the type-ref's payload spelling): the
+      // inner value is always a composite whose node the pool carries.
+      const inner = internEdge(value.type);
+      if (inner.t !== "ref") {
+        throw new Error(`internal: a handle edge's inner value interned as ${inner.t}, not a pool reference`);
+      }
+      return { t: "handle", id: inner.id };
+    }
     return { t: "plain", kind: value.kind };
   };
 
@@ -325,10 +354,19 @@ export function emitAbiSection(input: AbiSectionInput): void {
           spelling.elems.map((e) => `${e.offset}=${edgeText(e.edge)}`).join(",") +
           "]"
         );
+      case "handle":
+        return `handle(ref(${spelling.id}))`;
       case "single":
         return `${spelling.kind}(${edgeText(spelling.elem)})`;
       case "pair":
         return `map(${edgeText(spelling.key)}=${edgeText(spelling.value)})`;
+      case "fn":
+        return (
+          `fn @${spelling.area} [` +
+          spelling.slots.map((s) => `${s.offset}=${edgeText(s.edge)}`).join(",") +
+          (spelling.result !== undefined ? ` r@${spelling.resultOffset}=${edgeText(spelling.result)}` : "") +
+          "]"
+        );
     }
   };
 
@@ -354,6 +392,9 @@ export function emitAbiSection(input: AbiSectionInput): void {
           writeEdge(out, e.edge);
         }
         return;
+      case "handle":
+        out.byte(ABI_VALUE_KIND_CODES.handle).u32(spelling.id);
+        return;
       case "single":
         out.byte(ABI_VALUE_KIND_CODES[spelling.kind]);
         writeEdge(out, spelling.elem);
@@ -362,6 +403,20 @@ export function emitAbiSection(input: AbiSectionInput): void {
         out.byte(ABI_VALUE_KIND_CODES.map);
         writeEdge(out, spelling.key);
         writeEdge(out, spelling.value);
+        return;
+      case "fn":
+        out.byte(ABI_VALUE_KIND_CODES.fn).u32(spelling.area).u32(spelling.slots.length);
+        for (const s of spelling.slots) {
+          out.u32(s.offset);
+          writeEdge(out, s.edge);
+        }
+        if (spelling.result !== undefined) {
+          out.byte(1);
+          writeEdge(out, spelling.result);
+          out.u32(spelling.resultOffset!);
+        } else {
+          out.byte(0);
+        }
         return;
     }
   };
@@ -449,6 +504,16 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // functions the loader MAY bind through the `rho_optional` table, and a
   // reduced host is a supported shape, not a load failure.
   if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
+  // The closures-out crossing states its own policy (the source spelled it
+  // — no manifest knob): the boundary carries an `fn` value, so the module
+  // carries the invoke door, the release door and the registration table
+  // (see FN_VALUES_POLICY).
+  if (keptExterns.some((fn) => fn.params.some((p) => p.type.kind === "fn"))) policies.push(FN_VALUES_POLICY);
+  // The handle face states its own policy (the source spelled it — no
+  // manifest knob): the boundary carries the handle kind, so the module
+  // exports the `rho_release` door and the method table rides the
+  // exported-type rows (see HANDLES_POLICY).
+  if (exportedTypes.some((t) => t.kind === "struct" && t.exportHandle === true)) policies.push(HANDLES_POLICY);
   // The spelled target states its own policy: the target the cfg(target(…))
   // arms were selected against, read off the section (`target-browser`). The
   // default target records nothing — a build that names no [host].target
@@ -496,10 +561,28 @@ export function emitAbiSection(input: AbiSectionInput): void {
 
   // 5 exported types: the `#[export]`-annotated types as pool node ids — a
   // host constructs an annotated type through `rho_abi_alloc_obj` even when
-  // no export's signature mentions it.
+  // no export's signature mentions it. Each row carries its FACE byte and,
+  // for the handle face (item 81), the method table: the `pub` inherent
+  // methods the boundary exports, each naming the wasm export whose
+  // signature row spells the method whole (`Decoder.decode`) — the class's
+  // members, in declaration order.
+  const handleMethodNames = (t: StructDef | EnumDef): string[] =>
+    keptFuncs
+      .filter((f) => f.handleSelf === true && f.exportName !== undefined && f.exportName.startsWith(`${t.name}.`))
+      .map((f) => f.exportName!.slice(t.name.length + 1));
   const exportedTypesRecord = new ByteWriter();
   exportedTypesRecord.u32(exportedTypeIds.length);
-  for (const id of exportedTypeIds) exportedTypesRecord.u32(id);
+  exportedTypes.forEach((t, i) => {
+    exportedTypesRecord.u32(exportedTypeIds[i]!);
+    if (t.kind === "struct" && t.exportHandle === true) {
+      exportedTypesRecord.byte(1);
+      const methods = handleMethodNames(t);
+      exportedTypesRecord.u32(methods.length);
+      for (const m of methods) exportedTypesRecord.name(m);
+    } else {
+      exportedTypesRecord.byte(0);
+    }
+  });
   emitRecord(ABI_RECORD.exportedTypes, exportedTypesRecord);
 
   // 6 exports: the export section's order, plumbing entries included. Each

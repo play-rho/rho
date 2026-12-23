@@ -8,12 +8,14 @@ import {
   FnSignature,
   PrimType,
   RhoType,
+  StructType,
   isFixArray,
   isSlice,
   isValueStruct,
   typeName,
   typesEqual,
 } from "../types.js";
+import { exportSignatureDiagnostics } from "./signatures.js";
 import { CAST_TARGETS } from "./records.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -480,6 +482,17 @@ return class extends Base {
     });
   }
 
+  /**
+   * True when `tName` names a root-module struct whose export face is the
+   * HANDLE face (`#[export(handle)]`, or the explicit mode's default for a
+   * struct with `pub` inherent methods): its instances cross as live handles
+   * and its `pub` inherent methods are the host class's methods.
+   */
+  isHandleExportedStruct(tName: string): boolean {
+    const t = this.ctx.lookup(tName);
+    return t !== undefined && t.kind === "struct" && (t as StructType).def.exportHandle === true;
+  }
+
   collectImplDecl(decl: ImplDecl): void {
     // `impl From[E] for F`: the conversion surface — `?` consults the pair,
     // and `s as F` converts through the same impl. It shares the impl
@@ -817,6 +830,46 @@ return class extends Base {
       };
       if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
       if (traitDecl !== undefined) sig.traitName = traitDecl.name;
+      // The handle face (item 81): a handle-exported struct's `pub` inherent
+      // methods join the boundary as the host class's methods — the wasm
+      // export under the dotted name (`Decoder.decode`), the receiver riding
+      // the borrowed convention (the module's live-handle side holds the
+      // strong reference; the method borrows it for the turn). A trait impl's
+      // methods implement their contract and never cross; an imported
+      // module's surface is that module's own (a program build never
+      // re-exports it). The face's own `dispose` member is reserved — one
+      // JavaScript name, one meaning (E0226).
+      if (
+        traitDecl === undefined &&
+        moduleOfName(tName) === "" &&
+        method.isPub === true &&
+        this.isHandleExportedStruct(tName)
+      ) {
+        // The class's member namespace: the face's own `dispose` and a field
+        // of the same name (the class spells the fields as accessors) each
+        // take one JavaScript name — a method spelled the same refuses
+        // (E0226's one-name law).
+        const fieldCollision =
+          targetType.kind === "struct" && targetType.def.fields.some((f) => f.name === method.name);
+        if (method.name === "dispose") {
+          this.error(
+            `method 'dispose' on '${tName}' collides with the handle face's own member — #[export] marks '${tName}' as a handle export, and the host class's dispose() (and [Symbol.dispose]) is the release the face installs; rename the method`,
+            method.nameSpan,
+            "E0226",
+          );
+        } else if (fieldCollision) {
+          this.error(
+            `method '${method.name}' on '${tName}' collides with the struct's own field — the handle face's class spells the fields as accessors and the \`pub\` methods as members, and one JavaScript name carries one member; rename the method or the field`,
+            method.nameSpan,
+            "E0226",
+          );
+        } else {
+          exportSignatureDiagnostics(this, `${tName}.${method.name}`, method.nameSpan, params, returnType);
+          sig.isExport = true;
+          sig.exportName = `${tName}.${method.name}`;
+          sig.boundarySelf = true;
+        }
+      }
       this.functions.set(mangled, sig);
       this.fnDecls.set(mangled, method);
       this.fnOrder.push(mangled);

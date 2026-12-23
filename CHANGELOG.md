@@ -8,6 +8,76 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the language server's degrade laws** (item 120) — a document the
+  server cannot analyze degrades by law instead of half-serving. The
+  size law: a document above `rho.analysis.maxDocumentBytes` (default
+  1 MiB) skips analysis with the single W0214 too-large diagnostic (the
+  W02 block's next slot, the language server's phase, family
+  'oversized document'; docs/errors.md, the spec's Diagnostics section
+  and the site's spec page carry the row) and its imported-file
+  publishes go dark. The failure law: a failed analysis — an inline
+  throw, a worker's failed message, or a budget firing — publishes an
+  EMPTY panel for the current text (never the previous text's
+  diagnostics) and clears the imported publishers; the same clear rides
+  didClose. The budgets: `analysisTimeoutMs` (30 s default) arms per
+  worker post — a run hung past it terminates the worker thread, takes
+  the failure shape for that document and never re-runs inline;
+  `requestTimeoutMs` (10 s) answers a deferred request
+  `RequestCancelled` naming the timeout; `0` disables either. The
+  degraded latch: three consecutive analysis failures latch the mode,
+  `rho/degradedState` announces every transition (first at initialized,
+  beside the startup self-check's identity verdict — the build hashes
+  the compiler tree the artifact was built against, the server re-hashes
+  the compiler it resolved and a mismatch is a quiet warning naming both
+  hashes), and a completed fresh analysis recovers and says so; the
+  extension renders the notification in a second status-bar item
+  (priority 89, hidden while healthy, the click the restart command) and
+  the handshake forwards the `rho.analysis.*` budgets beside
+  `rho.inlay/lint/format` (the push sections carry the namespace). The
+  document's base text is the live layer — the exact text of the last
+  didOpen/didChange, what the client edited against — with the analyzed
+  state only the fallback, so an analysis that failed at didOpen still
+  serves the next didChange. The deterministic fault seam
+  (`failNextAnalysesFor`) drives the laws' suite, and the stdio wire
+  test carries the two initialized announcements and the single-skip
+  size law end to end.
+
+- **handles: rho objects living in JavaScript** (item 81) — a
+  `#[export]`-annotated struct with `pub` inherent `self` methods takes
+  the handle face (spelled `#[export(handle)]`; `#[export(value)]` keeps
+  the plain by-value crossing, and an enum or a value struct refuses the
+  face — no pointer exists to hold, E0225): its instances cross the web
+  boundary as live pointers a generated JavaScript class holds.
+  `Decoder.new({ ... })` constructs, the type's `pub` methods are the
+  class's members — exported under the dotted names (`Decoder.scale`)
+  with the receiver riding the new handle VALUE kind, code 21 at ABI
+  minor 1.5 (a type's own `self` is the one position a shape cycle may
+  close, the DAG law's carve-out) — and the fields read and write
+  through accessors. `dispose()` / `[Symbol.dispose]` release exactly
+  once through the module's `rho_release` door (the handle surface's
+  name for the same one-strong drop `rho_abi_free` serves), a
+  `FinalizationRegistry` is the fallback for an instance the host drops
+  undisposed, and the `__rho_live_objects` count returns to zero either
+  way; a use after dispose refuses with a `TypeError` naming the member
+  and the law — the module never sees the call; a handle crossing back
+  as a parameter is checked against the held instance AND the expected
+  shape; and the value view survives the face (`Decoder.fromValue(obj)`
+  builds a live instance from the plain shape — one class, both
+  spellings). The `.d.ts` spells the class whole (the statics, the
+  members, `dispose(): void; [Symbol.dispose](): void`), and a TS
+  `using` block type-checks against it. The face's members share the
+  class's namespace, so `dispose` is reserved and a method spelling a
+  field's name refuses (E0226 — the same one-JavaScript-name law a
+  rename collision runs), and an `fn`-typed parameter on a face method
+  refuses at the position law (E0249 — the callable is the extern
+  side's kind alone; its invoke set is E0250's; both codes allocated
+  fresh after master's E0246–E0248 throws-extern families took the
+  numbers the lane first held — a code is never reused). The capability
+  list records `handles`, the section's exported-type rows carry the
+  face byte and the method table, the boundary fuzzer takes the handle
+  kind into its batteries, the browser contract drives the face's glue
+  in Chrome, and spec/abi.md's chapters 2, 5 and 7 spell the law.
+
 - **packed structs, their zero-copy views, and the 16-bit float storage
   types** (item 130) — `#[repr(packed)] struct Vertex { x: f32, y: f32,
   u: u16, v: u16 }` is a value type whose layout is the compiler's
@@ -16,14 +86,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   little-endian; the eligibility law tightens the value struct's (a field
   is a scalar, a fixed array over packed-legal elements, or another packed
   struct — E0214 names each refusal), and `sizeOf` / `alignOf` /
-  `offsetOf` fold at the call for every type (a refused shape is E0249,
+  `offsetOf` fold at the call for every type (a refused shape is E0251,
   the layout family's own code). `Array[Vertex]` stores its elements
   inline and tightly (the stride is the packed size) and crosses to the
   host as ONE `Uint8Array` of `len * size` bytes equal to the
   field-by-field encoding — an `Array[Vertex]` of 1,000 entries hands the
   host one 12,000-byte view with no serialization, through the new
-  `array-packed` boundary kind (the ABI pair rides 1.3 → 1.4, the
-  alphabet's second growth; the kind crosses OUT of a module only).
+  `array-packed` boundary kind (the ABI pair rides 1.5 → 1.6 —
+  master's `fn` and `handle` kinds took edges 20 and 21 while this lane
+  was in flight, so the kind lands at edge 22; the kind crosses OUT of a
+  module only).
   `Vertex.view(bytes, byteOffset)` is the zero-copy view: field reads and
   writes at the compile-time offsets, bounds-checked at creation, the
   `Bytes` binding moved-and-silenced under the slices' law. `f16` and
@@ -47,10 +119,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   layouts record names the packed form (the type pool's struct record
   spells the packed byte offsets; the flat wire's crossing re-lays them
   to the object form past the header). The law lives in
-  `spec/reference/types.md` (the packed section), `spec/abi.md` (the 1.4
-  addition, the edge table's kind 20, the packed layout law and the
+  `spec/reference/types.md` (the packed section), `spec/abi.md` (the 1.6
+  addition, the edge table's kind 22, the packed layout law and the
   half-packed tag in chapter 4, the boundary table's row in chapter 5)
-  and the site's spec page renders it.
 - **the type registry: cross-module type identity resolves at
   instantiation** (item 52 phase 5's slice, over the link item 125's
   slices landed) — a core provider build exports

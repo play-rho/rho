@@ -29,11 +29,11 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0249 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0250` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0251 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families (allocated on master — the double wrap, the optional dispatch and the unit return; the rows land here with the merge), E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0252` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0214` |
+| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic); append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0215` |
 
 ## The codes
 
@@ -2002,9 +2002,71 @@ main.rho:1:24: error[E0248]: extern 'ping' returns unit — the 'throws' mark wr
 
 <a id="E0249"></a>
 
-### E0249 — layout-constant-shape
+### E0249 — fn-value-position
 
-`E0249` · type checker · the layout constants (sizeOf / alignOf / offsetOf)
+`E0249` · type checker · the fn-value boundary
+
+an `fn` value at a host-boundary position that cannot carry one: an export's parameter or result. An fn value crosses OUT to the host only as an extern declaration's parameter
+
+**Cause.** a closure that crosses to the host is retained by the module's registration table and invoked through the `rho_invoke` specification export — a door only the extern (import) side spells today; an export's surface has no fn-value door yet, so a signature position there cannot carry one
+
+**Fix.** hand the closure to the host through a declared extern (`extern "env" fn onEvent(cb: (i32) -> unit);`) instead of an export, or change the export's signature to a boundary kind
+
+**Example message.**
+
+```text
+exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+extern "env" fn fire(cb: (i32) -> unit);
+pub fn make() -> (i32) -> unit {
+  fn(cb: i32) -> unit {}
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:8: error[E0249]: exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+```
+
+<a id="E0250"></a>
+
+### E0250 — fn-invoke-set
+
+`E0250` · type checker · the fn invoke set
+
+a member of an `fn` parameter's signature is outside the invoke set, or the packed signature passes the invoke area: an fn value's parameters and result carry the boundary scalars, string, Bytes and Array[byte] only, packed within 512 bytes
+
+**Cause.** a closure the host calls runs through `rho_invoke`, which reads its arguments from the module's fixed invoke area — the kinds a host builds and reads through `rho_abi_alloc` alone (the scalars, string, Bytes, Array[byte]); a composite, a collection, a typed scalar array, a nested fn value, or a signature too wide to pack has no invoke-area spelling
+
+**Fix.** keep the callback's parameters and result to the invoke set (the scalars, string, Bytes, Array[byte]), or carry the richer shape in the closure's captures instead of its signature
+
+**Example message.**
+
+```text
+extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct Point { x: i32, y: i32 }
+extern "env" fn fire(cb: (Point) -> i32);
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:22: error[E0250]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+```
+
+<a id="E0251"></a>
+
+### E0251 — layout-constant-shape
+
+`E0251` · type checker · the layout constants (sizeOf / alignOf / offsetOf)
 
 a sizeOf, alignOf or offsetOf call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an offsetOf whose field name is not a string literal
 
@@ -2026,7 +2088,7 @@ fn main() -> i32 { println(offsetOf(V, x)); 0 }
 ```
 
 ```text
-main.rho:2:28: error[E0249]: 'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
+main.rho:2:28: error[E0251]: 'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
 ```
 
 <a id="E0900"></a>
@@ -2466,3 +2528,23 @@ fn main() -> i32 { RELEASE }
 ```text
 main.rho:1:1: warning[W0213]: build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override
 ```
+
+<a id="W0214"></a>
+
+### W0214 — document-too-large
+
+`W0214` · language server · oversized document
+
+an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result
+
+**Cause.** the open buffer's text exceeds `rho.analysis.maxDocumentBytes` (1 MiB by default) — analyzing it would dominate every keystroke, so the analysis is skipped whole: no hover tables, no project check, no lints for that text
+
+**Fix.** split the document into modules, or raise the budget (`rho.analysis.maxDocumentBytes`, 0 disables the skip) and let the server analyze it
+
+**Example message.**
+
+```text
+this document is too large to analyze (1572864 bytes; the limit is 1048576) — the language server skips it rather than serve a half-answer
+```
+
+**Reproducer.** none — W0214 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.

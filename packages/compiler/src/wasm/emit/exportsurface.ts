@@ -36,6 +36,10 @@ export interface ExportSurfaceInput {
   hasObjBoundary: boolean;
   /** A map or set crosses some signature: the two table doors export. */
   hasTableBoundary: boolean;
+  /** An `fn` value crosses some signature: `rho_invoke` and `rho_js_release` export. */
+  hasFnBoundary: boolean;
+  /** The handle face is present (a method export or a handle-kind crossing): `rho_release` exports. */
+  hasHandleBoundary: boolean;
   /** The collector build: `rho_gc_collect` exports. */
   gcCollectEmit: boolean;
   /** The heap-reset build: `rho_abi_reset` exports. */
@@ -252,6 +256,51 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       },
     });
   }
+  // The closures-out slice's two specification exports, present exactly
+  // when a signature carries an `fn` value: `rho_invoke(slot, env) -> i32`,
+  // the one dispatch every host-held callable enters (the boundary thunk's
+  // table slot and the environment pointer the fn-kind record crossed as),
+  // and `rho_js_release(env) -> i32`, the release that drops one
+  // registration from the module-side table (the callable's keep-alive) and
+  // answers the remaining entries. Both join the frozen specification-names
+  // list at spec/abi.md chapter 7.
+  if (input.hasFnBoundary) {
+    exports.push({
+      name: "rho_invoke",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_invoke")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+    exports.push({
+      name: "rho_js_release",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_js_release")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }],
+        paramNames: [""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+  }
+  // The handle face's one-release door (item 81), present exactly when the
+  // face is: `rho_release(ptr)` is the handle surface's name for the same
+  // drop `rho_abi_free` serves — one call, exactly once, the host class's
+  // `dispose()` / `[Symbol.dispose]()` / finalizer's spelling. The body is
+  // the runtime's own `rho_drop` under the second name (the boundary free's
+  // alias, like `rho_abi_free` itself); the section records it like any
+  // specification export.
+  if (input.hasHandleBoundary) {
+    exports.push({
+      name: "rho_release",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_drop")!,
+      sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
+    });
+  }
   // The gc builds' two exports: `rho_gc_collect` (Bacon–Rajan over the
   // registry, answering the cycles freed) and `rho_abi_reset` (drop
   // everything, rewind the allocator, answer the objects dropped). The
@@ -381,8 +430,15 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
     // parameters are user declarations, so each carries its identifier. A
     // trailing default rides its folded constant value (ABI v4): the
     // generated glue fills an omitted JS argument with it.
+    // The handle face's receiver (item 81): parameter 0 spells the HANDLE
+    // kind — the live pointer the host class holds, forwarded never built —
+    // wrapping the struct shape the value face spells.
+    const handleSelf = boundary.handleSelf === true;
     const sig: ExportSig = {
-      params: boundary.params.map((p) => boundaryAbiValue(p.type)!),
+      params: boundary.params.map((p, i) => {
+        const value = boundaryAbiValue(p.type)!;
+        return handleSelf && i === 0 ? { kind: "handle" as const, type: value } : value;
+      }),
       paramNames: boundary.params.map((p) => p.name ?? ""),
       ...(boundary.paramDefaults !== undefined ? { paramDefaults: boundary.paramDefaults } : {}),
       // The variadic marker rides the boundary signature too: the body is
