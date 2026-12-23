@@ -299,24 +299,24 @@
    }
   },
   "after": {
-   "provenance": "dist on lane-perfopts2's ByteWriter rewrite vs the committed baseline copy",
+   "provenance": "dist at the lane's merged tip (master 4f5e07df1 merged; lane commit series 906755f31+) vs the committed baseline copy \u2014 the pre-merge after run (load 182-132) read the same verdicts: identity x4, widekept wall min 25.8 vs 0.9 ms, cap 73 vs 31 MB",
    "machine": {
-    "takenAt": "2026-12-23T20:40:22.392Z",
-    "stage": "after",
+    "takenAt": "2026-12-23T20:45:10.276Z",
+    "stage": "after-merged",
     "node": "v26.15.0",
     "platform": "darwin arm64",
     "cpuModel": "Apple M4 Pro",
     "cores": 12,
     "calibration": {
      "verdict": "healthy",
-     "observedMs": 8.042374999999993,
+     "observedMs": 7.979416999999984,
      "referenceMs": 8,
-     "ratio": 1.005296874999999
+     "ratio": 0.997427124999998
     },
-    "loadavg1mStart": 182.40771484375,
+    "loadavg1mStart": 13.236328125,
     "wallRounds": 21,
     "note": "the walls are interleaved min/p50 over alternating rounds (baseline then dist each round); only ratios and deltas are the verdict when the machine carries parallel jobs \u2014 the counters and the heap-cap bisection are the load-independent channels",
-    "loadavg1mEnd": 132.06005859375
+    "loadavg1mEnd": 18.75341796875
    },
    "cases": {
     "small": {
@@ -350,17 +350,17 @@
      },
      "wall": {
       "rounds": 21,
-      "baselineMinMs": 0.303333000000066,
-      "baselineP50Ms": 0.3435419999999567,
-      "afterMinMs": 0.04637499999989814,
-      "afterP50Ms": 0.06083300000000236,
-      "firstRoundBaselineMs": 2.929916999999989,
-      "firstRoundAfterMs": 1.1749580000000037
+      "baselineMinMs": 0.28333299999999895,
+      "baselineP50Ms": 0.3372919999999908,
+      "afterMinMs": 0.042833000000001675,
+      "afterP50Ms": 0.06154200000000287,
+      "firstRoundBaselineMs": 1.7775409999999852,
+      "firstRoundAfterMs": 0.6650840000000073
      },
      "heapCap": {
       "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
-      "baseline": 27,
-      "after": 27
+      "baseline": 28,
+      "after": 30
      }
     },
     "forty": {
@@ -394,17 +394,17 @@
      },
      "wall": {
       "rounds": 21,
-      "baselineMinMs": 0.2107080000005226,
-      "baselineP50Ms": 0.23812499999985448,
-      "afterMinMs": 0.09679099999993923,
-      "afterP50Ms": 0.1097909999989497,
-      "firstRoundBaselineMs": 0.3980839999985619,
-      "firstRoundAfterMs": 0.22879199999988487
+      "baselineMinMs": 0.20795799999996234,
+      "baselineP50Ms": 0.22545799999988958,
+      "afterMinMs": 0.09600000000045839,
+      "afterP50Ms": 0.10737500000050204,
+      "firstRoundBaselineMs": 0.40216700000019046,
+      "firstRoundAfterMs": 0.17312500000025466
      },
      "heapCap": {
       "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
-      "baseline": 28,
-      "after": 31
+      "baseline": 29,
+      "after": 30
      }
     },
     "wide": {
@@ -438,16 +438,16 @@
      },
      "wall": {
       "rounds": 21,
-      "baselineMinMs": 0.7671250000021246,
-      "baselineP50Ms": 0.868624999999156,
-      "afterMinMs": 0.4404580000009446,
-      "afterP50Ms": 0.48712499999965075,
-      "firstRoundBaselineMs": 1.1592500000006112,
-      "firstRoundAfterMs": 0.7510409999995318
+      "baselineMinMs": 0.9045420000002196,
+      "baselineP50Ms": 0.9520410000004631,
+      "afterMinMs": 0.5025409999998374,
+      "afterP50Ms": 0.6080000000001746,
+      "firstRoundBaselineMs": 1.4069579999995767,
+      "firstRoundAfterMs": 0.8656659999996918
      },
      "heapCap": {
       "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
-      "baseline": 30,
+      "baseline": 31,
       "after": 32
      }
     },
@@ -562,17 +562,17 @@
      },
      "wall": {
       "rounds": 21,
-      "baselineMinMs": 25.843791999999667,
-      "baselineP50Ms": 37.71125000000029,
-      "afterMinMs": 0.8511670000007143,
-      "afterP50Ms": 0.963833000001614,
-      "firstRoundBaselineMs": 68.55612499999916,
-      "firstRoundAfterMs": 1.1702909999985422
+      "baselineMinMs": 25.270792000002984,
+      "baselineP50Ms": 36.28229200000351,
+      "afterMinMs": 0.8985419999989972,
+      "afterP50Ms": 1.0859590000000026,
+      "firstRoundBaselineMs": 80.66733399999794,
+      "firstRoundAfterMs": 1.5510829999984708
      },
      "heapCap": {
       "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
-      "baseline": 71,
-      "after": 31
+      "baseline": 73,
+      "after": 32
      }
     }
    }
@@ -612,7 +612,7 @@
    "nodeFloorMB": "the small/forty cases' caps (27-31) are the node floor holding the module bytes and the result copy; the prune's own transient reads as the delta above it",
    "widekept": {
     "before": 73,
-    "after": 31
+    "after": 32
    },
    "reading": "the widekept transient fell from ~45 MB above the floor (~17x the 2.63 MB module \u2014 the number[] slots plus the final copy) to within the floor's ~2-4 MB bisection noise (writer doubling capacity plus the result copy)",
    "bisectionNoise": "the same-implementation before stage measured 73 vs 73 MB on widekept but 27-29 vs 31-32 on the floor-sized cases: GC timing near a cap is +/-2-3 MB; the widekept delta is an order above that noise"
@@ -621,8 +621,8 @@
    "channel": "interleaved min-of-21 alternating rounds (baseline copy then dist, same process); ratios are the verdict, the load and calibration named per stage",
    "widekept": {
     "beforeStageMinMs": 53.0594590000037,
-    "afterStageMinMs": 0.8511670000007143,
-    "ratio": 62.3
+    "afterStageMinMs": 0.8985419999989972,
+    "ratio": 59.1
    },
    "sameCodeNoiseBand": {
     "note": "the before stage ran master's implementation on BOTH sides \u2014 its base-vs-after spread is the machine's noise band for this workload",
@@ -632,7 +632,7 @@
    },
    "pruneHeavyWide": {
     "beforeMinMs": 0.7868330000001151,
-    "afterMinMs": 0.4404580000009446
+    "afterMinMs": 0.5025409999998374
    }
   }
  },

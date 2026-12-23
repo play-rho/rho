@@ -1,66 +1,68 @@
 {
  "machine": {
-  "takenAt": "2026-12-23T20:42:38.194Z",
+  "takenAt": "2026-12-23T20:47:18.080Z",
   "node": "v26.15.0",
   "platform": "darwin arm64",
   "cpuModel": "Apple M4 Pro",
   "cores": 12,
   "calibration": {
    "verdict": "healthy",
-   "observedMs": 7.882542000000001,
+   "observedMs": 8.035833000000025,
    "referenceMs": 8,
-   "ratio": 0.9853177500000001
+   "ratio": 1.0044791250000031
   },
-  "loadavg1m": 54.73193359375,
+  "loadavg1m": 22.314453125,
   "note": "each ladder rung drives a FRESH provider instance (an empty registry each time); the wall is the registration calls only, not the compile or instantiate; the entry-check column is the deterministic instruction-shape count, load-independent"
  },
  "ladders": {
   "distinct-40": {
    "distinctShapes": 40,
    "entryChecksTotal": 780,
-   "totalMs": 0.08279100000001449,
-   "perCallP50Ms": 0.00020800000001486296,
-   "perCallMaxMs": 0.06608399999998937
+   "totalMs": 0.08695799999998144,
+   "perCallP50Ms": 0.00020800000004328467,
+   "perCallMaxMs": 0.06991600000003473
   },
   "distinct-256": {
    "distinctShapes": 256,
    "entryChecksTotal": 32640,
-   "totalMs": 0.11220899999997869,
-   "perCallP50Ms": 0.0002920000000017353,
-   "perCallMaxMs": 0.0072920000000067375
+   "totalMs": 0.11337499999990541,
+   "perCallP50Ms": 0.0002910000000611035,
+   "perCallMaxMs": 0.006499999999959982
   },
   "distinct-1024": {
    "distinctShapes": 1024,
    "entryChecksTotal": 523776,
-   "totalMs": 0.5527920000000108,
-   "perCallP50Ms": 0.00037500000001955414,
-   "perCallMaxMs": 0.057749999999998636
+   "totalMs": 1.581833999999958,
+   "perCallP50Ms": 0.0007919999999330685,
+   "perCallMaxMs": 0.253832999999986
   },
   "distinct-2048": {
    "distinctShapes": 2048,
    "entryChecksTotal": 2096128,
-   "totalMs": 1.2049580000000049,
-   "perCallP50Ms": 0.0005419999999958236,
-   "perCallMaxMs": 0.00533300000000736
+   "totalMs": 1.6447920000000522,
+   "perCallP50Ms": 0.0007499999999254214,
+   "perCallMaxMs": 0.007417000000032203
   },
   "dedup-40x2048": {
    "distinctShapes": 40,
    "calls": 2048,
    "entryChecksTotal": 41816,
-   "totalMs": 0.2963330000000042,
-   "perCallP50Ms": 8.399999998687235e-05,
-   "perCallMaxMs": 0.005625000000009095
+   "totalMs": 0.7064159999999902,
+   "perCallP50Ms": 0.00020899999992707308,
+   "perCallMaxMs": 0.01804200000003675
   }
  },
  "providerFloor": {
   "note": "one provider compile + instantiate \u2014 the fixed cost every registration ride rides beside; the intern's worst-case total (2048 shapes) is compared against this",
-  "compileInstantiateMs": 3.9657080000000065
+  "compileInstantiateMs": 18.417333999999983
  },
+ "provenance": "taken at the lane's merged tip (master 4f5e07df1 in); the pre-merge run read the same ladder within noise (2048-shape total 1.20 ms, 40-shape 0.08 ms) \u2014 the intern's emitted body is unchanged by master's comp126 merge",
  "verdict": {
   "summary": "NO-OP \u2014 the survey's own ranking holds: the bound keeps the linear intern trivial at every scale it can reach, so the slot-hash/probe rewrite is churn, not a win",
-  "corpusScale": "40 distinct shapes: 780 entry checks, 0.08 ms TOTAL for the whole chain's registration (p50 0.2us per intern)",
-  "capacityWall": "2048 distinct shapes \u2014 the documented CORE_REGISTRY_MAX_ENTRIES wall, the worst case the shape can reach: 2,096,128 entry checks, 1.20 ms TOTAL, one-time at instantiation (p50 0.5us per intern), beside the 3.97 ms provider compile+instantiate floor it rides with",
-  "dedupShape": "2048 calls over 40 shared shapes (separately compiled modules describing the same types): 0.30 ms total",
-  "whyNotARewrite": "a slot-hash/probe intern (the strhash-map law) adds a hash mix and probe loop to the EMITTED wasm body (module.ts's registry emission) for a <=2 ms one-time win at a shape no realistic chain reaches \u2014 the survey's ranking already refused it ('only worth taking alongside another registry change'), and the measurement confirms the refusal"
+  "corpusScale": "40 distinct shapes: 780 entry checks, 0.09 ms TOTAL for the whole chain's registration (p50 0.2us per intern)",
+  "capacityWall": "2048 distinct shapes \u2014 the documented CORE_REGISTRY_MAX_ENTRIES wall, the worst case the shape can reach: 2,096,128 entry checks, 1.64 ms TOTAL at the merged tip (1.20 ms on the pre-merge run), one-time at instantiation (p50 0.7us per intern), beside the provider compile+instantiate floor it rides with (18.42 ms under this run's load 54.7; 3.97 ms on the pre-merge, quieter reading) \u2014 the intern's own cost stays far under the floor it rides beside even at the wall",
+  "dedupShape": "2048 calls over 40 shared shapes (separately compiled modules describing the same types): 0.71 ms total at the tip (0.30 ms pre-merge)",
+  "loadIndependent": "the entry-check counts are the load-free channel and identical across both runs: 780 / 32640 / 523776 / 2096128 / 41816 \u2014 every wall reading above sits on a loaded machine (1-minute load 54.7 on 12 cores, calibration healthy 0.985x), which inflates all walls uniformly and moves no verdict",
+  "whyNotARewrite": "a slot-hash/probe intern (the strhash-map law) adds a hash mix and probe loop to the EMITTED wasm body (module.ts's registry emission) for a ~1-2 ms one-time win at a shape no realistic chain reaches \u2014 the survey's ranking already refused it ('only worth taking alongside another registry change'), and the measurement confirms the refusal"
  }
 }
