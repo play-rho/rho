@@ -1,0 +1,12 @@
+fn tiny(s: string) -> string {
+  return s + "!";
+}
+
+fn main() -> i32 {
+  let mut i = 0;
+  while i < 10 {
+    let t = tiny("x");
+    i += 1;
+  }
+  return 0;
+}
