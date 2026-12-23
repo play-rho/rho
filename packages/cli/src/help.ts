@@ -261,6 +261,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--build-id <mode>",
         text: "record the build identity in rho_abi when this run compiles: none (default), content, hash, or a literal string",
       },
+      {
+        flag: "--no-cache",
+        text: "compile fresh and touch no cache entry — the debugging escape hatch past the shared .rho-cache/ a plain run rides (a prebuilt module refuses the flag)",
+      },
       ...BUILD_OVERRIDES,
     ],
     notes: [

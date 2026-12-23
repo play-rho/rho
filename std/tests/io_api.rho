@@ -2,9 +2,9 @@
 // endian round trip through the objects, the end-is-an-Option law, the
 // positioned truncations at every asking position, readUntil's delimiter
 // law, readAll's drain, skip and seek bounds, the overArray copy law,
-// the negative-length refusals, and the Writer's append order. JS
-// asserts the exact lines and cross-checks the byte spellings against
-// its own DataView encodings.
+// the negative-length refusals, the Writer's append order, and the bulk
+// writeBytes append. JS asserts the exact lines and cross-checks the
+// byte spellings against its own DataView encodings.
 //
 // The overReader leg: the trait seam's source. The pull closure reads
 // through the trait object, and the allocator's own census
@@ -355,6 +355,15 @@ fn main() -> i32 {
   let held = w3.intoBytes();
   w3.writeByte(2);
   println("held=${held.len()} w3=${w3.len()}");
+  // writeBytes: the bulk append lands byte-for-byte in order, twice
+  // around, with a single byte between — the append order the length
+  // reads track.
+  let bulk = mkBytes([1, 2, 3]);
+  let mut w4 = io.writer();
+  w4.writeBytes(bulk);
+  w4.writeByte(4);
+  w4.writeBytes(bulk);
+  println("wb=${w4.len()} " + hex.encode(w4.intoBytes(), false));
   // The overReader leg: every stage builds the trait-seam source, reads,
   // and dies whole — the census delta after each stage is the leak pin
   // (zero after the first read, after the drained read-to-end, and

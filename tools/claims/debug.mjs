@@ -315,6 +315,7 @@ fn main() -> i32 {
     "fzero=0 asks=",
     "w2=2cffffffffff68c3a96c6c6f",
     "held=2 w3=2",
+    "wb=7 01020304010203",
     "ortrip=258:-559038737:seam left=0",
     "orleak0=0",
     "orfirst=111",

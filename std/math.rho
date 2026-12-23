@@ -1853,7 +1853,7 @@ pub fn round(x: f64) -> f64 {
 /// }
 /// ```
 ///
-/// Prints `0.125 0.33333333333333326` — the exact division rounded once.
+/// Prints `0.125 0.3333333333333333` — the exact division rounded once.
 pub enum RoundMode {
   NearEven,
   NearAway,
@@ -1892,8 +1892,13 @@ fn decodeAbs(x: f64) -> (i32, i64) {
   if ax < 2.2250738585072014e-308 {
     // Subnormal: the value is k * 2^-1074, k an exact integer; dividing
     // by the exact power gives a representable quotient, so the hardware
-    // division is exact.
-    return (-1074, (ax / pow2(-1074)) as i64);
+    // division is exact. The exponent comes back in the frame's own
+    // convention — value = sig * 2^(e - 52), the normals' reading — so
+    // -1022 puts k at the -1074 scale the division and sqrt frames
+    // assume. Returning the raw -1074 here once misframed every
+    // subnormal operand 52 binary scales small (a destroyed exact
+    // quotient in divRound, a root 2^26 times small in sqrtRound).
+    return (-1022, (ax / pow2(-1074)) as i64);
   }
   let hx = hiBits(x);
   let lx = loBits(x);
@@ -2149,7 +2154,7 @@ fn roundEncode(neg: bool, qIn: i64, guard: i32, sticky: i32, eIn: i32, m: RoundM
 ///
 /// fn main() -> i32 {
 ///   // The product's low bits survive into one final rounding: the
-///   // composed form fl(fl(a*b) + c) answers 0 here, fma keeps the tail.
+///   // composed form fl(fl(a*b) + c) answers 2 here, fma keeps the tail.
 ///   println(math.fma(1.0000000000000002, 1.0e16, -1.0e16));
 ///   println(math.fma(0.5, 3.0, 1.0));
 ///   0
@@ -2462,9 +2467,14 @@ pub fn divRound(a: f64, b: f64, m: RoundMode) -> f64 {
   let mut sb = db.1;
   let mut eb = db.0;
   // The division loop needs sa < sb (the quotient's significand then
-  // lands below 2). Both significands sit in [2^52, 2^53), so one
-  // doubling of sb suffices; b's value is unchanged (the exponent pays).
-  if sa >= sb {
+  // lands below 2). A subnormal operand's significand can sit far below
+  // [2^52, 2^53) — k as small as 1 — so one doubling does not always
+  // span the gap; double until sb passes sa (at most 54 steps from
+  // sb = 1 to past sa < 2^53, sb never wraps). b's value is unchanged
+  // (the exponent pays), and an extreme quotient still lands in the
+  // loop's exact 55-bit window — e's magnitude catches the overflow and
+  // underflow past it.
+  while sa >= sb {
     sb = sb + sb;
     eb = eb - 1;
   }
@@ -2543,6 +2553,20 @@ pub fn sqrtRound(x: f64, m: RoundMode) -> f64 {
   let d = decodeAbs(x);
   let mut sig = d.1;
   let mut e = d.0;
+  // The walk reads the root to 54 significant bits, so the significand
+  // must sit at full width: a subnormal's small k would starve the cut
+  // (sqrt(k)'s integer part spends the 27 integer bits, leaving fewer
+  // than the 53 + guard the grid needs — one early double-precision
+  // operand landed ~2^-35 relative off). Scale it up by an exact
+  // power-of-two frame shift — the value is unchanged — until it fills
+  // [2^52, 2^53), the width the walk's two-word layout spans (its top
+  // pair must stay inside bits 0..107 of sig * 2^54).
+  let bl = msbOf(sig) + 1;
+  if bl < 53 {
+    let s = 53 - bl;
+    sig = sig << s;
+    e = e - s;
+  }
   // Frame at an even binary scale: the exact root is sqrt(sig) * 2^h.
   if e - 52 & 1 == 1 {
     sig = sig << 1;
