@@ -456,8 +456,13 @@ fn payloadTypes() -> Bytes {
   record(p, 4, pool);
   let mut et = Bytes.new();
   leb(et, 2);
+  // Each row carries its FACE byte beside the pool id (abi 1.5): 0 the
+  // value face, 1 the handle face with its method table behind it. Both
+  // rows spell the value face.
   leb(et, 0);
+  et.push(0);
   leb(et, 1);
+  et.push(0);
   record(p, 5, et);
   record(p, 6, zero);
   record(p, 7, zero);
