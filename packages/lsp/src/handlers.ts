@@ -89,6 +89,7 @@ import {
   importInsertionEdit,
   importPathPrefixAt,
   INLAY_HINT_KIND_PARAMETER,
+  inlayHintToWire,
   inlayHintsOf,
   isLintDiagnostic,
   interpIdentSpanAt,
@@ -125,8 +126,8 @@ import {
   type FoldingRange,
   type Hover,
   type ImportAddition,
-  type InlayHint,
   type InlayHintParams,
+  type WireInlayHint,
   type LspDiagnostic,
   type LspLocation,
   type LspPosition,
@@ -203,8 +204,8 @@ export type {
   Hover,
   ImportAddition,
   InlineVariableEdit,
-  InlayHint,
   InlayHintParams,
+  WireInlayHint,
   LspDiagnostic,
   LspLocation,
   LspPosition,
@@ -466,7 +467,7 @@ interface ReferenceParams extends TextDocumentPositionParams {
   };
 }
 
-/** `textDocument/callHierarchy/incomingCalls` and `.../outgoingCalls`. */
+/** `callHierarchy/incomingCalls` and `.../outgoingCalls` (the LSP methods, unprefixed). */
 interface CallHierarchyCallsParams {
   item: CallHierarchyItem;
 }
@@ -483,7 +484,7 @@ export interface TypeHierarchyItem {
   detail?: string;
 }
 
-/** `textDocument/typeHierarchy/supertypes` and `.../subtypes`. */
+/** `typeHierarchy/supertypes` and `.../subtypes`. */
 interface TypeHierarchyCallsParams {
   item: TypeHierarchyItem;
 }
@@ -1327,7 +1328,7 @@ export class LspServer {
     // `shutdown` carries `params: null`, and `typeof null` is "object" — the
     // guard must refuse it before the field reads below.
     if (p === undefined || p === null || typeof p !== "object") return undefined;
-    if (method === "textDocument/callHierarchy/incomingCalls" || method === "textDocument/callHierarchy/outgoingCalls") {
+    if (method === "callHierarchy/incomingCalls" || method === "callHierarchy/outgoingCalls") {
       return typeof p.item?.uri === "string" ? p.item.uri : undefined;
     }
     return typeof p.textDocument?.uri === "string" ? p.textDocument.uri : undefined;
@@ -1475,7 +1476,7 @@ export class LspServer {
               request.params as TextDocumentPositionParams,
             ),
           };
-        case "textDocument/typeHierarchy/supertypes":
+        case "typeHierarchy/supertypes":
           return {
             jsonrpc: "2.0",
             id: request.id,
@@ -1483,7 +1484,7 @@ export class LspServer {
               request.params as TypeHierarchyCallsParams,
             ),
           };
-        case "textDocument/typeHierarchy/subtypes":
+        case "typeHierarchy/subtypes":
           return {
             jsonrpc: "2.0",
             id: request.id,
@@ -1499,7 +1500,7 @@ export class LspServer {
               request.params as TextDocumentPositionParams,
             ),
           };
-        case "textDocument/callHierarchy/incomingCalls":
+        case "callHierarchy/incomingCalls":
           return {
             jsonrpc: "2.0",
             id: request.id,
@@ -1507,7 +1508,7 @@ export class LspServer {
               request.params as CallHierarchyCallsParams,
             ),
           };
-        case "textDocument/callHierarchy/outgoingCalls":
+        case "callHierarchy/outgoingCalls":
           return {
             jsonrpc: "2.0",
             id: request.id,
@@ -5124,16 +5125,19 @@ export class LspServer {
    * analysis layer returns an empty list for a document whose checker could
    * not run, so a broken file hints nothing rather than guessing.
    */
-  private onInlayHint(params: InlayHintParams | undefined): InlayHint[] | null {
+  private onInlayHint(params: InlayHintParams | undefined): WireInlayHint[] | null {
     if (params?.textDocument === undefined) return null;
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
     const hints = inlayHintsOf(doc, params);
     const { typeHints, parameterHints } = this.config.inlay;
-    if (typeHints && parameterHints) return hints;
-    return hints.filter((hint) =>
-      hint.kind === INLAY_HINT_KIND_PARAMETER ? parameterHints : typeHints,
-    );
+    const visible =
+      typeHints && parameterHints
+        ? hints
+        : hints.filter((hint) =>
+            hint.kind === INLAY_HINT_KIND_PARAMETER ? parameterHints : typeHints,
+          );
+    return visible.map(inlayHintToWire);
   }
 
   /**

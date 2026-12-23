@@ -4,7 +4,7 @@
  */
 
 import type { AssignStmt, BlockExpr, CallExpr, Expr, ExprStmt, ExternDecl, LetStmt, Module, Stmt } from "./compiler-types.js";
-import { formatRhoType, spanToRange, type AnalysisDoc, type LspRange } from "./doc.js";
+import { formatRhoType, spanToRange, type AnalysisDoc, type LspPosition, type LspRange } from "./doc.js";
 
 // ---------------------------------------------------------------------------
 // Inlay Hints
@@ -36,6 +36,31 @@ export interface InlayHint {
 export interface InlayHintParams {
   textDocument: { uri: string };
   range?: LspRange;
+}
+
+/**
+ * The hint on the wire (LSP's InlayHint): the position nested, the label
+ * beside it. `InlayHint` above is the computation's own flat shape — the
+ * walkers produce it, the range filter and the sort read it — and
+ * `inlayHintToWire` is the one place the two meet, so the editor's answer
+ * is exactly the spec's.
+ */
+export interface WireInlayHint {
+  position: LspPosition;
+  label: string;
+  kind: number;
+  paddingLeft?: boolean;
+  paddingRight?: boolean;
+}
+
+export function inlayHintToWire(hint: InlayHint): WireInlayHint {
+  return {
+    position: { line: hint.line, character: hint.character },
+    label: hint.label,
+    kind: hint.kind,
+    paddingLeft: hint.paddingLeft,
+    paddingRight: hint.paddingRight,
+  };
 }
 
 /**

@@ -11,11 +11,13 @@ import { collectReferences, resolveRenameTargetAt } from "./rename.js";
 // Document Highlights
 // ---------------------------------------------------------------------------
 
-/** LSP `DocumentHighlightKind` values, as the protocol numbers them. */
+/** LSP `DocumentHighlightKind` values, as the protocol numbers them
+ * (1-based; the editor's own enum starts at 0 and the client library
+ * converts). */
 export const DocumentHighlightKind = {
-  Text: 0,
-  Read: 1,
-  Write: 2,
+  Text: 1,
+  Read: 2,
+  Write: 3,
 } as const;
 
 /** One occurrence of the symbol under the cursor, with its access kind. */

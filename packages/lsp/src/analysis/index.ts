@@ -164,9 +164,11 @@ export {
 export {
   INLAY_HINT_KIND_PARAMETER,
   INLAY_HINT_KIND_TYPE,
+  inlayHintToWire,
   inlayHintsOf,
   type InlayHint,
   type InlayHintParams,
+  type WireInlayHint,
 } from "./inlays.js";
 export { closestCandidate, quickFixesFor, type QuickFix } from "./fixes.js";
 export {

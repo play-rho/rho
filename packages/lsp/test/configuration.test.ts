@@ -4,7 +4,7 @@ import {
   DEFAULT_RHO_CONFIG,
   LspServer,
   mergeRhoConfig,
-  type InlayHint,
+  type WireInlayHint,
   type LspTextEdit,
   type PublishDiagnosticsParams,
   type RhoConfigPartial,
@@ -116,8 +116,8 @@ const HINT_SOURCE = [
   "}",
 ].join("\n");
 
-const paramHints = (hints: InlayHint[]): InlayHint[] => hints.filter((hint) => hint.kind === 2);
-const typeHints = (hints: InlayHint[]): InlayHint[] => hints.filter((hint) => hint.kind === 1);
+const paramHints = (hints: WireInlayHint[]): WireInlayHint[] => hints.filter((hint) => hint.kind === 2);
+const typeHints = (hints: WireInlayHint[]): WireInlayHint[] => hints.filter((hint) => hint.kind === 1);
 
 describe("rho configuration: the carriers and the knobs", () => {
   it("starts at the defaults and merges a partial section key-wise", () => {
@@ -160,7 +160,7 @@ describe("rho configuration: the carriers and the knobs", () => {
     // The parameter hints are off; the let-type hints stay on.
     h.open(URI, HINT_SOURCE);
     assert.deepEqual(h.diagnosticsFor(URI).at(-1)?.diagnostics.map((d) => d.message), []);
-    const hints = h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as InlayHint[];
+    const hints = h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as WireInlayHint[];
     assert.deepEqual(paramHints(hints), [], "rho.inlay.parameterHints = false silences the call sites");
     assert.ok(typeHints(hints).some((hint) => hint.label === ": i32"), "the type hints stay on");
     // The formatter is off.
@@ -209,14 +209,14 @@ describe("rho configuration: the carriers and the knobs", () => {
     h.notify("workspace/didChangeConfiguration", {
       settings: { rho: { inlay: { typeHints: false } } },
     });
-    let hints = h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as InlayHint[];
+    let hints = h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as WireInlayHint[];
     assert.deepEqual(typeHints(hints), [], "the full-tree shape seeds the section");
     assert.ok(paramHints(hints).length === 2, JSON.stringify(hints));
     // The bare-section shape (a client that pushes only what changed).
     h.notify("workspace/didChangeConfiguration", {
       settings: { inlay: { typeHints: true, parameterHints: false } },
     });
-    hints = h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as InlayHint[];
+    hints = h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as WireInlayHint[];
     assert.ok(typeHints(hints).some((hint) => hint.label === ": i32"), "the type hints come back");
     assert.deepEqual(paramHints(hints), [], "the parameter hints stay off — merges are key-wise");
   });
@@ -231,10 +231,10 @@ describe("rho configuration: the carriers and the knobs", () => {
     assert.deepEqual((pull.params as { items: Array<{ section: string }> }).items, [{ section: "rho" }]);
 
     h.open(URI, HINT_SOURCE);
-    assert.deepEqual(paramHints(h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as InlayHint[]).length, 2);
+    assert.deepEqual(paramHints(h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as WireInlayHint[]).length, 2);
     // The client's answer turns the parameter hints off.
     h.respond(pull.id, [{ inlay: { parameterHints: false } }]);
-    const hints = h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as InlayHint[];
+    const hints = h.request("textDocument/inlayHint", { textDocument: { uri: URI } }) as WireInlayHint[];
     assert.deepEqual(paramHints(hints), [], "the pull's answer governs the next request");
     assert.ok(typeHints(hints).length > 0, "the untouched knob keeps its value");
   });

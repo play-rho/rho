@@ -10,9 +10,19 @@ import {
   type CodeAction,
   type CompletionItem,
   type Hover,
-  type InlayHint,
+  type WireInlayHint,
   type PublishDiagnosticsParams,
 } from "../src/handlers.js";
+
+/** The wire hint flattened for the pins: the spec's nested position read out. */
+const flat = (hint: WireInlayHint) => ({
+  line: hint.position.line,
+  character: hint.position.character,
+  label: hint.label,
+  kind: hint.kind,
+  paddingLeft: hint.paddingLeft,
+  paddingRight: hint.paddingRight,
+});
 
 /**
  * The editor-level parity the newest language features owe the language
@@ -637,14 +647,14 @@ describe("inlay hints over a resolved analysis", () => {
       const h = createHarness();
       h.open(uri, source);
       assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics.map((d) => d.message), []);
-      const hints = h.request("textDocument/inlayHint", { textDocument: { uri } }) as InlayHint[];
+      const hints = h.request("textDocument/inlayHint", { textDocument: { uri } }) as WireInlayHint[];
       // `asc`'s type crosses the import: the hint is the checker's own
       // answer, spelled the way the source would write it. Beside it, the
       // generic call's parameters hint before their arguments — the checker
       // pinned the instance the call picked, so the resolution is certain
       // and the names are the callee's own rows.
       assert.deepEqual(
-        hints.filter((hint) => hint.line === 5),
+        hints.filter((hint) => hint.position.line === 5).map(flat),
         [
           { line: 5, character: 9, label: ": Array[i32]", kind: 1, paddingLeft: false, paddingRight: false },
           { line: 5, character: 23, label: "a:", kind: 2, paddingLeft: true, paddingRight: false },
@@ -654,7 +664,7 @@ describe("inlay hints over a resolved analysis", () => {
       );
       // Every hint stays inside the open file's own lines.
       const lastLine = source.split("\n").length - 1;
-      assert.ok(hints.every((hint) => hint.line <= lastLine), JSON.stringify(hints));
+      assert.ok(hints.every((hint) => hint.position.line <= lastLine), JSON.stringify(hints));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

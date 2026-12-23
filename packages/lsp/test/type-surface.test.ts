@@ -281,7 +281,7 @@ describe("the type hierarchy", () => {
       textDocument: { uri: URI },
       position: positionOf(SOURCE, "Point {"),
     }) as TypeHierarchyItem[];
-    const supers = h.request("textDocument/typeHierarchy/supertypes", {
+    const supers = h.request("typeHierarchy/supertypes", {
       item: prepared[0]!,
     }) as TypeHierarchyItem[];
     assert.equal(supers.length, 1, JSON.stringify(supers));
@@ -293,7 +293,7 @@ describe("the type hierarchy", () => {
       textDocument: { uri: URI },
       position: positionOf(SOURCE, "Draw {"),
     }) as TypeHierarchyItem[];
-    const traitSupers = h.request("textDocument/typeHierarchy/supertypes", {
+    const traitSupers = h.request("typeHierarchy/supertypes", {
       item: traitPrepared[0]!,
     }) as TypeHierarchyItem[];
     assert.deepEqual(traitSupers, []);
@@ -307,7 +307,7 @@ describe("the type hierarchy", () => {
       textDocument: { uri: URI },
       position: positionOf(SOURCE, "Draw {"),
     }) as TypeHierarchyItem[];
-    const subs = h.request("textDocument/typeHierarchy/subtypes", {
+    const subs = h.request("typeHierarchy/subtypes", {
       item: prepared[0]!,
     }) as TypeHierarchyItem[];
     assert.deepEqual(
@@ -326,7 +326,7 @@ describe("the type hierarchy", () => {
       textDocument: { uri: URI },
       position: positionOf(SOURCE, "Point {"),
     }) as TypeHierarchyItem[];
-    const structSubs = h.request("textDocument/typeHierarchy/subtypes", {
+    const structSubs = h.request("typeHierarchy/subtypes", {
       item: structPrepared[0]!,
     }) as TypeHierarchyItem[];
     assert.deepEqual(structSubs, []);
@@ -386,7 +386,7 @@ describe("the type hierarchy", () => {
       assert.ok(prepared !== null && prepared.length === 1, JSON.stringify(prepared));
       assert.equal(prepared[0]!.uri, vecUri);
       assert.equal(prepared[0]!.name, "Cell");
-      const supers = h.request("textDocument/typeHierarchy/supertypes", {
+      const supers = h.request("typeHierarchy/supertypes", {
         item: prepared[0]!,
       }) as TypeHierarchyItem[];
       assert.equal(supers.length, 1, JSON.stringify(supers));
