@@ -974,7 +974,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // and no capability, and the core pair is the core counter's own
     // (core 1.1 is the type registry's addition — the intern and the
     // provider reserve's registry region).
-    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 6 }, "the numbering restarted at 1.0 with the record grammar; 1.6 is the array-packed kind (1.5 the handle face's kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records) — master's fn and handle kinds took edges 20 and 21 while the packed lane was in flight, so the kind lands at edge 22 riding the rebumped pair");
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 7 }, "the numbering restarted at 1.0 with the record grammar; 1.7 is the extern-handle kind (1.6 the array-packed kind, 1.5 the handle face's kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records) — master's fn, handle and array-packed kinds took edges 20, 21 and 22 while the externs lane was in flight, so the kind lands at code 23 riding the rebumped pair");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 1 }, "the core counter restarts at 1.0 beside it; 1.1 is the type registry");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
@@ -1296,7 +1296,7 @@ describe("abi conformance: the application build (rho build)", () => {
     // one byte after the imports record — reads 1. The same parser read the
     // plain fixture's section above and found no row.
     const parsed = parseRhoAbiPayload(wasm, ...findRhoAbiSection(wasm));
-    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 6 });
+    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 7 });
     assert.equal(parsed.hookPath, true, "a registering build records the panic-hook row");
     assert.equal(readRhoAbi(wasm)?.hookPath, true, "the compiler's reader answers the same");
   });

@@ -289,6 +289,14 @@ export const SYNTAX_INVENTORY = [
     sections: ["Casts: `expr as Type`"],
   },
   {
+    file: "packed-structs.rho",
+    group: "types",
+    spellings: ["#[repr(packed)]", "sizeOf(T)", "offsetOf(T, \"field\")", "Vertex.view(bytes, byteOffset)"],
+    spec: ["#[repr(packed)] struct Vertex", "sizeOf(T)", "offsetOf(Vertex, \"u\")", "zero-copy view"],
+    readme: [],
+    sections: ["Packed structs: `#[repr(packed)]`, their zero-copy views, and the 16-bit float storage types"],
+  },
+  {
     file: "v128.rho",
     group: "types",
     spellings: ["V128", "f32x4Splat", "f32x4ExtractLane"],

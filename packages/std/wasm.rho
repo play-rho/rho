@@ -16,7 +16,9 @@
 /// without the section, with a truncated or otherwise malformed one, a
 /// record whose payload is not consumed exactly, an unknown kind byte in
 /// edge position, a bad export-kind or bool byte, an exported-type row
-/// naming an unknown pool node, a duplicate, missing, out-of-order or
+/// naming an unknown pool node, a row whose face byte is neither the value
+/// face nor the handle face, a handle face naming a method whose export row
+/// the section does not carry, a duplicate, missing, out-of-order or
 /// must-understand-unknown record, a by-value cycle in the pool, trailing
 /// bytes after the last record, or an `abiMajor` other than
 /// `RHO_ABI_MAJOR` reads as NO SECTION — the full reader answers `None`,
@@ -326,6 +328,18 @@ pub struct AbiImport {
   throws: bool,
 }
 
+/// One exported type's handle face (abi 1.5): the struct exported as a
+/// handle class, whose `pub` inherent methods the boundary exports — each
+/// method's wasm export row rides the exports record, spelled
+/// `TypeName.method` whole.
+pub struct AbiHandle {
+  /// The exported type's pool index (the `Abi.values` row).
+  typeIndex: i32,
+  /// The methods the face names, in declaration order (the method table's
+  /// own order, the wasm export rows beside them).
+  methods: Array[string],
+}
+
 /// The whole section, decoded: the identity fields, the boundary surface,
 /// and the flat VALUE pool every row indexes into.
 pub struct Abi {
@@ -345,6 +359,9 @@ pub struct Abi {
   /// The `#[export]`-annotated types' pool indices, in the deterministic
   /// definition order (structs, then enums).
   types: Array[i32],
+  /// The exported types' handle faces, in row order (empty when every
+  /// exported type takes the value face).
+  handles: Array[AbiHandle],
   /// The core version pair, the prologue's trailing u16s: the toolchain
   /// major.minor identity the module's runtime carries, major first. A
   /// dynamic module's loader refuses a core instance whose major differs
@@ -1383,8 +1400,12 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
           }
         },
       }
-      // The exported types: pool node ids, materialized (children first).
+      // The exported types: pool node ids, materialized (children first),
+      // each row carrying its face byte (abi 1.5): 0 the value face, 1 the
+      // handle face with its method table — one name per method, each
+      // naming the wasm export whose signature row spells the method whole.
       let mut types: Array[i32] = Array.new();
+      let mut handles: Array[AbiHandle] = Array.new();
       match spanOf(spans, RECORD_EXPORTED_TYPES) {
         Option.None => {
           return Option.None;
@@ -1417,6 +1438,27 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                 r.failed = true;
                 return Option.None;
               },
+            }
+            let face = r.byte();
+            if r.failed || face != 0 && face != 1 {
+              return Option.None;
+            }
+            if face == 1 {
+              let methodCount = r.u32() as i32;
+              if r.failed {
+                return Option.None;
+              }
+              let mut methods: Array[string] = Array.new();
+              let mut m = 0;
+              while m < methodCount {
+                let methodName = r.name();
+                if r.failed {
+                  return Option.None;
+                }
+                methods.push(methodName);
+                m += 1;
+              }
+              handles.push(AbiHandle { typeIndex: resolved, methods: methods });
             }
             i += 1;
           }
@@ -1510,6 +1552,26 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             return Option.None;
           }
         },
+      }
+      // The handle faces' pairing law: every method name a face row
+      // carries names the wasm export whose row spells the method whole —
+      // `TypeName.method`. A name with no row refuses (the record's own
+      // law; the export table is already decoded here).
+      for hi in 0..handles.len() {
+        let h = handles[hi];
+        let typeName = pool[h.typeIndex].name;
+        for mi in 0..h.methods.len() {
+          let wanted = typeName + "." + h.methods[mi];
+          let mut found = false;
+          for ei in 0..exports.len() {
+            if exports[ei].name == wanted {
+              found = true;
+            }
+          }
+          if !found {
+            return Option.None;
+          }
+        }
       }
       // The imports: the reachable externs, keyed by the (module, field)
       // pair; an extern refuses defaults, so no has-default bytes ride.
@@ -1609,6 +1671,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
           exports: exports,
           imports: imports,
           types: types,
+          handles: handles,
           coreMajor: coreMajor as u32,
           coreMinor: coreMinor as u32,
           buildId: buildId,

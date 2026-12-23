@@ -2000,7 +2000,6 @@ fn main() -> i32 { 0 }
 main.rho:1:24: error[E0248]: extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
 ```
 
-
 <a id="E0249"></a>
 
 ### E0249 — fn-value-position
@@ -2107,7 +2106,7 @@ a use that breaks the opaque handle's capability law (item 80): `.clone()` (or a
 **Example message.**
 
 ```text
-cannot clone a value of type 'Element' — an extern handle is a capability: the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
+cannot clone a value of type 'Element' — an extern handle is a capability (E0252): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -2199,7 +2198,6 @@ unwind landing pad in 'f': pad drops 'b' twice
 ```
 
 **Reproducer.** none — E0901 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
-
 
 <a id="W0200"></a>
 

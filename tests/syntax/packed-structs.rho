@@ -1,0 +1,61 @@
+// title: #[repr(packed)] struct Vertex — the packed layout, the layout constants, and the zero-copy view
+
+import "std/test";
+
+#[repr(packed)]
+struct Vertex {
+  x: f32,
+  y: f32,
+  u: u16,
+  v: u16,
+}
+
+#[repr(packed)]
+struct Hdr {
+  a: byte,
+  b: u16,
+  c: u32,
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // The packed layout's promise: sizeOf is the packed byte total, alignOf 1,
+  // offsetOf the field's packed offset from 0.
+  let s = test.eqI32(s, "sizeOf reads the packed byte total", 12, sizeOf(Vertex));
+  let s = test.eqI32(s, "alignOf a packed struct answers 1", 1, alignOf(Vertex));
+  let s = test.eqI32(s, "offsetOf reads the packed field offset", 8, offsetOf(Vertex, "u"));
+  let s = test.eqI32(s, "offsetOf's first field sits at 0", 0, offsetOf(Vertex, "x"));
+  let s = test.eqI32(s, "a nested packed field embeds at its packed offset", 3, offsetOf(Hdr, "c"));
+
+  // The packed value stores, copies and returns like a value struct.
+  let v = Vertex { x: 1.5, y: -2.0, u: 7u16, v: 65535u16 };
+  let s = test.eqF64(s, "a field reads back through the packed layout", 1.5, v.x);
+  let s = test.eqI32(s, "a u16 field reads its packed slot", 65535, v.v as i32);
+  let w = v;
+  let s = test.eqF64(s, "the copy carries the packed fields", -2.0, w.y);
+
+  // The zero-copy view over a Bytes region: field access reads through the
+  // packed offsets, bounds-checked at creation.
+  // 1.5f32's little-endian bytes: 00 00 C0 3F.
+  let mut bytes = Bytes.new(12, 0 as byte);
+  bytes[0] = 0;
+  bytes[1] = 0;
+  bytes[2] = 192;
+  bytes[3] = 63;
+  let mut view = Vertex.view(bytes, 0);
+  let s = test.eqF64(s, "the view's field reads the bytes at the packed offset", 1.5, view.x);
+  view.y = 4.0;
+  let s = test.eqF64(s, "a write through the view lands in the region", 4.0, view.y);
+
+  // The half-width storage members ride the packed layout too.
+  let s = test.eqI32(
+    s,
+    "the u16 pair packs into the last four bytes",
+    4,
+    sizeOf(Vertex) - offsetOf(Vertex, "u"),
+  );
+
+  let code = test.exitCode(s);
+  return code;
+}
