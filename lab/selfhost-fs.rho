@@ -1,0 +1,178 @@
+// Lab kernel (lane-selfhost, the file-I/O leg): the self-hosting file
+// workload a rho compiler needs, spelled through today's std/fs seam —
+// walk a source tree (listDir + stat, recursive), read every file's bytes
+// (readFile), digest them (FNV-1a-64 over the bytes, the compiler-cache's
+// own key shape), assemble a wasm-shaped output blob (the magic, a version,
+// the file count and byte count as LEB128s, then the per-file digests) and
+// write it (writeFile), then stat it, rename it, and remove it — the cache
+// entry's life cycle. The same module runs under both hosts the toolchain
+// ships: `rho run` (the Node host's fs shim) and `wasmtime run --dir .`
+// (preview1 bound natively); the probe script gates the two hosts' stdout
+// byte-equal before recording anything.
+//
+// Deterministic counts the run prints: files, bytes, the tree digest, the
+// output blob's byte count — none load-dependent. The walls the probe
+// records are spawn-dominated and named loaded.
+
+import "std/fs";
+
+fn fnvByte(mut h: i64, byte: i32) -> i64 {
+  (h ^ (byte & 255) as i64) * 16777619
+}
+
+fn fnvBytes(mut h: i64, b: Bytes) -> i64 {
+  let n = b.len();
+  let mut i = 0;
+  while i < n {
+    h = fnvByte(h, b.getUnchecked(i) as i32);
+    i += 1;
+  }
+  h
+}
+
+// Signed LEB128 of an i64, byte-by-byte into `out` — the emitter's own
+// encoding shape.
+fn lebS64(mut out: Bytes, v0: i64) {
+  let mut v = v0;
+  while true {
+    let b = (v & 0x7F) as i32;
+    v = v >> 7;
+    if v == 0 && b & 0x40 == 0 || v == -1 && b & 0x40 != 0 {
+      out.push(b as byte);
+      break;
+    } else {
+      out.push((b | 0x80) as byte);
+    }
+  }
+}
+
+fn lebU32(mut out: Bytes, v0: i64) {
+  let mut v = v0;
+  while true {
+    let b = (v & 0x7F) as i32;
+    v = v >> 7;
+    if v == 0 {
+      out.push(b as byte);
+      break;
+    } else {
+      out.push((b | 0x80) as byte);
+    }
+  }
+}
+
+struct WalkSt {
+  files: i32,
+  bytes: i64,
+  failed: i32,
+  other: i32,
+}
+
+// One file: read, digest, fold size and digest into the blob and the totals.
+// Answers the file's byte count, or -1 when the read refused.
+fn takeFile(path: string, mut blob: Bytes) -> i64 {
+  let data = match fs.readFile(path, 1073741824) {
+    Result.Ok(d) => d,
+    Result.Err(_) => return -1,
+  };
+  let digest = fnvBytes(-3750763034362895579, data);
+  lebU32(blob, data.len() as i64);
+  lebS64(blob, digest);
+  data.len()
+}
+
+// The tree walk: every entry of `dir`, directories descended depth-first in
+// listDir's own order, files taken in the same order — deterministic given
+// the tree.
+fn walkDir(dir: string, mut blob: Bytes, mut st: WalkSt) {
+  let entries = match fs.listDir(dir) {
+    Result.Ok(e) => e,
+    Result.Err(_) => {
+      st.failed += 1;
+      return;
+    },
+  };
+  let n = entries.len();
+  let mut i = 0;
+  while i < n {
+    let e = entries.getUnchecked(i);
+    let path = dir + "/" + e.name;
+    let s = fs.stat(path);
+    match s {
+      Result.Ok(stat) => {
+        if stat.kind == fs.FileKind.Directory {
+          walkDir(path, blob, st);
+        } else {
+          let took = takeFile(path, blob);
+          if took >= 0 {
+            st.files += 1;
+            st.bytes += took;
+          } else {
+            st.failed += 1;
+          }
+        }
+      },
+      Result.Err(_) => {
+        // A stat refusal on a walk entry (the seam's symlink law: a link
+        // past FileKind's five lands Other and stats as the target names).
+        st.other += 1;
+      },
+    }
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let root = "std";
+  let mut blob = Bytes.new(4096);
+  blob.push(0x00 as byte);
+  blob.push(0x61 as byte);
+  blob.push(0x73 as byte);
+  blob.push(0x6D as byte);
+  blob.push(0x01 as byte);
+  blob.push(0x00 as byte);
+  blob.push(0x00 as byte);
+  blob.push(0x00 as byte);
+  let mut st = WalkSt { files: 0, bytes: 0, failed: 0, other: 0 };
+  walkDir(root, blob, st);
+  // The section frame: the tree's own summary as one LEB-encoded record.
+  lebU32(blob, st.files as i64);
+  lebS64(blob, st.bytes);
+  lebS64(blob, fnvBytes(-3750763034362895579, blob));
+
+  let outPath = ".rho-selfhost-fs-out.tmp";
+  let wrote = fs.writeFile(outPath, blob);
+  let mut afterStat: i64 = -1;
+  let renamedPath = ".rho-selfhost-fs-out.tmp2";
+  match fs.stat(outPath) {
+    Result.Ok(s) => {
+      afterStat = s.size;
+      match fs.rename(outPath, renamedPath) {
+        Result.Ok(_) => {},
+        Result.Err(_) => {
+          println("rename failed");
+          return 1;
+        },
+      }
+      match fs.remove(renamedPath) {
+        Result.Ok(_) => {},
+        Result.Err(_) => {
+          println("remove failed");
+          return 1;
+        },
+      }
+    },
+    Result.Err(_) => {
+      println("stat failed");
+      return 1;
+    },
+  }
+
+  println("files ${st.files}");
+  println("bytes ${st.bytes}");
+  println("failed ${st.failed}");
+  println("other ${st.other}");
+  println("blob ${blob.len()}");
+  println("statSize ${afterStat}");
+  println("checksum ${fnvBytes(-3750763034362895579, blob)}");
+  0
+}

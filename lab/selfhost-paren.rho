@@ -1,0 +1,103 @@
+// Lab kernel (lane-selfhost, the stack-depth leg): the recursive-descent
+// calibration — a three-function grammar chain (expr -> term -> primary ->
+// expr) over a nested-parenthesis program, the shape a rho recursive-descent
+// parser spends per bracket nesting level. The TS parser refuses nesting past
+// MAX_NESTING_DEPTH = 600 (packages/compiler/src/parser.ts), so the
+// self-hosting question is: does a rho parser-shaped recursion survive 600
+// levels x 3 frames with parser-like frames inside today's 512 KiB budget?
+// The probe script builds the input (D nested parens around one digit) and
+// binary-searches the largest D that parses; the kernel prints the depth it
+// reached, so the answer reads off the output.
+
+fn probeDepth() -> i32 {
+  1
+}
+
+struct Cur {
+  i: i32,
+  depth: i32,
+  maxDepth: i32,
+  fail: i32,
+}
+
+fn exprMut(mut c: Cur, s: Bytes, n: i32) {
+  if c.fail > 0 {
+    return;
+  }
+  termMut(c, s, n);
+}
+
+fn termMut(mut c: Cur, s: Bytes, n: i32) {
+  if c.fail > 0 {
+    return;
+  }
+  primaryMut(c, s, n);
+}
+
+fn primaryMut(mut c: Cur, s: Bytes, n: i32) {
+  if c.fail > 0 {
+    return;
+  }
+  if c.i >= n {
+    c.fail = 1;
+    return;
+  }
+  let ch = s.getUnchecked(c.i) as i32;
+  if ch == 40 {
+    // '(' — descend one nesting level, exactly the parser's own depth
+    // increment (Parser.MAX_NESTING_DEPTH guards this counter today).
+    c.i += 1;
+    c.depth += 1;
+    if c.depth > c.maxDepth {
+      c.maxDepth = c.depth;
+    }
+    if c.depth > 100000 {
+      // A runaway input guard far above the TS parser's own ceiling; the
+      // budget check, not this counter, is what stops the recursion.
+      c.fail = 2;
+      return;
+    }
+    exprMut(c, s, n);
+    if c.fail > 0 {
+      return;
+    }
+    if c.i >= n || s.getUnchecked(c.i) as i32 != 41 {
+      c.fail = 1;
+      return;
+    }
+    c.i += 1;
+    c.depth -= 1;
+    return;
+  }
+  if ch >= 48 && ch <= 57 {
+    c.i += 1;
+    return;
+  }
+  c.fail = 1;
+}
+
+fn main() -> i32 {
+  let d = probeDepth();
+  // The input: D nested parens around one digit, then the closing run.
+  let n = 2 * d + 1;
+  let mut s = Bytes.new(n);
+  let mut i = 0;
+  while i < d {
+    s.push(40 as byte);
+    i += 1;
+  }
+  s.push(55 as byte);
+  i = 0;
+  while i < d {
+    s.push(41 as byte);
+    i += 1;
+  }
+  let c = Cur { i: 0, depth: 0, maxDepth: 0, fail: 0 };
+  exprMut(c, s, n);
+  if c.fail != 0 || c.i != n {
+    println("fail ${c.fail}");
+    return 1;
+  }
+  println("ok depth ${c.maxDepth}");
+  0
+}

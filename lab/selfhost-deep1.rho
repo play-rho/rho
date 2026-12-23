@@ -1,0 +1,26 @@
+// Lab kernel (lane-selfhost, the stack-depth leg): the minimal recursion
+// frame — one i32 parameter, no locals, one call operand in flight. The
+// probe script rewrites the probeDepth body's integer per probe (the
+// applySmallSizes shape: `fn probeDepth() -> i32 { N }` over three lines)
+// and binary-searches the largest N that returns. The trap is deterministic:
+// the default build's frame budget (512 KiB, spec/abi.md's frame-budget law)
+// fires before the engine's own stack on every engine the toolchain targets.
+
+fn probeDepth() -> i32 {
+  1
+}
+
+fn deep(n: i32) -> i32 {
+  if n <= 0 {
+    0
+  } else {
+    1 + deep(n - 1)
+  }
+}
+
+fn main() -> i32 {
+  let n = probeDepth();
+  let r = deep(n);
+  println("ok ${r}");
+  0
+}

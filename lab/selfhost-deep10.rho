@@ -1,0 +1,41 @@
+// Lab kernel (lane-selfhost, the stack-depth leg): the ten-local frame the
+// compiler's stack-budget calibration names — packages/compiler/src/wasm/
+// emit/layout.ts records "Node's wasm stack fits roughly 1,900 ten-local
+// frames (about 531 bytes each)" as the measurement behind the 448-byte
+// fixed overhead and the 512 KiB default budget. This shape re-measures that
+// anchor on today's tree, under both the budget build (the shipped law) and
+// the check-free build (the engine's raw stack). The probe script rewrites
+// the probeDepth body's integer per probe.
+
+fn probeDepth() -> i32 {
+  1
+}
+
+fn deep(n: i32) -> i32 {
+  let a = n + 1;
+  let b = n + 2;
+  let c = n + 3;
+  let d = n + 4;
+  let e = n + 5;
+  let f = n + 6;
+  let g = n + 7;
+  let h = n + 8;
+  let i = n + 9;
+  let j = n + 10;
+  if n <= 0 {
+    0
+  } else {
+    // The recursive call runs with only the locals parked in the frame (the
+    // calibration's shape: a ten-local frame, a two-deep operand stack at the
+    // call), the fold happens on the way back up.
+    let r = deep(n - 1);
+    r + a + b + c + d + e + f + g + h + i + j - 66
+  }
+}
+
+fn main() -> i32 {
+  let n = probeDepth();
+  let r = deep(n);
+  println("ok ${r}");
+  0
+}

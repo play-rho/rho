@@ -1,0 +1,508 @@
+{
+ "takenAt": "2026-12-23T22:04:28.792Z",
+ "lane": "lane-selfhost",
+ "purpose": "the 0.2.x self-hosting readiness gaps re-measured on today's tree (the 2026-12-12 numbers are stale)",
+ "recordLaw": "no number without its counting basis and its load context",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpuModel": "Apple M4 Pro",
+  "cores": 12,
+  "machineMemoryBytes": 25769803776
+ },
+ "loadContext": {
+  "note": "the machine carries concurrent lanes; every wall here is NAMED loaded and only within-record interleaved ratios are claims; the deterministic channels (digests, counts, depths, allocation stats, page deltas) are the primary evidence",
+  "loadavg1mAtStart": 23.46,
+  "loadavgSamples": 1,
+  "calibration": {
+   "verdict": "healthy",
+   "observedMs": 8.000292000000002,
+   "referenceMs": 8,
+   "ratio": 1.0000365000000002
+  },
+  "saturationBar": 10,
+  "saturationBarNote": "SATURATION_LOADAVG_PER_CORE from calibration.ts — the shared bar the spawn-heavy legs read",
+  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+  "loadavg1mAtEnd": 22.38,
+  "loadavg1mMin": 22.38,
+  "loadavg1mMax": 23.46
+ },
+ "bases": {},
+ "legs": {
+  "lexer": {
+   "name": "lexer",
+   "corpus": {
+    "basis": "every std/**/*.rho of today's tree, path-sorted, concatenated byte-exact",
+    "fileCount": 170,
+    "byteCount": 2411003,
+    "startsWithBom": false
+   },
+   "kernelWasmBytes": 52826,
+   "gate": {
+    "ts": {
+     "tokens": 336086,
+     "diags": 0,
+     "checksum": "-1537836327100802775"
+    },
+    "rho": {
+     "tokens": 336086,
+     "diags": 0,
+     "checksum": "-1537836327100802775"
+    },
+    "liveObjects": 0,
+    "agree": true
+   },
+   "channels": {
+    "countingChannel": "FNV-1a-64 over each token's (kind, start, end) as three LE u32s; Eof excluded; offsets are corpus byte offsets on BOTH sides (the TS side lexes a one-byte-per-UTF-16-unit latin1 view of the same bytes — every lexer decision reads only ASCII-range codes, so decisions and offsets are the bytes')",
+    "tsTokenMaterialization": "the TS tokenize allocates one Token per token (kind, text slice, span object); the rho shape stores (kind, start, end) i32 triples in three arrays — the information a parser needs before it slices",
+    "diagChannel": "diagnostic COUNTS only (the two sides' message texts are different implementations); the corpus is formatted and the counts gate equal"
+   },
+   "walls": {
+    "method": "interleaved same-process rounds (A then B inside every round, 9 rounds), two untimed warm passes each; V8 in-process; only within-record ratios are claims",
+    "rhoMs": {
+     "best": 48.399999999999864,
+     "median": 48.85870799999998,
+     "all": [
+      49.5,
+      48.9,
+      48.9,
+      48.6,
+      48.8,
+      48.8,
+      50.9,
+      49,
+      48.4
+     ]
+    },
+    "tsMs": {
+     "best": 37.95041600000002,
+     "median": 40.8974589999998,
+     "all": [
+      44.2,
+      38,
+      43.7,
+      46.3,
+      41,
+      40.8,
+      38.2,
+      39,
+      40.9
+     ]
+    },
+    "ratioRhoOverTsBest": 1.2753483387375737,
+    "ratioRhoOverTsMedian": 1.1946636586884338,
+    "tsTokensPerMsBest": 8855.9240035735,
+    "rhoTokensPerMsBest": 6943.92561983473,
+    "load1mSamples": [
+     23.46,
+     23.46,
+     23.46,
+     23.46,
+     23.46,
+     23.46,
+     23.46,
+     23.46,
+     23.46
+    ]
+   },
+   "basis": {
+    "tsSide": "packages/compiler/dist tokenize() on the latin1 view of the corpus bytes, in this process, V8, default flags",
+    "rhoSide": "lab/selfhost-lex.rho compiled by today's compiler (compileProject, default emit options), instantiated in this process, main() called per round",
+    "vectorizerNote": "the kernel's hot loop is byte classification with control flow — not the vectorizer's element-wise Array[f32]/Array[i32] shape (lab/notes/vec.md); the opt-none A/B below names what the optimizing passes change"
+   },
+   "optAb": {
+    "method": "the same kernel at opt 'none' vs the default ('speed'), 5 interleaved rounds of their own (the default side is the same instance the primary walls rode), two untimed warm passes each",
+    "noneBytes": 40091,
+    "defaultBytes": 52826,
+    "noneBestMs": 132.12179100000003,
+    "noneAllMs": [
+     136.1,
+     133.7,
+     132.6,
+     133,
+     132.1
+    ],
+    "defaultBestMs": 48.32008300000007,
+    "defaultAllMs": [
+     49.1,
+     48.8,
+     48.5,
+     50.1,
+     48.3
+    ],
+    "ratioNoneOverDefault": 2.7343038918207125,
+    "load1mSamples": [
+     23.46,
+     23.46,
+     23.46,
+     23.46,
+     23.46
+    ],
+    "simdByteNote": "coarse channel: 0xFD (the SIMD opcode prefix) byte occurrences in the whole module image, data bytes included — a hint, not a census; the tree's v128 bytes ride the runtime's bulk-fill/zeroing helpers, not a vectorized classification loop (the vectorizer's shape law, lab/notes/vec.md, is element-wise Array[f32]/Array[i32] loops, which a lexer is not)",
+    "defaultSimdPrefixBytes": 34,
+    "noneSimdPrefixBytes": 11
+   }
+  },
+  "fs": {
+   "name": "fs",
+   "kernelWasmBytes": 25576,
+   "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+   "wasmtimeRun": {
+    "status": 0,
+    "ms": 34,
+    "stderr": "warning: using `--invoke` with a function that returns values is experimental and may break in the future\n"
+   },
+   "answers": {
+    "files": 752,
+    "bytes": 2514764,
+    "failed": 0,
+    "other": 0,
+    "blob": 8301,
+    "statSize": 8301,
+    "checksum": 7173548066334877000
+   },
+   "wasmtimeAnswers": {
+    "files": 37,
+    "bytes": 886144,
+    "failed": 6,
+    "other": 0,
+    "blob": 464,
+    "statSize": 464,
+    "checksum": 6069011047060521000
+   },
+   "gate": {
+    "rhoRunStdout": [
+     "files 752",
+     "bytes 2514764",
+     "failed 0",
+     "other 0",
+     "blob 8301",
+     "statSize 8301",
+     "checksum 7173548066334876601"
+    ],
+    "wasmtimeStdout": [
+     "files 37",
+     "bytes 886144",
+     "failed 6",
+     "other 0",
+     "blob 464",
+     "statSize 464",
+     "checksum 6069011047060521089",
+     "0"
+    ],
+    "hostsAgree": false
+   },
+   "basis": {
+    "workload": "walk std/ (listDir + stat, recursive), readFile every file, FNV-1a-64 digest per file, assemble a wasm-shaped blob (magic + version + LEB128-encoded counts and per-file digests), writeFile, stat, rename, remove — the cache entry's life cycle",
+    "deterministicCounts": "files, bytes, blob, statSize and the checksum are load-independent; the walls are spawn-dominated and named",
+    "gate": "rho run stdout vs wasmtime run stdout, byte-equal — the disagreement is itself the leg's finding (see the filetype diagnosis)"
+   },
+   "walls": {
+    "method": "whole-process spawn walls on a loaded machine, one run each — named, not claims",
+    "rhoRunMs": 275.2,
+    "wasmtimeMs": 34
+   },
+   "wasmtimeFiletype": {
+    "method": "a hand-written wat calls preview1's path_filestat_get raw and prints the filetype byte at struct offset +16 through fd_write (one digit per subject: reg.txt, dir.sub, link.txt at flags=0, pipe.fifo); wasmtime does not pass proc_exit statuses through, so stdout carries the bytes",
+    "rawLines": [
+     "4",
+     "3",
+     "3",
+     "3"
+    ],
+    "reading": {
+     "regularFile": 4,
+     "directory": 3,
+     "symlinkNoFollow": 3,
+     "fifo": 3
+    },
+    "nodeShimWrites": {
+     "regularFile": 1,
+     "directory": 2,
+     "note": "packages/runtime/src/wasi-fs.ts:279 and :335 — the values std/fs's kindOf maps (1 File, 2 Directory, 3 Symlink, 0 Unknown, else Other)"
+    },
+    "consequence": "under wasmtime 40 the same module's tree walk classifies every directory as non-Directory (kind 3 maps to Symlink) and never descends (37 top-level files, 6 refused subdir reads in the kernel run above), while under rho run's shim the same walk reads the whole tree (752 files) — a two-host portability break in the fs tier's FileKind law",
+    "smallestClosingSurface": "std/fs.rho's kindOf + the dirent kind reader (and the wasi-fs.ts shim beside it): re-derive the filetype mapping against both hosts' actual bytes and pin a two-host stdout-equal walk probe in the fs tier's own tests"
+   }
+  },
+  "stack": {
+   "name": "stack",
+   "parserNeeds": {
+    "tsParserCeiling": "MAX_NESTING_DEPTH = 600 (packages/compiler/src/parser.ts:285) — nesting LEVELS the TS parser accepts before E-refusal; each level costs the parser's frame chain per grammar function",
+    "stdRegexPrecedent": "std/regex parse.rho budgets its own recursion at maxDepth() = 100",
+    "frameBudgetLaw": "with the budget on, the depth is a pure function of the frame size — floor(524288 / frameBytes); the trap (kind 4) is deterministic and engine-independent (the charged frame exceeds the engine's real frame, so the budget fires first on both engines)"
+   },
+   "shapes": {
+    "deep1": {
+     "what": "one i32 parameter, no locals — the minimal frame",
+     "budget": {
+      "what": "the shipped build: the 512 KiB frame budget on (spec/abi.md's frame-budget law; DEFAULT_STACK_BUDGET = 524288, FRAME_FIXED_OVERHEAD_BYTES = 448, frameBytes = 448 + 8*(slots+peak))",
+      "v8": {
+       "maxDepth": 908,
+       "firstTrap": 911
+      },
+      "wasmtime": {
+       "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+       "maxDepth": 908,
+       "firstTrap": 911
+      },
+      "probeCount": 22,
+      "method": "exponential probe (x4 from 32) then per-engine binary search to within 0.4%; every probe compiles the shape fresh with the depth baked in; V8 = in-process WebAssembly.instantiate + main(); wasmtime = a fresh `wasmtime run --invoke main` process; deterministic, load-independent counts"
+     },
+     "budgetImpliedFrameBytesV8": 577.4,
+     "raw": {
+      "what": "stackBudget: false — the check-free module; the trap is the engine's own stack overflow",
+      "v8": {
+       "maxDepth": 7784,
+       "firstTrap": 7808
+      },
+      "wasmtime": {
+       "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+       "maxDepth": 32672,
+       "firstTrap": 32768
+      },
+      "probeCount": 22,
+      "method": "exponential probe (x4 from 32) then per-engine binary search to within 0.4%; every probe compiles the shape fresh with the depth baked in; V8 = in-process WebAssembly.instantiate + main(); wasmtime = a fresh `wasmtime run --invoke main` process; deterministic, load-independent counts"
+     }
+    },
+    "deep10": {
+     "what": "the ten-local calibration frame (layout.ts's measured anchor: Node fit ~1,900 ten-local frames pre-budget)",
+     "budget": {
+      "what": "the shipped build: the 512 KiB frame budget on (spec/abi.md's frame-budget law; DEFAULT_STACK_BUDGET = 524288, FRAME_FIXED_OVERHEAD_BYTES = 448, frameBytes = 448 + 8*(slots+peak))",
+      "v8": {
+       "maxDepth": 487,
+       "firstTrap": 488
+      },
+      "wasmtime": {
+       "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+       "maxDepth": 487,
+       "firstTrap": 488
+      },
+      "probeCount": 21,
+      "method": "exponential probe (x4 from 32) then per-engine binary search to within 0.4%; every probe compiles the shape fresh with the depth baked in; V8 = in-process WebAssembly.instantiate + main(); wasmtime = a fresh `wasmtime run --invoke main` process; deterministic, load-independent counts"
+     },
+     "budgetImpliedFrameBytesV8": 1076.6,
+     "raw": {
+      "what": "stackBudget: false — the check-free module; the trap is the engine's own stack overflow",
+      "v8": {
+       "maxDepth": 1598,
+       "firstTrap": 1604
+      },
+      "wasmtime": {
+       "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+       "maxDepth": 16352,
+       "firstTrap": 16400
+      },
+      "probeCount": 23,
+      "method": "exponential probe (x4 from 32) then per-engine binary search to within 0.4%; every probe compiles the shape fresh with the depth baked in; V8 = in-process WebAssembly.instantiate + main(); wasmtime = a fresh `wasmtime run --invoke main` process; deterministic, load-independent counts"
+     }
+    },
+    "paren": {
+     "what": "the recursive-descent chain expr->term->primary, 3 frames per bracket nesting level — a rho parser's shape",
+     "budget": {
+      "what": "the shipped build: the 512 KiB frame budget on (spec/abi.md's frame-budget law; DEFAULT_STACK_BUDGET = 524288, FRAME_FIXED_OVERHEAD_BYTES = 448, frameBytes = 448 + 8*(slots+peak))",
+      "v8": {
+       "maxDepth": 224,
+       "firstTrap": 225
+      },
+      "wasmtime": {
+       "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+       "maxDepth": 224,
+       "firstTrap": 225
+      },
+      "probeCount": 19,
+      "method": "exponential probe (x4 from 32) then per-engine binary search to within 0.4%; every probe compiles the shape fresh with the depth baked in; V8 = in-process WebAssembly.instantiate + main(); wasmtime = a fresh `wasmtime run --invoke main` process; deterministic, load-independent counts"
+     },
+     "budgetImpliedFrameBytesV8": 2340.6,
+     "raw": {
+      "what": "stackBudget: false — the check-free module; the trap is the engine's own stack overflow",
+      "v8": {
+       "maxDepth": 1019,
+       "firstTrap": 1022
+      },
+      "wasmtime": {
+       "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+       "maxDepth": 4088,
+       "firstTrap": 4100
+      },
+      "probeCount": 23,
+      "method": "exponential probe (x4 from 32) then per-engine binary search to within 0.4%; every probe compiles the shape fresh with the depth baked in; V8 = in-process WebAssembly.instantiate + main(); wasmtime = a fresh `wasmtime run --invoke main` process; deterministic, load-independent counts"
+     }
+    }
+   },
+   "calibration": {
+    "the12to12Anchor": "packages/compiler/src/wasm/emit/options.ts records the pre-budget measurement this leg re-measures: 'Node's wasm stack fits roughly 1,900 ten-local frames (about 531 bytes each)' — the deep10/raw/V8 row",
+    "verdictQuestion": "does a rho recursive-descent parser shape (paren) survive the TS parser's own 600-level ceiling x 3 frames per level inside the shipped budget on both engines?"
+   }
+  },
+  "census": {
+   "name": "census",
+   "kernelWasmBytes": 8323,
+   "rhoAllocations": {
+    "allocations": 6,
+    "deallocations": 6,
+    "liveObjects": 0,
+    "highWaterBytes": 80,
+    "pages": 174,
+    "channel": "the module's own stats exports after two mains plus the timed rounds below; deterministic, load-independent"
+   },
+   "gate": {
+    "ts": {
+     "out": 2148745,
+     "checksum": "-7193622093603263456"
+    },
+    "rho": {
+     "out": 2148745,
+     "checksum": "-7193622093603263456"
+    },
+    "agree": true,
+    "countingChannel": "the encoded byte stream itself: the output length and the FNV-1a-64 digest over the output bytes (after the per-value length folds), identical LCG draws on both sides"
+   },
+   "leb": {
+    "basis": {
+     "rhoShape": "one Bytes, push per encoded byte (the runtime's amortized grow law) — the rho-expressible answer to the emitter's ByteWriter",
+     "tsShape": "packages/compiler/src/wasm/encoder.ts's ByteWriter: a doubling Uint8Array written through typed-index stores; both sides assemble 200k signed LEB128 i64s + 200k u32 lengths + section frames",
+     "tsAllocationNote": "the TS side's allocations are not instrumented (no counter channel in this probe); the comparison channels are the same-process wall ratio and the rho-side deterministic counts"
+    },
+    "walls": {
+     "method": "interleaved same-process rounds, 9 rounds, two warm passes each; only the ratio is a claim",
+     "rhoMs": {
+      "best": 6.3651660000004995,
+      "median": 6.536125000000538,
+      "all": [
+       6.4,
+       6.6,
+       7.1,
+       6.6,
+       6.7,
+       6.5,
+       6.5,
+       6.5,
+       6.5
+      ]
+     },
+     "tsMs": {
+      "best": 118.32783400000062,
+      "median": 122.2255410000007,
+      "all": [
+       122,
+       121.4,
+       122.2,
+       125.4,
+       129,
+       118.3,
+       243.8,
+       244.2,
+       121.1
+      ]
+     },
+     "ratioRhoOverTsBest": 0.05379263512928383,
+     "ratioRhoOverTsMedian": 0.05347593429756634,
+     "load1mSamples": [
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38
+     ]
+    }
+   },
+   "intern": {
+    "gate": {
+     "ts": {
+      "inserts": 200000,
+      "dupes": 0,
+      "hits": 200000,
+      "checksum": "-5092953132731657883"
+     },
+     "rho": {
+      "inserts": 200000,
+      "dupes": 0,
+      "hits": 200000,
+      "checksum": "-5092953132731657883"
+     },
+     "agree": true,
+     "countingChannel": "inserts/dupes/hits and the FNV digest over the re-lookup values — identical LCG key streams"
+    },
+    "expressibility": {
+     "typeContextIntern": "TypeContext interns primitives, named types, fn instances, dyn trait objects, closure and cell layouts in JS Maps keyed by strings — Map[string, T] is the same shape in rho (structural keys landed with the keys8 record)",
+     "registryIntern": "the core registry's intern (packages/compiler/src/wasm/emit/module.ts:2051-2060) is a bounded LINEAR scan over a fixed 2048-entry region (dynamiccore.ts:70); the rho answer is the same Map the kernel measures; the scan's measured ladder lives in lab/results/registry-intern-scale.json (entry-check counts are the deterministic column there)"
+    },
+    "walls": {
+     "method": "interleaved same-process rounds, 9 rounds, two warm passes each; only the ratio is a claim",
+     "rhoMs": {
+      "best": 31.30529099999876,
+      "median": 35.014124999999694,
+      "all": [
+       31.3,
+       35.4,
+       34.8,
+       35.1,
+       33.9,
+       40.3,
+       32.9,
+       35,
+       37.1
+      ]
+     },
+     "tsMs": {
+      "best": 41.89287499999955,
+      "median": 51.67695800000001,
+      "all": [
+       53.1,
+       51.7,
+       43.3,
+       51.7,
+       47.2,
+       52.1,
+       47.5,
+       55.4,
+       41.9
+      ]
+     },
+     "ratioRhoOverTsBest": 0.7472700548720779,
+     "ratioRhoOverTsMedian": 0.6775577811681501,
+     "load1mSamples": [
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38,
+      22.38
+     ]
+    },
+    "rhoAllocations": {
+     "allocations": 2200066,
+     "highWaterBytes": 4800120,
+     "pages": 1140
+    }
+   },
+   "sites": {
+    "hashConsing": {
+     "site": "TypeContext (packages/compiler/src/types.ts:1601) interns primitives/named/fn/dyn/closure-layout/cell-layout defs in JS Maps keyed by strings and printed spellings; the emitter's registry interns structural content hashes through a bounded linear scan (module.ts:2051-2060, the 2048-entry region of dynamiccore.ts:70)",
+     "rhoAnswer": "Map[string, T] and Map[Bytes, i32] — structural keys are legal since the keys8 landing (std/fs's own secIndex is Map[Bytes, i32]); measured in the intern leg"
+    },
+    "byteAssembly": {
+     "site": "ByteWriter (packages/compiler/src/wasm/encoder.ts:91): a doubling Uint8Array with typed-index stores; link.ts's pruneLinkedModule still assembles its output as number[] pushed one byte at a time (the optsurvey's finding 6)",
+     "rhoAnswer": "Bytes + push rides the runtime's amortized only-owner grow law; measured in the leb leg"
+    },
+    "lebEncoding": {
+     "site": "encoder.ts's u32/s32/s64/u64 LEB encoders (emit-side) and scan.ts's decoders (read-side); std/wasm.rho already READS LEB in rho (the rho_abi reader) — the encode side is the census's new leg",
+     "rhoAnswer": "pure i64 shift-and-mask arithmetic, expressible today; measured in the leb leg"
+    },
+    "registry": {
+     "site": "the fixed 2048-entry registry region and its linear intern scan",
+     "rhoAnswer": "expressible (the intern leg); the measured ladder is lab/results/registry-intern-scale.json — no new wall taken here, the region's capacity wall is documented and refuses loudly"
+    }
+   }
+  }
+ },
+ "tree": "a24357300"
+}
