@@ -176,7 +176,7 @@ describe("source-first: pointed refusals, never a wasm-path demand", () => {
       mkdirSync(bare);
       for (const cmd of ["run", "build", "check", "doc", "package"]) {
         const result = rho(cmd, bare);
-        assert.equal(result.status, 1, `rho ${cmd} <manifest-less dir> exits 1`);
+        assert.equal(result.status, 2, `rho ${cmd} <manifest-less dir> exits 2`);
         assert.match(
           result.stderr,
           new RegExp(`no rho\\.toml found in '.*bare' or above`),
@@ -186,7 +186,7 @@ describe("source-first: pointed refusals, never a wasm-path demand", () => {
       // 'rho test' searches first: a manifest-less directory with no test
       // files says exactly that, naming the directory.
       const searched = rho("test", bare);
-      assert.equal(searched.status, 1);
+      assert.equal(searched.status, 2);
       assert.match(searched.stderr, /no '\*\.test\.rho' test files found under/);
       // A directory that does not exist at all is the ordinary missing path.
       assert.match(rho("run", join(dir, "missing")).stderr, /does not exist/);
@@ -194,7 +194,7 @@ describe("source-first: pointed refusals, never a wasm-path demand", () => {
       const file = join(dir, "loose.rho");
       writeFileSync(file, "fn main() -> i32 {\n  0\n}\n");
       const packaged = rho("package", file);
-      assert.equal(packaged.status, 1);
+      assert.equal(packaged.status, 2);
       assert.match(packaged.stderr, /is not a project directory or a rho\.toml/);
     }));
 
@@ -206,13 +206,13 @@ describe("source-first: pointed refusals, never a wasm-path demand", () => {
       assert.equal(rho("build", file, "-o", built).status, 0);
       for (const cmd of ["build", "check", "doc", "fmt"]) {
         const result = rho(cmd, built);
-        assert.equal(result.status, 1, `rho ${cmd} <module.wasm> exits 1`);
+        assert.equal(result.status, 2, `rho ${cmd} <module.wasm> exits 2`);
         assert.match(result.stderr, new RegExp(`'${built}' is a compiled module, not a rho source`));
         assert.match(result.stderr, /run the module with 'rho run/, `rho ${cmd} names 'rho run' as the cure`);
       }
       // 'rho test' refuses by the extension alone, before any read.
       const tested = rho("test", built);
-      assert.equal(tested.status, 1);
+      assert.equal(tested.status, 2);
       assert.match(tested.stderr, /compiled modules are not test sources/);
     }));
 

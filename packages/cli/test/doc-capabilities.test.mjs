@@ -134,7 +134,7 @@ describe("rho doc --capabilities", () => {
       assert.match(r.stderr, /E0100/);
 
       const both = rho("doc", "--builtins", "--capabilities");
-      assert.equal(both.status, 1);
+      assert.equal(both.status, 2);
       assert.match(both.stderr, /name different documents/);
 
       // --builtins alone still works beside the new flag.

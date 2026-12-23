@@ -141,7 +141,7 @@ describe("rho build --sourcemap", () => {
     inScratch(async (dir) => {
       writeFileSync(join(dir, "app.rho"), SOURCE);
       const refused = rhoIn(dir, "build", "app.rho", "--sourcemap", "--wasm-opt", "-o", "out.wasm");
-      assert.equal(refused.status, 1);
+      assert.equal(refused.status, 2);
       assert.match(refused.stderr, /wasm-opt pass rewrites the code section/, "the refusal names the cause");
       assert.match(refused.stderr, /drop --sourcemap, or drop --wasm-opt/, "the refusal names both fixes");
       assert.throws(() => readFileSync(join(dir, "out.wasm")), "nothing was written");

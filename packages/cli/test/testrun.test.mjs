@@ -140,7 +140,7 @@ describe("rho test — the parallel runner", { skip: loadSkip }, () => {
       writePass(dir, "a.test.rho");
       for (const bad of ["-1", "abc", "1.5e", ""]) {
         const result = rhoIn(dir, "test", "--timeout", bad);
-        assert.equal(result.status, 1);
+        assert.equal(result.status, 2);
         assert.equal(
           result.stderr,
           `error: --timeout must be a non-negative number of seconds, found '${bad}'\n`,
@@ -336,15 +336,15 @@ describe("rho test — the parallel runner", { skip: loadSkip }, () => {
       // the external engine cannot serve them — the same law `rho run
       // --report` keeps.
       const wt = rhoIn(dir, "test", "--coverage", "--wasmtime");
-      assert.equal(wt.status, 1);
+      assert.equal(wt.status, 2);
       assert.match(wt.stderr, /--coverage reads the in-process engine's counter table/);
       // The trace needs the counters: a bare --lcov is refused by name.
       const bare = rhoIn(dir, "test", "--lcov", "cov.lcov");
-      assert.equal(bare.status, 1);
+      assert.equal(bare.status, 2);
       assert.match(bare.stderr, /--lcov writes the coverage counters' LCOV tracefile/);
       // An empty path is a typo, not a destination.
       const empty = rhoIn(dir, "test", "--coverage", "--lcov", "");
-      assert.equal(empty.status, 1);
+      assert.equal(empty.status, 2);
       assert.match(empty.stderr, /--lcov needs a file path/);
       // Nothing ran in any refusal: no verdict lines, no summary dressed up
       // as a green run.
@@ -362,7 +362,7 @@ describe("rho test — the parallel runner", { skip: loadSkip }, () => {
       assert.equal(filtered.stdout, "✔ Beta two\n1 passed, 0 failed, 2 filtered out\n");
 
       const none = rhoIn(dir, "test", "--filter", "zzz");
-      assert.equal(none.status, 1);
+      assert.equal(none.status, 2);
       assert.equal(none.stderr, "error: no test name or path matches --filter 'zzz' (3 test files searched)\n");
 
       const listed = rhoIn(dir, "test", "--list");

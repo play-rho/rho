@@ -34,3 +34,14 @@ printer can place (above statements and items, on their own line within a
 container, trailing a line) survive verbatim, in order. `rho fmt --check`
 verifies formatted form without writing; the language server and the playground's
 Format button share the same machinery.
+
+The pass also has a machine face: `rho fmt --format json` writes one JSON
+document on stdout — the mode (`write` or `check`), a row per file (changed,
+unchanged, the `unplacedComments` files left byte-for-byte alone, the failures
+with their reasons) — with the human rendering off the channel and the
+document written synchronously, so a document larger than the pipe buffer
+lands whole. `--diff` refuses the JSON reporter (one document per channel),
+and an unknown format name is a usage refusal naming the valid values — part
+of the CLI's exit-code law: 2 for a usage refusal, 1 for a compile failure
+and every run verdict, with each command's manual stating its side in its
+Exit row.

@@ -8,6 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the CLI's machine-readable surface** (item 116) — the reporters, the
+  exit-code law and the output flags: `rho test --reporter junit|json`
+  writes the run's results (the same outcomes the verdict lines read — one
+  testsuite per test file, one testcase per suite run, failures carrying
+  the rho source location the runner resolved, the suite's own stdout in
+  `system-out`, durations the runner timed) as JUnit XML or JSON on
+  stdout, the document alone on the channel, the exit status still the
+  verdict; `rho lint --format sarif|json` writes the findings as SARIF
+  2.1.0 (the driver's rules are the diagnostics registry's rows imported,
+  never duplicated; one result per finding or refusing error with its
+  location, warning to warning and error to error) or rho's own findings
+  shape, the human rendering left off the channels; `rho fmt --format
+  json` writes the pass's per-file rows (changed, unchanged, the
+  unplaced-comment law's untouched files, the failures); a reporter
+  writes stdout synchronously, so a document larger than the pipe buffer
+  lands whole. The exit-code law: 2 for a usage refusal — an unknown flag
+  or command, a bad flag value, a flag pair that refuses each other, an
+  input or project that does not resolve, an unknown reporter or format
+  name (the message names the valid values) — against 1 for a compile
+  failure and every run verdict (bench's quiet gate keeps its own 2);
+  every manual's Exit row states it. `--quiet`/`-q` and `--verbose` are
+  global flags every command accepts: quiet drops the progress chatter
+  (the profile-selection INFO line, the passing test verdicts, the
+  per-file fmt/lint lines), verbose adds the per-step lines (the compile,
+  check and per-file step lines on stderr), and the diagnostics and
+  refusals always print. Each reporter's schema is pinned field by field
+  on the committed reporters fixture (packages/cli/test/fixtures/
+  reporters), and a CI workflow (.github/workflows/reporters.yml)
+  produces and structurally checks the JUnit and SARIF documents.
+
 - **the SIMD library over item 96's families: the hot std routines' SIMD
   twins** (item 103's library row) — the FIR (`audio/dsp` `convolve`),
   the resampler (`audio/audio` `resample`) and the color converts

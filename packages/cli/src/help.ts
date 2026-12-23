@@ -123,7 +123,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho build --report --compare prev.txt", comment: "per-function byte deltas over a previous report" },
       { line: "rho build --report=why:std/json.parse", comment: "the keep chain of one item — function or data block" },
     ],
-    exit: "Exit status: 0 the module emitted; 1 on every refusal — an unknown flag, an unreadable file, a compile failure.",
+    exit: "Exit status: 0 the module emitted; 1 a compile failure, an unreadable file, or a module-content refusal; 2 a usage refusal — an unknown flag, a bad flag value, an input or project that does not resolve.",
   },
   {
     name: "abi",
@@ -140,7 +140,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho abi dist/app.wasm", comment: "write app.d.ts and app.abi.json beside the module" },
       { line: "rho abi image.wasm --out gen", comment: "the dependency's surface for a code generator" },
     ],
-    exit: "Exit status: 0 the artifacts wrote; 1 on every refusal — an unreadable file, no section, a refusal the reader names.",
+    exit: "Exit status: 0 the artifacts wrote; 1 a module the section reader refuses, or a file that cannot be read; 2 a usage refusal (an invocation with no module file among them).",
   },
   {
     name: "check",
@@ -166,7 +166,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho check src/geom/vec.rho", comment: "check one file the way an import of it compiles" },
       { line: "rho check --diagnostics json", comment: "machine-readable diagnostics" },
     ],
-    exit: "Exit status: 0 clean; 1 any error, or a refusal (an unknown flag, an unreadable file).",
+    exit: "Exit status: 0 clean; 1 a failed check — the diagnostics; 2 a usage refusal (an unknown flag, an input that does not resolve).",
   },
   {
     name: "dts",
@@ -183,7 +183,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "A file that compiles only inside its project's imports gets no declarations (importing it directly would not compile either); the pass never fails the build — rho check is the gate.",
     ],
     examples: [{ line: "rho dts --project .", comment: "declarations for the whole project, then the TypeScript check" }],
-    exit: "Exit status: 0 (a project spelled with no rho.toml anywhere above it is a refusal naming the cure).",
+    exit: "Exit status: 0; 2 a usage refusal — a project spelled with no rho.toml anywhere above it (the refusal names the cure).",
   },
   {
     name: "run",
@@ -259,7 +259,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho run --extern env=shim.mjs main.rho", comment: "bind host functions" },
       { line: "rho run --workers 2 app.rho", comment: "run the threads tier's two-worker pool" },
     ],
-    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 on refusal or a leaking run; --wasmtime hands wasmtime's status through (its runs cannot read the live counter, so the leak check is skipped there).",
+    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 a leaking, trapped or otherwise failed run; 2 a usage refusal — an unknown flag, a bad flag value, a flag pair that refuses each other; --wasmtime hands wasmtime's status through (its runs cannot read the live counter, so the leak check is skipped there).",
   },
   {
     name: "watch",
@@ -280,11 +280,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho watch --run", comment: "re-run after each good build" },
       { line: "RHO_WATCH_DEBOUNCE_MS=200 rho watch", comment: "widen the debounce window" },
     ],
-    exit: "Exit status: 0 on Ctrl-C (with the summary); 1 the target does not resolve at start, or the watch cannot observe.",
+    exit: "Exit status: 0 on Ctrl-C (with the summary); 1 the watch cannot observe; 2 a usage refusal — the target not resolving at start among them. A compile failure is a line, not an exit.",
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--wasmtime] [--debug]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [--reporter human|junit|json] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--wasmtime] [--debug]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     options: [
       {
@@ -298,7 +298,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       { flag: "--timeout S", text: "per-file limit in seconds, compile included (default 60; 0 disables)" },
       { flag: "--coverage", text: "per-statement counters; each file's covered ranges print after its result" },
-      { flag: "--lcov <file>", text: "write the same numbers as an LCOV tracefile ('-' means stdout)" },
+      { flag: "--lcov <file>", text: "write the same numbers as an LCOV tracefile ('-' means stdout; beside a --reporter the file spelling is required — one document owns stdout)" },
+      {
+        flag: "--reporter <human|junit|json>",
+        text: "the results as one document on stdout: JUnit XML (one testsuite per test file, one testcase per run, failures carrying the rho source location and the suite's own stdout) or JSON (the tallies, one entry per file) — the verdict lines stay off the channel and the exit status still says whether the suite passed",
+      },
       { flag: "-q, --quiet", text: "drop the passing lines; failures and the summary always print" },
       {
         flag: "--serial-transcripts",
@@ -334,7 +338,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho test --filter json", comment: "only tests matching 'json'" },
       { line: "rho test --coverage --lcov lcov.info", comment: "coverage on the console and as LCOV" },
     ],
-    exit: "Exit status: 0 every file passed; 1 a file failed or timed out, or a refusal (a filter matching nothing, an unknown flag).",
+    exit: "Exit status: 0 every file passed; 1 a file failed or timed out; 2 a usage refusal — a filter matching nothing, an unknown reporter, an unknown flag.",
   },
   {
     name: "bench",
@@ -374,11 +378,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho bench --baseline lab/results/my.json", comment: "the per-commit regression gate" },
     ],
     exit:
-      "Exit status: 0 measured (with --baseline: no kernel regressed); 1 any refusal, a protocol failure, or a regression beyond the noise bar; 2 the quiet gate refused.",
+      "Exit status: 0 measured (with --baseline: no kernel regressed); 1 a protocol failure, an unreadable baseline, or a regression beyond the noise bar; 2 a usage refusal, or the quiet gate's own refusal (the gate's verdict is the measurement's, not the invocation's).",
   },
   {
     name: "fmt",
-    usage: "fmt [paths...] [--check] [--diff]",
+    usage: "fmt [paths...] [--check] [--diff] [--format human|json]",
     summary: "Format *.rho files in place",
     options: [
       {
@@ -387,6 +391,10 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       { flag: "--check", text: "verify the files are formatted; writes nothing, exits 1 when one would change" },
       { flag: "--diff", text: "print the unified diff of what would change; writes nothing, fails like --check" },
+      {
+        flag: "--format <human|json>",
+        text: "the pass as one JSON document on stdout — the mode, the changed files, the already-canonical ones, the unplaced-comment law's untouched files, the failures and the counts; --diff refuses it (one channel, one document)",
+      },
     ],
     notes: [
       "--check --diff together is the CI shape: the check summary stays on stdout, the diff rides stderr.",
@@ -397,11 +405,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho fmt --check --diff", comment: "verify, and show what would change" },
       { line: "rho fmt src/geom", comment: "format one directory" },
     ],
-    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too).",
+    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too); 2 a usage refusal (--format json beside --diff among them).",
   },
   {
     name: "lint",
-    usage: "lint [paths...] [--fix] [--list]",
+    usage: "lint [paths...] [--fix] [--list] [--format human|sarif|json]",
     summary: "Lint *.rho files — the compiler's style and documentation warnings, with mechanical fixes",
     options: [
       {
@@ -413,6 +421,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "apply every mechanical fix in place and write the file in the formatter's canonical form (an unplaceable comment keeps the raw fixed text — a comment is never lost); the rewrite is re-checked as written and a rewrite that does not compile reverts the file byte-for-byte",
       },
       { flag: "--list", text: "print the lint registry — every code, its rule and its fix — and exit 0" },
+      {
+        flag: "--format <human|sarif|json>",
+        text: "the findings as one document on stdout: SARIF 2.1.0 (the driver's rules are the diagnostics registry's rows; one result per finding or refusing error, warning to warning and error to error) or rho's own findings shape; the human rendering stays off the channels and the exit status carries the verdict",
+      },
     ],
     notes: [
       "Every finding is a warning carrying its code and its errors-page anchor; 'rho lint --list' enumerates the lints and 'rho --explain <CODE>' explains one.",
@@ -428,7 +440,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho lint --fix src", comment: "apply the mechanical fixes in place" },
       { line: "rho lint --list", comment: "every lint, its rule and its fix" },
     ],
-    exit: "Exit status: 0 no finding stands (an all-fixed --fix run included); 1 findings stand, a stale keep, or a file failed to compile.",
+    exit: "Exit status: 0 no finding stands (an all-fixed --fix run included); 1 findings stand, a stale keep, or a file failed to compile; 2 a usage refusal (an unknown format, an unknown flag).",
   },
   {
     name: "doc",
@@ -458,7 +470,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho doc --capabilities std", comment: "what each std unit needs" },
       { line: "rho doc --out api.md src/json.rho", comment: "write one module's reference" },
     ],
-    exit: "Exit status: 0 the markdown printed; 1 the source did not parse (or the flags conflict).",
+    exit: "Exit status: 0 the markdown printed; 1 the source did not parse; 2 a usage refusal (the --builtins/--capabilities conflict, an input that does not exist among them).",
   },
   {
     name: "init",
@@ -480,7 +492,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho init hello", comment: "scaffold into ./hello" },
       { line: "rho init --force", comment: "fill in the missing files of a non-empty directory" },
     ],
-    exit: "Exit status: 0 scaffolded; 1 a non-empty target without --force.",
+    exit: "Exit status: 0 scaffolded; 2 a usage refusal — a non-empty target without --force, or a target that exists and is not a directory.",
   },
   {
     name: "new",
@@ -501,7 +513,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho new hello", comment: "scaffold into ./hello" },
       { line: "rho new --force", comment: "fill in the missing files of a non-empty directory" },
     ],
-    exit: "Exit status: 0 scaffolded; 1 a non-empty target without --force.",
+    exit: "Exit status: 0 scaffolded; 2 a usage refusal — a non-empty target without --force, or a target that exists and is not a directory.",
   },
   {
     name: "package",
@@ -526,7 +538,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho package", comment: "zip the enclosing project" },
       { line: "rho package examples/app", comment: "zip a project from anywhere" },
     ],
-    exit: "Exit status: 0 the archive written; 1 any refusal (a directory with no rho.toml at or above it among them).",
+    exit: "Exit status: 0 the archive written; 1 the manifest's shape refuses (a source outside the project among them), or a write failed; 2 a usage refusal — an argument that is not a project directory or a rho.toml, a project with no rho.toml at or above it.",
   },
   {
     name: "help",
@@ -543,7 +555,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho help run", comment: "one command's manual" },
       { line: "rho run --help", comment: "the same manual at the flag" },
     ],
-    exit: "Exit status: 0.",
+    exit: "Exit status: 0; 2 an unknown command topic (the refusal names the commands).",
   },
 ];
 
@@ -563,6 +575,16 @@ function banner(): string {
 }
 
 /**
+ * The global output flags' row: rendered on every page by the renderer, so
+ * the pages cannot lag the parser's globals and one edit cannot make the
+ * fifteen pages drift.
+ */
+const GLOBAL_OUTPUT_ROW: HelpOption = {
+  flag: "-q, --quiet | --verbose",
+  text: "global output flags: quiet drops the progress chatter, verbose adds the per-step lines (stderr); diagnostics and refusals always print",
+};
+
+/**
  * Render one command's page: the banner, the usage line, the summary, the
  * options in a compact list, the notes, the examples, and the command's own
  * exit-status line. One screen — the test pins the ceiling.
@@ -576,10 +598,11 @@ export function renderCommandManual(manual: CommandManual): string {
   lines.push(`  ${manual.summary}`);
   lines.push("");
   lines.push("Options:");
-  const flagWidth = Math.max(...manual.options.map((option) => option.flag.length)) + 2;
+  const flagWidth = Math.max(...manual.options.map((option) => option.flag.length), GLOBAL_OUTPUT_ROW.flag.length) + 2;
   for (const option of manual.options) {
     lines.push(`  ${option.flag.padEnd(flagWidth)}${option.text}`);
   }
+  lines.push(`  ${GLOBAL_OUTPUT_ROW.flag.padEnd(flagWidth)}${GLOBAL_OUTPUT_ROW.text}`);
   if (manual.notes.length > 0) {
     lines.push("");
     lines.push("Notes:");
@@ -620,6 +643,7 @@ export function renderCommandList(): string {
   const alsoRows: [string, string][] = [
     ["rho --explain <CODE>", "Explain a diagnostic code ('rho --explain E0200')"],
     ["rho --version", "Print the version (also 'rho version', 'rho -v', 'rho -V')"],
+    ["rho <command> --verbose", "Global output flags: --verbose adds the per-step lines, --quiet/-q drops the progress chatter (diagnostics always print)"],
   ];
   const alsoWidth = Math.max(...alsoRows.map(([label]) => label.length)) + 2;
   for (const [label, text] of alsoRows) {

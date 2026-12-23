@@ -325,34 +325,34 @@ describe("rho build options", () => {
       writeFileSync(file, SMALL);
 
       const notANumber = rho("build", file, "--initial-pages", "abc");
-      assert.equal(notANumber.status, 1);
+      assert.equal(notANumber.status, 2);
       assert.equal(notANumber.stderr, "error: --initial-pages must be an integer, found 'abc'\n");
 
       const zero = rho("build", file, "--initial-pages", "0");
-      assert.equal(zero.status, 1);
+      assert.equal(zero.status, 2);
       assert.equal(zero.stderr, "error: --initial-pages must be between 1 and 65536, found 0\n");
 
       const huge = rho("build", file, "--max-pages", "65537");
-      assert.equal(huge.status, 1);
+      assert.equal(huge.status, 2);
       assert.equal(huge.stderr, "error: --max-pages must be between 1 and 65536, found 65537\n");
 
       const noValue = rho("build", file, "--max-pages");
-      assert.equal(noValue.status, 1);
+      assert.equal(noValue.status, 2);
       assert.match(noValue.stderr, /error: flag '--max-pages' needs a value/);
 
       const inverted = rho("build", file, "--initial-pages", "8", "--max-pages", "4");
-      assert.equal(inverted.status, 1);
+      assert.equal(inverted.status, 2);
       assert.equal(inverted.stderr, "error: --max-pages (4) must be at least --initial-pages (8)\n");
 
       // A flag-named initial size above the manifest's maximum is refused too.
       const project = makeProject(dir, "invert", "[build]\nmax-pages = 4\n");
       const over = rhoIn(project, "build", "--initial-pages", "8");
-      assert.equal(over.status, 1);
+      assert.equal(over.status, 2);
       assert.equal(over.stderr, "error: --max-pages (4) must be at least --initial-pages (8)\n");
 
       // And an unknown near-miss flag is still an unknown flag.
       const unknown = rho("build", file, "--pages", "4");
-      assert.equal(unknown.status, 1);
+      assert.equal(unknown.status, 2);
       assert.match(unknown.stderr, /error: unknown flag '--pages' for 'rho build'/);
     }));
 
@@ -628,22 +628,22 @@ describe("rho build options", () => {
       const project = makeProject(dir, "hooked", '[build]\noom = "hook"\n');
       // No wasmtime on PATH is fine: the refusal happens before any spawn.
       const fromManifest = rhoIn(project, "run", "--wasmtime");
-      assert.equal(fromManifest.status, 1, fromManifest.stderr);
+      assert.equal(fromManifest.status, 2, fromManifest.stderr);
       assert.equal(fromManifest.stderr, refusal);
 
       // The same refusal single-file, the mode coming from the flag.
       const file = join(dir, "small.rho");
       writeFileSync(file, SMALL);
       const fromFlag = rho("run", file, "--wasmtime", "--oom-hook");
-      assert.equal(fromFlag.status, 1);
+      assert.equal(fromFlag.status, 2);
       assert.equal(fromFlag.stderr, refusal);
 
       // `rho test` refuses the same way, from the manifest and from the flag.
       const testRefusal = rhoIn(project, "test", "--wasmtime");
-      assert.equal(testRefusal.status, 1);
+      assert.equal(testRefusal.status, 2);
       assert.equal(testRefusal.stderr, refusal);
       const testFlagRefusal = rhoIn(project, "test", join(dir, "small.rho"), "--wasmtime", "--oom-hook");
-      assert.equal(testFlagRefusal.status, 1);
+      assert.equal(testFlagRefusal.status, 2);
       assert.equal(testFlagRefusal.stderr, refusal);
 
       // Without --wasmtime the hook module runs in-process, as usual.
@@ -847,13 +847,13 @@ describe("rho build options", () => {
 
       // The flag's bad spelling refuses cleanly, before any compile.
       const bad = rho("build", file, "--opt=faster");
-      assert.equal(bad.status, 1);
+      assert.equal(bad.status, 2);
       assert.match(bad.stderr, /--opt expects none, size, or speed/);
       assert.ok(!existsSync(join(dir, "levels-faster.wasm")), "nothing built for a refused spelling");
 
       // The bare flag is a usage error (a value flag with no value).
       const bare = rho("build", file, "--opt");
-      assert.equal(bare.status, 1);
+      assert.equal(bare.status, 2);
     }));
 });
 

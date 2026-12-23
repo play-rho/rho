@@ -181,6 +181,7 @@ export interface DiagnosticCodeInfo {
   internal?: true;
 }
 
+
 export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   {
     code: "E0001",

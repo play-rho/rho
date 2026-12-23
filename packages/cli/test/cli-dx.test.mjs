@@ -102,12 +102,12 @@ describe("rho test --filter", () => {
     inScratch((dir) => {
       writeFilterCorpus(dir);
       const one = rhoIn(dir, "test", "--filter", "zzz");
-      assert.equal(one.status, 1);
+      assert.equal(one.status, 2);
       assert.equal(one.stderr, "error: no test name or path matches --filter 'zzz' (3 test files searched)\n");
       assert.equal(one.stdout, "");
 
       const many = rhoIn(dir, "test", "--filter", "zzz", "--filter", "yyy");
-      assert.equal(many.status, 1);
+      assert.equal(many.status, 2);
       assert.equal(
         many.stderr,
         "error: no test name or path matches --filter 'zzz', --filter 'yyy' (3 test files searched)\n",
@@ -122,7 +122,7 @@ describe("rho test --filter", () => {
       assert.equal(listed.stdout, "alpha.test.rho\n");
 
       const none = rhoIn(dir, "test", "--list", "--filter", "zzz");
-      assert.equal(none.status, 1);
+      assert.equal(none.status, 2);
       assert.equal(none.stderr, "error: no test name or path matches --filter 'zzz' (3 test files searched)\n");
     }));
 
@@ -168,16 +168,16 @@ describe("rho test -q/--quiet", () => {
   it("-Q is refused, naming the accepted flags", () =>
     inScratch((dir) => {
       const result = rhoIn(dir, "test", "-Q");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /error: unknown flag '-Q' for 'rho test'/);
-      assert.match(result.stderr, /accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q\/--quiet/);
+      assert.match(result.stderr, /accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>(, --reporter <human\|junit\|json>)?, -q\/--quiet/);
     }));
 
   it("an empty filter value is a clean error", () =>
     inScratch((dir) => {
       writeFilterCorpus(dir);
       const result = rhoIn(dir, "test", "--filter", "");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.equal(result.stderr, "error: --filter needs a non-empty substring\n");
     }));
 });
@@ -511,9 +511,10 @@ describe("help names the new verbs", () => {
   it("the pages carry --filter, --timeout, -q and --diff with their laws", () => {
     const testPage = rho("help", "test");
     assert.ok(
-      testPage.stdout.includes("test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--wasmtime]"),
+      testPage.stdout.includes("test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [--reporter human|junit|json] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--wasmtime]"),
       testPage.stdout,
     );
+    assert.match(testPage.stdout, /--reporter <human\|junit\|json>.*JUnit XML/);
     assert.ok(testPage.stdout.includes("Usage: rho test [paths...]"), testPage.stdout);
     assert.match(testPage.stdout, /--filter S.*keep tests whose title \(the \/\/ title:\) or path contains S/);
     assert.match(testPage.stdout, /repeatable; matching nothing is an error/);
@@ -596,14 +597,14 @@ describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () =>
     assert.equal(bare.stdout, rho("--help").stdout);
 
     const unknown = rho("help", "frobnicate");
-    assert.equal(unknown.status, 1);
+    assert.equal(unknown.status, 2);
     assert.equal(unknown.stdout, "");
     assert.match(unknown.stderr, /error: unknown command 'frobnicate' — 'rho help' knows: build, abi, check, dts, run, watch, test, bench, fmt, lint, doc, init, new, package, help/);
   });
 
   it("an unknown command points at help on stderr and keeps stdout clean", () => {
     const unknown = rho("frobnicate");
-    assert.equal(unknown.status, 1);
+    assert.equal(unknown.status, 2);
     assert.equal(unknown.stdout, "", "the usage dump rides stderr, so stdout-parsing scripts stay clean");
     assert.match(unknown.stderr, /error: unknown command 'frobnicate'/);
     assert.match(unknown.stderr, /run 'rho help <command>' for a command's manual/);

@@ -233,7 +233,7 @@ describe("rho build --wasm-opt: the refusal shapes (any machine)", () => {
       const file = join(dir, "k.rho");
       writeFileSync(file, KERNEL);
       const result = rho("build", file, "-o", join(dir, "out.wasm"), "--wasm-opt=1", "--wasm-opt=3");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /error: flag '--wasm-opt' is given twice/);
     }));
 });

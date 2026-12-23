@@ -1,0 +1,13 @@
+/// Sums an array the long way: the manual index loop the lint voice names
+/// (W0209, the fix writes `for i in 0..xs.len()`). Kept deliberately so the
+/// SARIF and JSON reporters have a real finding to serialize; everything
+/// else about the file is clean — documented, formatted, compiling.
+pub fn sum(xs: Array[i32]) -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < xs.len() {
+    total += xs[i];
+    i += 1;
+  }
+  total
+}
