@@ -574,6 +574,16 @@ function banner(): string {
 }
 
 /**
+ * The global output flags' row: rendered on every page by the renderer, so
+ * the pages cannot lag the parser's globals and one edit cannot make the
+ * fifteen pages drift.
+ */
+const GLOBAL_OUTPUT_ROW: HelpOption = {
+  flag: "-q, --quiet | --verbose",
+  text: "global output flags: quiet drops the progress chatter, verbose adds the per-step lines (stderr); diagnostics and refusals always print",
+};
+
+/**
  * Render one command's page: the banner, the usage line, the summary, the
  * options in a compact list, the notes, the examples, and the command's own
  * exit-status line. One screen — the test pins the ceiling.
@@ -587,10 +597,11 @@ export function renderCommandManual(manual: CommandManual): string {
   lines.push(`  ${manual.summary}`);
   lines.push("");
   lines.push("Options:");
-  const flagWidth = Math.max(...manual.options.map((option) => option.flag.length)) + 2;
+  const flagWidth = Math.max(...manual.options.map((option) => option.flag.length), GLOBAL_OUTPUT_ROW.flag.length) + 2;
   for (const option of manual.options) {
     lines.push(`  ${option.flag.padEnd(flagWidth)}${option.text}`);
   }
+  lines.push(`  ${GLOBAL_OUTPUT_ROW.flag.padEnd(flagWidth)}${GLOBAL_OUTPUT_ROW.text}`);
   if (manual.notes.length > 0) {
     lines.push("");
     lines.push("Notes:");
@@ -631,6 +642,7 @@ export function renderCommandList(): string {
   const alsoRows: [string, string][] = [
     ["rho --explain <CODE>", "Explain a diagnostic code ('rho --explain E0200')"],
     ["rho --version", "Print the version (also 'rho version', 'rho -v', 'rho -V')"],
+    ["rho <command> --verbose", "Global output flags: --verbose adds the per-step lines, --quiet/-q drops the progress chatter (diagnostics always print)"],
   ];
   const alsoWidth = Math.max(...alsoRows.map(([label]) => label.length)) + 2;
   for (const [label, text] of alsoRows) {

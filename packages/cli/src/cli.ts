@@ -1337,7 +1337,10 @@ const COMMAND_MODES: Record<string, "dev" | "release"> = {
 /** Print the shared host lines the CLI's way: stderr, and an error level exits 1. */
 function printModeLines(lines: HostLogLine[]): void {
   for (const line of lines) {
-    console.error(formatHostLine(line));
+    // Quiet drops the progress chatter — the INFO selection line; a
+    // warning and an error are diagnostics, they always print.
+    if (line.level === "info") logInfo(formatHostLine(line));
+    else console.error(formatHostLine(line));
     if (line.level === "error") process.exit(1);
   }
 }
@@ -2357,6 +2360,26 @@ interface ParsedArgs {
 const USAGE_EXIT = 2;
 
 /**
+ * The output flags' shared state: parseArgs records what the invocation
+ * asked for (`--quiet`/`-q`, `--verbose` — global flags every command
+ * accepts) and the per-command logs read it through these two helpers.
+ * `logInfo` is the progress chatter quiet drops; `logStep` is the
+ * verbose-only per-step line, always on stderr so a command's stdout
+ * payload (a program's output, a reporter's document) stays exactly as it
+ * was. Neither helper touches the diagnostics and the refusals: they print
+ * whatever the flags say.
+ */
+const LOG = { quiet: false, verbose: false };
+
+function logInfo(line: string): void {
+  if (!LOG.quiet) console.error(line);
+}
+
+function logStep(line: string): void {
+  if (LOG.verbose) console.error(`verbose: ${line}`);
+}
+
+/**
  * Write a machine document to stdout synchronously: a reporter's document
  * is the command's payload, and `process.exit` does not wait for the pipe
  * to drain — a document larger than the pipe buffer would land truncated
@@ -2378,6 +2401,14 @@ function parseArgs(
   multiValueFlags: string[] = [],
   programArgs = false,
 ): ParsedArgs {
+  // The global output flags ride every command's parser: `-q` normalizes to
+  // its long spelling, and the accepted-flags hint names all three at print
+  // time (the hint cannot lag the parser, and the parser cannot lag the
+  // pages — the help cross-check enforces both directions).
+  const allowedAll = allowed.includes("--quiet") ? allowed : [...allowed, "--quiet", "-q", "--verbose"];
+  const hintSpelled = hint.includes("--quiet")
+    ? hint
+    : `${hint}, -q/--quiet, --verbose (global output flags)`;
   const positional: string[] = [];
   const flags = new Set<string>();
   const values = new Map<string, string>();
@@ -2402,11 +2433,12 @@ function parseArgs(
         flag = arg.slice(0, eq);
         attached = arg.slice(eq + 1);
       }
-      if (!allowed.includes(flag)) {
+      if (flag === "-q") flag = "--quiet";
+      if (!allowedAll.includes(flag)) {
         // An obvious typo names the real spelling: the cure is the flag.
         const near = closestMatch(flag, allowed);
         console.error(`error: unknown flag '${arg}' for 'rho ${cmd}'${near !== undefined ? ` — did you mean '${near}'?` : ""}`);
-        console.error(hint);
+        console.error(hintSpelled);
         console.error(`run 'rho help ${cmd}' for this command's manual`);
         process.exit(USAGE_EXIT);
       }
@@ -2415,7 +2447,7 @@ function parseArgs(
         if (value === undefined) {
           value = args[++i];
           if (value === undefined) {
-            console.error(`error: flag '${flag}' needs a value (${hint})`);
+            console.error(`error: flag '${flag}' needs a value (${hintSpelled})`);
             process.exit(USAGE_EXIT);
           }
         }
@@ -2435,7 +2467,7 @@ function parseArgs(
         }
       } else {
         if (attached !== undefined) {
-          console.error(`error: flag '${flag}' takes no value (${hint})`);
+          console.error(`error: flag '${flag}' takes no value (${hintSpelled})`);
           process.exit(USAGE_EXIT);
         }
         flags.add(flag);
@@ -2448,7 +2480,7 @@ function parseArgs(
     // Dormant today (every command either names a project fallback or takes a
     // path list), but kept in the house voice should a command ever reach it.
     console.error("error: missing input file");
-    console.error(hint);
+    console.error(hintSpelled);
     console.error(`run 'rho help ${cmd}' for this command's manual`);
     process.exit(USAGE_EXIT);
   }
@@ -2457,10 +2489,12 @@ function parseArgs(
     // command accepts.
     const note = "it takes one input file";
     console.error(`error: unexpected argument '${positional[1]}' for 'rho ${cmd}' — ${note}`);
-    console.error(hint);
+    console.error(hintSpelled);
     console.error(`run 'rho help ${cmd}' for this command's manual`);
     process.exit(USAGE_EXIT);
   }
+  LOG.quiet = flags.has("--quiet");
+  LOG.verbose = flags.has("--verbose");
   return {
     input: positional[0] ?? "",
     inputs: positional,
@@ -5144,6 +5178,7 @@ async function runCommand(): Promise<void> {
       }
     }
     const checkScopes = scopes ?? singleFileScopes(checkPath);
+    const checkStart = Date.now();
     const project = stdRefusalGuard(() =>
       checkProject(root.source, {
         path: root.path,
@@ -5157,6 +5192,7 @@ async function runCommand(): Promise<void> {
         dependencyUnits: dependencyUnitsFor(checkScopes),
       }),
     );
+    logStep(`checked ${checkPath} in ${Date.now() - checkStart} ms`);
     if (project.diagnostics.length > 0) {
       printProjectDiagnostics(project.diagnostics, project.modules, checkPath);
     }
@@ -5845,6 +5881,7 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     console.log(`wrote ${displayPath(output)} (${wasm.length} bytes)`);
+    logStep(`built ${displayPath(output)} (${wasm.length} bytes)`);
     // The source map's external artifact: `<output>.map` beside the module,
     // the file the module's sourceMappingURL section names. The embedded
     // spelling rides the module alone and writes no file.
@@ -6120,7 +6157,9 @@ async function runCommand(): Promise<void> {
       if (wantRunReport) runReportBuild = buildOpts;
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
+      const projectCompileStart = Date.now();
       project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt);
+      logStep(`compiled the project in ${Date.now() - projectCompileStart} ms`);
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
       const out = buildArtifactPath(manifest);
@@ -6192,6 +6231,7 @@ async function runCommand(): Promise<void> {
       oomHook = runBuildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const source = readSource(input);
+      const runFileCompileStart = Date.now();
       project = stdRefusalGuard(() =>
         compileProject(source, {
           path: resolve(process.cwd(), input).split(sep).join("/"),
@@ -6213,6 +6253,7 @@ async function runCommand(): Promise<void> {
           dependencyUnits: dependencyUnitsFor(runScopes),
         }),
       );
+      logStep(`compiled ${input} in ${Date.now() - runFileCompileStart} ms`);
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -6873,6 +6914,7 @@ async function runCommand(): Promise<void> {
     // verdict.
     await runTestPool(tasks, (outcome) => {
       outcomes.push(outcome);
+      logStep(`${outcome.passed ? "passed" : "failed"} ${outcome.file ?? outcome.name} in ${outcome.durationMs ?? 0} ms`);
       if (outcome.passed) {
         passed += 1;
         // Quiet keeps the verdict to the summary: a passing test says nothing.
@@ -7636,6 +7678,7 @@ async function runCommand(): Promise<void> {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`error: failed to read '${label}': ${msg}`);
         fmtFailed.push({ file: label, message: msg });
+        logStep(`fmt ${label}: unreadable`);
         failed += 1;
         continue;
       }
@@ -7643,6 +7686,7 @@ async function runCommand(): Promise<void> {
       if (result.diagnostics.length > 0) {
         if (!fmtMachine) printDiagnostics(source, result.diagnostics, label);
         fmtFailed.push({ file: label, message: result.diagnostics[0]?.message ?? "failed to parse" });
+        logStep(`fmt ${label}: failed to parse`);
         failed += 1;
         continue;
       }
@@ -7650,7 +7694,8 @@ async function runCommand(): Promise<void> {
         warnings += 1;
         if (firstUnplaced === undefined) firstUnplaced = label;
         fmtUnplaced.push(label);
-        if (!fmtMachine) {
+        logStep(`fmt ${label}: left, ${result.unplacedComments} unplaced comment(s)`);
+        if (!fmtMachine && !LOG.quiet) {
           if (checkOnly || diffOnly) {
             console.log(`unplaced comments: ${label}`);
           } else {
@@ -7669,12 +7714,14 @@ async function runCommand(): Promise<void> {
         // combined `--check --diff` mode, stdout when --diff runs alone).
         if (result.changed) {
           if (diffOnly) diffStream.write(unifiedDiff(source, result.text, label));
-          if (checkOnly && !fmtMachine) console.log(`unformatted: ${label}`);
+          if (checkOnly && !fmtMachine && !LOG.quiet) console.log(`unformatted: ${label}`);
           fmtChanged.push(label);
           unformatted += 1;
+          logStep(`fmt ${label}: would change`);
         } else {
           fmtUnchanged.push(label);
           checked += 1;
+          logStep(`fmt ${label}: canonical`);
         }
         continue;
       }
@@ -7688,12 +7735,14 @@ async function runCommand(): Promise<void> {
           failed += 1;
           continue;
         }
-        if (!fmtMachine) console.log(`formatted ${label}`);
+        if (!fmtMachine && !LOG.quiet) console.log(`formatted ${label}`);
         fmtChanged.push(label);
         formatted += 1;
+        logStep(`fmt ${label}: formatted`);
       } else {
         fmtUnchanged.push(label);
         already += 1;
+        logStep(`fmt ${label}: canonical`);
       }
     }
 
@@ -7876,6 +7925,7 @@ async function runCommand(): Promise<void> {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`error: failed to read '${label}': ${msg}`);
         failedFiles += 1;
+        logStep(`lint ${label}: unreadable`);
         continue;
       }
       // The compile shape: every file lints as the MODULE it ships as — a
@@ -7986,6 +8036,7 @@ async function runCommand(): Promise<void> {
           if (!lintMachine) printDiagnostic(entry);
         }
         failedFiles += 1;
+        logStep(`lint ${label}: ${errors.length} error(s)`);
         continue;
       }
       if (lintFindings.length === 0) continue;
@@ -8013,12 +8064,16 @@ async function runCommand(): Promise<void> {
           return entry === undefined;
         });
       keptFindings += lintFindings.length - unkeptFindings.length;
-      if (unkeptFindings.length === 0) continue;
+      if (unkeptFindings.length === 0) {
+        logStep(`lint ${label}: clean`);
+        continue;
+      }
       findings += unkeptFindings.length;
       findingFiles += 1;
       for (const entry of unkeptFindings) {
         lintRows.push(lintRow(label, entry, entry.d.fix !== undefined));
       }
+      logStep(`lint ${label}: ${unkeptFindings.length} finding(s)`);
       const allFixable = unkeptFindings.every(({ d }) => d.fix !== undefined);
       if (fixMode && allFixable) {
         // Apply right-to-left over the target file's own source, then
@@ -8095,7 +8150,7 @@ async function runCommand(): Promise<void> {
           failedFiles += 1;
           continue;
         }
-        if (!lintMachine) console.log(`fixed ${label} (${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"})`);
+        if (!lintMachine && !LOG.quiet) console.log(`fixed ${label} (${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"})`);
         fixedFiles += 1;
       } else {
         if (!lintMachine) for (const entry of unkeptFindings) printDiagnostic(entry);
