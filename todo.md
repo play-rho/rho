@@ -115,23 +115,32 @@ JSON-shaped host object, an untyped event payload — has no rho type:
 `extern "ns" class` (item 80) and the generated `.d.ts` declarations cover
 the typed host, not the untyped one.
 
-**Change.** First the cheaper answer: a JSON-shaped host value converted
-at the boundary into `std/json`'s `JsonValue` — the boundary's landed
-element-walking kinds
-for a host `object` — is tried and recorded; it answers most of
-the need with no new type. The `dynamic` value type is built only for
-what remains: a JS value held opaque, with `dyn.get("x")`,
-`dyn.set("x", v)`, `dyn.call("m", args)`, `dyn.index(i)`,
-`dyn.as(T) -> Result[T, …]`, `dyn.has("x")`, iteration over a JS iterable
-under `for`, and rho values exposed as JS iterables through the runtime
-package; `Show` for `dynamic` prints the JSON form. The kind takes its
-number from the record grammar's reserved range (item 125) and the
-security review (item 88) covers it.
+**Change.** Slices, each green and merged in order. Slices 1–2 are in
+(the landed log names them; the item leaves when the last slice lands):
+
+- Slice 1 — the cheaper answer, tried and recorded: a JSON-shaped host
+  value converted at the boundary into `std/json`'s `JsonValue` through
+  the boundary's landed element-walking kinds answers most of the need
+  with no new type; the record (`lab/results/jsonvalue-boundary.json`)
+  states what it answers and what it cannot.
+- Slice 2 — the `dynamic` value type for what remains: a JS value held
+  opaque, with `dyn.get("x")`, `dyn.set("x", v)`, `dyn.call("m", args)`,
+  `dyn.index(i)`, `dyn.has("x")`, the kind taking its number from the
+  record grammar's reserved range (item 125) and the security review
+  (item 88) covering it. The checker's door set is the surface's law:
+  the leaf conversion (`to`) is cut — the fuzz battery exposed
+  corruption under its Err-arm build that was not root-caused inside
+  the lane's budget — so what remains after this slice is the leaf
+  conversion (`dyn.as(T) -> Result[T, …]`, its root cause named in the
+  security review's F11), iteration over a JS iterable under `for` (the
+  streaming walk), and rho values exposed as JS iterables through the
+  runtime package; `Show` for `dynamic` prints the JSON form.
 
 **Acceptance.** A record states what the `JsonValue` boundary did not
-answer; a `dynamic` reads a nested host object, calls a method and
-iterates an array in a recorded-host test; the fuzz covers the kind's
-type tests; the security review names the kind.
+answer (slice 1's record); a `dynamic` reads a nested host object,
+calls a method and iterates an array in a recorded-host test (the
+reads and the call are pinned; the iteration rides the last slice); the
+fuzz covers the kind's type tests; the security review names the kind.
 
 ## The standard library and the platform libraries
 
@@ -758,6 +767,28 @@ Landed — 55 and 51: the placement remainder, the site follows the
   compiles) and its ?std= door opens a lib route. The capability page's
   host-group rows unchanged. The law in packages/site/README.md, the
   pins in packages/site/test/site.test.mjs and tools/packages.test.mjs.
+
+Landed — 132's JsonValue record and the dynamic surface's first cut:
+  the boundary's cheaper answer recorded first
+  (lab/results/jsonvalue-boundary.json — flat homogeneous documents
+  cross through the element-walking kinds, any document through text +
+  json.parse, and the record names what only a dynamic answers:
+  identity, behavior, non-JSON values, live iteration, the result
+  side), then the `dynamic` value type itself — the bare name
+  resolving with no declaration, the [RC][ns][id] shell over the
+  extern handles' object table and release law (abi 1.8, wire code 24
+  from the record grammar's reserved range), the synthesized
+  `rho_extern_js` doors (get/has/index/set/call — one import per value
+  shape, the web glue's own bridge, never a user binding), the
+  `dynamic` build policy, the checker's refusals (clone E0253,
+  composites E0228, the boundary set's voice E0202), the fuzz
+  battery's opaque-carry law (200 seeds, identity intact, no trap) and
+  the 2026-12-24 security-review extension (F11: the leaf-conversion
+  door cut, not shipped broken — the corruption the battery exposed is
+  the open question its return carries; F12: the export-result shell
+  drop fixed). What remains of the item: the leaf conversion (`to`),
+  iteration under `for` (the streaming walk), `Show`'s JSON form, and
+  rho values exposed as JS iterables.
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code

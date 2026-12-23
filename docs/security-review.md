@@ -885,6 +885,104 @@ embedding refusal) and `tools/browser-contract.test.mjs`'s worker leg
 rejects with the same named RhoError carrying the record's kind words,
 and the page stays clean of problems).
 
+## The dynamic surface (2026-12-24)
+
+The `dynamic` kind (rho_abi 1.8, wire code 24, taken from the record
+grammar's reserved range) is a new boundary surface: any JavaScript
+value held opaque behind the `[RC header][namespace][id]` record the
+extern handles ride, driven through synthesized `dynamic.*` doors in the
+`rho_extern_js` namespace — the runtime's own bridge, never a user
+binding (the binding loop wires the doors to the generated
+`DYNAMIC_BRIDGE`, and the declarations' host-interface filter keeps the
+namespace out of the `.d.ts` host group). This review extends over the
+doors the surface ships — `get`, `has`, `index`, `set.<V>`,
+`call.<tok>` — the materialization (`__dynamicOut`), the object table it
+shares with the extern handles, and the export-result ownership
+crossing. Two real gaps were found; one is fixed, one is cut.
+
+**F11 — the leaf-conversion door's Err-arm build corrupted memory; the
+door is cut.** The first cut of the surface carried a `to[T]` door (a
+leaf conversion riding the throws law: the bridge catches the host's
+mismatch and builds the Err arm through the composite walk's
+`checkV`/`buildV`). The boundary fuzz's 200-seed battery reproduced
+order- and shape-dependent corruption — an out-of-bounds access in the
+allocator under the Err-arm build, stranded live objects, an id word
+zeroed while the row lived — that the narrower suites (7/7 web legs,
+the compiler's own pins) never reached. The root cause sits in the
+interaction between the catch-built Result tree and the bridge's shell
+accounting; it was not root-caused inside this lane's budget, so the
+door is CUT, not shipped broken: the checker refuses `to` with the
+surface voice (the door set names what exists), the bridge carries no
+conversion arm, and the fuzz battery's law is now the opaque-carry law
+(any seeded value rides the doors untouched — no trap, identity intact,
+release balanced). What the surface cannot yet do — read a leaf as a
+rho value — is the honest line in the todo record, not a silent gap.
+
+**F12 — an export returning a dynamic leaked the caller-owned shell.**
+The export wrapper's dynamic-result arm resolved the id word and handed
+back the JS value, but never released the module-side shell the module
+transferred with the return — three pass-through calls left three live
+objects (the web suite's leak pins caught it on the first run). Fixed:
+the arm drops the shell with one `rho_abi_free` — the drop walk's
+handle branch fires `rho.js_release` with the id word, so the table
+row's count falls and the block frees in the same call
+(`packages/cli/src/glue.ts`, the dynamic result arm). The table's
+one-count-per-materialization mirror holds again: the suite's legs end
+at zero live objects across get chains, method calls, index reads, sets
+and pass-throughs.
+
+**The materialization accepts any value; the identity law holds.**
+`__dynamicOut` wraps primitives included — the one law separating a
+dynamic from an extern handle (a number, a string, even `undefined`
+crosses; a handle would refuse them). The wrap takes the row the object
+already holds when one exists, else a fresh row on the instance's own
+monotonic id space — the aliasing law is the extern handles' (a stale id
+never aliases a fresh row; an unknown id raises the same named refusal
+through `__externHandleIn`). The fuzz battery pins both: every value in
+its garbage pool (numbers, bigints, symbols, objects, functions, null,
+undefined, `-0`, `NaN`) rides load → get → bounce → release with
+`Object.is` identity and zero live objects after, across 200 seeds.
+
+**The checker holds the door; the composites stay out.** The bare name
+`dynamic` resolves with no declaration; the surface is method-shaped
+(get/has/index/set/call), `.clone()` refuses with the capability law
+(E0253), a property read names `get` (E0206's voice), a set value
+outside the boundary set refuses with the boundary voice (E0202), a
+composite position (`Option[dynamic]`, a nested edge) refuses with the
+member law (E0228 — the walk trio reads composites by shape records and
+a dynamic is a table row), and `for` over a dynamic refuses naming the
+not-yet-landed streaming walk. A module that never writes `dynamic`
+compiles byte-identical to the shape before the kind existed — no
+doors, no capability, no release import (pinned in the compiler suite's
+byte-identity leg).
+
+**The doors are the runtime's own surface.** A user binding cannot
+answer a `rho_extern_js` door: the binding loop claims the namespace
+before user imports bind, the bridge implements each door over the
+section's own row (parameters decode through the table and the codec,
+exactly like any import), and the declarations name no `rho_extern_js`
+host group. The doors' parameter laws ride the same wrappers the
+existing batteries hammer; the bridge's own refusal (a `call` naming no
+method on the host value) raises a named `TypeError` before the module
+resumes.
+
+**The leak law holds across the dynamic kind.** Zero live objects
+after: the nested get chain, the method call, the index read, the set
+round-trip, every pass-through (parameter in, result out — F12's fix),
+every fuzz seed's poison drive and recovery call. Pinned:
+`packages/cli/test/web-dynamic.test.mjs` (seven legs, each ending at
+the zero pin), `tools/boundary-fuzz.test.mjs`'s dynamic battery (the
+canonical pin before and after, the materialization leg, the 200-seed
+leg per seed), and `packages/compiler/test/dynamic.test.ts` (the
+checker's laws, the section's rows, the byte identity).
+
+What would reopen it: a new boundary surface (a new shim, a new glue
+flavor, a new value kind), an ABI version bump, an engine-level change
+to how imports, traps or memory growth behave, a change to the
+`[RC][ns][id]` shell's layout, a change to the drop walk's handle
+branch, or the leaf-conversion/iteration doors' return (they re-enter
+this review whole — F11's corruption is the open question they carry).
+
 ## Accepted risks
 
 Each with the reason accepting it is the right call.

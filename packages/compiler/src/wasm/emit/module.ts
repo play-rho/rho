@@ -913,8 +913,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // 80): the host builds the [RC][ns][id] object with rho_abi_alloc_obj
     // and writes the two words, exactly like a host-built struct's shell.
     // The handle face's kind (code 21) is NOT here — its instance pointer
-    // is forwarded live, never built.
-    value.kind === "extern-handle";
+    // is forwarded live, never built. The dynamic (item 132) rides the same.
+    value.kind === "extern-handle" ||
+    value.kind === "dynamic";
   /** True when a value or anything it reaches carries a table kind (map/set). */
   const reachesTable = (value: RhoAbiValueType): boolean => {
     switch (value.kind) {

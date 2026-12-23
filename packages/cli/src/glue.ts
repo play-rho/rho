@@ -494,6 +494,9 @@ function expectedOf(value: RhoAbiValueType): string {
   if (value.kind === "extern-handle") {
     return `a ${value.name} host object (an opaque ${value.ns} handle)`;
   }
+  if (value.kind === "dynamic") {
+    return "a dynamic (any JavaScript value held opaque)";
+  }
   // The byte kinds (bytes, array-byte): the byte views over the right
   // element type — the same phrase the runtime walk's table names, so a
   // composite field and a top-level parameter refuse with the same words.
@@ -543,6 +546,12 @@ function checkExpr(value: RhoAbiValueType, arg: string, charStringMode: boolean)
     // reference-shaped passes — the module names no fields, the object's
     // face is the host's.
     return `(${arg} !== null && ${arg} !== undefined && (typeof ${arg} === "object" || typeof ${arg} === "function"))`;
+  }
+  if (value.kind === "dynamic") {
+    // A dynamic is ANY JavaScript value (item 132): the wrapper wraps what
+    // it receives into a fresh object-table row — primitives included —
+    // so nothing refuses here (the check answers, the encode wraps).
+    return "true";
   }
   // The byte kinds: every ArrayBufferView over the right element type —
   // the unsigned 8-bit views and DataView (byte granularity). An Int8Array
@@ -696,6 +705,9 @@ function descExpected(value: RhoAbiValueType): string {
   if (value.kind === "extern-handle") {
     return `a ${value.name} host object (the module holds it as an opaque ${value.ns} handle; the same object you passed in answers identity)`;
   }
+  if (value.kind === "dynamic") {
+    return "a dynamic (any JavaScript value held opaque; the module holds it as an opaque js handle)";
+  }
   return "a value this module's boundary table maps";
 }
 
@@ -820,6 +832,12 @@ function descNode(value: RhoAbiValueType): unknown {
     // phrase.
     return { k: "extern-handle", n: value.name, s: value.size, t: value.tag, ns: value.ns, nsi: value.nsIndex, x: descExpected(value) };
   }
+  if (value.kind === "dynamic") {
+    // The dynamic kind (item 132): the host table's row answers identity —
+    // no shape to spell. (The checker keeps a dynamic out of composites;
+    // this arm exists so a hand-built section renders honestly.)
+    return { k: "dynamic", s: value.size, t: value.tag, ns: value.ns, nsi: value.nsIndex, x: descExpected(value) };
+  }
   return {
     k: "result",
     n: "Result",
@@ -831,6 +849,12 @@ function descNode(value: RhoAbiValueType): unknown {
     ok: descNode(value.ok),
     err: descNode(value.err),
   };
+}
+
+/** The `__dynamicOut` descriptor literal for a dynamic result row (the shell's facts). */
+function dynamicOutDesc(result: RhoAbiValueType | undefined): string {
+  const d = result !== undefined && result.kind === "dynamic" ? result : { size: 20, tag: 0, ns: "js", nsIndex: 0 };
+  return JSON.stringify({ s: d.size, t: d.tag, ns: d.ns, nsi: d.nsIndex });
 }
 
 /**
@@ -1377,6 +1401,11 @@ class CompositeTsTypes {
       this.namedInterfaces.add(name);
       return name;
     }
+    if (value.kind === "dynamic") {
+      // A dynamic (item 132): the value is ANY JavaScript value held
+      // opaque — `unknown`, the honest spelling of "the host's own value".
+      return "unknown";
+    }
     // result: the Err arm rides the module's error class, its payload the type arg.
     // (A parameter's Err arm is handed back as a value — the parameter side's
     // union law applies to its Ok arm; a RESULT's Ok arm is read, never
@@ -1859,6 +1888,10 @@ export function generateGlueDeclarations(
     lines.push(`export interface ${names.imports} {`);
     const byModule = new Map<string, RhoAbiImport[]>();
     for (const imp of walked.imports) {
+      // The dynamic bridge's doors (item 132) are the runtime's own surface
+      // — the glue implements them, no host binding supplies them, so they
+      // spell nowhere the declarations name a host function.
+      if (imp.module === "rho_extern_js" && imp.name.startsWith("dynamic.")) continue;
       const group = byModule.get(imp.module);
       if (group === undefined) byModule.set(imp.module, [imp]);
       else group.push(imp);
@@ -2740,6 +2773,14 @@ export function generateGlue(
           callArgs.push(`t${i}`);
           return;
         }
+        if (param.kind === "dynamic") {
+          // A dynamic crosses IN the same way (item 132): the id word
+          // resolves to the row's JS value — any value the host wrapped.
+          const desc = JSON.stringify({ n: "dynamic", x: expectedOf(param) });
+          emit(`      const t${i} = __externHandleIn(${arg}, ${desc});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
         if (param.kind === "scalar") {
           callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
           return;
@@ -2815,6 +2856,13 @@ export function generateGlue(
         emit(`      const r = ${call};`);
         emit(`      if (r === null || r === undefined || (typeof r !== "object" && typeof r !== "function")) throw new TypeError(${JSON.stringify(refusal)});`);
         emit(`      return __externHandleOut(r, ${desc});`);
+      } else if (result.kind === "dynamic") {
+        // The dynamic result (item 132): ANY value wraps — primitives
+        // included — one fresh row per crossing, the drop walk's release
+        // pays it back.
+        const desc = JSON.stringify({ s: result.size, t: result.tag, ns: result.ns, nsi: result.nsIndex });
+        emit(`      const r = ${call};`);
+        emit(`      return __dynamicOut(r, ${desc});`);
       } else if (result.kind === "string") {
         emit(`      return __codec.storeString(${key}, ${call});`);
       } else {
@@ -2961,6 +3009,12 @@ export function generateGlue(
     abi.exports.some(
       (e) => e.kind === "fn" && (e.params.some((p) => p.kind === "extern-handle") || e.result?.kind === "extern-handle"),
     );
+  // The dynamic kind (item 132) shares the same machinery — the object
+  // table, the release door — plus its own materialization helper (any
+  // value wraps, primitives included).
+  const hasDynamic =
+    abi.imports.some((imp) => imp.params.some((p) => p.kind === "dynamic") || imp.result?.kind === "dynamic") ||
+    abi.exports.some((e) => e.kind === "fn" && (e.params.some((p) => p.kind === "dynamic") || e.result?.kind === "dynamic"));
   if (hasProcImports) {
     emit("  let PROC_CANCELLED = false;");
     emit("  const PROC_FNS = {");
@@ -2974,7 +3028,7 @@ export function generateGlue(
     emit("  };");
     emit("");
   }
-  if (hasExternHandles) {
+  if (hasExternHandles || hasDynamic) {
     emit("  // The extern-handle door's shell allocator: the module exports it for");
     emit("  // every object-shaped boundary (the exportsurface law), so a");
     emit("  // signature carrying one can always name it. Lazy — M exists after");
@@ -3016,6 +3070,108 @@ export function generateGlue(
     emit("    row.count -= 1;");
     emit("    if (row.count <= 0) __externHandles.delete(id);");
     emit("    return __externHandles.size;");
+    emit("  };");
+    if (hasDynamic) {
+      emit("  // The dynamic materialization (item 132): ANY JavaScript value wraps");
+      emit("  // — a fresh table row per crossing (primitives included, so a");
+      emit("  // dynamic can carry a number, a string, even undefined), the same");
+      emit("  // [RC][ns][id] shell the extern handles ride, the same release.");
+      emit("  const __dynamicOut = (obj, d) => {");
+      emit("    let id = 0;");
+      emit("    for (const [k, row] of __externHandles) { if (row.obj === obj) { id = k; break; } }");
+      emit("    if (id === 0) { id = __nextExternHandleId++; __externHandles.set(id, { obj, count: 0 }); }");
+      emit("    const row = __externHandles.get(id);");
+      emit("    row.count += 1;");
+      emit("    const ptr = __ALLOC_OBJ(d.s, d.t);");
+      emit("    const v = V();");
+      emit("    v.view.setUint32(ptr + 12, d.nsi, true);");
+      emit("    v.view.setInt32(ptr + 16, id, true);");
+      emit("    return ptr;");
+      emit("  };");
+    }
+    emit("");
+  }
+  // The dynamic bridge (item 132): the synthesized `dynamic.*` doors are
+  // the RUNTIME's own surface, never a user binding — the glue implements
+  // each door over the section's own row (the parameters decode exactly
+  // like any import's: the receiver and the dynamic values resolve through
+  // the object table, the rich values through the codec and the shape
+  // records), operates on the host value the row names, and answers in the
+  // row's own result shape.
+  const dynamicDoorRows = abi.imports.filter((imp) => imp.module === "rho_extern_js" && imp.name.startsWith("dynamic."));
+  if (dynamicDoorRows.length > 0) {
+    emit("  const DYNAMIC_BRIDGE = {");
+    for (const imp of dynamicDoorRows) {
+      const key = JSON.stringify(`${imp.module}.${imp.name}`);
+      const rawIndexOf: number[] = [];
+      let rawCount = 0;
+      for (const param of imp.params) {
+        rawIndexOf.push(rawCount);
+        rawCount += param.kind === "fn" ? 2 : 1;
+      }
+      const args = Array.from({ length: rawCount }, (_, i) => `arg${i}`).join(", ");
+      emit(`    ${key}: (${args}) => {`);
+      const door = imp.name;
+      const plainKey = JSON.stringify(`${imp.module}.${imp.name}`);
+      const callArgs: string[] = [];
+      imp.params.forEach((param, i) => {
+        const arg = `arg${rawIndexOf[i]}`;
+        if (param.kind === "dynamic") {
+          emit(`      const t${i} = __externHandleIn(${arg}, ${JSON.stringify({ n: "dynamic", x: "a dynamic (any JavaScript value held opaque)" })});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        if (param.kind === "extern-handle") {
+          const desc = JSON.stringify({ n: param.name, x: expectedOf(param) });
+          emit(`      const t${i} = __externHandleIn(${arg}, ${desc});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        if (param.kind === "scalar") {
+          callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
+          return;
+        }
+        if (param.kind === "string") {
+          emit(`      const t${i} = __codec.readString(${plainKey}, ${arg});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        if (param.kind === "bytes" || param.kind === "array-byte") {
+          emit(`      const t${i} = __codec.readBytes(${plainKey}, ${arg});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        if (isArrayValue(param)) {
+          emit(`      const t${i} = __codec.readArray(${JSON.stringify(param.kind)}, ${arg}, "view");`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        const desc = importCompositeInfo.get(`${imp.module}.${imp.name}`)?.params[i];
+        emit(`      const t${i} = readObj(${desc}, ${arg});`);
+        callArgs.push(`t${i}`);
+      });
+      if (door === "dynamic.get") {
+        emit(`      return __dynamicOut(t0[t1], ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+      } else if (door === "dynamic.index") {
+        emit(`      return __dynamicOut(t0[arg1], ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+      } else if (door === "dynamic.has") {
+        emit(`      return t0 !== null && t0 !== undefined && Reflect.has(Object(t0), t1) ? 1 : 0;`);
+      } else if (door.startsWith("dynamic.set.")) {
+        emit(`      t0[t1] = t2;`);
+      } else if (door.startsWith("dynamic.call.")) {
+        emit(`      return __dynamicOut(dynCall(t0, t1, [${callArgs.slice(2).join(", ")}]), ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+      } else {
+        emit(`      return undefined;`);
+      }
+      emit("    },");
+    }
+    emit("  };");
+    emit("  const dynCall = (obj, name, args) => {");
+    emit("    const f = obj[name];");
+    emit('    if (typeof f !== "function") {');
+    emit('      throw new TypeError("dynamic.call: the value carries no method named \'" + name + "\' (typeof " + typeof f + ")");');
+    emit("    }");
+    emit("    return f.apply(obj, args);");
     emit("  };");
     emit("");
   }
@@ -3104,7 +3260,7 @@ export function generateGlue(
     emit("        imports.rho_process[field] = fallback;");
     emit("      }");
   }
-  if (hasExternHandles) {
+  if (hasExternHandles || hasDynamic) {
     emit("    } else if (module === \"rho\" && field === \"js_release\") {");
     emit("      // The handles' release door (item 80): the drop walk's branch");
     emit("      // answers it with the dying handle's id — the entry's module-side");
@@ -3114,6 +3270,14 @@ export function generateGlue(
     emit("      // release is idempotent, exactly like the closure door's.");
     emit("      imports.rho = imports.rho ?? {};");
     emit("      imports.rho.js_release = __externHandleRelease;");
+    emit("      continue;");
+  }
+  if (dynamicDoorRows.length > 0) {
+    emit("    } else if (module === \"rho_extern_js\" && field.startsWith(\"dynamic.\")) {");
+    emit("      // The dynamic bridge (item 132): the runtime's own doors — the");
+    emit("      // generated implementations above, never a user binding.");
+    emit("      imports[module] = imports[module] ?? {};");
+    emit("      imports[module][field] = DYNAMIC_BRIDGE[module + \".\" + field];");
     emit("      continue;");
   }
   emit("    } else {");
@@ -3970,6 +4134,15 @@ export function generateGlue(
         compositePtrs.set(i, `b${i}`);
         return;
       }
+      if (param.kind === "dynamic") {
+        // The dynamic (item 132) materializes the same way — any value,
+        // one fresh row per crossing (the identity loop reuses a row when
+        // the same object crosses again).
+        const desc = JSON.stringify({ s: param.size, t: param.tag, ns: param.ns, nsi: param.nsIndex });
+        emit(`    const b${i} = __dynamicOut(arg${i}, ${desc});`);
+        compositePtrs.set(i, `b${i}`);
+        return;
+      }
       if (param.kind === "scalar") return;
       const encoded = `b${i}`;
       if (param.kind === "string") {
@@ -4198,6 +4371,17 @@ export function generateGlue(
       // its own JS reference, exactly like any return value.
       emit(`    const r = ${call};`);
       emit(`    return __externHandleIn(r, ${JSON.stringify({ n: exp.result.name, x: expectedOf(exp.result) })});`);
+    } else if (exp.result !== undefined && exp.result.kind === "dynamic") {
+      // A dynamic result (item 132): the same table row resolution — the
+      // JS value the module holds comes back as itself. The caller owns
+      // the returned shell, so one rho_abi_free drop pays both sides:
+      // the walk's handle branch hands the id back through the module's
+      // rho.js_release (the table row's count falls, the row dies at
+      // zero) and releases the module-side block.
+      emit(`    const r = ${call};`);
+      emit(`    const v = __externHandleIn(r, ${JSON.stringify({ n: "dynamic", x: expectedOf(exp.result) })});`);
+      emit(`    M.rho_abi_free(r);`);
+      emit(`    return v;`);
     } else if (!richResult) {
       if (exp.result !== undefined && exp.result.kind === "scalar" && exp.result.name === "char" && charString) {
         // A char in the string mapping converts back to a one-character

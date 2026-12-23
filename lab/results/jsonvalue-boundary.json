@@ -1,0 +1,36 @@
+{
+ "record": "jsonvalue-boundary: todo item 132's slice 1 — the cheaper answer's record. A JSON-shaped host value converted into std/json's Json with no new type, tried over the boundary's landed machinery (the element-walking kinds, the flat text route), with the verdict of what it answers and what it cannot.",
+ "date": "2026-12-23",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "arm64 darwin",
+  "load_1m": 25.33
+ },
+ "answered": {
+  "table": "a flat JSON object crosses INTO the module as Map[string, i64] — the host hands a plain JS Map, the element walk builds the module table, the module walks it under for; leak-free",
+  "array": "flat JSON arrays cross IN as Array[i64] / Array[string] the same way (the element walk's leaf flavors)",
+  "text": "the full recursive JsonValue: the host serializes, the flat string crosses, json.parse rebuilds json.Json in rho, nested reads answer — the whole reading need with no new type"
+ },
+ "refused": {
+  "tree": {
+   "code": "E0228",
+   "clause": "exported type 'Json' carries a member that cannot cross the host boundary: Json.Arr → Array[Json] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields"
+  },
+  "result-table": {
+   "code": "E0202",
+   "clause": "extern 'pull' returns 'Map[string, i64]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)"
+  }
+ },
+ "costs": {
+  "document_bytes": 20925,
+  "entries": 2000,
+  "direct_table_us": 445.05,
+  "text_route_us": 187.54,
+  "note": "per crossing, min of 5 interleaved rounds on a shared machine; the direct build serves a 2,000-entry flat table, the text route serializes + parses its own 2,000-element nested document — the two payloads are not the same shape, so the gap reads as each route's own cost, not a same-payload A/B"
+ },
+ "verdict": {
+  "answers": "reading a JSON-shaped host value is served today: flat homogeneous objects and arrays cross directly through the element-walking kinds (export parameters only), and ANY document — nested, heterogeneous, recursive — crosses as text and parses into std/json's Json in rho",
+  "cannot": "what no landed spelling answers, and what the dynamic value type is for: (1) host-object IDENTITY — every route copies or re-serializes; the module never holds the host object, so no stable reference, no equality, no mutation back (a written-back table is a fresh crossing, not dyn.set); (2) BEHAVIOR — a method call on the host value has no spelling (the text route serializes data; the element walk serves data); (3) NON-JSON host values — functions, class instances, Maps with non-string keys, cycles: the text route loses them at JSON.stringify, the element walk refuses them at the shape check; (4) LIVE iteration — for over a host iterable streams the host's own state; the landed routes copy first; (5) the RESULT side — a module cannot pull even a flat table out of a host function (E0202: parameter-side only), so a pull-shaped API (fetch a config object) cannot answer a composite at all; and (6) the per-crossing cost — the text route pays serialize+parse every time (the costs leg), the direct route pays the full copy: an opaque handoff pays a word"
+ },
+ "failures": []
+}

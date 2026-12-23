@@ -17,7 +17,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, EXTERN_HANDLES_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, buildTarget, buildTargetPolicyName, CANONICAL_FLAT_POLICY, DYNAMIC_POLICY, EXTERN_HANDLES_POLICY, FN_VALUES_POLICY, HANDLES_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import { fnv1a64Hex, structuralSpelling } from "../../link.js";
 import { boundaryRegionEmit } from "./state.js";
@@ -130,6 +130,39 @@ export interface AbiSectionInput {
    * its section ends at the optional records.
    */
   link?: LinkPlan;
+}
+
+/**
+ * Whether any value in the list (or the optional result, or anything the
+ * composites reach) carries the `dynamic` kind — the policy check the
+ * capabilities record runs over the kept externs' boundary values.
+ */
+function signatureReachesKind(values: RhoAbiValueType[], result?: RhoAbiValueType): boolean {
+  const reaches = (value: RhoAbiValueType): boolean => {
+    switch (value.kind) {
+      case "dynamic":
+        return true;
+      case "option":
+        return reaches(value.inner);
+      case "result":
+        return reaches(value.ok) || reaches(value.err);
+      case "array-ref":
+        return reaches(value.elem);
+      case "map":
+        return reaches(value.key) || reaches(value.value);
+      case "set":
+        return reaches(value.elem);
+      case "tuple":
+        return value.elems.some((e) => reaches(e.value));
+      case "struct":
+        return value.fields.some((f) => reaches(f.value));
+      case "enum":
+        return value.variants.some((v) => v.payloads.some((p) => reaches(p.value)));
+      default:
+        return false;
+    }
+  };
+  return values.some(reaches) || (result !== undefined && reaches(result));
 }
 
 /**
@@ -289,6 +322,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
     | { readonly t: "ref"; readonly id: number }
     | { readonly t: "scalar"; readonly name: string }
     | { readonly t: "extern-handle"; readonly size: number; readonly tag: number; readonly ns: string; readonly name: string }
+    | { readonly t: "dynamic"; readonly tag: number; readonly ns: string }
     | { readonly t: "plain"; readonly kind: keyof typeof ABI_VALUE_KIND_CODES }
     | { readonly t: "packed"; readonly size: number }
     | {
@@ -332,6 +366,13 @@ export function emitAbiSection(input: AbiSectionInput): void {
       handleNamespaces.add(value.ns);
       return { t: "extern-handle", size: value.size, tag: value.tag, ns: value.ns, name: value.name };
     }
+    if (value.kind === "dynamic") {
+      // The builtin dynamic (item 132): the namespace joins the same rank
+      // table (writeEdge fills it) — the object's +12 word and the edge's
+      // rank byte read the table like an extern-handle's.
+      handleNamespaces.add(value.ns);
+      return { t: "dynamic", tag: value.tag, ns: value.ns };
+    }
     if (value.kind === "array-string") return { t: "plain", kind: "array-string" };
     if (value.kind === "array-packed") return { t: "packed", size: value.size };
     if (value.kind === "array-ref") return { t: "single", kind: "array-ref", elem: internEdge(value.elem) };
@@ -369,6 +410,8 @@ export function emitAbiSection(input: AbiSectionInput): void {
         return `scalar:${spelling.name}`;
       case "extern-handle":
         return `extern-handle ${JSON.stringify(spelling.ns)}:${JSON.stringify(spelling.name)} @${spelling.tag}`;
+      case "dynamic":
+        return `dynamic ${JSON.stringify(spelling.ns)} @${spelling.tag}`;
       case "plain":
         return spelling.kind;
       case "packed":
@@ -434,6 +477,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
         // the two length-prefixed names (namespace, declared name) — the
         // object size is the kind's own constant (20), never spelled.
         out.byte(ABI_VALUE_KIND_CODES["extern-handle"]).u32(spelling.tag).u32(nsRank(spelling.ns)).name(spelling.ns).name(spelling.name);
+        return;
+      case "dynamic":
+        // The reader's order (self-delimiting): tag, namespace rank, then
+        // the length-prefixed namespace — the declared name is the kind's
+        // own constant (`dynamic`), the object size its own (20).
+        out.byte(ABI_VALUE_KIND_CODES.dynamic).u32(spelling.tag).u32(nsRank(spelling.ns)).name(spelling.ns);
         return;
       case "fn":
         out.byte(ABI_VALUE_KIND_CODES.fn).u32(spelling.area).u32(spelling.slots.length);
@@ -556,6 +605,26 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // door its drop walk fires (see EXTERN_HANDLES_POLICY).
   if (handleNamespaces.size > 0) {
     policies.push(EXTERN_HANDLES_POLICY);
+  }
+  // The dynamic kind states its own policy (the source spelled the type —
+  // no manifest knob): the boundary carries the dynamic kind (item 132),
+  // so the module imports the `dynamic.*` bridge doors and fires the same
+  // `rho.js_release` drop (see DYNAMIC_POLICY).
+  if (
+    keptExterns.some(
+      (fn) =>
+        fn.params.some((p) => {
+          const value = boundaryAbiValue(p.type);
+          return value !== undefined && signatureReachesKind([value]);
+        }) ||
+        (fn.wasmRet !== "none" &&
+          (() => {
+            const value = boundaryAbiValue(fn.retType);
+            return value !== undefined && signatureReachesKind([], value);
+          })()),
+    )
+  ) {
+    policies.push(DYNAMIC_POLICY);
   }
   // The spelled target states its own policy: the target the cfg(target(…))
   // arms were selected against, read off the section (`target-browser`). The

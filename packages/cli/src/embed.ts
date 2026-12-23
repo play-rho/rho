@@ -946,6 +946,10 @@ export function generateModuleDeclarations(
     const resultSpelling = (value: RhoAbiValueType): string => rhoValueTsType(value, "glue-import") ?? spelling(value);
     const byModule = new Map<string, typeof walked.imports>();
     for (const imp of walked.imports) {
+      // The dynamic bridge's doors (item 132) are the runtime's own surface
+      // — the glue implements them, no host binding supplies them, so they
+      // spell nowhere the declarations name a host function.
+      if (imp.module === "rho_extern_js" && imp.name.startsWith("dynamic.")) continue;
       const group = byModule.get(imp.module);
       if (group === undefined) byModule.set(imp.module, [imp]);
       else group.push(imp);

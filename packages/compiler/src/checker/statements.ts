@@ -1401,6 +1401,20 @@ return class extends Base {
       // mutation at the call, and its scope contains the loop.
       return iterType.def.slice.elem;
     }
+    if (iterType.kind === "handle" && iterType.def.dynamic === true) {
+      // `for v in d` over a dynamic (item 132): the streaming walk is the
+      // one surface piece not yet landed — the loop's iterator shape must
+      // clear the disposal walk (the loop-carried dynamic slots are the
+      // shape the RC pass has not proven) before the language admits it.
+      // The refusal names the working spelling: pull the steps through the
+      // surface directly (has + get + an index counter).
+      this.error(
+        "cannot iterate a value of type 'dynamic' yet — the streaming walk is not landed; read the elements through the surface instead ('d.has(\"0\")', 'd.get(\"0\")', 'd.get(\"length\")') or take the host's array as a boundary Array[T] parameter",
+        expr.span,
+        "E0204",
+      );
+      return { kind: "error" };
+    }
     if (iterType.kind === "bytes") {
       return this.ctx.byte;
     }

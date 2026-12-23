@@ -232,6 +232,7 @@ export const BUILD_POLICY_NAMES = [
   "fn-values",
   "handles",
   "extern-handles",
+  "dynamic",
   "target-wasm",
   "target-browser",
   "target-node",
@@ -313,6 +314,19 @@ export const HANDLES_POLICY: BuildPolicyName = "handles";
  * with its own objects and binds the release door.
  */
 export const EXTERN_HANDLES_POLICY: BuildPolicyName = "extern-handles";
+
+/**
+ * The build-policy name a build whose boundary carries a DYNAMIC records
+ * (item 132): the builtin `dynamic` type crosses a signature — a
+ * JavaScript value held opaque, the module holding it as the
+ * `[RC header][namespace][id]` record (the same wire the extern handles
+ * ride), its doors the synthesized `dynamic.get/set/call/index/as/has`
+ * imports the host's dynamic bridge implements, and the record's last
+ * drop firing the same `rho.js_release(id)` import. A host reading the
+ * list knows the module expects its dynamic-kind edges answered with
+ * wrapped values and its doors served.
+ */
+export const DYNAMIC_POLICY: BuildPolicyName = "dynamic";
 
 /**
  * The build-policy name a build whose manifest names a target records (`[host]
@@ -555,6 +569,13 @@ export function inferSourceCapabilities(
     // spelling in every type position the parser accepts.
     if (type !== null && typeof type === "object" && (type as { name?: unknown }).name === "V128") {
       features.add("simd");
+    }
+    // The builtin `dynamic` (item 132): the same textual law — the written
+    // name in any type position states the policy (the bridge doors, the
+    // release import), exactly like the extern-type declaration states
+    // `extern-handles`.
+    if (type !== null && typeof type === "object" && (type as { name?: unknown }).name === "dynamic") {
+      features.add("dynamic");
     }
   };
   const walkExpr = (expr: unknown): void => {

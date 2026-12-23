@@ -380,6 +380,16 @@ export interface HandleDef {
   name: string;
   /** The object's byte size: header 16 + namespace 4 + id 4 = 20. */
   size: number;
+  /**
+   * True for the BUILTIN `dynamic` handle (item 132): a JavaScript value
+   * held opaque, no declaration written and no declared member surface —
+   * the type is the language's (the checker resolves the name and marks
+   * the def used at the first mention), its doors are the synthesized
+   * `dynamic.get/set/call/...` imports the host's dynamic bridge serves,
+   * and the section records it as the `dynamic` VALUE kind (the
+   * extern-handle record names a declaration that does not exist here).
+   */
+  dynamic?: true;
 }
 
 /**
@@ -1610,6 +1620,15 @@ export class TypeContext {
   private cellLayouts = new Map<string, StructDef>();
   /** The extern handle declarations, in registration order (the item-80 law). */
   private handles: HandleType[] = [];
+  /**
+   * The builtin `dynamic` handle (item 132), minted on first mention: the
+   * def's type tag joins the tag sequence only when a program uses the
+   * type, so a module that never writes `dynamic` keeps the tag order —
+   * and the whole section — it always had.
+   */
+  private dynamicHandleType: HandleType | undefined;
+  /** Set at the first resolved mention: the def joins `handles` from here. */
+  private dynamicRegistered = false;
   private nextTypeId = 16;
 
   constructor() {
@@ -1888,6 +1907,38 @@ export class TypeContext {
   /** The module's handle defs, in declaration order (the emitter's tables). */
   handleDefs(): HandleDef[] {
     return this.handles.map((t) => t.def);
+  }
+
+  /**
+   * The builtin `dynamic` handle type (item 132): one def, minted at the
+   * first call, ns `js` (the namespace the dynamic bridge's doors live in).
+   * The caller marks the type USED through `markDynamicUsed` — only used
+   * defs join the module's handle list, so the drop walk, the release
+   * import and the namespace table carry the surface exactly when a
+   * program writes the type.
+   */
+  dynamicHandle(): HandleType {
+    if (this.dynamicHandleType === undefined) {
+      const typeId = this.mintTypeId();
+      const def: HandleDef = { kind: "handle", typeId, ns: "js", nsIndex: 0, name: "dynamic", size: 20, dynamic: true };
+      this.dynamicHandleType = { kind: "handle", def };
+    }
+    return this.dynamicHandleType;
+  }
+
+  /**
+   * The first resolved mention of `dynamic` in a program: the def joins the
+   * module's handle list (the drop walk's per-tag branch, the
+   * `rho.js_release` import provision, the namespace table). One call per
+   * module — every later mention resolves to the same interned type.
+   */
+  markDynamicUsed(): HandleType {
+    const t = this.dynamicHandle();
+    if (!this.dynamicRegistered) {
+      this.dynamicRegistered = true;
+      this.handles.push(t);
+    }
+    return t;
   }
 
   /**

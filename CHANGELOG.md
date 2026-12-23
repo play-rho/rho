@@ -1413,6 +1413,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `instantiate_ms` and `first_call_ms`) in the `--json` record and a
   start-up line under each file's kernel lines.
 
+- **`dynamic`, JavaScript values without a declaration** (item 132's
+  landed slice) — the bare `dynamic` type name resolves in any signature
+  with no declaration written: a JavaScript value crosses the boundary as
+  the `[RC header][namespace][id]` record the extern handles ride (rho_abi
+  1.8, wire code 24, taken from the record grammar's reserved range),
+  materialized through the same object table and released through the same
+  `rho.js_release` law, and the module drives it through the synthesized
+  `rho_extern_js` doors — `get`, `has`, `index`, `set.<V>`, `call.<tok>`,
+  one import per value shape, implemented by the generated web glue's own
+  bridge (never a user binding; the declarations name no host group and
+  spell the type `unknown`). The slice's cheaper answer is recorded first:
+  `lab/results/jsonvalue-boundary.json` states what the `JsonValue`
+  boundary answers (flat homogeneous documents through the element-walking
+  kinds, any document through text + `json.parse`) and what only a dynamic
+  answers (identity, behavior, non-JSON values, live iteration, the result
+  side). The doors keep the value opaque — a leaf conversion (`to`), `for`
+  iteration, `Show`'s JSON form and rho values as JS iterables are later
+  slices — and the checker holds the surface: clone refuses with the
+  capability law (E0253), composites refuse with the member law (E0228),
+  non-boundary set values with the boundary voice (E0202). The section
+  records the `dynamic` build policy; a module that never writes the type
+  compiles byte-identical. The boundary fuzz's dynamic battery rides the
+  kind's type tests (any value materializes, identity intact, no trap,
+  200 seeds) and the 2026-12-24 security-review extension names the kind
+  (F11: the leaf-conversion door cut, not shipped broken; F12: the
+  export-result shell drop fixed).
+
 ### Fixed
 
 - **binary/io's `overReader` leaked its whole source chain per

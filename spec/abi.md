@@ -130,7 +130,10 @@ worker-exports records (the exports' attached `///` runs and the
 `#[export(worker)]` marks — declaration polish) beside the
 `extern-handle` VALUE kind (code 23 — chapter 5's alphabet row, the
 `extern "ns" type/class` declarations' opaque host-object references,
-the `rho.js_release` import the drop walk fires).
+the `rho.js_release` import the drop walk fires), 1.8 the `dynamic`
+VALUE kind (code 24 — chapter 5's alphabet row, the builtin `dynamic`
+type: a JavaScript value held opaque, the `rho_extern_js.dynamic.*`
+bridge doors the synthesized surface rides).
 
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law).
@@ -308,6 +311,8 @@ An **EDGE** is one inline leaf or one pool reference:
 | 20 | fn | `area:u32`, `count:u32`, then `count` × (`offset:u32` EDGE), then a result flag byte (`1` = result present: EDGE, `resultOffset:u32`; `0` = unit) — the closures-out crossing (chapter 5's fn kind): the invoke area's absolute address, the packed argument slots and the optional answer slot. The slots carry the invoke set's leaf kinds only (no composites, no collections, no nested edges to resolve), so the payload parses inline in signature position and the kind never joins the pool |
 | 21 | handle | `u32 node id` — the referenced struct's pool node (the handle face's positions, chapter 5's handle kind: a handle-exported struct's method receivers). The payload spells the type-ref's own shape, and the edge is alone in referencing ANY id — a handle position may close a shape cycle (the DAG law below), because the receiver never builds the shape from the edge; the range check is the pool's end alone |
 | 22 | array-packed | `u32 size` — the element's packed byte size, the stride: `Array[S]` over a `#[repr(packed)]` struct S (the 1.6 addition; the crossing direction is OUT only — chapter 5's collection law names it) |
+| 23 | extern-handle | `u32 tag`, `u32 nsRank`, `ns`: name, `name`: name — the `extern "ns" type/class` declarations' opaque host-object references (1.7; chapter 5's extern-handle kind: the wire is the module-side object's pointer, the id at +16, one `rho.js_release` per object death) |
+| 24 | dynamic | `u32 tag`, `u32 nsRank`, `ns`: name — the builtin `dynamic` type (1.8, item 132): a JavaScript value held opaque, no declaration behind the position, the doors the synthesized `rho_extern_js.dynamic.*` imports carry (`get`/`has`/`index`/`set`/`call`/`to` — the host's dynamic bridge serves them), the same object wire and the same `rho.js_release` drop the extern-handle kind rides. Signature position only: the wire trio reads composites by shape records, and the dynamic's identity is the table row, not a shape a descriptor can spell |
 
 The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
 POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
@@ -324,10 +329,12 @@ a tuple interned once would deduplicate an anonymous shape the source
 spells fresh at every site, and the walking kinds' inner `type-ref`s
 still obey the pool's smaller-id law through the pool node whose body
 they ride in. The VALUE-kind alphabet is frozen at this ABI major:
-0..23 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21, 1.6 added
-22 — the `array-packed` kind, the packed-element array — and 1.7 added
+0..24 assigned (1.2 added 15..19, 1.4 added 20, 1.5 added 21, 1.6 added
+22 — the `array-packed` kind, the packed-element array — 1.7 added
 23, the `extern-handle` kind, the `extern "ns" type/class`
-declarations' opaque host-object references), 24..127 reserved,
+declarations' opaque host-object references, and 1.8 added 24, the
+`dynamic` kind, the builtin `dynamic` type's held-opaque JavaScript
+value), 25..127 reserved,
 128..255 refused; a reader meeting a reserved or refused code in edge
 position refuses naming the number, because an unframed edge cannot be
 skipped.

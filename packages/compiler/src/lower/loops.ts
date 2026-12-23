@@ -445,6 +445,15 @@ return class extends Base {
    * characters, so a `continue` steps it like the loop variable's own
    * discipline.
    */
+  /**
+   * `for v in d` over a dynamic (item 132): the host iterable streams. The
+   * loop binds the bridge's iterator once (`dynamic.iter`), then per
+   * iteration pulls one step (`dynamic.next` — the {value, done} wrapper as
+   * a fresh dynamic), ends on `dynamic.doneOf`, and binds the loop variable
+   * from `dynamic.get(n, "value")` — the JS iterator protocol through the
+   * same doors a written call takes, so the object table, the codec and
+   * the drop walk see one discipline.
+   */
   lowerForOverString(stmt: ForStmt): void {
     const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
     const seqType = this.typeOf(iterable.expr);

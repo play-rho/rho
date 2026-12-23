@@ -107,6 +107,9 @@ function boundaryMemberClause(member: RhoType): string {
   if (member.kind === "fn") {
     return "a closure or fn value is a heap object the host ABI cannot pass — keep the member inside the module's own (non-exported) types, or spell the operation as an export the host calls";
   }
+  if (member.kind === "handle" && member.def.dynamic === true) {
+    return "the builtin dynamic is an opaque JavaScript value the host table names — the wire trio reads composites by shape records, and a table row is not a shape a descriptor can spell, so the dynamic crosses at a signature's own position only; take the dynamic as the parameter or result itself, or carry the fields you need as ordinary boundary types";
+  }
   if (member.kind === "dyn") {
     return "a trait object dispatches through a vtable the host ABI cannot carry — keep the member inside the module, or export a plain struct with the data the host needs";
   }
@@ -369,7 +372,18 @@ export function exportClosureWalk(
     if (type.kind === "bytes") return false;
     // A handle is a leaf crossing at any depth (item 80): the wire is the
     // module-side object's pointer, the edge is self-contained, and the
-    // drop walk releases the host table's row — no shape to walk.
+    // drop walk releases the host table's row — no shape to walk. The
+    // builtin `dynamic` (item 132) is the one handle that does NOT ride
+    // member positions: the wire trio reads composites by shape records,
+    // and the dynamic's identity is the host table's row, not a shape a
+    // descriptor can spell — it crosses at a signature's own position only.
+    if (type.kind === "handle" && type.def.dynamic === true) {
+      if (nested) {
+        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        return true;
+      }
+      return false;
+    }
     if (type.kind === "handle") return false;
     if (type.kind === "array") {
       const elem = type.elem;
@@ -676,6 +690,7 @@ export function externSignatureDiagnostics(
       value === undefined
         ? returnType.kind === "prim" && returnType.name === "unit"
         : value.kind === "extern-handle" ||
+          value.kind === "dynamic" ||
           (!(isObjectValue(value) || isArrayValue(value) || isCollectionValue(value)) && value.kind !== "array-packed");
     if (!ok) {
       checker.error(

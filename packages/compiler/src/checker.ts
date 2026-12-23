@@ -19,6 +19,7 @@ import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
 import { WithExternClass } from "./checker/extern-class.js";
+import { WithDynamic } from "./checker/dynamic.js";
 import { WithConstArgs } from "./checker/const-args.js";
 import { WithComptime } from "./checker/comptime.js";
 import { WithGenMethods } from "./checker/genmethods.js";
@@ -96,6 +97,7 @@ const CheckerFull =
   WithItems(
   WithMono(
   WithExternClass(
+  WithDynamic(
   WithComptime(
   WithConstArgs(
   WithGenMethods(
@@ -127,6 +129,7 @@ const CheckerFull =
   WithStatements(
   WithRealtime(
     Checker,
+  )
   )
   )
   )

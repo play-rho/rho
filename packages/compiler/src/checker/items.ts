@@ -1444,6 +1444,15 @@ return class extends Base {
     if (typeExpr.name === "TrapInfo") {
       return this.ctx.getOrCreateTrapInfo();
     }
+    // The builtin `dynamic` (item 132): a JavaScript value held opaque, no
+    // declaration written — the bare name (type arguments refuse with the
+    // ordinary arity law below) resolves to the context's interned handle,
+    // and the FIRST mention marks the def used (the drop walk's release
+    // branch, the `rho.js_release` import, the namespace table — the
+    // machinery joins exactly when a program writes the type).
+    if (typeExpr.name === "dynamic" && typeExpr.typeArgs.length === 0) {
+      return this.ctx.markDynamicUsed();
+    }
     const found = this.ctx.lookup(typeExpr.name);
     if (found === undefined) {
       const message = this.notATypeNameRow(typeExpr.name);
