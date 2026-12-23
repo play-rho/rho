@@ -74,12 +74,10 @@ fn firstDiff(want: Array[f64], got: Array[f64]) -> i32 {
   if want.len() != got.len() {
     return -2;
   }
-  let mut i = 0;
-  while i < want.len() {
+  for i in 0..want.len() {
     if want[i] != got[i] {
       return i;
     }
-    i += 1;
   }
   -1
 }

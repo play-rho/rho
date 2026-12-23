@@ -56,11 +56,7 @@ fn refYuv(img: image.Image) -> image.Image {
   let mut p = 0;
   while p < n {
     let at = p * 3;
-    let yuv = image.yuvFromRgb(
-      img.pixels[at] as i32,
-      img.pixels[at + 1] as i32,
-      img.pixels[at + 2] as i32,
-    );
+    let yuv = image.yuvFromRgb(img.pixels[at], img.pixels[at + 1], img.pixels[at + 2]);
     out.pixels[at] = yuv.0;
     out.pixels[at + 1] = yuv.1;
     out.pixels[at + 2] = yuv.2;
@@ -76,11 +72,7 @@ fn refRgb(img: image.Image) -> image.Image {
   let mut p = 0;
   while p < n {
     let at = p * 3;
-    let rgb = image.rgbFromYuv(
-      img.pixels[at] as i32,
-      img.pixels[at + 1] as i32,
-      img.pixels[at + 2] as i32,
-    );
+    let rgb = image.rgbFromYuv(img.pixels[at], img.pixels[at + 1], img.pixels[at + 2]);
     out.pixels[at] = rgb.0;
     out.pixels[at + 1] = rgb.1;
     out.pixels[at + 2] = rgb.2;
@@ -112,22 +104,22 @@ fn main() -> i32 {
 
   // --- the primaries and the achromatic corners, pinned byte-exact ---
   let red = image.yuvFromRgbImage(solidImage(2, 1, 255, 0, 0));
-  test.eqI32(s, "red y", 76, red.pixels[0] as i32);
-  test.eqI32(s, "red u", 85, red.pixels[1] as i32);
-  test.eqI32(s, "red v", 255, red.pixels[2] as i32);
-  test.eqI32(s, "red pixel 1 y", 76, red.pixels[3] as i32);
+  test.eqI32(s, "red y", 76, red.pixels[0]);
+  test.eqI32(s, "red u", 85, red.pixels[1]);
+  test.eqI32(s, "red v", 255, red.pixels[2]);
+  test.eqI32(s, "red pixel 1 y", 76, red.pixels[3]);
   let white = image.yuvFromRgbImage(solidImage(1, 1, 255, 255, 255));
-  test.eqI32(s, "white y", 255, white.pixels[0] as i32);
-  test.eqI32(s, "white u", 128, white.pixels[1] as i32);
-  test.eqI32(s, "white v", 128, white.pixels[2] as i32);
+  test.eqI32(s, "white y", 255, white.pixels[0]);
+  test.eqI32(s, "white u", 128, white.pixels[1]);
+  test.eqI32(s, "white v", 128, white.pixels[2]);
   let black = image.yuvFromRgbImage(solidImage(1, 1, 0, 0, 0));
-  test.eqI32(s, "black y", 0, black.pixels[0] as i32);
-  test.eqI32(s, "black u", 128, black.pixels[1] as i32);
-  test.eqI32(s, "black v", 128, black.pixels[2] as i32);
+  test.eqI32(s, "black y", 0, black.pixels[0]);
+  test.eqI32(s, "black u", 128, black.pixels[1]);
+  test.eqI32(s, "black v", 128, black.pixels[2]);
   let back = image.rgbFromYuvImage(red);
-  test.eqI32(s, "red back r", 254, back.pixels[0] as i32);
-  test.eqI32(s, "red back g", 0, back.pixels[1] as i32);
-  test.eqI32(s, "red back b", 0, back.pixels[2] as i32);
+  test.eqI32(s, "red back r", 254, back.pixels[0]);
+  test.eqI32(s, "red back g", 0, back.pixels[1]);
+  test.eqI32(s, "red back b", 0, back.pixels[2]);
 
   // The gray identity: every (v, v, v) answers (v, 128, 128) exactly.
   let mut grays = true;
@@ -135,10 +127,10 @@ fn main() -> i32 {
   while v <= 255 {
     let g = image.yuvFromRgbImage(solidImage(1, 1, v, v, v));
     let backG = image.rgbFromYuvImage(g);
-    if g.pixels[0] as i32 != v || g.pixels[1] as i32 != 128 || g.pixels[2] as i32 != 128 {
+    if g.pixels[0] != v || g.pixels[1] != 128 || g.pixels[2] != 128 {
       grays = false;
     }
-    if backG.pixels[0] as i32 != v || backG.pixels[1] as i32 != v || backG.pixels[2] as i32 != v {
+    if backG.pixels[0] != v || backG.pixels[1] != v || backG.pixels[2] != v {
       grays = false;
     }
     v += 1;

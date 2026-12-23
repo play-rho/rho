@@ -86,60 +86,6 @@ column is the memory of the alternative, for the implementer only.
 | Source maps and DWARF | see Debugging | — |
 | The Deno target | not a target; the engines the matrix measures are Chrome, Firefox, Safari, Node, wasmtime (and JSC/SpiderMonkey in the lab) | a sixth host to shim, test and publish before five are measured |
 
-## 52. The ABI — phase 5
-
-**Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
-conformance leg (a), core is a package whose bytes are identical to the
-emitted runtime's, core.builtins is rho source and `std = false` is proven.
-What the spec marks *in flight* is still open: cross-module linking.
-(Phase 4 landed: `rho
-build --lib`'s dynamic shape — `<name>.wasm` importing `rho.core` and the
-modules it uses, `<name>.js` (a one-function loader), `<name>.d.ts`,
-`<name>.abi.json`, with the loader and the glue importing their types from
-`@play-rho/runtime`'s package — and its acceptance legs, the conformance
-test's (b) and (c), the release artifact's no-name-section law with the
-`$`-prefixed-only link-export surface, and the `.d.ts` law (no `rho_*`
-identifier, every exported type through `Type.new`).) (Phase 6 landed:
-the `[host] wasi`
-setting — `none | streams | fs | full`, the manifest spelling over the
-tier recording — with `none` making `print` a compile error naming the
-setting (E0238 — the host-surface family renumbered when the
-generic-methods landing took E0237), the declared subset recorded in
-`rho_abi` with the
-fixed imports riding it, and a host binding no fs shim refusing by name
-at instantiate on `rho run`'s loader and the shared runtime loader
-alike; the bootstrap module itself is `packages/core/no_core`, landed
-whole.)
-
-**Change.** (5)
-Cross-module imports — shared memory and table, type IDs through core's
-registry resolved at instantiation by the **structural content hash** of
-the type (item 125's type pool, never a compiler's mangled name), the
-`$a…` link exports keyed by signature content hash, the two doors (`name`
-for the host, `$name` for rho) and `[link] separate = ["image"]` — over
-the record grammar and the core negotiation of item 125. The binary law is
-the decisions table's: a linked surface holds concrete types only; a
-package that wants to offer a generic item lists the instantiations under
-`[lib.instantiate]` in its `rho.toml`, each compiled into the module with
-its own `$name` door; a consumer whose instantiation is not listed gets a
-new E-code naming the two fixes (depend on the package's sources, or ask
-its owner to list the instantiation); and the consumer's link prunes the
-linked module to what the program reaches — every function the program
-does not reach has its body replaced with `unreachable` (no index remap,
-no instruction decoded), every
-unreferenced data segment is dropped whole, from the per-function callee
-and segment lists the section carries — and module and section are
-rewritten together.
-
-**Acceptance.** A consumer that reaches two of a binary dependency's
-forty exports links a module whose other thirty-eight function bodies are
-replaced with `unreachable` and whose unreferenced data segments are
-gone, with outputs
-bit-identical to the all-source build; an instantiation missing from a
-package's `[lib.instantiate]` list is refused by code with both fixes in
-the message; a type described by two separately compiled modules
-resolves to one id. The spec's *in flight* notes are gone.
-
 ## Runtime and system services
 
 ## Language
@@ -259,6 +205,29 @@ disposes it and the live-object count returns to zero; a use after
 management) releases it; the boundary fuzz and the security review
 (item 88) cover the handle kind; the
 `.d.ts` shows `class Decoder { … dispose(): void; [Symbol.dispose](): void }`.
+
+### 82. JS exceptions as `Result`, `Result` as a value
+
+**Why.** A host function that throws ends the rho call with a bare JS
+exception the rho side cannot see; on the other side a `Result`'s `Err`
+always throws a `RhoError`, so an expected failure in a hot loop (a parse
+miss) pays an exception and a `try/catch` that cannot tell a `TypeError`
+(argument wrong) from a business error. (The `dynamic` value type this
+item once carried is item 132.)
+
+**Change.** (1) A declared extern's group may be `throws`-marked
+(`extern "dom" throws fn …`): a host exception is caught at the boundary
+and surfaces as the extern's `Result[T, JsError]`, with `JsError {
+name, message }` and a trap mode for groups that should not catch.
+(2) `[web.results] name = "value"` per export: `Err` answers
+`{ ok: true, value } | { ok: false, error }` instead of throwing; the
+default stays `"throw"`. The `dynamic` value type this item once carried
+is item 132, split out so this item lands whole.
+
+**Acceptance.** A throwing extern is caught into `Result` with the name
+and message; a `"value"`-mode export answers both arms and its `.d.ts`
+carries the union; a host `TypeError` and a business `Err` are
+distinguishable on the JS side without parsing a message.
 
 ### 83. Asynchronous calls
 
@@ -842,6 +811,44 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
+Landed — 81: rho objects live in JavaScript — the handle face
+  (`#[export(handle)]`; the bare mark's default for a struct with `pub`
+  inherent `self` methods; `#[export(value)]` keeps the by-value
+  crossing; an enum or a value struct refuses the face) whose instances
+  cross as live pointers a generated class holds: `Type.new`/`fromValue`
+  construct, the type's `pub` methods are the class's members under the
+  dotted `Type.method` exports with the receiver riding the handle VALUE
+  kind (code 21, abi 1.5 — a type's own `self` is the one position a
+  shape cycle may close), `dispose()`/`[Symbol.dispose]` release exactly
+  once through the `rho_release` door (the FinalizationRegistry the
+  fallback), a use after dispose refuses by name, a handle parameter
+  checks the instance and the type, and the `.d.ts` spells the class
+  whole (a TS `using` block type-checks); the face rows ride the
+  exported-type table (the face byte and the method table), the
+  capability list records `handles`, the law sits in spec/abi.md
+  chapters 2, 5 and 7, and the fn-kind refusals moved to E0249/E0250
+  (master allocated E0246–E0248 while the lane worked — a code is never
+  reused).
+
+Landed — 52: the ABI's phase 5 closes — the cross-module link whole. The
+  slice item 125's link landing carried: the `$name` doors keyed by
+  signature content hash, the two doors per export (`name` for the host,
+  `$name` for rho), the `[lib.instantiate]` instantiation lists with the
+  concrete-types-only law and its refusal codes (E0241 unlisted
+  instantiation naming the two fixes, E0242 a key that is no
+  instantiation spelling, E0243 a signature outside the door boundary),
+  the consumer's link-time pruning (unreached bodies three-byte
+  `unreachable`, unreferenced data segments dropped whole, module and
+  section rewritten together), `[link] separate`, the shared memory and
+  the rho run chain, and `rho abi`. The slice this lane added: the type
+  registry — the core instance's `__rho_core_register_type` intern keyed
+  by the structural content hash, the chain resolving every linked
+  module's registry rows at instantiation so a type two separately
+  compiled modules describe answers one canonical id, the core pair at
+  1.1, the acceptance legs (the forty-export prune counts and the
+  one-id resolution) — the law in spec/abi.md's chapters 1, 2, 4, 6, 7,
+  9 and 10.
+
 Landed — 121: the site's typed lesson blocks, interactive stdin and the
   three named time caps. The guide page's body is a typed block model
   (eight kinds — `h`, `p`, `list`, `code`, `table`, `note`, `rho`,
@@ -866,6 +873,7 @@ Landed — 121: the site's typed lesson blocks, interactive stdin and the
   covers and covering only the run) — each cap's message pinned in both
   languages, the compile hang's its own. The laws live in
   docs/site-plan.md's contracts and budgets.
+
 
 Landed — 131: const generics. A type parameter may be a `const` of
   scalar type — `struct Mat[const R: i32, const C: i32]`,
@@ -1017,6 +1025,7 @@ Landed — 103: the real-time, atomics, queue, cancellation and
   chapter. The audio-callback overrun budget — the one acceptance line
   that is a measurement, not a lever — rides item 107's scenarios.
 
+
 Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
   pool and the one reader are in; the ban on new section readers and
   positional fields lifts, and every addition now rides the grammar (a
@@ -1090,7 +1099,6 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code
 
 Wave 2 — the boundary
-  52 (5) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
   84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·

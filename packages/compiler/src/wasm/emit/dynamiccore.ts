@@ -36,6 +36,56 @@ export const CORE_GLOBAL_NAMES = ["g_heap_ptr", "g_live_objects", "g_trap_offset
 export const CORE_VERSION_EXPORT = "__rho_core_version";
 
 /**
+ * The core instance's type-registry export — the cross-module identity the
+ * link's registry rows resolve through (spec/abi.md chapters 4 and 6): the
+ * loader of a linked program walks every linked module's link-record
+ * registry rows against this one function, and the STRUCTURAL CONTENT HASH
+ * of a type — never a compiler's mangled name, never a module-local tag —
+ * decides identity. Two separately compiled modules that name one shape
+ * compute one hash, and the registry answers both the ONE canonical id.
+ *
+ * The signature spells the u64 hash as one wasm i64 (the hash's bit pattern;
+ * a host reads it back unsigned). The answer is the canonical type id — ids
+ * mint from CORE_TYPE_ID_BASE in first-registration order — or 0, the
+ * failure report, when the registry's fixed capacity is full (the loader's
+ * refusal names the count).
+ */
+export const CORE_REGISTRY_EXPORT = "__rho_core_register_type";
+
+/**
+ * The registry's canonical ids start here — the same base a module's own
+ * compile mints its ids from (chapter 4's id law), so a singleton chain's
+ * canonical ids equal the module's local tags and a handle wave's consumer
+ * can tell ids from failure reports (0 = none) at a glance.
+ */
+export const CORE_TYPE_ID_BASE = 16;
+
+/**
+ * The registry's fixed capacity, in shapes. The region rides the core
+ * provider's own reserve — the memory below the dynamic window the provider
+ * heap never touches — and its bound is a documented load-time wall like the
+ * stdin queue's: a chain whose linked modules carry more named shapes than
+ * this refuses at instantiation naming the count, never silently wraps.
+ */
+export const CORE_REGISTRY_MAX_ENTRIES = 2048;
+
+/** One registry entry's byte width: hash low word, hash high word, canonical id. */
+export const CORE_REGISTRY_ENTRY_BYTES = 12;
+
+/**
+ * The registry's entry area: the top of the core provider's reserve, ending
+ * where the dynamic module's relocated pool begins. 8- and 4-aligned so
+ * every i32 access the intern body makes is naturally aligned.
+ */
+export const CORE_REGISTRY_ENTRIES_ADDR = 40960;
+
+/** The registry's count cell — the u32 just below the entry area, zeroed by the engine. */
+export const CORE_REGISTRY_COUNT_ADDR = CORE_REGISTRY_ENTRIES_ADDR - 4;
+
+/** The lowest byte a core provider's own static data may occupy (the registry sits above it). */
+export const CORE_PROVIDER_DATA_LIMIT = CORE_REGISTRY_COUNT_ADDR;
+
+/**
  * The fixed-runtime ordinals whose bodies are module-shaped and therefore
  * NEVER ride the shared core: they dispatch on the module's own type tags,
  * call the module's own drop hooks by absolute index, or carry a
@@ -55,6 +105,9 @@ const MODULE_SHAPED_FIXED_ORDS = new Set<number>([
   ...range(62, 78), // the composite-key family — the eq-closure dispatch interns a per-module type and calls into the module's funcref table
   ...range(78, 86), // the cycle-registry family — per-module shape tables (and refused outright in a dynamic build by the flag law)
   97, // __rho_panic_dispatch — the registered hook's call_indirect targets the module's own funcref table (96 stays importable in principle, but rides beside its twin: the pair joins a module together or not at all)
+  100, // __rho_closure_register — the keep-alive writes the module's own boundary-region registration table (the host callable's environment lives here)
+  101, // rho_js_release — the release door drops ONE row of that same module-side table (the core has none to drop)
+  102, // rho_invoke — the dispatch call_indirects through the module's own funcref table: the boundary thunks are the CONSUMER's hoisted bodies, so a core-provided body would read a table the core does not carry (and a core exporting one compiles a body whose table 0 does not exist)
 ]);
 
 function range(from: number, to: number): number[] {
@@ -80,10 +133,11 @@ export function isModuleShapedFixed(ord: number): boolean {
  * required one lacks surface the module imports. The loader refuses both
  * with a TypeError naming both sides. `coreVersionExports` spells the
  * packed i64 the identity export answers: major in the high half, minor in
- * the low.
+ * the low. 1.1 is the type registry's addition (the `__rho_core_register_type`
+ * export and the provider reserve's registry region — chapters 4 and 6).
  */
 export const RHO_CORE_MAJOR = 1;
-export const RHO_CORE_MINOR = 0;
+export const RHO_CORE_MINOR = 1;
 
 export function coreVersionPair(): { major: number; minor: number } {
   return { major: RHO_CORE_MAJOR, minor: RHO_CORE_MINOR };

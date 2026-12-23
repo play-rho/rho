@@ -181,6 +181,13 @@ const INTERNAL_EXPORTS = new Set([
   "rho_abi_alloc",
   "rho_abi_free",
   "rho_abi_alloc_obj",
+  // The closures-out pair (1.4) and the handle release door (1.5): the
+  // specification exports the callable and handle surfaces ride — the
+  // protocol's own names, never declared rows (the .d.ts law carries no
+  // rho_* identifier).
+  "rho_invoke",
+  "rho_js_release",
+  "rho_release",
 ]);
 
 /** Options of `walkDeclarableMethods` — all optional. */
@@ -322,6 +329,11 @@ function declarableMethods(
     // surface, keyed by signature content hash) — never a declared API row.
     if (exp.name.startsWith("$")) continue;
     if (INTERNAL_EXPORTS.has(exp.name) && !(opts?.includeMain === true && exp.name === "main")) continue;
+    // A dotted name is the handle face's method row (`Decoder.decode`) —
+    // the class's member, declared by the flavors that read the face; it
+    // never joins the top-level walk, and rho identifiers cannot spell a
+    // dot, so nothing else produces one.
+    if (exp.name.includes(".")) continue;
     if (!TS_IDENTIFIER.test(exp.name) || TS_RESERVED.has(exp.name) || taken.has(exp.name)) {
       skipped.push(exp.name);
       continue;
@@ -491,7 +503,7 @@ export function generateDeclarations(
   const declared = walked.methods.map((method) => {
     const paramTaken = new Set<string>();
     const params = method.rawParams
-      .map((raw, i) => {
+      .flatMap((raw, i) => {
         // ABI v4's trailing default: the parameter is optional in the rho
         // source, so the declaration spells `width?: number`. The wasm export
         // still takes every slot — the module's header note names that law,
@@ -501,7 +513,16 @@ export function generateDeclarations(
         // array itself (one pointer), and the JS rest parameter is the GLUE
         // flavor's spelling, where a wrapper does the packing.
         const optional = method.paramDefaults?.[i] !== undefined ? "?" : "";
-        return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${rawTsType(raw)}`;
+        // An fn value rides TWO raw words at its position (the boundary
+        // thunk's table slot, then the closure object pointer): the raw
+        // flavor's host receives the pair the registration machinery
+        // serves, spelled as two positional parameters.
+        if (raw.kind === "fn") {
+          const slotName = tsParamName(method.paramNames[i] !== undefined ? `${method.paramNames[i]}Slot` : undefined, i, paramTaken);
+          const envName = tsParamName(method.paramNames[i] !== undefined ? `${method.paramNames[i]}Env` : undefined, i, paramTaken);
+          return [`${slotName}: number`, `${envName}: number`];
+        }
+        return [`${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${rawTsType(raw)}`];
       })
       .join(", ");
     const result = method.rawResult === undefined ? "void" : rawTsType(method.rawResult);

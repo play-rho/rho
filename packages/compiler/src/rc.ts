@@ -486,6 +486,8 @@ function instrLocalMentions(instr: IrInstr): number[] {
   switch (instr.k) {
     case "const":
       return [instr.dst];
+    case "closureKeepAlive":
+      return [instr.src];
     case "loadStaticString":
     case "constAddr":
       return [instr.dst];
@@ -1452,6 +1454,17 @@ class RcInserter {
           break;
         }
 
+        case "closureKeepAlive": {
+          // The closures-out crossing's registration read: a BORROWED read
+          // of the closure slot (the registration table takes its own
+          // reference inside the runtime body), so the slot's ownership is
+          // untouched — the caller's own frame-end drop remains the
+          // object's last word. Pushed through unchanged; the pass inserts
+          // nothing around it and consumes nothing through it.
+          out.push(instr);
+          break;
+        }
+
         case "groupInit":
         case "groupGet":
         case "groupSet": {
@@ -2282,6 +2295,14 @@ export class RcVerifier {
           }
           break;
         }
+
+        case "closureKeepAlive":
+          // The crossing's registration read borrows the closure slot: it
+          // must hold a live reference, and the read consumes nothing.
+          if (this.isHeapSlot(instr.src)) {
+            this.requireOwned(instr.src, "borrowed");
+          }
+          break;
 
         case "callIndirect": {
           // The borrowed-env convention reads the callee like a mut call's

@@ -8,6 +8,74 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **handles: rho objects living in JavaScript** (item 81) — a
+  `#[export]`-annotated struct with `pub` inherent `self` methods takes
+  the handle face (spelled `#[export(handle)]`; `#[export(value)]` keeps
+  the plain by-value crossing, and an enum or a value struct refuses the
+  face — no pointer exists to hold, E0225): its instances cross the web
+  boundary as live pointers a generated JavaScript class holds.
+  `Decoder.new({ ... })` constructs, the type's `pub` methods are the
+  class's members — exported under the dotted names (`Decoder.scale`)
+  with the receiver riding the new handle VALUE kind, code 21 at ABI
+  minor 1.5 (a type's own `self` is the one position a shape cycle may
+  close, the DAG law's carve-out) — and the fields read and write
+  through accessors. `dispose()` / `[Symbol.dispose]` release exactly
+  once through the module's `rho_release` door (the handle surface's
+  name for the same one-strong drop `rho_abi_free` serves), a
+  `FinalizationRegistry` is the fallback for an instance the host drops
+  undisposed, and the `__rho_live_objects` count returns to zero either
+  way; a use after dispose refuses with a `TypeError` naming the member
+  and the law — the module never sees the call; a handle crossing back
+  as a parameter is checked against the held instance AND the expected
+  shape; and the value view survives the face (`Decoder.fromValue(obj)`
+  builds a live instance from the plain shape — one class, both
+  spellings). The `.d.ts` spells the class whole (the statics, the
+  members, `dispose(): void; [Symbol.dispose](): void`), and a TS
+  `using` block type-checks against it. The face's members share the
+  class's namespace, so `dispose` is reserved and a method spelling a
+  field's name refuses (E0226 — the same one-JavaScript-name law a
+  rename collision runs), and an `fn`-typed parameter on a face method
+  refuses at the position law (E0249 — the callable is the extern
+  side's kind alone; its invoke set is E0250's; both codes allocated
+  fresh after master's E0246–E0248 throws-extern families took the
+  numbers the lane first held — a code is never reused). The capability
+  list records `handles`, the section's exported-type rows carry the
+  face byte and the method table, the boundary fuzzer takes the handle
+  kind into its batteries, the browser contract drives the face's glue
+  in Chrome, and spec/abi.md's chapters 2, 5 and 7 spell the law.
+
+- **the type registry: cross-module type identity resolves at
+  instantiation** (item 52 phase 5's slice, over the link item 125's
+  slices landed) — a core provider build exports
+  `__rho_core_register_type(hash: i64) -> i32` beside its identity
+  export: the intern whose key is a type's structural content hash (the
+  link record's registry rows — every pool node's tag-free hash — never
+  a compiler's mangled name, never a module-local tag). A linked
+  program's loader walks every linked module's rows against the one core
+  instance before the application instantiates
+  (`registerLinkTypes`, exported beside the link's prune and door
+  verification): the first presentation of a hash mints the next
+  canonical id (ids start at 16, the compile-side base), every later
+  presentation answers the same id — so a type two separately compiled
+  modules describe resolves to ONE canonical id even when the two
+  compiles minted it different module-local tags — and the registry's
+  state is the provider reserve's fixed region (the count cell at 40956,
+  2048 twelve-byte entries from 40960, below the dynamic window),
+  allocator-free and zero-initialized; the intern answers 0 past the
+  capacity and the loader refuses naming the count. The core pair rides
+  1.0 → 1.1 (the additive law). The acceptance legs: the compiler suite
+  instantiates a real provider and pins the one-id resolution and the
+  refusal voices; the CLI suite's consumer reaching two of a
+  forty-export binary dependency pins the other thirty-eight export
+  bodies three-byte `unreachable`, the const pool's segment (its only
+  readers pruned) gone whole beside the string pool's kept, and the
+  linked run bit-identical to the all-source build. The law lives in
+  `spec/abi.md` (chapter 6's registry paragraph, chapter 4's tags, the
+  frozen list's new name, the chain step and the conformance legs) and
+  the site's spec page renders it; with this slice item 52 phase 5
+  closes — the doors, the instantiation lists, `[link] separate`, the
+  shared memory and the pruning having landed with item 125's slices.
+
 - **the boundary security review rides every new kind** (item 88) — the
   standing law lands with its first re-run, over the throws-and-results
   surface: the boundary fuzz gains the throws-extern battery (the catch
@@ -75,6 +143,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a hung fetch on a manual clock), and the budgets the page chunks live
   under are re-recorded with their movers named (the guide's io lesson
   doors and the quizzes' copy moved it past the 86 recording).
+
 
 - **the LSP's expected surface** — the editor side grows the whole
   editor-grade surface one expects of a language: parameter-name inlay

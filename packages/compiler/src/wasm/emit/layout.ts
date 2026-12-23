@@ -484,3 +484,39 @@ export function htCtrlBytes(cap: number): number {
 }
 /** Grow when (used + 1) * 4 > cap * HT_LOAD_NUM... i.e. used >= 0.75 * cap. */
 export const HT_LOAD_FACTOR_NUM = 3;
+
+// The boundary region (the closures-out slice): one fixed, zero-initialized,
+// immortal block reserved below the heap start in a module whose surface
+// carries an fn value (an extern parameter of fn type — the crossing that
+// needs it). Three inhabitants, each at its fixed offset from the region
+// base (`boundaryRegionEmit` in state.ts; emitWasm reserves the block by
+// bumping the heap start, the same law the threads build's shared region
+// lives by):
+//
+//   +0    .. +512  the INVOKE AREA — `rho_invoke`'s argument/answer buffer,
+//                  packed per the fn-kind record's own offsets (abi.ts's
+//                  `fnInvokeLayout`); a signature that does not fit refused
+//                  at compile time (E0250's area clause).
+//   +512   depth   the entry-context save stack's depth (u32): how many
+//                  nested entries (host calls re-entering through
+//                  `rho_invoke`) have saved the running context.
+//   +516  ..+1028 the save stack: 64 entries of two words each — the saved
+//                  `g_stack` and the saved `TRAP_ENTRY_LIVE` one nested
+//                  entry restores on its return paths. A 65th nested entry
+//                  traps with the kind-4 record naming the depth (the
+//                  re-entrancy bound is part of the entry law).
+//   +1028  regCap  the registration table's capacity (entries).
+//   +1032  regLen  the registration table's live entries (closure pointers
+//                  the module holds one strong reference each).
+//   +1036  regData the registration table's block address (0 = never grown;
+//                  the first registration raw-allocates it, growth moves it).
+export const BOUNDARY_REGION_SIZE = 1040;
+export const BOUNDARY_INVOKE_AREA = 0;
+export const BOUNDARY_INVOKE_AREA_BYTES = 512;
+export const BOUNDARY_SAVE_DEPTH = 512;
+export const BOUNDARY_SAVE_STACK = 516;
+export const BOUNDARY_SAVE_SLOTS = 64;
+export const BOUNDARY_REG_CAP = 1028;
+export const BOUNDARY_REG_LEN = 1032;
+export const BOUNDARY_REG_DATA = 1036;
+export const BOUNDARY_REG_INITIAL = 16;
