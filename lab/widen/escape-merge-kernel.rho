@@ -1,0 +1,26 @@
+// title: Escape branch-select merge — the if-chosen constructor in a churn loop
+//
+// A hot loop whose per-iteration struct is built by an if: the lowerer
+// writes one bare-declared carrier per arm (each arm's allocation targets
+// the carrier) and binds the candidate from it after the if. The merge
+// widening homes the slots at the carrier's own bare declare, expands the
+// arms' allocations into slot stores, and deletes the post-if binding.
+// Under the base compiler each iteration allocates one object; under the
+// widened compiler the branch selection writes the slots directly.
+//
+// Checksum: exact integer arithmetic over the selected ids.
+
+struct Node { id: i32, tag: i32 }
+
+fn main() -> i32 {
+  let n = 3000000;
+  let mut t: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    let p = if i % 3 == 0 { Node { id: i, tag: 1 } } else { Node { id: i * 2, tag: 2 } };
+    t += p.id as i64 + p.tag as i64;
+    i += 1;
+  }
+  println("checksum ${t}");
+  0
+}

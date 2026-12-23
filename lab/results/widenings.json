@@ -1,0 +1,369 @@
+{
+  "base": "/tmp/widen99-base-dist/dist",
+  "post": "/Users/ning/Developer/play-rho/worktrees/widen99/packages/compiler/dist",
+  "calibration": {
+    "before": {
+      "verdict": "loaded",
+      "observedMs": 29.62520799999993,
+      "referenceMs": 8,
+      "ratio": 3.703150999999991
+    },
+    "after": {
+      "verdict": "healthy",
+      "observedMs": 8.39783300000272,
+      "referenceMs": 8,
+      "ratio": 1.04972912500034
+    },
+    "load1mBefore": 222.38,
+    "load1mAfter": 225.02,
+    "saturationBar": 120,
+    "note": "walls re-take owed: the run's calibration ratio or load average breached the trust band — the within-record interleaved ratios stand as the machine's own comparison, no absolute wall is claimed"
+  },
+  "blocks": [
+    {
+      "id": "hoist-b",
+      "kernel": "hoist-b-kernel.rho",
+      "status": "measured",
+      "baseMs": 205.90141700000004,
+      "postMs": 296.1696670000001,
+      "ratio": 1.4384051907714654,
+      "baseMedianMs": 363.59562500000084,
+      "postMedianMs": 351.39637499999935,
+      "baseBytes": 7168,
+      "postBytes": 7192,
+      "outputBytes": 119,
+      "rounds": 7
+    },
+    {
+      "id": "hoist-c",
+      "kernel": "hoist-c-kernel.rho",
+      "status": "measured",
+      "baseMs": 103.85550000000057,
+      "postMs": 48.95245900000009,
+      "ratio": 0.4713516279831094,
+      "baseMedianMs": 144.33245800000077,
+      "postMedianMs": 136.97741700000006,
+      "baseBytes": 6757,
+      "postBytes": 6770,
+      "outputBytes": 147,
+      "rounds": 7
+    },
+    {
+      "id": "unroll-guard",
+      "kernel": "unroll-guard-kernel.rho",
+      "status": "measured",
+      "baseMs": 4.4713339999998425,
+      "postMs": 0.20491599999877508,
+      "ratio": 0.04582882871169595,
+      "baseMedianMs": 4.485709000000497,
+      "postMedianMs": 0.20637499999975262,
+      "baseBytes": 6483,
+      "postBytes": 8906,
+      "outputBytes": 140,
+      "rounds": 7
+    },
+    {
+      "id": "vec-minbound-pair",
+      "kernel": "vec-pair-kernel.rho",
+      "status": "measured",
+      "baseMs": 16.367291999998997,
+      "postMs": 12.923875000000407,
+      "ratio": 0.7896159609055181,
+      "baseMedianMs": 22.686999999999898,
+      "postMedianMs": 19.188874999999825,
+      "baseBytes": 10853,
+      "postBytes": 10853,
+      "outputBytes": 154,
+      "rounds": 7
+    },
+    {
+      "id": "vec-pushbuilt",
+      "kernel": "vec-push-kernel.rho",
+      "status": "measured",
+      "baseMs": 4.038375000000087,
+      "postMs": 2.704249999998865,
+      "ratio": 0.6696381589126336,
+      "baseMedianMs": 14.869417000001704,
+      "postMedianMs": 26.71754200000032,
+      "baseBytes": 10563,
+      "postBytes": 10670,
+      "outputBytes": 154,
+      "rounds": 7
+    },
+    {
+      "id": "vec-reduce",
+      "kernel": "vec-reduce-kernel.rho",
+      "status": "measured",
+      "baseMs": 2.764083000000028,
+      "postMs": 2.826791999999841,
+      "ratio": 1.0226870900764604,
+      "baseMedianMs": 6.545874999999796,
+      "postMedianMs": 15.20495899999878,
+      "baseBytes": 10460,
+      "postBytes": 10477,
+      "outputBytes": 140,
+      "rounds": 7
+    },
+    {
+      "id": "escape-fieldrecv",
+      "kernel": "escape-fieldrecv-kernel.rho",
+      "status": "measured",
+      "baseMs": 3.8001660000008997,
+      "postMs": 1.604750000000422,
+      "ratio": 0.42228418442774396,
+      "baseMedianMs": 29.29766699999891,
+      "postMedianMs": 10.855999999999767,
+      "baseBytes": 5883,
+      "postBytes": 5785,
+      "outputBytes": 119,
+      "rounds": 7
+    },
+    {
+      "id": "escape-wholemove",
+      "kernel": "escape-move-kernel.rho",
+      "status": "measured",
+      "baseMs": 61.591833999998926,
+      "postMs": 1.053874999999607,
+      "ratio": 0.017110628658981407,
+      "baseMedianMs": 131.20962500000132,
+      "postMedianMs": 3.5771249999997963,
+      "baseBytes": 5792,
+      "postBytes": 5685,
+      "outputBytes": 168,
+      "rounds": 7
+    },
+    {
+      "id": "escape-merge",
+      "kernel": "escape-merge-kernel.rho",
+      "status": "measured",
+      "baseMs": 35.51983300000029,
+      "postMs": 1.7896659999987605,
+      "ratio": 0.0503849778797875,
+      "baseMedianMs": 54.6284169999999,
+      "postMedianMs": 3.537333000000217,
+      "baseBytes": 5791,
+      "postBytes": 5715,
+      "outputBytes": 161,
+      "rounds": 7
+    },
+    {
+      "id": "escape-dyingmove",
+      "kernel": "escape-dying-kernel.rho",
+      "status": "measured",
+      "baseMs": 9.835584000000381,
+      "postMs": 1.9587499999997817,
+      "ratio": 0.19914933368468063,
+      "baseMedianMs": 16.318749999998545,
+      "postMedianMs": 3.2333340000004682,
+      "baseBytes": 6072,
+      "postBytes": 5990,
+      "outputBytes": 154,
+      "rounds": 7
+    },
+    {
+      "id": "escape-boxedenum",
+      "kernel": "enum-churn.rho",
+      "status": "measured",
+      "baseMs": 7.931375000000116,
+      "postMs": 1.3422909999990225,
+      "ratio": 0.1692381207544723,
+      "baseMedianMs": 11.020042000000103,
+      "postMedianMs": 3.9863750000004075,
+      "baseBytes": 5351,
+      "postBytes": 4694,
+      "outputBytes": 0,
+      "rounds": 7
+    }
+  ],
+  "wasmtime": {
+    "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "floorMs": 28.506624999999985,
+    "reps": 5,
+    "engines": [
+      {
+        "id": "hoist-b",
+        "baseMs": 213.23400000000038,
+        "postMs": 161.8350419999988,
+        "ratio": 0.7589551478657179,
+        "netBaseMs": 184.7273750000004,
+        "netPostMs": 133.3284169999988,
+        "netRatio": 0.7217577632984744,
+        "stdoutBytes": 19
+      },
+      {
+        "id": "hoist-c",
+        "baseMs": 69.30412500000057,
+        "postMs": 80.43487500000083,
+        "ratio": 1.1606073231571739,
+        "netBaseMs": 40.79750000000058,
+        "netPostMs": 51.928250000000844,
+        "netRatio": 1.2728292174765636,
+        "stdoutBytes": 23
+      },
+      {
+        "id": "unroll-guard",
+        "baseMs": 14.93695800000205,
+        "postMs": 11.131667000001471,
+        "ratio": 0.7452432416292489,
+        "netBaseMs": -13.569666999997935,
+        "netPostMs": -17.374957999998514,
+        "netRatio": 1.280426262486851,
+        "stdoutBytes": 22
+      },
+      {
+        "id": "vec-minbound-pair",
+        "baseMs": 25.16975000000093,
+        "postMs": 36.22458299999926,
+        "ratio": 1.4392110767885227,
+        "netBaseMs": -3.336874999999054,
+        "netPostMs": 7.717957999999271,
+        "netRatio": -2.3129299119689706,
+        "stdoutBytes": 24
+      },
+      {
+        "id": "vec-pushbuilt",
+        "baseMs": 17.180374999999913,
+        "postMs": 17.590290999996796,
+        "ratio": 1.0238595490492428,
+        "netBaseMs": -11.326250000000073,
+        "netPostMs": -10.91633400000319,
+        "netRatio": 0.9638083213776069,
+        "stdoutBytes": 24
+      },
+      {
+        "id": "vec-reduce",
+        "baseMs": 13.731415999998717,
+        "postMs": 12.985375000000204,
+        "ratio": 0.945669040978834,
+        "netBaseMs": -14.775209000001269,
+        "netPostMs": -15.521249999999782,
+        "netRatio": 1.0504927544509488,
+        "stdoutBytes": 22
+      },
+      {
+        "id": "escape-fieldrecv",
+        "baseMs": 19.61724999999933,
+        "postMs": 17.28991700000188,
+        "ratio": 0.8813629331329553,
+        "netBaseMs": -8.889375000000655,
+        "netPostMs": -11.216707999998107,
+        "netRatio": 1.2618106447300603,
+        "stdoutBytes": 19
+      },
+      {
+        "id": "escape-wholemove",
+        "baseMs": 145.9484999999986,
+        "postMs": 10.305124999998952,
+        "ratio": 0.07060795417561024,
+        "netBaseMs": 117.44187499999862,
+        "netPostMs": -18.201500000001033,
+        "netRatio": -0.15498305012587074,
+        "stdoutBytes": 26
+      },
+      {
+        "id": "escape-merge",
+        "baseMs": 91.06537499999831,
+        "postMs": 11.158084000002418,
+        "ratio": 0.12252828256626215,
+        "netBaseMs": 62.55874999999833,
+        "netPostMs": -17.348540999997567,
+        "netRatio": -0.27731597897972754,
+        "stdoutBytes": 25
+      },
+      {
+        "id": "escape-dyingmove",
+        "baseMs": 38.87054200000057,
+        "postMs": 18.692542000000685,
+        "ratio": 0.48089223968115524,
+        "netBaseMs": 10.363917000000583,
+        "netPostMs": -9.8140829999993,
+        "netRatio": -0.9469472787169897,
+        "stdoutBytes": 24
+      },
+      {
+        "id": "escape-boxedenum",
+        "baseMs": 29.89770800000042,
+        "postMs": 14.841749999999593,
+        "ratio": 0.4964176518146268,
+        "netBaseMs": 1.3910830000004353,
+        "netPostMs": -13.664875000000393,
+        "netRatio": -9.823191714654062,
+        "stdoutBytes": 10
+      }
+    ]
+  },
+  "referenceParity": [
+    {
+      "kernel": "luma.rho",
+      "bytes": 7011,
+      "identical": true
+    },
+    {
+      "kernel": "fnv.rho",
+      "bytes": 6637,
+      "identical": true
+    },
+    {
+      "kernel": "mandel.rho",
+      "bytes": 6020,
+      "identical": true
+    }
+  ],
+  "referenceWalls": [
+    {
+      "kernel": "luma.rho",
+      "baseMs": 81.05195900000035,
+      "postMs": 99.53874999999971,
+      "ratio": 1.2280856777317286
+    },
+    {
+      "kernel": "fnv.rho",
+      "baseMs": 1.3566250000003492,
+      "postMs": 1.356166999998095,
+      "ratio": 0.9996623974921189
+    },
+    {
+      "kernel": "mandel.rho",
+      "baseMs": 295.744917,
+      "postMs": 250.1831250000032,
+      "ratio": 0.845942265171723
+    },
+    {
+      "kernel": "fir",
+      "baseMs": 16.819541999997455,
+      "postMs": 12.585833000001003,
+      "ratio": 0.7482863088663715,
+      "baseBytes": 7889,
+      "postBytes": 8081,
+      "byteParity": false,
+      "note": "the vec reduction claims the tap loop (association-preserving; mover: commit 4ccd41a0)"
+    }
+  ],
+  "compileTime": {
+    "units": 142,
+    "rounds": [
+      {
+        "round": 0,
+        "totalBaseMs": 2602.71629500002,
+        "totalPostMs": 2588.7258769999826,
+        "ratio": 0.9946246857458441,
+        "compiled": 84
+      },
+      {
+        "round": 1,
+        "totalBaseMs": 4697.914291999954,
+        "totalPostMs": 4507.175174000033,
+        "ratio": 0.9593991916104707,
+        "compiled": 84
+      },
+      {
+        "round": 2,
+        "totalBaseMs": 6203.503253999996,
+        "totalPostMs": 5793.861746000046,
+        "ratio": 0.9339661008905227,
+        "compiled": 84
+      }
+    ],
+    "medianRatio": 0.9593991916104707
+  }
+}

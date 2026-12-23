@@ -16,9 +16,15 @@
  *   scalar loops literally where V8's pipeline sometimes absorbs them):
  *   interleaved spawns, best-of-N, with the null-kernel spawn floor
  *   subtracted;
- * - the reference kernels (fir/luma/fnv/mandel): byte parity + interleaved
- *   walls — the banked-verdict control (the widenings must not move them;
- *   identical bytes can only answer identical walls);
+ * - the reference kernels: byte parity + interleaved walls — the
+ *   banked-verdict control. The parity set is luma/fnv/mandel, the kernels
+ *   the whole lane provably does not touch (any byte drift throws: the
+ *   control's value is that identical bytes can only answer identical
+ *   walls). fir moved under the lane — the vec reduction claims its tap
+ *   loop (acc = acc + coeff*sample is the reduction shape; the extracts
+ *   keep the scalar association, so the printed checksum is identical by
+ *   law) — so fir rides the measured leg instead: output parity asserted,
+ *   bytes and walls recorded with the mover named;
  * - compile time over the corpus: every unit on both sides, alternating,
  *   median of the rounds' totals (the widened scans grew; this says what
  *   that costs);
@@ -48,6 +54,7 @@ import {
 const LAB = fileURLToPath(new URL(".", import.meta.url));
 const REPO = resolve(LAB, "..");
 const WIDEN = join(REPO, "lab/widen");
+const ESC = join(REPO, "lab/esc");
 const CORES = os.cpus().length;
 
 const args = parseArgs({
@@ -88,6 +95,7 @@ const BLOCKS = [
   { id: "escape-wholemove", kernel: join(WIDEN, "escape-move-kernel.rho") },
   { id: "escape-merge", kernel: join(WIDEN, "escape-merge-kernel.rho") },
   { id: "escape-dyingmove", kernel: join(WIDEN, "escape-dying-kernel.rho") },
+  { id: "escape-boxedenum", kernel: join(ESC, "enum-churn.rho") },
 ];
 
 const only = args.values.only.split(",").filter((s) => s.length > 0);
@@ -211,6 +219,7 @@ let wasmtimeLeg = { engine: "unavailable" };
 if (WASMTIME !== null) {
   const REPS = Number(args.values.spawns);
   const targets = results.filter((r) => r.status === "measured");
+  const pathById = new Map(blocks.map((b) => [b.id, b.kernel]));
   const floorModule = compileWith(
     post,
     "fn main() -> i32 {\n  0\n}\n",
@@ -238,7 +247,7 @@ if (WASMTIME !== null) {
   const floor = Math.min(...floorRuns.map((r) => r.ms));
   const engines = [];
   for (const r of targets) {
-    const path = join(WIDEN, r.kernel);
+    const path = pathById.get(r.id);
     const text = readFileSync(path, "utf8");
     const rb = compileWith(base, text, path);
     const rp = compileWith(post, text, path);
@@ -269,7 +278,9 @@ if (WASMTIME !== null) {
 
 // -- leg 3: the reference kernels — byte parity + interleaved walls -----------
 
-const REFS = ["fir", "luma", "fnv", "mandel"].map((name) => join(REPO, "lab/kernels", `${name}.rho`));
+// The parity control is the kernels the whole lane provably does not touch;
+// fir (the vec reduction's tap loop) rides the measured leg below it.
+const REFS = ["luma", "fnv", "mandel"].map((name) => join(REPO, "lab/kernels", `${name}.rho`));
 const parity = [];
 const refWalls = [];
 for (const path of REFS) {
@@ -296,6 +307,48 @@ for (const path of REFS) {
   const bBest = Math.min(...bRounds);
   const pBest = Math.min(...pRounds);
   refWalls.push({ kernel: path.split("/").pop(), baseMs: bBest, postMs: pBest, ratio: pBest / bBest });
+}
+
+// The reached reference: fir — the vec reduction claimed its tap loop
+// (association-preserving, the printed checksum identical by law), so the
+// bytes legitimately move; the leg asserts the output parity, records both
+// sides' bytes and the interleaved walls, and names the mover.
+const FIR = join(REPO, "lab/kernels", "fir.rho");
+{
+  const text = readFileSync(FIR, "utf8");
+  const rb = compileWith(base, text, FIR);
+  const rp = compileWith(post, text, FIR);
+  if (!rb.ok || !rp.ok) throw new Error(`compile failed for ${FIR}`);
+  const eBase = await instantiateCapture(rb.wasm.slice());
+  const ePost = await instantiateCapture(rp.wasm.slice());
+  const bRounds = [];
+  const pRounds = [];
+  let outputsEqual = true;
+  for (let round = 0; round < 3; round++) {
+    let t0 = performance.now();
+    const cB = eBase.exports.main();
+    bRounds.push(performance.now() - t0);
+    t0 = performance.now();
+    const cP = ePost.exports.main();
+    pRounds.push(performance.now() - t0);
+    if (cB !== cP) throw new Error(`${FIR}: checksum drift`);
+  }
+  const outB = Buffer.from(eBase.out);
+  const outP = Buffer.from(ePost.out);
+  outputsEqual = outB.equals(outP);
+  if (!outputsEqual) throw new Error(`${FIR}: printed output differs between the compilers`);
+  const bBest = Math.min(...bRounds);
+  const pBest = Math.min(...pRounds);
+  refWalls.push({
+    kernel: "fir",
+    baseMs: bBest,
+    postMs: pBest,
+    ratio: pBest / bBest,
+    baseBytes: rb.wasm.length,
+    postBytes: rp.wasm.length,
+    byteParity: false,
+    note: "the vec reduction claims the tap loop (association-preserving; mover: commit 4ccd41a0)",
+  });
 }
 
 // -- leg 4: compile time over the corpus --------------------------------------
