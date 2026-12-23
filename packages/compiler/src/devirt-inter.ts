@@ -184,6 +184,35 @@ type DevirtFact =
       value: number | bigint;
     };
 
+/**
+ * Whether the function writes through its borrowed parameter — a
+ * `storeField`/`dropField` naming it (the mut-self method's field writes),
+ * or a copy of the parameter reaching anywhere in the body (delegation;
+ * the write may live one call down, so a copied receiver counts as
+ * write-capable). The closure-thunk shape never qualifies: its env reads
+ * its captures through field loads, which break the copy chain, and the
+ * captures are written once at creation.
+ */
+function writesThroughParam(fn: IrFunc, paramIndex: number): boolean {
+  const param = fn.params[paramIndex]?.index;
+  if (param === undefined) return true;
+  const stack: IrInstr[][] = [fn.body];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (instr.k === "storeField" || instr.k === "dropField") {
+        if (instr.local === param) return true;
+      } else if (instr.k === "loadLocal" && instr.src === param) {
+        return true;
+      }
+      if (instr.k === "if") stack.push(instr.then, instr.else);
+      else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
+      else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
+      else if (instr.k === "blockScope") stack.push(instr.body);
+    }
+  }
+  return false;
+}
+
 /** Canonical serialization: instance keys and loop-stability equality both read it. */
 function factKey(f: DevirtFact): string {
   switch (f.kind) {
@@ -356,6 +385,8 @@ function writtenLocal(instr: IrInstr): number | undefined {
  */
 interface AssignSource {
   fact?: DevirtFact;
+  /** A field/capture projection: the base local the read answered through. */
+  from?: number;
   copyOf?: number;
   unknown?: true;
 }
@@ -405,6 +436,8 @@ class Walker {
   private remaining: Map<number, number>;
   /** Rewrites + folds collected (the clone commit gate reads this). */
   rewriteCount = 0;
+  /** Whether a callee writes through its borrowed parameter, per name. */
+  private readonly writesCache = new Map<string, boolean>();
 
   constructor(
     private readonly locals: IrLocal[],
@@ -413,6 +446,7 @@ class Walker {
     private readonly rewriteMode: boolean,
     private readonly siteId: (instr: IrInstr) => number,
     private readonly onCall: ((report: CallSiteReport) => void) | undefined,
+    private readonly funcOf: (name: string) => IrFunc | undefined = () => undefined,
   ) {
     this.remaining = countReads(body);
   }
@@ -432,6 +466,36 @@ class Walker {
         facts.delete(local);
       } else {
         this.remaining.set(local, left - 1);
+      }
+    }
+  }
+
+  /** The construction-site tag of a heap fact (a num fact carries none). */
+  private static siteOf(fact: DevirtFact): number | undefined {
+    return fact.kind === "num" ? undefined : fact.site;
+  }
+
+  /**
+   * The mutating-call kill: every local whose fact names the same
+   * construction site as the argument's object loses its fact. A callee
+   * writing through its borrowed receiver (`mut self`) changes what the
+   * object holds — the construction-time field words the fact carries are
+   * no longer the words the object answers — and a fact naming another
+   * local's copied view of the same object dies with it (the copies ride
+   * one site tag). A num fact names a scalar that crossed by value; no
+   * write through the callee reaches it. Under an active recording the
+   * kill is recorded as an unknown-source assignment, so the stability
+   * fixpoint sees the write exactly the way it sees a storeField.
+   */
+  private killObjectFact(facts: Map<number, DevirtFact>, arg: number): void {
+    const fact = facts.get(arg);
+    if (fact === undefined) return;
+    const site = Walker.siteOf(fact);
+    if (site === undefined) return;
+    for (const [local, f] of facts) {
+      if (Walker.siteOf(f) === site) {
+        facts.delete(local);
+        this.recordAssign(local, { unknown: true });
       }
     }
   }
@@ -527,16 +591,42 @@ class Walker {
             // closure fact answers its CAPTURES (written once at creation,
             // read back through the env at their layout offsets — the shape
             // every hoisted body reads its captures by).
+            //
+            // The loop gate — the same discipline the dispatch rewrite
+            // applies to the callee through `provable`: the walk's linear
+            // fact for the base is the ENTRY iteration's object, and the
+            // back-edge can rebind the base to another construction, so a
+            // projection's snapshot fact names iteration one's word. The
+            // two walks answer it differently:
+            //
+            // - The recording walk keeps its linear map CLEAN (the
+            //   snapshot value must not ride a downstream construction's
+            //   field facts — an alloc the cycle re-runs is one
+            //   construction site whose snapshot fields would then name
+            //   iteration one's word) and records the dependency: the
+            //   projection's temp is stable-with-its-snapshot exactly when
+            //   its base holds one fact across the cycle, a rule the
+            //   fixpoint applies through `from`.
+            // - The gated walk re-derives the field's fact through the
+            //   stability map: a base the cycle never touches holds one
+            //   object in every iteration, entry fact included, so its
+            //   construction-time field word is the word every iteration
+            //   reads, and the fold and the fact flow fire on it; a base
+            //   the cycle rebinds answers nothing.
             const base = facts.get(instr.local);
-            const ff =
+            const raw =
               base?.kind === "struct"
                 ? base.fields.get(instr.offset)
                 : base?.kind === "cl"
                   ? base.caps.get(instr.offset)
                   : undefined;
+            const provableBase = this.recs === null ? this.provable(facts, instr.local) : undefined;
+            const ff = provableBase !== undefined ? raw : undefined;
             if (ff !== undefined) {
               facts.set(instr.dst, ff);
-              this.recordAssign(instr.dst, { fact: ff });
+              this.recordAssign(instr.dst, { fact: ff, from: instr.local });
+            } else if (this.recs !== null && raw !== undefined) {
+              this.recordAssign(instr.dst, { fact: raw, from: instr.local });
             } else {
               facts.delete(instr.dst);
               this.recordAssign(instr.dst, { unknown: true });
@@ -619,6 +709,34 @@ class Walker {
             if (!this.rewriteMode && this.recs === null && this.onCall !== undefined) {
               this.onCall({ instr, argFacts: instr.args.map((a) => this.provable(facts, a)) });
             }
+            // The mutating-call kill, after every consumer of the pre-call
+            // facts: the callee's borrowed parameter (`mut self` — the
+            // param carries `borrowedRecv`) may write through the object
+            // the argument names, so the construction the fact recorded is
+            // no longer the object's state. A callee the table lookup
+            // misses answers through the call site's own mark (the same
+            // borrowed-receiver shape, set by the lowerer's mut-call
+            // lowering and by rc-insert's borrowed-variant rewrite — the
+            // latter only reads, so killing its fact is a missed
+            // opportunity, never a lie). The closure-thunk shape shares
+            // the flag for its `$env` (the borrowed-env convention — the
+            // callee object rides as argument 0), and a thunk never
+            // writes: `writesThroughParam` separates the two before the
+            // kill fires.
+            const called = this.funcOf(instr.func);
+            if (called !== undefined) {
+              for (let ai = 0; ai < instr.args.length; ai++) {
+                if (called.params[ai]?.borrowedRecv !== true) continue;
+                let writes = this.writesCache.get(called.name);
+                if (writes === undefined) {
+                  writes = writesThroughParam(called, ai);
+                  this.writesCache.set(called.name, writes);
+                }
+                if (writes) this.killObjectFact(facts, instr.args[ai]!);
+              }
+            } else if (instr.borrowRecv === true && instr.args.length > 0) {
+              this.killObjectFact(facts, instr.args[0]!);
+            }
             break;
           }
           case "callIndirect": {
@@ -633,6 +751,16 @@ class Walker {
             // class as the call reporting below).
             if (this.rewriteMode && this.recs === null) {
               this.noteDispatch(instrs, index, instr, facts, defs);
+            }
+            // The dispatched-to body may write through a mutable
+            // parameter: the arguments' objects lose their facts (the
+            // same kill a direct call applies). The callee object itself
+            // keeps its fact — the fn slot and the captures a dispatch
+            // reads are written once at creation, so the dispatch's own
+            // dependency cannot be stale — and killing it here would
+            // silence every later dispatch on the same value.
+            for (const arg of instr.args) {
+              this.killObjectFact(facts, arg);
             }
             break;
           }
@@ -899,7 +1027,29 @@ class Walker {
       for (const [local, sources] of rec) {
         const set = possible.get(local)!;
         for (const source of sources) {
-          if (source.fact !== undefined) {
+          if (source.fact !== undefined && source.from !== undefined) {
+            // A field/capture projection: its snapshot fact is the value
+            // every iteration sees exactly when the base holds ONE
+            // concrete fact across the cycle — the base's whole value set
+            // is that single key, no UNKNOWN in it (a base the cycle
+            // rebinds to two constructions varies, and the projection
+            // varies with it). The check reads the base's set as the
+            // fixpoint has it so far; the loop re-runs until nothing
+            // moves, so a base that grows unstable in a later round
+            // demotes the projection the same round.
+            const baseSet = possible.get(source.from);
+            const only = baseSet !== undefined && baseSet.size === 1 ? [...baseSet][0] : undefined;
+            if (only !== undefined && only !== UNKNOWN_KEY) {
+              const key = note(source.fact);
+              if (!set.has(key)) {
+                set.add(key);
+                changed = true;
+              }
+            } else if (!set.has(UNKNOWN_KEY)) {
+              set.add(UNKNOWN_KEY);
+              changed = true;
+            }
+          } else if (source.fact !== undefined) {
             const key = note(source.fact);
             if (!set.has(key)) {
               set.add(key);
@@ -1062,6 +1212,7 @@ export function devirtualizeAcrossCalls(module: IrModule, budgetScale = 1): void
         false,
         siteId,
         (report) => sites.push(report),
+        (name) => byName.get(name),
       );
       // The walk mutates its facts map in place; the stored seed stays
       // pristine (a fresh copy per walk — round N+1's collect must see the
@@ -1108,7 +1259,9 @@ export function devirtualizeAcrossCalls(module: IrModule, budgetScale = 1): void
 
         const cloneName = `${base.name}$d${cloneSerial++}`;
         const clone = cloneIrFunc(base, cloneName);
-        const rw = new Walker(clone.locals, table, clone.body, true, siteId, undefined);
+        const rw = new Walker(clone.locals, table, clone.body, true, siteId, undefined, (name) =>
+          byName.get(name),
+        );
         rw.walkList(clone.body, freshSeed(seed));
         rw.run();
         if (rw.rewriteCount === 0) continue; // nothing proven: keep the original

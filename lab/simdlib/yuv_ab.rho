@@ -1,0 +1,39 @@
+// The color-converts A/B kernel (lab/results/simd-library.json): one
+// main() = the fixed seeded image, `reps` yuvFromRgbImage + rgbFromYuvImage
+// passes over a 256x256 RGB8 image, and one checksum line — spelled
+// identically for both arms. The build's features list picks the arm;
+// both arms must print the same line (the bit-exactness law, enforced by
+// the harness).
+import "graphics/image";
+
+fn main() -> i32 {
+  let w = 256;
+  let h = 256;
+  let mut img = image.newImage(w, h);
+  let n = w * h * 3;
+  let mut s = 8201;
+  let mut i = 0;
+  while i < n {
+    let t = s * 1103515245 + 12345;
+    s = t;
+    img.pixels[i] = t >> 16 & 255;
+    i += 1;
+  }
+  let mut sink: Bytes = Bytes.new(n, 0);
+  let reps = 10;
+  let mut r = 0;
+  while r < reps {
+    let mid = image.yuvFromRgbImage(img);
+    let back = image.rgbFromYuvImage(mid);
+    sink = back.pixels;
+    r += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut i2 = 0;
+  while i2 < sink.len() {
+    sum += sink[i2] as i64;
+    i2 += 1;
+  }
+  println("yuv ${sum}");
+  0
+}

@@ -194,4 +194,47 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
       );
     }
   });
+
+  it("two producers and two consumers push and pop 40000 items through the MPMC queue, exact across rounds (rho run --workers 4)", () => {
+    // tests/threads/queue-mpmc.rho: workers 0 and 1 push their contiguous
+    // halves of 0..39999 through the 32-slot queue (std/parallel's queue
+    // surface — the cas claim loop over the slot turnstiles, the futex
+    // handoff parking full producers and empty consumers), workers 2 and 3
+    // pop exactly 20000 items each. The multiset of popped values is the
+    // pushed multiset whatever the interleaving, so the totals are exact
+    // in every round: count 40000, the i64 sums 799980000 together, bad 0
+    // (any value outside the pushed range). Five rounds: the handoff parks
+    // and wakes tens of thousands of times per run, so a flaky verdict
+    // says so.
+    for (let round = 0; round < 5; round++) {
+      const run = runCli(["run", "--workers", "4", join(proofsDir, "queue-mpmc.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("mpmc=ok count=40000 sum=799980000 bad=0"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("a cancelled chunked map stops at the chunk boundary with clean state (rho run --workers 2)", () => {
+    // tests/threads/cancel-map.rho: ten chunks of ten elements, the
+    // kernel out[e] = e * 2 + 1; after the fourth chunk's copy-out main
+    // calls cancelRun() and keeps publishing — the workers observe the
+    // flag at their chunk boundaries and arrive empty (the chunk IS the
+    // time slice), main skips the copy-out past the boundary. Three facts
+    // hold in every round, whatever the scheduler did: the prefix (cells
+    // 0..39) is exact and the suffix (cells 40..99) keeps its sentinel -
+    // 1; each worker's kernel ran exactly four times (the worked counters
+    // — the drained chunks ran no kernel anywhere); the protocol ends
+    // clean (every barrier answers, the shutdown drains, the exit is 0).
+    // Three rounds.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "cancel-map.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("cancel=ok prefix=40 w0=4 w1=4"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
 });

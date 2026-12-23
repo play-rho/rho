@@ -303,7 +303,7 @@ return class extends Base {
               this.error(
                 `'${item}' is a generic item of the binary dependency '${head}', and no listed instantiation answers this call — a binary package offers only the instantiations its [lib.instantiate] lists, each under its own mangled door name. Fix one of two ways: depend on the package's sources (a source dependency compiles the instantiation into your program), or ask its owner to list it under [lib.instantiate] in its rho.toml and rebuild`,
                 expr.callee.span,
-                "E0239",
+                "E0241",
               );
               for (const arg of expr.args) this.checkExpr(arg, undefined);
               return { kind: "error" };
