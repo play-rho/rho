@@ -18,8 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module posted once and every call reusing it. The module-level law:
   a worker instance binds no host function (a JS function cannot cross
   postMessage), so a worker-marked export beside a REQUIRED extern
-  refuses at the checker (E0252, the checker block's next family after
-  master's fn-value, fn-invoke-set and layout-constants rows); an
+  refuses at the checker (E0252, the worker family row); an
   `optional` extern stays
   legal with its worker-side slot null. A direct print in the
   worker-marked body warns (W0215 — the worker's stdout discards), a
@@ -66,6 +65,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`failNextAnalysesFor`) drives the laws' suite, and the stdio wire
   test carries the two initialized announcements and the single-skip
   size law end to end.
+
+- **externs from: TypeScript → rho declarations** (item 85) —
+  `rho externs from <pkg> [-- members …]` reads a package's `.d.ts` (a
+  path, a directory, or a node_modules name through its types entry) and
+  emits `extern "ns" class …` declarations for the members the project
+  uses: constructors, methods, accessors (a data property maps as the
+  accessor pair, a readonly as the getter), statics, and a package's
+  top-level functions as a PascalCase module-object class's statics. The
+  types map onto the boundary table's kinds (numbers f64, bigint i64,
+  `Uint8Array` Bytes, the typed arrays their `Array[T]` rows, `T | null`
+  `Option[T]` on parameters, callbacks `fn` values guarded to the invoke
+  set, class and interface references extern handles); members outside
+  the set are skipped and NAMED (a `Promise` result, a nullish RESULT —
+  Option crosses as a parameter only, a function-typed property and
+  setter, keyword-collision names); unselected references emit as bare
+  extern types; the file is formatter-shaped (`rho fmt --check` holds)
+  and lands in a project's `src/externs/` by default. The generated
+  declarations compile against item 80's test host and round-trip their
+  members leak-free (the extern class round trip drives a recorded host
+  object through methods, accessors, a static, a constructor and a
+  callback); the extern-handle kind rides ABI minor 1.7 (wire code 23 —
+  the opaque host-object reference, distinct from the handle face's code
+  21), records the `extern-handles` build policy in the capability list,
+  and rides the boundary fuzz and the security corpus (the 2026-12-24
+  review extension: 3,569 → 3,609 calls, the materialization law's
+  refusals byte-identical in Node and headless Chrome, F10's door-naming
+  fix pinned).
 
 - **several entry points over one runtime module: two entries share one
   core instance** — the last tree-shaking slice closes the dynamic shape's
@@ -1414,6 +1440,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   three-iteration construction loop — each pinned at zero.
 
 ### Changed
+
+- **the incremental lowering's rebuild short-circuits fingerprinting by
+  file** (the compile-cache layer's own next lever, `ProjectOptions.reuse`):
+  before any per-function fingerprint walk, the session computes the dirty
+  file set — a file is dirty when its content hash moved (source text plus
+  the `place` string the fingerprints bind), when the compile-wide
+  name-keyed tables moved (the resolution index's `globalDigest`), or when a
+  file in its recorded external dependency set is dirty (the worklist
+  fixpoint over the recorded graph, cycles included). The recorded
+  dependencies are exactly the file-external inputs a fingerprint reads:
+  every callee's declaring file (externs included, attributed through the
+  callee signature's `nameSpan`) and the declaring file of every struct,
+  enum or constant whose content a resolved view or a signature embeds. A
+  clean file's functions admit their recorded fingerprints without the walk,
+  and a dirty walk mixes a clean callee's RECORDED fingerprint instead of
+  re-walking its subtree (a deterministic hash of proven-unchanged inputs is
+  the recorded value), so a hot caller costs one lookup per clean callee.
+  The rebuilt module stays pinned byte-identical to a from-scratch compile;
+  `RHO_INCREMENTAL_DIRTY=0` restores the every-function walk, and
+  `lab/incremental-dirty.mjs` records the A/B (`lab/results/
+  incremental-dirty.json` carries it: the leaf-edit rebuild's fingerprint
+  phase drops from all 22,002 functions to the touched files' 12; the pins
+  count them, load-immune, in `incremental.test.ts` and the scaling gate).
+  A panic-mode
+  flip between rebuilds now drops every cache entry: the unwind lowering's
+  pads ride the reuse options key, which they did not before (a flip used to
+  replay the abort-mode bodies).
 
 - **the constant-folding pass shares its per-arm tables copy-on-write** —
   compile speed on match-heavy and machine-generated code (the

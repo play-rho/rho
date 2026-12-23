@@ -32,6 +32,41 @@
  *   spans are normalized out, so two compiles of the same program spell the
  *   same fingerprint regardless of what interned where between them.
  *
+ * - **The file-hash dirty short-circuit.** The per-function fingerprint walk
+ *   is the layer's dominant rebuild cost at project scale, and most of it is
+ *   provably redundant: on a watch-mode rebuild only a few FILES' inputs
+ *   moved. Before any fingerprinting, the session computes the dirty file set
+ *   and every function of a clean file admits its recorded fingerprint
+ *   without re-walking anything (the law: a fingerprint is a deterministic
+ *   function of its inputs, so inputs-proven-unchanged means the recomputed
+ *   fingerprint would equal the recorded one — the recorded value IS the
+ *   current one). A file is dirty iff
+ *
+ *   1. its content hash moved — the hash binds the file's source text and
+ *      its `place` string (the path relative to the root file's directory,
+ *      exactly the file identity the fingerprints read), or
+ *   2. the compile-wide name-keyed tables moved (the resolution index's
+ *      `globalDigest` — one input every fingerprint folds), or
+ *   3. a file in its recorded EXTERNAL DEPENDENCY set is dirty — the
+ *      transitive closure of the dependency graph, computed as a worklist
+ *      fixpoint so cycles (mutually recursive modules) resolve.
+ *
+ *   The recorded external dependency set of a file is what makes condition 3
+ *   sound, and it is exactly the list of file-external inputs a fingerprint
+ *   reads: the declaring file of every callee whose fingerprint the file's
+ *   functions mix in (call, method, generic, operator, cast, overload,
+ *   fn-value, variadic and the plain-call spellings — attributed through the
+ *   callee signature's own `nameSpan`, externs included), and the declaring
+ *   file of every definition whose CONTENT a resolved view or a signature
+ *   embeds (struct/enum field layouts, constant values — a struct defined in
+ *   another file can change this file's resolved view without this file
+ *   changing). A dependency that cannot be attributed to a file marks its
+ *   consumer dirty unconditionally. Dirty files re-fingerprint every function
+ *   exactly as before, re-recording their dependency sets; clean files keep
+ *   the recorded ones (their inputs — and therefore their dependencies — are
+ *   proven unchanged). Over-approximating dirtiness costs only time; the
+ *   soundness direction is never to under-approximate.
+ *
  * - **Deltas and replay.** A recorded function carries its lowered `IrFunc`
  *   plus the module-state delta its lowering produced: the string-pool
  *   strings its lowering interned (per call, in order), the funcref-table
@@ -88,6 +123,18 @@ export function incrementalDebugLevel(): string {
   return proc?.env?.RHO_INCREMENTAL_DEBUG ?? "";
 }
 
+/**
+ * The file-hash dirty short-circuit's kill switch (`RHO_INCREMENTAL_DIRTY`):
+ * `"0"` restores the every-function fingerprint walk (the layer's behavior
+ * before the short-circuit) while every other mechanism stays unchanged.
+ * The lab A/B harness rides it for the before/after legs; anything else
+ * (including absence) keeps the short-circuit on.
+ */
+function incrementalDirtyDisabled(): boolean {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return proc?.env?.RHO_INCREMENTAL_DIRTY === "0";
+}
+
 /** One loaded file of the compile: its display path, composite base and text. */
 export interface ReuseFile {
   path: string;
@@ -103,6 +150,8 @@ export interface ReuseLowerOptions {
   sourcemap?: boolean;
   poolBase?: number;
   strengthDivRem?: boolean;
+  /** The unwind panic mode's lowering switch (the pad flags and landing-pad facts). */
+  panic?: boolean;
 }
 
 /** Per-compile reuse counters: the pins read them, the CLI ignores them. */
@@ -116,6 +165,15 @@ export interface ReuseStats {
   /** Hoisted closure bodies lowered fresh / replayed, the same two counts. */
   closuresLowered: number;
   closuresReused: number;
+  /**
+   * Top-level functions whose fingerprint was actually computed this compile
+   * (the dirty files'; a clean file's functions admit their recorded
+   * fingerprint without the walk). Cold: every function with a body. After a
+   * leaf edit through the file-hash short-circuit: the touched files' only.
+   */
+  fingerprintsComputed: number;
+  /** Milliseconds spent inside those fingerprint computations (the phase share). */
+  fingerprintMs: number;
 }
 
 /** The names a compile lowered or reused, collected when the host asks. */
@@ -299,7 +357,18 @@ interface NodeResolution {
   hash: string;
   fns: string[];
   nodes: object[];
+  /**
+   * The files whose definitions this entry's resolved values embed (struct /
+   * enum defs, constants — their layouts and values hash into whatever
+   * fingerprint reads the entry). Empty for the overwhelmingly common
+   * scalar-shaped entries; the fingerprint walk folds the non-own-file ones
+   * into the walking file's dependency set.
+   */
+  defFiles: string[];
 }
+
+/** The shared empty list (most entries embed no cross-file definition). */
+const NO_DEF_FILES: string[] = [];
 
 /**
  * The compile-wide resolution index: one lookup per AST node answers with
@@ -311,12 +380,13 @@ class ResolutionIndex {
   readonly globalDigest: string;
   private readonly data = new Map<object, NodeResolution>();
 
-  constructor(check: CheckResult) {
+  constructor(check: CheckResult, files: ReuseFile[]) {
     for (const spec of nodeMapSpecs(check)) {
       for (const [key, value] of spec.map instanceof Set ? Array.from(spec.map, (v) => [v, "~mut"] as const) : spec.map) {        if (key === null || typeof key !== "object") continue;
         let entry = this.data.get(key);
+        let defFiles: string[] | undefined;
         if (entry === undefined) {
-          entry = { hash: "", fns: [], nodes: [] };
+          entry = { hash: "", fns: [], nodes: [], defFiles: NO_DEF_FILES };
           this.data.set(key, entry);
         }
         switch (spec.kind) {
@@ -330,6 +400,7 @@ class ResolutionIndex {
             const name = info.fnName ?? info.target;
             if (typeof name === "string") entry.fns.push(name);
             entry.hash += canonicalOf(value);
+            defFiles = this.mergeDefFiles(entry.defFiles, value, files);
             break;
           }
           case "node":
@@ -340,8 +411,10 @@ class ResolutionIndex {
             break;
           case "hash":
             entry.hash += canonicalOf(value);
+            defFiles = this.mergeDefFiles(entry.defFiles, value, files);
             break;
         }
+        if (defFiles !== undefined) entry.defFiles = defFiles;
       }
     }
     // The name-keyed tables the lowering consults wholesale (composite-key
@@ -353,6 +426,27 @@ class ResolutionIndex {
         .map((table) => canonicalOf(table))
         .join("\u0000"),
     );
+  }
+
+  /**
+   * The entry's def files extended by one value's embedded definitions
+   * (attributed to their declaring files). Returns the input list unchanged
+   * when the value embeds nothing — the common shape, no allocation.
+   */
+  private mergeDefFiles(into: string[], value: unknown, files: ReuseFile[]): string[] {
+    const spans: number[] = [];
+    collectDefSpans(value, spans, new Set(), 0);
+    if (spans.length === 0) return into;
+    let out = into === NO_DEF_FILES ? [] : into;
+    for (const start of spans) {
+      const path = fileForSpan(files, start)?.path;
+      if (path === undefined) {
+        if (!out.includes(UNATTRIBUTED_DEP)) out.push(UNATTRIBUTED_DEP);
+        continue;
+      }
+      if (!out.includes(path)) out.push(path);
+    }
+    return out;
   }
 
   lookup(node: object): NodeResolution | undefined {
@@ -387,6 +481,108 @@ function relativeLexical(path: string, rootDir: string): string {
 }
 
 /**
+ * A dependency that cannot be attributed to a file (a definition whose
+ * `nameSpan` falls outside every loaded file's composite range — not
+ * reachable from checked program data, guarded against regardless): the
+ * consumer file carrying it is dirty on every build.
+ */
+const UNATTRIBUTED_DEP = "\u0000unattributed";
+
+/**
+ * The file-hash input for one loaded file: the source text and the `place`
+ * string the fingerprints read (the path relative to the root file's
+ * directory). A checkout moved to another directory moves every file's place
+ * and therefore every hash — the same law the fingerprints' own `place`
+ * input follows.
+ */
+function fileHashOf(file: ReuseFile, rootDir: string): string {
+  return sha256Hex(`${file.source}\u0000${relativeLexical(file.path, rootDir)}`);
+}
+
+/**
+ * The key the dirty-law records ride: the same `place` string the
+ * fingerprints bind. Keying by the absolute path would drop every record on
+ * a checkout move — the exact case the fingerprints' relative place exists
+ * to keep stable.
+ */
+function fileKeyOf(file: ReuseFile, rootDir: string): string {
+  return relativeLexical(file.path, rootDir);
+}
+
+/**
+ * The composite span starts of every `nameSpan`-bearing definition reachable
+ * from one value the resolution index hashed: structs, enums and constants
+ * carry their declaring file's content inside the resolved views and
+ * signatures the fingerprints hash (a struct's field layout, a constant's
+ * inlined value), so each definition's declaring file is an external
+ * dependency of every file whose fingerprint embeds it. Spans themselves
+ * stop the walk (they are coordinates); Maps, Sets and arrays descend; the
+ * seen-set bounds shared (interned) shapes.
+ */
+function collectDefSpans(value: unknown, out: number[], seen: Set<object>, depth: number): void {
+  if (depth > MAX_CANONICAL_DEPTH || value === null || typeof value !== "object") return;
+  if (isSpanObject(value)) return;
+  const obj = value as object;
+  if (seen.has(obj)) return;
+  seen.add(obj);
+  if (obj instanceof Map) {
+    for (const [k, v] of obj) {
+      collectDefSpans(k, out, seen, depth + 1);
+      collectDefSpans(v, out, seen, depth + 1);
+    }
+    return;
+  }
+  if (obj instanceof Set) {
+    for (const item of obj) collectDefSpans(item, out, seen, depth + 1);
+    return;
+  }
+  if (Array.isArray(obj)) {
+    for (const item of obj) collectDefSpans(item, out, seen, depth + 1);
+    return;
+  }
+  const record = obj as Record<string, unknown>;
+  const nameSpan = record.nameSpan;
+  if (nameSpan !== null && typeof nameSpan === "object" && isSpanObject(nameSpan)) {
+    const span = nameSpan as { start: number; end: number };
+    // The checker nulls SYNTHESIZED definitions' nameSpans to {0,0} (the
+    // same sentinel the span rebase's type law documents): a nulled span
+    // names no source file, and attributing it would pin the consumer to
+    // whatever file sits at composite offset 0. A synthesized def's content
+    // derives from shapes the owner's own resolved views already carry, so
+    // its external content is attributed through those entries.
+    if (!(span.start === 0 && span.end === 0)) out.push(span.start);
+  }
+  for (const item of Object.values(record)) collectDefSpans(item, out, seen, depth + 1);
+}
+
+/**
+ * The external-file dependencies one fingerprint computation reads, collected
+ * while the walk runs: the declaring file of every callee whose fingerprint
+ * mixes in, and the declaring file of every definition whose content the
+ * resolved views or the signature embed. The raw set travels WITH the
+ * memoized fingerprint — a memo hit unions the recorded set into the asking
+ * computation's own, so a fingerprint served from the memo still hands its
+ * dependencies to whoever asked (a per-call collector would lose exactly
+ * those edges). The session filters the owner's own file out at recording
+ * time; over-approximation costs only time, the soundness direction is never
+ * to under-record.
+ */
+interface FingerprintRecord {
+  fp: string;
+  ext: Set<string>;
+}
+
+/** The declaring files of every definition embedded in one value (raw paths). */
+function extOfDefSpans(value: unknown, ext: Set<string>, files: ReuseFile[]): void {
+  const spans: number[] = [];
+  collectDefSpans(value, spans, new Set(), 0);
+  for (const start of spans) {
+    const path = fileForSpan(files, start)?.path;
+    ext.add(path === undefined ? UNATTRIBUTED_DEP : path);
+  }
+}
+
+/**
  * The lowering-input options hash: every flag `lowerModule` reads, folded
  * once per compile. A flag change moves every fingerprint — the cache drops
  * its entries wholesale on a mismatched key (the flag-change invalidation
@@ -400,14 +596,17 @@ export function reuseOptionsKey(options: ReuseLowerOptions): string {
     sourcemap: options.sourcemap === true,
     poolBase: options.poolBase ?? 4096,
     strengthDivRem: options.strengthDivRem !== false,
+    panic: options.panic === true,
   });
 }
 
 /**
- * The fingerprint of one function's lowering inputs (see the module header).
- * `visiting` breaks the callee recursion on self- and mutual recursion — a
- * cycle contributes a marker instead of recursing forever. Memoized per
- * compile in the session.
+ * The fingerprint of one function's lowering inputs (see the module header),
+ * with the external-file dependency set the computation read. `visiting`
+ * breaks the callee recursion on self- and mutual recursion — a cycle
+ * contributes a marker instead of recursing forever. Memoized per compile in
+ * the session; a memo hit unions the recorded dependency set into the asking
+ * walk's own (the dependencies travel with the fingerprint they belong to).
  */
 function fingerprintOf(
   check: CheckResult,
@@ -415,20 +614,29 @@ function fingerprintOf(
   files: ReuseFile[],
   fnName: string,
   visiting: Set<string>,
-  memo: Map<string, string>,
-): string {
+  memo: Map<string, FingerprintRecord>,
+  recordedFp?: (fnName: string) => FingerprintRecord | undefined,
+): FingerprintRecord {
   const cached = memo.get(fnName);
   if (cached !== undefined) return cached;
   const sig = check.functions.get(fnName);
   const decl = check.fnDecls.get(fnName);
   if (sig === undefined || decl === undefined) {
     // No body (an extern — externs are never reused) or no signature (the
-    // function does not lower in this program at all): the name is the answer.
-    const fp = `nobody:${fnName}`;
-    memo.set(fnName, fp);
-    return fp;
+    // function does not lower in this program at all): the name is the
+    // answer. The signature's declaring file is still a dependency — an
+    // extern's param types ride its callers' resolved views.
+    const ext = new Set<string>();
+    const span = sig?.nameSpan ?? decl?.span;
+    if (span !== undefined) {
+      const path = fileForSpan(files, span.start)?.path;
+      ext.add(path === undefined ? UNATTRIBUTED_DEP : path);
+    }
+    const record = { fp: `nobody:${fnName}`, ext };
+    memo.set(fnName, record);
+    return record;
   }
-  if (visiting.has(fnName)) return `self:${fnName}`;
+  if (visiting.has(fnName)) return { fp: `self:${fnName}`, ext: new Set<string>() };
   visiting.add(fnName);
   try {
     const home = fileForSpan(files, decl.span.start);
@@ -447,15 +655,17 @@ function fingerprintOf(
         : fnName === "main"
           ? `${relativeLexical(home.path, rootDir)}:${decl.span.start - home.base}`
           : relativeLexical(home.path, rootDir);
-    const parts: string[] = [
-      index.globalDigest,
-      place,
-      canonicalOf(sig),
-      walkBody(check, index, files, decl, visiting, memo, fnName),
-    ];
-    const fp = sha256Hex(parts.join("\u0000"));
-    memo.set(fnName, fp);
-    return fp;
+    const ext = new Set<string>();
+    if (home !== undefined) ext.add(home.path);
+    // The signature's canonical form embeds the content of every struct /
+    // enum / const definition its types name — their declaring files are
+    // dependencies of this fingerprint.
+    extOfDefSpans(sig, ext, files);
+    const body = walkBody(check, index, files, decl, visiting, memo, fnName, ext, recordedFp);
+    const fp = sha256Hex([index.globalDigest, place, canonicalOf(sig), body].join("\u0000"));
+    const record = { fp, ext };
+    memo.set(fnName, record);
+    return record;
   } finally {
     visiting.delete(fnName);
   }
@@ -467,6 +677,12 @@ function fingerprintOf(
  * Reflection over `kind`-tagged objects — the AST, the patterns, the
  * synthesized nodes the resolution maps carry — so a checker-side desugar or
  * clone is hashed as what it IS, never as what the source spelled.
+ * `recordedFp` — present only while a DIRTY file's function fingerprints —
+ * answers the RECORDED fingerprint of a callee whose file the dirty law
+ * proves unchanged: the caller's fingerprint mixes that value instead of
+ * re-walking the callee (a deterministic hash of proven-unchanged inputs IS
+ * the recorded value), so a hot caller's walk costs one lookup per clean
+ * callee, not the callee's whole subtree.
  */
 function walkBody(
   check: CheckResult,
@@ -474,8 +690,10 @@ function walkBody(
   files: ReuseFile[],
   root: object,
   visiting: Set<string>,
-  memo: Map<string, string>,
-  ownerName?: string,
+  memo: Map<string, FingerprintRecord>,
+  ownerName: string | undefined,
+  ext: Set<string>,
+  recordedFp?: (fnName: string) => FingerprintRecord | undefined,
 ): string {
   const out: string[] = [];
   const seen = new Set<object>();
@@ -519,15 +737,35 @@ function walkBody(
     const resolved = index.lookup(obj);
     if (resolved !== undefined) {
       out.push(resolved.hash);
+      // The entry's embedded definitions' declaring files join this
+      // computation's dependency set (the struct defined elsewhere whose
+      // layout this fingerprint hashed through).
+      for (const path of resolved.defFiles) ext.add(path);
       for (const fnName of resolved.fns) {
-        out.push(fingerprintOf(check, index, files, fnName, visiting, memo));
+        const recorded = recordedFp?.(fnName);
+        if (recorded !== undefined) {
+          out.push(recorded.fp);
+          for (const path of recorded.ext) ext.add(path);
+          continue;
+        }
+        const record = fingerprintOf(check, index, files, fnName, visiting, memo);
+        out.push(record.fp);
+        for (const path of record.ext) ext.add(path);
       }
       for (const extra of resolved.nodes) walkValue(extra);
     }
     if ((obj as Record<string, unknown>).kind === "CallExpr") {
       for (const name of calleeNames((obj as Record<string, unknown>).callee)) {
         if (check.functions.has(name)) {
-          out.push(fingerprintOf(check, index, files, name, visiting, memo));
+          const recorded = recordedFp?.(name);
+          if (recorded !== undefined) {
+            out.push(recorded.fp);
+            for (const path of recorded.ext) ext.add(path);
+            continue;
+          }
+          const record = fingerprintOf(check, index, files, name, visiting, memo);
+          out.push(record.fp);
+          for (const path of record.ext) ext.add(path);
         }
       }
     }
@@ -728,10 +966,18 @@ function tailEntries<V>(map: Map<string, V>, beyond: number): [string, V][] {
  * `FunctionReuseCache.open`; every lookup/record/replay runs through it.
  */
 export class ReuseSession {
-  readonly stats: ReuseStats = { lowered: 0, reused: 0, fellBack: 0, closuresLowered: 0, closuresReused: 0 };
+  readonly stats: ReuseStats = {
+    lowered: 0,
+    reused: 0,
+    fellBack: 0,
+    closuresLowered: 0,
+    closuresReused: 0,
+    fingerprintsComputed: 0,
+    fingerprintMs: 0,
+  };
   readonly names: ReuseNameTrace = { lowered: [], reused: [] };
   private readonly index: ResolutionIndex;
-  private readonly memo = new Map<string, string>();
+  private readonly memo = new Map<string, FingerprintRecord>();
   /** Rolling digest over the pool's internment CALL sequence (order-sensitive). */
   private poolDigest = "";
   private window: CaptureWindow | null = null;
@@ -739,6 +985,20 @@ export class ReuseSession {
   private readonly bodyBySite = new Map<PendingClosure, RecordedUnit>();
   /** Where a site's freshly hoisted body is stored (its owner's slot). */
   private readonly siteSlot = new Map<PendingClosure, { unit: RecordedUnit; index: number }>();
+  /**
+   * The dirty file set this session's lowering admits on: a function whose
+   * home file is NOT here, holding a recorded unit, reuses the recorded
+   * fingerprint without the walk (the file-hash short-circuit — see the
+   * module header's dirty law).
+   */
+  private readonly dirtyFiles: Set<string>;
+  /**
+   * The external dependencies this session's fingerprinting recorded, by the
+   * fingerprinted function's owning file. `finishBuild` folds them into the
+   * cache's dependency graph; clean files keep their recorded graph (their
+   * inputs — and therefore their dependencies — are proven unchanged).
+   */
+  private readonly depsByFile = new Map<string, Set<string>>();
 
   constructor(
     private readonly cache: FunctionReuseCache,
@@ -747,7 +1007,132 @@ export class ReuseSession {
     private readonly optionsKey: string,
     private readonly collectNames: boolean,
   ) {
-    this.index = new ResolutionIndex(check);
+    this.index = new ResolutionIndex(check, files);
+    this.dirtyFiles = this.computeDirtyFiles();
+  }
+
+  /**
+   * The dirty law (see the module header): a file is dirty when its content
+   * hash moved, when the compile-wide name-keyed tables moved (one input
+   * every fingerprint folds), or when a recorded external dependency's file
+   * is dirty — the worklist fixpoint over the recorded dependency graph,
+   * which terminates through dependency cycles because a cycle member is
+   * only ever seeded or propagated into the set once. A first build (no
+   * recorded hashes), a disabled short-circuit, or a moved digest dirties
+   * every file.
+   */
+  private computeDirtyFiles(): Set<string> {
+    const dirty = new Set<string>();
+    const cache = this.cache;
+    if (
+      incrementalDirtyDisabled() ||
+      cache.fileHashes.size === 0 ||
+      (cache.recordedGlobalDigest !== null && cache.recordedGlobalDigest !== this.index.globalDigest)
+    ) {
+      const rootDir = dirnameLexical(this.files[0]?.path ?? "");
+      for (const file of this.files) dirty.add(fileKeyOf(file, rootDir));
+      return dirty;
+    }
+    const rootDir = dirnameLexical(this.files[0]?.path ?? "");
+    for (const file of this.files) {
+      const key = fileKeyOf(file, rootDir);
+      if (cache.fileHashes.get(key) !== fileHashOf(file, rootDir)) dirty.add(key);
+    }
+    // Files whose recorded dependencies carry an unattributable entry never
+    // take the clean path.
+    for (const [owner, deps] of cache.fileDeps) {
+      if (deps.has(UNATTRIBUTED_DEP)) dirty.add(owner);
+    }
+    const dependents = new Map<string, string[]>();
+    for (const [owner, deps] of cache.fileDeps) {
+      for (const dep of deps) {
+        if (dep === UNATTRIBUTED_DEP) continue;
+        const list = dependents.get(dep);
+        if (list === undefined) dependents.set(dep, [owner]);
+        else list.push(owner);
+      }
+    }
+    const queue = [...dirty];
+    while (queue.length > 0) {
+      const moved = queue.pop()!;
+      for (const owner of dependents.get(moved) ?? []) {
+        if (!dirty.has(owner)) {
+          dirty.add(owner);
+          queue.push(owner);
+        }
+      }
+    }
+    return dirty;
+  }
+
+  /**
+   * Fold one fingerprint computation's external dependencies into its owning
+   * file's set (the owner's own file is not external; unattributable
+   * dependencies become the never-clean sentinel). Runs for every
+   * fingerprinted (dirty) function, even when the walk found nothing
+   * external — a file whose dependencies all left must lose its stale
+   * recorded set, not keep it.
+   */
+  private noteDeps(ownerFile: string, ext: Set<string>): void {
+    const rootDir = dirnameLexical(this.files[0]?.path ?? "");
+    const key = relativeLexical(ownerFile, rootDir);
+    let set = this.depsByFile.get(key);
+    if (set === undefined) {
+      set = new Set();
+      this.depsByFile.set(key, set);
+    }
+    for (const dep of ext) {
+      if (dep === UNATTRIBUTED_DEP) set.add(dep);
+      else if (dep !== ownerFile) set.add(relativeLexical(dep, rootDir));
+    }
+  }
+
+  /**
+   * The recorded-fingerprint resolver the dirty walk consults at every callee
+   * edge: a callee whose unit is recorded and whose file the dirty law
+   * admits contributes its RECORDED fingerprint (a deterministic hash of
+   * proven-unchanged inputs — the value a fresh walk would return) and its
+   * file's recorded dependency set rides the asking computation's own (the
+   * callee's fingerprint can still move when any of those files move). The
+   * place strings flow through unchanged — they are already the dirty-law
+   * records' keyspace. Clean files never walk, so this resolver only ever
+   * runs on the dirty side.
+   */
+  private recordedCalleeFp(): (fnName: string) => FingerprintRecord | undefined {
+    const rootDir = dirnameLexical(this.files[0]?.path ?? "");
+    return (fnName: string): FingerprintRecord | undefined => {
+      const entry = this.cache.entries.get(fnName);
+      if (entry === undefined || entry.fp.charCodeAt(0) === 0) return undefined;
+      const decl = this.check.fnDecls.get(fnName);
+      if (decl === undefined) return undefined;
+      const home = fileForSpan(this.files, decl.span.start);
+      if (home === undefined) return undefined;
+      const place = relativeLexical(home.path, rootDir);
+      if (this.dirtyFiles.has(place)) return undefined;
+      const ext = new Set<string>([place]);
+      for (const dep of this.cache.fileDeps.get(place) ?? []) ext.add(dep);
+      return { fp: entry.fp, ext };
+    };
+  }
+
+  /**
+   * Close the build: fold this session's recorded dependency sets into the
+   * cache, and record every loaded file's content hash plus the compile-wide
+   * digest the next build's dirty law compares against. `lowerModule` calls
+   * this once, after every unit has lowered or replayed; a lowering that
+   * throws before it leaves the cache at the previous build's state — the
+   * conservative side.
+   */
+  finishBuild(): void {
+    for (const [owner, deps] of this.depsByFile) {
+      this.cache.fileDeps.set(owner, deps);
+    }
+    const rootDir = dirnameLexical(this.files[0]?.path ?? "");
+    this.cache.fileHashes.clear();
+    for (const file of this.files) {
+      this.cache.fileHashes.set(fileKeyOf(file, rootDir), fileHashOf(file, rootDir));
+    }
+    this.cache.recordedGlobalDigest = this.index.globalDigest;
   }
 
   /**
@@ -790,8 +1175,37 @@ export class ReuseSession {
     const decl = this.check.fnDecls.get(fnName);
     if (sig === undefined || decl === undefined) return fresh();
     const home = fileForSpan(this.files, decl.span.start);
-    const fp = fingerprintOf(this.check, this.index, this.files, fnName, new Set(), this.memo);
     const entry = this.cache.entries.get(fnName);
+    // The file-hash short-circuit: a function whose file is clean and whose
+    // recorded unit is replayable admits the RECORDED fingerprint — the dirty
+    // law proved every input unchanged, and a fingerprint is a deterministic
+    // function of its inputs, so the recorded value is the value a fresh walk
+    // would compute. Only a dirty file's functions pay the walk (and
+    // re-record their file's dependency set while they do).
+    const clean =
+      entry !== undefined &&
+      entry.fp.charCodeAt(0) !== 0 &&
+      home !== undefined &&
+      !this.dirtyFiles.has(relativeLexical(home.path, dirnameLexical(this.files[0]?.path ?? "")));
+    let fp: string;
+    if (clean && entry !== undefined) {
+      fp = entry.fp;
+    } else {
+      const started = performance.now();
+      const record = fingerprintOf(
+        this.check,
+        this.index,
+        this.files,
+        fnName,
+        new Set(),
+        this.memo,
+        this.recordedCalleeFp(),
+      );
+      this.stats.fingerprintMs += performance.now() - started;
+      this.stats.fingerprintsComputed++;
+      fp = record.fp;
+      if (home !== undefined) this.noteDeps(home.path, record.ext);
+    }
     if (incrementalDebugLevel() === "3") {
       console.error(`[incremental] fp ${fnName} new=${fp.slice(0, 10)} old=${entry?.fp.slice(0, 10)}`);
     }
@@ -1161,6 +1575,24 @@ export class FunctionReuseCache {
   key: string | null = null;
   /** The recorded units, by mangled function name. */
   entries = new Map<string, RecordedUnit>();
+  /**
+   * The recorded content hash of every loaded file, keyed by display path —
+   * the dirty law's per-file comparison (source text + `place` string). Empty
+   * until the first build through this cache completes.
+   */
+  fileHashes = new Map<string, string>();
+  /**
+   * The recorded external dependency set of each file whose functions were
+   * fingerprinted: the files whose content can move the recorded
+   * fingerprints. The dirty law propagates dirtiness across it.
+   */
+  fileDeps = new Map<string, Set<string>>();
+  /**
+   * The compile-wide name-keyed-tables digest the recorded fingerprints were
+   * computed under (null until the first build completes). A moved digest
+   * dirties every file — it is one input every fingerprint folds.
+   */
+  recordedGlobalDigest: string | null = null;
   /** The session of the most recent compile (its stats and name trace). */
   last: ReuseSession | null = null;
   private collect = false;
@@ -1179,7 +1611,9 @@ export class FunctionReuseCache {
    * Open a compile's session. Disables reuse for instrumented builds
    * (`debug: "full"`), whose lowering threads module-global state through
    * every body, and drops every entry when the options key moved (the
-   * flag-change invalidation).
+   * flag-change invalidation) — the recorded file hashes, dependency graph
+   * and digest drop with them, so the next build dirties every file and
+   * re-records the lot under the new key.
    */
   open(check: CheckResult, files: ReuseFile[], options: ReuseLowerOptions): ReuseSession | null {
     if (options.debug === "full") return null;
@@ -1187,6 +1621,9 @@ export class FunctionReuseCache {
     if (this.key !== key) {
       this.key = key;
       this.entries.clear();
+      this.fileHashes.clear();
+      this.fileDeps.clear();
+      this.recordedGlobalDigest = null;
     }
     this.last = new ReuseSession(this, check, files, key, this.collect);
     return this.last;

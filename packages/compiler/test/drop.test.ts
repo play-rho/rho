@@ -695,11 +695,12 @@ describe("drop hooks: the byte-identity law", () => {
   // pair's sixth addition (1.6, beside master's 1.4 `fn` and 1.5
   // `handle` kinds): the prologue's trailing u16 carries the new minor
   // value in the same two bytes, the byte lengths unchanged, the four
-  // hashes re-captured beside the abi-1.3 freeze's. The declaration
-  // polish merge then rode the seventh addition alone (1.7, the docs and
-  // worker-exports records): every length holds — the mover is the
-  // prologue's minor half-word's low byte — and the four hashes
-  // re-recorded on the composite with that mover named.
+  // hashes re-captured beside the abi-1.3 freeze's. The seventh addition
+  // (1.7) then carried BOTH movers at once — the declaration polish
+  // merge's docs and worker-exports records, and the externs lane's
+  // extern-handle kind (code 23) — every length holds, the mover is the
+  // prologue's minor half-word's low byte, and the four hashes
+  // re-recorded on the composite with the mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d003fa88937a12b4778de8abe18b84f8873d3c6ef18edfbdfc28249b3d3e3147" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
