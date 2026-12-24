@@ -131,8 +131,8 @@ import { scanComments } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
-import { Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
+import { SHARED_REGION_ORPHAN_MESSAGE, attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { makeSpan, Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
 import { locateDiagnostic, moduleAtOffset } from "./host.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
@@ -2956,6 +2956,16 @@ export function unitImportHints(
  */
 export function buildProject(source: string, options: ProjectOptions = {}): ProjectCheck {
   const state = loadModules(source, options);
+
+  // The shared region's build contract (E0256): the manifest loader passes
+  // `shared-region-bytes` through on purpose (a profile may layer the
+  // feature in), so the project check judges the pairing here — the orphan
+  // build refuses before anything else reports, with the cure named. The
+  // single-file driver's twin sits in check(); the emitter keeps its own
+  // refusal as the direct-API backstop.
+  if (options.build?.sharedRegionBytes !== undefined && !state.features.includes("threads")) {
+    errorAt(state.diagnostics, SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0256");
+  }
 
   // Composite source: the root file first (spans unshifted), then each
   // imported file after a newline, so per-file line/column numbers stay the

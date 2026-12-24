@@ -2975,7 +2975,12 @@ fn main() -&gt; i32 {
               value-struct-returning, an <code>async</code> extern paired
               with <code>optional</code> or <code>throws</code> or returning
               unit, an <code>async</code> method, a <code>defer</code> inside
-              an <code>async fn</code>)), and
+              an <code>async fn</code>), E0256 the shared region's build
+              contract family (a build that spells the manifest's
+              <code>shared-region-bytes</code> without the threads tier —
+              the loader passes the key through on purpose, a profile may
+              layer the feature in, so the check stage judges the pairing)),
+              and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -3406,6 +3411,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the async marks' laws</td>
                   <td>an <code>async</code> spelling breaking the async laws: an <code>await</code> outside an <code>async fn</code> (a closure inside one included), an <code>await</code> inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an <code>async fn</code> that is generic, carries the export mark, is <code>main</code>, returns a value struct, or an <code>async</code> extern marked <code>optional</code> or <code>throws</code> too, an <code>async</code> extern returning unit, an <code>async</code> impl or trait method, or a <code>defer</code> inside an <code>async fn</code> — each refusal names the law that shape breaks; follow the message's named fix</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0256</code></th>
+                  <td>type checker, project driver</td>
+                  <td>the shared region's build contract</td>
+                  <td>a build that spells a shared region (the manifest's <code>[build].shared-region-bytes</code>, the host's <code>EmitOptions.sharedRegionBytes</code>) without the threads tier — the region exists only where a shared memory does; add <code>"threads"</code> to the build's features list, or drop the key (the manifest loader accepts the key without the feature on purpose — a profile may layer the feature in — so the check stage judges the pairing)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

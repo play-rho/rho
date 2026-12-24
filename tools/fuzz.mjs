@@ -124,6 +124,25 @@
 //           the result to std/inflate inside a generated one-call driver —
 //           the only mode that exercises a std unit's runtime against
 //           random data (see its own oracle below)
+//   surface multi-file projects over the build surfaces: the threads tier
+//           on and off around a cfg dual-arm module, the reserved core/raw
+//           import from user code, the interception decoys (a local file
+//           and a vendored route named core), the oom hook/trap pair, each
+//           with a JS mirror of the value the build must produce
+//   manifest valid-but-weird rho.toml texts and byte/token mutations of
+//           them, laid out under a fresh temp directory — the loader's
+//           every refusal a ManifestError with a complete (syntax errors:
+//           positioned) message, its every answer a Manifest whose fields
+//           obey their law, the scope walk and the publication projection
+//           never throwing anything else, and the CLI loader agreeing with
+//           the resolver's authoring reader on the shared tables' accept
+//           set
+//   supply  the parsed-module supply, driven the way the language server
+//           drives it: harvested entries replay byte- and behavior-
+//           identically, validation catches (a moved text, a foreign
+//           vocabulary) miss into the fresh parse, and plausible lies
+//           (a foreign AST, poisoned diagnostics) never throw and never
+//           break the produced module's run
 // Oracles, applied to every strategy:
 //   - the compiler never throws an undiagnosed error (any throw is a bug)
 //   - every diagnostic obeys the span law: 0 <= start <= end <= len
@@ -154,10 +173,11 @@
 //        print each tracked surface's emission rate per 1000 (no compilation)
 // Any violation is written to tools/fuzz-fail/ with the seed and mode, and
 // the process exits 1.
-import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import childProcess from "node:child_process";
 import zlib from "node:zlib";
-import { join, dirname } from "node:path";
+import os from "node:os";
+import { basename, join, dirname } from "node:path";
 import { unitComposite } from "./package-catalog.mjs";
 import { fileURLToPath } from "node:url";
 import {
@@ -5666,6 +5686,982 @@ async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
   }
 }
 
+// ---------- surface mode: the build-surface projects ----------
+// The new build faces, at the compiler API and through compileProject the
+// way hosts drive them: the threads tier on and off around a cfg dual-arm
+// module, the reserved `core/raw` import from user code, the interception
+// law against decoys (a local file and a vendored route named `core`, each
+// carrying a `raw.rho` that would answer wrongly if it ever served the
+// reserved spelling), the oom hook/trap pair (behavior identical while the
+// memory holds, a clean named failure on both sides once it does not), and
+// the SIMD tier's features-list gate (an omitted tier refuses every call at
+// its site; the named tier compiles and runs). Every shape carries a JS
+// mirror of the value it must produce, so a build-option flip that changes
+// behavior is a failure, not just a crash.
+const SURFACE_BUILD_VARIANTS = [
+  { name: "default", build: undefined },
+  { name: "oom-hook", build: { oom: "hook" } },
+  { name: "oom-trap", build: { oom: "trap" } },
+  { name: "threads", build: { features: ["threads"] } },
+  { name: "threads+hook", build: { features: ["threads"], oom: "hook" } },
+  { name: "overflow-trap", build: { overflow: "trap" } },
+  { name: "initial-pages", build: { initialPages: 1, maxPages: 8 } },
+  { name: "debug", build: { debug: true } },
+  { name: "panic-unwind", build: { panic: "unwind" } },
+  { name: "target-node", build: { target: "node" } },
+];
+
+/** One safe core/raw intrinsic call site: [rho text, JS mirror fragment builder]. */
+function genRawCall(r, k) {
+  const word = r.pick(["fuzz", "abc", "rho lang", "xy"]);
+  switch (k % 5) {
+    case 0: return { text: `raw.strLen(${JSON.stringify(word)})`, value: word.length };
+    case 1: return { text: `raw.strCharsCount(${JSON.stringify(word)})`, value: [...word].length };
+    case 2: return { text: `raw.bytesLen(raw.strIntoBytes(${JSON.stringify(word)}))`, value: word.length };
+    case 3: return { text: `raw.strLen(raw.strFromBytesLossy(raw.strIntoBytes(${JSON.stringify(word)})))`, value: word.length };
+    default: return { text: `raw.memSize() * 0 + ${word.length}`, value: word.length };
+  }
+}
+
+/** The core/raw user-import program: several safe intrinsics folded into main. */
+function genSurfaceRawProgram(r) {
+  const calls = [];
+  const n = r.int(2, 4);
+  for (let i = 0; i < n; i++) calls.push(genRawCall(r, r.int(0, 4)));
+  const weakWord = r.pick(["heap", "held", "zz"]);
+  const lines = [
+    'import "core/raw";',
+    "",
+    "fn main() -> i32 {",
+    `  let w = raw.weakNew(${JSON.stringify(weakWord)});`,
+    "  let mut acc = match raw.weakUpgrade(w) {",
+    "    Some(v) => v.len(),",
+    "    None => 0,",
+    "  };",
+  ];
+  for (let i = 0; i < calls.length; i++) lines.push(`  acc = acc * 31 + ${calls[i].text};`);
+  lines.push("  println(acc);");
+  lines.push("  acc");
+  lines.push("}");
+  // The exact fold, recomputed in JS the way the program computes it. The
+  // values stay far inside i32 (the word lengths are tiny and there are at
+  // most four sites), so the fold never meets the overflow-trap build's
+  // instrument and the mirror is exact under wrap and trap alike.
+  let acc = weakWord.length;
+  for (const c of calls) acc = (acc * 31 + c.value) | 0;
+  return { src: lines.join("\n") + "\n", expect: acc, note: "core/raw user import" };
+}
+
+/** The cfg dual-arm lib: the threads tier's arms, or the target's. */
+function genSurfaceThreadsProject(r) {
+  const a = r.int(1, 9);
+  const arg = r.int(1, 9);
+  const byTarget = r.chance(0.4);
+  const onArm = byTarget ? "#[cfg(target(node))]" : "#[cfg(threads)]";
+  const offArm = byTarget ? "#[cfg(not(target(node)))]" : "#[cfg(not(threads))]";
+  const lib = [
+    onArm,
+    "pub fn tier() -> i32 {",
+    "  2",
+    "}",
+    "",
+    offArm,
+    "pub fn tier() -> i32 {",
+    "  1",
+    "}",
+    "",
+    "pub fn fold(v: i32) -> i32 {",
+    `  v * ${a} + tier()`,
+    "}",
+  ].join("\n");
+  const main = `import "lib";\nfn main() -> i32 {\n  lib.fold(${arg})\n}\n`;
+  return { lib, main, a, arg, byTarget, note: byTarget ? "cfg target dual arm" : "cfg threads dual arm" };
+}
+
+/** The interception decoys: a local file and a vendored route named `core`. */
+function genSurfaceDecoyProject(r, kind) {
+  const lie = r.pick([999, 777, 424242]);
+  const decoy = `pub fn strLen(s: string) -> i32 {\n  ${lie}\n}\n`;
+  const rawMain = [
+    'import "core/raw";',
+    "",
+    "fn main() -> i32 {",
+    '  raw.strLen("abc")',
+    "}",
+  ].join("\n");
+  if (kind === "local") {
+    // The local decoy sits where the ordinary candidate law would look:
+    // the reserved spelling must bind the intrinsics anyway (the probe
+    // answers 3, never the decoy's lie).
+    return {
+      files: [
+        ["/proj/src/core/raw.rho", decoy],
+        ["/proj/src/main.rho", rawMain],
+      ],
+      mainPath: "/proj/src/main.rho",
+      scopes: undefined,
+      expect: 3,
+      note: "local core/raw decoy",
+    };
+  }
+  const extraK = r.int(3, 9);
+  const extra = `pub fn five() -> i32 {\n  ${extraK}\n}\n`;
+  const main = [
+    'import "core/raw";',
+    'import "core/extra";',
+    "",
+    "fn main() -> i32 {",
+    `  extra.five() * 1000 + raw.strLen("abc")`,
+    "}",
+  ].join("\n");
+  // The source root the layout mimics: src, or a non-default one — the
+  // [package].source law lives at the manifest load, but the scope layout
+  // every host builds from it (root project dir = the configured source
+  // root, not always "src") routes the same way either shape.
+  const sourceDir = r.chance(0.5) ? "src" : "lib";
+  return {
+    files: [
+      ["/proj/vendor/core/raw.rho", decoy],
+      ["/proj/vendor/core/extra.rho", extra],
+      [`/proj/${sourceDir}/main.rho`, main],
+    ],
+    mainPath: `/proj/${sourceDir}/main.rho`,
+    scopes: [{ dir: `/proj/${sourceDir}`, dependencies: [{ name: "core", root: "/proj/vendor/core" }] }],
+    expect: extraK * 1000 + 3,
+    note: "vendored route named core",
+  };
+}
+
+/** The oom differential: one allocation-heavy program under trap and hook. */
+const SURFACE_OOM_SRC = [
+  "fn main() -> i32 {",
+  '  let mut s = "x";',
+  "  let mut i = 0;",
+  "  while i < 100000 {",
+  '    s = s + "y";',
+  "    i += 1;",
+  "  }",
+  "  println(s.len());",
+  "  0",
+  "}",
+].join("\n");
+
+/**
+ * The surface mode's runner: runCompiled's determinism and leak law, plus
+ * the `rho.oom` binding a hook-mode build imports (instantiateRho binds it
+ * only when asked — the default build imports nothing in the namespace).
+ */
+async function runSurfaceCompiled(wasm, label, seed, note, oomHook) {
+  const runs = [];
+  for (let i = 0; i < 2; i++) {
+    let out = "";
+    let instance;
+    try {
+      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined,
+        oomHook ? { oomHook: true } : undefined);
+    } catch (e) {
+      if (e && e.name === "RhoExit") return null;
+      fail(label, seed, "surface", note, `instantiation/run threw: ${e.stack || e}`);
+      return null;
+    }
+    const ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
+    if (ret === undefined) return null;
+    const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
+    runs.push({ out, ret });
+    ranOk++;
+    if (live > 0 && i === 1) fail(label, seed, "surface", note, `leaked ${live} objects after main()`);
+  }
+  if (runs[0].out !== runs[1].out) fail(label, seed, "surface", note, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
+  if (!typeEq(runs[0].ret, runs[1].ret)) fail(label, seed, "surface", note, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
+  return runs[0];
+}
+
+async function fuzzSurface(r, seed, label) {
+  const roll = r.int(0, 4);
+  if (roll === 4) {
+    // The oom differential, always under both report modes: uncapped, the
+    // hook build and the trap build must behave identically; capped at two
+    // pages, both must fail cleanly (RhoOOM out of the hook, the defined
+    // kind-2 trap out of the trap build) — never any other JS error, and
+    // never partial stdout (the println sits behind the loop).
+    familyCounts.surfaceOomShapes++;
+    const uncapped = [];
+    for (const oom of ["trap", "hook"]) {
+      let c;
+      try {
+        c = compile(SURFACE_OOM_SRC, { build: { oom } });
+      } catch (e) {
+        return fail(label, seed, "surface", SURFACE_OOM_SRC, `compiler threw (${oom}): ${e.stack || e}`);
+      }
+      spanLaw(c.diagnostics, SURFACE_OOM_SRC, label, seed, "surface");
+      if (!c.ok) return fail(label, seed, "surface", SURFACE_OOM_SRC, `oom shape rejected under ${oom}: ${c.diagnostics[0]?.message}`);
+      // Uncapped: identical behavior under both report modes.
+      {
+        let out = "";
+        let inst;
+        try {
+          inst = await instantiateRho(c.wasm.slice(), (t) => { out += t; }, undefined,
+            oom === "hook" ? { oomHook: true } : undefined);
+        } catch (e) {
+          return fail(label, seed, "surface", SURFACE_OOM_SRC, `uncapped ${oom} run threw: ${e.stack || e}`);
+        }
+        const ret = inst.exports.main();
+        const live = inst.exports.__rho_live_objects ? inst.exports.__rho_live_objects() : -1;
+        if (live > 0) fail(label, seed, "surface", SURFACE_OOM_SRC, `uncapped ${oom} run leaked ${live}`);
+        if (ret !== 0 || out !== "100001\n") fail(label, seed, "surface", SURFACE_OOM_SRC, `uncapped ${oom} behavior: ret=${ret} out=${JSON.stringify(out)}`);
+        uncapped.push({ oom, out, ret });
+      }
+      // Capped at two pages: the failure is the build's own named shape.
+      {
+        let cCap;
+        try {
+          cCap = compile(SURFACE_OOM_SRC, { build: { oom, initialPages: 1, maxPages: 2 } });
+        } catch (e) {
+          return fail(label, seed, "surface", SURFACE_OOM_SRC, `compiler threw (capped ${oom}): ${e.stack || e}`);
+        }
+        spanLaw(cCap.diagnostics, SURFACE_OOM_SRC, label, seed, "surface");
+        if (!cCap.ok) return fail(label, seed, "surface", SURFACE_OOM_SRC, `capped oom shape rejected under ${oom}: ${cCap.diagnostics[0]?.message}`);
+        let out = "";
+        let threw = null;
+        let inst = null;
+        try {
+          inst = await instantiateRho(cCap.wasm.slice(), (t) => { out += t; }, undefined,
+            oom === "hook" ? { oomHook: true } : undefined);
+          inst.exports.main();
+        } catch (e) {
+          threw = e;
+        }
+        if (inst === null && threw === null) return fail(label, seed, "surface", SURFACE_OOM_SRC, `capped ${oom} instantiation produced nothing`);
+        if (out !== "") fail(label, seed, "surface", SURFACE_OOM_SRC, `capped ${oom} printed before failing: ${JSON.stringify(out)}`);
+        if (threw === null) {
+          // Fitting in two pages would be a generator assumption gone stale;
+          // the shape exists to cross the allocation-failure path.
+          fail(label, seed, "surface", SURFACE_OOM_SRC, `capped ${oom} run completed — the oom shape no longer overflows two pages`);
+        } else if (oom === "hook") {
+          if (threw.name !== "RhoOOM") fail(label, seed, "surface", SURFACE_OOM_SRC, `capped hook failure is ${threw.name}: ${String(threw.message).slice(0, 120)}`);
+        } else if (threw.name === "TypeError" || threw.name === "RangeError" || threw.name === "ReferenceError") {
+          fail(label, seed, "surface", SURFACE_OOM_SRC, `capped trap failure is a raw ${threw.name}: ${String(threw.message).slice(0, 120)}`);
+        }
+      }
+    }
+    // The comparison, after both legs ran: the oom report mode may shape a
+    // failure, never the behavior of a program whose memory holds.
+    if (uncapped.length === 2 &&
+      (uncapped[0].out !== uncapped[1].out || !typeEq(uncapped[0].ret, uncapped[1].ret))) {
+      fail(label, seed, "surface", SURFACE_OOM_SRC, `oom report mode changed behavior: ${JSON.stringify(uncapped[0])} -> ${JSON.stringify(uncapped[1])}`);
+    }
+    return;
+  }
+  let caseFiles, mainPath, scopes, expect, note, stdUnits = null;
+  const variant = SURFACE_BUILD_VARIANTS[r.int(0, SURFACE_BUILD_VARIANTS.length - 1)];
+  if (roll === 0) {
+    const g = genSurfaceThreadsProject(r);
+    // The mirror reads the same pieces the generator drew: fold's
+    // multiplier, its argument, and the arm this build's predicates keep —
+    // the tier's arms read the feature set, the target's arms the target.
+    const on = g.byTarget
+      ? variant.build?.target === "node"
+      : variant.build?.features?.includes("threads") === true;
+    expect = (g.arg * g.a + (on ? 2 : 1)) | 0;
+    caseFiles = [["lib.rho", g.lib], ["main.rho", g.main]];
+    mainPath = "main.rho";
+    note = g.note;
+  } else if (roll === 1) {
+    const g = genSurfaceRawProgram(r);
+    caseFiles = [["main.rho", g.src]];
+    mainPath = "main.rho";
+    expect = g.expect;
+    note = g.note;
+  } else if (roll === 2 || roll === 3) {
+    const g = genSurfaceDecoyProject(r, roll === 2 ? "local" : "vendor");
+    caseFiles = g.files;
+    mainPath = g.mainPath;
+    scopes = g.scopes;
+    expect = g.expect;
+    note = g.note;
+  }
+  const table = new Map(caseFiles);
+  const resolveFor = (t) => (p) => t.get(p.replace(/^\.\//, "")) ?? null;
+  let pc;
+  try {
+    pc = compileProject(table.get(mainPath), {
+      path: mainPath,
+      resolve: resolveFor(table),
+      ...(scopes !== undefined ? { scopes } : {}),
+      ...(variant.build !== undefined ? { build: variant.build } : {}),
+    });
+  } catch (e) {
+    return fail(label, seed, "surface", caseFiles.map((f) => f[1]).join("\n---\n"), `compileProject threw (${note}, ${variant.name}): ${e.stack || e}`);
+  }
+  spanLaw(pc.result.diagnostics, caseFiles.map((f) => f[1]).join("\n---\n"), label, seed, "surface");
+  if (!pc.result.ok) {
+    return fail(label, seed, "surface", caseFiles.map((f) => f[1]).join("\n---\n"), `surface shape rejected (${note}, ${variant.name}): ${pc.result.diagnostics[0]?.message}`);
+  }
+  familyCounts.surfaceRuns++;
+  const orig = await runSurfaceCompiled(pc.result.wasm, label, seed, `${note} [${variant.name}]`, variant.build?.oom === "hook");
+  if (orig === null) {
+    return fail(label, seed, "surface", caseFiles.map((f) => f[1]).join("\n---\n"), `surface shape produced no run (${note}, ${variant.name})`);
+  }
+  if (BigInt(orig.ret) !== BigInt(expect)) {
+    fail(label, seed, "surface", caseFiles.map((f) => f[1]).join("\n---\n"), `miscompile (${note}, ${variant.name}): main()=${orig.ret}, mirror=${expect}`);
+  }
+}
+
+// ---------- manifest mode: rho.toml generation and mutation ----------
+// The manifest loader's family: valid-but-weird rho.toml texts (quoted keys,
+// every legal build key at an edge value, layered profiles, the [features]
+// and [lib.instantiate] and [link] tables, path/registry dependencies with
+// real layouts under a fresh temp directory), plus byte- and token-level
+// mutations of valid texts. The oracle: loadManifest either refuses with a
+// ManifestError carrying a complete message (syntax errors positioned) or
+// answers a Manifest whose every field obeys its law; the dependency-scope
+// walk and the publication projection never throw anything else; and on the
+// shared tables ([package], [dependencies]) the CLI loader and the
+// resolver's authoring reader must agree on the accept set.
+const MANIFEST_TIER_NAMES = ["simd", "relaxed-simd", "threads", "tail-call", "exception-handling", "memory64", "js-promise-integration"];
+
+function manifestMainRho() {
+  return "fn main() -> i32 {\n  0\n}\n";
+}
+
+/**
+ * One valid-but-weird manifest case: the layout (the source root's
+ * main.rho, any explicit entry, dependency directories, fake installs)
+ * written under `root`, and the rho.toml text describing it. The return
+ * carries the text and whether the manifest's tables stay inside the two
+ * the authoring reader also judges (the accept-set differential's
+ * precondition).
+ */
+function genManifestCase(r, root) {
+  let onlySharedTables = true;
+  // The path dependency's existence is decided first: the root's own entry
+  // program imports the dep's unit when one is laid out, so an accepted
+  // manifest's project compiles through the scopes the walk answered.
+  const withPathDep = r.chance(0.45);
+  const rootMain = withPathDep
+    ? 'import "geom/zero";\nfn main() -> i32 {\n  zero.zero()\n}\n'
+    : manifestMainRho();
+  const quoted = r.chance(0.2);
+  const pkgLines = [];
+  const name = r.pick(["app", "app.core", "My_App-2", "z9", "@acme/rho-geo"]);
+  pkgLines.push(`${quoted ? '"name"' : "name"} = ${JSON.stringify(name)}`);
+  pkgLines.push(`${quoted ? '"version"' : "version"} = ${JSON.stringify(r.pick(["0.1.0", "1.2.3-beta.1", "10.20.30+build", "0.0.1"]))}`);
+  const sourceSpellings = ["src", "lib", ".", "deep/nested/src", "src/", "./src"];
+  const sourceRaw = r.chance(0.6) ? r.pick(sourceSpellings) : undefined;
+  const normalizedSource = sourceRaw === undefined
+    ? "src"
+    : sourceRaw === "." ? "." : sourceRaw.replace(/\/$/, "").replace(/^\.\//, "");
+  mkdirSync(join(root, normalizedSource), { recursive: true });
+  if (sourceRaw !== undefined) pkgLines.push(`source = ${JSON.stringify(sourceRaw)}`);
+  if (r.chance(0.3)) pkgLines.push(`description = ${JSON.stringify(r.pick(["a thing", "x"]))}`);
+  if (r.chance(0.2)) pkgLines.push(`license = ${JSON.stringify(r.pick(["MIT", "Apache-2.0"]))}`);
+  if (r.chance(0.2)) pkgLines.push(`namespace = ${JSON.stringify("acme:pkg@1.0.0")}`);
+  const mainInSource = `${normalizedSource === "." ? "" : `${normalizedSource}/`}main.rho`;
+  if (r.chance(0.3)) {
+    const entry = r.chance(0.5) ? mainInSource : "extra.rho";
+    pkgLines.push(`entry = ${JSON.stringify(entry)}`);
+    if (entry === "extra.rho") writeFileSync(join(root, "extra.rho"), rootMain);
+  }
+  writeFileSync(join(root, mainInSource), rootMain);
+  let text = `${quoted ? '["package"]' : "[package]"}\n${pkgLines.join("\n")}\n`;
+
+  const buildLines = [];
+  if (r.chance(0.7)) buildLines.push(`oom = ${JSON.stringify(r.pick(["trap", "hook"]))}`);
+  const initialPages = r.pick([1, 2, 17, 65536]);
+  if (r.chance(0.5)) buildLines.push(`initial-pages = ${initialPages}`);
+  if (r.chance(0.5)) buildLines.push(`max-pages = ${r.pick([initialPages, initialPages + 3, 65536])}`);
+  if (r.chance(0.25)) buildLines.push(`shared-region-bytes = ${r.pick([16, 4096, 8192])}`);
+  if (r.chance(0.3)) buildLines.push(`stack-budget = ${r.pick([0, 524288, 2147483647])}`);
+  if (r.chance(0.2)) buildLines.push(`fixed-memory = ${r.chance(0.5) ? "true" : "false"}`);
+  if (r.chance(0.3)) buildLines.push(`module-name = ${JSON.stringify(r.pick(["app", "the-module"]))}`);
+  if (r.chance(0.4)) {
+    const tiers = r.shuffle([...MANIFEST_TIER_NAMES]).slice(0, r.int(1, 3));
+    buildLines.push(`features = [${tiers.map((t) => JSON.stringify(t)).join(", ")}]`);
+  }
+  if (r.chance(0.3)) buildLines.push(`overflow = ${JSON.stringify(r.pick(["wrap", "trap"]))}`);
+  if (r.chance(0.3)) buildLines.push(`panic = ${JSON.stringify(r.pick(["abort", "unwind"]))}`);
+  if (r.chance(0.3)) buildLines.push(`debug = ${r.pick(["true", "false", '"full"'])}`);
+  if (r.chance(0.25)) buildLines.push(`sourcemap = ${JSON.stringify(r.pick(["external", "embedded"]))}`);
+  for (const key of ["alloc-log", "cycle-collector", "heap-reset", "static-closures", "coverage", "wasm-opt", "dts", "component", "allow-leaks"]) {
+    if (r.chance(0.15)) buildLines.push(`${key} = ${r.chance(0.5) ? "true" : "false"}`);
+  }
+  if (r.chance(0.3)) {
+    const defs = [];
+    for (const key of r.shuffle(["WIDTH", "height2", "the-flag", "K9"]).slice(0, r.int(1, 3))) {
+      defs.push(`${key} = ${r.pick([JSON.stringify("8"), "8", "-3", "true", "false"])}`);
+    }
+    buildLines.push("[build.define]\n" + defs.join("\n"));
+  }
+  if (r.chance(0.2)) {
+    buildLines.push(`[build.comptime]\nmax-steps = ${r.int(1, 100000)}\nmax-depth = ${r.int(1, 128)}`);
+  }
+  if (buildLines.length > 0) text += `\n[build]\n${buildLines.join("\n")}\n`;
+  if (buildLines.length > 0) onlySharedTables = false;
+
+  if (r.chance(0.3)) {
+    text += `\n[abi]\ncanonical = ${JSON.stringify(r.pick(["off", "flat"]))}\n`;
+    onlySharedTables = false;
+  }
+  if (r.chance(0.3)) {
+    text += `\n[host]\nwasi = ${JSON.stringify(r.pick(["none", "streams", "fs", "full"]))}\ntarget = ${JSON.stringify(r.pick(["wasm", "browser", "node"]))}\n`;
+    onlySharedTables = false;
+  }
+  if (r.chance(0.2)) {
+    const inst = r.shuffle(["dup[i32]", "zip[i32,string]", "fold[Point]"]).slice(0, r.int(1, 2));
+    text += `\n[lib.instantiate]\n${inst.map((k) => `${JSON.stringify(k)} = true`).join("\n")}\n`;
+    onlySharedTables = false;
+  }
+  if (r.chance(0.2)) {
+    text += `\n[link]\nseparate = [${r.pick(['"geom"', '"geom", "words"'])}]\n`;
+    onlySharedTables = false;
+  }
+  if (r.chance(0.4)) {
+    const featLines = [];
+    for (const feature of r.shuffle(["nightly", "fast-path", "x", "telemetry_2"]).slice(0, r.int(1, 3))) {
+      featLines.push(`${feature} = ${r.chance(0.5) ? "true" : "false"}`);
+    }
+    text += `\n[features]\n${featLines.join("\n")}\n`;
+    onlySharedTables = false;
+  }
+  if (r.chance(0.4)) {
+    const profileLines = [];
+    if (r.chance(0.5)) profileLines.push(`oom = ${JSON.stringify(r.pick(["trap", "hook"]))}`);
+    if (r.chance(0.5)) profileLines.push("initial-pages = 4");
+    if (r.chance(0.3)) profileLines.push("debug = true");
+    text += `\n[profiles.${r.pick(["ci", "release-2", "p_1"])}]\n${profileLines.join("\n")}\n`;
+    onlySharedTables = false;
+  }
+
+  if (withPathDep || r.chance(0.6)) {
+    const depLines = [];
+    if (withPathDep) {
+      // The dependency's layout follows the DEP's own manifest, never the
+      // root project's source root: without a nested manifest its source
+      // defaults to `src`, and a nested manifest spells what it lays out.
+      const depRoot = r.pick(["vendor/geom", "vendor/a/b", "libs/tiny"]);
+      const absDep = join(root, depRoot);
+      mkdirSync(absDep, { recursive: true });
+      // The dep is a library unit (the root owns main): its zero.rho
+      // answers the root's `geom/zero` import, laid out where the dep's
+      // own manifest state looks — a nested manifest's default source is
+      // `src`; an un-manifested dep keeps its files at its root (the npm
+      // layout whose files are their own declaration).
+      const depHasManifest = r.chance(0.3);
+      const depUnitDir = depHasManifest ? join(absDep, "src") : absDep;
+      mkdirSync(depUnitDir, { recursive: true });
+      writeFileSync(join(depUnitDir, "zero.rho"), "pub fn zero() -> i32 {\n  0\n}\n");
+      if (depHasManifest) {
+        // The dependency declares its own manifest: a legal nested project.
+        writeFileSync(join(absDep, "rho.toml"), `["package"]\nname = ${JSON.stringify(basename(depRoot))}\nversion = "0.1.0"\n`);
+      }
+      depLines.push(`geom = ${JSON.stringify(depRoot)}`);
+    } else if (r.chance(0.5)) {
+      const scoped = r.chance(0.5);
+      if (scoped) {
+        const nm = join(root, "node_modules", "@acme", "rho-words");
+        mkdirSync(nm, { recursive: true });
+        writeFileSync(join(nm, "main.rho"), manifestMainRho());
+        depLines.push(`"@acme/rho-words" = { npm = "^4.0.0" }`);
+      } else {
+        const nm = join(root, "node_modules", "rho-geo");
+        mkdirSync(join(nm, "src"), { recursive: true });
+        writeFileSync(join(nm, "src", "main.rho"), manifestMainRho());
+        depLines.push(`geo = { package = "rho-geo", version = "^1.0.0" }`);
+      }
+    } else {
+      // The std replacement: a registry entry the walk refuses cleanly
+      // when no install answers (the refusal is a legal outcome).
+      depLines.push(`std = { package = "@play-rho/std", version = "^0.1.0" }`);
+    }
+    if (r.chance(0.15)) depLines.push("std = false");
+    if (depLines.length > 0) text += `\n[dependencies]\n${depLines.join("\n")}\n`;
+  }
+  return { text, onlySharedTables };
+}
+
+/** The mutation operators over a valid manifest text. */
+function mutateManifestText(r, text) {
+  const ops = [
+    // Drop one byte.
+    (s) => s.slice(0, (i0(s)) | 0) + s.slice(((i0(s)) | 0) + 1),
+    // Flip a quote to a space (an unterminated string or a bare key).
+    (s) => s.replace('"', " "),
+    // Insert a climbing segment into a path-ish line.
+    (s) => s.replace(/("[^"]*\/[^"]*")/, '"../$1'),
+    // Make a value an integer where a string is expected (and vice versa).
+    (s) => s.replace(/= "trap"/, "= 3").replace(/= "0\.1\.0"/, "= 0.1"),
+    // Duplicate a random line.
+    (s) => {
+      const lines = s.split("\n");
+      const at = r.int(0, lines.length - 1);
+      lines.splice(at, 0, lines[at]);
+      return lines.join("\n");
+    },
+    // Rename a key to something unknown.
+    (s) => s.replace(/\b(oom|source|entry|name|version|features)\b/, "zzz-$1"),
+    // Spell an absolute path.
+    (s) => s.replace(/"vendor\/([^"]*)"/, '"/tmp/$1"'),
+    // Append a wholly unknown table.
+    (s) => `${s}\n[what]\nkey = 1\n`,
+    // Break the TOML structure itself.
+    (s) => `${s}[[[`,
+    // A huge number where a page count goes.
+    (s) => s.replace(/initial-pages = \d+/, "initial-pages = 999999999"),
+  ];
+  const pick = () => r.int(0, ops.length - 1);
+  let out = text;
+  const rounds = r.int(1, 3);
+  for (let i = 0; i < rounds; i++) out = ops[pick()](out);
+  return out;
+  function i0(s) {
+    return Math.min(s.length - 1, Math.max(0, Math.floor(r.f() * s.length)));
+  }
+}
+
+// The manifest faces, loaded once: the CLI's full loader (its own
+// ManifestError — the class every loadManifest refusal must carry) and the
+// shared resolver (the authoring reader, the projection, the TOML parser,
+// and the resolver's own ManifestError, whose escaping loadManifest raw is
+// its own finding). Both dist trees exist whenever the repo is built,
+// which the campaigns run on.
+let manifestFacesCache;
+async function manifestFaces() {
+  if (manifestFacesCache === undefined) {
+    const [cli, resolver] = await Promise.all([
+      import(join(repo, "packages", "cli", "dist", "manifest.js")),
+      import(join(repo, "packages", "resolver", "dist", "index.js")),
+    ]);
+    manifestFacesCache = {
+      loadManifest: cli.loadManifest,
+      ManifestError: cli.ManifestError,
+      loadDependencyScopes: cli.loadDependencyScopes,
+      findManifest: cli.findManifest,
+      loadAuthoringManifest: resolver.loadAuthoringManifest,
+      publicationProjection: resolver.publicationProjection,
+      syncState: resolver.syncState,
+      ResolverManifestError: resolver.ManifestError,
+    };
+  }
+  return manifestFacesCache;
+}
+
+const MANIFEST_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const MANIFEST_SCOPED_RE = /^@[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const MANIFEST_FEATURE_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
+/** The laws a returned Manifest must obey, checked field by field. */
+function checkManifestObject(m, filePath, label, seed, failBody) {
+  if (typeof m.entry !== "string" || !m.entry.endsWith(".rho")) failBody(`manifest accepted with a non-.rho entry ${JSON.stringify(m.entry)}`);
+  if (m.entry.startsWith("/") || m.entry.split("/").includes("..")) failBody(`manifest accepted with an escaping entry ${JSON.stringify(m.entry)}`);
+  if (typeof m.source !== "string" || m.source.length === 0) failBody(`manifest accepted with an empty source`);
+  if (m.source.split("/").includes("..") || m.source.startsWith("./") || (m.source.length > 1 && m.source.endsWith("/"))) failBody(`manifest accepted with an unnormalized source ${JSON.stringify(m.source)}`);
+  if (!MANIFEST_NAME_RE.test(m.name) && !MANIFEST_SCOPED_RE.test(m.name)) failBody(`manifest accepted with an invalid name ${JSON.stringify(m.name)}`);
+  if (!/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(m.version)) failBody(`manifest accepted with an invalid version ${JSON.stringify(m.version)}`);
+  for (const feature of m.features) {
+    if (!MANIFEST_FEATURE_RE.test(feature.name)) failBody(`manifest accepted with an invalid feature name ${JSON.stringify(feature.name)}`);
+    if (MANIFEST_TIER_NAMES.includes(feature.name)) failBody(`manifest accepted a tier name as a project feature '${feature.name}'`);
+    if (feature.name === "target") failBody(`manifest accepted 'target' as a project feature`);
+  }
+  for (const dep of m.dependencies) {
+    if (!(MANIFEST_NAME_RE.test(dep.name) || MANIFEST_SCOPED_RE.test(dep.name))) failBody(`manifest accepted an invalid dependency name ${JSON.stringify(dep.name)}`);
+    if (dep.kind === "path") {
+      if (typeof dep.root !== "string" || !dep.root.startsWith(filePath.replace(/[/\\]rho\.toml$/, ""))) failBody(`path dependency root outside the project: ${JSON.stringify(dep.root)}`);
+    } else if (typeof dep.packageName !== "string" || dep.packageName.length === 0 || typeof dep.range !== "string" || dep.range.length === 0) {
+      failBody(`registry dependency missing its package or range: ${JSON.stringify(dep)}`);
+    }
+  }
+}
+
+async function fuzzManifest(r, seed, label) {
+  const faces = await manifestFaces();
+  const root = mkdtempSync(join(os.tmpdir(), "rho-fuzz-man-"));
+  let caseText;
+  let caseWasMutated = false;
+  try {
+    const g = genManifestCase(r, root);
+    caseText = g.text;
+    caseWasMutated = false;
+    writeFileSync(join(root, "rho.toml"), caseText);
+    if (r.chance(0.45)) {
+      // The mutation half: the same oracle over damaged text.
+      caseText = mutateManifestText(r, caseText);
+      familyCounts.manifestMutated++;
+      caseWasMutated = true;
+      writeFileSync(join(root, "rho.toml"), caseText);
+    }
+    const filePath = join(root, "rho.toml");
+    const failBody = (why) => fail(label, seed, "manifest", caseText, why);
+    let manifest;
+    try {
+      manifest = faces.loadManifest(filePath);
+      familyCounts.manifestAccepted++;
+    } catch (err) {
+      familyCounts.manifestRefused++;
+      if (err instanceof faces.ResolverManifestError) {
+        // The shared grammar's error escaped the loader's own wrapper: the
+        // CLI catches ITS ManifestError, so a host keying on the loader's
+        // documented class never sees this as a manifest failure.
+        return failBody(`loadManifest leaked the resolver's ManifestError: ${String(err.stack || err).slice(0, 300)}`);
+      }
+      if (!(err instanceof faces.ManifestError)) {
+        return failBody(`loadManifest threw a raw ${err.constructor?.name ?? err.name ?? "error"}: ${String(err.stack || err).slice(0, 300)}`);
+      }
+      const msg = err.message;
+      if (typeof msg !== "string" || msg.length === 0) return failBody("ManifestError with an empty message");
+      const positioned = /^.*:(\d+):(\d+): /.exec(msg);
+      if (positioned !== null && (Number(positioned[1]) < 1 || Number(positioned[2]) < 1)) {
+        failBody(`positioned manifest error with a bad line/column: ${msg.slice(0, 120)}`);
+      }
+      manifest = undefined;
+    }
+    if (manifest !== undefined) {
+      checkManifestObject(manifest, filePath, label, seed, failBody);
+      // The dependency-scope walk: never anything but a ManifestError, and
+      // every answered scope names directories that exist.
+      let scopes;
+      try {
+        scopes = faces.loadDependencyScopes(manifest);
+      } catch (err) {
+        if (err instanceof faces.ResolverManifestError) {
+          return failBody(`loadDependencyScopes leaked the resolver's ManifestError: ${String(err.stack || err).slice(0, 300)}`);
+        }
+        if (!(err instanceof faces.ManifestError)) {
+          return failBody(`loadDependencyScopes threw a raw ${err.constructor?.name ?? err.name ?? "error"}: ${String(err.stack || err).slice(0, 300)}`);
+        }
+        if (typeof err.message !== "string" || err.message.length === 0) failBody("scope-walk ManifestError with an empty message");
+        scopes = undefined;
+      }
+      if (scopes !== undefined) {
+        for (const scope of scopes) {
+          // The walk's own scope dir is the load-validated source root: it
+          // must exist. A dependency's sourceRoot may legitimately not — a
+          // dep whose layout misses its own manifest's source root is the
+          // dep author's packaging bug, refused at the first import probe —
+          // so only the spelling is pinned here.
+          let isDir = false;
+          try { isDir = statSync(scope.dir).isDirectory(); } catch {}
+          if (!isDir) failBody(`scope walk answered a missing directory ${JSON.stringify(scope.dir)}`);
+          for (const dep of scope.dependencies) {
+            if (typeof dep.root !== "string" || dep.root.length === 0) failBody(`scope walk answered an empty dependency root for ${JSON.stringify(dep.name)}`);
+          }
+        }
+      }
+      // The end-to-end leg: an accepted manifest whose scope walk answered
+    // compiles through those scopes, the way rho build drives them — the
+    // entry program reaches its dependency through the dep source root the
+    // walk named, and the module either runs clean or refuses with
+    // lawful diagnostics.
+    if (manifest !== undefined && scopes !== undefined && !caseWasMutated) {
+      try {
+        // The [build] section rides the compile the way rho build's active
+        // base translates it — the plain build, no profile selected.
+        const b = manifest.build;
+        const regionOrphan =
+          b.sharedRegionBytes !== undefined &&
+          !(b.features ?? []).includes("threads");
+        const build = {
+          ...(b.oom !== undefined ? { oom: b.oom } : {}),
+          ...(b.initialPages !== undefined ? { initialPages: b.initialPages } : {}),
+          ...(b.maxPages !== undefined ? { maxPages: b.maxPages } : {}),
+          ...(b.fixedMemory ? { fixedMemory: true } : {}),
+          ...(b.sharedRegionBytes !== undefined ? { sharedRegionBytes: b.sharedRegionBytes } : {}),
+          ...(b.features !== undefined ? { features: b.features } : {}),
+          ...(b.overflow !== undefined ? { overflow: b.overflow } : {}),
+          ...(b.panic !== undefined ? { panic: b.panic } : {}),
+          ...(b.debug !== undefined ? { debug: b.debug } : {}),
+          ...(b.canonical !== undefined ? { canonical: b.canonical } : {}),
+          ...(b.moduleName !== undefined ? { moduleName: b.moduleName } : {}),
+          ...(b.stackBudget !== undefined ? { stackBudget: b.stackBudget === 0 ? false : b.stackBudget } : {}),
+          ...(b.allowLeaks ? { allowLeaks: true } : {}),
+          ...(b.cycleCollector ? { cycleCollector: true } : {}),
+          ...(b.heapReset ? { heapReset: true } : {}),
+          ...(b.staticClosures ? { staticClosures: true } : {}),
+          ...(b.coverage ? { coverage: true } : {}),
+          ...(b.allocLog ? { allocLog: true } : {}),
+          ...(b.define !== undefined ? { define: b.define } : {}),
+          ...(b.comptime !== undefined ? { comptime: b.comptime } : {}),
+        };
+        const display = join(root, manifest.entry);
+        const pc = compileProject(readFileSync(display, "utf8"), {
+          path: display,
+          resolve: (p) => {
+            const abs = p.startsWith("/") ? p : join(root, p.replace(/^\.\//, ""));
+            try {
+              return readFileSync(abs, "utf8");
+            } catch {
+              return null;
+            }
+          },
+          scopes: scopes.map(({ dir, dependencies }) => ({ dir, dependencies })),
+          build,
+        });
+        const legSrc = `${caseText}\n---\n${readFileSync(display, "utf8")}`;
+        spanLaw(pc.result.diagnostics, legSrc, label, seed, "manifest");
+        if (!pc.result.ok) {
+          // The one lawful refusal this leg can meet: the shared region's
+          // build contract (E0256) — the manifest loader passes the key
+          // through on purpose, and a manifest that spells it without the
+          // threads tier refuses at the compile with the cure named.
+          if (regionOrphan) {
+            const diag = pc.result.diagnostics.find((d) => d.code === "E0256");
+            if (diag === undefined) {
+              failBody(`an orphan shared-region build refused with ${pc.result.diagnostics[0]?.code ?? "nothing"} instead of E0256`);
+            }
+          } else {
+            failBody(`the manifest's project refused: ${pc.result.diagnostics[0]?.message}`);
+          }
+        } else {
+          if (regionOrphan) failBody("an orphan shared-region build compiled — the E0256 gate did not fire");
+          familyCounts.manifestCompiled++;
+          // The hook-mode build imports rho.oom — the runner binds it the
+          // same way rho run does (the trap build binds nothing).
+          const orig = await runSurfaceCompiled(pc.result.wasm, label, seed, legSrc, b.oom === "hook");
+          if (orig !== null && BigInt(orig.ret) !== BigInt(0)) {
+            failBody(`the manifest's project returned ${orig.ret}, mirror 0`);
+          }
+        }
+      } catch (err) {
+        failBody(`the manifest compile leg threw a raw ${err.constructor?.name ?? err.name ?? "error"}: ${String(err.stack || err).slice(0, 300)}`);
+      }
+    }
+
+    // The publication projection: never throws, its document parses.
+      try {
+        const projection = faces.publicationProjection({
+          name: manifest.name,
+          version: manifest.version,
+          ...(manifest.description !== undefined ? { description: manifest.description } : {}),
+          ...(manifest.license !== undefined ? { license: manifest.license } : {}),
+          source: manifest.source,
+          manifestDir: manifest.dir,
+          dependencies: manifest.dependencies.map((d) => d.kind === "path"
+            ? { key: d.name, route: d.name, kind: "path", spelling: "path", path: d.path, root: d.root }
+            : { key: d.name, route: d.name, kind: "registry", spelling: d.spelling, packageName: d.packageName, version: d.range }),
+        });
+        JSON.parse(projection.json);
+        faces.syncState(projection.json, null);
+        faces.syncState(projection.json, projection.json);
+      } catch (err) {
+        failBody(`projection threw a raw ${err.name ?? "error"}: ${String(err.stack || err).slice(0, 300)}`);
+      }
+    }
+    // The accept-set differential over the shared tables: the CLI loader
+    // and the authoring reader must agree when only [package] and
+    // [dependencies] ride the file.
+    if (g.onlySharedTables) {
+      familyCounts.manifestDifferential++;
+      let authoring;
+      try {
+        authoring = faces.loadAuthoringManifest(filePath);
+      } catch {
+        authoring = undefined;
+      }
+      if ((manifest === undefined) !== (authoring === undefined)) {
+        failBody(`accept-set mismatch on shared tables: CLI ${manifest === undefined ? "refuses" : "accepts"}, authoring ${authoring === undefined ? "refuses" : "accepts"}`);
+      }
+    }
+    // findManifest answers the nearest rho.toml walking up.
+    const nested = join(root, "nested", "deeper");
+    mkdirSync(nested, { recursive: true });
+    if (faces.findManifest(nested) !== filePath) failBody("findManifest missed the project's own manifest from a nested directory");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// ---------- supply mode: the parsed-module supply ----------
+// The parse-cache seam, driven the way the language server drives it: a
+// host-held table of one file's parse result, consulted before the loader
+// parses and reported fresh parses to. The oracles: a genuine entry (the
+// loader's own put, or a hand parse of the exact text) replays byte- and
+// behavior-identically — same ok, same diagnostics, same wasm bytes, same
+// run; a validation catch (a moved text, a foreign vocabulary) misses and
+// answers the fresh parse exactly; a plausible lie (a foreign AST under the
+// exact text, poisoned diagnostics) never throws anything, and whatever
+// module it does produce instantiates and runs clean.
+function genSupplyProject(r) {
+  const names = r.shuffle(["alpha", "beta", "gamma", "delta"]).slice(0, r.int(2, 4));
+  const files = [];
+  for (let i = 0; i < names.length; i++) {
+    let f = "";
+    if (i > 0) f += `import "${names[i - 1]}";\n`;
+    f += `pub fn v${i}() -> i32 {\n  // unit ${names[i]}\n  return ${r.int(1, 20)}${i > 0 ? ` + ${names[i - 1]}.v${i - 1}()` : ""};\n}\n`;
+    if (i === 0) {
+      // The project-feature dual arm: which side compiles in is the
+      // vocabulary round's observable (the cfg selection rides the merge,
+      // so the flip changes the module even though the parse is shared).
+      f += "\n#[cfg(f1)]\npub fn sel() -> i32 {\n  11\n}\n\n#[cfg(not(f1))]\npub fn sel() -> i32 {\n  22\n}\n";
+    }
+    files.push([`${names[i]}.rho`, f]);
+  }
+  let main = "";
+  for (const [name] of files) main += `import "${name.replace(/\.rho$/, "")}";\n`;
+  main += "fn main() -> i32 {\n";
+  let calls = 0;
+  for (let i = 0; i < names.length; i++) {
+    main += `  let _ = ${names[i].replace(/\.rho$/, "")}.v${i}();\n`;
+    calls += 1;
+  }
+  main += `  ${names[0].replace(/\.rho$/, "")}.sel()`;
+  files.push(["main.rho", main + `\n}\n`]);
+  if (r.chance(0.4)) {
+    // One std import: the embedded modules (core builtins, the intrinsic
+    // module) then land in the harvest, and their replay rides the same
+    // identity oracle as the project's own files.
+    files[files.length - 1] = [
+      "main.rho",
+      (files[files.length - 1][1]).replace("fn main()", 'import "sort";\n\nfn main()'),
+    ];
+  }
+  return files;
+}
+
+async function fuzzSupply(r, seed, label) {
+  const files = genSupplyProject(r);
+  const table = new Map(files);
+  const std = files.some(([p, src]) => p === "main.rho" && src.includes('import "sort";'));
+  const joined = files.map((f) => f.join(",")).join("\n---\n");
+  const stdResolve = std ? stdResolver() : null;
+  const resolveFor = (t) => (p) => {
+    const bare = p.replace(/^\.\//, "");
+    const own = t.get(bare);
+    if (own !== undefined) return own;
+    return stdResolve !== null ? stdResolve(p) : null;
+  };
+  const mainSrc = table.get("main.rho");
+  const DECLARED = ["f1", "f2"];
+  const optsOf = (supply) => ({
+    path: "main.rho",
+    resolve: resolveFor(table),
+    unitFeatures: { declared: DECLARED, enabled: ["f1"] },
+    ...(supply !== undefined ? { parsedModules: supply } : {}),
+  });
+  let p0;
+  try {
+    p0 = compileProject(mainSrc, optsOf());
+  } catch (e) {
+    return fail(label, seed, "supply", joined, `baseline compileProject threw: ${e.stack || e}`);
+  }
+  spanLaw(p0.result.diagnostics, joined, label, seed, "supply");
+  if (!p0.result.ok) return fail(label, seed, "supply", joined, `generated supply project rejected: ${p0.result.diagnostics[0]?.message}`);
+  const baseline = {
+    ok: p0.result.ok,
+    wasm: Buffer.from(p0.result.wasm).toString("base64"),
+    diags: JSON.stringify(p0.result.diagnostics),
+  };
+  const sameAs = (pc, what) => {
+    if (pc.result.ok !== baseline.ok) fail(label, seed, "supply", joined, `${what}: ok flipped (${baseline.ok} -> ${pc.result.ok})`);
+    if (Buffer.from(pc.result.wasm).toString("base64") !== baseline.wasm) fail(label, seed, "supply", joined, `${what}: wasm bytes differ`);
+    if (JSON.stringify(pc.result.diagnostics) !== baseline.diags) fail(label, seed, "supply", joined, `${what}: diagnostics differ`);
+  };
+
+  // The harvest: the loader's own put calls, then a full replay.
+  const harvested = new Map();
+  let p1;
+  try {
+    p1 = compileProject(mainSrc, optsOf({ get: () => undefined, put: (p, e) => harvested.set(p, e) }));
+  } catch (e) {
+    return fail(label, seed, "supply", joined, `harvest compileProject threw: ${e.stack || e}`);
+  }
+  familyCounts.supplyReplays++;
+  sameAs(p1, "harvest run");
+  if (harvested.size === 0) return fail(label, seed, "supply", joined, "the loader recorded no parses into the supply");
+  try {
+    sameAs(compileProject(mainSrc, optsOf({ get: (p) => harvested.get(p), put: () => {} })), "full replay");
+  } catch (e) {
+    return fail(label, seed, "supply", joined, `full replay threw: ${e.stack || e}`);
+  }
+  // A partial replay (one entry): the rest parse fresh, the answer holds.
+  const firstKey = [...harvested.keys()][0];
+  try {
+    sameAs(compileProject(mainSrc, optsOf({ get: (p) => (p === firstKey ? harvested.get(p) : undefined), put: () => {} })), "partial replay");
+  } catch (e) {
+    return fail(label, seed, "supply", joined, `partial replay threw: ${e.stack || e}`);
+  }
+  // Hand-built genuine entries: a fresh parse of each file's exact text.
+  const hand = new Map();
+  for (const [path, text] of harvested) {
+    const fresh = parse(text.source, DECLARED);
+    hand.set(path, {
+      source: text.source,
+      ast: fresh.module,
+      diagnostics: fresh.diagnostics,
+      declaredFeatures: DECLARED,
+    });
+  }
+  try {
+    sameAs(compileProject(mainSrc, optsOf({ get: (p) => hand.get(p), put: () => {} })), "hand-built replay");
+  } catch (e) {
+    return fail(label, seed, "supply", joined, `hand-built replay threw: ${e.stack || e}`);
+  }
+
+  // Validation catches: a moved text and a foreign vocabulary must miss.
+  const moved = new Map();
+  for (const [path, entry] of harvested) {
+    moved.set(path, { ...entry, source: entry.source.replace(/\d/, (d) => String((Number(d) + 1) % 10)) });
+  }
+  try {
+    sameAs(compileProject(mainSrc, optsOf({ get: (p) => moved.get(p), put: () => {} })), "moved-text miss");
+  } catch (e) {
+    return fail(label, seed, "supply", joined, `moved-text replay threw: ${e.stack || e}`);
+  }
+  const foreignVocab = new Map();
+  for (const [path, entry] of harvested) foreignVocab.set(path, { ...entry, declaredFeatures: ["ghost-feature"] });
+  try {
+    sameAs(compileProject(mainSrc, optsOf({ get: (p) => foreignVocab.get(p), put: () => {} })), "foreign-vocabulary miss");
+  } catch (e) {
+    return fail(label, seed, "supply", joined, `foreign-vocabulary replay threw: ${e.stack || e}`);
+  }
+
+  // The plausible lies: no raw throw, and a produced module runs clean
+  // (deterministic and leak-free — runCompiled holds that law). The span
+  // law does not bind a lie's own diagnostics — they are host data the
+  // loader replays shifted — so only the foreign-AST lie, whose spans the
+  // generator kept inside the served text, is span-checked.
+  const lie = async (supply, what, spanCheck) => {
+    let pc;
+    try {
+      pc = compileProject(mainSrc, optsOf(supply));
+    } catch (e) {
+      return fail(label, seed, "supply", joined, `${what} threw: ${e.stack || e}`);
+    }
+    familyCounts.supplyLies++;
+    if (spanCheck) spanLaw(pc.result.diagnostics, joined, label, seed, "supply");
+    if (pc.result.ok) await runCompiled(pc.result.wasm, label, seed, "supply", what);
+  };
+  // A foreign AST recorded under the exact text. The donor must not be
+  // longer than the served file, so every span the lie carries stays
+  // inside the text the compiler was told it belongs to.
+  const donors = [...harvested.values()].map((e) => e.source);
+  for (const [path, entry] of harvested) {
+    const donor = donors.find((d) => d.length <= entry.source.length && d !== entry.source);
+    if (donor === undefined) continue;
+    const fresh = parse(donor, DECLARED);
+    await lie({ get: (p) => (p === path ? { source: entry.source, ast: fresh.module, diagnostics: fresh.diagnostics } : undefined), put: () => {} }, "foreign-AST entry");
+    break;
+  }
+  // Poisoned diagnostics: a lawful extra, a swapped pair, and spans past
+  // the file. The replays must never throw; the lawful extra's shifted
+  // span must stay lawful against the composite.
+  {
+    const entry = [...harvested.values()][0];
+    const path = [...harvested.keys()][0];
+    const fresh = parse(entry.source, DECLARED);
+    const len = entry.source.length;
+    const lawful = [...fresh.diagnostics, { severity: "warning", message: "poison lawful", start: 0, end: Math.max(0, len - 1) }];
+    await lie({ get: (p) => (p === path ? { source: entry.source, ast: fresh.module, diagnostics: lawful } : undefined), put: () => {} }, "lawful poisoned diagnostics");
+    const hostile = [...fresh.diagnostics, { severity: "warning", message: "poison swapped", start: 5, end: 2 }];
+    await lie({ get: (p) => (p === path ? { source: entry.source, ast: fresh.module, diagnostics: hostile } : undefined), put: () => {} }, "swapped-span diagnostics");
+    const beyond = [...fresh.diagnostics, { severity: "warning", message: "poison beyond", start: len + 40, end: len + 60 }];
+    await lie({ get: (p) => (p === path ? { source: entry.source, ast: fresh.module, diagnostics: beyond } : undefined), put: () => {} }, "beyond-file diagnostics");
+  }
+}
+
+// The new families' activity counters, for the campaign summary: a family
+// that stops firing shows up here as a zero line, the way the emission
+// rates watch the gen generators.
+const familyCounts = { manifestAccepted: 0, manifestRefused: 0, manifestMutated: 0, manifestDifferential: 0, manifestCompiled: 0, surfaceRuns: 0, surfaceOomShapes: 0, supplyReplays: 0, supplyLies: 0 };
+
 // ---------- failure reporting ----------
 let failures = 0;
 let ranOk = 0;
@@ -5853,14 +6849,17 @@ for (let k = 0; k < totalSeeds; k++) {
   const mode = (() => {
     if (only !== "all") return only;
     const w = r.f();
-    if (w < 0.2) return "gen";
-    if (w < 0.45) return "expr";
-    if (w < 0.65) return "mut";
-    if (w < 0.75) return "stress";
-    if (w < 0.85) return "multi";
-    if (w < 0.93) return "extern";
-    if (w < 0.97) return "inflate";
-    return "async";
+    if (w < 0.17) return "gen";
+    if (w < 0.37) return "expr";
+    if (w < 0.55) return "mut";
+    if (w < 0.62) return "stress";
+    if (w < 0.71) return "multi";
+    if (w < 0.77) return "extern";
+    if (w < 0.81) return "inflate";
+    if (w < 0.86) return "async";
+    if (w < 0.92) return "surface";
+    if (w < 0.97) return "manifest";
+    return "supply";
   })();
   const label = `seed=${seed}`;
   if (!quiet && k % 500 === 0) console.log(`  ... ${k}/${totalSeeds} (${((Date.now() - t0) / 1000) | 0}s)`);
@@ -5875,6 +6874,30 @@ for (let k = 0; k < totalSeeds; k++) {
 }
 
 async function fuzzSeed(r, seed, mode, label) {
+  if (mode === "manifest") {
+    try {
+      await fuzzManifest(r, seed, label);
+    } catch (e) {
+      fail(label, seed, mode, "(see mode dump)", `manifest family threw: ${e.stack || e}`);
+    }
+    return;
+  }
+  if (mode === "surface") {
+    try {
+      await fuzzSurface(r, seed, label);
+    } catch (e) {
+      fail(label, seed, mode, "(see mode dump)", `surface family threw: ${e.stack || e}`);
+    }
+    return;
+  }
+  if (mode === "supply") {
+    try {
+      await fuzzSupply(r, seed, label);
+    } catch (e) {
+      fail(label, seed, mode, "(see mode dump)", `supply family threw: ${e.stack || e}`);
+    }
+    return;
+  }
   if (mode === "expr") {
     // The oracle expression is fully literal; the generator knows its value,
     // but the runner only asserts determinism + leak-freedom — the exact
@@ -6120,12 +7143,13 @@ async function fuzzSeed(r, seed, mode, label) {
 }
 
 const fmtSummary = `formatter: ${fmtChecked} structural, semantic oracle ${fmtSemCompared} compared / ${fmtSemSkipped} skipped (unchanged ${fmtSkip.unchanged}, no runnable main ${fmtSkip.noRunnableMain}, worker-isolated ${fmtSkip.workerIsolated}, multi-file ${fmtSkip.multiFile})`;
+const familySummary = `families: manifest ${familyCounts.manifestAccepted} accepted / ${familyCounts.manifestRefused} refused (${familyCounts.manifestMutated} mutated, ${familyCounts.manifestDifferential} differential, ${familyCounts.manifestCompiled} compiled), surface ${familyCounts.surfaceRuns} runs + ${familyCounts.surfaceOomShapes} oom shapes, supply ${familyCounts.supplyReplays} replays + ${familyCounts.supplyLies} lies`;
 const trapNames = { 1: "OOB", 2: "OOM", 3: "DIV", 4: "DEPTH", 5: "ASSERT" };
 const trappedTotal = Object.values(runTrapped).reduce((a, b) => a + b, 0);
 const trapSummary = trappedTotal === 0
   ? ""
   : `, ${trappedTotal} trapped runs abandoned (${Object.entries(runTrapped).map(([k, v]) => `${trapNames[k] ?? "?"}=${v}`).join(" ")})`;
 console.log(failures === 0
-  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned${trapSummary}, ${fmtSummary}, ${((Date.now() - t0) / 1000) | 0}s`
+  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned${trapSummary}, ${fmtSummary}, ${familySummary}, ${((Date.now() - t0) / 1000) | 0}s`
   : `FUZZ FAILED — ${failures} failure(s); see ${failDir}`);
 process.exit(failures === 0 ? 0 : 1);
