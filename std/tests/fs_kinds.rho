@@ -1,0 +1,173 @@
+// std/fs test kernel: the FileKind edge tree (the kinds the two hosts must
+// answer alike). The driver seeds one tree per host — a regular file, a
+// subdirectory holding one file, an empty directory, a `busy` directory
+// whose 130 mixed-stride entries cross the 4 KiB readdir buffer on every
+// host, a symlink to a file, a symlink to a directory, a fifo, a unix
+// socket and nothing where `missing` is asked — compiles this kernel once
+// and runs it under BOTH hosts: `rho run` (the Node shim's preview1) and
+// `wasmtime run --dir` (the reference engine's native preview1). The gate
+// is byte-equal stdout, so every line here is a PURE FUNCTION of the tree
+// the kernel sees: a subject that is not there prints its refusal, a
+// directory lists its own entries, and no size is printed where the hosts
+// may lawfully disagree (only a regular file's byte size and a symlink's
+// target-name length, both fixed by the seed). The kinds ride preview1's
+// filetype bytes through std/fs's kindOf — regular 4, directory 3,
+// symbolic link 7, and the byte a fifo or a socket carries (0, unknown) —
+// so the same tree answers the same kind on every host, and the busy
+// listing's count, digest and kind tally hold only when listDir's batched
+// walk loses nothing across the buffer edge and resumes at d_next itself.
+
+import "../fs";
+import "../io";
+import "../sort";
+
+fn fnvByte(mut h: i64, byte: i32) -> i64 {
+  (h ^ (byte & 255) as i64) * 16777619
+}
+
+// Byte-wise name order — the listing's determinism, independent of every
+// host's readdir order.
+fn nameLess(a: fs.DirEntry, b: fs.DirEntry) -> bool {
+  let ab = string.intoBytes(a.name);
+  let bb = string.intoBytes(b.name);
+  let mut i = 0;
+  while i < ab.len() && i < bb.len() {
+    if ab[i] != bb[i] {
+      return ab[i] < bb[i];
+    }
+    i += 1;
+  }
+  ab.len() < bb.len()
+}
+
+fn kindName(k: fs.FileKind) -> string {
+  if k == fs.FileKind.File {
+    return "File";
+  }
+  if k == fs.FileKind.Directory {
+    return "Directory";
+  }
+  if k == fs.FileKind.Symlink {
+    return "Symlink";
+  }
+  if k == fs.FileKind.Unknown {
+    return "Unknown";
+  }
+  "Other"
+}
+
+fn statLine(path: string) -> string {
+  match fs.stat(path) {
+    Result.Ok(s) => "stat ${path} ${kindName(s.kind)}",
+    Result.Err(e) => "stat ${path} Err ${io.errMsg(e)}",
+  }
+}
+
+fn sizeLine(path: string) -> string {
+  match fs.stat(path) {
+    Result.Ok(s) => "size ${path} ${s.size}",
+    Result.Err(e) => "size ${path} Err ${io.errMsg(e)}",
+  }
+}
+
+// The kind's own text — the Show form the interpolation spells, variant
+// name only (`File`, `Directory`, `Symlink`, `Unknown`, `Other`).
+fn showLine(path: string) -> string {
+  match fs.stat(path) {
+    Result.Ok(s) => "show ${path} ${s.kind}",
+    Result.Err(e) => "show ${path} Err ${io.errMsg(e)}",
+  }
+}
+
+fn listLine(dir: string) -> string {
+  match fs.listDir(dir) {
+    Result.Ok(es) => {
+      let sorted = sort.sortBy(es, nameLess);
+      let mut nFile = 0;
+      let mut nDir = 0;
+      let mut nLink = 0;
+      let mut nUnknown = 0;
+      let mut nOther = 0;
+      let mut first = "";
+      let mut last = "";
+      let mut digest: i64 = -3750763034362895579;
+      let mut i = 0;
+      while i < sorted.len() {
+        let e = sorted[i];
+        if i == 0 {
+          first = e.name;
+        }
+        if i + 1 == sorted.len() {
+          last = e.name;
+        }
+        if e.kind == fs.FileKind.File {
+          nFile += 1;
+        } else {
+          if e.kind == fs.FileKind.Directory {
+            nDir += 1;
+          } else {
+            if e.kind == fs.FileKind.Symlink {
+              nLink += 1;
+            } else {
+              if e.kind == fs.FileKind.Unknown {
+                nUnknown += 1;
+              } else {
+                nOther += 1;
+              }
+            }
+          }
+        }
+        let nb = string.intoBytes(e.name);
+        let mut j = 0;
+        while j < nb.len() {
+          digest = fnvByte(digest, nb[j] as i32);
+          j += 1;
+        }
+        i += 1;
+      }
+      "list ${dir} n=${sorted.len()} first=${first} last=${last} File=${nFile} Directory=${nDir} Symlink=${nLink} Unknown=${nUnknown} Other=${nOther} d=${digest}"
+    },
+    Result.Err(e) => "list ${dir} Err ${io.errMsg(e)}",
+  }
+}
+
+fn main() -> i32 {
+  // Every subject's stat kind — the files, the directories, both link
+  // shapes, the two special files, and the missing path's refusal (the
+  // same errno mapped to the same message on every host).
+  let subjects: Array[string] = [
+    "notes.txt",
+    "sub",
+    "empty",
+    "busy",
+    "lfile",
+    "ldir",
+    "pipe",
+    "sock",
+    "missing",
+  ];
+  let mut i = 0;
+  while i < subjects.len() {
+    println(statLine(subjects[i]));
+    i += 1;
+  }
+  // The sizes the seed fixes: the file's byte count, the links' target
+  // name lengths. Directory sizes are the host's business — never printed.
+  println(sizeLine("notes.txt"));
+  println(sizeLine("lfile"));
+  println(sizeLine("ldir"));
+  // The listings: the subdirectory's one entry, the empty directory's
+  // zero, the busy directory's whole set (the count, the sorted first and
+  // last, the kind tally and the name digest — nothing lost at the buffer
+  // edge, nothing twice), and the missing path's refusal.
+  println(listLine("sub"));
+  println(listLine("empty"));
+  println(listLine("busy"));
+  println(listLine("missing"));
+  // The Show form, spelled through the interpolation for the three kinds
+  // the tree can carry on every host.
+  println(showLine("notes.txt"));
+  println(showLine("ldir"));
+  println(showLine("pipe"));
+  0
+}
