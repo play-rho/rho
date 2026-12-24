@@ -981,7 +981,7 @@ fn main() -> i32 {
             both.
           </p>
           <p>
-            The element, capture and boundary laws the item-63 landing lifted: an
+            The element, capture and boundary laws: an
             <code>Array</code> slot holds the packed group (no header, no RC word per
             element — a 100 000-entry <code>Array[Option[i32]]</code> allocates one object),
             a closure capture packs the member words into the env object's capture span, a
@@ -3079,7 +3079,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>type checker</td>
                   <td>value-type placements</td>
-                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a <code>dyn Trait</code> box, a <code>Map</code>/<code>Set</code> value (an <code>Array</code> element, a <code>Set</code> element and a table key ride the inline-array law and the key walk's member-wise boxing; a closure capture and a method-value receiver pack the member words into the env object's capture span since the item-63 capture law; an enum payload embeds member-wise in the slot's span), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group member-wise; function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
+                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a <code>dyn Trait</code> box, a <code>Map</code>/<code>Set</code> value (an <code>Array</code> element, a <code>Set</code> element and a table key ride the inline-array law and the key walk's member-wise boxing; a closure capture and a method-value receiver pack the member words into the env object's capture span since the capture-span law; an enum payload embeds member-wise in the slot's span), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group member-wise; function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0215</code></th>
@@ -3131,7 +3131,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0223</code></th>
                   <td>type checker</td>
                   <td>inline enums</td>
-                  <td>an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a <code>Map</code> value side (those slots are reference-sized words; an <code>Array</code> slot rides the inline element layout, a <code>Set</code> element rides the key law's member-wise boxing, and a closure capture packs the member words into the env object's capture span — all since the item-63 element law), a <code>dyn Trait</code> box (the box stores one reference), or an export/extern boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group — the variant tag plus the payload words, the wasm multi-value ABI); the boxing alternative — a plain struct holding the value — is named in every message</td>
+                  <td>an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a <code>Map</code> value side (those slots are reference-sized words; an <code>Array</code> slot rides the inline element layout, a <code>Set</code> element rides the key law's member-wise boxing, and a closure capture packs the member words into the env object's capture span — all since the inline element law), a <code>dyn Trait</code> box (the box stores one reference), or an export/extern boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group — the variant tag plus the payload words, the wasm multi-value ABI); the boxing alternative — a plain struct holding the value — is named in every message</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0224</code></th>
@@ -3309,13 +3309,13 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0253</code></th>
                   <td>type checker</td>
                   <td>the handle capability law</td>
-                  <td>a use breaking the opaque handle's capability law (item 80): <code>.clone()</code> over an <code>extern</code> handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a <code>#[export]</code> or <code>pub</code> mark on the declaration (an extern declaration is import-side), an empty or <code>wasi_snapshot_preview1</code> namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members</td>
+                  <td>a use breaking the opaque handle's capability law: <code>.clone()</code> over an <code>extern</code> handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a <code>#[export]</code> or <code>pub</code> mark on the declaration (an extern declaration is import-side), an empty or <code>wasi_snapshot_preview1</code> namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0254</code></th>
                   <td>type checker</td>
                   <td>the extern class member law</td>
-                  <td>a member of an <code>extern "ns" class</code> breaking the member law (item 80): a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without <code>self</code> first (or twice), a static carrying a receiver, a constructor carrying <code>self</code>, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one <code>rho_extern_&lt;ns&gt;</code> import the host binding implements, so the declared shape IS the door's signature</td>
+                  <td>a member of an <code>extern "ns" class</code> breaking the member law: a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without <code>self</code> first (or twice), a static carrying a receiver, a constructor carrying <code>self</code>, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one <code>rho_extern_&lt;ns&gt;</code> import the host binding implements, so the declared shape IS the door's signature</td>
                   </tr>
                 <tr>
                   <th scope="row"><code>E0255</code></th>
@@ -3843,7 +3843,7 @@ fn main() -&gt; i32 {
             cadence the unit states: one host call per poll, the only stop a running kernel
             accepts. <code>onInterrupt(fn)</code> is refused by name on every host today, at the
             call — calling a rho handler back needs the core handler slot (the panic-hook
-            machinery, items 65 and 80); the refusal names the function and the alternative (poll
+            machinery); the refusal names the function and the alternative (poll
             <code>cancelled()</code>, end with <code>exit(code)</code>), leaves no trap record, and
             the instance keeps. Under <code>--wasmtime</code> the refusal comes one step earlier,
             at the spawn, for the same reason the clock refuses there.

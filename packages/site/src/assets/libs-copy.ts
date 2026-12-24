@@ -9,9 +9,8 @@
  * build parses out of the module's own header, which the site tests pin
  * the same way they pin the std index's `std.unit.*` keys.
  *
- * The taglines moved here from STD_COPY when the packages law placed the
- * host bindings and the media libraries in @rho-libs: a std
- * index that no longer lists them cannot keep their copy. A sub-module's
+ * The @rho-libs packages' taglines live here: the std
+ * index does not list them, so their copy lives with their pages. A sub-module's
  * tagline (`lib.tagline.<pkg>/<module>/<sub>`) ships the English text on
  * both sides — the sub-modules have no zh translations yet, and the same
  * law that keeps signatures English keeps an untranslated generated
@@ -112,7 +111,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the item-96 families — the bit-exactness law on each twin's own doc).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness law on each twin's own doc).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":
@@ -124,7 +123,7 @@ export const LIBS_COPY: Copy = {
 
     "libs.deferred.title": "Deferred, recorded with the reason",
     "libs.deferred.lede":
-      "The host APIs and codec shapes named in the roadmap's item 108 that the first release did not take. Each is recorded here with its reason; each returns as its own item when a program asks for it.",
+      "The host APIs and codec shapes the first release did not take. Each is recorded here with its reason; each returns as its own entry when a program asks for it.",
     "libs.deferred.reason.schema-codecs":
       "a schema producing the rho encoder/decoder and the TypeScript types is a code generator, not a library unit — it wants its own design pass.",
     "libs.deferred.reason.web-hosts":
@@ -225,7 +224,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the item-96 families — the bit-exactness law on each twin's own doc).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness law on each twin's own doc).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":
