@@ -160,35 +160,58 @@ pool.
 
 A library built with `rho build --lib` is consumed by bare specifier, with no
 compile step: the plugin recognizes an installed rho package by the `rho`
-field its `package.json` carries (`{ "abi": "1.9", "module": "./geomlib.wasm", "core": { "major": 1, "minor": 0 } }`,
+field its `package.json` carries (`{ "abi": "1.9", "module": "./geomlib.wasm", … }`,
 the artifact set's own marker), reads that prebuilt wasm, and serves it
 through the same glue — so the import keeps its package shape and the
 TypeScript types come from the package's shipped `.d.ts` (the `exports.types`
-condition). A `--lib` package is the DYNAMIC shape: its
-module imports the shared `rho.core` surface, so the loader's options carry
-a core instance — a core provider build's exports object — and the plugin
-generates the dynamic glue (the version refusal and the shared-memory wiring
-inside), reading the numbers from the package's shipped `abi.json`:
+condition). The served shape is the flavor the package ships, stated per
+flavor:
 
-```ts
-import loadGeomlib from "geomlib";
-import loadCore from "./core.mjs"; // a core provider build's exports
+- A **standalone** package (the lib build's default: a static module) ships
+  its entry as the module object — instantiated once at import, the object
+  at the default export, one direct named export per exported member, and
+  the named `load<Name>`/`compile<Name>` beside them. The plugin's served
+  module answers exactly that surface — the same thing a plain Node import
+  of the package answers — in dev and build alike:
 
-const geom = await loadGeomlib({ core: await loadCore() }); // one shared heap
-const strlib = await loadStrlib({ core: await loadCore() }); // a second load, a second heap
-geom.dot({ x: 3, y: 4 }, { x: 5, y: 12 }); // plain values cross exactly as in Node
-```
+  ```ts
+  import geomlib, { scale, loadGeomlib } from "geomlib";
+
+  geomlib.dot(scale({ x: 3, y: 4 }, 2), { x: 5, y: 12 }); // plain values cross exactly as in Node
+  const fresh = await loadGeomlib(); // a fresh validated instance, the named loader's call
+  ```
+
+- A **dynamic-core** package (its module imports the shared `rho.core`
+  surface) ships a callable loader, and the plugin serves the callable
+  loader: a fresh validated instance per call, with the dynamic wiring (the
+  version refusal and the shared-memory law) inside, reading the numbers
+  from the package's shipped `abi.json`. A core passed through the options
+  stays the override:
+
+  ```ts
+  import loadGeomlib from "geomlib";
+  import loadCore from "./core.mjs"; // a core provider build's exports
+
+  const geom = await loadGeomlib({ core: await loadCore() }); // one shared heap
+  const strlib = await loadStrlib({ core: await loadCore() }); // a second load, a second heap
+  geom.dot({ x: 3, y: 4 }, { x: 5, y: 12 });
+  ```
 
 In a `vite build` each package's `.wasm` rides as its own build asset beside
-the chunk; in dev the bytes serve inline. A package whose module declares
-externs needs the same `externs` option a `.rho` import needs.
+the chunk; in dev the bytes serve from the plugin's asset middleware. A
+package whose module declares externs needs the same `externs` option a
+`.rho` import needs.
 
-A package built with `rho build --lib --shared` carries `"shared": true` in
-its marker: its loader's `core` option is optional — a load that omits it
-acquires the default core through `@play-rho/runtime`'s `createCore` (the
-runtime the package declares as a dependency). The plugin reads that marker
-and serves the same auto-core glue in dev and in build; a package without
-the marker keeps the required-core loader.
+A dynamic-core package built with `rho build --lib --shared` carries
+`"shared": true` in its marker: its loader's `core` option is optional — a
+load that omits it acquires the default core through `@play-rho/runtime`'s
+`createCore` (the runtime the package declares as a dependency). The plugin
+reads that marker and serves the same auto-core loader in dev and in build;
+a package without the marker keeps the required-core loader. (Dev answers a
+bare specifier with the package's shipped entry itself — the dependency
+optimizer in the client, SSR externalization in Node — so both flavors
+already answer their shipped shapes there; the plugin's served shape is,
+per flavor, exactly what dev answers.)
 
 ## Notes
 
