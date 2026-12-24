@@ -631,6 +631,9 @@ registry disagree, so the page cannot drift from the probes.
 - `bounds/int-build-read`
 - `bounds/int-edge-step-before-site`
 - `bounds/int-edge-mul2`
+- `bounds/compound-elided-in-range`
+- `bounds/compound-fat-heap-arg-check-fires`
+- `bounds/compound-uncovered-spelling-panics`
 
 ## slice
 
@@ -1351,3 +1354,23 @@ registry disagree, so the page cannot drift from the probes.
 - `cfgt/aliased-use-target-arm`
 - `cfgt/no-arm-refuses-by-name`
 - `cfgt/fallback-closes-the-group`
+
+## dynamic
+
+- `dynamic/get-reads-nested-identity`
+- `dynamic/has-answers-own-keys`
+- `dynamic/index-reads-elements`
+- `dynamic/set-writes-host-object`
+- `dynamic/call-dispatches-method`
+- `dynamic/json-form-show-face`
+- `dynamic/for-walk-streams-iterable`
+- `dynamic/as-leaf-ok-identity`
+- `dynamic/as-leaf-err-phrase`
+- `dynamic/as-leaf-loop-balanced`
+
+## lib
+
+- `lib/shared-loads-without-core`
+- `lib/shared-values-roundtrip`
+- `lib/shared-foreign-core-refused`
+- `lib/shared-two-libs-one-app`

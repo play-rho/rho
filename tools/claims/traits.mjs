@@ -750,6 +750,32 @@ fn main() -> i32 {
   // the site keeps its check and the trap fires with the record naming both.
   ["bounds/int-edge-mul2", 'fn main() -> i32 {\n  let n = 8;\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < 5 {\n    s += a.get(j * 2);\n    j += 1;\n  }\n  return s;\n}\n', "TRAP-OOB", [8, 8]],
 
+  // ---- the counting law's compound condition (the lever's user-facing half) ----
+  // The short-circuit spine `counter < end && REST` carries the same
+  // evidence the simple form does, so its element reads elide. The
+  // user-visible half: the elided loop runs exactly what the checked
+  // spelling runs — the search finds its target at index 2, walks to the
+  // bound on a miss (the proof's own edge — no read at the bound), and
+  // the digit-classifier spine (a scalar-argument call over the read)
+  // stops at the first non-digit. Leak-free: the elision changed nothing.
+  ["bounds/compound-elided-in-range", 'fn find(a: Array[i32], t: i32) -> i32 {\n  let n = a.len();\n  let mut i = 0;\n  while i < n && a.get(i) != t {\n    i += 1;\n  }\n  i\n}\nfn classify(c: i32, radix: i32) -> i32 {\n  if c >= 48 && c < 48 + radix {\n    c - 48\n  } else {\n    -1\n  }\n}\nfn digitRun(cs: Array[i32]) -> i32 {\n  let n = cs.len();\n  let mut i = 0;\n  while i < n && classify(cs.get(i), 10) >= 0 {\n    i += 1;\n  }\n  i\n}\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(7);\n  a.push(8);\n  a.push(9);\n  let at = find(a, 9);\n  let missing = find(a, 42);\n  let mut cs: Array[i32] = Array.new();\n  cs.push(53);\n  cs.push(51);\n  cs.push(75);\n  cs.push(57);\n  let digits = digitRun(cs);\n  if at != 2 { return 1; }\n  if missing != 3 { return 2; }\n  if digits != 2 { return 3; }\n  0\n}\n', "", 0],
+  // The refusal keeps the check, user-visibly: the condition calls a fat
+  // function (39 churn rounds — past the inline budget, so the call this
+  // clause prices is real) WITH the array as an argument, so the compound
+  // proof refuses the loop — a callee could reach the array through any
+  // chain the pass does not track. This callee pops one element per call,
+  // so the bound the proof saw is stale from the first iteration on: the
+  // second body read runs at index 1 into a zero-length array, and the
+  // kept check fires. A lever that elided here would read freed storage
+  // silently — the probe reds instead.
+  ["bounds/compound-fat-heap-arg-check-fires", 'fn shrinkProbe(mut xs: Array[i32], seed: i32) -> i32 {\n  let mut acc = seed;\n  acc = acc * 3 + 1 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 2 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 3 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 4 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 5 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 6 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 7 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 8 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 9 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 10 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 11 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 12 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 13 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 14 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 15 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 16 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 17 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 18 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 19 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 20 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 21 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 22 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 23 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 24 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 25 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 26 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 27 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 28 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 29 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 30 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 31 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 32 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 33 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 34 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 35 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 36 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 37 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 38 - acc / 7 + (acc % 97);\n  acc = acc * 3 + 39 - acc / 7 + (acc % 97);\n  xs.pop();\n  if acc >= 0 {\n    return 1;\n  }\n  0\n}\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(10);\n  a.push(20);\n  let n = a.len();\n  let mut s = 0;\n  let mut i = 0;\n  while i < n && shrinkProbe(a, i) >= 0 {\n    s += a.get(i);\n    i += 1;\n  }\n  s\n}\n', "TRAP-OOB", [1, 0]],
+  // The panic fires on an out-of-range path the compound shape does NOT
+  // cover: the `<=` spelling is no `counter < end` proof, so the loop's
+  // reads keep their checks — walking to the bound's end and reading AT
+  // the length (the walk a miss drives past the last element) is caught,
+  // with the record naming index == length.
+  ["bounds/compound-uncovered-spelling-panics", 'fn firstMiss(a: Array[i32]) -> i32 {\n  let n = a.len();\n  let mut i = 0;\n  while i <= n && a.get(i) != 42 {\n    i += 1;\n  }\n  i\n}\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  firstMiss(a)\n}\n', "TRAP-OOB", [2, 2]],
+
   // ---- std second batch: laws the new units are built on ----
   // The return-struct mutation pattern (deque/pqueue/bitset): a struct
   // field of Array aliases one backing array, so a helper that mutates via
