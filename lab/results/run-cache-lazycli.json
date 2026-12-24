@@ -1,0 +1,127 @@
+{
+ "date": "2026-12-24",
+ "lever": "optsurvey-2026-12-24 finding 3: rho run compiled fresh every invocation (project and file mode) while .rho-cache/ served the build paths; a plain run now rides rhoCachedProjectCompile under the build paths' own key law (mode 'run' in the key), the routing landed at 94872c200 and this lane verified it, extended its pins and recorded the measurement",
+ "base": "the compile-fresh-every-run shape, measured in-binary as `rho run --no-cache` (a fresh compile with no cache read or write — exactly the pre-cache run's work shape; the pre-94872c200 spelling differs only in not having the flag), at this tree (46ca66a88 + the lane's pins)",
+ "post": "the warm hit at the same tree: `rho run` with the unchanged tree's entry present",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "Apple M4 Pro (darwin arm64)",
+  "load_note": "Parallel agent lanes share this machine (~10 concurrent), so every wall here is inflated and the load varies between rounds. Only the ratios and the interleaved shape are the verdict, never an absolute wall; the deterministic hit evidence is the verbose channel, recorded from the timed runs themselves.",
+  "loadavg_1m_samples": [
+   25.49169921875,
+   25.49169921875,
+   25.49169921875,
+   24.2509765625,
+   24.2509765625,
+   24.791015625,
+   24.791015625,
+   24.791015625,
+   24.9677734375
+  ],
+  "loadavg_1m_median": 24.791015625
+ },
+ "method": "Interleaved spawnSync legs over the real showcase fixture showcase/mathpaper/main.rho (file mode, no manifest above; the import closure carries glyphs/layout/parse/render and the std units arrays/fmt/math/text), 9 rounds, the first leg rotating per round (before<cold<warm; cold<warm<before; warm<before<cold). before = --no-cache (fresh compile, no cache interaction), cold = .rho-cache removed then a run (miss plus entry write), warm = the entry present (hit). Every leg runs --verbose so the timed run itself names its shape on stderr; a leg whose shape contradicts its leg (a warm leg naming a compile, a before leg naming a hit) aborts the driver. Identity: every leg's stdout must hash identically across the session and every exit must be 0. One unrecorded warm-up run creates the entry the first warm leg may hit. Ratios are medians of the wall arrays; the CLI's own verbose ms (the compile-or-serve line's clock, excluding the node spawn and CLI bootstrap) is recorded beside each wall.",
+ "fixture": "showcase/mathpaper/main.rho",
+ "rounds": 9,
+ "evidence": {
+  "warm_legs_naming_a_hit": 9,
+  "cold_legs_naming_a_compile": 9,
+  "before_legs_naming_a_compile": 9,
+  "stdout_hashes_seen": [
+   "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+  ],
+  "stdout_identical_across_all_legs": true
+ },
+ "wall_ms": {
+  "before": [
+   789.203959,
+   784.575167,
+   775.8112920000003,
+   804.6982909999997,
+   834.528875,
+   815.2196669999994,
+   746.4055420000004,
+   747.8479169999991,
+   749.6555419999986
+  ],
+  "cold": [
+   794.9132499999998,
+   803.6914580000002,
+   813.0935,
+   911.1906250000002,
+   837.395708,
+   766.0729579999988,
+   750.4682499999999,
+   741.4694999999992,
+   1046.7916669999977
+  ],
+  "warm": [
+   289.458208,
+   278.93245899999965,
+   284.45995799999946,
+   303.84991700000137,
+   296.683583,
+   299.69837499999994,
+   268.133917000001,
+   266.9153750000005,
+   267.96587499999987
+  ]
+ },
+ "wall_medians": {
+  "before": 784.575167,
+  "cold": 803.6914580000002,
+  "warm": 284.45995799999946
+ },
+ "wall_mins": {
+  "before": 746.4055420000004,
+  "cold": 741.4694999999992,
+  "warm": 266.9153750000005
+ },
+ "cli_verbose_ms": {
+  "before": [
+   505,
+   497,
+   482,
+   510,
+   529,
+   517,
+   471,
+   475,
+   476
+  ],
+  "cold": [
+   506,
+   515,
+   513,
+   606,
+   539,
+   483,
+   480,
+   473,
+   691
+  ],
+  "warm": [
+   1,
+   2,
+   2,
+   1,
+   1,
+   1,
+   1,
+   1,
+   2
+  ]
+ },
+ "cli_verbose_medians": {
+  "before_compiled": 497,
+  "cold_compiled": 513,
+  "warm_served": 1
+ },
+ "ratios": {
+  "warm_over_before_median": 0.36256558958868945,
+  "warm_over_cold_median": 0.3539417461371095,
+  "warm_over_before_min": 0.3576010090771812,
+  "cold_over_before_median": 1.0243651491967247
+ },
+ "validity": "Every leg asserted its own shape on the verbose channel (warm=served, cold/before=compiled) and every leg's stdout hashed identically, so the sides differ only in where the bytes came from. The before leg is the old behavior's work shape in the same binary; the cold leg pays the entry write the old shape never paid, so warm/cold slightly understates the lever. The machine was loaded throughout: treat the ratios as the honest number and every absolute ms as inflated."
+}

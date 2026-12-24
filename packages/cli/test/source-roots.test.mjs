@@ -254,4 +254,25 @@ describe("the dependency graph a manifest-less file resolves", () => {
       assert.equal(still.status, 1);
       assert.match(still.stderr, /routes only through \[dependencies\]/);
     }));
+
+  it("an installed tree does not answer a manifest-less file: the graph resolves no dependency", () =>
+    inScratch((dir) => {
+      // The install a manifest project would route through sits right there
+      // — and the single-file compile walks none of it. A manifest-less
+      // file's scope carries no dependency table (the builtin std and libs
+      // are the host's, not a graph), so the import refuses with the same
+      // rho.toml cure it gets over an empty directory.
+      put(dir, "node_modules/geom/vec.rho", "pub fn three() -> i32 { return 3; }\n");
+      put(
+        dir,
+        "main.rho",
+        ['import "geom/vec";', "", "fn main() -> i32 {", "  println(vec.three());", "  0", "}", ""].join("\n"),
+      );
+      const run = rhoIn(dir, "run", "main.rho");
+      assert.equal(run.status, 1);
+      assert.equal(
+        run.stderr.split("\n")[0],
+        "main.rho:1:1: error[E0211]: cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — add 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path) to rho.toml's [dependencies]",
+      );
+    }));
 });

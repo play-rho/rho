@@ -25,6 +25,8 @@ import { bridgeValType, hostFunctionBridge } from "./hostbridge.js";
 import { missingWasmFeatures, wasmFeatureProbe } from "./features.js";
 import { wasiTierForFunction } from "./capabilities.js";
 import { TRAP_RECORD_ADDR } from "./ir.js";
+import type { Diagnostic } from "./span.js";
+import type { ProjectModuleInfo } from "./project.js";
 
 /**
  * The ABI version constants this host implements — `RHO_ABI_MAJOR`/
@@ -1059,4 +1061,82 @@ function bindOptionalExterns(
       );
     }
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// The light host face: everything a host needs to RUN and inspect compiled
+// modules — the ABI and declarations readers, the per-module diagnostic
+// location, the host device groups and their replay/transcript parsers, the
+// link-table builders and the ABI json/WIT writers — re-exported beside this
+// module's own instantiate/trap machinery so a host that never compiles can
+// take all of it from one entry (`@play-rho/compiler/host`) without loading
+// the pipeline (parser, checker, passes, emitter — the main entry's graph,
+// tens of milliseconds where this face is single-digit). The re-exports sit
+// at the file's end: every source here is a leaf or a light cluster, and a
+// re-export-triggered evaluation of this module is over before the cycle
+// back through process.js can touch a binding.
+// ---------------------------------------------------------------------------
+
+export {
+  ABI_VALUE_KIND_CODES,
+  RHO_ARRAY_TS_TYPES,
+  RHO_SCALAR_TS_TYPES,
+  isArrayValue,
+  invokeSlotWidth,
+  isCollectionValue,
+  isObjectValue,
+  readRhoAbi,
+  rhoValueTsType,
+} from "./abi.js";
+export { wasmFeatureProbe } from "./features.js";
+export { RHO_CORE_MODULE, CORE_VERSION_EXPORT } from "./wasm/emit/dynamiccore.js";
+export { OPTIONAL_TABLE_EXPORT } from "./wasm/emit/exportsurface.js";
+export { offsetToLineCol, formatDiagnostic } from "./span.js";
+export { rhoTsPrefix, rhoTsNames, tsParamName, walkDeclarableMethods, generateDeclarations, TS_IDENTIFIER, TS_RESERVED } from "./dts.js";
+export { generateAbiJson } from "./abijson.js";
+export { generateWit } from "./wit.js";
+export { linkImportModule, pruneLinkedModule, registerLinkTypes } from "./link.js";
+export { RHO_ENV_NAMESPACE, rhoEnvGroupFor } from "./env.js";
+export { INTERRUPT_REFUSAL_MESSAGE, RHO_PROCESS_NAMESPACE, rhoProcessGroupFor } from "./process.js";
+export { RHO_CANVAS_NAMESPACE, rhoCanvasGroupFor } from "./canvas.js";
+export { RHO_MIDI_NAMESPACE, parseMidiTranscript, replayDeviceMakerForMidi, rhoMidiGroupFor } from "./midi.js";
+export { RHO_SERIAL_NAMESPACE, parseSerialTranscript, replayDeviceMaker, rhoSerialGroupFor } from "./serial.js";
+export { RHO_WEBAUDIO_NAMESPACE, rhoWebAudioGroupFor } from "./webaudio.js";
+export { RHO_WEBCODECS_NAMESPACE, parseWebcodecsTranscript, replayEncoderMaker, rhoWebcodecsGroupFor } from "./webcodecs.js";
+export { RHO_WEBGL_NAMESPACE, parseWebglTranscript, replayContextMaker, rhoWebglGroupFor } from "./webgl.js";
+export { RHO_WEBGPU_NAMESPACE, parseWebgpuTranscript, replayDeviceMakerForWebgpu, rhoWebgpuGroupFor } from "./webgpu.js";
+
+/**
+ * The module a composite-source offset lands in: the last loaded module
+ * whose base precedes the offset (modules arrive in load order, root
+ * first). The resolver report rendering, the test coverage map and the
+ * trap/coverage locators all read offsets through it.
+ */
+export function moduleAtOffset(modules: ProjectModuleInfo[], offset: number): ProjectModuleInfo {
+  let found = modules[0]!;
+  for (const info of modules) {
+    if (offset >= info.base) found = info;
+    else break;
+  }
+  return found;
+}
+
+/**
+ * The module a diagnostic belongs to, and the diagnostic rewritten into that
+ * file's own coordinates (root-file diagnostics keep their offsets, since the
+ * root sits at composite offset 0). Callers format with
+ * `formatDiagnostic(module.source, local, module.path)` to get true per-file
+ * line/column numbers and snippets.
+ */
+export function locateDiagnostic(
+  diag: Diagnostic,
+  modules: ProjectModuleInfo[],
+): { module: ProjectModuleInfo; local: Diagnostic } {
+  const module = moduleAtOffset(modules, diag.start);
+  const local =
+    module.base === 0
+      ? diag
+      : { ...diag, start: diag.start - module.base, end: diag.end - module.base };
+  return { module, local };
 }

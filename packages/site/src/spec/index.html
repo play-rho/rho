@@ -2416,6 +2416,22 @@ fn main() -> i32 {
               playground compiles a single source string, so multi-file programs are a CLI and LSP
               feature.
             </li>
+            <li>
+              A host that re-resolves the same import closure on every reload — the language
+              server on each keystroke — can hand the project driver a
+              <strong>parsed-module supply</strong> (<code>ProjectOptions.parsedModules</code>): a
+              bounded cache of units' parse results, consulted before the loader parses and
+              refilled by the loader's own fresh parses. A unit whose text has not moved enters
+              its next check pre-parsed — spans, doc runs and parse diagnostics exactly as a fresh
+              parse produces them — while the moved unit parses fresh, exactly as before. The
+              loader validates every entry against the exact text it serves and the build's own
+              cfg vocabulary, so a file that moved (mtime, size, one edited byte) invalidates
+              exactly itself, a manifest that changes the declared names re-parses the units, and
+              a stale entry can cost a fresh parse, never a wrong one. The option is plain data
+              and two callbacks — no Node anywhere — and the loader never writes through to a
+              supplied entry: every consumed AST enters the run as a structural copy, so one host
+              cache can serve many compiles. Absent, nothing changes: every file parses fresh.
+            </li>
           </ul>
 
           <h3 id="unit-features">Project features: the optional surface</h3>

@@ -41,7 +41,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Dirent } from "node:fs";
 import path from "node:path";
 
-import { CORE_BUILTINS_ENTRY, CORE_RAW_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler";
+// The cache's bootstrap scalars ride the compiler's light constants entry:
+// keying a cache must never load the compile pipeline itself.
+import { CORE_BUILTINS_ENTRY, CORE_RAW_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler/constants";
 import type { EmitOptions, ProjectModuleInfo } from "@play-rho/compiler";
 
 /** The cache directory's name, created beside a manifest or a source file. */
@@ -280,14 +282,14 @@ export interface RhoCachedCompileOptions {
 }
 
 /**
- * Compile a `.rho` project through the shared cache: a hit answers the
- * stored bytes plus the re-read input list, a miss runs the caller's
- * compile and records the entry. Never throws for cache reasons — a
- * corrupt, truncated or racing entry is a miss — and never caches a
- * failure: a compile that answers no wasm comes back as `{ ok: false }`,
- * its diagnostics untouched for the caller's own refusal shape.
+ * The hit-or-null probe the lazy hosts use: a caller that only wants the
+ * pipeline loaded on an actual miss asks this first, and reaches
+ * `rhoCachedProjectCompile` (whose miss arm compiles) only when it answers
+ * null. The identity checks are the compile path's own — the same key, the
+ * same closure re-hash, the same sourcemap downgrade — so a probe miss is
+ * exactly the compile arm's miss.
  */
-export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCacheResult {
+export function rhoCacheLookup(options: Omit<RhoCachedCompileOptions, "compile">): RhoCacheResult | null {
   const key = cacheKey(options);
   const dir = rhoCacheDir(options.file, options.manifestPath, options.cacheDir);
   const hit = readHit(dir, key);
@@ -297,11 +299,29 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
     // key, or a cache written before the map rode the entry) is not the
     // build the request asked for — it downgrades to a miss and recompiles.
     if (options.build?.sourcemap === undefined || hit.sourceMap !== undefined) {
-      rhoCacheStats.hits++;
       return hit;
     }
   }
+  return null;
+}
+
+/**
+ * Compile a `.rho` project through the shared cache: a hit answers the
+ * stored bytes plus the re-read input list, a miss runs the caller's
+ * compile and records the entry. Never throws for cache reasons — a
+ * corrupt, truncated or racing entry is a miss — and never caches a
+ * failure: a compile that answers no wasm comes back as `{ ok: false }`,
+ * its diagnostics untouched for the caller's own refusal shape.
+ */
+export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCacheResult {
+  const hit = rhoCacheLookup(options);
+  if (hit !== null) {
+    rhoCacheStats.hits++;
+    return hit;
+  }
   rhoCacheStats.misses++;
+  const key = cacheKey(options);
+  const dir = rhoCacheDir(options.file, options.manifestPath, options.cacheDir);
   const project = options.compile();
   if (!project.ok || project.wasm === undefined) {
     return { ok: false };
@@ -377,7 +397,7 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
  * disc): the emitted adapter and world bytes changed under the standing
  * pair, so a pre-fix component build must not answer a fixed one.
  */
-function cacheKey(options: RhoCachedCompileOptions): string {
+function cacheKey(options: Omit<RhoCachedCompileOptions, "compile">): string {
   return sha256(
     stableStringify({
       v: 6,

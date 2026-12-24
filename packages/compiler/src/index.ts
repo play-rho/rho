@@ -73,6 +73,8 @@ import {
   buildProject,
   isUnderAny,
   locateDiagnostic,
+  ParsedModuleCache,
+  ParsedModuleEntry,
   ProjectCheck,
   ProjectDependency,
   ProjectImportInfo,
@@ -143,6 +145,8 @@ export type {
   LocatedSource,
   ResolvedModule,
   ResolvedModuleFile,
+  ParsedModuleCache,
+  ParsedModuleEntry,
 };
 export { locateDiagnostic, unitImportHints };
 export { sha256Hex, sha256BytesHex } from "./sha256.js";

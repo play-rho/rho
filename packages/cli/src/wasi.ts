@@ -54,7 +54,7 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { RhoExit, RhoOOM } from "@play-rho/compiler";
+import { RhoExit, RhoOOM } from "@play-rho/compiler/host";
 import type { WasiRead } from "@play-rho/compiler";
 
 /**

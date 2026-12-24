@@ -1,0 +1,547 @@
+{
+ "date": "2026-12-24",
+ "lever": "optsurvey-2026-12-24 finding #1 (HIGH): every rho invocation paid the compiler-module load (measured 52-90 ms in-process) even on cache hits, because cli.ts and the modules it imports took @play-rho/compiler's whole pipeline as a static value import. The lever: a light constants entry (@play-rho/compiler/constants), a light run/instantiate face (@play-rho/compiler/host), light-subpath imports in the CLI's bootstrap modules (cache/manifest/help/reporters/wasi/glue/report), doc.js/watch.js loaded only on their arms, and the pipeline itself taken through a lazy import() on the paths that actually compile \u2014 the build/check/fmt/lint/doc/bench/package arms, a cache miss (probe-first rhoCacheLookup beside rhoCachedProjectCompile), a run's bypassing shapes and its trap report. rho --version, --help, --explain, the warm cache arms and every error/usage path stay off the pipeline entirely; the `rho test` worker lane inherits the shape through cli.js.",
+ "base": "the pre-change binaries, snapshotted at this lane's base (master fb9249fd3) into the before root and resolved through a shadow node_modules, measured in the same session as the post-change binaries",
+ "post": "the live worktree's built dist (lane-perfcli)",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "Apple M4 Pro (darwin arm64)",
+  "load_note": "Parallel agent lanes share this machine, so every wall here is inflated and the load varies between rounds; only the ratios and the interleaved shape are the verdict, never an absolute wall. THIS recorded session rode a compile storm on the shared machine (per-round 1-minute load average 104-111, median 111) \u2014 its medians are the storm's, recorded for the shape and the identity evidence. An earlier full session of the same driver, same binaries, at a quiet band for this machine (1-minute load ~16, the repo's documented working-load regime) measured version wall median 202 -> 151 ms (75%) and warm run wall median 320 -> 270 ms (85%), with the same behavior battery green and run stdout identical; the in-process barrel import measured 58.4 -> 52.5 ms (the pipeline entry itself does not get cheaper \u2014 the point is the CLI stops loading it on light paths), the new light entries 3.3 ms (/constants) and 7.7 ms (/host).",
+  "loadavg_1m_samples": [
+   111.080078125,
+   111.080078125,
+   111.080078125,
+   111.7138671875,
+   111.7138671875,
+   108.212890625,
+   108.212890625,
+   108.212890625,
+   104.35205078125
+  ],
+  "loadavg_1m_median": 111.080078125
+ },
+ "method": "Two complete binaries interleaved per round with a rotating first side, 9 rounds. version = `rho --version` wall (pure bootstrap); run = warm `rho run showcase/mathpaper/main.rho` wall (the cache-hit path; the key law is unchanged by the lever so one entry serves both sides); import = a fresh node process importing @play-rho/compiler and stopping, per side, plus the new light entries on the after side. Before the timed rounds, a behavior battery compares both binaries on light commands (--version/--help/help/--explain), the warm and cold run, and check/fmt/build-shapes/dts/doc/test over a scratch project; any stdout/stderr/exit difference (timing digits normalized) aborts the driver. Ratios are medians of the wall arrays.",
+ "fixture": "showcase/mathpaper/main.rho",
+ "rounds": 9,
+ "behavior_identity": {
+  "commands": [
+   {
+    "name": "--version",
+    "exit": 0,
+    "behaviorHash": "c827b2eecebb5ea563ccb0a8127ed57b3ab6172621a14e443d89d9815067f01d"
+   },
+   {
+    "name": "--help",
+    "exit": 0,
+    "behaviorHash": "9ee0f6292b919cf8200e73f4d8541779f5fb3a8a487a2da96ce194cebf9eaf7a"
+   },
+   {
+    "name": "help build",
+    "exit": 0,
+    "behaviorHash": "353ab024eddf527cfb47663e861c020e30ccbf4b7d0bc190bff1fa30667d2ff7"
+   },
+   {
+    "name": "help run",
+    "exit": 0,
+    "behaviorHash": "10261d2b93e39e38c5f2e7d2aaacf5fe494e27fdfb2ecde5ecf40d40065cc03c"
+   },
+   {
+    "name": "--explain W013",
+    "exit": 2,
+    "behaviorHash": "512ff86cddf772fa24613d5facb1f04d2c9b8ff0724eee119cba4d91522b2ad9"
+   },
+   {
+    "name": "run --verbose /Users/ning/Developer/play-rho/worktrees/perfcli/showcase/mathpaper/main.rho",
+    "exit": 0,
+    "behaviorHash": "1eae3123ed8dbc0bf536656d0b9601b3ec8b18e5200945c3d1fcb66e262b3d69"
+   },
+   {
+    "name": "run --no-cache /Users/ning/Developer/play-rho/worktrees/perfcli/showcase/mathpaper/main.rho",
+    "exit": 0,
+    "behaviorHash": "ce73b2c74688af7870407ac3480c7ea11caf7df8da36548b7b52c1542893bc94"
+   },
+   {
+    "name": "run --verbose --no-cache /Users/ning/Developer/play-rho/worktrees/perfcli/showcase/mathpaper/main.rho",
+    "exit": 0,
+    "behaviorHash": "e78ccee183add1fdf854ebbffb02fc044c407b9a80f4a2f36db63da2cfa9b532"
+   },
+   {
+    "name": "check",
+    "exit": 0,
+    "behaviorHash": "5bbdeecc8ed63574005eb3217536624e85d98e7cb292b9be6ce4fe84443e03cb"
+   },
+   {
+    "name": "doc",
+    "exit": 0,
+    "behaviorHash": "1eeca55fe9f8ab59a28f78bc2d7a9e3aa71782a69039afdf77a77e18eb40257a"
+   },
+   {
+    "name": "dts",
+    "exit": 0,
+    "behaviorHash": "d2289558b64e85af984234c46244f6dadc61fdb38e833dc67d45563edae918a9"
+   },
+   {
+    "name": "test",
+    "exit": 1,
+    "behaviorHash": "cb5b394de72289467d154faa0846c356f847f01ef06869c0c1595513909139e4"
+   },
+   {
+    "name": "build",
+    "exit": 0,
+    "behaviorHash": "4aede3056c7bd4f9953e808e03995eda5925d0d66fbf85c3fa31095b36b19797"
+   }
+  ],
+  "run_stdout_hashes_seen": [
+   "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+  ],
+  "run_stdout_identical_across_all_sides_and_rounds": true
+ },
+ "wall_ms": {
+  "beforeVersion": [
+   354.01345799999945,
+   369.49958400000105,
+   330.6646249999976,
+   367.4249170000003,
+   339.9634589999987,
+   345.6965409999975,
+   250.9967089999991,
+   330.2895830000016,
+   294.1150830000006
+  ],
+  "afterVersion": [
+   234.30533400000058,
+   199.12758399999802,
+   202.58812500000204,
+   288.33879199999865,
+   208.16637499999706,
+   293.97637499999837,
+   193.1128749999989,
+   224.74487500000032,
+   205.79650000000038
+  ],
+  "beforeRun": [
+   398.31833299999926,
+   429.47162500000195,
+   571.5199159999975,
+   437.31866699999955,
+   410.3002919999999,
+   424.9909590000025,
+   386.33645799999795,
+   439.5685420000009,
+   441.1070839999993
+  ],
+  "afterRun": [
+   387.10741699999926,
+   384.57358300000124,
+   355.76145899999756,
+   451.81912499999817,
+   343.2528749999983,
+   435.2809589999997,
+   336.96637499999997,
+   414.97299999999814,
+   354.5493749999987
+  ]
+ },
+ "wall_medians": {
+  "before_version": 339.9634589999987,
+  "after_version": 208.16637499999706,
+  "before_run_warm": 429.47162500000195,
+  "after_run_warm": 384.57358300000124
+ },
+ "wall_mins": {
+  "before_version": 250.9967089999991,
+  "after_version": 193.1128749999989,
+  "before_run_warm": 386.33645799999795,
+  "after_run_warm": 336.96637499999997
+ },
+ "ratios": {
+  "version_after_over_before_median": 0.6123198522932957,
+  "run_warm_after_over_before_median": 0.8954574891880214
+ },
+ "import_ms_median": {
+  "@play-rho/compiler (before)": 94.7,
+  "@play-rho/compiler (after)": 79.5,
+  "@play-rho/compiler/constants (after)": 4.6,
+  "@play-rho/compiler/host (after)": 10.9
+ },
+ "import_ms_samples": [
+  {
+   "before": {
+    "@play-rho/compiler": 117.1
+   },
+   "after": {
+    "@play-rho/compiler": 69
+   },
+   "afterConstants": 4,
+   "afterHost": 10.7
+  },
+  {
+   "after": {
+    "@play-rho/compiler": 101.5
+   },
+   "before": {
+    "@play-rho/compiler": 108.1
+   },
+   "afterConstants": 6.2,
+   "afterHost": 9.9
+  },
+  {
+   "before": {
+    "@play-rho/compiler": 93.4
+   },
+   "after": {
+    "@play-rho/compiler": 78.9
+   },
+   "afterConstants": 4.7,
+   "afterHost": 13.4
+  },
+  {
+   "after": {
+    "@play-rho/compiler": 79.5
+   },
+   "before": {
+    "@play-rho/compiler": 107.9
+   },
+   "afterConstants": 4.8,
+   "afterHost": 11.8
+  },
+  {
+   "before": {
+    "@play-rho/compiler": 95.5
+   },
+   "after": {
+    "@play-rho/compiler": 85.4
+   },
+   "afterConstants": 4.6,
+   "afterHost": 9.9
+  },
+  {
+   "after": {
+    "@play-rho/compiler": 68.7
+   },
+   "before": {
+    "@play-rho/compiler": 82.1
+   },
+   "afterConstants": 3.7,
+   "afterHost": 10.9
+  },
+  {
+   "before": {
+    "@play-rho/compiler": 89.2
+   },
+   "after": {
+    "@play-rho/compiler": 77.3
+   },
+   "afterConstants": 3.6,
+   "afterHost": 13.9
+  },
+  {
+   "after": {
+    "@play-rho/compiler": 83.3
+   },
+   "before": {
+    "@play-rho/compiler": 94.7
+   },
+   "afterConstants": 4.6,
+   "afterHost": 12.7
+  },
+  {
+   "before": {
+    "@play-rho/compiler": 83.1
+   },
+   "after": {
+    "@play-rho/compiler": 80.2
+   },
+   "afterConstants": 4,
+   "afterHost": 10.8
+  }
+ ],
+ "rounds_detail": [
+  {
+   "round": 0,
+   "order": [
+    "before",
+    "after"
+   ],
+   "legs": {
+    "before": {
+     "versionWallMs": 354.01345799999945,
+     "runWallMs": 398.31833299999926,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "after": {
+     "versionWallMs": 234.30533400000058,
+     "runWallMs": 387.10741699999926,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "before": {
+     "@play-rho/compiler": 117.1
+    },
+    "after": {
+     "@play-rho/compiler": 69
+    },
+    "afterConstants": 4,
+    "afterHost": 10.7
+   },
+   "loadavg1m": 111.080078125
+  },
+  {
+   "round": 1,
+   "order": [
+    "after",
+    "before"
+   ],
+   "legs": {
+    "after": {
+     "versionWallMs": 199.12758399999802,
+     "runWallMs": 384.57358300000124,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "before": {
+     "versionWallMs": 369.49958400000105,
+     "runWallMs": 429.47162500000195,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "after": {
+     "@play-rho/compiler": 101.5
+    },
+    "before": {
+     "@play-rho/compiler": 108.1
+    },
+    "afterConstants": 6.2,
+    "afterHost": 9.9
+   },
+   "loadavg1m": 111.080078125
+  },
+  {
+   "round": 2,
+   "order": [
+    "before",
+    "after"
+   ],
+   "legs": {
+    "before": {
+     "versionWallMs": 330.6646249999976,
+     "runWallMs": 571.5199159999975,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "after": {
+     "versionWallMs": 202.58812500000204,
+     "runWallMs": 355.76145899999756,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "before": {
+     "@play-rho/compiler": 93.4
+    },
+    "after": {
+     "@play-rho/compiler": 78.9
+    },
+    "afterConstants": 4.7,
+    "afterHost": 13.4
+   },
+   "loadavg1m": 111.080078125
+  },
+  {
+   "round": 3,
+   "order": [
+    "after",
+    "before"
+   ],
+   "legs": {
+    "after": {
+     "versionWallMs": 288.33879199999865,
+     "runWallMs": 451.81912499999817,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "before": {
+     "versionWallMs": 367.4249170000003,
+     "runWallMs": 437.31866699999955,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "after": {
+     "@play-rho/compiler": 79.5
+    },
+    "before": {
+     "@play-rho/compiler": 107.9
+    },
+    "afterConstants": 4.8,
+    "afterHost": 11.8
+   },
+   "loadavg1m": 111.7138671875
+  },
+  {
+   "round": 4,
+   "order": [
+    "before",
+    "after"
+   ],
+   "legs": {
+    "before": {
+     "versionWallMs": 339.9634589999987,
+     "runWallMs": 410.3002919999999,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "after": {
+     "versionWallMs": 208.16637499999706,
+     "runWallMs": 343.2528749999983,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "before": {
+     "@play-rho/compiler": 95.5
+    },
+    "after": {
+     "@play-rho/compiler": 85.4
+    },
+    "afterConstants": 4.6,
+    "afterHost": 9.9
+   },
+   "loadavg1m": 111.7138671875
+  },
+  {
+   "round": 5,
+   "order": [
+    "after",
+    "before"
+   ],
+   "legs": {
+    "after": {
+     "versionWallMs": 293.97637499999837,
+     "runWallMs": 435.2809589999997,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "before": {
+     "versionWallMs": 345.6965409999975,
+     "runWallMs": 424.9909590000025,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "after": {
+     "@play-rho/compiler": 68.7
+    },
+    "before": {
+     "@play-rho/compiler": 82.1
+    },
+    "afterConstants": 3.7,
+    "afterHost": 10.9
+   },
+   "loadavg1m": 108.212890625
+  },
+  {
+   "round": 6,
+   "order": [
+    "before",
+    "after"
+   ],
+   "legs": {
+    "before": {
+     "versionWallMs": 250.9967089999991,
+     "runWallMs": 386.33645799999795,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "after": {
+     "versionWallMs": 193.1128749999989,
+     "runWallMs": 336.96637499999997,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "before": {
+     "@play-rho/compiler": 89.2
+    },
+    "after": {
+     "@play-rho/compiler": 77.3
+    },
+    "afterConstants": 3.6,
+    "afterHost": 13.9
+   },
+   "loadavg1m": 108.212890625
+  },
+  {
+   "round": 7,
+   "order": [
+    "after",
+    "before"
+   ],
+   "legs": {
+    "after": {
+     "versionWallMs": 224.74487500000032,
+     "runWallMs": 414.97299999999814,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "before": {
+     "versionWallMs": 330.2895830000016,
+     "runWallMs": 439.5685420000009,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "after": {
+     "@play-rho/compiler": 83.3
+    },
+    "before": {
+     "@play-rho/compiler": 94.7
+    },
+    "afterConstants": 4.6,
+    "afterHost": 12.7
+   },
+   "loadavg1m": 108.212890625
+  },
+  {
+   "round": 8,
+   "order": [
+    "before",
+    "after"
+   ],
+   "legs": {
+    "before": {
+     "versionWallMs": 294.1150830000006,
+     "runWallMs": 441.1070839999993,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    },
+    "after": {
+     "versionWallMs": 205.79650000000038,
+     "runWallMs": 354.5493749999987,
+     "runStdoutHash": "a577e93f274504669b11b768b1a476f1a58d000546aef6fdac2843b120bd0196"
+    }
+   },
+   "importMs": {
+    "before": {
+     "@play-rho/compiler": 83.1
+    },
+    "after": {
+     "@play-rho/compiler": 80.2
+    },
+    "afterConstants": 4,
+    "afterHost": 10.8
+   },
+   "loadavg1m": 104.35205078125
+  }
+ ],
+ "worker_lane": {
+  "note": "The `rho test` worker lane inherits the lazy shape through cli.js: test-worker.js statically imports cli.js, so the worker's bootstrap cost is cli.js's own module graph, and the pipeline loads only inside runOneTest's per-file compile. Spot-probed (three fresh node processes per side, interleaved, importing dist/cli.js and exiting; the worker module itself self-exits outside a worker thread, so cli.js is the shared-graph probe):",
+  "before_cli_js_import_ms": [
+   169.2,
+   167.9,
+   168.4
+  ],
+  "after_cli_js_import_ms": [
+   121.2,
+   120.6,
+   120.0
+  ],
+  "median_before_ms": 168.4,
+  "median_after_ms": 120.6,
+  "structural": "no cli dist module holds a static value import of the compiler barrel (doc.js and watch.js do, and are now loaded only by their own arms); the pipeline reaches the graph only through the lazy import() in cli.js and embed.js"
+ }
+}

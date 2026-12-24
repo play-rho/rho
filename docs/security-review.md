@@ -719,8 +719,8 @@ the section's async-imports record naming the `(module, field, ordinal)`
 rows), the future kind (an async fn's heap frame, its state word, parent
 cell and buffered answer), and the exported async fn's Promise face (the
 `rho_async_watch$<ordinal>` plumbing export, the per-ordinal
-`rho_async_done$<ordinal>` imports, the async-exports record). Item 88's
-standing law closes for them here: the boundary fuzz extended to the
+`rho_async_done$<ordinal>` imports, the async-exports record). The
+standing boundary law closes for them here: the boundary fuzz extended to the
 kinds, the delivery laws pinned, the soak and leak oracles green, and —
 this surface being plain imports and exports, no glue flavor and no
 engine feature — the browser re-probe law has nothing new to answer: the

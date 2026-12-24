@@ -38,13 +38,21 @@ import ts from "typescript";
 const ROOT = pathResolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LSP_DIST = join(ROOT, "packages/lsp/dist/src");
 
-// The old leg: HEAD's analysis job, transpiled beside the built module so
-// `./analysis/index.js` and `@play-rho/compiler` resolve exactly as the
-// new leg's do.
+// The old leg's ref: HEAD by default (the committed record was taken when
+// HEAD was the pre-reuse tree), overridable so a retake from a later tree
+// can pin the era explicitly (--old-ref <commit>).
+const OLD_REF = (() => {
+  const flag = process.argv.indexOf("--old-ref");
+  return flag !== -1 && process.argv[flag + 1] !== undefined ? process.argv[flag + 1] : "HEAD";
+})();
+
+// The old leg: the pinned ref's analysis job, transpiled beside the built
+// module so `./analysis/index.js` and `@play-rho/compiler` resolve exactly
+// as the new leg's do.
 const OLD_JOB = join(LSP_DIST, "analysisJob-old.js");
 writeFileSync(
   OLD_JOB,
-  ts.transpileModule(await readFileFromGit("packages/lsp/src/analysisJob.ts"), {
+  ts.transpileModule(await readFileFromGit(`packages/lsp/src/analysisJob.ts`, OLD_REF), {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText,
 );
@@ -54,9 +62,9 @@ process.on("exit", () => {
   } catch {}
 });
 
-async function readFileFromGit(rel) {
+async function readFileFromGit(rel, ref) {
   const { execFileSync } = await import("node:child_process");
-  return execFileSync("git", ["-C", ROOT, "show", `HEAD:${rel}`], { encoding: "utf8" });
+  return execFileSync("git", ["-C", ROOT, "show", `${ref}:${rel}`], { encoding: "utf8" });
 }
 
 const { runAnalysis: runAnalysisOld } = await import(OLD_JOB);

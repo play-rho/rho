@@ -775,6 +775,151 @@ describe("rho npm dependencies ({ npm = ... })", () => {
 });
 
 /**
+ * The transitive walk's route isolation, over fabricated npm installs
+ * (node_modules laid out by hand — the npm leg above owns the real-tarball
+ * shapes): a dependency resolves its own imports against ITS OWN rho.toml —
+ * a route only the root declares does not reach into a transitive package,
+ * each package's dependencies answer through its own Node tree (a nested
+ * install shadows anything above it), and a declared-but-uninstalled
+ * dependency of a transitive package refuses the whole graph at that
+ * package's manifest. The declared table is the walk's whole truth.
+ */
+describe("the transitive walk's route isolation", () => {
+  /**
+   * The root imports both `geom/vec` (its own vendored copy, answers 42) and
+   * `alpha/lib` (the fabricated installed package, re-exporting whatever its
+   * own `geom` route answers). `withGeom` decides whether alpha's own table
+   * declares a geom route vendored under alpha (answering 99 there).
+   */
+  function writeIsolatedTree(dir, withGeom) {
+    put(
+      dir,
+      "rho.toml",
+      [
+        "[package]",
+        'name = "app"',
+        'version = "0.1.0"',
+        "",
+        "[dependencies]",
+        'alpha = { version = "^1.0.0" }',
+        'geom = "vendor/geom"',
+        "",
+        "",
+      ].join("\n"),
+    );
+    put(dir, "src/main.rho", 'import "geom/vec";\nimport "alpha/lib";\n\nfn main() -> i32 {\n  println(vec.three());\n  println(lib.three());\n  0\n}\n');
+    put(dir, "vendor/geom/vec.rho", "pub fn three() -> i32 { return 42; }\n");
+    put(
+      dir,
+      "node_modules/alpha/rho.toml",
+      withGeom
+        ? ['[package]', 'name = "alpha"', 'version = "1.0.0"', 'source = "."', "", "[dependencies]", 'geom = "vendor/geom"', "", ""].join("\n")
+        : '[package]\nname = "alpha"\nversion = "1.0.0"\nsource = "."\n',
+    );
+    put(dir, "node_modules/alpha/lib.rho", 'import "geom/vec";\n\npub fn three() -> i32 { return vec.three(); }\n');
+    if (withGeom) {
+      put(dir, "node_modules/alpha/vendor/geom/vec.rho", "pub fn three() -> i32 { return 99; }\n");
+    }
+  }
+
+  it("a transitive package cannot see the root's routes", () =>
+    inScratch((dir) => {
+      writeIsolatedTree(dir, false);
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      // The E0211 fires at ALPHA's file, under alpha's own scope table: the
+      // root's `geom = "vendor/geom"` is not alpha's route, and the cure is
+      // the one every undeclared route gets — alpha's own rho.toml must
+      // declare it.
+      assert.match(
+        run.stderr.split("\n")[0],
+        /^node_modules[/\\]alpha[/\\]lib\.rho:1:1: error\[E0211\]: cannot resolve import 'geom\/vec'; tried 'geom\/vec\.rho', 'geom\/vec\/mod\.rho': imports resolve against the importing file's directory; 'geom\/\.\.\.' routes only through \[dependencies\] — add 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\) to rho\.toml's \[dependencies\]$/,
+      );
+    }));
+
+  it("each package resolves its own imports against its own rho.toml", () =>
+    inScratch((dir) => {
+      writeIsolatedTree(dir, true);
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, run.stderr);
+      // Two geom routes, two tables, two answers: the root's import resolves
+      // the root's vendored copy; alpha's import resolves the copy alpha
+      // vendored inside itself — the declaring package's tree, not the
+      // root's.
+      assert.equal(run.stdout, "42\n99\n");
+    }));
+
+  /**
+   * The transitive @rho-libs shape: an installed `@rho-libs/graphics` whose
+   * own table declares `binary`, with `withBinary` deciding whether the
+   * binary install sits NESTED inside graphics's own node_modules.
+   */
+  function writeLibsTree(dir, withBinary) {
+    put(
+      dir,
+      "rho.toml",
+      ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", '"@rho-libs/graphics" = { npm = "^0.1.0" }', "", ""].join("\n"),
+    );
+    put(dir, "src/main.rho", 'import "graphics/art";\n\nfn main() -> i32 { println(art.seal()); 0 }\n');
+    const graphics = join(dir, "node_modules", "@rho-libs", "graphics");
+    put(
+      dir,
+      join("node_modules", "@rho-libs", "graphics", "rho.toml"),
+      [
+        "[package]",
+        'name = "@rho-libs/graphics"',
+        'version = "0.1.0"',
+        'source = "src"',
+        "",
+        "[dependencies]",
+        'binary = { package = "@rho-libs/binary", version = "^0.1.0" }',
+        "",
+        "",
+      ].join("\n"),
+    );
+    put(dir, join("node_modules", "@rho-libs", "graphics", "src", "art.rho"), 'import "binary/thing";\n\npub fn seal() -> string { return thing.mark(); }\n');
+    if (withBinary) {
+      put(
+        dir,
+        join("node_modules", "@rho-libs", "graphics", "node_modules", "@rho-libs", "binary", "rho.toml"),
+        '[package]\nname = "@rho-libs/binary"\nversion = "0.1.0"\nsource = "src"\n',
+      );
+      put(
+        dir,
+        join("node_modules", "@rho-libs", "graphics", "node_modules", "@rho-libs", "binary", "src", "thing.rho"),
+        'pub fn mark() -> string { return "nested-binary"; }\n',
+      );
+    }
+    return graphics;
+  }
+
+  it("a transitive @rho-libs package resolves as declared through a nested install", () =>
+    inScratch((dir) => {
+      writeLibsTree(dir, true);
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, run.stderr);
+      // The marker proves which copy answered: graphics's own table routed
+      // `binary` through graphics's OWN Node tree — the nested install —
+      // not through anything the root or the toolchain bundles.
+      assert.equal(run.stdout, "nested-binary\n");
+    }));
+
+  it("a transitive package's declared-but-uninstalled dependency refuses at its own manifest", () =>
+    inScratch((dir) => {
+      writeLibsTree(dir, false);
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      // The walk holds graphics to its whole declared table before any
+      // compile: the missing install is the error, named at graphics's
+      // rho.toml with the same cure a root's missing install gets.
+      assert.match(
+        run.stderr.split("\n")[0],
+        /^error: node_modules[/\\]@rho-libs[/\\]graphics[/\\]rho\.toml: dependency 'binary' \(\{ package = "@rho-libs\/binary", version = "\^0\.1\.0" \}\) is not installed — run 'npm install @rho-libs\/binary' \(rho never fetches; installing is npm's job\)$/,
+      );
+    }));
+});
+
+/**
  * The std node_modules leg: an npm-installed `@play-rho/std` answers
  * `import "std/x";` in preference to the std this CLI package bundles —
  * the pinned-version law, proven where a user would meet it, with a unit

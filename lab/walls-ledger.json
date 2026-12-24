@@ -1408,14 +1408,14 @@
    "record": "wide-drop-strand.json",
    "kind": "census",
    "harness": "lab/optsurvey-wide-drop.mjs",
-   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (818 pages stranded per 20k create+fill+drop on the pre-fix walk, 0 on the flat i32 twin) — there is no wall to re-take, and no leaf key names time (elemsPerArray embeds the letters only); the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
+   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (818 pages stranded per 20k create+fill+drop on the pre-fix walk, 0 on the flat i32 twin) \u2014 there is no wall to re-take, and no leaf key names time (elemsPerArray embeds the letters only); the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
    "note": "the wide-array drop strand: the measured page-delta proof (the fix is cdf861d4e, the disposal walk recycling every array's element buffer by the width its tag names), so a tree carrying it retakes at 0 pages both sides and the probe's shape-did-not-fire verdict line is the fixed walk's correct reading"
   },
   {
    "record": "wide-drop-cure.json",
    "kind": "census",
    "harness": "lab/optsurvey-wide-drop.mjs",
-   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (0 pages grown on the cured walk beside the flat i32 twin, live_objects 0 both sides) — there is no wall to re-take, and no leaf key names time; the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
+   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (0 pages grown on the cured walk beside the flat i32 twin, live_objects 0 both sides) \u2014 there is no wall to re-take, and no leaf key names time; the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
    "note": "the wide-array drop strand's cure record (lane widedrop): the same probe run on the fixed walk (cdf861d4e states each buffer at the width its header tag names), paired with wide-drop-strand.json's pre-fix proof"
   },
   {
@@ -1630,13 +1630,13 @@
      "costs.text_route_us"
     ]
    },
-   "note": "the JSON-shaped host value's boundary costs (the cheaper answer's record): the flat table route and the text route's per-crossing microseconds are walls of its own under keys the substring law never read (direct_table_us, text_route_us — us words, not ms); the two payloads are different shapes by design, so the gap reads as each route's own cost, not a same-payload A/B (the record's costs note says so); taken on a shared machine as the min of 5 interleaved rounds, the quiet re-take precedes quoting absolutes"
+   "note": "the JSON-shaped host value's boundary costs (the cheaper answer's record): the flat table route and the text route's per-crossing microseconds are walls of its own under keys the substring law never read (direct_table_us, text_route_us \u2014 us words, not ms); the two payloads are different shapes by design, so the gap reads as each route's own cost, not a same-payload A/B (the record's costs note says so); taken on a shared machine as the min of 5 interleaved rounds, the quiet re-take precedes quoting absolutes"
   },
   {
    "record": "registry-hash.json",
    "kind": "ab-eras",
-   "reason": "the pair's producing script was session tooling never committed (the base build rode a /tmp git-archive of f26a83e1c, not the worktree recipe), so no retake plan exists; the count channel is a load-independent simulation (2.1M entry checks vs 66.5K slot tests, ratio 31.5) and the wall channel's two windows name their own load in their keys (window1_load1m_20, window2_load1m_54) — loaded-window readings whose 3.2-4.5x ratios are the hygiene lever's evidence; the lever's landed behavior is pinned by packages/compiler/test/link.test.ts's type-registry describe (registration-order identity, wall refusal, forced-collision shapes)",
-   "note": "the core type registry intern's slot-hash cure (801068d8e, lane regcure): both intern bodies simulated over the same region layout on the count channel, the real provider modules of each build timed on the wall channel — a chain maxing the registry saves ~1-2 ms against a documented refusal no real chain reaches"
+   "reason": "the pair's producing script was session tooling never committed (the base build rode a /tmp git-archive of f26a83e1c, not the worktree recipe), so no retake plan exists; the count channel is a load-independent simulation (2.1M entry checks vs 66.5K slot tests, ratio 31.5) and the wall channel's two windows name their own load in their keys (window1_load1m_20, window2_load1m_54) \u2014 loaded-window readings whose 3.2-4.5x ratios are the hygiene lever's evidence; the lever's landed behavior is pinned by packages/compiler/test/link.test.ts's type-registry describe (registration-order identity, wall refusal, forced-collision shapes)",
+   "note": "the core type registry intern's slot-hash cure (801068d8e, lane regcure): both intern bodies simulated over the same region layout on the count channel, the real provider modules of each build timed on the wall channel \u2014 a chain maxing the registry saves ~1-2 ms against a documented refusal no real chain reaches"
   },
   {
    "record": "opcodes.json",
@@ -1674,13 +1674,13 @@
      "delta.trunc_ratio"
     ]
    },
-   "note": "the relaxed-SIMD tier probe (per-opcode engine acceptance, per-case bit-exactness, the madd/trunc wall pair): the wall pair rides the delta block's mins_ms / all_walls_ms tables and its wall-derived ratios madd_ratio / trunc_ratio name time to the segment law; the record's own note says the machine-shared run makes only the within-record interleaved ratios claims and a quiet re-take precedes quoting absolute walls — this row is that re-take"
+   "note": "the relaxed-SIMD tier probe (per-opcode engine acceptance, per-case bit-exactness, the madd/trunc wall pair): the wall pair rides the delta block's mins_ms / all_walls_ms tables and its wall-derived ratios madd_ratio / trunc_ratio name time to the segment law; the record's own note says the machine-shared run makes only the within-record interleaved ratios claims and a quiet re-take precedes quoting absolute walls \u2014 this row is that re-take"
   },
   {
    "record": "run-cache.json",
    "kind": "absolute",
    "harness": "lab/run-cache-ab.mjs",
-   "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by lane runcache): a plain rho run answers its compile from .rho-cache/ — the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record",
+   "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by lane runcache): a plain rho run answers its compile from .rho-cache/ \u2014 the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record",
    "reason": "the record's wall arrays sit under the wall_ms / wall_medians / cli_verbose_ms tables whose leaves the coverage law's timing-key test does not count, so no retake row may ride it; the refresh is the driver itself, run on any window: `node lab/run-cache-ab.mjs` (it rewrites the record beside its shape's own evidence lines)"
   },
   {
@@ -1706,6 +1706,13 @@
     ]
    },
    "note": "the watch path's fingerprint-driven dirty set (lane incrdirty): one leaf edit in a 2000-file project re-lowers 3 functions byte-identical to the full recompile and the no-edit tick computes 0 fingerprints (22002 -> 12 -> 0); the committed walls are LOADED-MACHINE floors (the record's load note says so, loadavg ~2 sampled either side of every leg) \u2014 the fingerprint phase's own share and the between-legs ratios are the load-fair readings and the regression gate over the layer lives in the compiler's suite (test/incremental.test.ts, load-immune); the retake is the driver itself on a quiet window"
+  },
+  {
+   "record": "cliboot-lazycli.json",
+   "kind": "absolute",
+   "harness": "lab/cliboot-ab.mjs",
+   "note": "the CLI bootstrap lever (optsurvey-2026-12-24 finding #1, lane perfcli): the compile pipeline loads only where a command compiles \u2014 the interleaved two-binary A/B (the before root is the pre-change cli+compiler dist snapshot resolved through a shadow node_modules, the after side the live build) times rho --version and the warm showcase run per round with a rotating first side, and probes the in-process import costs beside them; the identity evidence is deterministic (a 13-command behavior battery with stdout/stderr/exit compared, timing digits normalized, and every timed run leg's stdout hashing to one digest), so only the ratios are the wall claim and the load caveat rides the record (one full session at 1-minute load ~16 measured version 202->151 ms, warm run 320->270 ms; a second session under a compile storm at load 104-111 shows the same direction at 61%/90% \u2014 both recorded)",
+   "reason": "the refresh is the driver itself, run on any quiet window with the snapshot in place: RHO_CLIBOOT_BEFORE_ROOT=<before root> node lab/cliboot-ab.mjs \u2014 the before root is the pre-change dist snapshot (a build artifact outside the tree, re-creatable from the base commit), so no retake row may ride it; the wall arrays sit under wall_ms / wall_medians tables whose leaves the timing-key test does not count, and the record's own load note names the sessions"
   },
   {
    "record": "perfhot-four.json",
@@ -1761,6 +1768,83 @@
     "headlines": []
    },
    "note": "the strength pass's per-site rescan cure's A/B (b52976688, lane perfstrength: DCE victims mark-and-compact once per touched list, the driver walk hands processLoop its own index, the domination span finds its start write by a bounded backward walk, register placements record during the walk and land in one rebuild per touched list): the record's method says ratios only, never absolutes — the exploratory scans saw load swing 6 to 115 and every verdict is a within-process interleaved pair, so the retake rides the committed driver; the era materializes eb8c5440c — the cure rides strength.ts only, so the era dist's built strength.js is the pristine pre-fix pass verbatim — and the prep copy lands it at dist/src/strength-old.js (the driver header's own regeneration recipe); the recipe-pairs run (--rounds 6, the committed recipe's rounds) is the captured command, the sweep re-run (--sweep --rounds 4) is the companion leg and the payload-to-record assembly the operator's step (the opcodes precedent); the differential corpus's byte identity exits the driver 1 on any mismatch, the payload's gc field names whether --expose-gc rode (the row carries it where the driver's usage line writes it, between node and the script path, and the harness replays the line verbatim under its own node — the gc() before each timed run is the committed recipe, never optional at retake time), and the scaling pin rides packages/compiler/test/strength.test.ts (the record's pin.home)"
+  },
+  {
+   "record": "lsp-analysis-reuse.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-analysis-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-reuse analysisJob and the reuse one run side by side over one built dist, both driven through the same warmed resolver; every leg is interleaved pairs and the verdict is the median of the paired ratios)",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-analysis-ab.mjs",
+     "--old-ref",
+     "fd1913add"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/lsp-analysis-reuse-payload.json",
+    "headlines": [
+     "median_pair_ratio",
+     "mean_pair_ratio",
+     "retention_old_bytes",
+     "retention_new_bytes"
+    ]
+   },
+   "note": "the perflsp lane's one-load-per-keystroke A/B (the merge 806e49a24, parent fd1913add: the analysis job hands the project check's own CheckResult to the query analysis instead of re-running the same load, the doc's tables and the project's tables are one object graph): the record's method says the verdict is the median of 24 interleaved paired ratios, never an absolute wall — the committed run rode load_1m 59.5 and the ratios cancel it. The row landed with lane perflsp2 after the coverage law flagged the record rowless; the driver's old leg read HEAD when the record was taken (HEAD was then the pre-reuse tree) and the retake command pins the era explicitly with --old-ref fd1913add (the flag the lane added, default HEAD so the committed invocation is unchanged). The gc flags ride the record's own retention legs. Pins: packages/lsp/test/cache.test.ts's imported-unit overlay-edit refresh (the composition law the reuse serves)."
+  },
+  {
+   "record": "lsp-parsecache-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-parsecache-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-supply analysisJob and the supply-wired one run side by side over one built dist, both answering through the same warmed resolver; every leg is interleaved pairs and the verdict is the median of the paired ratios)",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-parsecache-ab.mjs"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/lsp-parsecache-payload.json",
+    "headlines": [
+     "keystroke.median_pair_ratio",
+     "parse_only[0].median_pair_ratio",
+     "parse_only[1].median_pair_ratio",
+     "parse_only[2].median_pair_ratio",
+     "parse_only[3].median_pair_ratio",
+     "dependents.median_pair_ratio",
+     "cache_mass_bytes"
+    ]
+   },
+   "note": "the loader-side parsed-AST cache's A/B (lane perflsp2, on the perflsp composite 806e49a24: ProjectOptions.parsedModules — the project driver consults a host-held cache of units' parse results before it parses and records its own fresh parses into it, every entry validated against the exact served text and the build's cfg vocabulary, so a keystroke re-checks the unchanged import closure but re-parses only the units whose text moved; the check still runs, the perflsp CheckResult reuse composes with it): the record's method says ratios only, never absolutes — the committed run rode a loaded machine (load_1m 15.9 at both ends) and every verdict is a within-process interleaved pair whose legs share the resolver, the fixture and the check work, so the pair delta is the parse elimination. The retention leg states the supply's cost beside its saving: six open documents retain ~2.5 MiB more on the supply side — the bounded cache's own mass riding the session — so the verdict names the direction, not only the ratio. The driver self-materializes its old side by git show of the pinned ref (806e49a24, --old-ref overridable) transpiled beside the built dist — the lsp-analysis-ab pattern — so the retake needs no era worktree; the honesty gates exit 1 on legs disagreeing on the spans-included fingerprint, on any timed-round parse recorded by the keystroke legs (expected zero: the wall delta must BE the parse elimination), and on the dependents leg recording anything but exactly one parse per round (the moved unit). The committed driver's --expose-gc is the recipe (the retention and cache-mass legs gc before measuring), so the retake carries it verbatim. Pins: packages/compiler/test/project-parsecache.test.ts (parse-once, exact-spans, self-invalidation, vocabulary refusal, diagnostics replay, pristine entries, the root never recorded) and packages/lsp/test/analysis-parsecache.test.ts (runAnalysis-level laws, bounded cache); the overlay-edit refresh pin packages/lsp/test/cache.test.ts keeps the composition green end to end."
+  },
+  {
+   "record": "crypto-sha-tables.json",
+   "kind": "absolute",
+   "harness": "lab/crypto-sha-tables-ab.mjs",
+   "engines": "rho on V8 (the in-process engine), min-of-24 interleaved rounds per shape, the median beside it; one compiler, the BEFORE side reads the unit's per-call-builder source from git at --rev, the AFTER side the worktree's const-table source",
+   "retake": {
+    "command": [
+     "node",
+     "lab/crypto-sha-tables-ab.mjs",
+     "--rev",
+     "6f5ba5b1cd3ffda74fb5d97188b6cf8be439b87b",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/crypto-sha-tables.json",
+    "headlines": [
+     "kernels.sha256-64.ratio_min",
+     "kernels.sha512-64.ratio_min",
+     "kernels.sha256-8k.ratio_min",
+     "kernels.sha512-8k.ratio_min",
+     "kernels.hmac256-64.ratio_min"
+    ]
+   },
+   "note": "the crypto unit's SHA table-shape cure (@rho-libs/crypto: the K256/K512 schedules and the H init tables move from per-call builders to module-level aggregate constants — the tables are FIPS 180-4's own published words, the H inits bind arrays.copyOf per digest because the working H mutates and a constant alias's write lands in the static object): the retake re-reads the per-call-builder source from the named pre-cure commit and compares it against the standing const shape on the same compiler, so the ratio stays live (the flag is REQUIRED — on a tree where the cure is HEAD the default would compare the shape against itself and answer 1.0x); every round's stdout must match byte for byte across sides (the digests are pinned by the constants), the suite's FIPS 180-4 / RFC 4231 vectors plus the node:crypto block-boundary grids are the correctness gate that outlives any wall, and the record carries the load-saturation caveat with the two V8 tier windows spelled (the fresh-instance leg read sha256-64 0.285x / sha512-64 0.331x; the TurboFan steady-state diagnostic reads parity — name the session's load beside every retake's absolute walls)"
   }
  ]
 }

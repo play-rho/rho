@@ -52,11 +52,6 @@
 /// counters keep their story (a heap-reset build restarts them with the
 /// heap); a program's statistics are the statistics of its whole run.
 ///
-/// THE ITEM 128 SEAM. The trap law's leaked-at-trap count will read through
-/// this unit's surface when it lands: the counters and the readers are the
-/// shared vocabulary, so a trap's report and a program's own reading answer
-/// the same counters, not two.
-///
 /// Deterministic behavior: every reader is a pure function of the
 /// allocator's counters at the call; the counters themselves are the
 /// deterministic consequences of the program's allocations (the free lists
