@@ -1380,6 +1380,31 @@
    "note": "the constprop per-arm constant-table sharing A/B over the 20000-arm match shape: the load-fair reading is the clone counts (24,738,176 entries copied at splits on the flat walk vs 0 under the layered-sharing law \u2014 load-independent, deterministic); the walls ride min-of-5 interleaved legs with the load average named in the record (1555.1 ms vs 612.7 ms, ratio 0.394, at loadavg 51.8 on 12 cores); byteIdentical true pins the sharing law (same wasm sha both sides). The quiet re-take is owed the next time the machine sits under its saturation bar."
   },
   {
+   "record": "constprop-cow-corpus.json",
+   "kind": "ab-eras",
+   "harness": "lab/constprop-cow-corpus-ab.mjs",
+   "engines": "rho compile on V8 (the corpus's 24 fixtures interleaved old-then-new, 3 rounds; the old side compiles from the recorded oldRev era, the new side from the working tree)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/constprop-cow-corpus-ab.mjs",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/constprop-cow-corpus.json",
+    "headlines": [
+     "walls.genMatch20000.ratioNewOverOldMin",
+     "walls.genMatch20000.ratioNewOverOldMedian",
+     "walls.corpusWithoutMatch20000.medianOfRatioMin",
+     "walls.corpusWithoutMatch20000.worstRatioMin",
+     "clonedEntries.oldCopiedAtSplitsTotal",
+     "clonedEntries.newCopiedAtSplitsTotal"
+    ]
+   },
+   "note": "the constprop per-arm-table copy-on-write verified corpus-wide (the single-fixture record constprop-cow.json holds the original pair): the load-fair reading stays the clone counts (26,764,203 entries copied at splits across the 24-fixture corpus on the flat walk vs 18,508 residual under the sharing law \u2014 load-independent, deterministic; countsAgreeAll and byteIdenticalAll true, the old rev pinned by hash 59ca9d9c because merge-base now names the new code); the walls rode 3 interleaved rounds at loadavg 5.4 on 12 cores with ~10 lanes running (the load caveat is named in the record): gen/match-20000 ratio 0.426 min / 0.452 median, the corpus median-of-ratio 0.817, showcase/mathpaper the one named regression at 1.139 min. The quiet re-take is owed the next time the machine sits under its saturation bar."
+  },
+  {
    "record": "wide-drop-strand.json",
    "kind": "absolute",
    "harness": "lab/optsurvey-wide-drop.mjs",

@@ -114,7 +114,7 @@ export const STD_COPY: Copy = {
     "std.unit.env":
       "the program's arguments and environment, read through externs: the argv a command line carries, the name/value pairs the host's environment supplies, and the lookups a twelve-factor program builds on them.",
     "std.unit.process":
-      "the program's own end and its host's stop: exit hands a status to the host, cancelled reads the host's interruption flag, and onInterrupt is the registration every host refuses by name today.",
+      "the program's own end and its host's stop: exit hands a status to the host, cancelled reads the host's interruption flag, and onInterrupt is the registration every host refuses by name.",
     "std.unit.error":
       "the error context: `Context[E]` wraps one crossing's error with the message naming what the call site was doing, and the chain prints.",
     "std.unit.fmt":
@@ -273,7 +273,7 @@ export const STD_COPY: Copy = {
     "std.unit.env":
       "经 extern 读取的程序参数与环境：宿主 argv 以程序自身名打头，环境名值对按宿主给出的顺序排列，外加命令行工具赖以构建的查找函数。",
     "std.unit.process":
-      "程序自身的终点与宿主的停止信号：exit 把状态码交给宿主，cancelled 读取宿主的中断标志，而 onInterrupt 是如今每个宿主都按名拒绝的注册入口。",
+      "程序自身的终点与宿主的停止信号：exit 把状态码交给宿主，cancelled 读取宿主的中断标志，而 onInterrupt 是每个宿主都按名拒绝的注册入口。",
     "std.unit.error":
       "错误上下文：`Context[E]` 用一条注明调用点当时在做什么的消息包住一次穿越的错误，且链条可以打印。",
     "std.unit.fmt":

@@ -316,10 +316,14 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  JavaScript value crosses as a `[RC header][namespace][id]` record over");
   lines.push("  the extern handles' own object table and release law, the module");
   lines.push("  drives it through the synthesized `rho_extern_js` doors (`get`,");
-  lines.push("  `has`, `index`, `set`, `call` — the runtime's own bridge, never a");
-  lines.push("  user binding), and the shell's last drop fires the same");
-  lines.push("  `rho.js_release(id)` import. The doors keep the value opaque: a leaf");
-  lines.push("  conversion and iteration are not on the surface yet.");
+  lines.push("  `has`, `index`, `set`, `call`, the JSON form's `json`, the `for`");
+  lines.push("  walk's `iter`/`next`/`doneOf`, and the leaf conversion `as` — one");
+  lines.push("  door per boundary leaf; the runtime's own bridge, never a user");
+  lines.push("  binding), and the shell's last drop fires the same");
+  lines.push("  `rho.js_release(id)` import. The doors keep the value opaque: a");
+  lines.push("  composite is never on the surface — the `as?` cast converts a");
+  lines.push("  boundary leaf through `Result[T, JsError]`, every other spelling");
+  lines.push("  refuses.");
   lines.push("");
   lines.push('- `target-wasm` / `target-browser` / `target-node` — the manifest named');
   lines.push("  the build target (`[host] target = \"browser\"`), and the");

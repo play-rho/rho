@@ -45,7 +45,7 @@ function generateFrom(source) {
 // core.builtins rides the compiler embedded: this
 // string is the module every compile loads after the root, so the browser
 // compiler carries it without any filesystem. See
-// spec/internals/core-builtins.md for the census and the dispatch-flip plan.
+// spec/internals/core-builtins.md for the census.
 
 /**
  * The module's source text, verbatim from the .rho file.

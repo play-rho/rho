@@ -34,10 +34,18 @@ const glue = await import(pathToFileURL(`${scratch}/${project}.js`));
 // value's own spelling both ways (in as a parameter, out as nothing: the
 // walk answers plain scalars and strings).
 const dts = readFileSync(`${scratch}/${project}.d.ts`, "utf8");
-assert.match(dts, /grossTotal\(catalog: unknown\): number;/, "the walk's gross row");
+assert.match(
+  dts,
+  /grossTotal\(catalog: unknown\): number;/,
+  "the walk's gross row",
+);
 assert.match(dts, /netTotal\(catalog: unknown\): number;/, "the net row");
 assert.match(dts, /storeLabel\(catalog: unknown\): string;/, "the label row");
-assert.match(dts, /leafRefusal\(catalog: unknown\): string;/, "the refusal row");
+assert.match(
+  dts,
+  /leafRefusal\(catalog: unknown\): string;/,
+  "the refusal row",
+);
 
 const app = await glue[`load${prefix}`](
   readFileSync(`${scratch}/${project}.wasm`),
@@ -77,17 +85,29 @@ const catalog = {
 // times quantities — 2100 + 3000 over rope, 2400 + 3800 + 4480 over
 // canvas.
 assert.equal(app.grossTotal(catalog), 15780, "the nested walk's gross total");
-assert.equal(app.grossTotal({ shelves: [] }), 0, "an empty catalog walks to zero");
+assert.equal(
+  app.grossTotal({ shelves: [] }),
+  0,
+  "an empty catalog walks to zero",
+);
 
 // The method call and the leaf conversion in one chain: the discount leaf
 // reads through `as? f64`, the gross times it goes to the pricing
 // object's `round` method, and the method's answer converts back —
 // 15780 * 0.9 lands a hair off, and the host method is what rounds it.
-assert.equal(app.netTotal(catalog), 14202, "the discounted net, the host method's rounding");
+assert.equal(
+  app.netTotal(catalog),
+  14202,
+  "the discounted net, the host method's rounding",
+);
 
 // A string leaf and a second method: the store's name converts through
 // `as? string` and the `tag` method dresses it.
-assert.equal(app.storeLabel(catalog), "harbor-goods", "the label the tag method answers");
+assert.equal(
+  app.storeLabel(catalog),
+  "harbor-goods",
+  "the label the tag method answers",
+);
 
 // The refusal the walk refuses to hide: a string leaf converted to i32
 // rides the Err arm, whose message names the boundary's two facts — the

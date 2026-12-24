@@ -286,22 +286,78 @@ module.exports = grammar({
       ),
 
     extern_declaration: ($) =>
-      seq(
-        optional("pub"),
-        "extern",
-        field("module", $.string_literal),
-        // The contextual marks, in the canonical order the formatter
-        // prints (throws, optional, async — the parser takes them in
-        // either order; the grammar spells the canonical one).
-        optional("throws"),
-        optional("optional"),
-        optional("async"),
-        "fn",
-        field("name", $.identifier),
-        optional($.type_parameters),
-        $.parameter_list,
-        optional(seq("->", field("return_type", $._type_expression))),
-        ";",
+      choice(
+        seq(
+          optional("pub"),
+          "extern",
+          field("module", $.string_literal),
+          // The contextual marks, in the canonical order the formatter
+          // prints (throws, optional, async — the parser takes them in
+          // either order; the grammar spells the canonical one).
+          optional("throws"),
+          optional("optional"),
+          optional("async"),
+          "fn",
+          field("name", $.identifier),
+          optional($.type_parameters),
+          $.parameter_list,
+          optional(seq("->", field("return_type", $._type_expression))),
+          ";",
+        ),
+        // The opaque-reference handle forms (`extern "ns" type Name;` /
+        // `extern "ns" class Name { members }`): the contextual type/class
+        // word right after the module string picks them — the marks do not
+        // precede either form.
+        seq(
+          optional("pub"),
+          "extern",
+          field("module", $.string_literal),
+          "type",
+          field("name", $.identifier),
+          ";",
+        ),
+        seq(
+          optional("pub"),
+          "extern",
+          field("module", $.string_literal),
+          "class",
+          field("name", $.identifier),
+          "{",
+          repeat($.extern_type_member),
+          "}",
+        ),
+      ),
+
+    // One extern class member: the constructor, the static, the method
+    // (the receiver spelled `self` first), or the accessors — each ends at
+    // `;`, none carries a rho body.
+    extern_type_member: ($) =>
+      choice(
+        seq(
+          "fn",
+          field("name", $.identifier),
+          $.parameter_list,
+          optional(seq("->", field("return_type", $._type_expression))),
+          ";",
+        ),
+        seq("new", $.parameter_list, ";"),
+        seq(
+          "static",
+          "fn",
+          field("name", $.identifier),
+          $.parameter_list,
+          optional(seq("->", field("return_type", $._type_expression))),
+          ";",
+        ),
+        seq(
+          "get",
+          field("name", $.identifier),
+          "(",
+          ")",
+          optional(seq("->", field("return_type", $._type_expression))),
+          ";",
+        ),
+        seq("set", field("name", $.identifier), $.parameter_list, ";"),
       ),
 
     function_declaration: ($) =>

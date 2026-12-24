@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import {
   compileProject,
@@ -255,7 +256,10 @@ fn main() -> i32 {
 
   it("rho run (in-process): the process exits with the code; a leaked frame does not turn it red", () => {
     const cli = join(root, "packages", "cli", "dist", "cli.js");
-    const dir = join(root, "tmp-std-process-test");
+    // The OS tmpdir, not the repo root: the toml leg's manifest walk sweeps
+    // the tree, and a scratch dir created and removed here raced that walk
+    // (an ENOENT mid-descent reded an unrelated law).
+    const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
     const src = `import "std/process";
 
 fn main() -> i32 {
@@ -279,7 +283,10 @@ fn main() -> i32 {
 
   it("rho run: the interrupt registration refuses by name on the failure line", () => {
     const cli = join(root, "packages", "cli", "dist", "cli.js");
-    const dir = join(root, "tmp-std-process-test");
+    // The OS tmpdir, not the repo root: the toml leg's manifest walk sweeps
+    // the tree, and a scratch dir created and removed here raced that walk
+    // (an ENOENT mid-descent reded an unrelated law).
+    const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
     mkdirSync(dir, { recursive: true });
     const file = join(dir, "interrupt.rho");
     writeFileSync(
@@ -311,7 +318,10 @@ fn main() -> i32 {
   it("rho run --wasmtime: the engine's own process exits with the code", (t) => {
     if (!wasmtimeOnPath) t.skip("no wasmtime on PATH");
     const cli = join(root, "packages", "cli", "dist", "cli.js");
-    const dir = join(root, "tmp-std-process-test");
+    // The OS tmpdir, not the repo root: the toml leg's manifest walk sweeps
+    // the tree, and a scratch dir created and removed here raced that walk
+    // (an ENOENT mid-descent reded an unrelated law).
+    const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
     mkdirSync(dir, { recursive: true });
     const file = join(dir, "exit7.rho");
     writeFileSync(
@@ -340,7 +350,10 @@ fn main() -> i32 {
   it("rho run --wasmtime: the cancellation poll answers through the bridge; the registration refuses by name before the spawn", (t) => {
     if (!wasmtimeOnPath) t.skip("no wasmtime on PATH");
     const cli = join(root, "packages", "cli", "dist", "cli.js");
-    const dir = join(root, "tmp-std-process-test");
+    // The OS tmpdir, not the repo root: the toml leg's manifest walk sweeps
+    // the tree, and a scratch dir created and removed here raced that walk
+    // (an ENOENT mid-descent reded an unrelated law).
+    const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
     mkdirSync(dir, { recursive: true });
     const poll = join(dir, "poll.rho");
     writeFileSync(
