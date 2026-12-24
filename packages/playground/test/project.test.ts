@@ -61,7 +61,7 @@ describe("invalidFileNameReason", () => {
     );
     const std = new Map([["std/test.rho", unit]]);
     const suiteOf = (want: number) =>
-      `import "comb";\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.UNKNOWN( "triple", ${want}, comb.triple(2));\n  println(s.report());\n  s.exitCode()\n}\n`;
+      `import "comb";\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqI32("triple", ${want}, comb.triple(2));\n  println(s.report());\n  s.exitCode()\n}\n`;
     const filesOf = (suite: string) =>
       new Map([
         ["comb.rho", VEC],
