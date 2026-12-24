@@ -854,13 +854,18 @@ function projectFileEntryFor(path: string): UniverseFile {
 }
 
 /**
- * The worker universe mirror's session cap — the same bound every session
- * cache here carries (the project file text cache, the directory listings,
- * the analysis memo, the parsed-module supply): a big session evicts by
- * insertion order instead of growing without one, and an evicted path
- * returns through a `need` round if a walk asks for it again.
+ * The worker universe mirror's hostile-session valve. The per-dispatch drop
+ * pass is the real bound — every path no live document serves is dropped
+ * before anything posts, so the mirror holds only the current closures and
+ * a session moving between projects sheds each one it leaves. The valve
+ * exists for the one shape that passes the drop pass: a single import
+ * closure so large it exceeds the bound. Evicting it there costs a `need`
+ * round per walk that wants the path back (the attempts bound then falls
+ * back to the inline analysis) — the honest degradation for a session
+ * holding a thousand-file closure, the same shape as every other cap's
+ * pathological case.
  */
-const WORKER_UNIVERSE_CAPACITY = 256;
+const WORKER_UNIVERSE_CAPACITY = 1024;
 
 /**
  * The sibling unit names a directory module's enumeration reads: the `.rho`
@@ -2496,9 +2501,8 @@ export class LspServer {
    * mirror of what the worker thread already holds: an unchanged entry
    * posts nothing, a moved one posts once, and an entry no live document
    * serves anymore posts as a drop, so the thread's map is always exactly
-   * the set this server revalidated. The mirror obeys the session cap the
-   * other caches carry (eviction by insertion order; the evicted path
-   * returns through a `need` round if a walk asks for it again).
+   * the set this server revalidated. The capacity valve (see
+   * `WORKER_UNIVERSE_CAPACITY`) covers the one shape the drop pass cannot.
    */
   private universeDelta(job: AnalysisJobHandle): { updates: Map<string, UniverseFile>; drops: string[] } {
     const updates = new Map<string, UniverseFile>();
