@@ -56,7 +56,7 @@
   "note": "one provider compile + instantiate \u2014 the fixed cost every registration ride rides beside; the intern's worst-case total (2048 shapes) is compared against this",
   "compileInstantiateMs": 18.417333999999983
  },
- "provenance": "taken at the lane's merged tip (master 4f5e07df1 in); the pre-merge run read the same ladder within noise (2048-shape total 1.20 ms, 40-shape 0.08 ms) \u2014 the intern's emitted body is unchanged by master's comp126 merge",
+ "provenance": "taken at the merged tip (master 4f5e07df1 in); the pre-merge run read the same ladder within noise (2048-shape total 1.20 ms, 40-shape 0.08 ms) \u2014 the intern's emitted body is unchanged by master's comp126 merge",
  "verdict": {
   "summary": "NO-OP \u2014 the survey's own ranking holds: the bound keeps the linear intern trivial at every scale it can reach, so the slot-hash/probe rewrite is churn, not a win",
   "corpusScale": "40 distinct shapes: 780 entry checks, 0.09 ms TOTAL for the whole chain's registration (p50 0.2us per intern)",

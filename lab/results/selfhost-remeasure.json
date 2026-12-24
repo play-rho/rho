@@ -428,7 +428,7 @@
      "countingChannel": "inserts/dupes/hits and the FNV digest over the re-lookup values — identical LCG key streams"
     },
     "expressibility": {
-     "typeContextIntern": "TypeContext interns primitives, named types, fn instances, dyn trait objects, closure and cell layouts in JS Maps keyed by strings — Map[string, T] is the same shape in rho (structural keys landed with the keys8 record)",
+     "typeContextIntern": "TypeContext interns primitives, named types, fn instances, dyn trait objects, closure and cell layouts in JS Maps keyed by strings — Map[string, T] is the same shape in rho (structural keys are legal — the keys8 record)",
      "registryIntern": "the core registry's intern (packages/compiler/src/wasm/emit/module.ts:2051-2060) is a bounded LINEAR scan over a fixed 2048-entry region (dynamiccore.ts:70); the rho answer is the same Map the kernel measures; the scan's measured ladder lives in lab/results/registry-intern-scale.json (entry-check counts are the deterministic column there)"
     },
     "walls": {

@@ -167,7 +167,7 @@
     }
   },
   "pre_verdict_builtin": {
-    "note": "the deciding runs, magic multiply-high reduction ON vs native OFF, min of 11 interleaved rounds, load 1m 117-195 named (the external ffmpeg load riding the lane); the 2x-class ratios clear that load's noise",
+    "note": "the deciding runs, magic multiply-high reduction ON vs native OFF, min of 11 interleaved rounds, load 1m 117-195 named (the external ffmpeg load riding the machine); the 2x-class ratios clear that load's noise",
     "i64-div7-chained": {
       "native_off_ms": 3.6,
       "reduced_on_ms": 7.2,

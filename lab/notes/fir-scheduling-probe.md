@@ -90,7 +90,7 @@ The gap note's finding ("the remaining tap gap is a codegen-scheduling
 problem", `fir-tap-loop-gap.md:129-134`) was written against the
 pre-fusion compiler: a 19-op body against Rust's 15.5-op one. The
 acc-chain fusion and the walker sharing are in — the same note's
-re-landing section — and the 2026-12-19 baseline has fir at rho ÷ Rust
+transforms section — and the 2026-12-19 baseline has fir at rho ÷ Rust
 0.60. What the probe adds is the mechanism: the tap loop's body after
 today's pipeline is 224 straight-line instructions with 64 loads that are
 all independent of the one serial `acc = acc + c·x` f32 chain the

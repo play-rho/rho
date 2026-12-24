@@ -596,7 +596,7 @@
     }
   },
   "budgets": {
-    "derived_from": "the record's own measured floors x named multipliers — provisional until the walls-ledger re-take lands quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these",
+    "derived_from": "the record's own measured floors x named multipliers — provisional until the walls-ledger re-take supplies quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these",
     "multipliers": {
       "wall": 3,
       "perCallNs": 5,

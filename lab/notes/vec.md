@@ -48,7 +48,7 @@ churn-clean in the re-take, the flagged legs are named below):
   kernel-only).
 - The re-take's churn-BAD legs (bytesxor-4m, f32add-256 scalar, f32add-16
   scalar, f32add-257 simd, i32add-256 simd, bytesxor-256 scalar) are the
-  machine's load swings, not the measurement's: the four LANDED shapes' big
+  machine's load swings, not the measurement's: the four promoted shapes' big
   legs (f32add/f32wide/i32add/f32scale at 4M) are all churn-clean, and the
   flagged small legs show no regression either way. A quiet re-take rides the
   walls-retake machinery.

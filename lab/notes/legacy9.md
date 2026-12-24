@@ -1,7 +1,7 @@
 # legacy9 — the legacy census and the feature-use audit
 
-Two questions, answered over the whole tree: what did the recent
-landings leave behind (dead exports, superseded shapes, stale pins, vendored
+Two questions, answered over the whole tree: what the tree carries that
+its recent cures superseded (dead exports, superseded shapes, stale pins, vendored
 snapshots frozen mid-migration), and does the language's own showcase — the
 std sources, the examples, the demo, the showcase projects — actually use
 what the language now offers. Every cure is backed by a green build,
@@ -21,7 +21,7 @@ mechanical and cured; the rest are registries.
 | symbol | home | why dead |
 | --- | --- | --- |
 | `primitiveFunctionNamed` | builtins-doc.ts | a by-name lookup over `RHO_PRIMITIVE_FUNCTIONS` no consumer ever made — an earlier doc-tooling shape |
-| `GROUP_I64` / `GROUP_F32` / `GROUP_F64` | wasm/emit/groups.ts | the group-family signatures speak i32 alone; speculative symmetry since landing |
+| `GROUP_I64` / `GROUP_F32` / `GROUP_F64` | wasm/emit/groups.ts | the group-family signatures speak i32 alone; speculative symmetry, never used |
 | `HT_LOAD_FACTOR_DEN` | wasm/emit/layout.ts | the grow law multiplies; NUM=3 is the only factor code reads, the 4 stays spelled in the law comment |
 | `FEATURE_MATRIX` + `FeatureRow` | cli/profiles.ts | the compatibility matrix written "as data the CLI consults" — nothing ever consulted it; the enforcement is the ad-hoc law each site needs (manifest parse, `crossLayerConflict`, E0213 at the call site, run selection, the hosts' browserslist mapping). The header now states those homes |
 

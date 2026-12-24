@@ -7,13 +7,13 @@
   },
   "item": "104",
   "sub_item": "2 — string-pool dedup (identical literals emit once, content-keyed interning)",
-  "status": "already landed — verified, pinned, no additional bytes",
+  "status": "already in the tree — verified, pinned, no additional bytes",
   "finding": "the lowering's addString interns by content (packages/compiler/src/lower/core.ts: the poolEntries map keyed by the literal's text, a repeat mention returns the existing entry); the emitter has no second path — the whole pool is the map's output",
   "counting_basis": "EmitReport.stringPoolEntries / stringPoolBytes for the fixture below; the counterfactual (per-occurrence emission) would carry three objects",
   "fixtures": {
     "cross_unit_and_same_file": {
       "source": "a two-unit project where a lib fn and main both mention 'same-literal-text' (17 chars), plus a single-file build mentioning it twice in one body",
-      "before_after": "no before/after — the law already holds on this lane's base; the pin (strpool-reach.test.ts, 'the content-keyed interning') holds it against regressions",
+      "before_after": "no before/after — the law already holds on this record's base; the pin (strpool-reach.test.ts, 'the content-keyed interning') holds it against regressions",
       "measured": { "stringPoolEntries": 1, "stringPoolBytes": 44, "counterfactual_uniq": 3, "bytes_vs_counterfactual": -88 },
       "law": "44 bytes = the one 24-byte immortal object header + 17 UTF-8 bytes, 4-padded; every mention reads the same object"
     }

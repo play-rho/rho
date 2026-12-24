@@ -107,7 +107,7 @@ functions — all one-shot setup code (Huffman table construction runs ~530
 loop iterations per image decode; the SVG ring setups run once) — and left it
 pinned as the first candidate for any future hoist.ts work.
 
-**Landed.** The dup-temp resolution is hoist.ts's now: the scan records each
+**The dup-temp resolution.** It is hoist.ts's: the scan records each
 dup (destination -> sources), a receiver whose only in-loop writes are dups
 of one never-written, never-dropped heap local resolves one hop to it, and
 the prologue reads the source's pair; the borrowed-site demand relaxes for
@@ -131,8 +131,8 @@ gates: `lab/results/rcvlen-dup-temp.json`; the re-runnable census is
 
 The survey simulates progressively richer loop scans and counts the
 site/loop pairs that would newly qualify (`scanPoisons` per loop, per
-receiver, with dup-resolution). Each stage needs its own proof before anyone
-lands it; the numbers say how big the prize is, not that it is free.
+receiver, with dup-resolution). Each stage needs its own proof before it can be
+taken; the numbers say how big the prize is, not that it is free.
 
 - **Stage B — widen the instruction allow-list** to the provably
   header-neutral kinds (`allocStruct`/`allocEnum`/`allocDyn`/`allocClosure`,

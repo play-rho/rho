@@ -23,7 +23,7 @@
       66.14
     ]
   },
-  "method": "Era compilers (master base vs this lane), same kernels; stdout equality and live-objects == 0 asserted on every run of every leg; refusal controls (boxed-enum churn, array-stored structs, the no-struct control) asserted byte-identical across the compilers. Counter tables read from a separate counters build (instrumentation never rides the timing modules). V8: min-of-12 interleaved rounds after 3 warm-ups with an 8-round churn re-check. wasmtime: min of 5 interleaved whole-process spawns per side (engine startup inside the wall — only ratios are claims). Compile speed: 2000 six-line functions (4000 constructor pairings), whole-compile interleaved A/B/A/B, min-of-3.",
+  "method": "Era compilers (master base vs the pass's tree), same kernels; stdout equality and live-objects == 0 asserted on every run of every leg; refusal controls (boxed-enum churn, array-stored structs, the no-struct control) asserted byte-identical across the compilers. Counter tables read from a separate counters build (instrumentation never rides the timing modules). V8: min-of-12 interleaved rounds after 3 warm-ups with an 8-round churn re-check. wasmtime: min of 5 interleaved whole-process spawns per side (engine startup inside the wall — only ratios are claims). Compile speed: 2000 six-line functions (4000 constructor pairings), whole-compile interleaved A/B/A/B, min-of-3.",
   "kernels": {
     "churn-2m": {
       "shape": "Node { id, weight } built and read every iteration, loop-carried `mut` binding (the standing struct-churn benchmark at 2M)",

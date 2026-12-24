@@ -4,7 +4,7 @@
  "node": "v26.15.0",
  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
  "wasmtime_startup_ms": 5.539,
- "method": "lab/vec-ab.mjs --mode=autovec — the landed pass itself: the same scalar element-wise kernel compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar); V8: 3 warm-ups, min-of-25 interleaved rounds + 8-round churn re-check, live-objects==0 per run; wasmtime: min-of-9 interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines",
+ "method": "lab/vec-ab.mjs --mode=autovec — the pass itself: the same scalar element-wise kernel compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar); V8: 3 warm-ups, min-of-25 interleaved rounds + 8-round churn re-check, live-objects==0 per run; wasmtime: min-of-9 interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines",
  "load_note": "loadavg start 73.96/45.16/49.29 end 34.26/39.19/46.71",
  "configs": {
   "f32add-4m": {

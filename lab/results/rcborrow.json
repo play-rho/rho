@@ -1,7 +1,7 @@
 {
   "record": "rcborrow A/B: the paired increment/decrement elision and the read-only user call (rcborrow.ts), each measured through its own off switch — one compiler, both sides",
   "date": "2026-12-21T20:37:34.235Z",
-  "lever": "the borrow-sandwich pass landed default-on; the read-only user-call rewrite rides the same pass file behind readOnlyCallOpt — each kernel names its lever",
+  "lever": "the borrow-sandwich pass is default-on; the read-only user-call rewrite rides the same pass file behind readOnlyCallOpt — each kernel names its lever",
   "method": "House timing per leg: 3 warm-ups, min of 9 timed runs in one process, 5-run churn re-check within 1.5x per round; legs interleaved (off/on alternating) inside every phase and 3 rounds total, so both sides sample the same load. Every timed run asserts leak-freedom and identical stdout; the checksum line rides the record.",
   "machine": {
     "node": "v26.15.0",
