@@ -345,6 +345,51 @@ fn exTexBadness() -> string {
   out
 }
 
+// The measure conversions' edges (THE MEASURE): zero passes through, an
+// exact negative passes through, the half-quantum tie rounds up (toward
+// positive infinity on a negative value), a value just under the tie
+// rounds down, `ptOf` answers the quantum grid's exact decimal, the
+// font-units crossing quantizes once at the same boundary, and every
+// round-trip stays inside the rounding's own half-quantum budget — a
+// value already on the grid comes back exactly.
+fn unitRoundTrip(p: f64) -> bool {
+  let d = tex.ptOf(tex.spOf(p)) - p;
+  let a = if d < 0.0 {
+    0.0 - d
+  } else {
+    d
+  };
+  a <= 0.5 / 65536.0
+}
+
+fn exTexUnits() -> string {
+  let mut out = "";
+  let quantum = tex.spPerPt() as f64;
+  let half = 0.5 / quantum;
+  let oneAndHalf = 1.5 / quantum;
+  let under = 1.4 / quantum;
+  let tie0 = tex.spOf(half);
+  let tie1 = tex.spOf(oneAndHalf);
+  let tieNeg = tex.spOf(0.0 - oneAndHalf);
+  let ptNext = tex.ptOf(65536 + 1);
+  let u0 = tex.spOfUnits(10.0, 1000, 0.0);
+  let u1 = tex.spOfUnits(10.0, 1000, 1.0);
+  let u5 = tex.spOfUnits(10.0, 1000, 5.0);
+  let uNeg = tex.spOfUnits(10.0, 1000, 0.0 - 3.0);
+  let rt = unitRoundTrip(0.3) && unitRoundTrip(12.8) && unitRoundTrip(0.0 - 3.2) &&
+    unitRoundTrip(0.05);
+  let grid = tex.ptOf(tex.spOf(0.25)) == 0.25;
+  out += "quantum=${tex.spPerPt()}\n";
+  out += "spOf=${tex.spOf(0.0)} ${tex.spOf(1.0)} ${tex.spOf(0.0 - 1.0)}\n";
+  out += "tie=${tie0} ${tie1} ${tieNeg}\n";
+  out += "under=${tex.spOf(under)}\n";
+  out += "ptOf=${tex.ptOf(0)} ${tex.ptOf(65536)} ${ptNext} ${tex.ptOf(0 - 65536)}\n";
+  out += "spOfUnits=${u0} ${u1} ${u5} ${uNeg}\n";
+  out += "roundtrip=${rt}\n";
+  out += "grid=${grid}\n";
+  out
+}
+
 // ---- webgpu: the recorded-device fences ----
 
 // The gauss session's recorded WGSL module — the exact string the unit's
@@ -509,6 +554,8 @@ fn main() -> i32 {
     "badness(65536, 65536) = 100\nlines=3 overfull=0\n",
     exTexBadness(),
   );
+  let s = test.eqF64(s, "tex grid round-trip", 0.25, tex.ptOf(tex.spOf(0.25)));
+  let s = check(s, "tex.unit conversions", "quantum=65536\nspOf=0 65536 -65536\ntie=1 2 -1\nunder=1\nptOf=0.0 1.0 1.0000152587890625 -1.0\nspOfUnits=0 655 3277 -1966\nroundtrip=true\ngrid=true\n", exTexUnits());
   if test.failed(s) {
     println(test.report(s));
   }

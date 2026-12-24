@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **graphics/tex's measure conversions become one stated pair**
+  (`spOf`/`ptOf`, plus `spOfUnits` for the font-units crossing) — the
+  round-half-up quantization lived in two byte-identical helper bodies
+  (`spOf` and the private `scaledBy`) and the inverse sp -> pt direction
+  had no helper at all, spelled as an inline division by `spPerPt()` at
+  eight call sites; the rounding now lives once in the private `roundSp`
+  that `spOf` and `spOfUnits` share, `ptOf` is the quantum's published
+  exact inverse view every `Laid` geometry crosses back through, and
+  `scaledBy` is renamed `spOfUnits` and published (the conversion a
+  caller composing raw node runs needs for a face's own `advance`/`kern`
+  numbers). The line-content window's offset law — a line's content
+  starts past the node it breaks at — had three hand-copied spellings
+  (`measureLine`, `layoutLine`, `breakPara`'s width recomputation) and
+  now has one (`windowStart`), with the end-disc guard named once
+  (`hangsPre`). Behavior is unchanged; the std-docs graphics suite pins
+  the conversions' edges (the half-quantum tie, its negative direction,
+  the just-under case, zero, the exact inverse decimals and the
+  half-quantum round-trip budget).
+
 - **The compiler's implementation vocabulary becomes the reserved
   `core/raw` intrinsic module, and the std tree becomes an ordinary
   package** (item 139's slices a+c) — one composite, because they are
