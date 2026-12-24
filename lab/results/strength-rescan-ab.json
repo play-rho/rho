@@ -1,0 +1,81 @@
+{
+  "record": "strength pass per-site rescan A/B: the IR passes' last per-site rescan family — every processed loop's whole-list lookups and every DCE removal's splice — cured and proven with one-process interleaved pairs",
+  "date": "2026-12-24",
+  "tree": "lane-perfstrength (worktree perfstrength) at master eb8c5440c; the cure rides packages/compiler/src/strength.ts only",
+  "finding": "the optimization audit's MEDIUM row: strength.ts rescans function-body lists per rewrite — prod.list.indexOf + splice per DCE removal (the DCE cascade), list.indexOf(loop) per processed loop (the init scan's loopPos), prod.list.indexOf(prod.instr) per loop that survives to the domination span (the start value's write), and list.indexOf(loop) + splice per register group (the prologue placements). The producers map stored {instr, list} with no position, so each removal/placement paid O(list length); K removals x N body instructions is quadratic whenever K scales with N — the same shape class the 2026-12-23 complexity survey cured in the strpool/constpool flush runs and the link doors. Cost today: strength is ~260 ms of the compspeed corpus phase totals and 159 ms of gen/match-20000's wall (lab/results/compspeed-after.json).",
+  "method": "one process, both implementations: the pristine pre-fix pass (dist/src/strength-old.js, saved before the cure) and the cured pass run side by side on identically built IRs (the shipped pre-strength pipeline, inputs built outside every timed window, gc() before each timed run). The survey's stress recipe first: each shape at N=200 and N=2000, rounds interleaved old/new with the order alternating so drift lands on both alike, min per side the load-robust estimator. Then the widen-judge 4x-step sweep (500/2000/8000) for the exponent picture: a linear pass reads ~4x per 4x, the survey's verdict line sits at exponent 1.5 (8x per 4x). Ratios only, never absolutes — the machine runs many concurrent agents (the observed 1-minute load averages are recorded per run below; during the exploratory scans it swung 6 to 115, which is exactly why the claims ride within-process pairs).",
+  "harness": "lab/strength-rescan-ab.mjs (--rounds R for the recipe pairs, --sweep for the 4x steps; the differential corpus runs in both modes)",
+  "shapes": {
+    "seqLoops": "n sequential counting loops in one function, each one array read over its own array — many processed loops sharing one long entry list (the loopPos / start-write / placement family)",
+    "manyArrays": "one hot loop, n reads over n distinct arrays — n register groups placed into one entry list (the per-group placement family)",
+    "matchLoop": "the compspeed corpus's own family scaled: a match with n literal arms inside a counting loop, every 100th arm an array read (gen/match-20000's generator)",
+    "flatSites": "one hot loop, n reads over one array (the sites-collection family)",
+    "manyFuncs": "n functions each with one hot loop — the LINEARITY CONTROL: identical per-function work, both sides must read ~linear"
+  },
+  "loadNote": "12 cores (M4 Pro class); the recipe run read loadavg(1m) 7.8 -> 5.9, the sweep run 5.3 -> 7.4, both with other agents active throughout; no wall-clock absolute in this record is a claim, every verdict is a within-process interleaved ratio",
+  "differential": {
+    "method": "every corpus entry compiles through both passes on two identically built IRs; both finished modules (coalesce -> rc balance verify -> emit) compared byte for byte",
+    "corpus": "the compspeed corpus's programs: showcase/logsum, showcase/mathpaper, showcase/imgkit; unit drivers over std/json, binary/inflate, std/regex, std/math, std/text, graphics/geom, graphics/image, nn/nn, csv/csv, decimal/decimal; examples 67-arc-dial, 73-bytesio-format, 70-text-encodings, 64-heart-svg, 74-fixed-arrays, 45-nn-train, 63-video-write, 66-regex-log, 69-json, 25-word-frequency; gen/match-20000",
+    "result": "24/24 entries byte-identical (gen/match-20000: 846648 bytes identical), plus each stress shape's own large-size pair byte-identical (seqLoops 389272, manyArrays 576864, matchLoop 79552, flatSites 65765, manyFuncs 5864 bytes). The rc balance verifier passed on every finished module of both sides.",
+    "compspeedWitness": "the compspeed profile re-run on the cured tree (lab/compspeed-profile.mjs --repeat 3) recorded per-entry wasm sha256 witnesses; gen/match-20000 sha256:6f1ff4431069a98e"
+  },
+  "fix": [
+    {
+      "site": "the DCE cascade (old lines 441-443)",
+      "was": "each removed victim paid prod.list.indexOf(prod.instr) + splice — K removals x list length; the at < 0 guard was the once-only guard for an index local seeded twice",
+      "now": "the cascade marks victims in a Set (the victim set IS the once-only guard — the first pop feeds, later pops skip) and each touched list is compacted in one pass after the fixpoint, survivor order preserved exactly as if the victims had been spliced out in turn; the fixpoint never reads list structure, so marking is decision-identical"
+    },
+    {
+      "site": "the loop position (old line 618)",
+      "was": "list.indexOf(loop) per processed loop, then per register group again",
+      "now": "the driver walk captures the loop's index at its visit and passes it into processLoop; between the visit and the placement landing nothing writes any list (the placements land only after the walk), so the captured index is exact with no scan"
+    },
+    {
+      "site": "the domination span's start (old line 655)",
+      "was": "prod.list.indexOf(prod.instr) + 1 per processed loop that survives to the span check — a whole-prefix scan",
+      "now": "the start value is write-once, so the first instruction at or before the induction's init write that writes it IS the producer (def precedes use in a flat list); a bounded backward walk crossing only the span the check is about finds it; on a miss (a broken structural assumption that cannot fire) the code falls back to the old exact scan rather than guess a span"
+    },
+    {
+      "site": "the register placements (old lines 836-838)",
+      "was": "list.indexOf(loop) + list.splice(at, 0, ...prologue) per register group — a whole-list scan plus a whole-tail memmove per group (and per processed loop), and the splice landed while the driver walk was still walking that list, which re-visited the placed instructions and re-processed the loop's whole subtree once (compute-only, but a second full walk)",
+      "now": "placements (prologues and step pairs alike) are RECORDED during the walk and landed by placeAll after it: per touched list one rebuild splices each placement in at its captured position — the exact layout per-placement splicing produced, in one pass. The placed instructions are invisible to every law the walk applies (fresh $sr.* destinations, scalar kinds, no control flow), so every scan decision is unchanged; the incidental re-walk of placed bodies disappears with the splices that caused it"
+    }
+  ],
+  "recipe": {
+    "note": "N=200 / N=2000 ratio pairs, rounds=6, min per side, order alternating; loadavg(1m) 7.8 -> 5.9",
+    "rows": [
+      { "shape": "seqLoops", "before": { "n200_ms": 3.927, "n2000_ms": 66.939, "ratioPer10x": 17.05, "verdict": "SUPERLINEAR" }, "after": { "n200_ms": 2.895, "n2000_ms": 28.181, "ratioPer10x": 9.73, "verdict": "linear-band (at the control's reading)" }, "winAtN2000": 2.38 },
+      { "shape": "manyArrays", "before": { "n200_ms": 3.472, "n2000_ms": 49.056, "ratioPer10x": 14.13, "verdict": "SUPERLINEAR" }, "after": { "n200_ms": 3.135, "n2000_ms": 32.87, "ratioPer10x": 10.48, "verdict": "near-linear (mild residual, see sweep)" }, "winAtN2000": 1.49 },
+      { "shape": "matchLoop", "before": { "n200_ms": 1.192, "n2000_ms": 12.512, "ratioPer10x": 10.5, "verdict": "linear-band" }, "after": { "n200_ms": 0.884, "n2000_ms": 7.648, "ratioPer10x": 8.65, "verdict": "linear-band" }, "winAtN2000": 1.64 },
+      { "shape": "flatSites", "before": { "n200_ms": 2.636, "n2000_ms": 36.329, "ratioPer10x": 13.78, "verdict": "SUPERLINEAR" }, "after": { "n200_ms": 2.363, "n2000_ms": 20.833, "ratioPer10x": 8.82, "verdict": "linear-band" }, "winAtN2000": 1.74 },
+      { "shape": "manyFuncs (control)", "before": { "n200_ms": 5.799, "n2000_ms": 40.425, "ratioPer10x": 6.97, "verdict": "linear-band" }, "after": { "n200_ms": 4.732, "n2000_ms": 36.065, "ratioPer10x": 7.62, "verdict": "linear-band" }, "winAtN2000": 1.12 }
+    ],
+    "reading": "the control reads 7-7.6x per 10x on both sides (that is what a healthy per-function-linear shape reads under this load), so the after-side readings at or under ~10x sit in the linear band; the before-side superlinearity (13.8-17.1x) is the rescan family"
+  },
+  "sweep": {
+    "note": "500 / 2000 / 8000 in 4x steps, rounds=4, both sides interleaved at every size; a linear pass reads ~4x per 4x, the survey's verdict line is 8x per 4x (exponent 1.5); loadavg(1m) 5.3 -> 7.4",
+    "rows": [
+      { "shape": "seqLoops", "before": { "ms": [11.039, 72.659, 725.579], "stepsPer4x": [6.58, 9.99], "verdict": "SUPERLINEAR (exponent climbing past 1.5 at the large step)" }, "after": { "ms": [7.247, 29.034, 136.426], "stepsPer4x": [4.01, 4.7], "verdict": "linear-band (the 4.7 step is GC/load above 4, far under the 8x verdict line)" }, "winPerSize": [1.52, 2.5, 5.32] },
+      { "shape": "manyArrays", "before": { "ms": [9.071, 50.912, 346.079], "stepsPer4x": [5.61, 6.8], "verdict": "SUPERLINEAR" }, "after": { "ms": [7.609, 32.65, 148.751], "stepsPer4x": [4.29, 4.56], "verdict": "linear-band" }, "winPerSize": [1.19, 1.56, 2.33] },
+      { "shape": "matchLoop", "before": { "ms": [3.197, 12.558, 48.07], "stepsPer4x": [3.93, 3.83], "verdict": "linear-band (its lists stay tiny; the win here is the constant factor below)" }, "after": { "ms": [2.049, 8.942, 32.652], "stepsPer4x": [4.36, 3.65], "verdict": "linear-band" }, "winPerSize": [1.56, 1.4, 1.47] },
+      { "shape": "flatSites", "before": { "ms": [6.896, 38.781, 302.826], "stepsPer4x": [5.62, 7.81], "verdict": "SUPERLINEAR at the large step" }, "after": { "ms": [5.675, 20.183, 86.613], "stepsPer4x": [3.56, 4.29], "verdict": "linear-band" }, "winPerSize": [1.22, 1.92, 3.5] },
+      { "shape": "manyFuncs (control)", "before": { "ms": [13.566, 41.741, 144.741], "stepsPer4x": [3.08, 3.47], "verdict": "linear-band" }, "after": { "ms": [10.929, 39.469, 120.619], "stepsPer4x": [3.61, 3.06], "verdict": "linear-band" }, "winPerSize": [1.24, 1.06, 1.2] }
+    ],
+    "reading": "the cured shapes' win DIVERGES with size exactly as a cured quadratic must (seqLoops 1.52x -> 5.32x, flatSites 1.22x -> 3.5x, manyArrays 1.19x -> 2.33x) while the control stays at ~1x. matchLoop's lists stay tiny (the match nests one if per arm) so it never carried the long-list quadratic; its steady ~1.4-1.6x win is the constant factor from the placement cure: the old per-loop splice landed while the driver walk was inside that list, re-visited the placed instructions and re-processed the loop's whole subtree once — compute-only, but a second full walk of deep bodies, and it goes away with the deferred placements."
+  },
+  "phaseTotals": {
+    "note": "lab/compspeed-profile.mjs re-run on the cured tree (--repeat 3, min per phase), loadavg(1m) ~7-8: strength totals 269.7 ms of the 5842.2 ms corpus phase total, gen/match-20000's strength phase 89.0 ms of its 1894.9 ms wall (sha256:6f1ff4431069a98e). A same-tool run with the pre-fix pass swapped into dist read strength 234.0 ms of a 4264.3 ms total minutes apart in a quieter window — a 37% TOTAL swing between runs while the machine's load moved, which is exactly why cross-process phase totals do not compare and this record's verdicts ride the within-process pairs above. The profile re-run stands as the compspeed-after.json-style totals re-run and the per-entry sha256 witness, not as the A/B.",
+    "witnessFile": "/tmp/compspeed-strength-new.json on the measuring machine (not retained in the repo; the sha256 column of the profile output is the durable witness)"
+  },
+  "pin": {
+    "home": "packages/compiler/test/strength.test.ts, 'many array loops keep the pass far under the ceiling' — the pass's own test file, not the whole-compile cadence suite (a whole-compile pin on this shape was tried first and reads the RC pass's merge dataflow, 14.3x per 4x at 250->1000 loops, an acquitted shape (complexity-survey-2026-12-23.json rc.ts row) — it blames the wrong pass; the pin therefore drives reduceInductionAddresses directly with the IR built untimed)",
+    "law": "the wall-pin kit in full: calibration gate, saturation bar, churn probe, post-measurement re-validation, and a breach survives one re-measure on a re-validated quiet clock before it throws",
+    "bound": "strength over 8000 one-loop array reads stays under 500 ms; the pre-fix pass measured 725.6 ms at that point (the sweep's old row), the cured pass 136.4 ms under the same load — the bound keeps ~3.7x headroom over the loaded cured reading while breaching on the pre-fix family"
+  },
+  "verification": {
+    "build": "pnpm build green (tsc -b clean) before and after the cure",
+    "differential": "24-entry corpus + 5 stress shapes byte-identical through both passes, rc balance verified on every finished module (see differential above)",
+    "scopedTests": "strength, hoist, unroll, const-use, traps: 156/156 green (155 pre-existing + the new pass-scaling pin); the scaling.test.ts cadence suite: 10 tests, 0 fail under load (the wall gates skip-and-return as designed; every pre-existing pin also ran and passed in a quieter window during the pin's development)",
+    "acquittalsRespected": "the 2026-12-23 survey's fixed sites (strpool/constpool flush runs, link doors, diagnostics registry, escape merge recognition, hoist judge) were not re-opened; the RC pass's merge dataflow stays acquitted — the phase table that exposed the pin's wrong blame lives in this record's pin.home note"
+  }
+}

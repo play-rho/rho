@@ -406,6 +406,15 @@ function reduceFunc(fn: IrFunc): void {
    * write-once i32 non-heap producers whose read count fell to zero,
    * cascading through their operands. Only pure scalar kinds are removable —
    * no heap traffic, no control flow — so the RC balance domain is untouched.
+   *
+   * The cascade marks victims instead of splicing them out one by one: a
+   * per-removal `indexOf` + `splice` costs the whole list per removal, and a
+   * body with K dead instructions (an unrolled loop's folded index arithmetic)
+   * pays K x list length. The fixpoint does not read list structure — its
+   * inputs are the pre-computed read counts, the producers map and the local
+   * types — so marking is decision-identical; each touched list is then
+   * compacted once, preserving survivor order exactly as if the victims had
+   * been spliced out in turn.
    */
   const dce = (): void => {
     const reads = computeReads();
@@ -431,6 +440,8 @@ function reduceFunc(fn: IrFunc): void {
         if (idx !== undefined) work.push(idx);
       }
     });
+    const victims = new Set<IrInstr>();
+    const victimLists = new Set<IrInstr[]>();
     while (work.length > 0) {
       const local = work.pop()!;
       if (counts[local] !== 1 || (reads[local] ?? 0) !== 0) continue;
@@ -438,9 +449,15 @@ function reduceFunc(fn: IrFunc): void {
       if (ty === undefined || ty.heap || ty.wasm !== "i32") continue;
       const prod = producers.get(local);
       if (prod === undefined || !removable(prod.instr)) continue;
-      const at = prod.list.indexOf(prod.instr);
-      if (at < 0) continue;
-      prod.list.splice(at, 1);
+      // The same index local can seed the work list twice (two unchecked
+      // sites sharing it), and the reads of an already-removed victim's
+      // destination stay at zero — the old per-removal splice answered the
+      // second pop with the position scan's -1. The victim set is that same
+      // once-only guard: the first pop added the victim and ran the feed
+      // decrements, so a later pop must skip them.
+      if (victims.has(prod.instr)) continue;
+      victims.add(prod.instr);
+      victimLists.add(prod.list);
       const feed = (l: number | undefined): void => {
         if (l === undefined) return;
         reads[l] = (reads[l] ?? 1) - 1;
@@ -453,13 +470,40 @@ function reduceFunc(fn: IrFunc): void {
         feed(prod.instr.rhs);
       }
     }
+    for (const list of victimLists) {
+      let w = 0;
+      for (let r = 0; r < list.length; r++) {
+        const instr = list[r]!;
+        if (!victims.has(instr)) list[w++] = instr;
+      }
+      list.length = w;
+    }
   };
+
+  /**
+   * Prologue/step placements recorded during the loop walk, landed after it
+   * by `placeAll` (one rebuild per touched list). `at` is the position the
+   * loop (or the induction's step write) held in `list` when it was scanned;
+   * positions stay final until the walk ends because nothing writes any
+   * instruction list while it runs.
+   */
+  const placements: { list: IrInstr[]; at: number; instrs: IrInstr[] }[] = [];
 
   /**
    * Process one loop. The walk below is post-order (innermost first), so a
    * site already annotated belongs to an inner loop's law and is skipped.
+   *
+   * `loopPos` is the loop's index in `list`, captured by the driver walk at
+   * its visit, and it is still exact when the prologue records its placement:
+   * between that visit and the end of the walk nothing writes any list (the
+   * placements land only in `placeAll`, after the walk), so no placement
+   * re-scans for its loop or memmoves the list per loop.
    */
-  const processLoop = (loop: Extract<IrInstr, { k: "while" }>, list: IrInstr[]): void => {
+  const processLoop = (
+    loop: Extract<IrInstr, { k: "while" }>,
+    list: IrInstr[],
+    loopPos: number,
+  ): void => {
     const written = new Set<number>();
     collectWrites(loop.condInstrs, written);
     collectWrites(loop.body, written);
@@ -615,7 +659,6 @@ function reduceFunc(fn: IrFunc): void {
     let initVal = -1;
     let initConst: number | undefined = undefined;
     let initPos = -1;
-    const loopPos = list.indexOf(loop);
     for (let p = loopPos - 1; p >= 0; p--) {
       const ins = list[p]!;
       if (writerOf(ins) !== ind) continue;
@@ -651,8 +694,27 @@ function reduceFunc(fn: IrFunc): void {
     const snapAtoms = new Set<number>(initForm.atoms.keys());
     {
       const prod = producers.get(initVal);
-      const start =
-        prod !== undefined && prod.list === list ? prod.list.indexOf(prod.instr) + 1 : initPos;
+      // The span starts at the start value's own write when that write sits
+      // in this list. `initVal` is write-once (the producers map only holds
+      // write-once locals), so the first instruction at or before `initPos`
+      // writing it IS the producer — def precedes use within a flat list, so
+      // the walk crosses only the span this check is about, never the whole
+      // prefix (the old whole-prefix `indexOf` per processed loop is what
+      // made many-loop bodies quadratic). If the walk somehow finds nothing,
+      // the structural assumption is broken; fall back to the exact scan the
+      // old code ran rather than guess a span.
+      let start = initPos;
+      if (prod !== undefined && prod.list === list) {
+        let found = -1;
+        for (let p = initPos - 1; p >= 0; p--) {
+          if (writerOf(list[p]!) === initVal) {
+            found = p;
+            break;
+          }
+        }
+        if (found >= 0) start = found + 1;
+        else start = list.indexOf(prod.instr) + 1;
+      }
       for (let p = start; p < loopPos; p++) {
         const ins = list[p]!;
         if (ins.k === "if" || ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") return;
@@ -789,6 +851,12 @@ function reduceFunc(fn: IrFunc): void {
 
     // One register per group: the prologue builds the anchor's constant part,
     // and each site's memarg carries its own non-negative delta from it.
+    // Every prologue lands immediately before the loop, in group order, so
+    // the placements record once per loop (at the captured loopPos) and
+    // `placeAll` lands them with one rebuild — the same layout the old
+    // per-group `list.indexOf(loop)` + `splice` produced, without re-scanning
+    // for the loop or memmoving the list tail per register group or per loop.
+    const placed: IrInstr[] = [];
     for (const group of groups.values()) {
       const { ptrL, terms, delta, konst } = group;
       const addr = newLocal("$sr.addr", false);
@@ -833,9 +901,7 @@ function reduceFunc(fn: IrFunc): void {
       // reads it once per iteration.
       const dL = newLocal("$sr.d", true);
       prologue.push({ k: "const", dst: dL, wasm: "i32", value: delta });
-      const at = list.indexOf(loop);
-      if (at < 0) return;
-      list.splice(at, 0, ...prologue);
+      placed.push(...prologue);
       steps.push({ addr, delta: dL });
       for (const { site, konst: siteKonst } of group.sites) {
         site.addrLocal = addr;
@@ -843,21 +909,64 @@ function reduceFunc(fn: IrFunc): void {
         if (off !== 0) site.addrOffset = off;
       }
     }
+    if (placed.length > 0) placements.push({ list, at: loopPos, instrs: placed });
 
-    // The step splices land after every prologue of this loop was placed;
-    // each occupies two slots right after the induction's step write.
-    let offset = 1;
-    for (const sp of steps) {
-      const tmp = newLocal("$sr.t", true);
-      stepList.splice(stepPos + offset, 0, {
-        k: "binop",
-        dst: tmp,
-        op: "add",
-        wasm: "i32",
-        lhs: sp.addr,
-        rhs: sp.delta,
-      }, { k: "storeLocal", dst: sp.addr, src: tmp, wasm: "i32" });
-      offset += 2;
+    // The step pairs land right after the induction's step write, in step
+    // order — recorded like the prologues and landed by `placeAll`.
+    if (steps.length > 0) {
+      const stepPlaced: IrInstr[] = [];
+      for (const sp of steps) {
+        const tmp = newLocal("$sr.t", true);
+        stepPlaced.push(
+          {
+            k: "binop",
+            dst: tmp,
+            op: "add",
+            wasm: "i32",
+            lhs: sp.addr,
+            rhs: sp.delta,
+          },
+          { k: "storeLocal", dst: sp.addr, src: tmp, wasm: "i32" },
+        );
+      }
+      placements.push({ list: stepList, at: stepPos + 1, instrs: stepPlaced });
+    }
+  };
+
+  /**
+   * Land every recorded placement: per touched list, one rebuild that
+   * splices each placement in at its captured position — the exact layout
+   * per-placement splicing produced, in one pass over the list instead of
+   * one whole-list splice per placement (a body with K register loops paid
+   * K x list-length element moves). Placement positions are walk-time
+   * positions of lists the walk never mutates, so they compose directly:
+   * siblings in one list were recorded left-to-right, and the placements
+   * inserted for INNER loops name lists nested inside the processed loop's
+   * body, disjoint from any containing list.
+   */
+  const placeAll = (): void => {
+    if (placements.length === 0) return;
+    const byList = new Map<IrInstr[], { at: number; instrs: IrInstr[] }[]>();
+    for (const pl of placements) {
+      let entries = byList.get(pl.list);
+      if (entries === undefined) {
+        entries = [];
+        byList.set(pl.list, entries);
+      }
+      entries.push(pl);
+    }
+    for (const [list, entries] of byList) {
+      entries.sort((a, b) => a.at - b.at);
+      const result: IrInstr[] = [];
+      let cursor = 0;
+      for (const pl of entries) {
+        for (let i = cursor; i < pl.at; i++) result.push(list[i]!);
+        for (const ins of pl.instrs) result.push(ins);
+        cursor = pl.at;
+      }
+      for (let i = cursor; i < list.length; i++) result.push(list[i]!);
+      for (let i = 0; i < result.length; i++) list[i] = result[i]!;
+      list.length = result.length;
     }
   };
 
@@ -891,13 +1000,13 @@ function reduceFunc(fn: IrFunc): void {
 
   type Frame =
     | { instrs: IrInstr[]; i: number }
-    | { process: Extract<IrInstr, { k: "while" }>; list: IrInstr[] };
+    | { process: Extract<IrInstr, { k: "while" }>; list: IrInstr[]; pos: number };
   const stack: Frame[] = [{ instrs: fn.body, i: 0 }];
   while (stack.length > 0) {
     const fr = stack[stack.length - 1]!;
     if ("process" in fr) {
       stack.pop();
-      processLoop(fr.process, fr.list);
+      processLoop(fr.process, fr.list, fr.pos);
       continue;
     }
     if (fr.i >= fr.instrs.length) {
@@ -908,7 +1017,12 @@ function reduceFunc(fn: IrFunc): void {
     fr.i++;
     const instr = fr.instrs[pos]!;
     if (instr.k === "while") {
-      stack.push({ process: instr, list: fr.instrs });
+      // `pos` is the loop's index at visit time; the processing frame defers
+      // until the loop's cond/body sub-walks finish. The walk itself never
+      // writes any list (processLoop only records placements), so `pos` is
+      // still the loop's index when processLoop runs — and stays exact until
+      // placeAll lands the recorded placements after the walk.
+      stack.push({ process: instr, list: fr.instrs, pos });
       stack.push({ instrs: instr.condInstrs, i: 0 }, { instrs: instr.body, i: 0 });
     } else if (instr.k === "if") {
       stack.push({ instrs: instr.then, i: 0 }, { instrs: instr.else, i: 0 });
@@ -920,6 +1034,7 @@ function reduceFunc(fn: IrFunc): void {
     }
   }
 
+  placeAll();
   dce();
 }
 

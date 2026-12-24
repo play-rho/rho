@@ -1,6 +1,32 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
 import { compile, instantiateRho } from "../src/index.js";
+import { parse } from "../src/parser.js";
+import { checkModule } from "../src/checker.js";
+import { lowerModule } from "../src/lower.js";
+import { eliminateTailRecursion } from "../src/tailrec.js";
+import { inlineFunctions } from "../src/inline.js";
+import { devirtualizeCalls } from "../src/devirt.js";
+import { propagateConstants } from "../src/constprop.js";
+import { elideBoundsChecks } from "../src/bounds.js";
+import { rewriteBulkFills } from "../src/bulkfill.js";
+import { rewriteBulkCopies } from "../src/bulkcopy.js";
+import { presizeComputedFills } from "../src/presize.js";
+import { unrollLcgRecurrences } from "../src/lcgunroll.js";
+import { unrollCountingLoops } from "../src/unroll.js";
+import { insertRc } from "../src/rc.js";
+import { hoistInvariantAccess } from "../src/hoist.js";
+import { reduceInductionAddresses } from "../src/strength.js";
+import type { IrModule } from "../src/ir.js";
+import {
+  churnReading,
+  skipOnLoadedMachine,
+  skipOnReloadedMachine,
+  skipOnSaturatedMachine,
+  skipWallPin,
+  revalidateWallPin,
+} from "./wall-pins.js";
 
 /**
  * Induction-address strength reduction. Every counting loop whose element
@@ -256,5 +282,109 @@ ${buildList(8)}
     const sites = siteInstrs(result.ir!);
     assert.equal(sites.length, 1);
     assert.ok(!sites[0]!.addr, "the modulo leaves affine form");
+  });
+});
+
+/**
+ * The pass's own scaling pin (the wall-pin law of test/wall-pins.ts applies
+ * in full: calibration gate, saturation bar, churn probe, post-measurement
+ * re-validation, and a breach survives one re-measure on a re-validated
+ * quiet clock before it throws).
+ *
+ * The shape is the one the 2026-12-24 rescan cure measured
+ * (lab/results/strength-rescan-ab.json, the lab/strength-rescan-ab.mjs
+ * harness): many sequential counting loops over their own arrays in one
+ * function. The pre-fix pass re-scanned the entry list per processed loop —
+ * the loop's own position, its start value's write, each register placement
+ * — and spliced the DCE out one victim at a time, so K loops x one long
+ * entry list read 6.6x-10x per 4x step and 725.6ms at the 8000-loop point
+ * (min-of-4, interleaved with the cured side, load ~20-30). The cured pass
+ * reads ~4x per 4x (linear band) and 136.4ms at the same point under the
+ * same load; the bound keeps ~3.7x headroom over that loaded reading while
+ * still breaching on the pre-fix family. This pin drives the pass directly
+ * — the IR is built untimed, only `reduceInductionAddresses` is timed —
+ * because a whole-compile cadence pin on this shape reads the RC pass's
+ * merge dataflow (an acquitted shape) and blames the wrong pass.
+ */
+describe("strength: the pass scales", () => {
+  /** The pin's shape: n sequential counting loops, one array read each. */
+  function arrayLoops(nLoops: number): string {
+    const parts: string[] = [];
+    for (let k = 0; k < nLoops; k++) {
+      parts.push(`  let mut a${k}: Array[i32] = Array.new();`);
+      parts.push(`  a${k}.push(${k});`);
+    }
+    parts.push("  let mut t = 0;");
+    for (let k = 0; k < nLoops; k++) {
+      parts.push(`  {
+    let n${k} = a${k}.len();
+    let mut i${k} = 0;
+    while i${k} < n${k} {
+      t += a${k}.get(i${k});
+      i${k} += 1;
+    }
+  }`);
+    }
+    parts.push("  t");
+    return `fn main() -> i32 {\n${parts.join("\n")}\n}\n`;
+  }
+
+  /** The shipped pre-strength pipeline, in order, on the pinned shape. */
+  function buildStrengthInput(nLoops: number): IrModule {
+    const source = arrayLoops(nLoops);
+    const parsed = parse(source);
+    const checked = checkModule(parsed.module, parsed.diagnostics, {});
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    const ir = lowerModule(checked, { source });
+    eliminateTailRecursion(ir);
+    inlineFunctions(ir);
+    devirtualizeCalls(ir);
+    propagateConstants(ir);
+    elideBoundsChecks(ir);
+    rewriteBulkFills(ir);
+    rewriteBulkCopies(ir);
+    presizeComputedFills(ir);
+    unrollLcgRecurrences(ir);
+    unrollCountingLoops(ir);
+    insertRc(ir);
+    hoistInvariantAccess(ir);
+    return ir;
+  }
+
+  const PIN_LOOPS = 8000;
+  const PROBE_LOOPS = 500;
+  const CEILING_MS = 500;
+
+  /** One pass run over a fresh IR; returns the pass's wall time alone. */
+  function timedPassMs(nLoops: number): number {
+    const ir = buildStrengthInput(nLoops);
+    const t0 = performance.now();
+    reduceInductionAddresses(ir);
+    return performance.now() - t0;
+  }
+
+  /** The churn probe's reference workload (a fixed pass run, fresh IR). */
+  const passProbe = (): void => {
+    reduceInductionAddresses(buildStrengthInput(PROBE_LOOPS));
+  };
+
+  it("many array loops keep the pass far under the ceiling", (t) => {
+    if (skipOnLoadedMachine(t)) return;
+    if (skipOnSaturatedMachine(t)) return;
+    passProbe(); // warm the JIT and the module caches once
+    const probe = churnReading(passProbe);
+    if (skipWallPin(t, probe)) return;
+    const ms = timedPassMs(PIN_LOOPS);
+    if (revalidateWallPin(t, passProbe, probe.min, [ms])) return;
+    if (ms < CEILING_MS) return;
+    // One re-measure on the re-validated clock (a fresh IR again — the pass
+    // mutates its input), then the bound throws only if the breach survives.
+    const again = timedPassMs(PIN_LOOPS);
+    if (skipOnReloadedMachine(t)) return;
+    const finalMs = Math.min(ms, again);
+    assert.ok(
+      finalMs < CEILING_MS,
+      `strength over ${PIN_LOOPS} array loops took ${finalMs.toFixed(0)}ms against the ${CEILING_MS}ms ceiling — the per-loop rescan family measured 725.6ms here (lab/results/strength-rescan-ab.json); a per-site rescan has slipped back in`,
+    );
   });
 });
