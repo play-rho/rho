@@ -599,7 +599,7 @@ describe("corpus: one diagnostic per root cause", () => {
   });
 
   it("a slice return names its law once, not twice at the same span", () => {
-    // The phase-2 law refuses a LOCAL-rooted return once, at the return
+    // The slice-return law refuses a LOCAL-rooted return once, at the return
     // site: the signature builds (the parameter law is body-enforced), so
     // the old signature-level second diagnostic is gone — the move law's
     // silencing of `xs` reports nothing of its own.
@@ -630,8 +630,8 @@ describe("corpus: one diagnostic per root cause", () => {
     // its annotation, so every use site reads 'X' as an i32 and checks on.
     // Before the registration the sites re-reported the refusal as
     // `undefined variable 'X'` — two diagnostics per root cause. (A
-    // constant expression like `1 + 2` is inside the law since aggregate
-    // constants landed — the fold evaluates it once — so the refused shape
+    // constant expression like `1 + 2` is inside the law — the fold
+    // evaluates it once — so the refused shape
     // here is a call.)
     const source = "fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { X }\n";
     const result = compile(source);

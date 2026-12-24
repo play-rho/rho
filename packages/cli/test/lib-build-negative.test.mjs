@@ -119,9 +119,9 @@ describe("rho build --lib: the negative and edge shapes", () => {
     inScratch(async (dir) => {
       // A library with no pub items: no export surface to root the module
       // on, yet the package shape still ships — the module, the glue, the
-      // declarations, the ABI identity and the package skeleton — and the
-      // loader instantiates against a core instance with nothing but the
-      // package face (buildId, liveObjects, memory, trapState).
+      // declarations, the ABI identity and the package manifest — and the
+      // standalone default initializes once at import, answering nothing
+      // but the package face (buildId, liveObjects, memory, trapState).
       const project = makeLibProject(dir, "emptylib", "fn helper() -> i32 { 1 }\n");
       const run = rhoIn(project, "build", "--lib", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
@@ -132,13 +132,13 @@ describe("rho build --lib: the negative and edge shapes", () => {
         "the five-file artifact set ships even with zero exports",
       );
       const manifest = JSON.parse(readFileSync(join(dist, "package.json"), "utf8"));
-      assert.equal(manifest.name, "emptylib", "the skeleton names the package");
+      assert.equal(manifest.name, "emptylib", "the manifest names the package");
       const mod = await import(pathToFileURL(join(dist, "emptylib.js")).href);
-      const lib = await mod.default({ core: await makeCore() });
+      const lib = mod.default;
       assert.deepEqual(
         Object.keys(lib).sort(),
         ["buildId", "liveObjects", "memory", "trapState"],
-        "the loader answers only the package face — zero user exports",
+        "the package answers only the package face — zero user exports",
       );
       assert.equal(lib.liveObjects(), 0, "the empty module runs leak-free");
     }));

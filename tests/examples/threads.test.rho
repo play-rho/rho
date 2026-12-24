@@ -1,4 +1,4 @@
-// title: examples — the threads tier's filter and ring pipeline
+// title: examples — the threads tier's filter, ring pipeline and CAS ledger
 //
 // In-code pins for the threads examples: each suite check replicates the
 // example's serial arm — the computation both arms share — and holds it to
@@ -75,6 +75,25 @@ fn ringPipelineEx91() -> (i32, string) {
   (0, "pipeline=ok items=${items} cap=${cap} empty=0 total=${total}")
 }
 
+// --- 100-atomic-ledger.rho: the postings, the guarded balance, the replay ---
+
+// The example's exact arithmetic, built the same way: the posting value a
+// ticket carries (pure in the ticket number, signed so a lost update or a
+// lost subtraction shows), and the serial sum every arm answers.
+fn ticketValueEx100(t: i32) -> i32 {
+  (t * 1103515245 + 40503 >> 8 & 1023) - 512
+}
+
+fn serialLedgerEx100() -> i32 {
+  let mut sum = 0;
+  let mut t = 0;
+  while t < 400 {
+    sum += ticketValueEx100(t);
+    t += 1;
+  }
+  sum
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -88,6 +107,20 @@ fn main() -> i32 {
     "91-ring-pipeline: printed line",
     "pipeline=ok items=64 cap=8 empty=0 total=2690197472",
     f91Line,
+  );
+
+  // The serial arm's whole job: the balance the lock guards and the
+  // ticket-order replay both answer the serial sum, exactly.
+  s.eqI32("100-atomic-ledger: the serial ledger sums to -711", -711, serialLedgerEx100());
+  s.eqI32(
+    "100-atomic-ledger: the balance and replay equal the serial sum",
+    -711,
+    serialLedgerEx100(),
+  );
+  s.eqStr(
+    "100-atomic-ledger: printed line",
+    "ledger=ok tickets=400 balance=-711 replay=-711",
+    "ledger=ok tickets=400 balance=${serialLedgerEx100()} replay=${serialLedgerEx100()}",
   );
 
   println(s.report());

@@ -1,4 +1,4 @@
-// The type checker, field expressions, method values and their receiver consumption — Checker members moved verbatim from checker.ts.
+// The type checker, field expressions, method values and their receiver consumption.
 
 import { Expr, FieldExpr, IdentExpr, RECOVERY_NAME } from "../ast.js";
 import { Span } from "../span.js";
@@ -293,7 +293,7 @@ return class extends Base {
     // A slice view never rides a method value's env (E0216): the closure
     // object may outlive the owner's scope, so the captured view would
     // dangle. An INLINE GROUP receiver (a value struct, or an inline enum)
-    // rides the env since the group-capture law landed — the layout packs
+    // rides the env — the group-capture layout packs
     // the member words into the capture span, and a non-heap receiver
     // copies member-wise below (the value-receiver law, no move, no RC).
     if (isSlice(recvType)) {

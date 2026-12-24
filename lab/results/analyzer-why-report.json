@@ -5,8 +5,7 @@
     "cpu": "Apple M4 Pro",
     "os": "darwin arm64 25.2.0"
   },
-  "item": "104",
-  "sub_item": "3 — the size analyzer: per function, per unit, per data block, with the chain of reasons an item was kept; rho build --report=why:<symbol> prints the chain",
+  "scope": "the size analyzer: per function, per unit, per data block, with the chain of reasons an item was kept; rho build --report=why:<symbol> prints the chain",
   "counting_basis": "measurement tooling, not a byte lever: the report changes no emitted byte (the reported build and the plain build of the same project write the same module byte count — pinned in packages/cli/test/report.test.mjs); the analyzer's numbers are EmitReport's own section weights",
   "pin": {
     "command": "rho build --report=why:std/json.parse",
@@ -23,6 +22,6 @@
     "fixture_bytes": 58966,
     "reported_build_bytes": 58966,
     "delta": 0,
-    "note": "sub-item 3 adds measurement surface only; the sub-item 1 walk's byte deltas are that sub-item's record (tree-shaking-strpool-reach.json)"
+    "note": "the analyzer adds measurement surface only; the tree-shaking walk's byte deltas are its own record (tree-shaking-strpool-reach.json)"
   }
 }

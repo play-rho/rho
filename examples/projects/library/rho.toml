@@ -11,7 +11,9 @@ version = "0.1.0"
 #   cd vendor/geomlib
 #   rho build --lib --out dist
 #
-# writes dist/geomlib.wasm, dist/geomlib.js (the glue + its loader),
-# dist/geomlib.d.ts and a package.json skeleton an npm install consumes.
+# writes dist/geomlib.wasm, dist/geomlib.js (the glue initializing the
+# module once at import, its runtime machinery carried in the file),
+# dist/geomlib.d.ts, dist/geomlib.abi.json and a complete package.json an
+# npm install consumes.
 [dependencies]
 geomlib = "vendor/geomlib"

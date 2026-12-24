@@ -1,4 +1,4 @@
-// The type checker, unification, widening records, the redundant-cast pair law and literal adaptation — Checker members moved verbatim from checker.ts.
+// The type checker, unification, widening records, the redundant-cast pair law and literal adaptation.
 
 import {
   BinaryExpr,
@@ -168,8 +168,8 @@ return class extends Base {
   /**
    * A float literal's type with the fit law applied: the suffix decides the
    * width (`1.5f32` is f32), an expected `f32`/`f64` types an unsuffixed
-   * literal, and without either the literal is f64 — the same answer voice
-   * the float case of checkExprInner spelled before the law landed. The fit
+   * literal, and without either the literal is f64 — the same answer the
+   * float case of checkExprInner spells. The fit
    * law (E0234): the digits must round — IEEE round-to-nearest, ties to
    * even — to a value the width can represent; a literal that rounds to
    * infinity, or a non-zero literal that rounds to zero, refuses instead of
@@ -260,7 +260,7 @@ return class extends Base {
     // slot by an inserted widening. Only the concrete primitive pairs of the
     // lattice widen — a type parameter never widens (generics infer exactly,
     // so a `T` slot keeps its argument's own type), and a narrowing slot
-    // keeps today's error.
+    // keeps the ordinary type-mismatch error.
     if (expr !== undefined) {
       const to = wideningTarget(found, expected);
       if (to !== undefined) {

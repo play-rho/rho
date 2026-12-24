@@ -1,4 +1,4 @@
-// The trap record writer and the checked-operation emitters (bounds, division, overflow), moved verbatim from wasm/emit.ts.
+// The trap record writer and the checked-operation emitters (bounds, division, overflow).
 
 import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";

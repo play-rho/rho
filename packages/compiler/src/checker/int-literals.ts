@@ -1,4 +1,4 @@
-// Integer literal bounds and tuple-equality element checks used by unification and operator walks — moved verbatim from checker.ts.
+// Integer literal bounds and tuple-equality element checks used by unification and operator walks.
 
 import {
   RhoType,

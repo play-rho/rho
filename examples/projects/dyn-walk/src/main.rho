@@ -1,0 +1,160 @@
+// title: The dynamic walk — a host catalog read through the boundary
+
+// The `dynamic` surface, driven the way a page drives it: the host hands
+// one nested catalog over as an opaque value, and the module walks it
+// with `for` (the streaming iterator walk over the host's own arrays),
+// reads its leaves through `as? T` (the synthesized conversion door,
+// answering `Result[T, JsError]` — the Err arm carrying the boundary's
+// own refusal phrase), and calls a method the host object carries (the
+// `call` door, arguments and answer converted at the seam). The rho side
+// is src/main.rho; the host side is host/driver.mjs, which serves the
+// recorded catalog and holds every value that crosses. The boundary
+// runner (the host drivers section of tools/examples.test.mjs) builds
+// this project with `rho build --web` and runs the driver against the
+// glue it generates; src/main.test.rho holds the rho-computable half —
+// the same catalog built as rho values, the same three totals.
+//
+// The file is the boundary family's dual-target shape: the manifest's
+// `[host] target = "browser"` names the build the boundary walks ride,
+// and each walk name arms both targets — the browser arm reads the
+// catalog the CALLER hands over through the dynamic doors, the plain wasm
+// arm walks the module's own replica of the same catalog (the rho values
+// below) and answers the same totals by the same arithmetic. The refusal
+// export is the one name the wasm build cannot answer honestly — the
+// conversion's Err arm IS a boundary fact — so its wasm arm says so.
+//
+// The walk refuses a wrong leaf instead of guessing: each `as?` reads its
+// Result, and an Err leaves the export with the sentinel the driver
+// asserts never fires on the recorded catalog — while `leafRefusal`
+// converts a leaf that IS wrong and returns the Err arm's message, the
+// two facts (the door that answered and the width it wanted) the
+// conversion carries. Nothing the walk holds stays live past the call:
+// the bridge's shells release at each binding's scope end, so the driver
+// ends with the live count at zero.
+#[cfg(target(browser))]
+pub fn grossTotal(catalog: dynamic) -> i32 {
+  let mut total = 0;
+  for shelf in catalog.get("shelves") {
+    for item in shelf.get("items") {
+      let price = match item.get("price") as? i32 {
+        Result.Ok(v) => v,
+        Result.Err(_) => return -1,
+      };
+      let qty = match item.get("qty") as? i32 {
+        Result.Ok(v) => v,
+        Result.Err(_) => return -1,
+      };
+      total += price * qty;
+    }
+  }
+  total
+}
+
+#[cfg(target(wasm))]
+pub fn grossTotal() -> i32 {
+  replicaGross(replicaCatalog())
+}
+
+#[cfg(target(browser))]
+pub fn netTotal(catalog: dynamic) -> i32 {
+  let gross = grossTotal(catalog);
+  let discount = match catalog.get("discount") as? f64 {
+    Result.Ok(v) => v,
+    Result.Err(_) => return -1,
+  };
+  let rounded = catalog.get("pricing").call("round", gross as f64 * discount);
+  match rounded as? i32 {
+    Result.Ok(v) => v,
+    Result.Err(_) => -1,
+  }
+}
+
+#[cfg(target(wasm))]
+pub fn netTotal() -> i32 {
+  (replicaGross(replicaCatalog()) as f64 * 0.9).nearest() as i32
+}
+
+#[cfg(target(browser))]
+pub fn storeLabel(catalog: dynamic) -> string {
+  let store = match catalog.get("store") as? string {
+    Result.Ok(s) => s,
+    Result.Err(_) => return "???",
+  };
+  match catalog.get("pricing").call("tag", store) as? string {
+    Result.Ok(s) => s,
+    Result.Err(_) => "???",
+  }
+}
+
+#[cfg(target(wasm))]
+pub fn storeLabel() -> string {
+  "harbor-goods"
+}
+
+#[cfg(target(browser))]
+pub fn leafRefusal(catalog: dynamic) -> string {
+  match catalog.get("store") as? i32 {
+    Result.Ok(_) => "no refusal",
+    Result.Err(e) => e.message,
+  }
+}
+
+// The refusal is a boundary fact: the plain wasm build has no boundary to
+// refuse, and its arm says so instead of inventing the phrase.
+#[cfg(target(wasm))]
+pub fn leafRefusal() -> string {
+  "no boundary to refuse"
+}
+
+// The rho-side replica: the same catalog built as rho values — the shape
+// main prints and the wasm arms answer, the values the recorded catalog
+// serves the browser build.
+struct Item {
+  sku: string,
+  price: i32,
+  qty: i32,
+}
+
+struct Shelf {
+  name: string,
+  items: Array[Item],
+}
+
+fn replicaCatalog() -> Array[Shelf] {
+  let mut rope: Array[Item] = Array.new();
+  rope.push(Item { sku: "r-1", price: 700, qty: 3 });
+  rope.push(Item { sku: "r-2", price: 250, qty: 12 });
+  let mut canvas: Array[Item] = Array.new();
+  canvas.push(Item { sku: "c-1", price: 1200, qty: 2 });
+  canvas.push(Item { sku: "c-2", price: 95, qty: 40 });
+  canvas.push(Item { sku: "c-3", price: 640, qty: 7 });
+  let mut shelves: Array[Shelf] = Array.new();
+  shelves.push(Shelf { name: "rope", items: rope });
+  shelves.push(Shelf { name: "canvas", items: canvas });
+  shelves
+}
+
+fn replicaGross(shelves: Array[Shelf]) -> i32 {
+  let mut total = 0;
+  let mut s = 0;
+  while s < shelves.len() {
+    let items = shelves.get(s).items;
+    let mut i = 0;
+    while i < items.len() {
+      let item = items.get(i);
+      total += item.price * item.qty;
+      i += 1;
+    }
+    s += 1;
+  }
+  total
+}
+
+fn main() -> i32 {
+  let gross = replicaGross(replicaCatalog());
+  let net = (gross as f64 * 0.9).nearest() as i32;
+  println("gross: ${gross}");
+  println("net: ${net}");
+  println("label: harbor-goods");
+  0
+}

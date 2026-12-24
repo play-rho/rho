@@ -1,4 +1,4 @@
-// Pattern coverage analysis: unreachable arms, exhaustiveness and the joint matrix decision procedure — moved verbatim from checker.ts.
+// Pattern coverage analysis: unreachable arms, exhaustiveness and the joint matrix decision procedure.
 
 import { BoolLitExpr } from "../ast.js";
 import { EnumDef, RhoType, StructDef, typesEqual } from "../types.js";
@@ -34,7 +34,7 @@ export function withLegacyBinding(info: Extract<PatternInfo, { kind: "variant" }
  *
  *  - `sawTopTotal`: an earlier top-level `_`/binding arm exists. Every later
  *    unguarded arm gets the dedicated "already matches everything" wording;
- *    it outranks the plain unreachable check, exactly as before. Only
+ *    it outranks the plain unreachable check. Only
  *    top-level arms count — an or-pattern arm has kind `or` even when an
  *    alternative is a `_`.
  *  - `sawAltTotal`: an earlier or-pattern arm has a `_`/binding alternative

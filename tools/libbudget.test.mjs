@@ -14,7 +14,7 @@ import {
 } from "../lab/libbudget.mjs";
 import { loadGateSkip } from "./load-gate.mjs";
 
-// The load gate (tools/load-gate.mjs): the real-gate leg spawns the lane's
+// The load gate (tools/load-gate.mjs): the real-gate leg spawns the lab's
 // script, whose quiet gate reads its own calibration; on a saturated
 // machine the leg skips with a named line instead of adding a spawn.
 const loadSkip = loadGateSkip();

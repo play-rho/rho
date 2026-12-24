@@ -1,7 +1,6 @@
 // The threads tier's emission shapes: the shared-memory import entry and
 // the shared-region reservation — the module-assembly pieces a
-// `[build].features = ["threads"]` build adds, split out of module.ts so
-// the assembler keeps the split's size ceiling. Everything here is
+// `[build].features = ["threads"]` build adds. Everything here is
 // byte-shape law: the off build never touches any of it.
 
 import { ByteWriter } from "../encoder.js";

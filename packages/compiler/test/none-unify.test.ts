@@ -267,7 +267,7 @@ describe("the default-payload law stands where nothing constrains the literal", 
 
   it("all-bare arms against a non-Option sibling keep the disagreement diagnostic", () => {
     // No sibling fixes an Option payload, so the default leads the join and
-    // the concrete arm takes the ordinary disagreement — today's message.
+    // the concrete arm takes the ordinary disagreement message.
     assertHasError(
       diagnosticsOf(`
         enum E { A, B }

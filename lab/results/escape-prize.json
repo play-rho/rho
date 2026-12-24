@@ -1,6 +1,6 @@
 {
   "date": "2026-12-21",
-  "lever": "item 20's Allocation and RC row — the stack-allocation half: the prize probe (allocation traffic in the hot-loop struct/enum shapes), measured BEFORE any compiler change through the real pipeline's counters instrumentation (EmitOptions.counters, `rho run --report`)",
+  "lever": "the stack-allocation half: the prize probe (allocation traffic in the hot-loop struct/enum shapes), measured BEFORE any compiler change through the real pipeline's counters instrumentation (EmitOptions.counters, `rho run --report`)",
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",
@@ -34,7 +34,7 @@
       "allocs": 500000,
       "dups": 750000,
       "drops": 1500000,
-      "verdict": "real traffic, but allocEnum is NOT this landing's shape — the widening path's prize, recorded honestly as untouched"
+      "verdict": "real traffic, but allocEnum is NOT the pass's shape — the widening path's prize, recorded honestly as untouched"
     },
     "struct-stored@200k (lab/esc/struct-stored.rho)": {
       "shape": "Node stored into an Array per iteration (the escaping shape)",
@@ -48,5 +48,5 @@
     "note": "the shipped examples barely allocate in loops (the table-heavy shapes run 0-4k allocations per program), so the lever's value is kernel-shaped: object churn inside hot loops — physics/particle steps, per-iteration math structs, per-iteration parse nodes. The churn kernels above are that pattern dialed to visibility.",
     "examples_checked": ["32-constructor-sugar (main 4102 allocs)", "34-pendulum-table (quiet)", "37-seeded-darts (quiet)", "43-mlp-xor (main 22)", "45-nn-train (quiet)"]
   },
-  "verdict": "the prize is real at realistic shapes: 1-2 rho_alloc calls plus 1-2 rho_drop calls per iteration sit on the hot loop's critical path, and the allocator cycle was ALREADY proven to be the struct-churn shape's dominant cost by the borrow-sandwich prototype's regression analysis (lab/results/escape-proto.json: removing the dup/drop pairs alone regressed 9.3% because the removed calls had hidden the alloc->stores->drop->load exposure). Landing: packages/compiler/src/escape.ts (the escape-promotion pass); the A/B is lab/results/escape-stack.json."
+  "verdict": "the prize is real at realistic shapes: 1-2 rho_alloc calls plus 1-2 rho_drop calls per iteration sit on the hot loop's critical path, and the allocator cycle was ALREADY proven to be the struct-churn shape's dominant cost by the borrow-sandwich prototype's regression analysis (lab/results/escape-proto.json: removing the dup/drop pairs alone regressed 9.3% because the removed calls had hidden the alloc->stores->drop->load exposure). The pass: packages/compiler/src/escape.ts (escape promotion); the A/B is lab/results/escape-stack.json."
 }

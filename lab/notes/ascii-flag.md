@@ -1,18 +1,14 @@
-# The string header's ASCII flag: the lever is banked — the audit and the measurement it never committed
+# The string header's ASCII flag: the lever is banked — the audit and the measurement record
 
-A measurement-only lane (no compiler change accompanies it). The candidate:
+Measurement-only (no compiler change accompanies it). The candidate:
 an ASCII flag in the string header so `charAt`/`chars` skip decoding on
-ASCII strings — todo 20's Strings lever. The honest verdict, audited rather
+ASCII strings — the Strings lever. The honest verdict, audited rather
 than assumed:
 
-> **The lever is fully banked.** It landed at bfecaa51 (2026-12-13) —
-> "the dead array runtime goes, and strings remember their ASCII fact" —
-> with every maintainer the lever's design requires and all three fast
-> paths already in place. What that landing never committed was the
-> lever's performance record: its message ledgered only the compiler
-> bundle's gzip size and "lab goldens stay bit-identical". This note
-> supplies the audit map (sections 1-2) and the committed A/B
-> (section 3, `lab/results/strascii.json`).
+> **The lever is fully banked.** Every maintainer the lever's design
+> requires and all three fast paths are in place. The performance record
+> beside them is this note's audit map (sections 1-2) and the committed
+> A/B (section 3, `lab/results/strascii.json`).
 
 ## 1. The layout decision
 
@@ -65,21 +61,20 @@ The readers, on a flagged string:
 - `rho_str_chars` (the snapshot): one byte per step, pushing identity.
 - `for c in s` at tip: `rho_str_decode_at` per byte, **flag-blind** — on
   ASCII the decode step is the identity (one compare), so the loop is
-  byte-per-iteration without the flag; this is today's shape (the
-  no-snapshot loop redesign post-dates the flag landing) and no flag check
-  was added to it.
+  byte-per-iteration without the flag; this is today's shape and no flag
+  check belongs in it.
 - `len`/equality/compare/hash: byte walks, untouched, as the lever's design
   orders.
 
 The correctness pins live in claimcheck's `string/ascii-law-*` probes
 (thirteen construction shapes including the in-place flip, mutation
 verified; from_bytes strict/lossy; read_line spill; the white-box pool
-segment check) — GREEN in every gate run since bfecaa51.
+segment check) — GREEN in every gate run.
 
-## 3. The measurement the landing never committed
+## 3. The measurement
 
 Method (`lab/strascii-ab.mjs`): two era compilers one commit apart —
-base = bfecaa51^ (pre-flag), post = bfecaa51 (the landing; it also deletes
+base = bfecaa51^ (pre-flag), post = bfecaa51 (the flag's commit; it also deletes
 the dead, unreachable array runtime, which no kernel executes) — compile
 the SAME kernels, run interleaved (alternating sides inside every round,
 two untimed warm-up mains per side first: tier-up, not the flag, was the

@@ -179,7 +179,11 @@ function consumerApp(needsCore) {
         "const lib: ArealibRhoModule = await loadArealib({ core: await loadCore() });",
       ]
     : [
-        `import loadArealib, { type ArealibRhoModule } from "${LIB_NAME}";`,
+        // The standalone default's default export is the MODULE OBJECT (one
+        // validated method per export, initialized once at import); the
+        // named `load<Name>` stays the loader a host that holds the bytes
+        // or options aims at.
+        `import { loadArealib, type ArealibRhoModule } from "${LIB_NAME}";`,
         "",
         "const lib: ArealibRhoModule = await loadArealib();",
       ];
@@ -197,10 +201,9 @@ function consumerApp(needsCore) {
 /** The mis-typed twin: a string result assigned to a number. */
 function mistypedTs(needsCore) {
   return [
-    `import loadArealib from "${LIB_NAME}";`,
     ...(needsCore
-      ? ['import { loadCore } from "./core.mjs";', "const lib = await loadArealib({ core: await loadCore() });"]
-      : ["const lib = await loadArealib();"]),
+      ? [`import loadArealib from "${LIB_NAME}";`, 'import { loadCore } from "./core.mjs";', "const lib = await loadArealib({ core: await loadCore() });"]
+      : [`import { loadArealib } from "${LIB_NAME}";`, "const lib = await loadArealib();"]),
     "// The probe spells a call the declarations refuse: a string result",
     "// assigned to a number. tsc must refuse it — the acceptance is the",
     "// type system's, not Node's tolerance.",
@@ -273,20 +276,25 @@ export function writeConsumer(consumer, needsCore, coreProviderWasm) {
 export const mistypedProbe = mistypedTs;
 
 /**
- * Build the sample library with the real CLI inside `scratch`, compile the
- * core provider (the dynamic shape's consumer-provided instance), and pack
- * three tarballs beside them:
+ * Build the sample library with the real CLI inside `scratch` in both
+ * shapes, compile the core provider, and pack three tarballs beside them:
  *
- * - `rawTgz` — the artifact set exactly as `rho build --lib` wrote it
- *   (the skeleton manifest, version 0.0.0, nothing declared);
- * - `filledTgz` — the author-filled package (the runbook's rules);
+ * - `rawTgz` — the artifact set exactly as bare `rho build --lib` wrote
+ *   it: the standalone, self-contained package (the complete manifest
+ *   from the `[package]` table, the machinery carried in the glue);
+ * - `filledTgz` — the `--shared` shape with the author fields filled in
+ *   (the runbook's rules: the library's own version, the runtime
+ *   dependency declared at `^` of the generating toolchain — the shared
+ *   skeleton's own declaration, spelled by the author's hand);
  * - `runtimeTgz` — the packed `@play-rho/runtime` from the repository.
  *
- * Also answers the two probes the gates need: `needsCore` (the built
- * package's LoadOptions carries a core — the dynamic shape's marker) and
- * `selfContained` (the package's JavaScript imports only what its own
- * manifest declares — today false, the state the isolated gate names in
- * its skip message).
+ * Also answers the two probes the gates need: `needsCore` (the raw
+ * package's LoadOptions carries a required core — a dynamic shape whose
+ * consumer must provision one; the standalone default and the shared
+ * auto-core shape both leave it false) and `selfContained` (the raw
+ * package's JavaScript imports only what its own manifest declares —
+ * true for the standalone default; the probe stays the honest check a
+ * future shape answers itself).
  */
 export async function buildSampleLibrary(scratch) {
   const env = cleanEnv(join(scratch, "npm-cache"));
@@ -302,6 +310,17 @@ export async function buildSampleLibrary(scratch) {
   });
   assert.equal(built.status, 0, `the sample library build failed:\n${tail(built)}`);
   const dist = join(project, "dist");
+
+  // The shared shape beside it: `--shared` keeps the dynamic-core shape —
+  // the auto-core loader whose load without options.core creates the
+  // default core through the runtime package the skeleton declares.
+  const sharedBuilt = spawnSync(process.execPath, [CLI, "build", "--lib", "--shared", "--out", "dist-shared"], {
+    cwd: project,
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(sharedBuilt.status, 0, `the sample library --shared build failed:\n${tail(sharedBuilt)}`);
+  const sharedDist = join(project, "dist-shared");
 
   // The core provider build, compiled with the same compiler the CLI uses.
   const compiler = await import(fileURLToPath(new URL("../packages/compiler/dist/src/index.js", import.meta.url)));
@@ -322,14 +341,20 @@ export async function buildSampleLibrary(scratch) {
   const rawTgz = npmPack(dist, scratch, env);
   const filled = join(scratch, "filled");
   rmSync(filled, { recursive: true, force: true });
-  cpSync(dist, filled, { recursive: true });
+  cpSync(sharedDist, filled, { recursive: true });
   const manifestPath = join(filled, "package.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   manifest.version = LIB_VERSION;
   manifest.description = "the sample rho library of the release gates";
   manifest.dependencies = { "@play-rho/runtime": `^${compilerVersion()}` };
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  const filledTgz = npmPack(filled, scratch, env);
+  // Both tarballs carry the same name and version, so the filled one packs
+  // into its own destination — npm pack names by the manifest, and a same-
+  // named pack would overwrite the raw one the `one new tarball` probe
+  // counts.
+  const filledDest = join(scratch, "filled-tarballs");
+  mkdirSync(filledDest, { recursive: true });
+  const filledTgz = npmPack(filled, filledDest, env);
   const runtimeTgz = npmPack(join(ROOT, "packages", "runtime"), scratch, env);
 
   return { dist, rawTgz, filledTgz, runtimeTgz, coreProviderWasm, needsCore, selfContained };

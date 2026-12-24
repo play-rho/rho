@@ -1,4 +1,4 @@
-// The lowering pass, labeled loops: flag locals, escape scans, guards, body-end exits — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, labeled loops: flag locals, escape scans, guards, body-end exits.
 
 import {
   ArrayLitExpr,

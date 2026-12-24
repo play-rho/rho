@@ -1,21 +1,19 @@
-# Threads over shared memory: the probe matrix, the design laws, phase 1
+# Threads over shared memory: the probe matrix, the design laws, the proofs
 
-Todo item 20's Parallelism lever — "threads over SharedArrayBuffer with
-atomics; data-parallel loops with a deterministic reduction order; RC
-values never cross a thread; worker pools from the glue" — lands in
-stages, and this note is the design document the follow-up lanes build
-on. Phase 1 (this landing) is the foundation: the opt-in `threads`
-feature tier, the imported shared memory, one shared region with a
-stable address, the atomic primitives reaching the emitter as single
-wasm instructions through the element-access inline machinery
-(std/atomic as the unit), the `rho run --workers N` pool on Node's
-worker_threads, and two deterministic 2-worker proofs in the suite.
-Phase 2+ (the lanes after this one): data-parallel loops over the same
-primitives with a stated deterministic reduction order, the futex-shaped
-coordination patterns (the wait/notify pair already works end to end),
-the playground's worker story (the browser embedding of the same
-protocol), and — if the numbers ask for it — per-worker heap
-partitioning, which phase 1 explicitly does not attempt.
+The threads lever — "threads over SharedArrayBuffer with atomics;
+data-parallel loops with a deterministic reduction order; RC values
+never cross a thread; worker pools from the glue" — is the design this
+note carries: the opt-in `threads` feature tier, the imported shared
+memory, one shared region with a stable address, the atomic primitives
+reaching the emitter as single wasm instructions through the
+element-access inline machinery (std/atomic as the unit), the
+`rho run --workers N` pool on Node's worker_threads, two deterministic
+2-worker proofs in the suite, the data-parallel chunked pool over the
+same primitives with its deterministic reduction order (std/parallel),
+the futex-shaped coordination patterns, the browser embedding of the
+same protocol (the runtime's worker pool, the playground's threads
+mode, the vite plugin's `workers` option), and no per-worker heap
+partitioning — closed by the probe, whose numbers did not ask for it.
 
 Records: this note (the probes and the laws), `tools/threads.test.mjs`
 (the proofs and the shape pins), `tests/threads/` (the proof programs
@@ -52,7 +50,7 @@ with (address, expected, i64 timeout); the fence is 0x03 with one
 reserved zero byte; the rmw families run add 0x1E.., cmpxchg 0x48...
 and the 64-bit forms take memarg alignment 3.
 
-## The design laws (the todo's own words, made concrete)
+## The design laws
 
 **RC values never cross a thread.** Rho heap objects — strings,
 structs, closures, arrays — are single-threaded forever: their RC
@@ -63,8 +61,8 @@ i64 words at raw addresses in the SHARED REGION, coordinated by the
 wasm atomics. A worker body's law follows: no constructing, no
 printing, no reading — pure arithmetic and the primitives, because an
 allocation would bump the shared `g_heap_ptr` global's target with two
-instances racing (phase 1 does not partition the heap; the law keeps
-the proof honest instead).
+instances racing (the heap is not partitioned; the law keeps the proof
+honest instead).
 
 **Worker pools come from the HOST GLUE, never from rho source.** rho
 source declares the shared region and the atomic protocol; the host
@@ -92,7 +90,7 @@ walk, the ABI readers' discipline) and creates the ONE
 receives; `memory.buffer` reads back as a SharedArrayBuffer.
 
 **The shared region is below the heap, immortal, zero-initialized.**
-The emitter reserves `SHARED_REGION_BYTES` (4 KiB, phase-1 size) between
+The emitter reserves `SHARED_REGION_BYTES` (4 KiB) between
 the static data and `heapStart`, 8-aligned like every static region,
 when — and only when — the build declares threads. Nothing the allocator
 hands out can overlap it, nothing frees it, and an address taken once is
@@ -113,7 +111,7 @@ std-only (`STD_ONLY_PRIMITIVES`: user code cannot spell
 `atomic_load_i32`; std/atomic is their only home, and the free
 functions are its public surface). A stated `#![requires(threads)]`
 contract refuses on a threads-off build with E0213 at the attribute —
-the machinery that predates the codegen, now backed by one.
+the machinery that predates the codegen, backed by it.
 
 **Atomics are emit-time inlines, one instruction per site.** The
 primitives lower to plain `call rho_atomic_*` instructions and expand
@@ -136,11 +134,10 @@ record at 3840 included — sits in shared memory. `main`'s and every
 worker entering `workerMain` resets it too; concurrent writes of 0 are
 idempotent, and a worker that TRAPS fills the record with the same
 shape the main thread's traps use (the CLI reports the main thread's
-verdict and the worker's trap text together). A per-worker record is a
-phase-2 cleanup if the diagnosis story ever needs it; phase 1 names the
-limitation here instead of paying bytes for it.
+verdict and the worker's trap text together; the per-worker diagnosis
+half is the browser-embedding section's law below).
 
-## The proofs (what phase 1 pins)
+## The proofs
 
 `tools/threads.test.mjs`, 13 checks, all through the real pipeline:
 
@@ -166,40 +163,38 @@ limitation here instead of paying bytes for it.
   exactly 2000 (`tests/threads/workers-add.rho`); two workers
   cas-claiming ranges of 0..999 off one shared cursor with i64
   per-worker cells (a 16-byte stride, so no cell overlaps a neighbor —
-  the first draft of the proof put its done flags inside an i64 cell
-  and the totals gained exactly 2^32 each, deterministically, which is
-  the class of program bug the proof exists to catch) — the partition
-  sums to exactly 499500 whatever the claim order
-  (`tests/threads/workers-claim.rho`).
+  done flags inside an i64 cell gain exactly 2^32 per total,
+  deterministically, which is the class of program bug the proof exists
+  to catch) — the partition sums to exactly 499500 whatever the claim
+  order (`tests/threads/workers-claim.rho`).
 - The refusals: `--workers` on a non-threads module names the tier;
   `--workers 0` names the constraint.
 
-## Phase 2 — the data-parallel lane (landed)
+## The data-parallel pool — std/parallel
 
-Todo item 20's second stage: the chunked map/reduce lane over phase 1's
-primitives, packaged as **std/parallel**. The design question the phase
-plan left open — library shape or a `par for` — closed the library way:
-the lane needs nothing from the compiler (no new primitive, no new
-keyword, no new emit option; every item is `#[cfg(threads)]`-gated and
-the off build compiles the unit to nothing), and the probe confirmed the
-shape's worth honestly, including where it loses.
+The chunked map/reduce pool over the foundation's primitives, packaged
+as **std/parallel**. The design question — library shape or a
+`par for` — closed the library way: the pool needs nothing from the
+compiler (no new primitive, no new keyword, no new emit option; every
+item is `#[cfg(threads)]`-gated and the off build compiles the unit to
+nothing), and the probe confirmed the shape's worth honestly, including
+where it loses.
 
-### The shape, and the one design change from the sketch
+### The shape, and the fixed split
 
-The sketch said "the program partitions an index range with the
-cas-claim loop"; the landed lane **replaced the claim loop with a fixed
-split**, and that is the whole determinism story: the fold's order can
+The partition is a **fixed split**, not the cas-claim loop, and that is
+the whole determinism story: the fold's order can
 only be pinned if the partition itself never depends on who claimed
 when. `sliceStart`/`sliceLen` are the overflow-free contiguous split —
 a pure function of (len, workers), worker 0 first — so worker id w owns
 the same slice of every chunk of every run, and main's fold reads the
 per-worker partial cells in worker-id order. A float reduction then has
 one bit-identical answer per (len, workers); a non-commutative combine
-pins the order itself. The cas cursor remains phase 1's exactly-once
-distribution shape for work that does not need an order; the fixed
-split is the ordered shape.
+pins the order itself. The cas cursor remains the foundation's
+exactly-once distribution shape for work that does not need an order;
+the fixed split is the ordered shape.
 
-Everything else follows the laws phase 1 wrote. The heap is not shared,
+Everything else follows the foundation's laws. The heap is not shared,
 so the data moves: main copies a chunk of its heap array into the
 region as raw words (`copyIn*`, each element riding its bit pattern),
 the workers map their own disjoint slice of the chunk in place over the
@@ -212,9 +207,8 @@ restarting so a parked worker can never see its own last value again.
 The shutdown is a protocol, not a leap: `shutdown` publishes the
 negative sequence, the worker stores its partial cell and THEN
 `signalDone`s its flag, and main `waitDone`s every flag before the fold
-— a first draft of the recipe had main folding right after the
-shutdown's notify, a read that races the workers' stores; the race is
-owned by the unit so a program cannot spell it.
+— folding right after the shutdown's notify races the workers' stores;
+the race is owned by the unit so a program cannot spell it.
 
 ### The probe (lab/threads2/, the record lab/results/threads2-parallel.json)
 
@@ -234,28 +228,27 @@ instruction association. Verdicts:
   per chunk. The measured ladder (`ratio_vs_serial`, pooled best over
   serial best): at 1 Horner step per element the pooled run is 3.55x
   (two workers) and 5.54x (four) slower than serial; at 16 steps it is
-  3.30x and 2.56x slower; at 128 steps the two-worker lane breaks even
-  (1.013x) and the four-worker lane WINS — 0.670x, about 1.5x faster
+  3.30x and 2.56x slower; at 128 steps the two-worker pool breaks even
+  (1.013x) and the four-worker pool WINS — 0.670x, about 1.5x faster
   than the serial loop. The reduce shape (one crossing per element, but
   a trivially cheap kernel) pays 5.8x and 14.3x — the same lesson from
-  the other side. A lane only pays for this protocol when the kernel
-  costs on the order of a hundred multiply-adds per element.
-- **max-pages is the ceiling, not the region.** The mission's guess
-  that `[build].max-pages` grows the sharing lane is wrong in a useful
-  way: it raises the shared memory's DECLARED maximum (the grow ceiling
-  the importing host creates the Memory with — the module's heap grows
-  into it at run time), while the 4 KiB region stays the emitter
-  constant `SHARED_REGION_BYTES`. The record's `max_pages_leg` pins the
-  ceiling path at 512 pages with the run exact under it. Growing the
-  REGION for real data-parallel lanes is a deliberate compiler change
-  (the constant, or a manifest knob) that phase 3 may take if the
-  workloads ask; this lane measured the chunked lane instead and left
-  the constant alone.
+  the other side. A pooled run only pays for this protocol when the
+  kernel costs on the order of a hundred multiply-adds per element.
+- **max-pages is the ceiling, not the region.** `[build].max-pages`
+  does not grow the sharing pool itself: it raises the shared memory's
+  DECLARED maximum (the grow ceiling the importing host creates the
+  Memory with — the module's heap grows into it at run time), while the
+  4 KiB region stays the emitter constant `SHARED_REGION_BYTES`. The
+  record's `max_pages_leg` pins the ceiling path at 512 pages with the
+  run exact under it. Growing the REGION for real data-parallel
+  workloads is a deliberate compiler change (the constant, or a
+  manifest knob) still available if a workload asks; the probe measured
+  the chunked pool and left the constant alone.
 - **No worker allocation was needed.** The map and the reduce shapes
   both fit the no-allocation worker law exactly (partials ride region
-  cells; the f64 accumulator is a local), so the design note's
-  per-worker-heap clause stays a decision for a future revision, not a
-  silent workaround.
+  cells; the f64 accumulator is a local); the per-worker-heap question
+  stayed with the dedicated probe below (the numbers did not ask for
+  it), not a silent workaround.
 
 The record was taken under load (the ten-lane machine; the record's
 `load_note` names the load and the calibration reading) — its own law is
@@ -281,19 +274,10 @@ the walls ledger row carries the quiet re-take plan.
 - The gate pins: the off build imports the unit clean at zero bytes, a
   use names the `#[cfg(threads)]` variant, a threads build runs it.
 
-## The phase plan (what the follow-up lanes build)
+## The futex patterns
 
-- **Phase 2 — landed** (the section above).
-- **Phase 2.5 — landed** (the section below).
-- **Phase 3 — landed** (the section below).
-- **Phase 4 — closed by the probe: the numbers did not ask for worker
-  heaps** (the section below — `lab/threads4/` and
-  `lab/results/threads4-heaps.json`).
-
-## Phase 2.5 — the futex patterns (landed)
-
-The three coordination shapes the lane's protocols kept re-deriving are
-documented library shapes in std/atomic now, each a few primitives wide,
+The three coordination shapes the pool protocols kept re-deriving are
+documented library shapes in std/atomic, each a few primitives wide,
 allocation-free, worker-safe:
 
 - **The handoff** — `handoffI32(addr, v, waiters) -> woken` and the wide
@@ -303,18 +287,18 @@ allocation-free, worker-safe:
 - **The generation counter** — `waitPastI32(addr, seen) -> fresh` and the
   wide twin: park past the value the blocking decision read, never a
   fresh load (parking on a value read after the decision can wait out the
-  very event that answered it — the deadlock the ring's first draft
-  documented). `wait64` itself rode in earlier with the rmw family
-  (item 96's change (4): `pollI64`/`AtomicI64.poll`, the wide cell
-  parking on the i64 word itself), so the wide park predates this phase.
+  very event that answered it — the deadlock class the pattern exists to
+  prevent). `wait64` itself rode in with the rmw family
+  (`pollI64`/`AtomicI64.poll`, the wide cell parking on the i64 word
+  itself), so the wide park predates these patterns.
 - **The barrier** — `barrierInit(base, parties)` + `barrierWait(base,
   sense) -> fresh`: the reusable SENSE-REVERSING shape over three laid-out
   cells (count, sense, parties). The caller carries each round's answered
   sense back in — that is what makes the barrier REUSABLE: an arrival is
   counted for exactly the round its caller is passing through, so a fast
   party's next-round arrival can never be absorbed by the previous
-  round's reset. The first draft of this note's plain generation-count
-  barrier had exactly that absorption bug (a stale-gen reader's increment
+  round's reset. A plain generation-count barrier without the carried
+  sense has exactly that absorption bug (a stale-gen reader's increment
   eaten by the reset starves the next round — deadlock); the carried
   sense is the fix, and the classic texts' thread-local sense is the same
   law spelled per thread.
@@ -327,14 +311,12 @@ round exactly once per worker (the sums 10+20+30, the last epochs 30,
 the wide round 7 in both cells); the barrier's three rounds through one
 laid-out barrier hold a DATA DEPENDENCE that makes an early release
 visible (r1 = 2, r2 = 40, r3 = 8000 — a worker passing round 1 early
-would read r1 = 1 and the dependent counters would say so). One proof's
-first draft walked into the region's own layout trap — a ready flag at
-+12 sat inside the wide cell at +8..16, and the wide waits answered 2^32
-deterministically; the layout law (no i32 flag inside an i64 cell's
-bytes) is the same one workers-claim's 2^32 totals taught, now written
-into the proof's header.
+would read r1 = 1 and the dependent counters would say so). The layout
+law has teeth: a ready flag at +12 sits inside the wide cell at
++8..16 and the wide waits answer 2^32 deterministically; the same law
+workers-claim's 2^32 totals teach is written into the proof's header.
 
-## Phase 3 — the browser embedding (landed)
+## The browser embedding
 
 The same protocol, page-side:
 
@@ -383,9 +365,7 @@ The same protocol, page-side:
   first threads program that printed died on it. Plain memories keep
   the zero-copy subarrays.
 
-**The trap record's per-worker half.** A worker that traps filled the
-SHARED record (phase 1's shape), but its verdict carried only the
-engine's bare text ("unreachable"). Now the worker reads its own record
+**The trap record's per-worker half.** The worker reads its own record
 at trap time and posts it with the verdict, and `rho run` renders the
 per-worker failure the way main's render — located against the compile's
 sources (`worker 1: integer division fault (divisor 0) at
@@ -396,29 +376,30 @@ worker-side read gives the diagnosis everything it needs, and a record
 copy would pay bytes for a shape no diagnosis has asked for.
 
 **The pool's readiness signal.** The vite plugin's browser E2E (the
-threads fixture's `counter=2000`) exposed a livelock the site's own leg
-never could: the generated epilogue ran the module's `main` on the PAGE
+threads fixture's `counter=2000`) rides the starvation law: the
+generated epilogue runs the module's `main` on the PAGE
 thread immediately after `spawnRhoWorkerPool`, and a main that spins on
 worker-produced flags (`while atomic.loadI32(flag) == 0 {}`) never
 yields — while a worker's bootstrap, the Blob URL's script fetch, is the
-main thread's own task. Main starved the fetch; the workers never
-booted; the run hung forever. The playground's threads mode never hit it
+main thread's own task. Main starves the fetch; the workers never
+boot; the run hangs forever. The playground's threads mode never hits it
 because its main runs on a dedicated execution worker (the page thread
 stays free to service the fetch), and the CLI's `worker_threads` boot
-independently of a busy parent. The fix is a `ready` signal on the pool:
-each worker posts one readiness message after its instantiation (before
+independently of a busy parent. The `ready` signal is the answer: each
+worker posts one readiness message after its instantiation (before
 its entry runs), `pool.ready` settles when all are up and rejects with
 the named failure when a worker cannot start, and the epilogue's `main()`
 awaits `ready` before its first call. "Workers are up before main runs"
-is one law for every host now; a worker-thread main has no starvation
+is one law for every host; a worker-thread main has no starvation
 and awaiting there is harmless.
 
-## Phase 4 — closed by the probe: the numbers did not ask for worker heaps
+## Worker heaps — closed by the probe: the numbers did not ask for them
 
-The gated phase's question: does any real data-parallel workload pay
-against the no-allocation worker law? The probe (`lab/threads4/`, record
-`lab/results/threads4-heaps.json`) built the workload whose SHAPE needs
-allocation — per element, the phase-2 kernel's 128-step f32 chain
+The question a per-worker heap would answer: does any real data-parallel
+workload pay against the no-allocation worker law? The probe
+(`lab/threads4/`, record `lab/results/threads4-heaps.json`) built the
+workload whose SHAPE needs allocation — per element, the chunked
+kernel's 128-step f32 chain
 truncated and rendered as its decimal digit bytes: the natural spelling
 is a fresh heap string per element (`fmt.i32`), lengths varying 1..7
 with the value — the object-per-element map a worker body cannot run,
@@ -440,14 +421,14 @@ ratios, the house method):
   thread**: `enc:serial` 4341.8ms best against `natural:serial` 7328.8ms
   — the natural shape pays 1.688x for its per-element string churn. The
   allocation-free law is not the tax here; the allocation is.
-- **The pooled encoded lane still wins at the phase-2 crossover's
+- **The pooled encoded pool still wins at the chunked crossover's
   winning kernel point.** At four workers the encoded workload lands
-  0.906x against its own serial twin (phase 2's pure-f32 map won
+  0.906x against its own serial twin (the pure-f32 map won
   0.670x there) — the two-word payload's wider copy narrows the win and
   does not flip it. At two workers it flips (1.186x): the copy-and-
-  handshake tax dominates the smaller pool, the same crossover phase 2
-  drew.
-- **The end-to-end number is the decisive one**: the pooled encoded lane
+  handshake tax dominates the smaller pool, the same crossover the
+  chunked probe drew.
+- **The end-to-end number is the decisive one**: the pooled encoded run
   beats the natural allocating program 1.86x (0.537x) at four workers.
   A workload whose natural shape is allocation-shaped runs FASTER under
   the no-allocation law in the pool than it does naturally on one
@@ -459,8 +440,8 @@ main's copy-in, the handshake, main's copy-out — and a per-worker heap
 cannot remove it, because the results still have to cross to main as raw
 bytes (RC never crosses a thread is a law that survives any partition).
 What a partition would buy is intra-worker SCRATCH, and no shape in this
-family needs it: the encoded body is locals plus region words. The item
-closes; the probe's numbers are the reason.
+family needs it: the encoded body is locals plus region words. The
+question closes; the probe's numbers are the reason.
 
 **One discovered law rides the probe's record** (its `probe` note): a
 pool program's declared memory maximum must cover BOTH its working set
@@ -471,15 +452,15 @@ this workload's 8 MiB array request at page 356 asks +307 pages, and
 `memory.grow` refuses the whole delta (356 + 307 > 512), where a serial
 build's defined memory (no maximum) can never be refused. The probe
 spells `[build].max-pages = 1024` (the default 256-page ceiling fails on
-the ~24 MiB working set alone, 512 on the overshoot); the phase-2
+the ~24 MiB working set alone, 512 on the overshoot); the chunked-pool
 record's max-pages leg is the ceiling path this rides.
 
-## What phase 1 deliberately does not do
+## What the foundation deliberately does not do
 
 No `par for`, no worker heaps, no work-stealing queue beyond the cas
-cursor (the claim loop IS the phase-1 work-distribution shape), no
+cursor (the claim loop IS the cas cursor's work-distribution shape), no
 `--workers` default (the pool exists only under the explicit flag), no
 wasmtime ship (the flag pairing is documented, not assumed), and no
 byte-size chasing anywhere — the region is 4 KiB because the proofs
-and the phase-2 coordination cells fit in it with room to spare, not
+and the coordination cells fit in it with room to spare, not
 because small numbers flatter anything.

@@ -1,15 +1,14 @@
 # Function-size budgets for tier-up: the per-engine answers
 
-Todo item 20's Codegen row names "per-engine function-size budgets for
-tier-up" and this lane was scoped measurement-first: probe whether a wasm
-function's SIZE changes when (or whether) the engine tiers it up, decide
-from the numbers whether an emitter-side lever is justified, and land the
-record either way. The record landed:
+The question: per-engine function-size budgets for
+tier-up. The scope was measurement-first: probe whether a wasm
+function's SIZE changes when (or whether) the engine tiers it up, and decide
+from the numbers whether an emitter-side lever is justified. The record:
 `lab/results/tierbudget.json` (harness `lab/tierbudget.mjs`). No emitter
-change rides this lane — the verdict at the bottom is "no lever
+change rides — the verdict at the bottom is "no lever
 warranted", and the record is the deliverable.
 
-One law up front, because the lane's name invites the misreading: this is
+One law up front, because the topic's name invites the misreading: this is
 a TIER-UP PERFORMANCE question about machine-code quality, not a
 module-bytes question. Emitted byte counts appear here only as the
 controlled size axis and as engine-side codegen facts; nothing is
@@ -143,7 +142,7 @@ small access builtins into the loop, while the per-function tier-up
 compile leaves them as calls. That is an engine fact, uniform across
 sizes, and not something a rho emitter can or should chase.
 
-**The budget statement this lane was asked for, in one line:** V8 has no
+**The budget statement, in one line:** V8 has no
 size cliff in the trigger — a function tiers up after executing roughly
 the same budget of machine code whatever its dead size — but between the
 trigger and the fast code there is a TurboFan compile whose cost scales

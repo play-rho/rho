@@ -1,10 +1,10 @@
 {
   "date": "2026-12-21",
-  "record": "rcvlen dup-temp resolution (the receiver-length residue lands)",
-  "lane": "item 20 perf10 candidate, receiver-length tracking: lab/notes/receiver-length-tracking.md surveyed the lever as already banked on every reference workload and pinned its one provable-but-unlanded shape — a receiver temp written inside a loop only by dups of a single loop-invariant local — as the first candidate for any future hoist.ts work. This record lands that shape.",
+  "record": "rcvlen dup-temp resolution (the receiver-length residue's cure)",
+  "lever": "receiver-length tracking: lab/notes/receiver-length-tracking.md surveyed the lever as already banked on every reference workload and pinned its one provable-but-open shape — a receiver temp written inside a loop only by dups of a single loop-invariant local — as the first candidate for any future hoist.ts work. This record carries that shape.",
   "change": "hoist.ts records each dup (destination -> sources) during the loop scan; a receiver whose only in-loop writes are dups of ONE never-written, never-dropped heap local resolves one hop to that source and the prologue reads its header words instead of the temp's. The borrowed-site demand relaxes for resolved receivers only: the compound form's owned write-back drops the per-iteration temp while the source keeps the object pinned. Values are bit-identical (the hoisted words equal what a per-access load through the temp would have read — the temp names the source's object); no bounds check is removed (checked sites keep their checks; a failing check reports the same index and length), and debug overflow/bounds traps are untouched.",
   "base": {
-    "tree": "lane-perfrcv worktree forked at master 34872411, plus this change to packages/compiler/src/hoist.ts and the hoist.test.ts pins",
+    "tree": "a worktree forked at master 34872411, plus this change to packages/compiler/src/hoist.ts and the hoist.test.ts pins",
     "baseCompiler": "built from the same tree BEFORE the change, snapshotted at /tmp/rcvlen-base/dist",
     "postCompiler": "built after, packages/compiler/dist"
   },
@@ -1457,5 +1457,5 @@
     "claimcheck": "node tools/claimcheck.mjs unfiltered GREEN=802 RED=0",
     "hoistPins": "packages/compiler/test/hoist.test.ts: the compound-index pin now spells the resolution (both dup-fed sites annotate onto the source's pair; the loadField names the source local, never the temp; the source also serves the direct-receiver read loop unchanged) and a rebound-source twin keeps the per-iteration loads; the value-law twin (exact at every width, Bytes included) rides unchanged"
   },
-  "verdict": "the note's designated residue lands: 248 refused (site, loop) pairs corpus-wide now hoist (306 served with the inner-claim cascade), the four reference kernels stay byte-identical exactly as the survey said, the dedicated compound-form kernel shows the lever's magnitude class on the engine that still pays the loads (wasmtime -13% net-of-floor; V8 between parity and -25% depending on its own load elimination), compile time is unchanged, and every gate is green."
+  "verdict": "the note's designated residue: 248 refused (site, loop) pairs corpus-wide now hoist (306 served with the inner-claim cascade), the four reference kernels stay byte-identical exactly as the survey said, the dedicated compound-form kernel shows the lever's magnitude class on the engine that still pays the loads (wasmtime -13% net-of-floor; V8 between parity and -25% depending on its own load elimination), compile time is unchanged, and every gate is green."
 }

@@ -1,23 +1,28 @@
 /**
  * The packaged-library proofs — the publish path a TypeScript app sees,
- * with no workspace path anywhere in the consumer story:
+ * with no workspace path anywhere in the consumer story. The two shapes
+ * ride the two suites by the law each proves:
  *
- * A. Two rho libraries (`geomlib`, `strlib`), each built with `rho build
- *    --lib`, packed with `npm pack`, and installed together: one strict
- *    TypeScript program imports BOTH by bare specifier, `tsc --strict`
- *    accepts it (every generated name carries its module's prefix, so the
- *    two modules' types never collide), Node runs it, and values cross
- *    from one wasm module into the other; a deliberately mis-typed call is
- *    refused. The mis-typed twin is the proof the acceptance is the type
- *    system's, not Node's tolerance. A `--lib` package is the DYNAMIC
- *    shape: each loader takes a core instance (a core provider build's
- *    exports object), and each library instantiates against its own — two
- *    loads, two shared heaps, one per library.
+ * A. The SHARED shape (`rho build --lib --shared`): two rho libraries
+ *    (`geomlib`, `strlib`), each packed with `npm pack`, and installed
+ *    together with the packed `@play-rho/runtime` tarball the skeletons
+ *    declare: one strict TypeScript program imports BOTH by bare
+ *    specifier, `tsc --strict` accepts it (every generated name carries
+ *    its module's prefix, so the two modules' types never collide), Node
+ *    runs it, and values cross from one wasm module into the other; a
+ *    deliberately mis-typed call is refused. The mis-typed twin is the
+ *    proof the acceptance is the type system's, not Node's tolerance.
+ *    Each loader takes a core instance (a core provider build's exports
+ *    object — the override law), and each library instantiates against
+ *    its own — two loads, two shared heaps, one per library.
  *
- * C. The publish.test.mjs isolated-prefix law: one packed tarball installs
- *    into a bare prefix with npm and the glue instantiates the module from
- *    that install — the tarball alone is the package; no repo, no
- *    checkout, no NODE_PATH.
+ * B. The STANDALONE default (`rho build --lib`, no flag): one packed
+ *    tarball — the self-contained package, no runtime declared — installs
+ *    into a bare prefix with npm and the glue instantiates the module
+ *    from that install; the tarball alone is the package. No repo, no
+ *    checkout, no NODE_PATH, no second tarball. (The deeper isolation —
+ *    an OS-temp consumer with nothing above it — is
+ *    tools/libstandalone.test.mjs's proof.)
  */
 
 import { describe, it, before, after } from "node:test";
@@ -85,13 +90,31 @@ const STRLIB = [
   "",
 ].join("\n");
 
-/** Build one library with the real CLI and pack its artifact set. */
+/** The packed `@play-rho/runtime` tarball, packed once per process. */
+let RUNTIME_TGZ;
+
+/** Pack the runtime package the shared skeletons declare. */
+function packRuntime(dir) {
+  if (RUNTIME_TGZ !== undefined) return RUNTIME_TGZ;
+  mkdirSync(join(dir, "tarballs"), { recursive: true });
+  const packed = spawnSync("npm", ["pack", "--pack-destination", join(dir, "tarballs")], {
+    cwd: join(ROOT, "packages", "runtime"),
+    encoding: "utf8",
+    env: npmEnv(dir),
+  });
+  assert.equal(packed.status, 0, `npm pack of @play-rho/runtime failed:\n${packed.stderr}`);
+  const manifest = JSON.parse(readFileSync(join(ROOT, "packages", "runtime", "package.json"), "utf8"));
+  RUNTIME_TGZ = join(dir, "tarballs", `play-rho-runtime-${manifest.version}.tgz`);
+  return RUNTIME_TGZ;
+}
+
+/** Build one shared-shape library with the real CLI and pack its artifact set. */
 function buildAndPack(dir, name, source) {
   const project = join(dir, name);
   mkdirSync(join(project, "src"), { recursive: true });
   writeFileSync(join(project, "rho.toml"), `[package]\nname = "${name}"\nversion = "0.1.0"\n`);
   writeFileSync(join(project, "src", "main.rho"), source);
-  const run = spawnSync(process.execPath, [CLI, "build", "--lib", "--out", "dist"], {
+  const run = spawnSync(process.execPath, [CLI, "build", "--lib", "--shared", "--out", "dist"], {
     cwd: project,
     encoding: "utf8",
   });
@@ -212,9 +235,12 @@ describe("packaged rho libraries: the TypeScript proof", () => {
     await writeCoreModule(app);
     writeFileSync(join(app, "app.ts"), APP_TS);
     writeFileSync(join(app, "tsconfig.json"), APP_TSCONFIG);
+    // The shared skeletons declare `@play-rho/runtime` — the packed
+    // runtime tarball rides the install the way a real consumer's
+    // registry install resolves the declaration.
     const installed = spawnSync(
       "npm",
-      ["install", "--prefix", app, "--no-audit", "--no-fund", "--loglevel=error", geomTgz, strTgz],
+      ["install", "--prefix", app, "--no-audit", "--no-fund", "--loglevel=error", geomTgz, strTgz, packRuntime(work)],
       { encoding: "utf8", env: npmEnv(work) },
     );
     assert.equal(installed.status, 0, `npm install failed:\n${installed.stderr}`);
@@ -285,7 +311,25 @@ describe("packaged rho libraries: the isolated-prefix install", () => {
 
   before(async () => {
     work = mkdtempSync(join(SCRATCH_ROOT, "rho-libpack-prefix-"));
-    tgz = buildAndPack(work, "geomlib", GEOMLIB);
+    // The standalone default: bare `--lib` writes the self-contained
+    // package — nothing declared, nothing to resolve beside the tarball.
+    const project = join(work, "geomlib");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "rho.toml"), `[package]\nname = "geomlib"\nversion = "0.1.0"\n`);
+    writeFileSync(join(project, "src", "main.rho"), GEOMLIB);
+    const built = spawnSync(process.execPath, [CLI, "build", "--lib", "--out", "dist"], {
+      cwd: project,
+      encoding: "utf8",
+    });
+    assert.equal(built.status, 0, `--lib build of geomlib failed:\n${built.stderr}`);
+    mkdirSync(join(work, "tarballs"), { recursive: true });
+    const packed = spawnSync("npm", ["pack", "--pack-destination", join(work, "tarballs")], {
+      cwd: join(project, "dist"),
+      encoding: "utf8",
+      env: npmEnv(work),
+    });
+    assert.equal(packed.status, 0, `npm pack of geomlib failed:\n${packed.stderr}`);
+    tgz = join(work, "tarballs", "geomlib-0.1.0.tgz");
     // A bare prefix: no package.json, no repo path — the tarball alone.
     const prefix = join(work, "prefix");
     const installed = spawnSync(
@@ -304,16 +348,14 @@ describe("packaged rho libraries: the isolated-prefix install", () => {
     // The program lives INSIDE the prefix, so the bare specifier resolves
     // through the install the tarball produced — cwd plays no role.
     const prefix = join(work, "prefix");
-    // The dynamic shape's core, provisioned beside the program the same way
-    // any app would: the provider's bytes embedded in a one-function module.
-    await writeCoreModule(prefix);
+    // The standalone package loads with no options: no core, no second
+    // tarball — the machinery rides the glue.
     const prog = join(prefix, "prog.mjs");
     writeFileSync(
       prog,
       [
-        'import loadGeomlib from "geomlib";',
-        'import { loadCore } from "./core.mjs";',
-        "const geom = await loadGeomlib({ core: await loadCore() });",
+        'import { loadGeomlib } from "geomlib";',
+        "const geom = await loadGeomlib();",
         "console.log(`dot=${geom.dot({ x: 2, y: 3 }, { x: 4, y: 5 })}`);",
         "console.log(`len2=${geom.len2({ x: 3, y: 4 })}`);",
         "console.log(`live=${geom.liveObjects()}`);",

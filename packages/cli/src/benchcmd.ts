@@ -27,8 +27,8 @@
  *
  * - THE BASELINE. A baseline record is any lab results record the reader
  *   knows: `rho bench --json`'s own shape (`kernels.<name>.best_ms`) or a
- *   lab kernel record (`kernels.<name>.rho_ms`). The compare holds today's
- *   best reading against the record's number and judges it by the noise
+ *   lab kernel record (`kernels.<name>.rho_ms`). The compare holds the
+ *   run's best reading against the record's number and judges it by the noise
  *   bar — the record's own `noise_bar` when it carries one, else the
  *   recipe's re-run bar (1.5x). Numbers from a loaded machine are not a
  *   baseline: a record without its `<name>.quiet.json` sidecar (the
@@ -281,7 +281,7 @@ export interface BaselineVerdict {
 }
 
 /**
- * The bench-set match law: today's kernel names and the record's must be
+ * The bench-set match law: the run's kernel names and the record's must be
  * the same set, else the compare is refused naming both sides.
  */
 export function benchSetMismatch(
@@ -353,7 +353,7 @@ export function readBaselineRecord(
 }
 
 /**
- * The compare: today's best against the record's number per kernel, judged
+ * The compare: the run's best against the record's number per kernel, judged
  * by the noise bar. A regression is past the bar; an improvement is past
  * its reciprocal (reported, never failed on); everything else is within.
  */

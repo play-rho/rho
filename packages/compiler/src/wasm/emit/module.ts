@@ -1,4 +1,4 @@
-// The emitter's assembly: emitWasm moved verbatim from wasm/emit.ts (its five definition tables and the fixed body list lifted to runtimedefs.ts as builders, its state writes going through state.ts's setters), composing the FuncEmitter mixin chain.
+// The emitter's assembly: emitWasm composing the FuncEmitter mixin chain (the definition tables and the fixed body list live as runtimedefs.ts builders, the state writes go through state.ts's setters).
 
 import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
 import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
@@ -197,7 +197,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // The threads build's shared region (the law in threads.ts): reserved
   // below the heap start; every other build's layout stays byte-identical.
   // The size is `EmitOptions.sharedRegionBytes` when the build spells one
-  // (the manifest's `shared-region-bytes`), the phase-1 default constant
+  // (the manifest's `shared-region-bytes`), the default constant
   // otherwise; the knob is refused without the tier — a region exists only
   // where a shared memory does — and its shape is validated here so a bad
   // value fails loudly before any byte is built.
@@ -698,8 +698,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the dispatch is dynamically unreachable (the async resolve kept for a
   // never-live call site — the registry answers 0 before any dispatch), and
   // the table assembly below fills slot 0 with a kept function so the
-  // instruction has its table. The old law threw here; the async boundary
-  // retired it.
+  // instruction has its table.
   let keptIndirect = 0;
   for (const fn of keptFuncs) {
     const stack: IrInstr[][] = [fn.body];
@@ -1488,8 +1487,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // both orders the bytes depend on — the type section interns in its
   // original sequence (fixed, wide, borrowed, inline-enum lookup, text,
   // concat, then user), and the code section receives the runtime bodies
-  // before the user bodies exactly as before — so a module without drop
-  // hooks assembles to the same bytes the direct generation produced.
+  // before the user bodies — so a module without drop hooks assembles to
+  // the same bytes the direct generation produced.
   const runtimeBodyEmitters: (() => Uint8Array)[] = [];
 
   // Inline-enum lookup variants, registered right after the borrowed ones.

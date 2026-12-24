@@ -321,7 +321,7 @@
     "verdict": "examined and kept — the per-call table rebuild is language-bound (scalar-literal-only consts, no module state); the compiler lever (aggregate consts/static tables) owns the fix"
   },
   "inisec": {
-    "kernel": "ini/ini parse of S sections, two keys each — the before body resolves the pre-fix snapshot (lab/stdalg/before-ini.rho, findSection's per-header linear walk), the after body the plan's Map index built at parse time (the item 106 landing)",
+    "kernel": "ini/ini parse of S sections, two keys each — the before body resolves the pre-fix snapshot (lab/stdalg/before-ini.rho, findSection's per-header linear walk), the after body the plan's Map index built at parse time",
     "sizes": [
       {
         "sections": 100,

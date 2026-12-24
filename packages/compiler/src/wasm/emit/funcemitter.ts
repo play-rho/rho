@@ -1,4 +1,4 @@
-// FuncEmitter's state core — fields, constructor and the shared emit helpers — moved verbatim from wasm/emit.ts. The fragment contract is a type-only interface merged into the class, so any fragment calls any other through `this`.
+// FuncEmitter's state core — fields, constructor and the shared emit helpers. The fragment contract is a type-only interface merged into the class, so any fragment calls any other through `this`.
 
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_SHL, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
 import { ByteWriter, valTypeByte } from "../encoder.js";

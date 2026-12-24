@@ -1,0 +1,21 @@
+[package]
+name = "dyn-walk"
+version = "0.1.0"
+
+# The dynamic walk, the fourth of the JS-boundary showcases: the builtin
+# `dynamic` surface driven by a recorded host. The manifest's
+# `[host] target = "browser"` names the build the boundary walks ride —
+# each walk export arms both targets (`#[cfg(target(browser))]` reads the
+# catalog the caller hands over through the dynamic doors,
+# `#[cfg(target(wasm))]` walks the module's own replica and answers the
+# same totals), so the plain wasm road stays runnable and the browser road
+# is the boundary story. The rho side is src/main.rho; the host side is
+# host/driver.mjs, and the boundary runner (the host drivers section of
+# tools/examples.test.mjs) builds this project with `rho build --web` and
+# runs the driver against the glue it generates. `rho run` inside this
+# project takes the browser target from this table and refuses loudly for
+# lack of a dynamic host — the doors are the glue's own bridge, never a
+# user binding; `rho test` runs clean (the suite file carries no dynamic
+# use), and the wasm arms answer the totals without a boundary.
+[host]
+target = "browser"

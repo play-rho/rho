@@ -1,6 +1,6 @@
-# Loop unswitching: the branch-level hoist, measured and shipped
+# Loop unswitching: the branch-level hoist
 
-Item 20's codegen lever. A loop whose body tests a condition no iteration
+A loop whose body tests a condition no iteration
 can change executes that test N times; the pass
 (`packages/compiler/src/unswitch.ts`) evaluates it once — the condition's
 pure scalar chain hoists before the loop and the loop emits twice, one
@@ -84,7 +84,7 @@ statement steps `trip` times, the untaken arm's statement never steps).
 
 `lab/unswitch-ab.mjs`, era compilers per the strascii pattern: the same
 kernel compiled by the fork-base compiler (master d1a31d1b, no pass) and
-by this lane (the pass), interleaved so both sides share the machine's
+by the pass's compiler, interleaved so both sides share the machine's
 load window. Kernel: a constant-trip 4,000,000 strided i64 accumulation
 whose guard selects the op — the guard rides an array element (a runtime
 call), so no compiler can fold it; two loops per main, one per guard
@@ -134,8 +134,8 @@ Committed record: `lab/results/unswitch.json` (the last full run; its
 `all` arrays carry every round). The composition note: the specialized
 copies are ordinary code to every later pass; the counting-loop unrolls
 do not take them today because their counter init sits outside the guard
-`if` and those passes' init scan is same-list — a possible follow-up, not
-claimed as part of this lever.
+`if` and those passes' init scan is same-list — the composition boundary
+this lever leaves alone.
 
 ## 5. Decision
 

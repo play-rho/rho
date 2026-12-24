@@ -1,4 +1,4 @@
-// The type checker, Show resolution and the synthesized Show printer declarations — Checker members moved verbatim from checker.ts.
+// The type checker, Show resolution and the synthesized Show printer declarations.
 
 import {
   BinaryExpr,

@@ -1,4 +1,4 @@
-// Overload-set bookkeeping types and their diagnostic spellings — moved verbatim from checker.ts.
+// Overload-set bookkeeping types and their diagnostic spellings.
 
 import { FnDecl } from "../ast.js";
 import { FnSignature, RhoType, isFixArray, isInlineEnum, typeName } from "../types.js";

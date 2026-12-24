@@ -1,7 +1,6 @@
 {
  "takenAt": "2026-12-23T22:06:57.085Z",
- "lane": "lane-selfhost",
- "purpose": "the 0.2.x self-hosting readiness gaps re-measured on today's tree (the 2026-12-12 numbers are stale)",
+ "purpose": "the 0.2.x self-hosting readiness gaps re-measured",
  "recordLaw": "no number without its counting basis and its load context",
  "machine": {
   "node": "v26.15.0",
@@ -429,7 +428,7 @@
      "countingChannel": "inserts/dupes/hits and the FNV digest over the re-lookup values — identical LCG key streams"
     },
     "expressibility": {
-     "typeContextIntern": "TypeContext interns primitives, named types, fn instances, dyn trait objects, closure and cell layouts in JS Maps keyed by strings — Map[string, T] is the same shape in rho (structural keys landed with the keys8 record)",
+     "typeContextIntern": "TypeContext interns primitives, named types, fn instances, dyn trait objects, closure and cell layouts in JS Maps keyed by strings — Map[string, T] is the same shape in rho (structural keys are legal — the keys8 record)",
      "registryIntern": "the core registry's intern (packages/compiler/src/wasm/emit/module.ts:2051-2060) is a bounded LINEAR scan over a fixed 2048-entry region (dynamiccore.ts:70); the rho answer is the same Map the kernel measures; the scan's measured ladder lives in lab/results/registry-intern-scale.json (entry-check counts are the deterministic column there)"
     },
     "walls": {
@@ -487,7 +486,7 @@
    "sites": {
     "hashConsing": {
      "site": "TypeContext (packages/compiler/src/types.ts:1601) interns primitives/named/fn/dyn/closure-layout/cell-layout defs in JS Maps keyed by strings and printed spellings; the emitter's registry interns structural content hashes through a bounded linear scan (module.ts:2051-2060, the 2048-entry region of dynamiccore.ts:70)",
-     "rhoAnswer": "Map[string, T] and Map[Bytes, i32] — structural keys are legal since the keys8 landing (std/fs's own secIndex is Map[Bytes, i32]); measured in the intern leg"
+     "rhoAnswer": "Map[string, T] and Map[Bytes, i32] — structural keys are legal (std/fs's own secIndex is Map[Bytes, i32]); measured in the intern leg"
     },
     "byteAssembly": {
      "site": "ByteWriter (packages/compiler/src/wasm/encoder.ts:91): a doubling Uint8Array with typed-index stores; link.ts's pruneLinkedModule still assembles its output as number[] pushed one byte at a time (the optsurvey's finding 6)",

@@ -243,8 +243,7 @@ describe("emit: unreachable user functions are left out", () => {
     assert.equal(bodyCount(deadChain), bodyCount(compileOk(MAIN)));
     // The same helper reached through a real call is small enough to inline:
     // its body joins main and the standalone function leaves the module, and
-    // the second-order dead caller still goes. (Before user-function inlining
-    // landed this module carried one extra body — the live helper.)
+    // the second-order dead caller still goes.
     const liveChain = compileOk(
       `fn main() -> i32 { let mut s = 0; for i in 0..10 { s += i; } return s + helper(1); }` +
         ` fn helper(n: i32) -> i32 { return n + 1; }` +

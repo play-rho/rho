@@ -1,4 +1,4 @@
-// The lowering pass, binary operators, comparisons, equality walks, try, casts, division by constant — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, binary operators, comparisons, equality walks, try, casts, division by constant.
 
 import {
   BinaryExpr,

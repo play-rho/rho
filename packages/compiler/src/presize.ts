@@ -584,7 +584,7 @@ function rewriteFunc(fn: IrFunc): void {
     // The length word once, right after the loop, from the counter's final
     // value: the canonical shape exits with i == max(0, n), the length the
     // pushes would have left. storeField does not consume its source, so the
-    // counter stays readable exactly as before the rewrite.
+    // counter stays readable.
     job.list.splice(job.whilePos + 1, 0, {
       k: "storeField",
       local: job.recv,

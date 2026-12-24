@@ -1,4 +1,4 @@
-// The type checker, arithmetic/compare operand laws, compound assignment and unary/binary operator checking — Checker members moved verbatim from checker.ts.
+// The type checker, arithmetic/compare operand laws, compound assignment and unary/binary operator checking.
 
 import {
   AssignOp,

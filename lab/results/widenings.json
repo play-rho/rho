@@ -17,7 +17,7 @@
     "load1mBefore": 8.13,
     "load1mAfter": 7.97,
     "saturationBar": 120,
-    "note": "calibration within the trust band on both ends \u2014 re-take basis: both sides' kernels compiled by the era dists in ONE interleaved process (best-of rounds, printed output asserted equal byte for byte), the reference set byte-identical by assertion, walls read as within-record ratios only; base = master db3a50ba dist, post = this lane"
+    "note": "calibration within the trust band on both ends \u2014 re-take basis: both sides' kernels compiled by the era dists in ONE interleaved process (best-of rounds, printed output asserted equal byte for byte), the reference set byte-identical by assertion, walls read as within-record ratios only; base = master db3a50ba dist, post = the lever's tree"
   },
   "blocks": [
     {

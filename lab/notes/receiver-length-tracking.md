@@ -1,7 +1,7 @@
 # Receiver-length tracking: the lever is already banked on every measured workload — the residue inventoried
 
-A doc-only inventory when written (no compiler change accompanied it); the
-one provable residue it pinned has since landed — see the last row of
+A doc-only inventory (no compiler change accompanies it); the
+one provable residue it pinned rides the dup-temp cure — see the last row of
 section 2 and `lab/results/rcvlen-dup-temp.json`. The candidate:
 banked receiver-length tracking — cache a hot loop's
 receiver length/pointer in a local across method calls (`xs.len()`, `xs.get(i)`,
@@ -84,7 +84,7 @@ are the mutators themselves), diagnosed per enclosing loop:
 
 | refusal class | pairs | share | provable today? |
 | --- | ---: | ---: | --- |
-| push/pop mutator on the receiver the loop builds (`rho_array_push*` 2492, `rho_bytes_push*` 1529, `rho_array_pop*` 586) | 4607 | 60.1% | no — the length genuinely changes each call and the data pointer may move on capacity growth. This is presize.ts's lever (landed: every counting push loop it recognizes already compiles to `new_cap` + stores) |
+| push/pop mutator on the receiver the loop builds (`rho_array_push*` 2492, `rho_bytes_push*` 1529, `rho_array_pop*` 586) | 4607 | 60.1% | no — the length genuinely changes each call and the data pointer may move on capacity growth. This is presize.ts's lever (every counting push loop it recognizes already compiles to `new_cap` + stores) |
 | string concat on a rebound receiver (`s += c`) | 369 | 4.8% | no — the receiver is a fresh string every iteration; the lever is string-builder analysis (`lab/notes/std-string-append-sites.md`) |
 | user call in the loop (capture unknown) | 826 | 10.8% | not by the current whole-loop scan; see stage C/D below |
 | strict-allow-list poisons: `allocEnum` 483, `allocStruct` 267, `storeField` 48, `callIndirect` 48, `concatN` 32, `simdSplat` 22 | 900 | 11.7% | allocations and typed field stores ARE provably header-neutral (hoist.ts's comment says so and refuses them anyway: "the win does not need them"); `callIndirect` and `simdSplat`-through-heap stay refused |
@@ -107,7 +107,7 @@ functions — all one-shot setup code (Huffman table construction runs ~530
 loop iterations per image decode; the SVG ring setups run once) — and left it
 pinned as the first candidate for any future hoist.ts work.
 
-**Landed.** The dup-temp resolution is hoist.ts's now: the scan records each
+**The dup-temp resolution.** It is hoist.ts's: the scan records each
 dup (destination -> sources), a receiver whose only in-loop writes are dups
 of one never-written, never-dropped heap local resolves one hop to it, and
 the prologue reads the source's pair; the borrowed-site demand relaxes for
@@ -131,8 +131,8 @@ gates: `lab/results/rcvlen-dup-temp.json`; the re-runnable census is
 
 The survey simulates progressively richer loop scans and counts the
 site/loop pairs that would newly qualify (`scanPoisons` per loop, per
-receiver, with dup-resolution). Each stage needs its own proof before anyone
-lands it; the numbers say how big the prize is, not that it is free.
+receiver, with dup-resolution). Each stage needs its own proof before it can be
+taken; the numbers say how big the prize is, not that it is free.
 
 - **Stage B — widen the instruction allow-list** to the provably
   header-neutral kinds (`allocStruct`/`allocEnum`/`allocDyn`/`allocClosure`,
@@ -150,9 +150,9 @@ lands it; the numbers say how big the prize is, not that it is free.
   This one is *sound today with no alias analysis we do not have*, because
   rho locals escape only through call arguments and closure captures — but it
   buys nothing measured: every unlocked pair is in examples/std code with no
-  committed wall measurement, and landing it would churn pinned refusal shapes
+  committed wall measurement, and taking it would churn pinned refusal shapes
   (hoist.test.ts, the borrow.test.ts foreign-call twin) for a zero on every
-  kernel. Recorded, not landed.
+  kernel. Recorded, not taken.
 - **Stage D — interprocedural purity/receiver-set summaries**: the remaining
   user-call pairs; not simulated, and not reachable without a call-graph
   analysis the compiler does not have.
@@ -169,13 +169,11 @@ goldens stand — no kernel changed, so there is no honest wall A/B to record.
 
 ## 5. Artifacts
 
-- the session scripts (`count-ops.mjs`, `survey-ir.mjs`, `dump-fn.mjs` in
-  their day, under the since-retired `lab/scratch/receiver-length/`) — never
-  committed, so they are gone (the `backup/lab-scratch-2026-12` branch
-  predates them and does not carry them); the tables above and the json
+- the session scripts (`count-ops.mjs`, `survey-ir.mjs`, `dump-fn.mjs` —
+  scratch tools never committed to the tree); the tables above and the json
   records below carry what they printed.
 - `lab/rcvlen-census.mjs` / `lab/rcvlen-ab.mjs` — the tracked census and A/B
-  scripts the dup-temp landing rides (the final-IR walk under the pass's own
+  scripts the dup-temp cure rides (the final-IR walk under the pass's own
   refusal law, the timed-set parity driver); the kernel is
   `lab/rcvlen-kernel.rho` and the record `lab/results/rcvlen-dup-temp.json`.
 - `lab/results/receiver-length-ops.json` — the machine-readable record: per-loop
@@ -185,5 +183,5 @@ goldens stand — no kernel changed, so there is no honest wall A/B to record.
 - `lab/rcvlen-ab.mjs` — the tracked interleaved A/B (byte parity, V8 walls,
   wasmtime spawns, compile time) over the base and post compilers.
 - `lab/rcvlen-kernel.rho` — the compound-form histogram kernel the A/B times.
-- `lab/results/rcvlen-dup-temp.json` — the landing record (census before/after,
+- `lab/results/rcvlen-dup-temp.json` — the dup-temp record (census before/after,
   the 122 dup-invariant rows, parity table, walls, engines, gates).

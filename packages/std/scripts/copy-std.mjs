@@ -49,10 +49,10 @@ try {
 if (units.length === 0) {
   throw new Error(`copy-std: no std units found under ${repoStd}`);
 }
-// The package mirrors the source tree exactly: a top-level entry the source
-// no longer holds (a unit the splits moved into a directory module) is
-// stale — a file left behind would answer an import beside its replacement
-// and make every sibling import ambiguous.
+// The package mirrors the source tree exactly: a stale top-level entry
+// the source does not hold is exactly that — a file left behind would
+// answer an import beside its replacement and make every sibling import
+// ambiguous.
 const sourceTop = new Set(readdirSync(repoStd).filter((name) => !name.startsWith(".") && name !== "tests" && name !== "target"));
 for (const entry of readdirSync(outDir, { withFileTypes: true })) {
   if (sourceTop.has(entry.name)) continue;

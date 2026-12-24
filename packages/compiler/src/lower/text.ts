@@ -1,4 +1,4 @@
-// The lowering pass, Show text, format-spec interpolation pieces, Bytes literals — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, Show text, format-spec interpolation pieces, Bytes literals.
 
 import {
   BytesLitExpr,

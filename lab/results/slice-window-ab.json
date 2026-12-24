@@ -2,7 +2,7 @@
   "date": "2026-12-22T18:59:06.882Z",
   "load": "20.56 35.63 47.91",
   "node": "v26.15.0",
-  "note": "the slice-window bulk recognition against the element loop it replaces, both legs compiled by this lane's build in one process (the bulk legs' IR carries the one helper call, the element legs' carries none, checked before timing); each leg's main() rebuilds its 4 KB buffer and fills or copies the 4 KB window once, so the two legs share the same setup and deltaNsPerCall is the operation's own saving; interleaved rounds, per-side median",
+  "note": "the slice-window bulk recognition against the element loop it replaces, both legs compiled by the pass's build in one process (the bulk legs' IR carries the one helper call, the element legs' carries none, checked before timing); each leg's main() rebuilds its 4 KB buffer and fills or copies the 4 KB window once, so the two legs share the same setup and deltaNsPerCall is the operation's own saving; interleaved rounds, per-side median",
   "drivers": {
     "sliceFill4K": {
       "bulkMs": 0.838,

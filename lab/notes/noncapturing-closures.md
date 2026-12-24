@@ -1,6 +1,6 @@
 # Non-capturing closures: the borrowed-env calling convention
 
-Item 20's codegen lever, measured and landed on the lowering side alone (no
+The codegen lever, carried by the lowering side alone (no
 `wasm/` change). Records: `lab/results/nocap-before.json` (pre-lever) and
 `lab/results/nocap-after.json` (post-lever), both written by
 `lab/nocap-survey.mjs` (compile a kernel pair through the real pipeline, run
@@ -24,8 +24,7 @@ assert the census shapes, then time).
    iteration). The survey's kernels each show exactly one `allocClosure` for
    one creation, and their non-capturing hoisted bodies read `$env` zero
    times. Killing the allocation needs a static-immortal-object or typed
-   funcref representation — emitter work (the follow-up lane), not
-   lowering.
+   funcref representation — emitter work, not lowering.
 3. **What does one call through a non-capturing closure cost vs a plain
    call?** Under the old consumed-env law, two RC operations per call on an
    object that carries no state (the caller's dup into the call + the
@@ -99,12 +98,12 @@ Reading the residuals: LOOP's whole gap was the churn (the dispatch was
 already a direct call), and it is gone. SORT's and ARG's remaining ~0.4-1.5
 ns/call is the indirect dispatch itself — the env+12 slot load plus the
 signature-checked `call_indirect` standing in front of a body the engine
-can no longer see through. That residual is exactly what item 20's
-funcrefs/typed-function-references emitter lane removes; the lowering alone
+cannot see through. That residual is exactly what the
+funcrefs/typed-function-references emitter lever removes; the lowering alone
 cannot (a fn value's dynamic target is genuinely unknown at those sites —
 the ABI has one table and one object shape).
 
-## What the follow-up emitter lane inherits
+## What the typed-funcref emitter inherits
 
 - The representation law above holds verbatim; what changes with typed
   funcrefs is the OBJECT, not the convention: a non-capturing closure value
@@ -119,17 +118,15 @@ the ABI has one table and one object shape).
 - `devirt.ts`'s rewrite forwards `borrowRecv` from the indirect site to the
   direct call, so post-inline devirtualization keeps the convention without
   re-deriving it.
-- The IR census in each record names what the emitter lane would erase:
+- The IR census in each record names what the emitter lever would erase:
   `allocClosure` at every non-capturing creation (one per kernel here), the
   surviving `callIndirect` at unprovable sites, and zero `$env` reads in
   non-capturing hoisted bodies.
 
-## Gates this lever rode in green
+## The one moved pin
 
-`pnpm build` exit 0; `pnpm test` exit 0 (the whole fast suite, including
-the RC pins, the devirt/inline suites, std and the examples' leak gates);
-`node tools/claimcheck.mjs` unfiltered GREEN=802 RED=0. One byte-stream pin
-moved with the law (`vsret-abi`'s indirect collect stream — its kernel's
-`apply` now fits the inliner's budget because the lever removed its temps,
-so the kernel grew padding statements to keep the function out-of-line and
-the stream pinned).
+`vsret-abi`'s indirect collect stream pins a kernel whose `apply` sits
+out-of-line on purpose: the borrowed-env convention removes the call's
+temps, the inliner's budget admits the kernel's `apply`, and padding
+statements keep the function out-of-line so the indirect stream stays
+pinned.

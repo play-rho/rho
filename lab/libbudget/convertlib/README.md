@@ -84,7 +84,7 @@ Levers (A/B, measured; every byte column above is a fact, not a target):
 - --wasm-opt: the optimized module answers 1.0109x the base module's Node kernel wall (4.53 vs 4.48 ms) and 14.28 vs 14.44 ms cold start in Chrome — the lever's honest target is the wall, and the wall is what the gate guards; the byte columns in sizes are facts
 - shared core: two loads against one core ride 0.9309x the two-core wall in Node, 0.8673x in Chrome (7.01 vs 7.53 ms Node, 8.56 vs 9.87 ms Chrome).
 
-Soft budgets ride the record's `budgets` block (the record's own measured floors x named multipliers — provisional until the walls-ledger re-take lands quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these); `node lab/libbudget.mjs --gate` is the regression gate and asserts them only on a quiet, calibrated machine.
+Soft budgets ride the record's `budgets` block (the record's own measured floors x named multipliers — provisional until the walls-ledger re-take supplies quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these); `node lab/libbudget.mjs --gate` is the regression gate and asserts them only on a quiet, calibrated machine.
 <!-- generated:libbudget end -->
 
 The section above is generated from the lane's committed record — never

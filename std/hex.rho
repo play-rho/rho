@@ -143,12 +143,8 @@ fn width32(v: i32) -> i32 {
 /// text.padStart's law), lower or upper case via `upper` (the encoder's
 /// selectable case; decode reads either). THE WHY: the single-word
 /// spellings — a UTF-16 unit as four digits, a byte as two, a code point
-/// at its minimal width — kept re-spelling the nibble loop by hand (the
-/// survey that landed this counted hand-rolled copies in the encodings
-/// and bytesio examples, their test pins, and the fixed-width digest
-/// pair std/hash spelled on the same arithmetic — since hash 1.2.0 the
-/// pair is two one-line wrappers over these functions, the survey's
-/// last copies swept). The UNSIGNED pattern is
+/// at its minimal width — kept re-spelling the nibble loop by hand.
+/// The UNSIGNED pattern is
 /// the law that makes one function serve them all: a negative i32 is its
 /// two's-complement bits (encodeI32(0 - 1, 8, false) is "ffffffff"), the
 /// same view bits.u32Decimal prints in decimal. `digits` of zero or less

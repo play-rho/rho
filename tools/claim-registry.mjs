@@ -12,7 +12,8 @@
 //
 // Each probe: name, source, expected stdout (string, may be ""), expected
 // main() return. Markers in the expected-output slot ("RCCOUNT",
-// "TRAP-KIND", "EXTERN-RUN", "PROJECT <unit>", "STDDEP …", "REPORT")  select the
+// "TRAP-KIND", "EXTERN-RUN", "PROJECT <unit>", "STDDEP …", "REPORT",
+// "WEB-DYN", "LIB-SHARED")  select the
 // specialized passes the runner in tools/claimcheck.mjs carries.
 
 import { core } from "./claims/core.mjs";
@@ -42,6 +43,8 @@ import { genmethods } from "./claims/genmethods.mjs";
 import { panichook } from "./claims/panichook.mjs";
 import { aliastgt } from "./claims/aliastgt.mjs";
 import { stdPlatform } from "./claims/std-platform.mjs";
+import { dynamic } from "./claims/dynamic.mjs";
+import { libshared } from "./claims/libshared.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
 // and the host — this probe, exactly like the CLI — registers the builtin
@@ -110,5 +113,7 @@ export const P = [
   ...genmethods,
   ...panichook,
   ...aliastgt,
+  ...dynamic,
+  ...libshared,
 ];
 

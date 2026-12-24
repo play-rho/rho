@@ -108,7 +108,7 @@
 /// whose `[build].features` list omits `threads` compiles this unit to
 /// nothing — importing it stays clean, and a use of one of its names is
 /// the ordinary undefined-name error naming the `#[cfg(threads)]` variant.
-/// The tier is opt-in and engine-declared: today's V8 (Node and the
+/// The tier is opt-in and engine-declared: the V8 family (Node and the
 /// browsers' shared-memory embedding) runs every shape natively; a plain
 /// `wasmtime run` refuses a shared memory (the recorded `threads` tier
 /// names the refusal), so the default build never carries one. The

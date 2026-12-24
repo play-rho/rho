@@ -1,4 +1,4 @@
-// The function plan: the inline-access decisions, const-use, ride and fold sets planFunc computes before emission, moved verbatim from wasm/emit.ts.
+// The function plan: the inline-access decisions, const-use, ride and fold sets planFunc computes before emission.
 
 import { BYTE_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT } from "./collections.js";
 import { IrBinOp, IrFunc, IrInstr, isOverflowCheckedBinop } from "../../ir.js";
