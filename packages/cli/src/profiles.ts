@@ -4,7 +4,7 @@
  *
  * A profile is a named row of rho.toml's `[profiles.<name>]` tables: the
  * same keys the `[build]` section accepts (oom, initial-pages, max-pages,
- * fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks),
+ * fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks),
  * layered over `[build]` when a command selects it with `--profile <name>`. The
  * precedence law is one chain, each layer overriding the previous:
  *
@@ -48,11 +48,6 @@ function layerProfileOver(base: BuildConfig, profile: ProfileTable): BuildConfig
   const spelled = new Set(profile.spelled);
   const pick = <T>(key: string, profileValue: T | undefined, baseValue: T | undefined): T | undefined =>
     spelled.has(key) ? profileValue : baseValue;
-  // The deprecated `simd` key resolves to the features list at parse time,
-  // so a profile that spells the alias layers as one that spelled
-  // `features` (the same-table conflict law already refused a table that
-  // spelled both).
-  const featuresSpelled = spelled.has("features") || spelled.has("simd");
   const config = profile.config;
   return {
     oom: pick("oom", config.oom, base.oom) ?? "trap",
@@ -75,11 +70,9 @@ function layerProfileOver(base: BuildConfig, profile: ProfileTable): BuildConfig
     ...(pick("dts", config.dts, base.dts) !== undefined
       ? { dts: pick("dts", config.dts, base.dts)! }
       : {}),
-    ...(featuresSpelled && config.features !== undefined
-      ? { features: config.features }
-      : !featuresSpelled && base.features !== undefined
-        ? { features: base.features }
-        : {}),
+    ...(pick("features", config.features, base.features) !== undefined
+      ? { features: pick("features", config.features, base.features)! }
+      : {}),
     ...(pick("debug", config.debug, base.debug) !== undefined
       ? { debug: pick("debug", config.debug, base.debug)! }
       : {}),

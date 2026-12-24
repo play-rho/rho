@@ -3157,7 +3157,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0213</code></th>
                   <td>type checker</td>
                   <td>build feature gates</td>
-                  <td>a use of a capability the build's <code>[build].features</code> list does not provide: the SIMD builtin surface under a list omitting <code>simd</code> (the bare <code>simd = false</code> key is a deprecated alias) refuses every SIMD call at its site, and a stated <code>#[requires(...)]</code> contract refuses at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's <code>#![requires(...)]</code> at the attribute; the message names the feature and the flag. A <code>cfg</code>'d-out name is NOT here: it is the ordinary undefined-name error (E0205/E0206) naming the variant</td>
+                  <td>a use of a capability the build's <code>[build].features</code> list does not provide: the SIMD builtin surface under a list omitting <code>simd</code> refuses every SIMD call at its site, and a stated <code>#[requires(...)]</code> contract refuses at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's <code>#![requires(...)]</code> at the attribute; the message names the feature and the flag. A <code>cfg</code>'d-out name is NOT here: it is the ordinary undefined-name error (E0205/E0206) naming the variant</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0214</code></th>

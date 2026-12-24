@@ -381,37 +381,41 @@ describe("build profiles", () => {
       assert.ok(limits.max === undefined || limits.max === limits.min, "fixed mode pins the maximum");
     }));
 
-  it("simd = false in the selected profile rejects a SIMD call at its site (E0213)", () =>
+  it("the bare simd key in a profile is refused, naming the features cure; the features spelling gates", () =>
     inScratch(async (dir) => {
       const project = makeProject(dir, "nosimd", ["[profiles.compat]", "simd = false", ""].join("\n"), SIMD_PROGRAM);
-      const result = rhoIn(project, "build", "--profile", "compat");
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0213\]: SIMD method 'f32x4Splat' is disabled by this build/);
-      assert.match(result.stderr, /src\/main\.rho:2:11:/, "the diagnostic points at the call");
-      // The same project compiles when the surface stays on.
-      const on = rhoIn(project, "build");
-      assert.equal(on.status, 0, on.stderr);
+      // The refusal fires at the manifest parse — the profile table loads
+      // with the manifest, so selecting the profile is not needed for the
+      // key to refuse.
+      const selected = rhoIn(project, "build", "--profile", "compat");
+      assert.equal(selected.status, 1);
+      assert.match(selected.stderr, /'simd' was the deprecated spelling of 'features' and the alias is gone/);
+      assert.match(
+        selected.stderr,
+        /simd = false is features = \[\], simd = true is features = \["simd"\]/,
+        "the refusal spells both mappings of the old value",
+      );
+      const plain = rhoIn(project, "build");
+      assert.equal(plain.status, 1);
+      assert.match(plain.stderr, /'simd' was the deprecated spelling of 'features'/);
+      // The cure spells the same gate through the features list: the plain
+      // build compiles, the baseline profile rejects the SIMD call at its
+      // site.
+      const cured = makeProject(dir, "cured", ["[profiles.baseline]", 'features = []', ""].join("\n"), SIMD_PROGRAM);
+      const onBuild = rhoIn(cured, "build");
+      assert.equal(onBuild.status, 0, onBuild.stderr);
+      const off = rhoIn(cured, "build", "--profile", "baseline");
+      assert.equal(off.status, 1);
+      assert.match(off.stderr, /error\[E0213\]: SIMD method 'f32x4Splat' is disabled by this build/);
+      assert.match(off.stderr, /src\/main\.rho:2:11:/, "the diagnostic points at the call");
     }));
 
-  it("simd = false in [build] (the baseline itself) gates the same way", () =>
+  it("the bare simd key in [build] is refused the same way", () =>
     inScratch(async (dir) => {
       const project = makeProject(dir, "basenosimd", "[build]\nsimd = false\n", SIMD_PROGRAM);
       const result = rhoIn(project, "build");
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0213\]/);
-    }));
-
-  it("a profile that spells no simd keeps [build]'s value (no accidental downgrade)", () =>
-    inScratch(async (dir) => {
-      const project = makeProject(
-        dir,
-        "keepsimd",
-        ["[build]", "simd = false", "", "[profiles.other]", "initial-pages = 2", ""].join("\n"),
-        SIMD_PROGRAM,
-      );
-      const result = rhoIn(project, "build", "--profile", "other");
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0213\]/, "[build]'s gate survives a profile that does not spell simd");
+      assert.match(result.stderr, /'simd' was the deprecated spelling of 'features' and the alias is gone/);
     }));
 
   it("debug = true in a profile compiles the debug_assert checks", () =>
@@ -624,26 +628,22 @@ describe("build features: the wasm tier law in the manifest", () => {
       );
     }));
 
-  it("the deprecated simd = false alias still gates, with the pointed deprecation warning", () =>
+  it("a table that spells features and the bare simd key is refused at the alias", () =>
     inScratch(async (dir) => {
-      const project = makeProject(dir, "aliasgate", "[build]\nsimd = false\n", SIMD_PROGRAM);
+      const project = makeProject(dir, "bothspell", '[build]\nfeatures = ["simd"]\nsimd = false\n', SIMD_PROGRAM);
       const result = rhoIn(project, "build");
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0213\]/);
-      assert.match(
-        result.stderr,
-        /warning: 'simd' is deprecated — spell 'features' instead \(simd = false is features = \[\], simd = true is features = \["simd"\]\)/,
-      );
+      assert.match(result.stderr, /'simd' was the deprecated spelling of 'features' and the alias is gone/);
     }));
 
-  it("the alias maps onto the features list: simd = false builds a baseline module", () =>
+  it("features = [] builds a baseline module (the section records nothing)", () =>
     inScratch(async (dir) => {
-      const project = makeProject(dir, "aliasmap", "[build]\nsimd = false\n", SMALL);
+      const project = makeProject(dir, "baselinemap", '[build]\nfeatures = []\n', SMALL);
       const result = rhoIn(project, "build", "-o", "out.wasm");
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stderr, /warning: 'simd' is deprecated/);
+      assert.equal(result.stderr.includes("deprecated"), false, "the real spelling warns nothing");
       const abi = readRhoAbi(readFileSync(join(project, "out.wasm")));
-      assert.deepEqual(abi.features, [], "simd = false is features = []");
+      assert.deepEqual(abi.features, [], "the empty list is the baseline build");
     }));
 
   it("a profile layer replaces [build]'s features wholesale", () =>

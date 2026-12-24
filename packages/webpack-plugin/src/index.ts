@@ -74,11 +74,10 @@
  * by walking up from the webpack context — the same mapping
  * `@play-rho/cli/browserslist` exports and the vite plugin applies) and
  * turns the SIMD tier off when the queries can select engines without wasm
- * SIMD, with an INFO log naming the deciding query. `features` (or the
- * deprecated `simd` spelling) overrides the browserslist and the
- * manifest's `[build]` table alike; with neither spelled, the manifest's
- * own list — or the compiler's default — stands. Features never vary by
- * mode.
+ * SIMD, with an INFO log naming the deciding query. `features` overrides
+ * the browserslist and the manifest's `[build]` table alike; with neither
+ * spelled, the manifest's own list — or the compiler's default — stands.
+ * Features never vary by mode.
  *
  * This module is Node-only by design: it runs inside the build. The module
  * it generates is browser-safe.
@@ -179,14 +178,13 @@ export interface RhoWebpackPluginOptions {
   std?: boolean;
   /**
    * The wasm feature tiers the build declares, spelled exactly — the
-   * generalization of the old `simd` option, and the override that beats
-   * both the project's browserslist and the manifest's `[build] features`:
-   * omitting `"simd"` rejects every SIMD call at its site with a pointed
-   * E0213 diagnostic (the baseline build for engines without wasm SIMD —
-   * a module carrying v128 instructions does not even load in one);
-   * naming a reserved tier records it into every compiled module's
-   * `rho_abi` section so hosts probe for it. Unknown names are a build
-   * error naming the known set (`WASM_FEATURES`).
+   * override that beats both the project's browserslist and the manifest's
+   * `[build] features`: omitting `"simd"` rejects every SIMD call at its
+   * site with a pointed E0213 diagnostic (the baseline build for engines
+   * without wasm SIMD — a module carrying v128 instructions does not even
+   * load in one); naming a reserved tier records it into every compiled
+   * module's `rho_abi` section so hosts probe for it. Unknown names are a
+   * build error naming the known set (`WASM_FEATURES`).
    *
    * Three states:
    *
@@ -208,14 +206,6 @@ export interface RhoWebpackPluginOptions {
    *   opinion must not clobber it.)
    */
   features?: string[];
-  /**
-   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
-   * `features` instead (`simd: false` is `features: []`, `simd: true` is
-   * `features: ["simd"]`). The deprecated spelling feeds the same gate and
-   * logs the same INFO lines, plus one pointing at the new spelling. When
-   * both options appear, `features` wins (the alias is ignored).
-   */
-  simd?: boolean;
   /**
    * Overrides the manifest's `[link]` table (the separate-wasm linking the
    * table spells). Validated here, carried for the linking the manifest
@@ -241,7 +231,7 @@ export interface RhoWebpackPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "define", "strict", "sourcemap"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "link", "define", "strict", "sourcemap"];
 
 /**
  * The webpack plugin: wire the `.rho` loader rule into the compiler with
@@ -260,7 +250,7 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
   // silently fall back to defaults, the same law every rho tool applies.
   // The removed spellings are refused with their cure named: `stdRoot`
   // is refused (std is the @play-rho/std dependency); `manifest` renamed
-  // to `config`.
+  // to `config`; `simd` was the features list's deprecated spelling.
   for (const key of Object.keys(options)) {
     if (key === "stdRoot") {
       throw new Error(
@@ -270,6 +260,12 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
     }
     if (key === "manifest") {
       throw new Error("unknown rhoWebpackPlugin option 'manifest' — renamed to 'config' (the pinned rho.toml path)");
+    }
+    if (key === "simd") {
+      throw new Error(
+        "unknown rhoWebpackPlugin option 'simd' — removed: it was the deprecated spelling of 'features'; " +
+          'pass rhoWebpackPlugin({ features }) instead (simd: false is features: [], simd: true is features: ["simd"])',
+      );
     }
     if (!KNOWN_KEYS.includes(key)) {
       throw new Error(`unknown rhoWebpackPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);
@@ -307,7 +303,7 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
   }
   // The feature gate, validated here: an unknown tier is a configuration
   // error naming the known set, before any compile runs.
-  const explicit = options.features ?? (options.simd !== undefined ? (options.simd ? ["simd"] : []) : undefined);
+  const explicit = options.features;
   if (explicit !== undefined) {
     for (const feature of explicit) {
       if (!isWasmFeatureName(feature)) {
@@ -382,14 +378,6 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
       let features: string[] | undefined;
       if (explicit !== undefined) {
         features = explicit;
-        if (options.features === undefined) {
-          // The deprecated `simd` alias, mapped onto the features list and
-          // named as such in the log.
-          logs.push(
-            "rho: rhoWebpackPlugin({ simd }) is deprecated — spell rhoWebpackPlugin({ features }) " +
-              `(simd: false is features: [], simd: true is features: ["simd"]); the option stops being accepted in a later release`,
-          );
-        }
         if (source !== null && explicit.includes("simd")) {
           const decision = browserslistSimdDecision(source.queries);
           if (!decision.simd) {

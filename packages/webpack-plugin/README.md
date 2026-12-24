@@ -107,8 +107,6 @@ Options (all optional; unknown keys are refused by name):
   engines without wasm SIMD wants it off. When spelled, the list overrides
   the project's browserslist AND the manifest's `[build] features` (a CLI
   flag's precedence).
-- `simd` — DEPRECATED, the SIMD tier's old spelling for `features`;
-  `simd: false` is `features: []`, `simd: true` is `features: ["simd"]`.
 
 ## Projects
 
@@ -130,7 +128,8 @@ browserslist config (a `.browserslistrc` file or a package.json
 maps it onto the gates: a query that can select engines without wasm SIMD
 (Chrome/Edge before 91, Firefox before 89, Safari/iOS before 16.4, Node
 before 16.4, Deno before 1.9 — and the usage queries, which carry no data
-to prove either way) compiles the `.rho` imports with `simd = false`, an
+to prove either way) compiles the `.rho` imports without the `simd` tier
+(a features list omitting it), an
 INFO log naming the deciding query. A query outside the plugin's common
 subset is a build error naming it, never a silent guess. With no
 browserslist and no `features` anywhere, no gate is handed down at all —

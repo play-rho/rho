@@ -77,7 +77,7 @@ export const BENCH_COPY: Copy = {
     "lab.engines.out.optional": "optional — default on",
     "lab.engines.out.unused": "not used",
     "lab.engines.legend":
-      "<strong>required</strong> — the module does not instantiate without it; <strong>optional</strong> — a build-time gate (a <code>simd: false</code> profile refuses the SIMD surface at check time, so the module runs on engines below the floor); <strong>not used</strong> — the compiler never emits it today. The SIMD floor is the compiler's own documented one (fixed-width SIMD reached Chrome/Edge 91, Firefox 89, Safari and iOS 16.4, and the V8 9.1 runtimes Node 16.4 and Deno 1.9 — <code>packages/compiler/src/wasm/emit.ts</code>). The Firefox, Safari and JSC legs are unmeasured (docs/engine-matrix.md).",
+      "<strong>required</strong> — the module does not instantiate without it; <strong>optional</strong> — a build-time gate (a profile whose features list omits <code>simd</code> refuses the SIMD surface at check time, so the module runs on engines below the floor); <strong>not used</strong> — the compiler never emits it today. The SIMD floor is the compiler's own documented one (fixed-width SIMD reached Chrome/Edge 91, Firefox 89, Safari and iOS 16.4, and the V8 9.1 runtimes Node 16.4 and Deno 1.9 — <code>packages/compiler/src/wasm/emit.ts</code>). The Firefox, Safari and JSC legs are unmeasured (docs/engine-matrix.md).",
 
     // The live section: rho vs JavaScript in the visitor's browser. The
     // methodology is documented on the page itself (the disclosure and the
@@ -211,7 +211,7 @@ export const BENCH_COPY: Copy = {
     "lab.engines.out.optional": "可选——默认开启",
     "lab.engines.out.unused": "未使用",
     "lab.engines.legend":
-      "<strong>必需</strong>——没有它模块无法实例化；<strong>可选</strong>——构建期开关（<code>simd: false</code> 档在检查期就拒绝 SIMD 表面，让模块跑在低于下限的引擎上）；<strong>未使用</strong>——编译器今天从不发出它。SIMD 下限是编译器自己记载的下限（定宽 SIMD 到达 Chrome/Edge 91、Firefox 89、Safari 与 iOS 16.4，以及 V8 9.1 系的 Node 16.4 与 Deno 1.9——见 <code>packages/compiler/src/wasm/emit.ts</code>）。Firefox、Safari 与 JSC 各项尚未测量（docs/engine-matrix.md）。",
+      "<strong>必需</strong>——没有它模块无法实例化；<strong>可选</strong>——构建期开关（特性列表省略 <code>simd</code> 的构建档在检查期就拒绝 SIMD 表面，让模块跑在低于下限的引擎上）；<strong>未使用</strong>——编译器今天从不发出它。SIMD 下限是编译器自己记载的下限（定宽 SIMD 到达 Chrome/Edge 91、Firefox 89、Safari 与 iOS 16.4，以及 V8 9.1 系的 Node 16.4 与 Deno 1.9——见 <code>packages/compiler/src/wasm/emit.ts</code>）。Firefox、Safari 与 JSC 各项尚未测量（docs/engine-matrix.md）。",
 
     // 实时对比一节：访问者浏览器里的 rho 与 JavaScript。测量方法就写在
     // 页面上（下面的折叠摘要与整段散文就是设计本身），所有动态文字——

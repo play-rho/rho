@@ -90,25 +90,24 @@ Options (all optional):
 - `link` — overrides the manifest's `[link]` table (the separate-wasm
   linking the manifest table grows).
 - `strict` — escalates the warning law to errors for CI.
-- `features` — the wasm feature tiers the build declares (the spelling
-  `features`, the generalization of the deprecated `simd`).
-- `simd` — compile with the compiler's SIMD builtin surface available. An
-  explicit `true`/`false` always wins. The default is AUTO: with no option,
-  the plugin reads the project's browserslist (a `.browserslistrc` file or
-  the package.json `browserslist` field, found walking up from the vite
-  root) and maps it onto the gate — a module carrying wasm SIMD instructions
-  does not even load in an engine older than Chrome/Edge 91, Opera 77,
-  Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9,
-  so a target that can predate wasm SIMD (or a usage query the plugin
-  cannot prove either way) compiles the `.rho` imports with `simd = false`,
-  an INFO log naming the deciding query; every SIMD call site then fails
-  with `E0213`. A query outside the plugin's common subset (`defaults`,
-  `not dead`, `dead`, versioned targets, `last N versions`, usage,
-  `since <year>`, `<browser> ESR`) is a build error naming it, never a
-  silent guess. A project with no browserslist anywhere up the tree keeps
-  the compiler's default (SIMD on), silently. The mapping itself is
-  exported — `browserslistForRoot` and `browserslistSimdDecision` — so a
-  tool can ask the same question the build asks.
+- `features` — the wasm feature tiers the build declares. An explicit list
+  always wins. The default is AUTO: with no option, the plugin reads the
+  project's browserslist (a `.browserslistrc` file or the package.json
+  `browserslist` field, found walking up from the vite root) and maps it
+  onto the gates — a module carrying wasm SIMD instructions does not even
+  load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89,
+  Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9, so a target
+  that can predate wasm SIMD (or a usage query the plugin cannot prove
+  either way) compiles the `.rho` imports without the `simd` tier (a
+  features list omitting it), an INFO log naming the deciding query; every
+  SIMD call site then fails with `E0213`. A query outside the plugin's
+  common subset (`defaults`, `not dead`, `dead`, versioned targets,
+  `last N versions`, usage, `since <year>`, `<browser> ESR`) is a build
+  error naming it, never a silent guess. A project with no browserslist
+  anywhere up the tree keeps the manifest's own `[build] features` (or the
+  compiler's default, SIMD on), silently. The mapping itself is exported —
+  `browserslistForRoot` and `browserslistSimdDecision` — so a tool can ask
+  the same question the build asks.
 
 ## The boundary
 
