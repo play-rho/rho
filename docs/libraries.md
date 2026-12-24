@@ -75,8 +75,8 @@ import "std/test";
 // when every check passed. Expectations live in code, never in comments.
 fn main() -> i32 {
   let mut s = test.suite();
-  s.eqI32( "twice", 42, sample.twice(21));
-  s.eqStr( "greet", "hello, world!", sample.greet("world"));
+  s.eqI32("twice", 42, sample.twice(21));
+  s.eqStr("greet", "hello, world!", sample.greet("world"));
   if s.failed() {
     println(s.report());
   }

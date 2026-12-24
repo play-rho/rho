@@ -39,14 +39,16 @@ when this file and a unit disagree, the unit's pins decide.
 
 `spec/style.md`'s camelCase law governs. The std-specific voices:
 
-- A fallback read ends in `Or` (`getOr`, `atOr`, `omapGetOr`) and takes
-  the fallback as an ordinary, always-evaluated argument.
+- A fallback read ends in `Or` (`getOr`, `atOr`) and takes the fallback
+  as an ordinary, always-evaluated argument.
 - A `Str` suffix is the string flavor of a `Bytes` entry point
   (`encodeStr`, `crc64Str`); the `I32`/`I64` suffix fixes the integer
   width (`absI64`, `encodeI32`).
 - Predicates read `is*` and take `char` (`isAsciiWhitespace`).
 - The unit's prefix stays on exported names where a bare name would
-  collide across units (`omapHas`, `omapGetOr` in `std/omap`).
+  collide across units (`bits.putBitsMSB`, `bits.writerLSB`); a type's
+  method surface needs no prefix — the receiver already names the unit
+  (`m.getOr(k, fb)` on an `Omap`, `s.test(i)` on a `Bitset`).
 
 ## Error shapes — both are accepted, pick deliberately
 
