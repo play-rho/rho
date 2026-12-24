@@ -2291,10 +2291,10 @@ const CLOSURE_GLUE_RUNNER = `
       // the callable, answer nothing, let the event's turn call it.
       const listeners = [];
       // The glue's entry is module-named (loadClosure for module closure —
-      // the cross-module naming law); the 4th argument carries it,
-      // defaulting to the bare spelling for a caller still generating
-      // unnamed.
-      const load = mod[loadName ?? "load"];
+      // the cross-module naming law); the 4th argument carries the name,
+      // and a glue is always module-named — the bare unnamed spelling is
+      // gone.
+      const load = mod[loadName];
       const m = await load(bytes, {
         imports: {
           env: {
@@ -2442,10 +2442,10 @@ const HANDLE_GLUE_RUNNER = `
     try {
       const mod = await import(url);
       // The glue's entry is module-named (loadHandle for module handle —
-      // the cross-module naming law); the 4th argument carries it,
-      // defaulting to the bare spelling for a caller still generating
-      // unnamed.
-      const load = mod[loadName ?? "load"];
+      // the cross-module naming law); the 4th argument carries the name,
+      // and a glue is always module-named — the bare unnamed spelling is
+      // gone.
+      const load = mod[loadName];
       const m = await load(bytes, {});
       // The handle face's whole law, in the page: construct live, call the
       // methods, release once, refuse the use after dispose by name, and

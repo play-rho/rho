@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { RHO_ABI_MAJOR, RHO_ABI_MINOR, compile, compileProject, generateDeclarations, readRhoAbi, tsParamName, walkDeclarableMethods } from "../src/index.js";
+import { RHO_ABI_MAJOR, RHO_ABI_MINOR, compile, compileProject, generateDeclarations, readRhoAbi, rhoTsNames, tsParamName, walkDeclarableMethods } from "../src/index.js";
 
 /** Compile `source`, failing loudly on anything but clean wasm bytes. */
 function compileOk(source: string, compilerVersion?: string): Uint8Array {
@@ -156,6 +156,16 @@ describe("dts: generateDeclarations", () => {
     const other = generateDeclarations(wasm, { moduleName: "my-app" })!;
     assert.ok(other.text.includes("export interface MyAppRhoImports {"), "the prefix PascalCases each part");
     assert.notEqual(named.text, other.text, "two modules' declarations differ by their names");
+  });
+
+  it("a module is named or the generated surface refuses: rhoTsNames rejects an unnamed module", () => {
+    // The generated names derive from the module's own name; there is no
+    // bare unnamed spelling to fall back to. The caller passes the
+    // manifest's `module-name`, else the output artifact's basename.
+    assert.throws(
+      () => rhoTsNames(undefined as unknown as string),
+      /a module is named or the generated surface refuses/,
+    );
   });
 
   it("spells the import surface as a RhoImports interface under the pointer law", () => {

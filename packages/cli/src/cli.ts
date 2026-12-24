@@ -1975,7 +1975,9 @@ function writeLibPackage(
   // core version pair riding the section. A consumer reads it without
   // parsing the wasm.
   const abiJson = generateAbiJson(wasm, {
-    ...(moduleTsName !== undefined ? { moduleName: moduleTsName } : {}),
+    // A module is named or the artifact refuses: the manifest's
+    // `module-name`, else the output artifact's basename (moduleTsName).
+    moduleName: moduleTsName,
     ...(!standalone
       ? { dynamic: { staticDataBase: DYNAMIC_POOL_BASE, heapStart: report!.heapStart } }
       : {}),
