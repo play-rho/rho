@@ -1845,6 +1845,28 @@
     ]
    },
    "note": "the crypto unit's SHA table-shape cure (@rho-libs/crypto: the K256/K512 schedules and the H init tables move from per-call builders to module-level aggregate constants — the tables are FIPS 180-4's own published words, the H inits bind arrays.copyOf per digest because the working H mutates and a constant alias's write lands in the static object): the retake re-reads the per-call-builder source from the named pre-cure commit and compares it against the standing const shape on the same compiler, so the ratio stays live (the flag is REQUIRED — on a tree where the cure is HEAD the default would compare the shape against itself and answer 1.0x); every round's stdout must match byte for byte across sides (the digests are pinned by the constants), the suite's FIPS 180-4 / RFC 4231 vectors plus the node:crypto block-boundary grids are the correctness gate that outlives any wall, and the record carries the load-saturation caveat with the two V8 tier windows spelled (the fresh-instance leg read sha256-64 0.285x / sha512-64 0.331x; the TurboFan steady-state diagnostic reads parity — name the session's load beside every retake's absolute walls)"
+  },
+  {
+   "record": "cache-hit-stat.json",
+   "kind": "ab-eras",
+   "harness": "lab/cache-hit-ab.mjs",
+   "engines": "rho compiler A/B on V8, both cli dists in one interleaved process (the era dist of master 6f5ba5b1c against the tree's own; the verdict is the median of the paired ratios per leg, never an absolute wall — the committed run rode load 105-123)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/cache-hit-ab.mjs",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/cache-hit-stat.json",
+    "headlines": [
+     "hit_wall.median_pair_ratio",
+     "dts_wall.median_pair_ratio",
+     "run_wall.median_pair_ratio"
+    ]
+   },
+   "note": "the compile-cache hit path's stat fast path A/B (the hit leg isolates the warm rhoCachedProjectCompile lookup over the 57-file std closure, the dts leg the declaration pass's per-unit closure re-validation, the run leg the warm rho run spawn): the old side is the gitignored lab/.cachestat-old-dist snapshot (master 6f5ba5b1c's cli dist + std + rho-libs, node_modules linked), rebuilt per the driver header's recipe; the driver self-gates before any timing counts (each side's own rhoCacheStats hit counters, served-wasm byte identity against the priming compile, identical .d.ts bytes, identical run stdout) and exits 1 on any evidence disagreement, so a stale snapshot fails loudly"
   }
  ]
 }
