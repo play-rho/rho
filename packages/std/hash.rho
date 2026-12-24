@@ -54,10 +54,28 @@
 /// THIS module's ~0/~0 conditioning the same table and polynomial give
 /// 0x62EC59E3F1A4F00A, which is the value the suite pins, and the JS
 /// reference in tools/std-tests-crypto.test.mjs computes both conditionings from the
-/// same table to prove the constant split is exactly the init/xorout. The
-/// table is 256 entries rebuilt per call, the exact trade crc32 makes
-/// (rho 0.1 has no module-level constants; the table is computed, never a
-/// literal blob, so DCE drops it whole for programs that never call).
+/// same table to prove the constant split is exactly the init/xorout.
+///
+/// THE TABLE SHAPE THIS UNIT SHIPS: both CRC lookup tables are comptime
+/// constants — the builders below are pure functions the compiler evaluates
+/// once at compile time, and the results land in static pool objects every
+/// digest call reads directly. The old shape built the table per call,
+/// justified by "rho has no module-level constants" — a law that stopped
+/// being true when the aggregate-constant family landed; the honest trade
+/// never needed it. Per call the build cost ~2,000 integer steps plus 256
+/// heap pushes: measured against the const shape on one compiler, one
+/// machine, interleaved passes — a 64-byte digest ran ~13-14x slower per
+/// call (the build was most of the call), an 8 KiB buffer ~1.08x (the scan
+/// dominates; the build is a fixed ~1.6 microseconds either way). The
+/// comptime shape keeps the old DCE property that made the per-call build
+/// defensible: the pool emits only mentioned constants, so a program that
+/// calls no CRC function carries no table bytes — the builders themselves
+/// leave with it. The price is static bytes where the tables ARE used: the
+/// 256-entry data rides the pool instead of the builder riding the code
+/// section (one table ~+0.4 KiB of wasm, both ~+1.9 KiB, measured on the
+/// size pins' programs). The comptime evaluation runs under the compiler's
+/// default budget (~2k steps per table against 4,000,000), and the suite
+/// pins the digests bit-exactly, so the fold cannot drift.
 ///
 /// SipHash-2-4 law: the endianness-safe keyed hash of Aumasson & Bernstein
 /// (2012), plain SipHash-2-4 with no c-domain rounding. The 256-bit state
@@ -184,16 +202,16 @@ pub fn fnv1a64Bytes(b: Bytes) -> i64 {
 // ------------------------------------------------------------- CRC-32 --
 
 // The CRC-32 lookup table, 256 entries of the reflected polynomial
-// -306674912 (the bit-reversed form of IEEE 802.3's 0x04C11DB7). Built by
-// arithmetic on every call — rho 0.1 has no module-level constants, and
-// building 256 entries costs a few thousand cheap integer ops. Because the
-// table is COMPUTED, never a literal blob: a program that does not call any
-// CRC function has no reference to this code, and the emitter's
-// dead-code walk drops it whole — no table data, not even the builder, is
-// in that program's wasm. (The baseline observation about string literals
-// of dropped functions does not apply: there are no literals here to keep
-// alive.) Verify with the wasm sizes in tools/std-tests-crypto.test.mjs.
-fn crcTable() -> Array[u32] {
+// -306674912 (the bit-reversed form of IEEE 802.3's 0x04C11DB7). The
+// builder below is pure, and the comptime constant folds its answer into
+// a static pool object at compile time — every digest call reads the one
+// table instead of rebuilding it (module header: the shape law and the
+// measured per-call cost). The pool emits only mentioned constants, so a
+// program that calls no CRC function carries no table bytes and no
+// builder. Verify with the wasm sizes in tools/std-tests-crypto.test.mjs.
+const CRC32_TABLE: Array[u32] = comptime crc32TableBuild();
+
+fn crc32TableBuild() -> Array[u32] {
   let mut table: Array[u32] = Array.new();
   let mut n = 0;
   while n < 256 {
@@ -237,24 +255,22 @@ fn crcTable() -> Array[u32] {
 ///
 /// Prints `cbf43926` — the standard's published vector — and `00000000`.
 pub fn crc32(s: string) -> i32 {
-  let table = crcTable();
   let b = s.intoBytes();
   // The spec's init -1 is -1's 32-bit pattern (rho's signed i32 has
   // no hex bit-pattern spelling until the unsigned types land).
   let mut crc: u32 = 0xFFFFFFFFu32;
   for i in 0..b.len() {
     // The u32 register's `>>` IS the logical shift by 8 the update needs.
-    crc = table[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
+    crc = CRC32_TABLE[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
   }
   (crc ^ 0xFFFFFFFFu32) as i32
 }
 
 /// CRC-32 over the raw bytes of `b`.
 pub fn crc32Bytes(b: Bytes) -> i32 {
-  let table = crcTable();
   let mut crc: u32 = 0xFFFFFFFFu32;
   for i in 0..b.len() {
-    crc = table[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
+    crc = CRC32_TABLE[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
   }
   (crc ^ 0xFFFFFFFFu32) as i32
 }
@@ -452,17 +468,16 @@ fn crc64Poly() -> i64 {
   0x42F0E1EBA9EA3693i64
 }
 
-// The CRC-64 lookup table, 256 entries of the MSB-first ECMA polynomial.
-// Built by arithmetic on every call — the same trade crc32's table makes
-// (module header): rho 0.1 has no module-level constants, and because the
-// table is COMPUTED, never a literal blob, a program that calls no CRC-64
-// function carries no table data, not even the builder. Entry n starts as
-// n in the top byte and runs 8 steps of `c = c << 1` XORed with the
-// polynomial whenever the bit shifted out of the top was 1. The top-bit
-// test is `c >> 63` — an ARITHMETIC shift, so a negative `c` yields all
-// ones and `-1 & poly` is exactly `poly`, which folds the branch away
-// without a logical-shift mask.
-fn crc64Table() -> Array[i64] {
+// The CRC-64 lookup table, 256 entries of the MSB-first ECMA polynomial —
+// a comptime constant over the pure builder below, the same shape law
+// crc32's table ships (module header). Entry n starts as n in the top byte
+// and runs 8 steps of `c = c << 1` XORed with the polynomial whenever the
+// bit shifted out of the top was 1. The top-bit test is `c >> 63` — an
+// ARITHMETIC shift, so a negative `c` yields all ones and `-1 & poly` is
+// exactly `poly`, which folds the branch away without a logical-shift mask.
+const CRC64_TABLE: Array[i64] = comptime crc64TableBuild();
+
+fn crc64TableBuild() -> Array[i64] {
   let mut table: Array[i64] = Array.new();
   let mut n = 0;
   while n < 256 {
@@ -486,11 +501,10 @@ fn crc64Table() -> Array[i64] {
 /// CRC-64/ECMA-182, MSB-first, init ~0, final XOR ~0, table-driven, over
 /// the raw bytes of `b`. "123456789" -> 0x62EC59E3F1A4F00A.
 pub fn crc64(b: Bytes) -> i64 {
-  let table = crc64Table();
   let mut crc = -1i64;
   for i in 0..b.len() {
     let idx = (crc as u64 >> 56) as i64 ^ b[i] as i64;
-    crc = table[idx as i32] ^ crc << 8;
+    crc = CRC64_TABLE[idx as i32] ^ crc << 8;
   }
   crc ^ -1
 }
