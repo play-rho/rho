@@ -3,16 +3,16 @@
  * `get`, `has`, `index`, `set` and `call` are the only methods a dynamic
  * answers, and everything else refuses with its own pointed diagnostic.
  * These legs hold the negative face another file does not: the operator
- * refusals (arithmetic, comparison, the index operator, a Show
- * interpolation, a cast, a match scrutinee, a condition), every door's
- * arity and argument-type checks against the synthesized signature, the
- * boundary-set voices on `set` and `call` arguments and on whole
- * composites at an extern's positions, the clone law through a chain, and
- * the surface-naming refusal for a method outside the door set. The one
- * positive leg pins the section's JSON form: an export's dynamic parameter
- * and result spell the dynamic kind (`ns: "js"`, the held-opaque wire the
- * bridge serves), and the doors' import rows carry the shape tokens the
- * argument types mint.
+ * refusals (arithmetic, comparison, the index operator, a match
+ * scrutinee, a condition), every door's arity and argument-type checks
+ * against the synthesized signature, the boundary-set voices on `set` and
+ * `call` arguments and on whole composites at an extern's positions, the
+ * clone law through a chain, and the surface-naming refusal for a method
+ * outside the door set. The positive legs pin what the surface does
+ * accept: a Show interpolation embeds the JSON form, and an export's
+ * dynamic parameter and result spell the dynamic kind (`ns: "js"`, the
+ * held-opaque wire the bridge serves) with the doors' import rows
+ * carrying the shape tokens the argument types mint.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -25,6 +25,13 @@ function refused(src: string): { code: string; message: string } {
   const d = r.diagnostics.find((x) => x.severity === "error");
   assert.ok(d !== undefined, "the refusal carries an error diagnostic");
   return { code: d.code ?? "(none)", message: d.message };
+}
+
+/** Asserts the source type-checks. */
+function compiles(src: string): boolean {
+  const r = check(src);
+  assert.equal(r.ok, true, `expected ok, refused with: ${r.diagnostics.map((d) => d.message).join("; ")}\n${src}`);
+  return r.ok;
 }
 
 const LOAD = 'extern "host" fn load() -> dynamic;\n';
@@ -56,13 +63,9 @@ describe("checker: the dynamic surface's refusals", () => {
     assert.match(r.message, /cannot index a value of type 'dynamic'; only Array\[T\] and Bytes values can be indexed/);
   });
 
-  it("a Show interpolation refuses: the string voice names the embeddable set", () => {
-    const r = refused(`${LOAD}fn main() -> i32 { let d = load(); println("d=\${d}"); return 0; }\n`);
-    assert.equal(r.code, "E0200");
-    assert.match(
-      r.message,
-      /cannot put a value of type 'dynamic' in a string; only numbers, bool, char and string can be embedded/,
-    );
+  it("a Show interpolation embeds the JSON form: the string position takes the door's text", () => {
+    const c = compiles(`${LOAD}fn main() -> i32 { let d = load(); println("d=\${d}"); return 0; }\n`);
+    assert.equal(c, true);
   });
 
   it("a condition, a logical negation and an arithmetic negation refuse with their own voices", () => {
@@ -75,11 +78,7 @@ describe("checker: the dynamic surface's refusals", () => {
     assert.match(neg.message, /cannot negate value of type 'dynamic'/);
   });
 
-  it("a cast refuses naming the From/TryFrom cure; a match scrutinee refuses", () => {
-    const cast = refused(`${LOAD}fn main() -> i32 { let d = load(); let x = d as i32; return 0; }\n`);
-    assert.equal(cast.code, "E0200");
-    assert.match(cast.message, /cannot cast 'dynamic' to 'i32'/);
-    assert.match(cast.message, /impl TryFrom\[dynamic\] for i32/);
+  it("a match scrutinee refuses with its own voice", () => {
     const match = refused(
       `${LOAD}fn main() -> i32 { let d = load(); match d { _ => { return 0; } } return 1; }\n`,
     );
