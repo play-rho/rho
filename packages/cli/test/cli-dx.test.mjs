@@ -465,7 +465,7 @@ describe("the scaffold's smoke test and README", () => {
           "// code, never in comment headers.",
           "fn main() -> i32 {",
           "  let mut s = test.suite();",
-          '  s.eqI32( "smoke", 4, 2 + 2);',
+          '  s.eqI32("smoke", 4, 2 + 2);',
           "  if s.failed() {",
           "    println(s.report());",
           "  }",
