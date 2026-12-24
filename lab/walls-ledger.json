@@ -1406,45 +1406,17 @@
   },
   {
    "record": "wide-drop-strand.json",
-   "kind": "absolute",
+   "kind": "census",
    "harness": "lab/optsurvey-wide-drop.mjs",
-   "note": "the wide-array drop strand: the record holds the measured page-delta proof (818 pages stranded per 20k create+fill+drop on the pre-fix walk, 0 on the fixed walk \u2014 the channel is deterministic and load-independent); the fix is cdf861d4e (the disposal walk recycles every array's element buffer by the width its tag names), so a tree carrying it retakes at 0 pages both sides and the probe's shape-did-not-fire verdict line is the fixed walk's correct reading; the retake is the probe itself, re-verifying the disposal walk after any change",
-   "retake": {
-    "command": [
-     "node",
-     "lab/optsurvey-wide-drop.mjs",
-     "--out",
-     "{out}"
-    ],
-    "cwd": "repo",
-    "out": "results/walls-retake/wide-drop-strand.json",
-    "headlines": [
-     "wide.pagesGrown",
-     "word.pagesGrown",
-     "wide.liveObjects"
-    ]
-   }
+   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (818 pages stranded per 20k create+fill+drop on the pre-fix walk, 0 on the flat i32 twin) — there is no wall to re-take, and no leaf key names time (elemsPerArray embeds the letters only); the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
+   "note": "the wide-array drop strand: the measured page-delta proof (the fix is cdf861d4e, the disposal walk recycling every array's element buffer by the width its tag names), so a tree carrying it retakes at 0 pages both sides and the probe's shape-did-not-fire verdict line is the fixed walk's correct reading"
   },
   {
    "record": "wide-drop-cure.json",
-   "kind": "absolute",
+   "kind": "census",
    "harness": "lab/optsurvey-wide-drop.mjs",
-   "note": "the wide-array drop strand's cure record (lane widedrop): the same probe run on the fixed walk (cdf861d4e states each buffer at the width its header tag names), so the f64 churn holds the page counter flat (0 pages grown) beside the flat i32 twin and live_objects 0 both sides; paired with wide-drop-strand.json's pre-fix proof \u2014 the retake is the probe itself, re-verifying the disposal walk after any change",
-   "retake": {
-    "command": [
-     "node",
-     "lab/optsurvey-wide-drop.mjs",
-     "--out",
-     "{out}"
-    ],
-    "cwd": "repo",
-    "out": "results/walls-retake/wide-drop-cure.json",
-    "headlines": [
-     "wide.pagesGrown",
-     "word.pagesGrown",
-     "wide.liveObjects"
-    ]
-   }
+   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (0 pages grown on the cured walk beside the flat i32 twin, live_objects 0 both sides) — there is no wall to re-take, and no leaf key names time; the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
+   "note": "the wide-array drop strand's cure record (lane widedrop): the same probe run on the fixed walk (cdf861d4e states each buffer at the width its header tag names), paired with wide-drop-strand.json's pre-fix proof"
   },
   {
    "record": "platform-scenarios.json",
@@ -1638,6 +1610,71 @@
    "kind": "census",
    "reason": "no walls in the file: the demand census over the read-only heap-parameter rewrite generalized above position 0 (the landed readOnlyCallOpt covers the receiver shape only) \u2014 final-IR convertible-site counts, load-independent; its verdict REJECTED the lever (18 window-convertible sites corpus-wide, mostly cold setup calls, against the landed param-0 pass already harvesting the demand), so no A/B exists to retake",
    "note": "the read-only heap-parameter rewrite above position 0: final-IR convertible-site counts per corpus unit (the pass-param law is demand, not walls), 33 units refuse standalone compilation by design and carry no row"
+  },
+  {
+   "record": "jsonvalue-boundary.json",
+   "kind": "absolute",
+   "harness": "lab/jsonvalue-boundary-probe.mjs",
+   "engines": "rho on V8 (std/json's Json crossed over the boundary's element-walking machinery in-process; each probe module built through the CLI)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/jsonvalue-boundary-probe.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/jsonvalue-boundary.json",
+    "headlines": [
+     "costs.direct_table_us",
+     "costs.text_route_us"
+    ]
+   },
+   "note": "the JSON-shaped host value's boundary costs (the cheaper answer's record): the flat table route and the text route's per-crossing microseconds are walls of its own under keys the substring law never read (direct_table_us, text_route_us — us words, not ms); the two payloads are different shapes by design, so the gap reads as each route's own cost, not a same-payload A/B (the record's costs note says so); taken on a shared machine as the min of 5 interleaved rounds, the quiet re-take precedes quoting absolutes"
+  },
+  {
+   "record": "registry-hash.json",
+   "kind": "ab-eras",
+   "reason": "the pair's producing script was session tooling never committed (the base build rode a /tmp git-archive of f26a83e1c, not the worktree recipe), so no retake plan exists; the count channel is a load-independent simulation (2.1M entry checks vs 66.5K slot tests, ratio 31.5) and the wall channel's two windows name their own load in their keys (window1_load1m_20, window2_load1m_54) — loaded-window readings whose 3.2-4.5x ratios are the hygiene lever's evidence; the lever's landed behavior is pinned by packages/compiler/test/link.test.ts's type-registry describe (registration-order identity, wall refusal, forced-collision shapes)",
+   "note": "the core type registry intern's slot-hash cure (801068d8e, lane regcure): both intern bodies simulated over the same region layout on the count channel, the real provider modules of each build timed on the wall channel — a chain maxing the registry saves ~1-2 ms against a documented refusal no real chain reaches"
+  },
+  {
+   "record": "opcodes.json",
+   "kind": "absolute",
+   "harness": "lab/opcodes2-ab.mjs (the families block; part one's emit-shape A/B was a session-local scratch build whose emit/run laws are pinned by packages/compiler/test/instruction-coverage.test.ts)",
+   "engines": "rho on V8 (both twins of every family row compiled through one built compiler in one process, run and wall-read interleaved)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/opcodes2-ab.mjs"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/opcodes-families.json",
+    "headlines": []
+   },
+   "note": "the opcode coverage record (part one's four emit shapes, part two's SIMD families A/B): the census columns are deterministic and carry the row's claim (the harness's own header says so), and the record carries the families' wall arrays of its own under the wallMs tables (scalarRounds, familyRounds, scalarMin, familyMin); the committed walls rode load 24.9, so the quiet re-take captures the families harness's stdout and the record reassembly is the operator's step (the compspeed precedent)"
+  },
+  {
+   "record": "relaxsimd.json",
+   "kind": "absolute",
+   "harness": "lab/relaxsimd-probe.mjs",
+   "engines": "rho on V8 in-process plus plain wasmtime run per case (the engine-acceptance matrix over the relaxed-SIMD space, 20 ops)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/relaxsimd-probe.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/relaxsimd.json",
+    "headlines": [
+     "delta.madd_ratio",
+     "delta.trunc_ratio"
+    ]
+   },
+   "note": "the relaxed-SIMD tier probe (per-opcode engine acceptance, per-case bit-exactness, the madd/trunc wall pair): the wall pair rides the delta block's mins_ms / all_walls_ms tables and its wall-derived ratios madd_ratio / trunc_ratio name time to the segment law; the record's own note says the machine-shared run makes only the within-record interleaved ratios claims and a quiet re-take precedes quoting absolute walls — this row is that re-take"
   },
   {
    "record": "run-cache.json",

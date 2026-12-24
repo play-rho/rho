@@ -99,6 +99,23 @@ describe("the walls ledger coverage law", () => {
     }
   });
 
+  it("demands the row of a new record whose only time-shaped keys are true walls", () => {
+    // the segment law's positive side: a record whose time-shaped keys are
+    // the ratio/seconds kin — true walls, no _ms leaf anywhere — still
+    // classifies as timing and still demands its ledger row
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-ledger-"));
+    try {
+      writeFileSync(
+        join(dir, "some-ratio-walls.json"),
+        JSON.stringify({ pairWalls: [{ ratio: 1.28 }], boot: { spawn_s: 0.4 }, crossing: { direct_table_us: 445.05 } }),
+      );
+      const report = coverageReport(dir, []);
+      assert.deepEqual(report.uncovered, ["some-ratio-walls.json"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects a row whose record does not exist, whose harness is missing, or whose kind contradicts the file", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-walls-ledger-"));
     try {
@@ -138,6 +155,16 @@ describe("the timing classifier", () => {
       "len-read-collapse.json",
       "iter-lazy-trio.json",
       "compspeed-after.json",
+      // the four the segment law newly takes in: jsonvalue-boundary's
+      // per-crossing microseconds (direct_table_us, text_route_us),
+      // registry-hash's wall-channel ratios, relaxsimd's madd/trunc wall
+      // ratios, and opcodes' families record (the law reaches it through
+      // the extend8_s/extend16_s opcode columns' trailing s, and the record
+      // carries the wallMs wall arrays beside them)
+      "jsonvalue-boundary.json",
+      "registry-hash.json",
+      "relaxsimd.json",
+      "opcodes.json",
     ]) {
       assert.equal(classifyRecordJson(load(name)), true, `${name} carries measured timings`);
     }
@@ -152,9 +179,33 @@ describe("the timing classifier", () => {
       // era run (its recorded_in field names it) — refreshed by the baseline
       // row, never re-taken as its own measurement
       "chain-ride-widened-ops.json",
+      // the page-delta records: their channel lines say the numbers are
+      // deterministic, load-independent counts, and no leaf key names time —
+      // elemsPerArray merely embeds the letters the substring law read
+      "component-lift-recycle.json",
+      "wide-drop-strand.json",
+      "wide-drop-cure.json",
     ]) {
       assert.equal(classifyRecordJson(load(name)), false, `${name} carries no wall of its own`);
     }
+  });
+
+  it("classifies by the key's own words, never the letters inside them", () => {
+    // the segment law: a key names time only when a word of its last path
+    // segment is one — the units and the wall nouns. Words that merely
+    // embed the letters are counts, not walls.
+    assert.equal(classifyRecordJson({ churn: { elemsPerArray: 64 } }), false, "elemsPerArray is an element count");
+    assert.equal(classifyRecordJson({ dispatch: { arms: 6 } }), false, "arms is an arm count");
+    assert.equal(classifyRecordJson({ machine: { loadavg1mStart: 2.1 } }), false, "a load average is not a wall");
+    assert.equal(classifyRecordJson({ integrity: { checksum: 7 } }), false, "checksums never count");
+    assert.equal(classifyRecordJson({ kernels: { mandel: { wall_ms: 1.0 } } }), true);
+    assert.equal(classifyRecordJson({ kernels: { mandel: { min_ms: 1.0 } } }), true);
+    assert.equal(classifyRecordJson({ kernels: { mandel: { bestMs: 1.0 } } }), true);
+    assert.equal(classifyRecordJson({ boot: { spawn_s: 0.4 } }), true, "spawn_s names seconds");
+    assert.equal(classifyRecordJson({ costs: { direct_table_us: 445.05 } }), true, "us words are time words");
+    assert.equal(classifyRecordJson({ pairWalls: [{ ratio: 1.28 }] }), true, "a wall ratio names time");
+    // a wall beside counts still counts, wherever the count words sit
+    assert.equal(classifyRecordJson({ churn: { elemsPerArray: 64, pagesGrown: 818, min_ms: 5 } }), true);
   });
 
   it("resolves ledger headline paths into record walls", () => {
