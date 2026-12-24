@@ -9,7 +9,6 @@ import { statedRequires } from "../capabilities.js";
 import { FnSignature, RhoType, typeName } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
-import { deepCloneAst } from "./mono-helpers.js";
 
 export function WithCalls<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -410,8 +409,8 @@ return class extends Base {
       expr.args.length >= required &&
       expr.args.length < sig.params.length
     ) {
-      fills = decl.params.slice(expr.args.length).map((p) => deepCloneAst(p.defaultValue!));
-      this.defaultArgs.set(expr, fills);
+      fills = Checker.trailingDefaultFills(decl.params, expr.args.length);
+      if (fills !== undefined) this.defaultArgs.set(expr, fills);
     }
     const allArgs = fills !== undefined ? [...expr.args, ...fills] : expr.args;
     const count = Math.min(allArgs.length, sig.params.length);

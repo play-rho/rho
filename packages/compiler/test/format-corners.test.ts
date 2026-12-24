@@ -131,4 +131,27 @@ describe("formatter: printer corners", () => {
       "fn main() -> i32 {\n  let x = (-26).i32x4Splat();\n  let y = (-26)[0];\n  let z = (-26) as i64;\n  0\n}\n",
     );
   });
+
+  it("keeps the parentheses around a cast before a field or index suffix", () => {
+    // The cast's target type rides the dotted-path grammar with one
+    // recovery valve (a chain followed directly by `(` backs off), so a
+    // cast under a method CALL re-parses identically bare, but under a
+    // FIELD suffix the chain is consumed into the target and under an
+    // index suffix the bracket list is consumed as type arguments —
+    // `("z" as Seed).n` printed bare re-reads as a cast to the type
+    // `Seed.n`, a different program (fuzz gen seed 500336: the formatted
+    // source refused to compile with "unknown type 'Seed.n'", the
+    // AST-equality oracle red beside it).
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = (\"z\" as Seed).n;\n  let b = (\"z\" as? Seed).n;\n  let c = (\"z\" as Seed)[0];\n  0\n}\n",
+      "fn main() -> i32 {\n  let a = (\"z\" as Seed).n;\n  let b = (\"z\" as? Seed).n;\n  let c = (\"z\" as Seed)[0];\n  0\n}\n",
+    );
+    // The call suffix rides the valve: the printed chain `Seed.len(` backs
+    // off to the bare head, so the bare spelling is the same program and
+    // keeps the no-parens layout (the char-as-string law's own pin).
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let n = (\"z\" as Seed).len();\n  0\n}\n",
+      "fn main() -> i32 {\n  let n = \"z\" as Seed.len();\n  0\n}\n",
+    );
+  });
 });

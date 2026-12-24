@@ -203,6 +203,55 @@ describe("const pool: the segment's byte record", () => {
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 
+  it("a constant's string leaf named by nothing else interns inside the pool's own span", async () => {
+    // The leaf "zpoolq" rides the initializer alone: no written literal
+    // interns it early, so the pool must intern it BEFORE sizing its base.
+    // The first cut sized the base off the string pool's end and let the
+    // emission append below it — the string object and the tuple claimed
+    // the same addresses, and every slot read answered the tuple's own
+    // header words.
+    const { wasm } = compileOk(
+      'const PAIR: (i32, string) = (65, "zpoolq");\n' +
+        "fn main() -> i32 {\n" +
+        "  let mut acc = PAIR.0 * 100 + PAIR.1.len();\n" +
+        '  let mut built = "zpool";\n' +
+        '  built += "q";\n' +
+        "  if PAIR.1 == built {\n    acc += 7;\n  }\n" +
+        "  acc\n}\n",
+    );
+    const instance = await instantiateRho(wasm.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => number)(), 6513);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("leaf-only string slots point inside the string pool, never into the const pool", async () => {
+    const { wasm, ir } = compileOk(
+      "struct Tagged {\n  name: string,\n  n: i32,\n}\n" +
+        'const TAG: Tagged = Tagged { name: "tagleafx", n: 9 };\n' +
+        "fn main() -> i32 { TAG.name.len() * 100 + TAG.n }\n",
+    );
+    const segments = decodeDataSegments(wasm);
+    const strings = segments.find((s) => s.addr === STRING_POOL_BASE)!;
+    const pool = segments.filter((s) => s.addr !== STRING_POOL_BASE);
+    assert.ok(pool.length >= 1);
+    // The regions are disjoint: every const segment starts at or above the
+    // string pool's end — the leaf interned before the base was sized.
+    const stringsEnd = strings.addr + strings.bytes.length;
+    for (const seg of pool) {
+      assert.ok(seg.addr >= stringsEnd, `const segment at ${seg.addr} overlaps the string pool's [${strings.addr}, ${stringsEnd})`);
+    }
+    // The name slot points inside the string pool's bytes.
+    const def = ir!.structs.find((s) => s.name === "Tagged")!;
+    const nameOffset = def.fields.find((f) => f.name === "name")!.offset;
+    const obj = pool[0]!;
+    const slot =
+      obj.bytes[nameOffset]! | (obj.bytes[nameOffset + 1]! << 8) | (obj.bytes[nameOffset + 2]! << 16) | (obj.bytes[nameOffset + 3]! << 24);
+    assert.ok(slot >= strings.addr && slot < stringsEnd, `name slot ${slot} outside the string pool`);
+    const instance = await instantiateRho(wasm.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => number)(), 809);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
   it("the reading path allocates nothing; the per-call rebuild it replaces allocates", async () => {
     // The const shape: the table builds once at compile time; every read is
     // a load off the static object. The alloc-log build records every

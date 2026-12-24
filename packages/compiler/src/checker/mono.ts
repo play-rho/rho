@@ -943,8 +943,8 @@ return class extends Base {
       expr.args.length >= genericRequired &&
       expr.args.length < decl.params.length
     ) {
-      genericFills = decl.params.slice(expr.args.length).map((p) => deepCloneAst(p.defaultValue!));
-      this.defaultArgs.set(expr, genericFills);
+      genericFills = Checker.trailingDefaultFills(decl.params, expr.args.length);
+      if (genericFills !== undefined) this.defaultArgs.set(expr, genericFills);
     }
     const allArgs = genericFills !== undefined ? [...expr.args, ...genericFills] : expr.args;
 

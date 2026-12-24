@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { formatResult } from "../src/index.js";
+import { compile, formatResult, instantiateRho } from "../src/index.js";
 
 /**
  * Formatter pins for the deepened new-surface AST shapes the fuzzer
@@ -173,5 +173,60 @@ describe("format: the async surface's marks print back", () => {
   it("an async fn keeps its async mark, after pub", () => {
     assertFmtContract("pub async fn one() -> i32 {\n  1\n}\n", ["pub async fn one"]);
     assertFmtContract("async fn two() -> i32 {\n  2\n}\n", ["async fn two"]);
+  });
+});
+
+describe("format: the fallible cast's postfix spellings run identically", () => {
+  it("the formatted cast-with-postfix chain compiles and answers the original's value", async () => {
+    // The cast's target grammar swallows a dotted field chain, so the
+    // printer keeps the parens around a cast before a field suffix; the
+    // call suffix rides the parser's own valve and prints bare. Both
+    // formatted spellings must compile and answer the original's value
+    // (fuzz gen seed 500336: the field spelling printed bare refused to
+    // compile with "unknown type 'Seed.n'").
+    const src = `struct Seed {
+  n: i32,
+}
+
+impl From[string] for Seed {
+  fn from(s: string) -> Seed {
+    return Seed { n: s.len() };
+  }
+}
+
+impl TryFrom[string] for Seed {
+  fn tryFrom(s: string) -> Result[Seed, string] {
+    if s == "v42" {
+      return Result.Ok(Seed { n: 42 });
+    }
+    return Result.Err("no");
+  }
+}
+
+fn main() -> i32 {
+  let field = ("v42" as Seed).n * 10;
+  let call = ("v42" as? Seed).unwrapOr(Seed { n: 3 }).n;
+  field + call
+}
+`;
+    const first = compile(src);
+    assert.equal(first.ok, true, first.diagnostics[0]?.message);
+    const run = async (text: string): Promise<number> => {
+      const c = compile(text);
+      assert.equal(c.ok, true, c.diagnostics[0]?.message);
+      const instance = await instantiateRho(c.wasm!.slice(), () => {});
+      return (instance.exports["main"] as () => number)();
+    };
+    const before = await run(src);
+    assert.equal(before, 72, "field = 3*10 from From, call = 42 from TryFrom");
+    const res = formatResult(src);
+    assert.equal(res.diagnostics.length, 0);
+    // The field suffix keeps its parens (the chain would otherwise re-read
+    // as the target's path); the call chain rides the parser's valve and
+    // prints bare — the single-segment target re-reads identically.
+    assert.ok(res.text.includes(`("v42" as Seed).n`), res.text);
+    assert.ok(res.text.includes(`"v42" as? Seed.unwrapOr`), res.text);
+    const after = await run(res.text);
+    assert.equal(after, before, "the formatted program answers the same value");
   });
 });
