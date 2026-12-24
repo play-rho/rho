@@ -155,6 +155,30 @@ describe("[package].source — the configurable source root", () => {
         "error: rho.toml: invalid source 'nosuch' — the source root does not exist inside the package; '[package] source' names the directory the sources live in, relative to rho.toml\n",
       );
     }));
+
+  it("the DEFAULT root is not a claim: a manifest without one still loads", () =>
+    inScratch((dir) => {
+      // No `source` key spelled: the default `src` stands unvalidated — the
+      // filesystem law is the AUTHOR's claim, checked where the author made
+      // it (the spelled key above). The manifest-only project is a real,
+      // supported shape: a rho.toml that carries build features (or
+      // dependencies) for bare files sitting beside it, the layout
+      // tests/threads' proof programs use. The package-shaped commands
+      // still refuse — pointedly, through the derived entry's own law.
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", ""].join("\n"));
+      const check = rhoIn(dir, "check");
+      assert.equal(check.status, 1);
+      assert.equal(
+        check.stderr,
+        "error: rho.toml: entry 'src/main.rho' does not exist\n",
+      );
+      // The bare-file shape works: `rho run` on a file beside the manifest
+      // reads the manifest's [build] table and compiles the file in place.
+      put(dir, "prog.rho", "fn main() -> i32 { println(9); 0 }\n");
+      const run = rhoIn(dir, "run", "prog.rho");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "9\n");
+    }));
 });
 
 describe("a route mapped to a differently-named package", () => {

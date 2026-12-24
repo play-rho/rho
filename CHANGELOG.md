@@ -1984,6 +1984,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kind (F11: the leaf-conversion door cut, not shipped broken; F12: the
   export-result shell drop fixed).
 
+- **the fuzz harness gains three families for the surfaces the earlier
+  campaigns left blind** — `routes` lays whole package trees on disk and
+  drives the manifest pipeline the way `rho build` does: `[package]`
+  source roots at every law's edge (the valid spellings beside a missing
+  root, a root naming a file, absolute and climbing spellings, empty and
+  non-string values), `[dependencies]` tables at theirs (path deps
+  inside the project and every refusing shape; the route/package and npm
+  spellings with the install laid out; the uninstalled registry dep; two
+  routes at one npm package with conflicting ranges; two spellings whose
+  routes collide; `std` as false / true / a path / an empty table; the
+  mixed and unknown-key tables; invalid dep names; a duplicate TOML key;
+  a dependency whose own manifest carries a bad source root), and the
+  undeclared-route probes — the oracle pins the refusal's law by name at
+  the stage that owns it (load or walk), the scope table's exact route
+  names, and a compile through the answered scopes whose every loaded
+  module a declared route accounts for. `fmtgen` takes fresh grammar
+  draws and inserts comments at the placements the generators never
+  produce — first line, last line, trailing after code, doc runs above
+  items, standalone and nested block comments, and a block comment
+  wedged between the tokens of a `} else {` line — pinning the parse
+  survival of whole-line insertions beside the formatter's structural
+  contract. `smap` compiles with `build.sourcemap` and holds the map's
+  laws: v3, one mappings line, decoded segments ascending by module byte
+  offset inside the emitted wasm, every source a loaded file with its
+  text embedded verbatim, each mapping's line/column resolving inside
+  its own file's text and to the file the composite base search answers,
+  the embedded spelling's section decoding to the same document, two
+  builds byte-identical, and — over projects every user file of which
+  keeps a statement — the map's file set equal to the compiled unit set.
+  Each family rides the harness's reproducibility pins. The routes
+  family's probes also wrote the default-source-root boundary down where
+  it lives now: the spelled key's filesystem refusal stays at the load,
+  the manifest-only project (features and dependencies around bare files
+  beside rho.toml) keeps loading with the default `src` unvalidated, and
+  the source-roots and authoring-grammar suites pin both sides.
+
 ### Changed
 
 - **the LSP's worker universe lives across its jobs and every analysis
@@ -2074,6 +2110,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spellings, empty input and the max-width splits included.
 
 ### Fixed
+
+- **One stale call site in the std-docs numeric suite returns to the
+  printer's form** — the dogimpl migration's call-site rewrite left
+  `numeric.test.rho`'s `decimal.Dec.fmtParts` check hand-wrapped across
+  five lines where the printer's own width law (100 columns; the call is
+  95) spells one line, so the doc-examples suite's formatter-clean pin
+  went red on the base. The file is formatted back (fmt∘fmt idempotent),
+  and the suite's own character-exact run pins that the rewrite carried
+  no behavior.
 
 - **`rho build` answers the shared region's orphan build shape with the
   E0256 diagnostic instead of a raw stack** — the manifest loader accepts
