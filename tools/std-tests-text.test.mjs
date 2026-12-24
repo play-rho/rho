@@ -251,6 +251,15 @@ gatedDescribe("std/text", () => {
       "[héllo|wörld]",
       "0",
       "0",
+      // The cured cuts at scale: a 2000-word document — the first cut and
+      // the first splice answering exact halves that rebuild the input,
+      // the splice inverting, and the wrapper holding the whole document
+      // as one trimmed line when the width admits it (each cut costs one
+      // snapshot, never one full re-scan per piece).
+      "cutFirst=1",
+      "halves=1",
+      "splice=1",
+      "oneLine=1",
       // editDistance: every line recomputed by the JS reference above —
       // the oracle pin (kitten/sitting's classic 3, an empty side the
       // other's char count, symmetry, the transposition NOT one

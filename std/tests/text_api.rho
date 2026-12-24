@@ -398,6 +398,31 @@ fn main() -> i32 {
   println(flag01(text.splitOnce("", ",").isSome()));
   println(flag01(text.splitOnce("abc", "abcd").isSome()));
 
+  // The cured cuts at scale: a 2000-word document, the first cut and the
+  // first splice answering exact halves that rebuild the input, and the
+  // wrapper holding the whole document as one line when the width admits
+  // it — each cut costs the one snapshot its walk takes, never one full
+  // re-scan per piece (the driver pins the exact answers; the walls live
+  // in the lane's record, never asserted here).
+  let mut big = "";
+  let mut wi = 0;
+  while wi < 2000 {
+    big += "w${wi} ";
+    wi += 1;
+  }
+  println("cutFirst=${flag01(text.splitOnce(big, " ").isSome())}");
+  if let Option.Some((before, after)) = text.splitOnce(big, " ") {
+    println("halves=${flag01(before == "w0" && before + " " + after == big)}");
+  }
+  let spliced = text.replaceFirst(big, " ", "|");
+  if let Option.Some((head, tail)) = text.splitOnce(spliced, "|") {
+    println(
+      "splice=${flag01(head + "|" + tail == spliced && text.replaceFirst(spliced, "|", " ") == big)}",
+    );
+  }
+  let one = text.lineBreaks(big, big.charsCount(), fn(s) => s.charsCount());
+  println("oneLine=${flag01(one.len() == 1 && one[0] == text.trimEnd(big))}");
+
   // editDistance: the Levenshtein unit costs — kitten/sitting's classic 3,
   // an empty side answering the other's char count, symmetry, the
   // transposition NOT one operation (ab->ba costs 2), equal strings 0,

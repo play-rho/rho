@@ -152,12 +152,16 @@ pub fn breakPoints(text: string) -> Array[i32] {
 /// Prints `The quick|brown fox|jumps`, `漢字|テス|ト`, then `aa bb|cc`.
 pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Array[string] {
   let mut lines: Array[string] = Array.new();
+  let cs = text.chars();
   let pts = breakPoints(text);
-  let n = text.charsCount();
+  let n = cs.len();
   let mut start = 0;
   let mut cur = "";
+  // Every chunk builds from the ONE snapshot taken above (a substring
+  // call per chunk would re-snapshot the whole text per chunk — quadratic
+  // over the cut, the same law split's pieces follow).
   for k in 0..pts.len() {
-    let chunk = substring(text, start, pts[k]);
+    let chunk = charsSlice(cs, start, pts[k]);
     let cand = cur + chunk;
     if measure(cand) <= maxWidth {
       cur = cand;
@@ -172,7 +176,7 @@ pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Arra
     }
     start = pts[k];
   }
-  let tail = substring(text, start, n);
+  let tail = charsSlice(cs, start, n);
   let cand = cur + tail;
   if measure(cand) <= maxWidth {
     cur = cand;

@@ -203,15 +203,15 @@ fn lowerOf(word: string) -> Array[char] {
 // and a break is legal where the winning value is odd). Digits apply only
 // when the whole token matches, so each token is walked twice: once to
 // test, once to apply.
-fn scanBucket(
-  tcs: Array[char],
-  from: i32,
-  to: i32,
-  t: Array[char],
-  j: i32,
-  m: i32,
-  mut hyf: Array[i32],
-) {
+//
+// The blob rides as BYTES — the per-call decode the old spelling paid
+// (`blob().chars()`: the whole ~44 KB pattern blob decoded into a
+// 176 KB Array[char] on EVERY hyphenate call, ~78% of one word's
+// hyphenation) becomes one bulk copy into a byte buffer (`intoBytes` is
+// one memory.copy, and the blob is pure ASCII, so byte == character code
+// and every compare below reads identically). [from, to) always sits
+// inside the buffer, so every index read is in range by construction.
+fn scanBucket(tcs: Bytes, from: i32, to: i32, t: Array[char], j: i32, m: i32, mut hyf: Array[i32]) {
   let mut p = from;
   while p < to {
     // Pass 1: does the token's char run match at j?
@@ -219,7 +219,7 @@ fn scanBucket(
     let mut ti = j;
     let mut ok = true;
     while k < to {
-      let ch = tcs[k] as i32;
+      let ch = tcs[k];
       if ch == 32 {
         break;
       }
@@ -240,7 +240,7 @@ fn scanBucket(
       ti = j;
       let mut walk = 0;
       while k < to {
-        let ch = tcs[k] as i32;
+        let ch = tcs[k];
         if ch == 32 {
           break;
         }
@@ -260,7 +260,7 @@ fn scanBucket(
     }
     // Past this token either way.
     while k < to {
-      let ch = tcs[k] as i32;
+      let ch = tcs[k];
       if ch == 32 {
         break;
       }
@@ -271,14 +271,16 @@ fn scanBucket(
 }
 
 // The exception lookup: the token whose letters equal the word answers
-// its hyphen positions verbatim; no such token answers None.
-fn exceptionBreaks(lower: Array[char], exc: Array[char]) -> Option[Array[i32]] {
+// its hyphen positions verbatim; no such token answers None. The list
+// rides as bytes (the blob scan's own law at this string's small scale).
+fn exceptionBreaks(lower: Array[char], exc: Bytes) -> Option[Array[i32]] {
   let n = lower.len();
+  let excN = exc.len();
   let mut at = 0;
-  while at < exc.len() {
+  while at < excN {
     // Token bounds [at, end).
     let mut end = at;
-    while end < exc.len() && exc[end] as i32 != 32 {
+    while end < excN && exc[end] != 32 {
       end += 1;
     }
     // Compare letters, collecting hyphen positions as they pass.
@@ -287,7 +289,7 @@ fn exceptionBreaks(lower: Array[char], exc: Array[char]) -> Option[Array[i32]] {
     let mut w = 0;
     let mut same = true;
     while i < end {
-      let ch = exc[i] as i32;
+      let ch = exc[i];
       if ch == 45 {
         pts.push(w);
       } else {
@@ -314,7 +316,7 @@ fn exceptionBreaks(lower: Array[char], exc: Array[char]) -> Option[Array[i32]] {
 /// the hyphen mins, or with no winning odd gap, contributes nothing);
 /// exception words answer their pinned points verbatim.
 pub fn hyphenate(word: string) -> Array[i32] {
-  hyphenateOne(word, blob().chars(), BUCKET_ENDS)
+  hyphenateOne(word, blob().intoBytes(), BUCKET_ENDS)
 }
 
 // One word under the law: the padded tables, the bucket scans, the min
@@ -328,9 +330,9 @@ pub fn hyphenate(word: string) -> Array[i32] {
 // adds the run's start.
 fn hyphenateRun(
   run: Array[char],
-  tcs: Array[char],
+  tcs: Bytes,
   ends: Array[i32],
-  exc: Array[char],
+  exc: Bytes,
   at: i32,
   mut breaks: Array[i32],
 ) {
@@ -392,11 +394,11 @@ fn hyphenateRun(
   }
 }
 
-fn hyphenateOne(word: string, tcs: Array[char], ends: Array[i32]) -> Array[i32] {
+fn hyphenateOne(word: string, tcs: Bytes, ends: Array[i32]) -> Array[i32] {
   let lower = lowerOf(word);
   let n = lower.len();
   let breaks: Array[i32] = Array.new();
-  let exc = exceptions().chars();
+  let exc = exceptions().intoBytes();
   // Each maximal letter run hyphenates on its own (tex.web's
   // collection law); a non-letter just splits.
   let mut start = 0;
