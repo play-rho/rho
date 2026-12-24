@@ -1,0 +1,15 @@
+// The host-object declarations through the plugin's corpus. The extern class
+// spells every member kind the grammar carries — the constructor, a static,
+// the methods with their `self` receiver, the accessor pair — and the bare
+// extern type is the opaque handle form. No other checked-in corpus file
+// spells either.
+extern "rho_demo" type Handle;
+
+extern "rho_demo" class Window {
+  new(width: i32);
+  static fn open(title: string) -> Window;
+  fn resize(self, w: i32, h: i32);
+  fn draw(self);
+  get width() -> i32;
+  set width(value: i32);
+}

@@ -12,7 +12,8 @@
  *    drives (Shift+Alt+F, and format-on-save) — answers the plugin's bytes:
  *    a canonical document needs no edit and the plugin changes nothing; a
  *    messy document is one whole-document edit carrying exactly the
- *    plugin's answer; over a sample of the examples and the std the two
+ *    plugin's answer, a CRLF document included (both sides land on the LF
+ *    canonical text); over a sample of the examples and the std the two
  *    never disagree.
  *
  * The fixpoint and parity contracts over the whole corpus are the plugin
@@ -133,6 +134,18 @@ describe("the VS Code extension's formatter and the plugin agree", () => {
     assert.equal(edits.length, 1);
     const throughPlugin = await prettier.format(messy, { parser: "rho", plugins: [rhoPlugin] });
     assert.equal(edits[0].newText, throughPlugin);
+  });
+
+  it("a CRLF document is one edit carrying the same bytes the plugin answers", async () => {
+    // The extension hands the raw text to the formatter; prettier
+    // normalizes the input's CRLF before its parser runs. Both answer the
+    // canonical LF text, and this leg is the pin that they do it identically.
+    const crlf = "fn main() -> i32 {\r\n  let total=1;\r\n    total+0\r\n}\r\n";
+    const edits = formatThroughExtension("crlf", crlf);
+    assert.equal(edits.length, 1);
+    const throughPlugin = await prettier.format(crlf, { parser: "rho", plugins: [rhoPlugin] });
+    assert.equal(edits[0].newText, throughPlugin);
+    assert.ok(!edits[0].newText.includes("\r"), "the answer is the LF canonical text");
   });
 
   it("a comment the formatter cannot move is refused by both sides", async () => {
