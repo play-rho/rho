@@ -465,5 +465,25 @@ fn main() -> i32 {
   let r1 = memory.allocations();
   println("reuse repFirstNone20=${r1 - r0} same=${same}");
   println("reuse liveFlat=${memory.liveObjects() == liveBefore} snapLen=${snap.len()}");
+  // Reuse across DOCUMENTS: the allocation pin above loops one text;
+  // this walk drives 200 distinct documents through the same Regex and
+  // holds each answer to that document's own value — group 1 must be the
+  // number the document carries, so a capture riding over from the
+  // previous scan (or any stamp/buffer state leaking between scans)
+  // fails the sum. Every document matches, so the sum is
+  // 0+1+...+199 = 19900.
+  let cross = rx("id=\\d+ n=(\\d+)");
+  let mut crossSum = 0;
+  let mut ci = 0;
+  while ci < 200 {
+    let doc = "id=${ci} n=${199 - ci} tail=x";
+    if let Option.Some(m) = regex.find(cross, doc) {
+      if regex.group(m, 1).unwrapOr("?") == "${199 - ci}" {
+        crossSum += ci;
+      }
+    }
+    ci += 1;
+  }
+  println("reuse crossDocs=200 sum=${crossSum}");
   0
 }

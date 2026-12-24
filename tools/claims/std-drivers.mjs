@@ -256,6 +256,9 @@ const REGEX_OUT = [
   "reuse findAll20=160 pieces=60",
   "reuse repFirstNone20=40 same=20",
   "reuse liveFlat=true snapLen=1",
+  // The cross-document reuse row: 200 distinct documents through one
+  // Regex, each held to its own value (sum 19900 = 0+..+199).
+  "reuse crossDocs=200 sum=19900",
 ].join("\n") + "\n";
 
 // std/regex's leak law, stated in one raw probe: compile, isMatch, find
