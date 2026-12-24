@@ -16,7 +16,7 @@ command's exit status. Every claim below is one of that harness's checks.
 
 | Command (inside the project) | Artifacts | The hosts that take them |
 | --- | --- | --- |
-| `rho build --lib --out dist` | `<name>.wasm`, the glue `<name>.js`, `<name>.d.ts`, `<name>.abi.json`, the `package.json` skeleton | Node and every browser — the glue as-is, or bundled: vite (the plugin's installed-package path), esbuild, webpack |
+| `rho build --lib --out dist` | `<name>.wasm`, the glue `<name>.js`, `<name>.d.ts`, `<name>.abi.json`, the generated `package.json` | Node and every browser — the glue as-is, or bundled: vite (the plugin's installed-package path), esbuild, webpack |
 | `rho build --component -o <out>.wasm` | the component binary plus its WIT world (a `.wit` file on a library build, the resolver's directory layout on the command face) | wasmtime and the component hosts |
 | `rho build -o <out>.wasm` | the WASI command — a static module exporting `main`, the `_start` wrapper, every `pub fn` and the `__rho_live_objects` leak counter | wasmtime run and every WASI engine; the Node shim instantiates it directly |
 
@@ -26,13 +26,20 @@ runs `--lib` into `dist/`, `--component` and the plain command into one
 
 ## The npm library package
 
-The lib build ships the dynamic-core shape: the module imports the shared
-core surface (`rho.core`), and the generated loader's options carry a core
-instance — the exports object of a core provider build (the compiler's
-`coreProvider: true, library: true` shape). The glue imports
-`@play-rho/runtime` and the package skeleton carries the
-`"rho": { "abi": "major.minor", "module": "./<name>.wasm", "core": … }`
-marker the bundler integrations key on.
+The lib build's default is the standalone shape: one static wasm carrying
+its own runtime, the glue initializing it once at import, the module
+object at the default export, one direct named export per exported member
+beside the named `load<Name>` — no options, no core anywhere. The
+package's `package.json` carries the
+`"rho": { "abi": "major.minor", "module": "./<name>.wasm", "shape": "standalone" }`
+marker the bundler integrations key on. The dynamic-core shape stays a
+flag away: `rho build --lib --shared` ships a module importing the shared
+`rho.core` surface behind a callable loader whose `core` option is
+optional — a load without one acquires the default core through the
+`@play-rho/runtime` package the skeleton declares, an explicit core
+staying the override, one runtime serving every library built this way
+(`"shared": true` joins the marker) — and `--both` adds the explicit-core
+loader beside it at `./core`.
 
 ```sh
 cd <project>
@@ -40,43 +47,51 @@ rho build --lib --out dist
 cd dist && npm pack
 ```
 
-A consumer installs the tarball, instantiates one core provider, and loads
-against it:
+A consumer installs the tarball and imports the package — the named loader
+with no options, or the module object and its members directly:
 
 ```js
-import loadMultihost from "multihost";
-import { loadCore } from "./core.mjs"; // one WebAssembly.instantiate of the provider bytes
+import { loadMultihost, MultihostRhoError } from "multihost";
 
-const m = await loadMultihost({ core: await loadCore() });
+const m = await loadMultihost(); // a fresh validated instance — no options
 m.greet("host");           // "hello, host" — strings cross as JS strings
 m.widen(1229782938247303441n); // 3689348814741910323n — i64 answers bigint
 m.dot({ x: 3.0, y: 4.0 }, { x: 1.0, y: 1.0 }); // 7 — records cross as objects
 m.label({ tag: "Named", f0: "wing" });         // "wing" — variants as tagged unions
 m.maybe(3);                // "positive" — Option reads None as null
 await m.divide(8, 2);      // 4 — a Result's Ok resolves
-m.divide(1, 0);            // throws RhoError, payload "division by zero"
+m.divide(1, 0);            // throws MultihostRhoError, payload "division by zero"
 m.minmax(9, 2);            // [2, 9]
 m.liveCount();             // 0 — the leak probe
 m.liveObjects();           // 0 — the exit-time leak counter
 ```
+
+The module object rides the default export with the members beside it:
+`import m, { MultihostRhoError } from "multihost"` spells the same calls
+through the instance the import initialized.
 
 The laws the harness pins: `tsc --strict` accepts a bare-specifier import
 against the shipped `.d.ts` and refuses a mis-typed call; the exact program
 tsc accepts is the program Node runs; every call leaves
 `liveObjects() === 0`.
 
-The bundlers consume the installed package by bare specifier:
+The bundlers consume the installed package by bare specifier, each
+answering the flavor the package ships:
 
 - **vite** — `rhoPlugin()` intercepts the import through the package's
   `rho` marker (the installed-package law: no compile step touches the
   package; the wasm it ships is the wasm the app runs), applies the
   build-time ABI gate (a foreign major or a newer minor refuses the build,
-  naming both pairs), and emits the package's wasm as the build's own
-  asset. The bundle runs in Node and in the browser unchanged.
-- **esbuild and webpack** — the package is a plain ESM dependency; the
-  glue reads its sibling `<name>.wasm` at run time (Node `fs`, browser
-  `fetch`), so a browser bundle serves the wasm beside the bundle. The
-  standalone shape's asset-pipeline story tightens this when it lands.
+  naming both pairs), serves the shipped flavor — a standalone package's
+  module object (the direct named exports beside the default) in dev and
+  build alike, a dynamic-core package's callable loader — and emits the
+  package's wasm as the build's own asset. The bundle runs in Node and in
+  the browser unchanged.
+- **esbuild and webpack** — the package is a plain ESM dependency; its own
+  glue answers (the standalone package initializes at import and rides the
+  module object) and reads its sibling `<name>.wasm` at run time (Node
+  `fs`, browser `fetch`), so a browser bundle serves the wasm beside the
+  bundle.
 
 ## The component face
 
