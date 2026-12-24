@@ -1,0 +1,193 @@
+// The three kernels the bench files time and parity pins: the pending
+// request table's conversation, the tokenizer's passes over one
+// representative document, and the lazy windows chain. Each kernel
+// answers one checksum over the work it did, so an A/B driver can refuse
+// to record walls before its two legs agree on the answers. The
+// allocations a kernel needs are part of its timed work except where a
+// parameter carries them in (the document, the window input) — the bench
+// files build those once, outside the timed body.
+
+import "bin/protocol";
+import "std/iter";
+import "xml/xml";
+
+/// One conversation mix, `conversations` rounds of it: `pending` sends,
+/// every second request settled newest-first (the hostile order for a
+/// head-first scan), the readers answered, then the tick expires the rest
+/// and compacts. Answers a checksum over the counters and the reader
+/// outputs; a settle that should have succeeded adds a large wrongness
+/// term, so a rewrite that loses replies cannot pass parity silently.
+pub fn protocolSession(base: i64, pending: i32, conversations: i32) -> i64 {
+  let mut sum: i64 = 0;
+  let mut c = 0;
+  while c < conversations {
+    let mut t = protocol.table();
+    let now = base + c * 10;
+    let mut i = 0;
+    while i < pending {
+      let _ = t.send(now * 4096 + i, "read-reg", now, 100000);
+      i += 1;
+    }
+    let mut k = pending - 1;
+    while k >= 0 {
+      if k % 2 == 0 {
+        match t.settle(now * 4096 + k, Bytes.new()) {
+          Result.Ok(_) => {
+            sum += 1;
+          },
+          Result.Err(_) => {
+            sum += 1000000;
+          },
+        }
+      }
+      k -= 1;
+    }
+    sum += t.pending();
+    sum += t.seqs().len();
+    sum += t.names().len();
+    if t.isPending(now * 4096 + 1) {
+      sum += 1;
+    }
+    let gone = t.tick(now + 200000);
+    sum += gone.len();
+    sum += t.sent() + t.settled() + t.timedOut();
+    c += 1;
+  }
+  sum
+}
+
+/// One representative document: `blocks` records of open tags carrying
+/// quoted and unquoted attributes, character data with named and numeric
+/// references and a multi-byte character, a comment, a CDATA section and
+/// a processing instruction, every 16th record wrapped in a section
+/// element. Clean input: the scan must answer zero recoveries.
+pub fn xmlDocument(blocks: i32) -> string {
+  let mut out = "";
+  out += "<?xml version=\"1.0\"?>\n";
+  out += "<!-- generated fixture: a device log in mixed HTML/XML -->\n";
+  let mut i = 0;
+  while i < blocks {
+    if i % 16 == 0 {
+      out += "<section name=\"s${i}\" level=2>\n";
+    }
+    out += "<item id=\"${i}\" class=\"c${i % 7}\" flags><shape w=\"32\" h='64' depth=8 />";
+    out += "sample ${i} &amp; more &#65; mérsz — plain &lt; tail";
+    out += "<!-- item ${i} boundary -->";
+    out += "<![CDATA[raw <${i}> & stuff]]>";
+    out += "<?proc instr=\"${i}\"?>";
+    out += "</item>\n";
+    if i % 16 == 15 {
+      out += "</section>\n";
+    }
+    i += 1;
+  }
+  out
+}
+
+/// `passes` full token walks over `doc`: every token counted by kind, the
+/// names and inner strings' lengths summed, the attributes counted, and
+/// the recoveries weighed a million-to-one (a clean document answers
+/// none, so one recovery is loud in the checksum).
+pub fn xmlScan(doc: string, passes: i32) -> i64 {
+  let mut sum: i64 = 0;
+  let mut p = 0;
+  while p < passes {
+    let mut t = xml.overStr(doc);
+    let mut open = 0;
+    let mut close = 0;
+    let mut text = 0;
+    let mut comment = 0;
+    let mut cdata = 0;
+    let mut doctype = 0;
+    let mut pi = 0;
+    let mut chars = 0;
+    let mut attrs = 0;
+    let mut selfClosed = 0;
+    let mut going = true;
+    while going {
+      match t.next() {
+        Option.Some(xml.Tok.Open(_, name, a, sc)) => {
+          open += 1;
+          attrs += a.len();
+          chars += name.len();
+          if sc {
+            selfClosed += 1;
+          }
+        },
+        Option.Some(xml.Tok.Close(_, name)) => {
+          close += 1;
+          chars += name.len();
+        },
+        Option.Some(xml.Tok.Text(_, s)) => {
+          text += 1;
+          chars += s.len();
+        },
+        Option.Some(xml.Tok.Comment(_, s)) => {
+          comment += 1;
+          chars += s.len();
+        },
+        Option.Some(xml.Tok.CData(_, s)) => {
+          cdata += 1;
+          chars += s.len();
+        },
+        Option.Some(xml.Tok.Doctype(_, s)) => {
+          doctype += 1;
+          chars += s.len();
+        },
+        Option.Some(xml.Tok.Pi(_, target, s)) => {
+          pi += 1;
+          chars += target.len() + s.len();
+        },
+        Option.Some(xml.Tok.Eof) => {
+          going = false;
+        },
+        Option.None => {
+          going = false;
+        },
+      }
+    }
+    let recs = t.recoveries();
+    sum += open * 3 + close * 5 + text * 7 + comment * 11 + cdata * 13 + doctype * 17 + pi * 19 +
+      chars +
+      attrs * 23 +
+      selfClosed * 29 +
+      recs.len() * 1000003;
+    p += 1;
+  }
+  sum
+}
+
+/// The window input: `elems` ints with a mixed parity pattern, so the
+/// filter's survivor set is half the root.
+pub fn windowsInput(elems: i32) -> Array[i32] {
+  let mut xs: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < elems {
+    xs.push((i * 1103515245 + 12345) % 100003);
+    i += 1;
+  }
+  xs
+}
+
+/// One fused chain over `xs`: the evens scaled, cut into sliding windows
+/// of `width`, every window's head summed. The product array is held in a
+/// local and walked by index — `for` over the call's temporary leaks one
+/// window array at exit (the compiler's for-over-temporary drop misses
+/// the generic result's inner arrays; observed on the base tree's windows
+/// too, so both A/B legs carry it and parity binds the local instead).
+/// Answers the checksum over the windows' heads and their count.
+pub fn windowsWalk(xs: Array[i32], width: i32) -> i64 {
+  let ws = iter.lazy(xs).filter(fn(v: i32) -> bool {
+    v % 2 == 0
+  }).map(fn(v: i32) -> i32 {
+    v * 3 + 1
+  }).windows(width);
+  let n = ws.len();
+  let mut sum: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    sum += ws[i][0];
+    i += 1;
+  }
+  sum + n * 2
+}

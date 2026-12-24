@@ -43,7 +43,7 @@
  * the same from every consumer.
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { parseToml } from "./toml.js";
 
@@ -82,8 +82,12 @@ export function typeName(value: unknown): string {
 /**
  * The `[package].source` root, normalized: forward slashes, no trailing
  * slash, no leading `./` — `"src"`, or `"."` when the sources sit at the
- * package root. The laws: a non-empty relative directory inside the package;
- * absolute paths and `..` climbs are refused with the pointed fix.
+ * package root. The lexical laws: a non-empty relative directory inside the
+ * package; absolute paths and `..` climbs are refused with the pointed fix.
+ * The filesystem law rides beside it (`validatePackageSourceRoot`, answered
+ * at manifest load): the configured root must exist as a directory, so no
+ * consumer compiles, packs or publishes a projection whose sources are not
+ * there.
  */
 export function normalizePackageSource(displayPath: string, raw: unknown): string {
   if (typeof raw !== "string") {
@@ -110,6 +114,35 @@ export function normalizePackageSource(displayPath: string, raw: unknown): strin
   const noLead = slashed.startsWith("./") ? slashed.slice(2) : slashed;
   const noTail = noLead.length > 1 && noLead.endsWith("/") ? noLead.slice(0, -1) : noLead;
   return noTail === "" ? "." : noTail;
+}
+
+/**
+ * The source root's filesystem law, answered at manifest load — the one
+ * point every manifest consumer reads through — so a root that names a
+ * file, or names nothing, refuses before any command compiles, packs or
+ * publishes it: `rho sync` must never materialize a projection whose
+ * sources are not there, and the derived entry's own downstream refusal
+ * never gets to stand in for the root's. The message names the manifest
+ * and the key, the same discipline as the lexical refusals above. The
+ * package-root spelling (`"."`) needs no probe: the manifest's own
+ * directory exists by construction.
+ */
+export function validatePackageSourceRoot(displayPath: string, dir: string, source: string): void {
+  if (source === ".") return;
+  const root = projectSourceRoot(dir, source);
+  let isDirectory = false;
+  try {
+    isDirectory = statSync(root).isDirectory();
+  } catch {
+    throw new ManifestError(
+      `${displayPath}: invalid source '${source}' — the source root does not exist inside the package; '[package] source' names the directory the sources live in, relative to rho.toml`,
+    );
+  }
+  if (!isDirectory) {
+    throw new ManifestError(
+      `${displayPath}: invalid source '${source}' — the source root names a file; '[package] source' names the directory the sources live in, relative to rho.toml`,
+    );
+  }
 }
 
 /** One parsed `[dependencies]` entry, before any filesystem work. */
@@ -216,7 +249,10 @@ function parsePathDependency(
   // strictly inside the declaring project. That containment is load-bearing
   // — the archive mirrors dependency sources at their project-relative
   // paths, and every dependency edge points strictly down the directory
-  // tree, so the path-dependency graph cannot cycle.
+  // tree as spelled. A symlink target may still lie back up the tree, so
+  // acyclicity is not a consequence of the spelling: the dependency walk
+  // guards every edge by canonical identity (the `circular dependency`
+  // error).
   return { key, route: routeName(key), kind: "path", spelling: "path", path: value, root };
 }
 
@@ -406,6 +442,7 @@ export function loadAuthoringManifest(filePath: string): AuthoringManifest {
         break;
       case "source":
         pkg.source = normalizePackageSource(display, value);
+        validatePackageSourceRoot(display, dir, pkg.source);
         break;
       default:
         throw new ManifestError(

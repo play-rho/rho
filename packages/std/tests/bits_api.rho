@@ -1,4 +1,4 @@
-// std/bits test driver: every public function over hand-picked boundary
+// std/bits test driver: every public surface over hand-picked boundary
 // cases — width edges (1, 31, 32, 63, 64), offsets straddling bytes,
 // alignment, remaining/tell/spill accounting, flush padding, and the
 // exhausted-to-error rule. JS asserts the exact lines.
@@ -6,10 +6,14 @@ import "std/bits";
 import "std/bytesio";
 import "std/hex";
 
-fn show32(r: Result[(i32, i32), bytesio.BioErr]) -> string {
-  match r {
-    Result.Ok((v, next)) => {
-      let out = "ok ${v}@${next}";
+// One read rendered as its line: the value and the cursor after it, or
+// the error at the cursor it was asked at. Each helper builds its own
+// reader at the ask position, so the cases stay independent.
+fn show32M(b: Bytes, pos: i32, n: i32) -> string {
+  let mut r = bits.readerMSBat(b, pos);
+  match r.read(n) {
+    Result.Ok(v) => {
+      let out = "ok ${v}@${r.tell()}";
       out
     },
     Result.Err(e) => {
@@ -19,10 +23,39 @@ fn show32(r: Result[(i32, i32), bytesio.BioErr]) -> string {
   }
 }
 
-fn show64(r: Result[(i64, i32), bytesio.BioErr]) -> string {
-  match r {
-    Result.Ok((v, next)) => {
-      let out = "ok ${v}@${next}";
+fn show64M(b: Bytes, pos: i32, n: i32) -> string {
+  let mut r = bits.readerMSBat(b, pos);
+  match r.read64(n) {
+    Result.Ok(v) => {
+      let out = "ok ${v}@${r.tell()}";
+      out
+    },
+    Result.Err(e) => {
+      let out = "err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+fn show32L(b: Bytes, pos: i32, n: i32) -> string {
+  let mut r = bits.readerLSBat(b, pos);
+  match r.read(n) {
+    Result.Ok(v) => {
+      let out = "ok ${v}@${r.tell()}";
+      out
+    },
+    Result.Err(e) => {
+      let out = "err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+fn show64L(b: Bytes, pos: i32, n: i32) -> string {
+  let mut r = bits.readerLSBat(b, pos);
+  match r.read64(n) {
+    Result.Ok(v) => {
+      let out = "ok ${v}@${r.tell()}";
       out
     },
     Result.Err(e) => {
@@ -47,102 +80,114 @@ fn main() -> i32 {
   println("align0=${bits.bitsAlign(0)} align5=${bits.bitsAlign(5)} align8=${bits.bitsAlign(8)} alignneg=${bits.bitsAlign(0 - 3)}");
 
   // MSB reads: the first byte 0x0F = 00001111.
-  println("m1_0=${show32(bits.readBitsMSB(b, 0, 1))}");
-  println("m4_0=${show32(bits.readBitsMSB(b, 0, 4))}");
-  println("m8_0=${show32(bits.readBitsMSB(b, 0, 8))}");
-  println("m8_4=${show32(bits.readBitsMSB(b, 4, 8))}");
-  println("m32_0=${show32(bits.readBitsMSB(b, 0, 32))}");
-  println("m32_7=${show32(bits.readBitsMSB(b, 7, 32))}");
-  println("m31_9=${show32(bits.readBitsMSB(b, 9, 31))}");
-  println("m0=${show32(bits.readBitsMSB(b, 12, 0))}");
+  println("m1_0=${show32M(b, 0, 1)}");
+  println("m4_0=${show32M(b, 0, 4)}");
+  println("m8_0=${show32M(b, 0, 8)}");
+  println("m8_4=${show32M(b, 4, 8)}");
+  println("m32_0=${show32M(b, 0, 32)}");
+  println("m32_7=${show32M(b, 7, 32)}");
+  println("m31_9=${show32M(b, 9, 31)}");
+  println("m0=${show32M(b, 12, 0)}");
 
   // LSB reads of the same bytes: bit 0 first.
-  println("l1_0=${show32(bits.readBitsLSB(b, 0, 1))}");
-  println("l4_0=${show32(bits.readBitsLSB(b, 0, 4))}");
-  println("l8_0=${show32(bits.readBitsLSB(b, 0, 8))}");
-  println("l8_4=${show32(bits.readBitsLSB(b, 4, 8))}");
-  println("l32_0=${show32(bits.readBitsLSB(b, 0, 32))}");
-  println("l32_7=${show32(bits.readBitsLSB(b, 7, 32))}");
+  println("l1_0=${show32L(b, 0, 1)}");
+  println("l4_0=${show32L(b, 0, 4)}");
+  println("l8_0=${show32L(b, 0, 8)}");
+  println("l8_4=${show32L(b, 4, 8)}");
+  println("l32_0=${show32L(b, 0, 32)}");
+  println("l32_7=${show32L(b, 7, 32)}");
 
   // 64-bit reads: 39-bit single-load limit and the split path beyond.
-  println("m39_0=${show64(bits.readBits64MSB(b, 0, 39))}");
-  println("m40_0=${show64(bits.readBits64MSB(b, 0, 40))}");
-  println("m64_0=${show64(bits.readBits64MSB(b, 0, 64))}");
-  println("m64_3=${show64(bits.readBits64MSB(b, 3, 61))}");
-  println("m64_end=${show64(bits.readBits64MSB(b, 0, 63))}");
-  println("l39_0=${show64(bits.readBits64LSB(b, 0, 39))}");
-  println("l40_0=${show64(bits.readBits64LSB(b, 0, 40))}");
-  println("l64_0=${show64(bits.readBits64LSB(b, 0, 64))}");
-  println("l64_3=${show64(bits.readBits64LSB(b, 3, 61))}");
+  println("m39_0=${show64M(b, 0, 39)}");
+  println("m40_0=${show64M(b, 0, 40)}");
+  println("m64_0=${show64M(b, 0, 64)}");
+  println("m64_3=${show64M(b, 3, 61)}");
+  println("m64_end=${show64M(b, 0, 63)}");
+  println("l39_0=${show64L(b, 0, 39)}");
+  println("l40_0=${show64L(b, 0, 40)}");
+  println("l64_0=${show64L(b, 0, 64)}");
+  println("l64_3=${show64L(b, 3, 61)}");
 
-  // Exhausted and invalid: every failure names the asking position.
-  println("mexh=${show32(bits.readBitsMSB(b, 57, 8))}");
-  println("mexh64=${show64(bits.readBits64MSB(b, 1, 64))}");
-  println("lexh=${show32(bits.readBitsLSB(b, 64, 1))}");
-  println("mneg=${show32(bits.readBitsMSB(b, 0 - 1, 4))}");
-  println("mwide=${show32(bits.readBitsMSB(b, 0, 33))}");
-  println("mwide64=${show64(bits.readBits64MSB(b, 0, 65))}");
-  println("mwide0=${show32(bits.readBitsMSB(b, 0, 0 - 2))}");
+  // Exhausted and invalid: every failure names the asking position. The
+  // negative START clamps to bit 0 (the constructor's own width-clamp law),
+  // so its read succeeds from the buffer's first bits.
+  println("mexh=${show32M(b, 57, 8)}");
+  println("mexh64=${show64M(b, 1, 64)}");
+  println("lexh=${show32L(b, 64, 1)}");
+  println("mneg=${show32M(b, 0 - 1, 4)}");
+  println("mwide=${show32M(b, 0, 33)}");
+  println("mwide64=${show64M(b, 0, 65)}");
+  println("mwide0=${show32M(b, 0, 0 - 2)}");
+
+  // Empty input: nothing reads, n = 0 reads 0, and the cursor helpers
+  // answer the buffer's own edges.
+  let e = Bytes.new();
+  let mut re = bits.readerLSB(e);
+  println("e1=${show32L(e, 0, 1)}");
+  println("e64=${show64L(e, 0, 64)}");
+  println("e0=${show32L(e, 0, 0)}");
+  re.align();
+  println("etell=${re.tell()} erem=${re.remaining()}");
 
   // Writer accounting: spill bits and the tell include pending bits.
   let mut w = bits.writerMSB();
-  println("tell0=${bits.bitTell(w)} spill0=${bits.spillBits(w)}");
-  w = bits.putBitsMSB(w, 6, 4);
-  println("tell4=${bits.bitTell(w)} spill4=${bits.spillBits(w)}");
-  w = bits.putBitsMSB(w, 10, 4);
-  println("tell8=${bits.bitTell(w)} spill8=${bits.spillBits(w)}");
-  let b8 = bits.flushBits(w);
+  println("tell0=${w.tell()} spill0=${w.spill()}");
+  w.put(6, 4);
+  println("tell4=${w.tell()} spill4=${w.spill()}");
+  w.put(10, 4);
+  println("tell8=${w.tell()} spill8=${w.spill()}");
+  let b8 = w.flush();
   println("bytes8=${hex.encode(b8, false)}");
 
   // MSB flush padding: a 5-bit partial byte pads on the LOW side.
   let mut wm = bits.writerMSB();
-  wm = bits.putBitsMSB(wm, 0b10110, 5);
-  println("msbpad=${hex.encode(bits.flushBits(wm), false)}");
+  wm.put(0b10110, 5);
+  println("msbpad=${hex.encode(wm.flush(), false)}");
 
   // LSB flush padding: the same 5 bits pad on the HIGH side.
   let mut wl = bits.writerLSB();
-  wl = bits.putBitsLSB(wl, 0b10110, 5);
-  println("lsbpad=${hex.encode(bits.flushBits(wl), false)}");
+  wl.put(0b10110, 5);
+  println("lsbpad=${hex.encode(wl.flush(), false)}");
 
   // Zero-width puts write nothing.
   let mut wz = bits.writerMSB();
-  wz = bits.putBitsMSB(wz, 12345, 0);
-  wz = bits.putBitsLSB(wz, 12345, 0);
-  println("zeroput=${hex.encode(bits.flushBits(wz), false)}");
+  wz.put(12345, 0);
+  wz.put(12345, 0);
+  println("zeroput=${hex.encode(wz.flush(), false)}");
 
   // Round trip of an exact 64-bit pattern through both orders: one 64-bit
   // put each, read back both ways.
   let mut wr = bits.writerMSB();
-  wr = bits.putBits64MSB(wr, 0x7FFFFFFFFFFFFFFFi64 + 2, 64);
-  let br = bits.flushBits(wr);
-  println("rt64m=${show64(bits.readBits64MSB(br, 0, 64))}");
-  println("rt64m33=${show64(bits.readBits64MSB(br, 0, 33))}");
-  let mut wr2 = bits.writerMSB();
-  wr2 = bits.putBits64LSB(wr2, 0x7FFFFFFFFFFFFFFFi64 + 2, 64);
-  let br2 = bits.flushBits(wr2);
-  println("rt64l=${show64(bits.readBits64LSB(br2, 0, 64))}");
+  wr.put64(0x7FFFFFFFFFFFFFFFi64 + 2, 64);
+  let br = wr.flush();
+  println("rt64m=${show64M(br, 0, 64)}");
+  println("rt64m33=${show64M(br, 0, 33)}");
+  let mut wr2 = bits.writerLSB();
+  wr2.put64(0x7FFFFFFFFFFFFFFFi64 + 2, 64);
+  let br2 = wr2.flush();
+  println("rt64l=${show64L(br2, 0, 64)}");
   println("rt64lhex=${hex.encode(br2, false)}");
 
   // Masking law: only the low n bits of v are written.
   let mut wk = bits.writerMSB();
-  wk = bits.putBitsMSB(wk, 0x321, 5);
-  println("mask5=${hex.encode(bits.flushBits(wk), false)}");
+  wk.put(0x321, 5);
+  println("mask5=${hex.encode(wk.flush(), false)}");
   let mut wk2 = bits.writerLSB();
-  wk2 = bits.putBitsLSB(wk2, 0 - 1, 3);
-  println("maskneg=${hex.encode(bits.flushBits(wk2), false)}");
+  wk2.put(0 - 1, 3);
+  println("maskneg=${hex.encode(wk2.flush(), false)}");
 
   // Alignment skip in use: read 3 bits, align, read a whole byte.
   let mut wa = bits.writerMSB();
-  wa = bits.putBitsMSB(wa, 0b101, 3);
-  wa = bits.putBitsMSB(wa, 0xAB, 8);
-  let ba = bits.flushBits(wa);
-  let r3 = bits.readBitsMSB(ba, 0, 3);
-  let v3 = match r3 {
-    Result.Ok((v, _)) => v,
+  wa.put(0b101, 3);
+  wa.put(0xAB, 8);
+  let ba = wa.flush();
+  let mut ra = bits.readerMSB(ba);
+  let v3 = match ra.read(3) {
+    Result.Ok(v) => v,
     Result.Err(_) => 0 - 1,
   };
   let aligned = bits.bitsAlign(3);
-  println("al=${v3}@${aligned} byte=${show32(bits.readBitsMSB(ba, aligned, 8))}");
+  println("al=${v3}@${aligned} byte=${show32M(ba, aligned, 8)}");
 
   // Unsigned views: the unsigned word types order their bit patterns with
   // the plain operators (MIN as a pattern is 2^31, ABOVE 1 — the one the

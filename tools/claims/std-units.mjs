@@ -569,86 +569,104 @@ fn main() -> i32 {
 
   // std/bits' bit-order law: MSB-first walks bit 7 first and flush
   // zero-pads the LOW bits of the final byte; LSB-first walks bit 0
-  // first and pads the HIGH bits; putBits writes v's LOW n bits (the
-  // mask law, n = 0 writes nothing); a wide put produces exactly the
+  // first and pads the HIGH bits; put writes v's LOW n bits (the mask
+  // law, n = 0 writes nothing); a wide put produces exactly the
   // one-bit-at-a-time sequence; 33..64-bit fields ride the 64-bit
-  // spellings; and a read past the end — or at a negative cursor —
-  // fails "exhausted" at the cursor it was asked at, never a trap.
+  // spellings; a read past the end fails "exhausted" at the cursor it
+  // was asked at, never a trap; and a negative START clamps to bit 0.
   ["std-law/bits-msb-lsb-orders", "STDDEP " + `import "std/bits";
 
 fn main() -> i32 {
-  // MSB-first: 101 then 11111111 packs as A0 FF.
-  let w2 = bits.putBitsMSB(bits.putBitsMSB(bits.writerMSB(), 5, 3), 255, 8);
-  if bits.bitTell(w2) != 11 { return 1; }
-  let out = bits.flushBits(w2);
+  // MSB-first: 101 then 11111111 packs as BF E0.
+  let mut w2 = bits.writerMSB();
+  w2.put(5, 3);
+  w2.put(255, 8);
+  if w2.tell() != 11 { return 1; }
+  let out = w2.flush();
   if out.len() != 2 || out[0] != 0xBF || out[1] != 0xE0 { return 2; }
   // Reading walks the same order, cursor advancing with the value.
-  match bits.readBitsMSB(out, 0, 3) {
+  let mut r = bits.readerMSB(out);
+  match r.read(3) {
     Result.Ok(t) => {
-      if t.0 != 5 || t.1 != 3 { return 3; }
+      if t != 5 || r.tell() != 3 { return 3; }
     },
     Result.Err(_) => { return 4; },
   }
-  match bits.readBitsMSB(out, 3, 8) {
+  match r.read(8) {
     Result.Ok(t) => {
-      if t.0 != 255 || t.1 != 11 { return 5; }
+      if t != 255 || r.tell() != 11 { return 5; }
     },
     Result.Err(_) => { return 6; },
   }
   // LSB-first: the same value lands mirrored, flush pads the HIGH bits.
-  let lout = bits.flushBits(bits.putBitsLSB(bits.writerLSB(), 5, 3));
+  let mut lw = bits.writerLSB();
+  lw.put(5, 3);
+  let lout = lw.flush();
   if lout.len() != 1 || lout[0] != 0x05 { return 7; }
-  match bits.readBitsLSB(lout, 0, 3) {
+  let mut lr = bits.readerLSB(lout);
+  match lr.read(3) {
     Result.Ok(t) => {
-      if t.0 != 5 { return 8; }
+      if t != 5 { return 8; }
     },
     Result.Err(_) => { return 9; },
   }
   // The mask law: only v's low 4 bits reach the buffer (0xDF -> F0).
-  let mout = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), 0xDF, 4));
+  let mut mw = bits.writerMSB();
+  mw.put(0xDF, 4);
+  let mout = mw.flush();
   if mout.len() != 1 || mout[0] != 0xF0 { return 10; }
   // n = 0 writes nothing at all.
-  let z = bits.putBitsMSB(bits.writerMSB(), 255, 0);
-  if bits.bitTell(z) != 0 || bits.flushBits(z).len() != 0 { return 11; }
+  let mut zw = bits.writerMSB();
+  zw.put(255, 0);
+  if zw.tell() != 0 || zw.flush().len() != 0 { return 11; }
   // A 12-bit put IS the one-bit-at-a-time sequence (the spill law).
-  let wout = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), 0x9DE, 12));
+  let mut ww = bits.writerMSB();
+  ww.put(0x9DE, 12);
+  let wout = ww.flush();
   if wout.len() != 2 || wout[0] != 0x9D || wout[1] != 0xE0 { return 12; }
   let mut bitByBit = bits.writerMSB();
   let mut k = 11;
   while k >= 0 {
-    bitByBit = bits.putBitsMSB(bitByBit, (0x9DE >> k) & 1, 1);
+    bitByBit.put((0x9DE >> k) & 1, 1);
     k -= 1;
   }
-  let bout = bits.flushBits(bitByBit);
+  let bout = bitByBit.flush();
   if bout.len() != 2 || bout[0] != wout[0] || bout[1] != wout[1] { return 13; }
   // 33..64 bits ride the 64-bit spellings, masked to their width.
-  let qout = bits.flushBits(bits.putBits64MSB(bits.writerMSB(), 0x123456789Ai64, 36));
+  let mut qw = bits.writerMSB();
+  qw.put64(0x123456789Ai64, 36);
+  let qout = qw.flush();
   if qout.len() != 5 { return 14; }
-  match bits.readBits64MSB(qout, 0, 36) {
+  let mut qr = bits.readerMSB(qout);
+  match qr.read64(36) {
     Result.Ok(t) => {
-      if t.0 != 0x23456789Ai64 || t.1 != 36 { return 15; }
+      if t != 0x23456789Ai64 || qr.tell() != 36 { return 15; }
     },
     Result.Err(_) => { return 16; },
   }
-  match bits.readBitsMSB(qout, 0, 32) {
+  let mut qr2 = bits.readerMSB(qout);
+  match qr2.read(32) {
     Result.Ok(t) => {
-      if t.0 != 0x23456789 { return 17; }
+      if t != 0x23456789 { return 17; }
     },
     Result.Err(_) => { return 18; },
   }
-  // No function traps: a read past the end — or at a negative cursor —
-  // fails "exhausted" at the bitPos it was asked at.
-  match bits.readBitsMSB(out, 16, 1) {
+  // No function traps: a read past the end fails "exhausted" at the
+  // cursor it was asked at; a negative START clamps to bit 0, so its
+  // read lands on the buffer's first bit.
+  let mut er = bits.readerMSBat(out, 16);
+  match er.read(1) {
     Result.Ok(_) => { return 19; },
     Result.Err(e) => {
       if e.msg != "exhausted" || e.pos != 16 { return 20; }
     },
   }
-  match bits.readBitsMSB(out, -1, 1) {
-    Result.Ok(_) => { return 21; },
-    Result.Err(e) => {
-      if e.msg != "exhausted" { return 22; }
+  let mut nr = bits.readerMSBat(out, 0 - 1);
+  match nr.read(1) {
+    Result.Ok(t) => {
+      if t != 1 { return 21; }
     },
+    Result.Err(_) => { return 22; },
   }
   // The helpers: remaining bits to the buffer end, next byte boundary.
   if bits.bitRemaining(qout, 5) != 35 { return 23; }
@@ -657,9 +675,12 @@ fn main() -> i32 {
   let mut i = 0;
   let mut sum = 0;
   while i < 300 {
-    let ob = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), i, 16));
-    match bits.readBitsMSB(ob, 0, 16) {
-      Result.Ok(t) => { sum += t.0; },
+    let mut cw = bits.writerMSB();
+    cw.put(i, 16);
+    let ob = cw.flush();
+    let mut cr = bits.readerMSB(ob);
+    match cr.read(16) {
+      Result.Ok(t) => { sum += t; },
       Result.Err(_) => { return 25; },
     }
     i += 1;
@@ -681,51 +702,79 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   let s0 = bitset.new();
-  if !bitset.isEmpty(s0) || bitset.count(s0) != 0 { return 1; }
+  if !s0.isEmpty() || s0.count() != 0 { return 1; }
   // Words grow by whole zero words: bits 0, 65, 130 span three words.
-  let s1 = bitset.set(bitset.set(bitset.set(s0, 0), 65), 130);
-  if bitset.count(s1) != 3 || bitset.allocatedWords(s1) != 3 { return 2; }
+  let mut s1 = s0;
+  s1[0] = true;
+  s1[65] = true;
+  s1[130] = true;
+  if s1.count() != 3 || s1.allocatedWords() != 3 { return 2; }
   // TRIMMED: clearing the high bits shrinks the allocation back to one.
-  let s2 = bitset.clear(bitset.clear(s1, 130), 65);
-  if bitset.count(s2) != 1 || bitset.allocatedWords(s2) != 1 { return 3; }
+  s1[130] = false;
+  s1[65] = false;
+  let s2 = s1;
+  if s2.count() != 1 || s2.allocatedWords() != 1 { return 3; }
   // Structural equality on the trimmed arrays.
-  let t1 = bitset.set(bitset.set(bitset.new(), 0), 65);
-  let t2 = bitset.set(bitset.set(bitset.new(), 0), 65);
+  let mut t1 = bitset.new();
+  t1[0] = true;
+  t1[65] = true;
+  let mut t2 = bitset.new();
+  t2[0] = true;
+  t2[65] = true;
   if t1 != t2 { return 4; }
   // THE UNIVERSE LAW: complement(empty) is empty; complement of
   // {0,1,2} flips exactly the allocated window (bits 3..63 = 61 bits).
-  if !bitset.isEmpty(bitset.complement(bitset.new())) { return 5; }
-  let three = bitset.set(bitset.set(bitset.set(bitset.new(), 0), 1), 2);
-  let c3 = bitset.complement(three);
-  if bitset.count(c3) != 61 { return 6; }
-  if !bitset.test(c3, 5) || bitset.test(c3, 0) { return 7; }
+  if !bitset.new().complement().isEmpty() { return 5; }
+  let mut three = bitset.new();
+  three[0] = true;
+  three[1] = true;
+  three[2] = true;
+  let c3 = three.complement();
+  if c3.count() != 61 { return 6; }
+  if !c3.test(5) || c3.test(0) { return 7; }
   // NEGATIVE INDICES never trap: test is false, set/flip leave the
   // bitset unchanged, ranges clamp their low end.
-  if bitset.test(s1, -1) { return 8; }
-  let neg = bitset.flip(bitset.set(s0, 3), -7);
-  if neg != bitset.set(s0, 3) { return 9; }
-  let rng = bitset.setRange(bitset.new(), -3, 2);
-  if bitset.count(rng) != 2 || !bitset.test(rng, 0) || !bitset.test(rng, 1) { return 10; }
+  if s1.test(-1) { return 8; }
+  let mut neg = s0;
+  neg[3] = true;
+  let withThree = neg;
+  neg.flip(-7);
+  if neg != withThree { return 9; }
+  let mut rng = bitset.new();
+  rng.setRange(-3, 2);
+  if rng.count() != 2 || !rng.test(0) || !rng.test(1) { return 10; }
   // setRange grows to cover hi - 1: bits 10..69 span two words.
-  let sr = bitset.setRange(bitset.new(), 10, 70);
-  if bitset.count(sr) != 60 || bitset.allocatedWords(sr) != 2 { return 11; }
+  let mut sr = bitset.new();
+  sr.setRange(10, 70);
+  if sr.count() != 60 || sr.allocatedWords() != 2 { return 11; }
   // Set operations return NEW bitsets; neither argument is modified.
-  let a = bitset.set(bitset.set(bitset.new(), 1), 2);
-  let b = bitset.set(bitset.set(bitset.new(), 2), 3);
-  let u = bitset.union(a, b);
-  let x = bitset.intersection(a, b);
-  let df = bitset.difference(a, b);
-  if bitset.count(u) != 3 || bitset.count(x) != 1 || bitset.count(df) != 1 { return 12; }
-  if a != bitset.set(bitset.set(bitset.new(), 1), 2) { return 13; }
-  if b != bitset.set(bitset.set(bitset.new(), 2), 3) { return 14; }
+  let mut a = bitset.new();
+  a[1] = true;
+  a[2] = true;
+  let mut b = bitset.new();
+  b[2] = true;
+  b[3] = true;
+  let u = a.union(b);
+  let x = a.intersection(b);
+  let df = a.difference(b);
+  if u.count() != 3 || x.count() != 1 || df.count() != 1 { return 12; }
+  let mut a2 = bitset.new();
+  a2[1] = true;
+  a2[2] = true;
+  let mut b2 = bitset.new();
+  b2[2] = true;
+  b2[3] = true;
+  if a != a2 { return 13; }
+  if b != b2 { return 14; }
   // bits() answers the indices ASCENDING — the iteration story.
-  let idx = bitset.bits(u);
+  let idx = u.bits();
   if idx.len() != 3 || idx[0] != 1 || idx[1] != 2 || idx[2] != 3 { return 15; }
   // Churn: complement ∩ the set itself is empty, 200 rounds, leak-free.
   let mut i = 0;
   while i < 200 {
-    let p = bitset.setRange(bitset.new(), i, i + 64);
-    if !bitset.isEmpty(bitset.intersection(bitset.complement(p), p)) { return 16; }
+    let mut p = bitset.new();
+    p.setRange(i, i + 64);
+    if !p.complement().intersection(p).isEmpty() { return 16; }
     i += 1;
   }
   0
@@ -842,71 +891,76 @@ fn lessInt(a: i32, b: i32) -> bool {
 }
 
 fn main() -> i32 {
-  let m0 = omap.omapNew(0, lessInt);
-  if omap.omapLen(m0) != 0 { return 1; }
+  let mut m1 = omap.new(0, lessInt);
+  if m1.len() != 0 { return 1; }
   // Insertion order 5, 1, 4 — the keys iterate in KEY order.
-  let m1 = omap.omapInsert(omap.omapInsert(omap.omapInsert(m0, 5, 50), 1, 10), 4, 40);
-  let ks = omap.omapKeys(m1);
+  m1 = m1.insert(5, 50);
+  m1 = m1.insert(1, 10);
+  m1 = m1.insert(4, 40);
+  let ks = m1.keys();
   if ks.len() != 3 || ks[0] != 1 || ks[1] != 4 || ks[2] != 5 { return 2; }
-  let vs = omap.omapValues(m1);
+  let vs = m1.values();
   if vs.len() != 3 || vs[0] != 10 || vs[1] != 40 || vs[2] != 50 { return 3; }
-  match omap.omapGet(m1, 4) {
+  match m1.get(4) {
     Some(v) => { if v != 40 { return 4; } },
     None => { return 5; },
   }
-  match omap.omapGet(m1, 99) {
+  match m1.get(99) {
     Some(_) => { return 6; },
     None => {},
   }
   // THE STORAGE LAW, replace half: the insert of a present key replaces
   // IN PLACE — the old map value sees the replacement, no new entry.
-  let m2 = omap.omapInsert(m1, 4, 44);
-  match omap.omapGet(m1, 4) {
+  let mut m2 = m1;
+  m2 = m2.insert(4, 44);
+  match m1.get(4) {
     Some(v) => { if v != 44 { return 7; } },
     None => { return 8; },
   }
-  if omap.omapLen(m1) != 3 { return 9; }
+  if m1.len() != 3 { return 9; }
   // THE STORAGE LAW, snapshot half: a NEW key copies the arrays — the
   // old map value keeps its old content.
-  let m3 = omap.omapInsert(m2, 9, 90);
-  match omap.omapGet(m2, 9) {
+  let mut m3 = m2;
+  m3 = m3.insert(9, 90);
+  match m2.get(9) {
     Some(_) => { return 10; },
     None => {},
   }
-  if omap.omapLen(m2) != 3 || omap.omapLen(m3) != 4 { return 11; }
+  if m2.len() != 3 || m3.len() != 4 { return 11; }
   // Remove of an ABSENT key returns the map unchanged; remove of a
   // PRESENT key snapshots too.
-  let m4 = omap.omapRemove(m3, 77);
-  if omap.omapLen(m4) != 4 { return 12; }
-  let m5 = omap.omapRemove(m3, 4);
-  match omap.omapGet(m3, 4) {
+  let m4 = m3.remove(77);
+  if m4.len() != 4 { return 12; }
+  let m5 = m3.remove(4);
+  match m3.get(4) {
     Some(v) => { if v != 44 { return 13; } },
     None => { return 14; },
   }
-  match omap.omapGet(m5, 4) {
+  match m5.get(4) {
     Some(_) => { return 15; },
     None => {},
   }
   // min/max ride the ordering; the bounds land on the sorted slots.
-  match omap.omapMin(m5) {
+  match m5.min() {
     Some(p) => {
       if p.0 != 1 || p.1 != 10 { return 16; }
     },
     None => { return 17; },
   }
-  match omap.omapMax(m5) {
+  match m5.max() {
     Some(p) => {
       if p.0 != 9 || p.1 != 90 { return 18; }
     },
     None => { return 19; },
   }
-  if omap.omapLowerBound(m5, 5) != 1 || omap.omapUpperBound(m5, 5) != 2 { return 20; }
-  if omap.omapLowerBound(m5, 0) != 0 || omap.omapLowerBound(m5, 100) != 3 { return 21; }
+  if m5.lowerBound(5) != 1 || m5.upperBound(5) != 2 { return 20; }
+  if m5.lowerBound(0) != 0 || m5.lowerBound(100) != 3 { return 21; }
   // A duplicate insert REPLACES the value and keeps the position.
-  let m6 = omap.omapInsert(m5, 9, 99);
-  let ks6 = omap.omapKeys(m6);
+  let mut m6 = m5;
+  m6 = m6.insert(9, 99);
+  let ks6 = m6.keys();
   if ks6.len() != 3 || ks6[2] != 9 { return 22; }
-  match omap.omapGet(m6, 9) {
+  match m6.get(9) {
     Some(v) => { if v != 99 { return 23; } },
     None => { return 24; },
   }
@@ -914,10 +968,10 @@ fn main() -> i32 {
   let mut m = m6;
   let mut i = 0;
   while i < 200 {
-    m = omap.omapInsert(m, i, i * 2);
+    m = m.insert(i, i * 2);
     i += 1;
   }
-  if omap.omapLen(m) != 200 { return 25; }
+  if m.len() != 200 { return 25; }
   0
 }
 `, "", 0],
@@ -1237,43 +1291,40 @@ fn main() -> i32 {
   // == -0, infinity equals itself); a failing check records ONE line
   // naming the label with want and got spelled; the failures array is
   // ONE shared storage (a suite value taken BEFORE the failing check
-  // reports it, while the checks counter stays a per-view value); and
-  // the exit status is 0 clean, 1 failed.
+  // the failure line spells the label, want and got in the shortest
+  // floats); and the exit status is 0 clean, 1 failed.
   ["std-law/test-suite-nan-alias", "STDDEP " + `import "std/test";
 
 fn main() -> i32 {
   let nan = 0.0 / 0.0;
-  let s0 = test.suiteNew();
-  if test.failed(s0) || test.exitCode(s0) != 0 { return 1; }
-  // Checks thread the suite value; passing answers stay silent.
-  let s1 = test.eqI32(s0, "add", 4, 2 + 2);
-  let s2 = test.eqStr(s1, "text", "abc", "a" + "bc");
-  if test.failed(s2) || test.checked(s2) != 2 || test.report(s2) != "" { return 2; }
+  let mut s = test.suite();
+  if s.failed() || s.exitCode() != 0 { return 1; }
+  // The checks record through the receiver; passing answers stay silent.
+  s.eqI32("add", 4, 2 + 2);
+  s.eqStr("text", "abc", "a" + "bc");
+  if s.failed() || s.checked() != 2 || s.report() != "" { return 2; }
   // THE F64 LAWS: +0 == -0 as IEEE says; the two NaN spellings pass the
   // equality check; infinity equals itself.
-  let s3 = test.eqF64(s2, "zero signs", 0.0, -0.0);
-  let s4 = test.eqF64(s3, "nan==nan", nan, nan);
-  let s5 = test.eqF64(s4, "inf", 1.0 / 0.0, 1.0 / 0.0);
-  if test.failed(s5) || test.checked(s5) != 5 { return 3; }
-  // THE ALIASING LAW: take a view BEFORE the failing check — it shares
-  // the failures array, and the checks counter stays a per-view value.
-  let early = s4;
-  let s6 = test.eqF64(s5, "off by two", 1.0, 2.0);
-  if !test.failed(s6) || test.exitCode(s6) != 1 { return 4; }
-  if test.checked(s6) != 6 { return 5; }
-  // The early view saw the failure (shared array) at its OWN count.
-  if !test.failed(early) { return 6; }
-  if test.checked(early) != 4 { return 7; }
+  s.eqF64("zero signs", 0.0, -0.0);
+  s.eqF64("nan==nan", nan, nan);
+  s.eqF64("inf", 1.0 / 0.0, 1.0 / 0.0);
+  if s.failed() || s.checked() != 5 { return 3; }
+  // THE ALIASING LAW: one suite, one counter — the failures array is the
+  // shared storage every read sees, and the count advances in place.
+  s.eqF64("off by two", 1.0, 2.0);
+  if !s.failed() || s.exitCode() != 1 { return 4; }
+  if s.checked() != 6 { return 5; }
   // The failure line spells the label, want and got (shortest floats).
-  if test.report(s6) != "off by two: want 1.0, got 2.0" { return 8; }
+  if s.report() != "off by two: want 1.0, got 2.0" { return 8; }
   // The suite composes: both failures sit in one run, newline-joined,
   // and the run never stopped.
-  let s7 = test.isTrue(test.eqI32(s6, "still counting", 2, 2), "cond", false);
-  if test.checked(s7) != 8 { return 9; }
-  if test.report(s7) != "off by two: want 1.0, got 2.0\\ncond: want true, got false" { return 10; }
+  s.eqI32("still counting", 2, 2);
+  s.isTrue("cond", false);
+  if s.checked() != 8 { return 9; }
+  if s.report() != "off by two: want 1.0, got 2.0\\ncond: want true, got false" { return 10; }
   // eqF64 still refuses genuinely different values.
-  let s8 = test.eqF64(s7, "distinct", 1.5, 2.5);
-  if !test.failed(s8) { return 11; }
+  s.eqF64("distinct", 1.5, 2.5);
+  if !s.failed() { return 11; }
   0
 }
 `, "", 0],
@@ -1445,26 +1496,26 @@ fn main() -> i32 {
   }
   // DURATION: checked arithmetic None at the i64 ends, saturating clamps.
   let big = time.ofSeconds(9223372036854775807i64);
-  match time.addChecked(big, time.ofSeconds(1)) {
+  match big.addChecked(time.ofSeconds(1)) {
     Some(_) => { return 30; },
     None => {},
   }
-  let sat = time.addSat(big, time.ofSeconds(1));
+  let sat = big.addSat(time.ofSeconds(1));
   if sat.seconds != 9223372036854775807i64 { return 31; }
   // mulChecked's documented bound: |k| <= 1e9 accepted, larger None.
-  match time.mulChecked(time.ofSeconds(1), 1000000000) {
+  match time.ofSeconds(1).mulChecked(1000000000) {
     Some(_) => {},
     None => { return 32; },
   }
-  match time.mulChecked(time.ofSeconds(1), 1000000001) {
+  match time.ofSeconds(1).mulChecked(1000000001) {
     Some(_) => { return 33; },
     None => {},
   }
   // divModBy floors: -90s by 60s units is -2 pieces plus 30s (the
   // remainder always in [0, unit)); unit 0 answers (0, d), never a trap.
-  let dm = time.divModBy(time.ofSeconds(-90), 60);
+  let dm = time.ofSeconds(-90).divModBy(60);
   if dm.0 != -2 || dm.1.seconds != 30 { return 34; }
-  let dm0 = time.divModBy(time.ofSeconds(90), 0);
+  let dm0 = time.ofSeconds(90).divModBy(0);
   if dm0.0 != 0 || dm0.1.seconds != 90 { return 35; }
   // Churn: 200 format/parse round trips (fraction and none), leak-free.
   let base: i64 = 1760000000;
@@ -1596,18 +1647,18 @@ fn main() -> i32 {
   // the helpers; the difference is exact both ways.
   let a = clock.atMs(1000.0);
   let b = clock.atMs(2500.0);
-  if clock.betweenMs(a, b) != 1500.0 { return 1; }
-  if clock.betweenMs(b, a) != -1500.0 { return 2; }
-  if clock.betweenMs(a, b) + clock.betweenMs(b, a) != 0.0 { return 3; }
-  if clock.betweenMs(a, a) != 0.0 { return 4; }
+  if a.betweenMs(b) != 1500.0 { return 1; }
+  if b.betweenMs(a) != -1500.0 { return 2; }
+  if a.betweenMs(b) + b.betweenMs(a) != 0.0 { return 3; }
+  if a.betweenMs(a) != 0.0 { return 4; }
   // The host's monotonic clock: a later reading is never earlier;
   // sinceMs reads the clock once and subtracts.
   let t0 = clock.now();
   let t1 = clock.now();
-  if clock.betweenMs(t0, t1) < 0.0 { return 5; }
-  if clock.sinceMs(t0) < 0.0 { return 6; }
+  if t0.betweenMs(t1) < 0.0 { return 5; }
+  if t0.sinceMs() < 0.0 { return 6; }
   // since answers a canonical Duration, never negative.
-  let d = clock.since(t0);
+  let d = t0.since();
   if d.seconds < 0 { return 7; }
   // toDuration splits whole seconds from milliseconds.
   let td = clock.toDuration(1500.0);

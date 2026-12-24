@@ -121,6 +121,15 @@ export interface AnalysisDocOptions {
    * result already ran, or the caller would not hold it.
    */
   analysis?: CheckResult;
+  /**
+   * The host's parsed-module supply (`ProjectOptions.parsedModules`), riding
+   * the standalone check this options object drives: unchanged imports enter
+   * it pre-parsed, moved ones parse fresh and refill the cache. Only the
+   * standalone path reads it — the `analysis` reuse above assembles from the
+   * caller's check result and loads nothing, so the supply never matters
+   * there.
+   */
+  parsedModules?: Compiler.ProjectOptions["parsedModules"];
 }
 
 /**
@@ -161,6 +170,7 @@ export function createAnalysisDoc(
       ...(options?.dependencyUnits !== undefined
         ? { dependencyUnits: options.dependencyUnits }
         : {}),
+      ...(options?.parsedModules !== undefined ? { parsedModules: options.parsedModules } : {}),
       ...(options?.lints !== undefined ? { lints: options.lints } : {}),
     });
     return withLints({

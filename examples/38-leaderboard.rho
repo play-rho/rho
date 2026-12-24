@@ -38,9 +38,9 @@ fn main() -> i32 {
     Row { id: 3, name: "Petr", pts: 0 },
     Row { id: 9, name: "Lena", pts: 0 },
   ];
-  let mut totals = omap.omapNew[i32, i32](0, fn(a, b) => a < b);
+  let mut totals = omap.new[i32, i32](0, fn(a, b) => a < b);
   for r in roster {
-    totals = omap.omapInsert(totals, r.id, 0);
+    totals = totals.insert(r.id, 0);
   }
 
   // Three rounds of results, in the order they were reported.
@@ -65,14 +65,14 @@ fn main() -> i32 {
     (2, 6),
   ];
   for rp in results {
-    if let Some(cur) = omap.omapGet(totals, rp.0) {
-      totals = omap.omapInsert(totals, rp.0, cur + rp.1);
+    if let Some(cur) = totals.get(rp.0) {
+      totals = totals.insert(rp.0, cur + rp.1);
     }
   }
 
   // The map iterates in key order, whatever order the members joined.
   let mut labels: Array[string] = Array.new();
-  for (id, pts) in omap.omapPairs(totals) {
+  for (id, pts) in totals.pairs() {
     labels.push("${id} ${nameOf(roster, id)}");
   }
   println("roster  : ${labels.join(", ")}");
@@ -81,7 +81,7 @@ fn main() -> i32 {
   // ordered-map lookup (log-time, the map stays in key order).
   let mut table: Array[Row] = Array.new();
   for r in roster {
-    if let Some(pts) = omap.omapGet(totals, r.id) {
+    if let Some(pts) = totals.get(r.id) {
       table.push(Row { id: r.id, name: r.name, pts: pts });
     }
   }

@@ -84,42 +84,37 @@ fn refRgb(img: image.Image) -> image.Image {
 // Pin both converts against the references on one recorded image: the
 // byte runs equal on every pixel (eqBytes is the whole-buffer check) and
 // the dimension facts.
-fn pinImage(s: test.Suite, label: string, img: image.Image) {
+fn pinImage(mut s: test.Suite, label: string, img: image.Image) {
   let wantYuv = refYuv(img);
   let wantRgb = refRgb(wantYuv);
   let gotYuv = image.yuvFromRgbImage(img);
-  test.eqI32(
-    s,
-    "${label} yuv dims",
-    img.width * 1000 + img.height,
-    gotYuv.width * 1000 + gotYuv.height,
-  );
-  test.eqBytes(s, "${label} yuv bytes", wantYuv.pixels, gotYuv.pixels);
+  s.eqI32("${label} yuv dims", img.width * 1000 + img.height, gotYuv.width * 1000 + gotYuv.height);
+  s.eqBytes("${label} yuv bytes", wantYuv.pixels, gotYuv.pixels);
   let gotRgb = image.rgbFromYuvImage(wantYuv);
-  test.eqBytes(s, "${label} rgb bytes", wantRgb.pixels, gotRgb.pixels);
+  s.eqBytes("${label} rgb bytes", wantRgb.pixels, gotRgb.pixels);
 }
 
 fn main() -> i32 {
-  let s = test.suite();
+  let mut s = test.suite();
 
   // --- the primaries and the achromatic corners, pinned byte-exact ---
   let red = image.yuvFromRgbImage(solidImage(2, 1, 255, 0, 0));
-  test.eqI32(s, "red y", 76, red.pixels[0]);
-  test.eqI32(s, "red u", 85, red.pixels[1]);
-  test.eqI32(s, "red v", 255, red.pixels[2]);
-  test.eqI32(s, "red pixel 1 y", 76, red.pixels[3]);
+  s.eqI32("red y", 76, red.pixels[0]);
+  s.eqI32("red u", 85, red.pixels[1]);
+  s.eqI32("red v", 255, red.pixels[2]);
+  s.eqI32("red pixel 1 y", 76, red.pixels[3]);
   let white = image.yuvFromRgbImage(solidImage(1, 1, 255, 255, 255));
-  test.eqI32(s, "white y", 255, white.pixels[0]);
-  test.eqI32(s, "white u", 128, white.pixels[1]);
-  test.eqI32(s, "white v", 128, white.pixels[2]);
+  s.eqI32("white y", 255, white.pixels[0]);
+  s.eqI32("white u", 128, white.pixels[1]);
+  s.eqI32("white v", 128, white.pixels[2]);
   let black = image.yuvFromRgbImage(solidImage(1, 1, 0, 0, 0));
-  test.eqI32(s, "black y", 0, black.pixels[0]);
-  test.eqI32(s, "black u", 128, black.pixels[1]);
-  test.eqI32(s, "black v", 128, black.pixels[2]);
+  s.eqI32("black y", 0, black.pixels[0]);
+  s.eqI32("black u", 128, black.pixels[1]);
+  s.eqI32("black v", 128, black.pixels[2]);
   let back = image.rgbFromYuvImage(red);
-  test.eqI32(s, "red back r", 254, back.pixels[0]);
-  test.eqI32(s, "red back g", 0, back.pixels[1]);
-  test.eqI32(s, "red back b", 0, back.pixels[2]);
+  s.eqI32("red back r", 254, back.pixels[0]);
+  s.eqI32("red back g", 0, back.pixels[1]);
+  s.eqI32("red back b", 0, back.pixels[2]);
 
   // The gray identity: every (v, v, v) answers (v, 128, 128) exactly.
   let mut grays = true;
@@ -135,7 +130,7 @@ fn main() -> i32 {
     }
     v += 1;
   }
-  test.isTrue(s, "gray identity all 256 values", grays);
+  s.isTrue("gray identity all 256 values", grays);
 
   // --- the group boundaries: every pixel count that straddles the ---
   // --- 4-pixel groups and their scalar tail (5 and 6 leave bytes    ---
@@ -167,7 +162,7 @@ fn main() -> i32 {
     }
     i += 1;
   }
-  test.isTrue(s, "round trip within one", within);
+  s.isTrue("round trip within one", within);
 
   // The fresh-image law: the argument's pixels are untouched.
   let before = seededImage(37, 23, 69);
@@ -177,11 +172,11 @@ fn main() -> i32 {
   if ignoredYuv.pixels.len() < 0 || ignoredRgb.pixels.len() < 0 {
     return 1;
   }
-  test.eqBytes(s, "input untouched", snapshot.pixels, before.pixels);
+  s.eqBytes("input untouched", snapshot.pixels, before.pixels);
 
-  let code = test.exitCode(s);
+  let code = s.exitCode();
   if code != 0 {
-    println(test.report(s));
+    println(s.report());
   }
   code
 }

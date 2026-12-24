@@ -104,39 +104,24 @@ fn choose(n: i32) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "the break value is the loop's value", 42, loop {
+  s.eqI32("the break value is the loop's value", 42, loop {
     break 42;
   });
 
-  let s = test.eqI32(
-    s,
-    "a loop whose exits all carry values joins them",
-    6,
-    findFirstEven([7, 3, 6, 9]),
-  );
+  s.eqI32("a loop whose exits all carry values joins them", 6, findFirstEven([7, 3, 6, 9]));
 
-  let s = test.eqI32(
-    s,
-    "the fall-through exit participates in the join",
-    -1,
-    findFirstEven([1, 3, 5]),
-  );
+  s.eqI32("the fall-through exit participates in the join", -1, findFirstEven([1, 3, 5]));
 
-  let s = test.eqI32(
-    s,
-    "a bare break contributes unit beside a valued exit only when types agree",
-    5,
-    loop {
-      if true {
-        break 5;
-      }
+  s.eqI32("a bare break contributes unit beside a valued exit only when types agree", 5, loop {
+    if true {
       break 5;
-    },
-  );
+    }
+    break 5;
+  });
 
-  let s = test.eqStr(s, "a heap-typed break value moves out whole and leak-free", "0,1,4,9,", {
+  s.eqStr("a heap-typed break value moves out whole and leak-free", "0,1,4,9,", {
     let row = buildRow(4);
     let mut acc = "";
     let mut i = 0;
@@ -147,50 +132,30 @@ fn main() -> i32 {
     acc
   });
 
-  let s = test.eqI32(
-    s,
-    "the never-taken valued exit still holds the law (the empty row)",
-    0,
-    buildRow(0).len(),
-  );
+  s.eqI32("the never-taken valued exit still holds the law (the empty row)", 0, buildRow(0).len());
 
-  let s = test.eqI32(
-    s,
-    "a labeled bare break exits contributing unit into the join",
-    3,
-    labelExit(10),
-  );
+  s.eqI32("a labeled bare break exits contributing unit into the join", 3, labelExit(10));
 
-  let s = test.eqI32(
-    s,
-    "the labeled fall-through exit agrees with it (both are unit)",
-    -1,
-    labelExit(2),
-  );
+  s.eqI32("the labeled fall-through exit agrees with it (both are unit)", -1, labelExit(2));
 
-  let s = test.eqI32(s, "a loop no break targets answers the expected type", 4, spinTo(4));
+  s.eqI32("a loop no break targets answers the expected type", 4, spinTo(4));
 
-  let s = test.eqI32(s, "the loop expression reads in if and match arms alike", 208, choose(4));
+  s.eqI32("the loop expression reads in if and match arms alike", 208, choose(4));
 
-  let s = test.eqI32(
-    s,
-    "the loop expression in tail position IS the function's return",
-    9,
-    fn() -> i32 {
-      loop {
-        break 9;
-      }
-    }(),
-  );
+  s.eqI32("the loop expression in tail position IS the function's return", 9, fn() -> i32 {
+    loop {
+      break 9;
+    }
+  }());
 
-  let s = test.eqI32(s, "a lone identifier that names no label is the value handed out", 11, {
+  s.eqI32("a lone identifier that names no label is the value handed out", 11, {
     let found = 11;
     loop {
       break found;
     }
   });
 
-  let s = test.eqI32(s, "a lone identifier beside a real label resolves as the label: the exit jumps, the loop hands out unit", 1, {
+  s.eqI32("a lone identifier beside a real label resolves as the label: the exit jumps, the loop hands out unit", 1, {
     let outer = 100;
     let mut passes = 0;
     outer: loop {
@@ -201,19 +166,14 @@ fn main() -> i32 {
   });
 
   let mut passes = 0;
-  let s = test.eqI32(
-    s,
-    "a discarded statement loop still hands its value out (the join discards it)",
-    7,
-    {
-      loop {
-        passes += 1;
-        break "a heap value the statement discards";
-      }
-      7
-    },
-  );
+  s.eqI32("a discarded statement loop still hands its value out (the join discards it)", 7, {
+    loop {
+      passes += 1;
+      break "a heap value the statement discards";
+    }
+    7
+  });
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

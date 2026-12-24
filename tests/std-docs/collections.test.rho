@@ -63,10 +63,9 @@ struct Row {
 }
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 fn exArraysConcat() -> string {
@@ -130,27 +129,31 @@ fn exArraysJoinChars() -> string {
 
 fn exBitsetTest() -> string {
   let mut out = "";
-  let s = bitset.set(bitset.set(bitset.new(), 3), 70);
-  out += "${bitset.test(s, 3)}\n";
-  out += "${bitset.test(s, 4)}\n";
-  out += "${bitset.test(s, -1)}\n";
+  let mut s = bitset.new();
+  s[3] = true;
+  s[70] = true;
+  out += "${s.test(3)}\n";
+  out += "${s.test(4)}\n";
+  out += "${s.test(-1)}\n";
   out
 }
 
 fn exBitsetHas() -> string {
   let mut out = "";
-  let s = bitset.set(bitset.set(bitset.new(), 3), 70);
-  out += "${bitset.has(s, 3)} ${bitset.has(s, 4)} ${bitset.test(s, 3)}\n";
+  let mut s = bitset.new();
+  s[3] = true;
+  s[70] = true;
+  out += "${s.has(3)} ${s.has(4)} ${s.test(3)}\n";
   out
 }
 
 fn exBitsetBits() -> string {
   let mut out = "";
   let mut s = bitset.new();
-  s = bitset.set(s, 2);
-  s = bitset.set(s, 5);
-  s = bitset.set(s, 70);
-  for x in bitset.bits(s) {
+  s[2] = true;
+  s[5] = true;
+  s[70] = true;
+  for x in s.bits() {
     out += "${x}\n";
   }
   out
@@ -158,57 +161,67 @@ fn exBitsetBits() -> string {
 
 fn exBitsetSetRange() -> string {
   let mut out = "";
-  let s = bitset.setRange(bitset.new(), 10, 15);
-  out += "${bitset.count(s)}\n";
-  out += joinI32(bitset.bits(s)) + "\n";
+  let mut s = bitset.new();
+  s.setRange(10, 15);
+  out += "${s.count()}\n";
+  out += joinI32(s.bits()) + "\n";
   out
 }
 
 fn exBitsetUnion() -> string {
   let mut out = "";
-  let a = bitset.setRange(bitset.new(), 0, 2);
-  let b = bitset.setRange(bitset.new(), 1, 3);
-  let u = bitset.union(a, b);
-  out += "${bitset.count(u)}\n";
-  out += "${u == bitset.union(b, a)}\n";
+  let mut a = bitset.new();
+  a.setRange(0, 2);
+  let mut b = bitset.new();
+  b.setRange(1, 3);
+  let u = a.union(b);
+  out += "${u.count()}\n";
+  out += "${u == b.union(a)}\n";
   out
 }
 
 fn exBitsetIntersection() -> string {
   let mut out = "";
-  let a = bitset.setRange(bitset.new(), 0, 3);
-  let b = bitset.setRange(bitset.new(), 2, 5);
-  let both = bitset.intersection(a, b);
-  out += "${bitset.count(both)}\n";
-  out += "${bitset.bits(both)[0]}\n";
+  let mut a = bitset.new();
+  a.setRange(0, 3);
+  let mut b = bitset.new();
+  b.setRange(2, 5);
+  let both = a.intersection(b);
+  out += "${both.count()}\n";
+  out += "${both.bits()[0]}\n";
   out
 }
 
 fn exBitsetDifference() -> string {
   let mut out = "";
-  let a = bitset.setRange(bitset.new(), 0, 3);
-  let b = bitset.setRange(bitset.new(), 2, 5);
-  out += joinI32(bitset.bits(bitset.difference(a, b))) + "\n";
-  out += "${bitset.count(bitset.difference(a, a))}\n";
-  out += "${bitset.count(a)}\n";
+  let mut a = bitset.new();
+  a.setRange(0, 3);
+  let mut b = bitset.new();
+  b.setRange(2, 5);
+  out += joinI32(a.difference(b).bits()) + "\n";
+  out += "${a.difference(a).count()}\n";
+  out += "${a.count()}\n";
   out
 }
 
 fn exBitsetComplement() -> string {
   let mut out = "";
-  let a = bitset.setRange(bitset.new(), 0, 2);
-  let c = bitset.complement(a);
-  out += "${bitset.count(c)}\n";
-  out += "${bitset.isEmpty(bitset.difference(bitset.complement(c), a))}\n";
+  let mut a = bitset.new();
+  a.setRange(0, 2);
+  let c = a.complement();
+  out += "${c.count()}\n";
+  out += "${c.complement().difference(a).isEmpty()}\n";
   out
 }
 
 fn exBitsetTrim() -> string {
   let mut out = "";
-  let mut s = bitset.set(bitset.set(bitset.new(), 5), 70);
-  s = bitset.clear(s, 70);
-  out += "${bitset.bits(s)[0]}\n";
-  out += "${bitset.allocatedWords(s)}\n";
+  let mut s = bitset.new();
+  s[5] = true;
+  s[70] = true;
+  s[70] = false;
+  out += "${s.bits()[0]}\n";
+  out += "${s.allocatedWords()}\n";
   out
 }
 
@@ -403,18 +416,21 @@ fn exIterLazyFlatten() -> string {
 
 fn exOmapNew() -> string {
   let mut out = "";
-  let m = omap.omapNew("", lessInt);
-  out += "${omap.omapLen(m)}\n";
+  let mut m = omap.new("", lessInt);
+  m = m.insert(1, "one");
+  out += "${m.len()}\n";
   out
 }
 
 fn exOmapPairs() -> string {
   let mut out = "";
-  let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 5, "apple"), 2, "pear");
-  for (k, v) in omap.omapPairs(m) {
+  let mut m = omap.new("", lessInt);
+  m = m.insert(5, "apple");
+  m = m.insert(2, "pear");
+  for (k, v) in m.pairs() {
     out += "${k} ${v}\n";
   }
-  if let Option.Some((minK, _)) = omap.omapMin(m) {
+  if let Option.Some((minK, _)) = m.min() {
     out += "min ${minK}\n";
   }
   out
@@ -422,8 +438,10 @@ fn exOmapPairs() -> string {
 
 fn exOmapGet() -> string {
   let mut out = "";
-  let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 7, "apple"), 2, "pear");
-  match omap.omapGet(m, 7) {
+  let mut m = omap.new("", lessInt);
+  m = m.insert(7, "apple");
+  m = m.insert(2, "pear");
+  match m.get(7) {
     Option.Some(v) => {
       out += "${v}\n";
     },
@@ -431,7 +449,7 @@ fn exOmapGet() -> string {
       out += "none\n";
     },
   }
-  match omap.omapGet(m, 9) {
+  match m.get(9) {
     Option.Some(v) => {
       out += "${v}\n";
     },
@@ -444,10 +462,12 @@ fn exOmapGet() -> string {
 
 fn exOmapRemove() -> string {
   let mut out = "";
-  let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 3, "c"), 7, "g");
-  let gone = omap.omapRemove(omap.omapRemove(m, 3), 99);
-  out += "${omap.omapLen(gone)}\n";
-  match omap.omapGet(gone, 3) {
+  let mut m = omap.new("", lessInt);
+  m = m.insert(3, "c");
+  m = m.insert(7, "g");
+  let gone = m.remove(3).remove(99);
+  out += "${gone.len()}\n";
+  match gone.get(3) {
     Option.Some(_) => {
       out += "some\n";
     },
@@ -460,8 +480,10 @@ fn exOmapRemove() -> string {
 
 fn exOmapHas() -> string {
   let mut out = "";
-  let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 7, "apple"), 2, "pear");
-  out += "${omap.omapHas(m, 7)} ${omap.omapHas(m, 9)}\n";
+  let mut m = omap.new("", lessInt);
+  m = m.insert(7, "apple");
+  m = m.insert(2, "pear");
+  out += "${m.has(7)} ${m.has(9)}\n";
   out
 }
 
@@ -469,36 +491,32 @@ fn exOmapHas() -> string {
 // the insert-returns-the-map law, the fallback standing in for the miss.
 fn exOmapGetOr() -> string {
   let mut out = "";
-  let mut m = omap.omapNew(0, lessInt);
+  let mut m = omap.new(0, lessInt);
   for id in [7, 2, 7, 5, 7] {
-    m = omap.omapInsert(m, id, omap.omapGetOr(m, id, 0) + 1);
+    m = m.insert(id, m.getOr(id, 0) + 1);
   }
-  out += "${omap.omapGetOr(m, 7, 0 - 1)} ${omap.omapGetOr(m, 2, 0 - 1)}\n";
-  out += "${omap.omapGetOr(m, 9, 0 - 1)}\n";
+  out += "${m.getOr(7, 0 - 1)} ${m.getOr(2, 0 - 1)}\n";
+  out += "${m.getOr(9, 0 - 1)}\n";
   out
 }
 
 fn exOmapAt() -> string {
   let mut out = "";
-  let m = omap.omapInsert(
-    omap.omapInsert(
-      omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 2, "b"), 5, "e"),
-      7,
-      "g",
-    ),
-    9,
-    "i",
-  );
-  let lo = omap.omapLowerBound(m, 3);
-  let hi = omap.omapUpperBound(m, 8);
+  let mut m = omap.new("", lessInt);
+  m = m.insert(2, "b");
+  m = m.insert(5, "e");
+  m = m.insert(7, "g");
+  m = m.insert(9, "i");
+  let lo = m.lowerBound(3);
+  let hi = m.upperBound(8);
   let mut i = lo;
   while i < hi {
-    if let Option.Some((k, v)) = omap.omapAt(m, i) {
+    if let Option.Some((k, v)) = m.at(i) {
       out += "${k} ${v}\n";
     }
     i += 1;
   }
-  out += "${omap.omapAt(m, 9).isNone()}\n";
+  out += "${m.at(9).isNone()}\n";
   out
 }
 
@@ -627,58 +645,58 @@ fn exSortFillRetain() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(s, "arrays.concat", "1 2 3\n2 + 1\n", exArraysConcat());
-  let s = check(s, "arrays.zip", "(1, a) (2, b)\n1\n", exArraysZip());
-  let s = check(s, "arrays.flatten", "1 2 3 4\n0\n", exArraysFlatten());
-  let s = check(s, "arrays.slice", "2 3\n0\n", exArraysSlice());
-  let s = check(s, "arrays.range", "0 3 6 9\n5 4 3 2 1\n0\n", exArraysRange());
-  let s = check(s, "arrays.joinChars", "a.b.c\nrho\n", exArraysJoinChars());
-  let s = check(s, "bitset.test", "true\nfalse\nfalse\n", exBitsetTest());
-  let s = check(s, "bitset.has", "true false true\n", exBitsetHas());
-  let s = check(s, "bitset.bits", "2\n5\n70\n", exBitsetBits());
-  let s = check(s, "bitset.setRange", "5\n10 11 12 13 14\n", exBitsetSetRange());
-  let s = check(s, "bitset.union", "3\ntrue\n", exBitsetUnion());
-  let s = check(s, "bitset.intersection", "1\n2\n", exBitsetIntersection());
-  let s = check(s, "bitset.difference", "0 1\n0\n3\n", exBitsetDifference());
-  let s = check(s, "bitset.complement", "62\ntrue\n", exBitsetComplement());
-  let s = check(s, "bitset.clear trims", "5\n1\n", exBitsetTrim());
-  let s = check(s, "deque.new", "0 4\n", exDequeNew());
-  let s = check(s, "deque.from", "3\n1 2\n", exDequeFrom());
-  let s = check(s, "deque ends push/pop", "[2, 1, 3]\npopped 2, now 2 long\n", exDequeEnds());
-  let s = check(s, "deque drain", "1\n2\n3\nempty=true\n", exDequeDrain());
-  let s = check(s, "iter.map/filter", "4\n16\n20\n", exIterMapFilter());
-  let s = check(s, "iter.fold", "60\n0\n", exIterFold());
-  let s = check(s, "iter.max", "5\ntrue\n", exIterMax());
-  let s = check(s, "iter.maxBy", "aa\nnone\n", exIterMaxBy());
-  let s = check(s, "iter.find", "Mara\ntrue\n", exIterFind());
-  let s = check(s, "iter.flatMap", "0 1 0 1 2\n4\n", exIterFlatMap());
-  let s = check(s, "iter.lazy", "28\n8 4 16\n2\n", exIterLazy());
-  let s = check(s, "iter.lazy enumerate", "0: 21\n1: 43\n", exIterLazyEnumerate());
-  let s = check(s, "iter.lazyZip", "2=ana\n4=bo\n", exIterLazyZip());
-  let s = check(s, "iter.lazy chunks", "1 2\n3 4\n5\n", exIterLazyChunks());
-  let s = check(s, "iter.lazy windows", "1 2\n2 3\n", exIterLazyWindows());
-  let s = check(s, "iter.lazy chain", "2 9 7\n", exIterLazyChain());
-  let s = check(s, "iter.lazyFlatten", "1 2 3 4\n1 2 3\n", exIterLazyFlatten());
-  let s = check(s, "omap.omapNew", "0\n", exOmapNew());
-  let s = check(s, "omap.omapPairs/omapMin", "2 pear\n5 apple\nmin 2\n", exOmapPairs());
-  let s = check(s, "omap.omapGet", "apple\nnone\n", exOmapGet());
-  let s = check(s, "omap.omapHas", "true false\n", exOmapHas());
-  let s = check(s, "omap.omapGetOr", "3 1\n-1\n", exOmapGetOr());
-  let s = check(s, "omap.omapAt", "5 e\n7 g\ntrue\n", exOmapAt());
-  let s = check(s, "omap.sortedKeys", "2\n5\n7\n", exOmapSortedKeys());
-  let s = check(s, "omap.sortedEntries", "fig 1\nkiwi 2\npear 3\n", exOmapSortedEntries());
-  let s = check(s, "omap.omapRemove", "1\nnone\n", exOmapRemove());
-  let s = check(s, "pqueue.new", "0\ntrue\n", exPqueueNew());
-  let s = check(s, "pqueue.peek", "2\nempty\n", exPqueuePeek());
-  let s = check(s, "pqueue push/pop", "3\n1\n", exPqueuePushPop());
-  let s = check(s, "pqueue drain", "2\n5\n9\n0\n", exPqueueDrain());
-  let s = check(s, "sort.sortBy stability", "1 b\n2 a\n2 c\n", exSortStable());
-  let s = check(s, "sort.byCmp", "1 2 3\n3 2 1\n", exSortByCmp());
-  let s = check(s, "sort bounds", "1\n3\nnone\n", exSortBounds());
-  let s = check(s, "sort.fill/retain", "2\n0 9 9 4\n6 8 (kept 2)\n", exSortFillRetain());
-  if test.failed(s) {
-    println(test.report(s));
+  let mut s = test.suite();
+  check(s, "arrays.concat", "1 2 3\n2 + 1\n", exArraysConcat());
+  check(s, "arrays.zip", "(1, a) (2, b)\n1\n", exArraysZip());
+  check(s, "arrays.flatten", "1 2 3 4\n0\n", exArraysFlatten());
+  check(s, "arrays.slice", "2 3\n0\n", exArraysSlice());
+  check(s, "arrays.range", "0 3 6 9\n5 4 3 2 1\n0\n", exArraysRange());
+  check(s, "arrays.joinChars", "a.b.c\nrho\n", exArraysJoinChars());
+  check(s, "bitset.test", "true\nfalse\nfalse\n", exBitsetTest());
+  check(s, "bitset.has", "true false true\n", exBitsetHas());
+  check(s, "bitset.bits", "2\n5\n70\n", exBitsetBits());
+  check(s, "bitset.setRange", "5\n10 11 12 13 14\n", exBitsetSetRange());
+  check(s, "bitset.union", "3\ntrue\n", exBitsetUnion());
+  check(s, "bitset.intersection", "1\n2\n", exBitsetIntersection());
+  check(s, "bitset.difference", "0 1\n0\n3\n", exBitsetDifference());
+  check(s, "bitset.complement", "62\ntrue\n", exBitsetComplement());
+  check(s, "bitset.clear trims", "5\n1\n", exBitsetTrim());
+  check(s, "deque.new", "0 4\n", exDequeNew());
+  check(s, "deque.from", "3\n1 2\n", exDequeFrom());
+  check(s, "deque ends push/pop", "[2, 1, 3]\npopped 2, now 2 long\n", exDequeEnds());
+  check(s, "deque drain", "1\n2\n3\nempty=true\n", exDequeDrain());
+  check(s, "iter.map/filter", "4\n16\n20\n", exIterMapFilter());
+  check(s, "iter.fold", "60\n0\n", exIterFold());
+  check(s, "iter.max", "5\ntrue\n", exIterMax());
+  check(s, "iter.maxBy", "aa\nnone\n", exIterMaxBy());
+  check(s, "iter.find", "Mara\ntrue\n", exIterFind());
+  check(s, "iter.flatMap", "0 1 0 1 2\n4\n", exIterFlatMap());
+  check(s, "iter.lazy", "28\n8 4 16\n2\n", exIterLazy());
+  check(s, "iter.lazy enumerate", "0: 21\n1: 43\n", exIterLazyEnumerate());
+  check(s, "iter.lazyZip", "2=ana\n4=bo\n", exIterLazyZip());
+  check(s, "iter.lazy chunks", "1 2\n3 4\n5\n", exIterLazyChunks());
+  check(s, "iter.lazy windows", "1 2\n2 3\n", exIterLazyWindows());
+  check(s, "iter.lazy chain", "2 9 7\n", exIterLazyChain());
+  check(s, "iter.lazyFlatten", "1 2 3 4\n1 2 3\n", exIterLazyFlatten());
+  check(s, "omap.new + insert", "1\n", exOmapNew());
+  check(s, "Omap.pairs/min", "2 pear\n5 apple\nmin 2\n", exOmapPairs());
+  check(s, "Omap.get", "apple\nnone\n", exOmapGet());
+  check(s, "Omap.has", "true false\n", exOmapHas());
+  check(s, "Omap.getOr", "3 1\n-1\n", exOmapGetOr());
+  check(s, "Omap.at", "5 e\n7 g\ntrue\n", exOmapAt());
+  check(s, "omap.sortedKeys", "2\n5\n7\n", exOmapSortedKeys());
+  check(s, "omap.sortedEntries", "fig 1\nkiwi 2\npear 3\n", exOmapSortedEntries());
+  check(s, "Omap.remove", "1\nnone\n", exOmapRemove());
+  check(s, "pqueue.new", "0\ntrue\n", exPqueueNew());
+  check(s, "pqueue.peek", "2\nempty\n", exPqueuePeek());
+  check(s, "pqueue push/pop", "3\n1\n", exPqueuePushPop());
+  check(s, "pqueue drain", "2\n5\n9\n0\n", exPqueueDrain());
+  check(s, "sort.sortBy stability", "1 b\n2 a\n2 c\n", exSortStable());
+  check(s, "sort.byCmp", "1 2 3\n3 2 1\n", exSortByCmp());
+  check(s, "sort bounds", "1\n3\nnone\n", exSortBounds());
+  check(s, "sort.fill/retain", "2\n0 9 9 4\n6 8 (kept 2)\n", exSortFillRetain());
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

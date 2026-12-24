@@ -66,28 +66,28 @@ ext Pt {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let xs = seqOf([3, 1, 4]);
   // The ext methods sit beside the type's own in the ordinary lookup.
-  let s = test.eqI32(s, "the type's own method answers", 3, xs.len());
-  let s = test.eqI32(s, "the ext method dispatches", 8, xs.total(fn(v: i32) -> i32 {
+  s.eqI32("the type's own method answers", 3, xs.len());
+  s.eqI32("the ext method dispatches", 8, xs.total(fn(v: i32) -> i32 {
     v
   }));
-  let s = test.eqI32(s, "the ext method sees the element type", 3, xs.total(fn(v: i32) -> i32 {
+  s.eqI32("the ext method sees the element type", 3, xs.total(fn(v: i32) -> i32 {
     1
   }));
   let first = xs.first();
-  let s = test.eqI32(s, "the ext method answers the type's Option", 3, first.unwrapOr(0));
+  s.eqI32("the ext method answers the type's Option", 3, first.unwrapOr(0));
 
   // An ext method with its own type parameter: inferred from the argument.
   let ys = seqOf(["a", "b"]);
-  let s = test.eqI32(s, "the own-parameter ext method infers", 302, xs.pairsWith(ys));
+  s.eqI32("the own-parameter ext method infers", 302, xs.pairsWith(ys));
 
   // A concrete-target ext beside the type's own impl.
   let p = Pt { x: 5 };
-  let s = test.eqI32(s, "the concrete ext method runs beside the impl", 25, p.x2() + p.x3());
+  s.eqI32("the concrete ext method runs beside the impl", 25, p.x2() + p.x3());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

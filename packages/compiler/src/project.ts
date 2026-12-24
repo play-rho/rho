@@ -129,8 +129,8 @@ import { scanComments } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
-import { Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
+import { SHARED_REGION_ORPHAN_MESSAGE, attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { makeSpan, Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
 import { locateDiagnostic, moduleAtOffset } from "./host.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
@@ -317,6 +317,70 @@ export interface ProjectOptions {
    * never reuse.
    */
   reuse?: FunctionReuseCache;
+  /**
+   * The host's parsed-module supply: a cache of units' parse results the
+   * loader consults before it parses, and reports its own fresh parses to.
+   * The reload-heavy hosts — the language server above all — re-resolve the
+   * same import closure on every keystroke, and a unit whose text has not
+   * moved must not be re-lexed and re-parsed each time; the changed unit
+   * parses fresh exactly as before. Each entry is one file's parse result
+   * (see ParsedModuleEntry); the loader validates every candidate against
+   * the text it is about to serve and the build's cfg vocabulary, so a
+   * stale or foreign entry can never reach a compile — the host's own
+   * invalidation (mtime, buffer text, content hash) is the first net, this
+   * check the second. Absent: every file parses fresh, exactly as before.
+   * Node-free: the interface is plain data and callbacks, and the loader
+   * never mutates an entry it was given (a consumed AST enters the run as a
+   * structural copy), so a host may share one cache across compiles and
+   * threads that never touch each other's objects.
+   */
+  parsedModules?: ParsedModuleCache;
+}
+
+/**
+ * One entry of the parsed-module supply: one file's parse result, exactly
+ * as the loader's own fresh parse of the same text would produce it — the
+ * parsed module with file-local spans and the `///` doc runs attached, and
+ * the parse's own diagnostics (a cached unit replays them shifted like
+ * fresh ones, so a parse error on an unchanged import republishes). The
+ * identity fields are the loader's validation law: the entry is trusted
+ * only when its `source` is the exact text being served and its
+ * `declaredFeatures` is the build's own cfg vocabulary.
+ */
+export interface ParsedModuleEntry {
+  /** The exact source text this parse consumed. */
+  source: string;
+  /**
+   * The declared cfg vocabulary the parse accepted
+   * (`ProjectOptions.unitFeatures.declared`), when the build spelled one.
+   * The parser refuses an unknown project name in a `#[cfg]` key against
+   * this list, so the same text parses differently under a changed
+   * manifest — an entry recorded under one vocabulary never serves a build
+   * that spells another.
+   */
+  declaredFeatures?: readonly string[];
+  /** The parsed module: file-local spans, doc runs attached. */
+  ast: Module;
+  /** The parse's own diagnostics, file-local (possibly empty). */
+  diagnostics: readonly Diagnostic[];
+}
+
+/**
+ * The parsed-module supply's two verbs. `get` answers the host's candidate
+ * for a display path (or undefined); the loader validates the candidate
+ * against the served text and vocabulary and parses fresh on any mismatch.
+ * `put` records a fresh parse the loader itself just made — the entry is
+ * the loader's own object, handed over on the law that the host stores it
+ * verbatim and never mutates it; the loader never mutates it afterwards
+ * (the run's own AST is a structural copy of it). The supply answers per
+ * display path: the same file reached through two candidate spellings is
+ * one path, one entry.
+ */
+export interface ParsedModuleCache {
+  /** The host's candidate for `path`, or undefined. */
+  get(path: string): ParsedModuleEntry | undefined;
+  /** Record the loader's fresh parse of `path`. */
+  put(path: string, entry: ParsedModuleEntry): void;
 }
 
 /** One import declaration as recorded while loading its file. */
@@ -899,6 +963,30 @@ function loadModule(
   return record;
 }
 
+/**
+ * Whether a supply entry may serve this load: its recorded text must be the
+ * exact text being served (a moved file — mtime, size or one edited byte —
+ * answers false and invalidates exactly this unit), and its recorded cfg
+ * vocabulary must be this build's own (the same text parses differently
+ * under a changed manifest's declared names). The loader runs this on every
+ * `get` answer, so the host's own invalidation is the first net and this
+ * check the second: a stale or foreign entry can never reach a compile.
+ */
+function suppliedParseMatches(
+  entry: ParsedModuleEntry,
+  source: string,
+  declared: readonly string[] | undefined,
+): boolean {
+  if (entry.source !== source) return false;
+  const recorded = entry.declaredFeatures;
+  if (recorded === undefined) return declared === undefined;
+  if (declared === undefined || recorded.length !== declared.length) return false;
+  for (let i = 0; i < recorded.length; i++) {
+    if (recorded[i] !== declared[i]) return false;
+  }
+  return true;
+}
+
 /** One file of a module under load: parse, namespace, imports. */
 function loadModuleFile(
   state: LoaderState,
@@ -914,22 +1002,54 @@ function loadModuleFile(
   const source = file.source;
   const base = nextBase(state);
 
-  // The project features' declared names join the cfg vocabulary for every
-  // file of this build (the parser refuses an unknown name pointing at the
-  // manifest's [features] table as the fix).
-  const parsed = parse(source, state.unitFeatures?.declared);
-  // The doc attach pass: each top-level declaration's `///` run (the
-  // contiguous run ending on the line directly above it — doc-text's
-  // convention) rides the AST as one string, so the pipeline's consumers —
-  // the `rho_abi` section's docs record, `rho doc`, the lints — read the
-  // same words without re-scanning comments. Before the span shift: the
-  // run's anchors are file-local offsets, and the shift's structural copy
-  // carries the attached string through.
-  attachDocRuns(source, parsed.module.items);  // A synthesized module's extern fields (the link dependencies' `$name`
+  // The parsed-module supply: a host-held record of this file's parse
+  // result (the reload-heavy hosts — the language server above all — keep
+  // one keyed by each unit's text identity). A validated hit replays the
+  // recorded parse — module and parse diagnostics — exactly as a fresh
+  // parse of the same text would produce it, and skips the lex, the parse
+  // and the doc-attach scan; the changed unit (its text moved) misses and
+  // parses fresh, exactly as before. The candidate is validated here
+  // against the served text and this build's cfg vocabulary — see
+  // suppliedParseMatches.
+  const supplied = state.options.parsedModules?.get(displayPath);
+  let parsed: { module: Module; diagnostics: readonly Diagnostic[] };
+  let fromSupply: boolean;
+  if (supplied !== undefined && suppliedParseMatches(supplied, source, state.unitFeatures?.declared)) {
+    parsed = { module: supplied.ast, diagnostics: supplied.diagnostics };
+    fromSupply = true;
+  } else {
+    // The project features' declared names join the cfg vocabulary for every
+    // file of this build (the parser refuses an unknown name pointing at the
+    // manifest's [features] table as the fix).
+    const fresh = parse(source, state.unitFeatures?.declared);
+    // The doc attach pass: each top-level declaration's `///` run (the
+    // contiguous run ending on the line directly above it — doc-text's
+    // convention) rides the AST as one string, so the pipeline's consumers —
+    // the `rho_abi` section's docs record, `rho doc`, the lints — read the
+    // same words without re-scanning comments. Before the span shift: the
+    // run's anchors are file-local offsets, and the shift's structural copy
+    // carries the attached string through.
+    attachDocRuns(source, fresh.module.items);
+    parsed = fresh;
+    fromSupply = false;
+  }
+
+  // Cloning shifts every span of this file into composite coordinates. The
+  // root (base 0) keeps its own nodes so the returned rootModule and the
+  // checker's per-node maps address the same objects for the root file —
+  // except a supplied root parse, which enters as a structural copy: the
+  // merge below rewrites names on the run's own nodes, and the host's
+  // cached object must stay the pristine parse it recorded.
+  const ast: Module =
+    base === 0 ? (fromSupply ? shiftSpans(parsed.module, 0) : parsed.module) : shiftSpans(parsed.module, base);
+
+  // A synthesized module's extern fields (the link dependencies' `$name`
   // doors): the source spells legal rho identifiers, the wasm field rides
   // this map — the same loader-set channel the WASI shims' plain names use.
+  // On the run's own AST (the structural copy above), never on a supplied
+  // entry's object.
   if (file.externWasmFields !== undefined) {
-    for (const item of parsed.module.items) {
+    for (const item of ast.items) {
       if (item.kind !== "ExternDecl") continue;
       const field = file.externWasmFields.get(item.name);
       if (field !== undefined) item.wasmName = field;
@@ -939,10 +1059,23 @@ function loadModuleFile(
     state.diagnostics.push(shiftDiagnostic(diag, base));
   }
 
-  // Cloning shifts every span of this file into composite coordinates. The
-  // root (base 0) keeps its own nodes so the returned rootModule and the
-  // checker's per-node maps address the same objects for the root file.
-  const ast: Module = base === 0 ? parsed.module : shiftSpans(parsed.module, base);
+  // The supply's record side: a fresh parse of an IMPORTED file (base past
+  // the root's) is handed to the host verbatim. The law that lets the host
+  // hold it: the run's own AST above is a structural copy, so nothing
+  // downstream — the merge's name rewrites, the checker's per-node maps —
+  // ever writes through to the recorded object. The root's fresh parse is
+  // never recorded: its nodes ARE the run's objects (the identity law
+  // above), and copying it per keystroke would cost what the supply saves.
+  if (!fromSupply && base !== 0 && state.options.parsedModules !== undefined) {
+    state.options.parsedModules.put(displayPath, {
+      source,
+      ast: parsed.module,
+      diagnostics: parsed.diagnostics,
+      ...(state.unitFeatures !== undefined
+        ? { declaredFeatures: state.unitFeatures.declared }
+        : {}),
+    });
+  }
 
   const info: ProjectModuleInfo = {
     name: record.name,
@@ -2811,6 +2944,16 @@ export function unitImportHints(
  */
 export function buildProject(source: string, options: ProjectOptions = {}): ProjectCheck {
   const state = loadModules(source, options);
+
+  // The shared region's build contract (E0256): the manifest loader passes
+  // `shared-region-bytes` through on purpose (a profile may layer the
+  // feature in), so the project check judges the pairing here — the orphan
+  // build refuses before anything else reports, with the cure named. The
+  // single-file driver's twin sits in check(); the emitter keeps its own
+  // refusal as the direct-API backstop.
+  if (options.build?.sharedRegionBytes !== undefined && !state.features.includes("threads")) {
+    errorAt(state.diagnostics, SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0256");
+  }
 
   // Composite source: the root file first (spans unshifted), then each
   // imported file after a newline, so per-file line/column numbers stay the

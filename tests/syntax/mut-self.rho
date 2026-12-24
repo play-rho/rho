@@ -27,26 +27,21 @@ impl Dial {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let mut c = Counter { n: 0 };
   c.bump();
   c.bump();
-  let s = test.eqI32(s, "the call site adds no spelling: c.bump() either way", 2, c.value());
+  s.eqI32("the call site adds no spelling: c.bump() either way", 2, c.value());
 
   let alias = c;
   c.bump();
-  let s = test.eqI32(s, "mutations are visible through every alias", 3, alias.value());
+  s.eqI32("mutations are visible through every alias", 3, alias.value());
 
   let mut dial = Dial { inner: Counter { n: 10 } };
   dial.grow();
-  let s = test.eqI32(
-    s,
-    "a field chain over a let mut root borrows in place",
-    11,
-    dial.inner.value(),
-  );
+  s.eqI32("a field chain over a let mut root borrows in place", 11, dial.inner.value());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

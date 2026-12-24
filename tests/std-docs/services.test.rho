@@ -14,10 +14,9 @@ import "std/test";
 import "xml/xml";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 fn exLruHeader() -> string {
@@ -240,30 +239,30 @@ fn exXmlRecoveries() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(s, "lru module header", "alpha\nfalse\ngone\n2\n", exLruHeader());
-  let s = check(s, "lru.newLru", "3\n1\ntrue\n", exLruNew());
-  let s = check(s, "Cache.get", "1\ntrue\n1\ntrue\n", exLruGet());
-  let s = check(s, "Cache.put", "false\ntrue\ntrue\n", exLruPut());
-  let s = check(s, "Cache.pairs", "2\na=1\nb=2\n", exLruPairs());
-  let s = check(s, "log module header", "1\n1\n", exLogHeader());
-  let s = check(s, "log.levelRank", "0\n2\n4\n", exLogRank());
-  let s = check(s, "log.levelName", "warn\nerror\n", exLogName());
-  let s = check(s, "log.levelParse", "warn\ntrue\ntrue\n", exLogParse());
-  let s = check(s, "log.newLogger", "true\n1\n", exLogNew());
-  let s = check(s, "log.newHostLogger", "", exLogHost());
-  let s = check(s, "Logger.write", "[3] cache cold;\n1\n1\n", exLogWrite());
-  let s = check(s, "Logger.info", "served 12 files (2)\n", exLogInfo());
-  let s = check(s, "Logger.setGate", "1\n1\n", exLogSetGate());
-  let s = check(
+  let mut s = test.suite();
+  check(s, "lru module header", "alpha\nfalse\ngone\n2\n", exLruHeader());
+  check(s, "lru.newLru", "3\n1\ntrue\n", exLruNew());
+  check(s, "Cache.get", "1\ntrue\n1\ntrue\n", exLruGet());
+  check(s, "Cache.put", "false\ntrue\ntrue\n", exLruPut());
+  check(s, "Cache.pairs", "2\na=1\nb=2\n", exLruPairs());
+  check(s, "log module header", "1\n1\n", exLogHeader());
+  check(s, "log.levelRank", "0\n2\n4\n", exLogRank());
+  check(s, "log.levelName", "warn\nerror\n", exLogName());
+  check(s, "log.levelParse", "warn\ntrue\ntrue\n", exLogParse());
+  check(s, "log.newLogger", "true\n1\n", exLogNew());
+  check(s, "log.newHostLogger", "", exLogHost());
+  check(s, "Logger.write", "[3] cache cold;\n1\n1\n", exLogWrite());
+  check(s, "Logger.info", "served 12 files (2)\n", exLogInfo());
+  check(s, "Logger.setGate", "1\n1\n", exLogSetGate());
+  check(
     s,
     "xml module header",
     "0 open p 0 false\n3 text Hi &amp; bye\n15 close p\n19 comment  note \nother\n",
     exXmlHeader(),
   );
-  let s = check(s, "xml.overStr", "eof\n2\ntrue\n", exXmlOverStr());
-  let s = check(s, "Tokenizer.next", "img 1 true at 0\nx.png\ntrue\n", exXmlNext());
-  let s = check(s, "Tokenizer.recoveries", "truncated comment@9\n", exXmlRecoveries());
-  println(test.report(s));
-  test.exitCode(s)
+  check(s, "xml.overStr", "eof\n2\ntrue\n", exXmlOverStr());
+  check(s, "Tokenizer.next", "img 1 true at 0\nx.png\ntrue\n", exXmlNext());
+  check(s, "Tokenizer.recoveries", "truncated comment@9\n", exXmlRecoveries());
+  println(s.report());
+  s.exitCode()
 }

@@ -1,0 +1,17 @@
+// The lazy windows chain as a bench kernel: one fused filter → map →
+// windows walk per timed body over the input array kernels.windowsInput
+// builds once, outside the timed region.
+import "kernels";
+import "std/bench";
+
+fn main() -> i32 {
+  let xs = kernels.windowsInput(50000);
+  let r = bench.bench("lazy-windows", 4, fn() -> unit {
+    let acc = kernels.windowsWalk(xs, 8);
+    if acc == 0 - 1 {
+      print("impossible");
+    }
+  });
+  println(bench.summarize(r));
+  0
+}

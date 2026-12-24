@@ -5006,7 +5006,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 // its event record answering errno 0.
 {
   const name = "clock/sleep-floor-and-named-refusal";
-  const src = 'import "std/clock";\n\nfn main() -> i32 {\n  let start = clock.now();\n  match clock.sleep(15) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 1,\n  }\n  if clock.sinceMs(start) < 15.0 { return 2; }\n  match clock.sleep(0) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 3,\n  }\n  match clock.sleep(-5) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 4,\n  }\n  0\n}\n';
+  const src = 'import "std/clock";\n\nfn main() -> i32 {\n  let start = clock.now();\n  match clock.sleep(15) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 1,\n  }\n  if start.sinceMs() < 15.0 { return 2; }\n  match clock.sleep(0) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 3,\n  }\n  match clock.sleep(-5) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 4,\n  }\n  0\n}\n';
   const why = [];
   const pc = compileProject(src, {
     path: join(claimDir, "sleep-probe.rho"),

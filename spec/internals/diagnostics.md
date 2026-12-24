@@ -126,7 +126,11 @@ The allocation policy:
   await operand that cannot prove single delivery, an `async fn` that is
   generic, exported, `main` or value-struct-returning, an `async` extern
   paired with `optional` or `throws` or returning unit, an `async`
-  method, a `defer` inside an `async fn`), and the
+  method, a `defer` inside an `async fn`), E0256 the shared region's build
+  contract family (a build that spells the manifest's
+  `shared-region-bytes` without the threads tier — the loader passes the
+  key through on purpose, a profile may layer the feature in, so the check
+  stage judges the pairing), and the
   next checker family takes the next number after the highest allocated one
   (the designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -218,6 +222,7 @@ The allocation policy:
 | `E0253` | type checker | the handle capability law | a use breaking the opaque handle's capability law: `.clone()` over an `extern` handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a `#[export]` or `pub` mark on the declaration (an extern declaration is import-side), an empty or `wasi_snapshot_preview1` namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members |
 | `E0254` | type checker | the extern class member law | a member of an `extern "ns" class` breaking the member law: a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without `self` first (or twice), a static carrying a receiver, a constructor carrying `self`, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one `rho_extern_<ns>` import the host binding implements, so the declared shape IS the door's signature |
 | `E0255` | type checker | the async marks' laws | an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async fn` that is generic, carries the export mark, is `main`, returns a value struct, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn` — each refusal names the law that shape breaks; follow the message's named fix |
+| `E0256` | type checker, project driver | the shared region's build contract | a build that spells a shared region (the manifest's `[build].shared-region-bytes`, the host's `EmitOptions.sharedRegionBytes`) without the threads tier — the region exists only where a shared memory does; add `"threads"` to the build's features list, or drop the key (the manifest loader accepts the key without the feature on purpose — a profile may layer the feature in — so the check stage judges the pairing) |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `E0901` | emit | unwind landing pad verification | internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |

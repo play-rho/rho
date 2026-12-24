@@ -42,7 +42,7 @@ interface GcInstance {
 }
 
 /** Compile, run `main`, and read back the gc build's exports and counters. */
-async function run(source: string, build: { cycleCollector?: boolean; heapReset?: boolean; maxPages?: number }): Promise<GcInstance> {
+async function run(source: string, build: { cycleCollector?: boolean; heapReset?: boolean; maxPages?: number; panic?: "abort" | "unwind" }): Promise<GcInstance> {
   const result = compile(source, { build });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
@@ -583,4 +583,49 @@ describe("cycle collector: the gc build runs the plain semantics", () => {
     const both = await run(PLAIN_SEMANTICS, { heapReset: true });
     assert.equal(both.output.join(""), plain.output.join(""));
   });
+
+  describe("the unwind build's boundary wrapper (panic = \"unwind\")", () => {
+    // The boundary wrapper a panic="unwind" build puts around the plumbing
+    // exports carries the body's RESULT type in its outermost block and its
+    // handler region — a fixed runtime body ends with its result on the
+    // stack, so the wrapper's normal-completion branch hands that value to
+    // the block's typed end. A void shape refused every wrapped body that
+    // answers a value: the module failed wasm validation at instantiate
+    // (`rho_gc_collect` under a cycle-collector unwind build, `rho_abi_reset`
+    // under a heap-reset one). The pins hold the collector's and the reset's
+    // own laws through the wrapper — the same numbers the abort builds
+    // answer — so the wrapper never trades validity or behavior for shape.
+    const UNWIND = { cycleCollector: true, panic: "unwind" as const };
+
+    it("a cycle-collector unwind build instantiates and the collect answers", async () => {
+      const gc = await run(`fn main() -> i32 {\n  0\n}\n`, UNWIND);
+      assert.ok(gc.collect, "the collector export must exist");
+      assert.equal(gc.collect!(), 0);
+      assert.equal(gc.live, 0);
+    });
+
+    it("the collector's cycle law holds through the unwind wrapper", async () => {
+      const gc = await run(RING_SOAK_LEFT, UNWIND);
+      assert.equal(gc.live, 12060);
+      assert.equal(gc.collect!(), 2010);
+      const live = gc.instance.exports["__rho_live_objects"] as () => number;
+      assert.equal(live(), 0);
+    });
+
+    it("a heap-reset unwind build instantiates and the reset answers", async () => {
+      const gc = await run(LEAKY_MIXED, { heapReset: true, panic: "unwind" });
+      assert.ok(gc.reset, "the reset export must exist");
+      assert.equal(gc.live, 4);
+      assert.equal(gc.reset!(), 4);
+      assert.equal(gc.output.join(""), "xx");
+      const live = gc.instance.exports["__rho_live_objects"] as () => number;
+      assert.equal(live(), 0);
+    });
+
+    it("a void-result plumbing body keeps its wrapper shape (string work runs and frees)", async () => {
+      const gc = await run(`fn main() -> i32 {\n  let s = "x" + "y";\n  s.len()\n}\n`, UNWIND);
+      assert.equal(gc.live, 0);
+    });
+  });
+
 });

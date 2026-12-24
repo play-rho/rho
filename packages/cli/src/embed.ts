@@ -193,14 +193,10 @@ export interface RhoHostContextOptions {
    * The integration's own feature-gate override, spelled like the compiler's
    * `build.features`: when present it decides the gate — an omitted tier is
    * rejected at its use sites — over the manifest's `[build] features`, the
-   * way a CLI flag overrides its manifest key. The deprecated `simd: false`
-   * spelling feeds the same gate one tier at a time; when both appear,
-   * `features` wins. Absent both, the manifest's list (or the compiler's
-   * default) stands — features never vary by mode.
+   * way a CLI flag overrides its manifest key. Absent, the manifest's list
+   * (or the compiler's default) stands — features never vary by mode.
    */
   features?: string[];
-  /** DEPRECATED — the SIMD tier's old spelling; `features` decides when both appear. */
-  simd?: boolean;
   /**
    * The integration's own build-time constant overrides (`rhoPlugin({
    * define })`, the loaders' spelling): layered OVER the manifest's
@@ -244,12 +240,20 @@ export function rhoHostContextForFile(
   /** True when the project's dependency table declares a `std` route. */
   stdDeclared: boolean;
 } {
+  // The removed spelling is refused with its cure named — a JS host passing
+  // the old boolean must not have it silently ignored (a TypeScript caller
+  // meets the refusal as a type error first).
+  if ("simd" in opts) {
+    throw new Error(
+      "rhoHostContext option 'simd' — removed: it was the deprecated spelling of 'features'; " +
+        'pass features instead (simd: false is features: [], simd: true is features: ["simd"])',
+    );
+  }
   // The integration's own feature gate rides LAST over the manifest's — an
-  // explicit features list (or the deprecated simd = false) on the
-  // integration wins over the manifest's, like a CLI flag does.
-  const gate: EmitOptions =
-    opts.features !== undefined ? { features: opts.features } : opts.simd === false ? { simd: false } : {};
-  const gated = opts.features !== undefined || opts.simd === false;
+  // explicit features list on the integration wins over the manifest's,
+  // like a CLI flag does.
+  const gate: EmitOptions = opts.features !== undefined ? { features: opts.features } : {};
+  const gated = opts.features !== undefined;
   const manifestPath =
     opts.config === null
       ? null

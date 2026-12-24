@@ -25,6 +25,7 @@ import {
   type FnDecl,
   type ImplDecl,
   type ProjectCheck,
+  type ProjectDependency,
   type ProjectModuleInfo,
   type ProjectOptions,
   type ProjectScope,
@@ -54,8 +55,10 @@ import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
 import { identityCheckMessage, selfCheckCompilerIdentity } from "./identity.js";
 import {
+  createParsedModuleCache,
   runAnalysis,
   reviveAnalysisState,
+  slimCheckResultForQueries,
   type AnalysisSpec,
   type ImportedGroup,
   type ServedEntry,
@@ -728,12 +731,33 @@ interface ImportedPublished {
  * reach several importers per request). Same validity law as
  * `AnalyzedSnapshot`: the candidate's disk text, its scopes key, and every
  * served file's snapshot entry must still hold, else the check reruns.
+ *
+ * The retained `checked` is the part of the `ProjectCheck` the walks read:
+ * the module list (paths, bases, sources, per-file ASTs) and, over the
+ * merged program, the query-surface tables (`slimCheckResultForQueries`).
+ * The generator-facing rest of a check — the composite source string, the
+ * root file's second unshifted parse, and the lowering-only tables — is
+ * dropped at memoization: the reverse walk answers from the derived rows,
+ * and a request that touches N importers memoizes N of these, so retaining
+ * whole checks would hold N copies of mass no query reads.
  */
 interface CandidateCheck {
   text: string;
   scopesKey: string;
   snapshot: Map<string, SnapshotEntry>;
-  checked: ProjectCheck;
+  checked: CandidateProjectCheck;
+}
+
+/** The query-surface cut of a `ProjectCheck` (see `CandidateCheck`). */
+type CandidateProjectCheck = Pick<ProjectCheck, "module" | "modules" | "check">;
+
+/** The memoized cut of a fresh candidate check (see `CandidateCheck`). */
+function candidateCheckOf(checked: ProjectCheck): CandidateProjectCheck {
+  return {
+    module: checked.module,
+    modules: checked.modules,
+    check: slimCheckResultForQueries(checked.check),
+  };
 }
 
 /**
@@ -822,6 +846,27 @@ function readProjectFile(
 }
 
 const projectFileTextCache = new Map<string, { mtimeMs: number; text: string }>();
+
+/** Where a path stands right now for the worker universe: the disk text the
+ * mtime-keyed cache holds (a hit re-reads nothing), or a validated absence. */
+function projectFileEntryFor(path: string): UniverseFile {
+  const read = readProjectFile(path);
+  return read !== undefined ? { kind: "disk", text: read.text, mtimeMs: read.mtimeMs } : { kind: "absent" };
+}
+
+/**
+ * The worker universe mirror's hostile-session valve. The per-dispatch drop
+ * pass is the real bound — every path no live document serves is dropped
+ * before anything posts, so the mirror holds only the current closures and
+ * a session moving between projects sheds each one it leaves. The valve
+ * exists for the one shape that passes the drop pass: a single import
+ * closure so large it exceeds the bound. Evicting it there costs a `need`
+ * round per walk that wants the path back (the attempts bound then falls
+ * back to the inline analysis) — the honest degradation for a session
+ * holding a thousand-file closure, the same shape as every other cap's
+ * pathological case.
+ */
+const WORKER_UNIVERSE_CAPACITY = 1024;
 
 /**
  * The sibling unit names a directory module's enumeration reads: the `.rho`
@@ -928,6 +973,20 @@ function snapshotEntryFor(
     return text !== undefined ? { bufferText: text } : { absent: true };
   }
   return { absent: true };
+}
+
+/**
+ * Whether the worker's mirror entry for a path is still the entry current
+ * reality produces: same kind, same mtime for a disk read, same text for an
+ * open buffer (the usual case is reference equality — both hold the cache's
+ * or the live layer's own string). An absent mirror entry never matches, so
+ * a path the thread has not seen posts.
+ */
+function sameUniverseEntry(mirror: UniverseFile | undefined, current: UniverseFile): boolean {
+  if (mirror === undefined || mirror.kind !== current.kind) return false;
+  if (current.kind === "absent") return true;
+  if (current.kind === "disk") return mirror.kind === "disk" && mirror.mtimeMs === current.mtimeMs;
+  return mirror.kind === "buffer" && mirror.text === current.text;
 }
 
 /**
@@ -1271,6 +1330,17 @@ export interface LspServerOptions {
 }
 
 export class LspServer {
+  /**
+   * The open documents' analyzed states, one graph per document. A graph is
+   * per ROOT by construction — the checker's merged program is the root
+   * file's own items plus its resolved import closure, and every query
+   * answers from that program — so two documents of one project hold two
+   * genuinely different graphs and cannot share one; the sharing this
+   * session does soundly is at the layers below the graph: the parsed
+   * modules' parse results (the per-thread supply) and, in worker mode, the
+   * served sources' text (see `servedSources`), each state otherwise cut to
+   * the query surface (`slimCheckResultForQueries`).
+   */
   private readonly documents = new Map<string, DocumentState>();
   /** Per-document analysis claim counter; see `analyzeAndPublish`. */
   private readonly analysisGenerations = new Map<string, number>();
@@ -1337,6 +1407,26 @@ export class LspServer {
   /** Jobs waiting for a free worker, in dispatch order. */
   private readonly jobQueue: AnalysisJobHandle[] = [];
   private workerRunning = false;
+  /**
+   * Worker mode: the server's mirror of the universe the worker thread
+   * holds across its jobs — one entry per posted file text. Each dispatch
+   * posts only the delta against this mirror (moved buffers, revalidated
+   * disk files, need-round fills) plus the paths to forget, so a keystroke
+   * never re-clones a whole project's text across the boundary. The mirror
+   * resets whenever the thread does: a fresh worker holds nothing.
+   */
+  private readonly workerUniverse = new Map<string, UniverseFile>();
+  /**
+   * Worker mode: the served-source intern table, keyed by path. Every
+   * document state arrives over the thread boundary carrying its own clone
+   * of every served file's text, so K open documents of one project hold K
+   * equal copies of the whole closure's sources. Revival routes each
+   * module's source through this table, so a path's text is retained once
+   * per session and a revival's private copy drops with it. Bounded like
+   * every session cache here (eviction by insertion order); an evicted
+   * path simply interns again on its next arrival.
+   */
+  private readonly servedSources = new Map<string, string>();
   /** Worker mode: the uri whose next job parks at its checkpoints. */
   private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
@@ -1371,6 +1461,20 @@ export class LspServer {
   private nextServerRequestId = 0;
   /** Outgoing request id -> the callback its response resolves. */
   private readonly pendingServerRequests = new Map<string | number, (result: unknown) => void>();
+  /**
+   * The inline path's parsed-module supply: the bounded cache of imported
+   * units' parse results the loader consults before it parses, for the
+   * server's whole life. The worker-analysis mode runs its own (the worker
+   * module holds one for the thread's life) — the two never share objects,
+   * and the loader validates every entry against the served text, so a unit
+   * whose file or buffer moved parses fresh exactly as before. The
+   * candidate-check memos below (references, rename) run their own
+   * `checkProject` calls through the compiler WITHOUT this supply: their
+   * cache law already elides the whole re-check, and a caller-side supply
+   * there would put entries for closures the analysis path also walks —
+   * harmless, but the memo is the lever those requests pull.
+   */
+  private readonly parsedModules = createParsedModuleCache();
 
   constructor(options: LspServerOptions) {
     this.sendNotification = options.sendNotification;
@@ -2248,6 +2352,10 @@ export class LspServer {
           snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
         }),
         onServe: () => {},
+        // The parsed-module supply: unchanged imports enter pre-parsed, moved
+        // ones parse fresh and refill — the loader validates each entry
+        // against the text it serves, so the snapshot law above is untouched.
+        parsedModules: this.parsedModules,
         // The inline run cannot be interrupted: nothing reenters the server
         // thread mid-analysis, so there is nothing to check.
         checkpoint: () => {},
@@ -2386,6 +2494,50 @@ export class LspServer {
     if (!job.dirs.has(rootDir)) job.dirs.set(rootDir, cachedDirListing(rootDir));
   }
 
+  /**
+   * The universe delta a dispatch posts. The live set — every path an open
+   * document's last check served (the closure the walk may read again) plus
+   * the job's own seeds — is revalidated against current reality (the open
+   * buffers' overlay first, then the disk by mtime) and diffed against the
+   * mirror of what the worker thread already holds: an unchanged entry
+   * posts nothing, a moved one posts once, and an entry no live document
+   * serves anymore posts as a drop, so the thread's map is always exactly
+   * the set this server revalidated. The capacity valve (see
+   * `WORKER_UNIVERSE_CAPACITY`) covers the one shape the drop pass cannot.
+   */
+  private universeDelta(job: AnalysisJobHandle): { updates: Map<string, UniverseFile>; drops: string[] } {
+    const updates = new Map<string, UniverseFile>();
+    const drops: string[] = [];
+    const live = new Set<string>(job.universe.keys());
+    for (const memo of this.analysisMemo.values()) {
+      for (const path of memo.snapshot.keys()) live.add(path);
+    }
+    for (const path of [...this.workerUniverse.keys()]) {
+      if (!live.has(path)) {
+        this.workerUniverse.delete(path);
+        drops.push(path);
+      }
+    }
+    const overlayRead = this.overlayReader();
+    for (const path of live) {
+      const overlay = overlayRead(path);
+      const entry: UniverseFile =
+        overlay !== undefined
+          ? { kind: "buffer", text: overlay }
+          : projectFileEntryFor(path);
+      if (sameUniverseEntry(this.workerUniverse.get(path), entry)) continue;
+      this.workerUniverse.set(path, entry);
+      updates.set(path, entry);
+    }
+    while (this.workerUniverse.size > WORKER_UNIVERSE_CAPACITY) {
+      const oldest = this.workerUniverse.keys().next();
+      if (oldest.done) break;
+      this.workerUniverse.delete(oldest.value);
+      drops.push(oldest.value);
+    }
+    return { updates, drops };
+  }
+
   /** Fill the paths a worker round reported missing: the overlay answers
    * open buffers, the disk cache answers files, and each filled file's
    * directory joins with its `.rho` siblings — rho imports are
@@ -2453,6 +2605,7 @@ export class LspServer {
     }
     const { worker, cells } = this.ensureWorker();
     this.buildUniverse(job);
+    const delta = this.universeDelta(job);
     const seq = this.workerThread!.nextSeq++;
     job.seq = seq;
     job.started = true;
@@ -2466,7 +2619,7 @@ export class LspServer {
       Atomics.store(cells, CELL_HOLD, seq);
       this.holdRequestedFor = undefined;
     }
-    worker.postMessage({ type: "run", seq, spec: job.spec, files: job.universe, dirs: job.dirs });
+    worker.postMessage({ type: "run", seq, spec: job.spec, updates: delta.updates, drops: delta.drops, dirs: job.dirs });
     this.armJobTimeout(job);
   }
 
@@ -2516,6 +2669,7 @@ export class LspServer {
     // different (undefined) thread and stays quiet.
     this.workerThread = undefined;
     this.workerJobs.clear();
+    this.workerUniverse.clear();
     this.workerRunning = false;
     void worker.worker.terminate();
     this.sendNotification("window/logMessage", {
@@ -2571,6 +2725,7 @@ export class LspServer {
         }
         this.fillUniverse(needJob, msg.files, msg.dirs);
         const { worker, cells } = this.ensureWorker();
+        const delta = this.universeDelta(needJob);
         const seq = this.workerThread!.nextSeq++;
         needJob.seq = seq;
         needJob.attempts += 1;
@@ -2580,7 +2735,8 @@ export class LspServer {
           type: "run",
           seq,
           spec: needJob.spec,
-          files: needJob.universe,
+          updates: delta.updates,
+          drops: delta.drops,
           dirs: needJob.dirs,
         });
         this.armJobTimeout(needJob);
@@ -2602,6 +2758,7 @@ export class LspServer {
           return;
         }
         const state = reviveAnalysisState(msg.state as AnalysisDoc);
+        this.internServedSources(okJob.uri, state);
         const importedPublished = (msg.importedGroups as ImportedGroup[]).map(groupPublish);
         if (msg.projectCheckThrew !== true) {
           // The memo records where every served file's text came from, per
@@ -2680,6 +2837,7 @@ export class LspServer {
     } satisfies LogMessageParams);
     this.workerThread = undefined;
     this.workerJobs.clear();
+    this.workerUniverse.clear();
     this.workerRunning = false;
     const affected = [...this.jobQueue, ...this.jobs.values()];
     this.jobQueue.length = 0;
@@ -2705,6 +2863,35 @@ export class LspServer {
   private scopesKeyFor(rootPath: string): string {
     const scopes = projectScopesFor(rootPath);
     return scopes.length > 0 ? JSON.stringify(scopes) : "";
+  }
+
+  /**
+   * Route a revived state's served texts through the session intern table
+   * (see `servedSources`): the document's own text reuses the live layer's
+   * string, each project module's source reuses the table's entry for its
+   * path. Value equality decides — a moved file's fresh clone misses and
+   * re-interns. The memo and the document store share this same state
+   * object, so one pass interns for both.
+   */
+  private internServedSources(uri: string, state: AnalysisDoc): void {
+    const live = this.liveDocuments.get(uri);
+    if (live !== undefined && live.text === state.text) {
+      state.text = live.text;
+    }
+    if (state.project === undefined) return;
+    for (const module of state.project.modules) {
+      const interned = this.servedSources.get(module.path);
+      if (interned !== undefined && interned === module.source) {
+        module.source = interned;
+        continue;
+      }
+      this.servedSources.set(module.path, module.source);
+    }
+    while (this.servedSources.size > WORKER_UNIVERSE_CAPACITY) {
+      const oldest = this.servedSources.keys().next();
+      if (oldest.done) break;
+      this.servedSources.delete(oldest.value);
+    }
   }
 
   /** Cancel a job through the shared cells: a running run dies at its next
@@ -2752,6 +2939,7 @@ export class LspServer {
     const { worker } = this.workerThread;
     this.workerThread = undefined;
     this.workerJobs.clear();
+    this.workerUniverse.clear();
     this.workerRunning = false;
     this.jobQueue.length = 0;
     for (const job of this.jobs.values()) {
@@ -3781,7 +3969,11 @@ export class LspServer {
    * already import, as completion candidates: the sibling tier first, then
    * the dependency roots in manifest order. Both tiers read through the
    * parsed-export cache (`cachedFileExports`), so typing never re-parses a
-   * file that has not changed on disk.
+   * file that has not changed on disk. The dependency tier routes through the
+   * pub-export name index (`autoImportIndexFor`), so a request pays the
+   * dependency tree's walk once per tree version instead of once per
+   * keystroke — the index enumerates the files, every surfaced name, kind
+   * and detail still comes from the routed file's current parse.
    */
   private autoImportCandidates(
     doc: DocumentState,
@@ -3824,20 +4016,46 @@ export class LspServer {
       const scopes = projectScopesFor(filePath);
       if (scopes !== null && scopes.length > 0) {
         const selfPath = resolvePath(filePath);
-        for (const dep of scopes[0]!.dependencies) {
-          walkRhoFiles(dep.root, (absolute) => {
-            const routed = importPathOf(
-              `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`,
-            );
-            if (alreadyImported.has(routed)) return;
-            if (resolvePath(absolute) === selfPath) return;
+        // The dependency tier, through the name index. The per-file checks
+        // and the candidate shape are the walk's own — only the enumeration
+        // moved from per-request to per-tree-version.
+        /** Rebuilds allowed within one request; a mid-request disk race must
+         * not loop, and one rebuild re-routes with every recorded mtime
+         * fresh, so two is already generous. */
+        let rebuilds = 0;
+        for (;;) {
+          const index = autoImportIndexFor(scopes[0]!.dependencies);
+          let stale = false;
+          const routed: number[] = [];
+          for (const [nameLower, indices] of index.byName) {
+            if (!nameLower.startsWith(lowerPrefix)) continue;
+            for (const at of indices) routed.push(at);
+          }
+          routed.sort((a, b) => a - b);
+          for (const at of routed) {
+            const file = index.files[at]!;
+            if (alreadyImported.has(file.routed)) continue;
+            if (resolvePath(file.absolute) === selfPath) continue;
             // A routed path that would also resolve as a local file is the
             // build's ambiguous case; the quick fix refuses it and so does
             // the completion.
-            if (existsSync(join(dir, `${routed}.rho`))) return;
-            const cached = cachedFileExports(absolute);
-            if (cached !== undefined) consider(absolute, routed, cached);
-          });
+            if (existsSync(join(dir, `${file.routed}.rho`))) continue;
+            const cached = cachedFileExports(file.absolute);
+            if (cached === undefined) continue;
+            // A routed file whose mtime moved since the index recorded it
+            // has been edited since the build: its current parse answers
+            // here, and a rebuild re-records its exports for the next
+            // request's routing.
+            const parsed = parsedFileCache.get(file.absolute);
+            if (parsed !== undefined && parsed.mtimeMs !== file.mtimeMs && rebuilds < 2) {
+              rebuilds += 1;
+              autoImportIndexRebuild(scopes[0]!.dependencies);
+              stale = true;
+              break;
+            }
+            consider(file.absolute, file.routed, cached);
+          }
+          if (!stale) break;
         }
       }
       return candidates;
@@ -4684,7 +4902,7 @@ export class LspServer {
     const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
     const overlayRead = this.overlayReader();
     const cached = this.candidateChecks.get(resolved);
-    let checked: ProjectCheck;
+    let checked: CandidateProjectCheck;
     if (
       cached !== undefined &&
       cached.text === read.text &&
@@ -4695,16 +4913,18 @@ export class LspServer {
     } else {
       const snapshot = new Map<string, SnapshotEntry>();
       try {
-        checked = checkProject(read.text, {
-          path: resolved,
-          resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
-            if (!fromCache && this.onProjectFileRead !== undefined) {
-              this.onProjectFileRead(path);
-            }
-            snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+        checked = candidateCheckOf(
+          checkProject(read.text, {
+            path: resolved,
+            resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
+              if (!fromCache && this.onProjectFileRead !== undefined) {
+                this.onProjectFileRead(path);
+              }
+              snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+            }),
+            ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
           }),
-          ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
-        });
+        );
       } catch {
         return undefined;
       }
@@ -4877,7 +5097,7 @@ export class LspServer {
       const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
       const overlayRead = this.overlayReader();
       const cached = this.candidateChecks.get(candidatePath);
-      let checked: ProjectCheck;
+      let checked: CandidateProjectCheck;
       if (
         cached !== undefined &&
         cached.text === read.text &&
@@ -4888,20 +5108,22 @@ export class LspServer {
       } else {
         const snapshot = new Map<string, SnapshotEntry>();
         try {
-          checked = checkProject(read.text, {
-            path: candidatePath,
-            resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
-              if (!fromCache && this.onProjectFileRead !== undefined) {
-                this.onProjectFileRead(path);
-              }
-              snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+          checked = candidateCheckOf(
+            checkProject(read.text, {
+              path: candidatePath,
+              resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
+                if (!fromCache && this.onProjectFileRead !== undefined) {
+                  this.onProjectFileRead(path);
+                }
+                snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+              }),
+              ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+              // The std/dependency unit names, matching the open-file check.
+              ...(scopes !== null && scopes.length > 0
+                ? { dependencyUnits: dependencyUnitsFor(scopes) }
+                : {}),
             }),
-            ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
-            // The std/dependency unit names, matching the open-file check.
-            ...(scopes !== null && scopes.length > 0
-              ? { dependencyUnits: dependencyUnitsFor(scopes) }
-              : {}),
-          });
+          );
         } catch {
           continue;
         }
@@ -5120,7 +5342,9 @@ export class LspServer {
         comments: [],
         module: checked.check.module,
         analysis: checked.check,
-        diagnostics: checked.diagnostics,
+        // The walk reads no diagnostics off this document; the checker's own
+        // list fills the field the AnalysisDoc shape requires.
+        diagnostics: checked.check.diagnostics,
         project: {
           modules: checked.modules,
           functions: checked.check.functions,
@@ -6174,6 +6398,138 @@ function listRhoFiles(dir: string): string[] {
   } catch {
     return [];
   }
+}
+
+// ---------------------------------------------------------------------------
+// The auto-import name index: the dependency tier's enumeration, built once
+// per dependency-tree version and consulted by prefix per completion request.
+// ---------------------------------------------------------------------------
+
+/** One dependency-routed unit the index holds, in walk order. */
+interface AutoImportIndexedFile {
+  absolute: string;
+  /** The routed import path the completion offers (`dep.name/…`). */
+  routed: string;
+  /** The file's own mtime when the index recorded it. */
+  mtimeMs: number;
+}
+
+/**
+ * The pub-export name index over a dependency tier. `dirs` is the version
+ * stamp: every walked directory's mtime at build time — a file added,
+ * removed or renamed moves its containing directory's mtime, so one
+ * statSync per known directory per request detects every structural change.
+ * A content-only edit moves only the file's mtime, which the request's
+ * routed-file check catches; the surfaced names, kinds and details always
+ * come from the routed file's current parse, so the index routes and the
+ * mtime-keyed parse cache answers.
+ */
+interface AutoImportIndex {
+  dirs: Map<string, number>;
+  files: AutoImportIndexedFile[];
+  /** Lowercased export name -> indices into `files`, ascending (walk order). */
+  byName: Map<string, number[]>;
+}
+
+/** The per-scope-set indexes; the key is the dependency table's identity. */
+const autoImportIndexes = new Map<string, AutoImportIndex>();
+
+/** The key one dependency table's index rides: names and roots in order. */
+function autoImportIndexKey(deps: readonly ProjectDependency[]): string {
+  return deps.map((dep) => `${dep.name}\u0000${dep.root}`).join("\u0001");
+}
+
+/**
+ * The index for a dependency table, built on first use and re-used until a
+ * stamp check or a routed-file edit says the tree moved. The walk mirrors
+ * `walkRhoFiles` exactly (readdir order, symlinks skipped, an unreadable
+ * directory contributes nothing), so the file order — and therefore the
+ * candidate order the prefix routes into — is the walk's own.
+ */
+function autoImportIndexFor(deps: readonly ProjectDependency[]): AutoImportIndex {
+  const key = autoImportIndexKey(deps);
+  const cached = autoImportIndexes.get(key);
+  if (cached !== undefined && autoImportIndexFresh(cached)) return cached;
+  const index = autoImportIndexBuild(deps);
+  if (autoImportIndexes.size >= 8) {
+    // Bound the table the same way the parse cache bounds itself: the oldest
+    // scope set drops when a workspace keeps opening fresh ones.
+    const oldest = autoImportIndexes.keys().next();
+    if (!oldest.done) autoImportIndexes.delete(oldest.value);
+  }
+  autoImportIndexes.set(key, index);
+  return index;
+}
+
+/** Discard a scope set's index outright: the caller re-routes mid-request. */
+function autoImportIndexRebuild(deps: readonly ProjectDependency[]): void {
+  autoImportIndexes.set(autoImportIndexKey(deps), autoImportIndexBuild(deps));
+}
+
+/** True when every walked directory's mtime still reads as recorded. */
+function autoImportIndexFresh(index: AutoImportIndex): boolean {
+  for (const [dir, mtimeMs] of index.dirs) {
+    let now: number;
+    try {
+      now = statSync(dir).mtimeMs;
+    } catch {
+      return false;
+    }
+    if (now !== mtimeMs) return false;
+  }
+  return true;
+}
+
+/** Build the index over one dependency table, roots walked in manifest order. */
+function autoImportIndexBuild(deps: readonly ProjectDependency[]): AutoImportIndex {
+  const dirs = new Map<string, number>();
+  const files: AutoImportIndexedFile[] = [];
+  const byName = new Map<string, number[]>();
+  const walk = (dep: ProjectDependency, dir: string): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    try {
+      dirs.set(dir, statSync(dir).mtimeMs);
+    } catch {
+      // An unreadable directory cannot be stamped; its files were not read
+      // either, and the next request's walk skips it again.
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isFile()) {
+        if (!entry.name.endsWith(".rho")) continue;
+        const absolute = join(dir, entry.name);
+        let mtimeMs: number;
+        try {
+          mtimeMs = statSync(absolute).mtimeMs;
+        } catch {
+          continue;
+        }
+        files.push({
+          absolute,
+          routed: importPathOf(`${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`),
+          mtimeMs,
+        });
+        const parsed = cachedFileExports(absolute);
+        if (parsed === undefined) continue;
+        const at = files.length - 1;
+        for (const exp of parsed.exports) {
+          const key = exp.name.toLowerCase();
+          const indices = byName.get(key);
+          if (indices === undefined) byName.set(key, [at]);
+          else indices.push(at);
+        }
+      } else if (entry.isDirectory()) {
+        walk(dep, join(dir, entry.name));
+      }
+    }
+  };
+  for (const dep of deps) walk(dep, dep.root);
+  return { dirs, files, byName };
 }
 
 /**

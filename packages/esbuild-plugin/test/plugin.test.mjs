@@ -278,7 +278,19 @@ describe("@play-rho/esbuild-plugin", () => {
     }
   });
 
-  it("simd: false rejects every SIMD call at its site with E0213", async () => {
+  it("the removed simd option is refused with the cure named", () => {
+    assert.throws(
+      () => rhoEsbuildPlugin({ simd: false }),
+      /unknown rhoEsbuildPlugin option 'simd' — removed: it was the deprecated spelling of 'features'/,
+    );
+    assert.throws(
+      () => rhoEsbuildPlugin({ simd: true }),
+      /simd: false is features: \[\], simd: true is features: \["simd"\]/,
+      "the refusal spells both mappings of the old value",
+    );
+  });
+
+  it("features: [] rejects every SIMD call at its site with E0213; the listed tier compiles", async () => {
     const out = outDir("simd");
     try {
       const dir = join(out, "src");
@@ -299,7 +311,7 @@ describe("@play-rho/esbuild-plugin", () => {
       };
       // Off: the surface's calls are compile-time refusals.
       await assert.rejects(
-        esbuild.build({ ...common, plugins: [rhoEsbuildPlugin({ simd: false })] }),
+        esbuild.build({ ...common, plugins: [rhoEsbuildPlugin({ features: [] })] }),
         (err) => {
           const text = err.errors.map((e) => e.text).join("\n");
           assert.match(text, /E0213/);
@@ -308,7 +320,7 @@ describe("@play-rho/esbuild-plugin", () => {
       );
       // On (explicit): the same module compiles and runs.
       const outfile = join(out, "on.js");
-      await esbuild.build({ ...common, outfile, plugins: [rhoEsbuildPlugin({ simd: true })] });
+      await esbuild.build({ ...common, outfile, plugins: [rhoEsbuildPlugin({ features: ["simd"] })] });
       const run = spawnSync(process.execPath, [outfile], { encoding: "utf8" });
       assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
       assert.equal(run.stdout, "simd ok\n");

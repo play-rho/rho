@@ -1267,6 +1267,47 @@ describe("checker: builtin call signatures are pinned", () => {
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
   });
 
+  // The loader's precedence: the reserved import answers before any
+  // dependency lookup, so a declared route named `core` serves `core/other`
+  // while its own raw.rho is never consulted — the reserved spelling binds
+  // the intrinsics, and no route can stand in for them.
+  it("the reserved import precedes the dependency lookup: a declared 'core' route cannot serve core/raw", () => {
+    const asked: string[] = [];
+    const project = compileProject(
+      [
+        'import "core/raw" as raw;',
+        'import "core/other" as other;',
+        "fn main() -> i32 {",
+        "  raw.store32(1088, 7);",
+        '  if (other.mark() != "route" || raw.load32(1088) != 7) {',
+        "    return 1;",
+        "  }",
+        "  0",
+        "}",
+      ].join("\n"),
+      {
+        path: "/proj/src/main.rho",
+        resolve: (p) => {
+          asked.push(p);
+          if (p === "/proj/vendor/core/raw.rho") return 'pub fn mark() -> string { return "decoy"; }';
+          if (p === "/proj/vendor/core/other.rho") return 'pub fn mark() -> string { return "route"; }';
+          return null;
+        },
+        scopes: [{ dir: "/proj", dependencies: [{ name: "core", root: "/proj/vendor/core" }] }],
+      },
+    );
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    assert.equal(
+      asked.includes("/proj/vendor/core/raw.rho"),
+      false,
+      `the route's raw.rho was never consulted: ${JSON.stringify(asked)}`,
+    );
+    assert.ok(
+      asked.includes("/proj/vendor/core/other.rho"),
+      `core/other answered through the route: ${JSON.stringify(asked)}`,
+    );
+  });
+
   // The public primitives' own arity contracts, callable bare anywhere:
   // the reader, the atomic operations and the statistics' readers.
   const publicArity: [string, number, string][] = [

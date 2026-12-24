@@ -835,6 +835,28 @@ export class Checker {
    */
   genericImpls = new Map<string, GenericImplEntry[]>();
   /**
+   * The resolved most-specific-first match lists of `genericImpls`, keyed by
+   * the base name and the canonical argument spellings (`typeName` per type
+   * position, `constArgText` per const position — the same canonical key the
+   * instantiation interned the instance under, so equal keys imply the
+   * `typesEqual` answers too). The impl tables freeze after collection,
+   * before any body check, so one filter+sort per distinct (base, arguments)
+   * serves every call site and instance materialization that reads it;
+   * entries die with the checker like every other cache here.
+   */
+  genericImplMatchCache = new Map<string, GenericImplEntry[]>();
+  /**
+   * The resolved generic-method templates of `findMethodTemplate`, keyed by
+   * the instance's canonical name (the interned instantiation key) and the
+   * method name; `null` records a template-less answer. The template is a
+   * pure function of the frozen impl/ext tables and the interned instance,
+   * so one resolution per (instance, method) serves every call site; an
+   * answer that emitted a diagnostic (the equally-specific ambiguity) is
+   * never stored, so every call site still re-runs and re-reports it.
+   * Entries die with the checker.
+   */
+  methodTemplateCache = new Map<string, MethodTemplate | null>();
+  /**
    * Type-parameter bindings of the generic body currently being resolved
    * (`T` -> concrete type). Undefined outside generic instantiation contexts.
    */

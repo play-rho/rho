@@ -71,7 +71,7 @@
  * it generates is browser-safe.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { compileProject, FunctionReuseCache } from "@play-rho/compiler";
@@ -140,22 +140,15 @@ export interface RhoEsbuildPluginOptions {
    */
   debug?: boolean | "full";
   /**
-   * The wasm feature tiers the build declares, spelled exactly — the
-   * generalization of the old `simd` option. The list is handed to the
-   * compiler as `build.features`: omitting `"simd"` rejects every SIMD call
-   * at its site with a pointed E0213 diagnostic. Unknown names are a build
-   * error naming the known set (`WASM_FEATURES`). Unlike the vite plugin
-   * there is no browserslist reading here: absent, the manifest's
-   * `[build] features` (or the compiler's default) applies — features never
-   * vary by mode.
+   * The wasm feature tiers the build declares, spelled exactly. The list is
+   * handed to the compiler as `build.features`: omitting `"simd"` rejects
+   * every SIMD call at its site with a pointed E0213 diagnostic. Unknown
+   * names are a build error naming the known set (`WASM_FEATURES`). Unlike
+   * the vite plugin there is no browserslist reading here: absent, the
+   * manifest's `[build] features` (or the compiler's default) applies —
+   * features never vary by mode.
    */
   features?: string[];
-  /**
-   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
-   * `features` instead (`simd: false` is `features: []`, `simd: true` is
-   * `features: ["simd"]`). When both options appear, `features` wins.
-   */
-  simd?: boolean;
   /**
    * Overrides the manifest's `[link]` table (the separate-wasm linking the
    * table spells). Validated here, carried for the linking the manifest
@@ -190,7 +183,7 @@ export interface RhoEsbuildPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "features", "simd", "link", "define", "strict"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "features", "link", "define", "strict"];
 
 /**
  * A `.rho` failed to compile, or the build configuration refused it;
@@ -219,8 +212,21 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
     throw new Error(`rhoEsbuildPlugin options must be an object, found ${typeof options}`);
   }
   // Unknown keys are refused by name; the removed spellings are refused
-  // with their cure named (the `stdRoot` spelling is refused).
+  // with their cure named: the `stdRoot` spelling, and `simd` (the
+  // features option is its replacement).
   for (const key of Object.keys(options)) {
+    if (key === "stdRoot") {
+      throw new Error(
+        "unknown rhoEsbuildPlugin option 'stdRoot' — removed: std is a dependency declared in rho.toml " +
+          "(`std = { package = \"@play-rho/std\", version = \"^0.1.0\" }`, or a path dependency); declare it there",
+      );
+    }
+    if (key === "simd") {
+      throw new Error(
+        "unknown rhoEsbuildPlugin option 'simd' — removed: it was the deprecated spelling of 'features'; " +
+          'pass rhoEsbuildPlugin({ features }) instead (simd: false is features: [], simd: true is features: ["simd"])',
+      );
+    }
     if (!KNOWN_KEYS.includes(key)) {
       throw new Error(`unknown rhoEsbuildPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);
     }
@@ -364,7 +370,6 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             ...(options.debug !== undefined ? { debug: options.debug } : {}),
             alwaysLogDecision: true,
             ...(options.features !== undefined ? { features: options.features } : {}),
-            ...(options.simd !== undefined ? { simd: options.simd } : {}),
             ...(options.strict !== undefined ? { strict: options.strict } : {}),
             ...(options.define !== undefined ? { define: options.define } : {}),
           });
@@ -405,8 +410,15 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
               const disk = rhoDiskResolver();
               const project = compileProject(source, {
                 path: file,
-                // One incremental-lowering cache per entry file (see reuseCaches).
+                // One incremental-lowering cache per entry file (see
+                // reuseCaches). A cache whose entry file is gone — renamed,
+                // deleted, or its watch session ended — records lowering
+                // state no build will reach again: it drops here, one
+                // existence check per held cache.
                 reuse: (() => {
+                  for (const held of reuseCaches.keys()) {
+                    if (held !== file && !existsSync(held)) reuseCaches.delete(held);
+                  }
                   let cache = reuseCaches.get(file);
                   if (cache === undefined) {
                     cache = new FunctionReuseCache();

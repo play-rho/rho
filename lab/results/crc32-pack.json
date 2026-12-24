@@ -1,0 +1,30 @@
+{
+  "record": "crc32-pack — the pack writer's CRC-32 moves from the per-byte bit loop to a 256-entry lookup table built once at module init",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro (12 cores)",
+    "os": "darwin arm64",
+    "load_1m_start": 121.44873046875
+  },
+  "method": "identity first (byte-identical archives across the corpus and the shipped artifact, IEEE known vectors), then interleaved pairs: the unit leg times same-process createZip over the multi-MB corpus in one process, the pack leg times whole 'rho package' spawns over a generated 4096 KiB-source project; 30 unit rounds and 10 pack rounds, min the floor, the median beside it. The session's load rides the machine block: this lane ran amid sustained parallel agent work, so every absolute wall is provisional and the interleaved ratio is the verdict",
+  "payload_bytes": 4194304,
+  "unit_ms": {
+    "before_min": 739.0049999999974,
+    "after_min": 35.669042000001355,
+    "before_median": 1069.5486255000014,
+    "after_median": 144.28958349999448,
+    "ratio_min": 0.04826630672323121
+  },
+  "pack_ms": {
+    "before_min": 718.9575830000103,
+    "after_min": 644.3645830000023,
+    "before_median": 1168.7680829999954,
+    "after_median": 878.4981254999948,
+    "ratio_min": 0.8962483993996528
+  },
+  "verdict": {
+    "shape": "the CRC-32 table entries are the bit loop's own recurrence, so the checksum is unchanged by construction — the identity leg holds the corpus archive and the shipped artifact's re-zip byte-identical across the sides, with the IEEE known vectors reading out of the new archive",
+    "walls": "the table read the corpus archive 739.0 -> 35.7 ms at the min of 30 interleaved rounds (20.7x); the whole 'rho package' spawn read 719 -> 644 ms at the min of 10 interleaved pairs — the spawn carries the compiler pipeline load and the compile, so its delta is the checksum's share of a whole-command wall and the unit leg is the lever's own measure"
+  },
+  "load_1m_end": 121.44873046875
+}

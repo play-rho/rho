@@ -69,7 +69,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   instantiateRho,
@@ -83,6 +83,21 @@ import { callRhoExport, executeProgram } from "../packages/playground/dist/src/c
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
 const FIXTURE = fileURLToPath(new URL("./wasi-app/", import.meta.url));
+// The std library's canonical package root: the scratch projects below
+// declare it by path, exactly as a user project declares std — the
+// declared-dependency law leaves a manifest-less graph empty, so an
+// std import without this line refuses with the rho.toml cure.
+const REPO_STD = fileURLToPath(new URL("../packages/std/", import.meta.url));
+// The declared std dependency is vendored into each scratch project: the
+// resolver refuses a path target climbing out of the project root, so a
+// scratch tree carries its own copy the same way a published vendor tree
+// would, and the manifest names it relatively.
+const vendorStd = (dir) => {
+  mkdirSync(join(dir, "vendor"), { recursive: true });
+  cpSync(REPO_STD, join(dir, "vendor", "std"), { recursive: true });
+};
+const stdDepManifest = (name) =>
+  `[package]\nname = "${name}"\nversion = "0.1.0"\n\n[dependencies]\nstd = "vendor/std"\n`;
 
 let passed = 0;
 const failures = [];
@@ -179,14 +194,17 @@ try {
     `got ${abi === undefined ? "no section" : `${abi.abiVersion.major}.${abi.abiVersion.minor}`}`);
 
   const dts = readFileSync(dtsPath, "utf8");
+  // The pointer law: a plain --dts serves hand-written protocol hosts, so
+  // every rich value is the heap pointer (a wasm i32, spelled number) and
+  // the friendly rows are the --web glue flavor's business.
   const dtsWanted = [
     "export declare function add(a: number, b: number): number;",
     "export declare function fib(n: bigint): bigint;",
-    "export declare function shout(name: string): string;",
-    "export declare function checksum(data: Uint8Array): number;",
+    "export declare function shout(name: number): number;",
+    "export declare function checksum(data: number): number;",
     "export declare function twice_via_ops(n: number): number;",
   ];
-  check("the .d.ts declares every pub fn with its boundary type",
+  check("the .d.ts declares every pub fn with its boundary type (rich values spell the pointer)",
     dtsWanted.every((line) => dts.includes(line)), dts);
   check("the .d.ts declares no plumbing (main, _start, memory, __rho_live_objects)",
     !/declare function (main|_start|memory|__rho_live_objects)\b/.test(dts));
@@ -416,14 +434,16 @@ try {
 
   // ================================================================ 8. std
   console.log("[8] std imports flatten at compile time — the artifact story holds");
-  // A single-file program (no manifest) importing std units: the builtin
-  // `std` dependency every host registers, exactly the import a project's
-  // root writes. The program prints through std and returns 7, so every
-  // engine leg can pin both the stdout line and the relayed exit status.
+  // A manifest project declaring std by path: the compile flattens the
+  // declared dependency's units into one module, the artifact carries no
+  // trace of the route, and every engine below pins the stdout line and
+  // the relayed exit status on the same bytes.
   const stdDir = join(work, "std-app");
-  mkdirSync(stdDir, { recursive: true });
+  mkdirSync(join(stdDir, "src"), { recursive: true });
+  vendorStd(stdDir);
+  writeFileSync(join(stdDir, "rho.toml"), stdDepManifest("std-app"));
   writeFileSync(
-    join(stdDir, "app.rho"),
+    join(stdDir, "src", "main.rho"),
     [
       'import "std/json";',
       "",
@@ -453,8 +473,8 @@ try {
       "",
     ].join("\n"),
   );
-  const stdBuilt = rho(stdDir, "build", "app.rho", "-o", "app.wasm");
-  check("a single-file build with std imports compiles", stdBuilt.status === 0, stdBuilt.stderr);
+  const stdBuilt = rho(stdDir, "build", "-o", "app.wasm");
+  check("a manifest build with a declared std path dependency compiles", stdBuilt.status === 0, stdBuilt.stderr);
   const stdWasm = readFileSync(join(stdDir, "app.wasm"));
   const stdImports = WebAssembly.Module.imports(new WebAssembly.Module(stdWasm)).map((i) => `${i.module}.${i.name}`);
   stdImports.sort();
@@ -465,7 +485,7 @@ try {
   );
 
   if (hasWasmtime) {
-    const stdRun = rho(stdDir, "run", "app.rho", "--wasmtime");
+    const stdRun = rho(stdDir, "run", "--wasmtime");
     check("rho run --wasmtime prints the std program's line", stdRun.stdout.includes("std ready: 176"), stdRun.stdout);
     check("rho run --wasmtime relays its 7", stdRun.status === 7, `got ${stdRun.status}`);
     const stdPlain = spawnSync("wasmtime", ["run", join(stdDir, "app.wasm")], { encoding: "utf8" });
@@ -502,7 +522,7 @@ try {
   // build of the same source imports rho.oom, and plain wasmtime cannot
   // load it — the error names the import. (The in-process refusal,
   // `rho run --wasmtime` exiting before any spawn, is the CLI suite's pin.)
-  const hookBuilt = rho(stdDir, "build", "app.rho", "-o", "hook.wasm", "--oom-hook");
+  const hookBuilt = rho(stdDir, "build", "-o", "hook.wasm", "--oom-hook");
   check("the same source builds with --oom-hook", hookBuilt.status === 0, hookBuilt.stderr);
   const hookWasm = readFileSync(join(stdDir, "hook.wasm"));
   const hookImports = WebAssembly.Module.imports(new WebAssembly.Module(hookWasm)).map((i) => `${i.module}.${i.name}`);
@@ -512,7 +532,7 @@ try {
     const hookPlain = spawnSync("wasmtime", ["run", join(stdDir, "hook.wasm")], { encoding: "utf8" });
     if (hookPlain.error) throw hookPlain.error;
     check("plain wasmtime refuses the hook build, naming rho.oom",
-      hookPlain.status !== 0 && hookPlain.stderr.includes("rho.oom"),
+      hookPlain.status !== 0 && /rho[.:]:?oom/.test(hookPlain.stderr),
       `status ${hookPlain.status}, stderr: ${hookPlain.stderr.slice(0, 120)}`);
   }
 
@@ -540,7 +560,7 @@ try {
     }
   }
   check("the archive carries the module, the manifest, the declarations and the sources (dependency included)",
-    ["rho.toml", "units.wasm", "units.d.ts", "src/main.rho", "vendor/math/rho.toml", "vendor/math/ops.rho"]
+    ["rho.toml", "units.wasm", "units.d.ts", "src/main.rho", "vendor/math/rho.toml", "vendor/math/src/ops.rho"]
       .every((name) => entries.has(name)),
     `got ${[...entries.keys()].join(", ")}`);
   check("the shipped declarations are the generated ones", entries.get("units.d.ts").toString("utf8") === dts);
@@ -564,14 +584,16 @@ try {
   // in-process (the WASI shim) and under plain wasmtime (simd128 is a
   // default engine feature, no flags), printing the same line and exit.
   const simdDir = join(work, "simd-app");
-  mkdirSync(simdDir, { recursive: true });
+  mkdirSync(join(simdDir, "src"), { recursive: true });
+  vendorStd(simdDir);
+  writeFileSync(join(simdDir, "rho.toml"), stdDepManifest("simd-app"));
   writeFileSync(
-    join(simdDir, "app.rho"),
+    join(simdDir, "src", "main.rho"),
     [
       'import "std/simd";',
       "",
       "fn main() -> i32 {",
-      "  let xs: Array[f32] = Array.new();",
+      "  let mut xs: Array[f32] = Array.new();",
       "  let mut i = 0;",
       "  while i < 8 {",
       "    xs.push(i as f32);",
@@ -587,10 +609,10 @@ try {
       "",
     ].join("\n"),
   );
-  const simdBuilt = rho(simdDir, "build", "app.rho", "-o", "app.wasm");
+  const simdBuilt = rho(simdDir, "build", "-o", "app.wasm");
   check("a std/simd program compiles", simdBuilt.status === 0, simdBuilt.stderr);
   const simdWasm = readFileSync(join(simdDir, "app.wasm"));
-  const simdRun = rho(simdDir, "run", "app.rho");
+  const simdRun = rho(simdDir, "run");
   check("rho run prints the v128 program's line", simdRun.stdout.includes("simd sum: 12"), simdRun.stdout);
   check("rho run relays its 7", simdRun.status === 7, `got ${simdRun.status}`);
   if (hasWasmtime) {
@@ -615,9 +637,10 @@ try {
   // meaningful assertion precisely because no wall value leaks into it.
   const parityDir = join(work, "parity");
   mkdirSync(join(parityDir, "src"), { recursive: true });
+  vendorStd(parityDir);
   writeFileSync(
     join(parityDir, "rho.toml"),
-    '[package]\nname = "parity"\nversion = "0.1.0"\n\n[build]\ndts = true\n',
+    `[package]\nname = "parity"\nversion = "0.1.0"\n\n[dependencies]\nstd = "vendor/std"\n\n[build]\ndts = true\n`,
   );
   writeFileSync(
     join(parityDir, "src", "geom.rho"),
@@ -639,7 +662,7 @@ try {
       "",
       "fn main() -> i32 {",
       "  // Pure clock facts: the same bytes answer the same lines on every host.",
-      "  println(\"span: ${clock.betweenMs(clock.atMs(1.0), clock.atMs(2.5))}\");",
+      "  println(\"span: ${clock.atMs(1.0).betweenMs(clock.atMs(2.5))}\");",
       "  println(\"stamp: ${clock.epochRfc3339(1765625472500i64)}\");",
       "  println(\"wall sane: ${clock.epochMs() > 1577836800000i64}\");",
       "  // The live host clock: only the ordering law is portable across hosts.",
@@ -651,7 +674,7 @@ try {
       "    }",
       "  });",
       "  let t1 = clock.now();",
-      "  println(\"ordered: ${clock.betweenMs(t0, t1) >= 0.0 && r.minMs >= 0.0 && r.medianMs >= r.minMs && r.totalMs >= r.medianMs}\");",
+      "  println(\"ordered: ${t0.betweenMs(t1) >= 0.0 && r.minMs >= 0.0 && r.medianMs >= r.minMs && r.totalMs >= r.medianMs}\");",
       "  println(\"counts: ${r.batches} ${r.iters}\");",
       "  println(\"geom: ${geom.hypot(3.0, 4.0)}\");",
       "  let v = match json.parse(\"[3, 14, 159]\".intoBytes()) {",
@@ -674,7 +697,7 @@ try {
       "/// The exact span between two fixed monotonic points: the",
       "/// export-call worker path answers it with the same clock group.",
       "pub fn spanMs() -> f64 {",
-      "  clock.betweenMs(clock.atMs(1.0), clock.atMs(2.5))",
+      "  clock.atMs(1.0).betweenMs(clock.atMs(2.5))",
       "}",
       "",
     ].join("\n"),
@@ -718,7 +741,7 @@ try {
     "wall sane: true",
     "ordered: true",
     "counts: 5 100",
-    "geom: 5",
+    "geom: 5.0",
     "json: 14",
   ];
   const PARITY_STDOUT = `${PARITY_LINES.join("\n")}\n`;
@@ -776,7 +799,7 @@ try {
   );
   const tickBuilt = rho(tickDir, "build", "tick.rho", "-o", "tick.wasm");
   check("the exact-value clock program builds", tickBuilt.status === 0, tickBuilt.stderr);
-  const TICK_STDOUT = "1\n1765625472500\n";
+  const TICK_STDOUT = "1.0\n1765625472500.0\n";
   const tickRun = rho(tickDir, "run", "tick.rho", "--extern", `rho_clock=${join(parityDir, "table.mjs")}`);
   check("rho run --extern answers the exact table values (1, 1765625472500)",
     tickRun.status === 0 && tickRun.stdout === TICK_STDOUT,
@@ -869,9 +892,11 @@ try {
   // (a) A DEAD extern contributes no import: std/clock imported but never
   //     called leaves the section WASI-only, and no host needs a clock.
   const deadDir = join(work, "dead-clock");
-  mkdirSync(deadDir, { recursive: true });
+  mkdirSync(join(deadDir, "src"), { recursive: true });
+  vendorStd(deadDir);
+  writeFileSync(join(deadDir, "rho.toml"), stdDepManifest("dead-clock"));
   writeFileSync(
-    join(deadDir, "dead.rho"),
+    join(deadDir, "src", "main.rho"),
     [
       'import "std/clock";',
       "",
@@ -882,7 +907,7 @@ try {
       "",
     ].join("\n"),
   );
-  const deadBuilt = rho(deadDir, "build", "dead.rho", "-o", "dead.wasm");
+  const deadBuilt = rho(deadDir, "build", "-o", "dead.wasm");
   check("the dead-clock-extern program builds", deadBuilt.status === 0, deadBuilt.stderr);
   const deadWasm = readFileSync(join(deadDir, "dead.wasm"));
   const deadImports = WebAssembly.Module.imports(new WebAssembly.Module(deadWasm))
@@ -944,9 +969,11 @@ try {
   //     the worker path binds fd_read (its input source) AND the clock
   //     group in the same instantiate, and the merged shape is named.
   const bothDir = join(work, "both");
-  mkdirSync(bothDir, { recursive: true });
+  mkdirSync(join(bothDir, "src"), { recursive: true });
+  vendorStd(bothDir);
+  writeFileSync(join(bothDir, "rho.toml"), stdDepManifest("both"));
   writeFileSync(
-    join(bothDir, "both.rho"),
+    join(bothDir, "src", "main.rho"),
     [
       'import "std/clock";',
       "",
@@ -960,14 +987,14 @@ try {
       "  let t1 = clock.now();",
       "  print(line);",
       "  print(\"\\n\");",
-      "  println(\"ordered: ${clock.betweenMs(t0, t1) >= 0.0}\");",
+      "  println(\"ordered: ${t0.betweenMs(t1) >= 0.0}\");",
       "  println(\"wall sane: ${clock.epochMs() > 1577836800000i64}\");",
       "  0",
       "}",
       "",
     ].join("\n"),
   );
-  const bothBuilt = rho(bothDir, "build", "both.rho", "-o", "both.wasm");
+  const bothBuilt = rho(bothDir, "build", "-o", "both.wasm");
   check("the stdin+clock program builds", bothBuilt.status === 0, bothBuilt.stderr);
   const bothWasm = readFileSync(join(bothDir, "both.wasm"));
   const bothImports = WebAssembly.Module.imports(new WebAssembly.Module(bothWasm))

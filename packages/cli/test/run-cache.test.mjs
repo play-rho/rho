@@ -12,14 +12,18 @@
  * a warm run says served, a cold one says compiled — a manifest or
  * std-source edit recompiles under its moved key, and a `--report` run
  * never touches the cache: the instrumented build is the report's own
- * product, and a recorded entry survives it untouched. Each run starts the
- * built CLI as a new process, exactly the way a user does.
+ * product, and a recorded entry survives it untouched. The directory's
+ * prune law rides the same runs: a write past the bound prunes the
+ * oldest-first prefix end — entry groups whole, the live one exempt,
+ * unlink errors swallowed — under the 128-entry and 256 MiB budgets.
+ * Each run starts the built CLI as a new process, exactly the way a user
+ * does.
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,6 +79,49 @@ function cacheEntries(dir) {
   return readdirSync(cache)
     .filter((f) => f.endsWith(".json"))
     .map((f) => JSON.parse(readFileSync(join(cache, f), "utf8")));
+}
+
+/**
+ * The cache directory's regular files ending with `suffix` (directories
+ * named like files — the unlink-error pin plants one — do not count).
+ */
+function cacheFiles(cache, suffix) {
+  return readdirSync(cache).filter((f) => {
+    if (!f.endsWith(suffix)) return false;
+    try {
+      return statSync(join(cache, f)).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** One stale entry group the prune can order by mtime: a tiny .json/.wasm pair. */
+function fakeEntry(cache, key, mtime) {
+  for (const suffix of [".json", ".wasm"]) {
+    const file = join(cache, `${key}${suffix}`);
+    writeFileSync(file, Buffer.alloc(64));
+    utimesSync(file, mtime, mtime);
+  }
+}
+
+/**
+ * A stale entry whose .wasm reports `size` bytes without writing them: one
+ * byte at the last offset, the hole left to the filesystem. The prune reads
+ * stat sizes, so the byte budget sees the logical size.
+ */
+function fakeHeavyEntry(cache, key, mtime, size) {
+  const json = join(cache, `${key}.json`);
+  writeFileSync(json, Buffer.alloc(64));
+  utimesSync(json, mtime, mtime);
+  const wasm = join(cache, `${key}.wasm`);
+  const fd = openSync(wasm, "w");
+  try {
+    writeSync(fd, Buffer.from([0]), 0, 1, size - 1);
+  } finally {
+    closeSync(fd);
+  }
+  utimesSync(wasm, mtime, mtime);
 }
 
 describe("rho run rides the shared compile cache", { skip: loadSkip }, () => {
@@ -669,6 +716,251 @@ describe("the run's cache laws observed directly: the verbose hit line, the mani
       assert.equal(back.status, 0, back.stderr);
       assert.equal(back.stdout, "42\n");
       assert.match(back.stderr, /verbose: served the project's compile from the cache in \d+ ms/, "the recorded entry survived the report run and still answers");
+    });
+  });
+});
+
+describe("the hit path's stat fast path", { skip: loadSkip }, () => {
+  it("a metadata-only touch still hits the cache: the moved stat falls to the content hash, which revalidates", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(cold.stdout, "42\n");
+      // Move the closure file's timestamps without touching its bytes: the
+      // recorded (mtimeMs, size, ctimeMs) no longer matches, so the fast
+      // path refuses — but the content hash the refusal falls to still
+      // validates, and the entry answers. A touched file costs a read and
+      // a hash, never a recompile.
+      const lib = join(project, "src", "lib.rho");
+      const before = statSync(lib);
+      const shifted = new Date(before.mtimeMs - 5000);
+      utimesSync(lib, shifted, shifted);
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n", "the untouched content revalidated and the entry answered");
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+    });
+  });
+
+  it("a same-size edit under a restored mtime never serves stale: the ctime leg refuses the reproduced pair", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const lib = join(project, "src", "lib.rho");
+      // Quantize the file's timestamps to whole milliseconds BEFORE the
+      // priming run, so the entry's recorded mtimeMs is exactly
+      // reproducible through the ms-granularity restore APIs — the shape
+      // tar extraction, rsync -a and other mtime-preserving writers
+      // produce. This is the strongest form of the attack the ctime leg
+      // exists for: content changed, size equal, mtime restored exactly.
+      const quantized = new Date(Math.floor((Date.now() - 60000) / 5) * 5);
+      utimesSync(lib, quantized, quantized);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(cold.stdout, "42\n");
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n");
+      // Rewrite the content at the same byte size and restore the recorded
+      // mtime exactly. mtime and size now both match the recorded pair;
+      // only the kernel-maintained ctime moved, and it is what the fast
+      // path must trip on into the content hash, which misses.
+      const before = statSync(lib);
+      writeFileSync(lib, LIB.replace("n * 2", "n * 3"));
+      utimesSync(lib, before.atime, before.mtime);
+      const after = statSync(lib);
+      assert.equal(after.mtimeMs, before.mtimeMs, "precondition: the mtime was restored exactly");
+      assert.equal(after.size, before.size, "precondition: the edit kept the byte size");
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "63\n", "the forged (mtime, size) pair did not serve the pre-edit bytes");
+    });
+  });
+
+  it("the fast-path identity is the full recorded tuple: a matching tuple serves with no content check, an incomplete one falls to the hash", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const first = rhoIn(project, "run");
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(first.stdout, "42\n");
+      const cacheFile = readdirSync(join(project, ".rho-cache")).find((f) => f.endsWith(".json"));
+      const entryPath = join(project, ".rho-cache", cacheFile);
+      const lib = join(project, "src", "lib.rho");
+      const forgedEntry = (statPatch) => {
+        const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+        for (const unit of entry.units) {
+          if (typeof unit.path === "string" && unit.path.endsWith("lib.rho")) unit.stat = statPatch;
+        }
+        writeFileSync(entryPath, JSON.stringify(entry));
+      };
+      // The boundary shape, pinned as readHit's law names it: a tuple that
+      // matches the file's fresh stat serves the entry with no content
+      // check — here the lib unit's content changed and the entry's
+      // recorded tuple was set to the file's new (mtimeMs, size, ctimeMs),
+      // so identity holds and the pre-edit bytes answer. This is the
+      // no-rehash pin: a lookup that hashed anyway would catch the edit
+      // and answer the edited program instead.
+      writeFileSync(lib, LIB.replace("n * 2", "n * 3"));
+      const st = statSync(lib);
+      forgedEntry({ m: st.mtimeMs, s: st.size, c: st.ctimeMs });
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n", "the tuple identity held, so the entry answered without hashing");
+      // The same shape with the ctime leg missing is a record the fast
+      // path does not trust: the content hash decides, the edit is caught,
+      // and the edited program answers.
+      writeFileSync(lib, LIB.replace("n * 2", "n * 4"));
+      const st4 = statSync(lib);
+      forgedEntry({ m: st4.mtimeMs, s: st4.size });
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "84\n", "a tuple without its ctime leg fell to the content hash and missed");
+    });
+  });
+
+  it("a trap past a non-ASCII imported unit reports identically fresh and from the cache (the recorded lengths, not bytes)", async () => {
+    await inScratch(async (dir) => {
+      // The hit path derives the composite base offsets from the recorded
+      // character lengths; a wide unit before the trapping one is the
+      // discriminator — byte arithmetic would shift the offset and
+      // misrender (or lose) the position.
+      const project = join(dir, "app");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "app"\n');
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        'import "wide" as w;\nimport "boomer" as b;\n\nfn main() -> i32 {\n  println(w.label());\n  b.boom()\n}\n',
+      );
+      writeFileSync(
+        join(project, "src", "wide.rho"),
+        'pub fn label() -> string {\n  "héllo → wasm → 世界 🌍 → more text here to pad the unit"\n}\n',
+      );
+      writeFileSync(
+        join(project, "src", "boomer.rho"),
+        "pub fn boom() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.get(7)\n}\n",
+      );
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 1);
+      assert.match(cold.stderr, /error: index 7 out of bounds \(length 1\) at src\/boomer\.rho:4:3\n/);
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 1);
+      assert.equal(warm.stderr, cold.stderr, "the fast path's recorded lengths lay the composite out identically");
+    });
+  });
+});
+
+describe("the cache directory's prune law: newest-first prefix within the entry and byte budgets", { skip: loadSkip }, () => {
+  it("a write past the 128-entry bound prunes the oldest entries, group and all, and keeps the live one", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      const cache = join(project, ".rho-cache");
+      const realsBefore = cacheFiles(cache, ".json").filter((f) => !f.startsWith("fake")).length;
+      assert.ok(realsBefore >= 1, "the priming run recorded its entry");
+      // 130 stale groups, every one backdated strictly older than any real
+      // entry, each a full .json/.wasm pair plus a .map riding the group:
+      // the newest-first prefix can keep only some of them.
+      const base = Date.now() - 3_600_000;
+      for (let i = 0; i < 130; i++) fakeEntry(cache, `fake${i}`, new Date(base - i * 1000));
+      for (let i = 0; i < 130; i++) {
+        const map = join(cache, `fake${i}.map`);
+        writeFileSync(map, Buffer.alloc(64));
+        utimesSync(map, new Date(base - i * 1000), new Date(base - i * 1000));
+      }
+      // The edit's write mints a new key and prunes once: the keep set is
+      // the live entry, the real entries (all newer than the fakes), then
+      // the newest fakes up to the 128-entry bound.
+      writeFileSync(join(project, "src", "main.rho"), MAIN.replace("twice(21)", "twice(20)"));
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "40\n");
+      const keptFakes = 128 - realsBefore - 1;
+      assert.equal(cacheFiles(cache, ".json").length, 128, "the directory holds exactly the bound after the prune");
+      assert.equal(cacheFiles(cache, ".json").filter((f) => f.startsWith("fake")).length, keptFakes);
+      for (let i = 0; i < 130; i++) {
+        if (i < keptFakes) {
+          assert.ok(existsSync(join(cache, `fake${i}.json`)), `fake${i}, among the newest fakes, survives`);
+          assert.ok(existsSync(join(cache, `fake${i}.map`)), "the map rides its group's survival");
+        } else {
+          assert.ok(!existsSync(join(cache, `fake${i}.json`)), `fake${i}, past the prefix end, is pruned`);
+          assert.ok(!existsSync(join(cache, `fake${i}.wasm`)), "the pruned group's bytes go with it");
+          assert.ok(!existsSync(join(cache, `fake${i}.map`)), "the pruned group's map goes with it");
+        }
+      }
+      // The live entry survived the prune: a warm rerun serves it.
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "40\n");
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+      assert.equal(cacheFiles(cache, ".json").length, 128, "the warm run's hit writes nothing and prunes nothing");
+    });
+  });
+
+  it("the byte budget ends the prefix: entries past 256 MiB combined are pruned, sized by stat", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      const cache = join(project, ".rho-cache");
+      const realsBefore = cacheFiles(cache, ".json").filter((f) => !f.startsWith("fake")).length;
+      // Six stale entries whose .wasm files report 60 MiB each (sparse —
+      // the hole costs no disk): four fit the 256 MiB budget beside the
+      // real entries, the fifth crosses it and ends the prefix.
+      const base = Date.now() - 3_600_000;
+      for (let i = 0; i < 6; i++) fakeHeavyEntry(cache, `heavy${i}`, new Date(base - i * 1000), 60 * 1024 * 1024);
+      writeFileSync(join(project, "src", "main.rho"), MAIN.replace("twice(21)", "twice(20)"));
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "40\n");
+      const keptHeavy = 4;
+      const groups = cacheFiles(cache, ".json").length;
+      assert.equal(groups, realsBefore + 1 + keptHeavy, `the keep set is live + real + the ${keptHeavy} heavy entries the budget fits`);
+      for (let i = 0; i < 6; i++) {
+        if (i < keptHeavy) assert.ok(existsSync(join(cache, `heavy${i}.json`)), `heavy${i} fits the budget and survives`);
+        else assert.ok(!existsSync(join(cache, `heavy${i}.json`)), `heavy${i} crosses the 256 MiB budget and is pruned`);
+      }
+      // The live entry rides the budget too and still answers.
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+    });
+  });
+
+  it("an unlink failure inside the prune is swallowed: the run succeeds, the rest of the pass lands", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      const cache = join(project, ".rho-cache");
+      // A stale group whose .json is a real file and whose .wasm is a
+      // directory: unlinking it fails exactly the way a file held by a
+      // racing process fails, and the pass must carry on regardless. It
+      // stands in for the concurrent-prune race — every unlink error
+      // (ENOENT from a racing prune, EISDIR here) rides the same swallow.
+      mkdirSync(join(cache, "doomed.wasm"), { recursive: true });
+      const doomedJson = join(cache, "doomed.json");
+      writeFileSync(doomedJson, Buffer.alloc(64));
+      const oldest = Date.now() - 7_200_000;
+      utimesSync(doomedJson, new Date(oldest), new Date(oldest));
+      utimesSync(join(cache, "doomed.wasm"), new Date(oldest), new Date(oldest));
+      // Enough stale fillers that the doomed group and the older fillers
+      // fall past the 128-entry prefix.
+      const base = Date.now() - 3_600_000;
+      for (let i = 0; i < 200; i++) fakeEntry(cache, `fake${i}`, new Date(base - i * 1000));
+      writeFileSync(join(project, "src", "main.rho"), MAIN.replace("twice(21)", "twice(20)"));
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr, "the unlink error must not reach the run");
+      assert.equal(edited.stdout, "40\n");
+      assert.ok(!existsSync(doomedJson), "the doomed group's record was pruned");
+      assert.ok(existsSync(join(cache, "fake0.json")), "the pass landed around the failure: the newest filler survives");
+      assert.ok(!existsSync(join(cache, "fake199.json")), "the older fillers went with the pass");
+      assert.ok(statSync(join(cache, "doomed.wasm")).isDirectory(), "the unlink failure left the directory standing, nothing thrown");
+      assert.equal(cacheFiles(cache, ".json").length, 128, "the pass kept exactly the bound");
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "40\n");
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
     });
   });
 });

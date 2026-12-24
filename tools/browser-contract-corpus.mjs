@@ -686,9 +686,9 @@ export const GLUE_RUNNER = `
       const mod = await import(url);
       const seen = { text: null };
       // The glue's entry is module-named (loadApp for module app — the
-      // cross-module naming law); the 4th argument carries it, defaulting
-      // to the bare spelling for a caller still generating unnamed.
-      const load = mod[loadName ?? "load"];
+      // cross-module naming law); the 4th argument carries the name, and
+      // a glue is always module-named — the bare unnamed spelling is gone.
+      const load = mod[loadName];
       const m = await load(bytes, {
         imports: {
           env: {
@@ -719,7 +719,10 @@ export const VARIADIC_GLUE_RUNNER = `
     const url = URL.createObjectURL(new Blob([glued], { type: "text/javascript" }));
     try {
       const mod = await import(url);
-      const load = mod[loadName ?? "load"];
+      // A glue is always module-named (the cross-module naming law): the
+      // 4th argument carries the entry's name, and there is no bare
+      // unnamed spelling to fall back to.
+      const load = mod[loadName];
       const m = await load(bytes, { imports: {} });
       const fixed = m.total(10, 1, 2, 3);
       const empty = m.total(10);
@@ -773,9 +776,9 @@ export const ASYNC_GLUE_RUNNER = `
       const mod = await import(url);
       const claims = [];
       // The glue's entry is module-named (loadAsync for module async — the
-      // cross-module naming law); the 4th argument carries it, defaulting
-      // to the bare spelling for a caller still generating unnamed.
-      const load = mod[loadName ?? "load"];
+      // cross-module naming law); the 4th argument carries the name, and
+      // a glue is always module-named — the bare unnamed spelling is gone.
+      const load = mod[loadName];
       const m = await load(bytes, {
         imports: {
           env: {
@@ -816,9 +819,9 @@ export const WORKER_GLUE_RUNNER = `
     // bundled runtime before serving, what a bundler does for a consumer.
     const mod = await import(glueUrl);
     // The glue's entry is module-named (loadWorker for module worker — the
-    // cross-module naming law); the 3rd argument carries it, defaulting
-    // to the bare spelling for a caller still generating unnamed.
-    const load = mod[loadName ?? "load"];
+    // cross-module naming law); the 3rd argument carries the name, and
+    // a glue is always module-named — the bare unnamed spelling is gone.
+    const load = mod[loadName];
     const m = await load(bytes);
     const value = await m.crunch(1000);
     let trap = null;

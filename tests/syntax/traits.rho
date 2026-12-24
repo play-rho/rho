@@ -32,19 +32,14 @@ impl Draw for Tag[T] {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let r = Rect { w: 6, h: 7 };
-  let s = test.eqI32(s, "an impl's method answers a call", 42, r.area());
+  s.eqI32("an impl's method answers a call", 42, r.area());
 
   let tagged = Tag[Rect] { inner: r };
-  let s = test.eqStr(
-    s,
-    "a trait impl over a generic type instantiates per use",
-    "tag",
-    tagged.draw(),
-  );
+  s.eqStr("a trait impl over a generic type instantiates per use", "tag", tagged.draw());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

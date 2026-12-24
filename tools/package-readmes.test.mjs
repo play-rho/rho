@@ -550,7 +550,7 @@ describe("@play-rho/cli README", () => {
           'oom = "hook"',
           "fixed-memory = true",
           'module-name = "renamed"',
-          "simd = false",
+          'features = ["simd"]',
           "",
         ].join("\n"),
       );

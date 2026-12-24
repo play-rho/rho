@@ -482,6 +482,47 @@ describe("rho watch — the dev loop", () => {
     });
   });
 
+  it("a [dependencies] table edit re-routes mid-session: the new route's module joins the closure without a restart", async () => {
+    await inScratch(async (dir) => {
+      const proj = join(dir, "proj");
+      writeClosureProject(proj);
+      // The route the dependency table will name later, its module already
+      // on disk and outside the session's set.
+      mkdirSync(join(proj, "vendor", "geom"), { recursive: true });
+      writeFileSync(join(proj, "vendor", "geom", "vec.rho"), "pub fn three() -> i32 {\n  3\n}\n");
+
+      await withSession(dir, ["watch", "proj"], async (session) => {
+        await session.waitFor(/watching 3 files under proj \(Ctrl-C to stop\)\n/);
+        await session.waitFor(OK_LINE);
+
+        // The dependency table's save rebuilds on its own — the version is
+        // untouched, the table is the whole edit.
+        save(
+          join(proj, "rho.toml"),
+          '[package]\nname = "watched"\nversion = "0.1.0"\n\n[dependencies]\ngeom = "vendor/geom"\n',
+        );
+        await session.waitFor(OK_LINE, 2);
+
+        // The import lands: the rebuild resolves the new route and adopts
+        // its module — the summary at exit counts the fourth watched file.
+        save(
+          join(proj, "src", "main.rho"),
+          'import "util";\nimport "geom/vec";\n\nfn main() -> i32 {\n  util.answer() + vec.three()\n}\n',
+        );
+        await session.waitFor(OK_LINE, 3);
+
+        // The adopted route's file is watched from here on: its save
+        // rebuilds — the session re-resolved mid-flight, no restart.
+        save(join(proj, "vendor", "geom", "vec.rho"), "pub fn three() -> i32 {\n  4\n}\n");
+        await session.waitFor(OK_LINE, 4);
+
+        session.stop();
+        assert.equal(await session.exited, 0);
+        assert.match(session.stdout, /watched 4 files, 4 builds, 0 errors\n/);
+      });
+    });
+  });
+
   it("a RHO_WATCH_DEBOUNCE_MS that is not a nonnegative integer refuses before anything is watched", async () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "app.rho"), "fn main() -> i32 {\n  1\n}\n");

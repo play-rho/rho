@@ -12,7 +12,11 @@
  * refuses at the pack flow, and the staged projection installs from its
  * tarball: a vendored target ships inside the package and resolves in an
  * isolated consumer. One package, one identity: several routes mapping to
- * one package agree on their ranges or the projection refuses.
+ * one package agree on their ranges or the projection refuses. A source
+ * root that is not a directory under the package refuses where the
+ * manifest loads — nothing is staged or materialized for it — and the
+ * staging's own source-root check stays as the backstop for the default's
+ * absence.
  */
 
 import { describe, it } from "node:test";
@@ -124,6 +128,41 @@ describe("rho pack — the publication projection", () => {
       assert.equal(existsSync(join(dir, "elsewhere", "target")), false, "the build tree never rides the projection");
     }));
 
+  it("a named source root stages its whole tree, and the tarball carries rho.toml beside it (never src)", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      mkdirSync(join(project, "rho"), { recursive: true });
+      put(project, "rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\nsource = "rho"\n');
+      put(project, "rho/main.rho", "pub fn one() -> i32 { 1 }\n");
+      put(project, "rho/util.rho", "pub fn twice(n: i32) -> i32 { return n * 2; }\n");
+      // A tree the manifest does not name: it must stay out of the
+      // projection entirely — a named root copies its own directory, and
+      // nothing beside it is swept in.
+      put(project, "src/decoy.rho", "pub fn decoy() -> i32 { 0 }\n");
+
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      const staging = join(project, "target", "pack");
+      const doc = JSON.parse(readFileSync(join(staging, "package.json"), "utf8"));
+      assert.deepEqual(doc.files, ["rho.toml", "rho"]);
+      assert.deepEqual(readdirSync(staging).sort(), ["package.json", "rho", "rho.toml"], "the named root crossed whole, the sibling src stayed behind");
+      assert.equal(readFileSync(join(staging, "rho", "main.rho"), "utf8"), "pub fn one() -> i32 { 1 }\n");
+      assert.equal(readFileSync(join(staging, "rho", "util.rho"), "utf8"), "pub fn twice(n: i32) -> i32 { return n * 2; }\n");
+
+      // The published artifact: npm packs exactly the projected file list —
+      // the manifest and the named root's tree, no src anywhere in it.
+      const packed = spawnSync("npm", ["pack", "--pack-destination", dir], {
+        cwd: staging,
+        encoding: "utf8",
+        env: { ...process.env, npm_config_cache: join(dir, "npm-cache") },
+      });
+      assert.equal(packed.status, 0, `npm pack failed: ${packed.stderr}`);
+      const listing = spawnSync("tar", ["-tzf", join(dir, "app-0.1.0.tgz")], { encoding: "utf8" });
+      assert.equal(listing.status, 0, listing.stderr);
+      const entries = listing.stdout.split("\n").filter((line) => line !== "").sort();
+      assert.deepEqual(entries, ["package/package.json", "package/rho.toml", "package/rho/main.rho", "package/rho/util.rho"]);
+    }));
+
   it("refuses ranges that disagree for one package mapped by several routes", () =>
     inScratch((dir) => {
       const project = join(dir, "app");
@@ -158,9 +197,80 @@ describe("rho pack — the publication projection", () => {
       assert.equal(pack.stderr, "error: rho.toml: dependency 'geom' '../outside' must not climb out of the project with '..'\n");
       assert.equal(existsSync(join(project, "target", "pack")), false, "no staging for a refused projection");
     }));
+
+  it("a source root that is not a directory under the package refuses before any staging", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      mkdirSync(project, { recursive: true });
+      put(project, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', 'source = "nosuch"', "", ""].join("\n"));
+      put(project, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 1);
+      // The root's filesystem law fires where the manifest loads, before
+      // staging exists: the projection never carries a tree that is not
+      // there.
+      assert.equal(
+        pack.stderr,
+        "error: rho.toml: invalid source 'nosuch' — the source root does not exist inside the package; '[package] source' names the directory the sources live in, relative to rho.toml\n",
+      );
+      assert.equal(existsSync(join(project, "target", "pack")), false, "no staging for a refused projection");
+
+      // Nor does the projection stage a FILE as the source tree.
+      put(project, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', 'source = "src/main.rho"', "", ""].join("\n"));
+      const fileRoot = rhoIn(project, "pack");
+      assert.equal(fileRoot.status, 1);
+      assert.equal(
+        fileRoot.stderr,
+        "error: rho.toml: invalid source 'src/main.rho' — the source root names a file; '[package] source' names the directory the sources live in, relative to rho.toml\n",
+      );
+      assert.equal(existsSync(join(project, "target", "pack")), false, "no staging for a refused projection");
+    }));
+
+  it("the default source root with no src tree refuses at the pack staging", () =>
+    inScratch((dir) => {
+      // No `source` key: the default governs, and the staging's own law
+      // refuses a default whose tree is not there (the load judges a root
+      // the author spelled; the default's absence stays the derived entry's
+      // law, and the staging is the backstop that names it).
+      const project = join(dir, "app");
+      mkdirSync(project, { recursive: true });
+      put(project, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", ""].join("\n"));
+      put(project, "lib/main.rho", "fn main() -> i32 { 0 }\n");
+      const pack = rhoIn(dir, "pack", "app");
+      assert.equal(pack.status, 1);
+      assert.equal(
+        pack.stderr,
+        "error: source root 'src' does not exist under app — '[package] source' names the directory the sources live in\n",
+      );
+      // The staging's own check stands after the projection documents are
+      // written: what must not exist is the source tree it would have
+      // copied.
+      assert.equal(existsSync(join(project, "target", "pack", "src")), false, "no source tree staged for a refused root");
+    }));
 });
 
 describe("rho sync — the generated install projection", () => {
+  it("a refused source root materializes nothing: no package.json for a broken projection", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      mkdirSync(project, { recursive: true });
+      put(project, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', 'source = "nosuch"', "", ""].join("\n"));
+      put(project, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      // The projection of a root that is not there refuses where the
+      // manifest loads: the check reports the same line the materialization
+      // would, and no cache is written beside rho.toml.
+      const check = rhoIn(project, "sync", "--check");
+      assert.equal(check.status, 1);
+      assert.equal(
+        check.stderr,
+        "error: rho.toml: invalid source 'nosuch' — the source root does not exist inside the package; '[package] source' names the directory the sources live in, relative to rho.toml\n",
+      );
+      const sync = rhoIn(project, "sync");
+      assert.equal(sync.status, 1);
+      assert.equal(sync.stderr, check.stderr);
+      assert.equal(existsSync(join(project, "package.json")), false, "no materialized cache for a refused projection");
+    }));
+
   it("materializes the projection beside rho.toml, and --check holds it to drift", () =>
     inScratch((dir) => {
       const project = join(dir, "app");

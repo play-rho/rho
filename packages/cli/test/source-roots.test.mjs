@@ -7,7 +7,8 @@
  * hoisted above the project or nested inside it, nested winning — while a
  * manifest-less single file keeps its builtin-only graph; an undeclared
  * route import is the missing-dependency diagnostic whose cure names the
- * rho.toml entry and the install step.
+ * rho.toml entry and the install step; a source root that names a file, or
+ * nothing, refuses at the manifest load every command reads.
  */
 
 import { describe, it } from "node:test";
@@ -117,6 +118,42 @@ describe("[package].source — the configurable source root", () => {
       const climb = rhoIn(dir, "build");
       assert.equal(climb.status, 1);
       assert.match(climb.stderr, /invalid source '\.\.\/out' — the source root must not climb out of the package with '\.\.'/);
+
+      // The empty spelling: the refusal carries the default in its cure.
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', 'source = ""', "", ""].join("\n"));
+      const empty = rhoIn(dir, "build");
+      assert.equal(empty.status, 1);
+      assert.equal(
+        empty.stderr,
+        'error: rho.toml: invalid source \'\' — the source root is a directory inside the package, relative to rho.toml (the default is "src")\n',
+      );
+    }));
+
+  it("a source root that names a file, or nothing, refuses at the load every command reads", () =>
+    inScratch((dir) => {
+      // The root names a FILE: the manifest's key is a directory naming, and
+      // the load refuses before any command can compile or project the tree.
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', 'source = "main.rho"', "", ""].join("\n"));
+      put(dir, "main.rho", "fn main() -> i32 { println(1); 0 }\n");
+      const fileRoot = rhoIn(dir, "check");
+      assert.equal(fileRoot.status, 1);
+      assert.equal(
+        fileRoot.stderr,
+        "error: rho.toml: invalid source 'main.rho' — the source root names a file; '[package] source' names the directory the sources live in, relative to rho.toml\n",
+      );
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.equal(run.stderr, fileRoot.stderr, "every command reads the same load");
+
+      // The root names NOTHING: the same refusal, before the derived entry's
+      // own missing-file complaint could stand in for it.
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', 'source = "nosuch"', "", ""].join("\n"));
+      const missing = rhoIn(dir, "check");
+      assert.equal(missing.status, 1);
+      assert.equal(
+        missing.stderr,
+        "error: rho.toml: invalid source 'nosuch' — the source root does not exist inside the package; '[package] source' names the directory the sources live in, relative to rho.toml\n",
+      );
     }));
 });
 

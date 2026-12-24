@@ -3,31 +3,26 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let withNewline = "a\nb";
-  let s = test.eqI32(s, "\\n is one byte", 3, withNewline.len());
-  let s = test.eqBool(
-    s,
-    "the escapes spell their controls",
-    true,
-    withNewline.charAt(1).unwrapOr(' ') == '\n',
-  );
-  let s = test.eqI32(s, "\\t and \\r are one byte each", 2, "\t\r".len());
-  let s = test.eqStr(s, "quote and backslash escape themselves", "a\"b\\", "a\"b\\");
+  s.eqI32("\\n is one byte", 3, withNewline.len());
+  s.eqBool("the escapes spell their controls", true, withNewline.charAt(1).unwrapOr(' ') == '\n');
+  s.eqI32("\\t and \\r are one byte each", 2, "\t\r".len());
+  s.eqStr("quote and backslash escape themselves", "a\"b\\", "a\"b\\");
 
   let latin = "ÿ";
-  let s = test.eqI32(s, "\\xNN is the Latin-1 scalar re-encoded as UTF-8", 2, latin.len());
-  let s = test.eqBool(s, "the two bytes equal the spelled scalar", true, latin == "ÿ");
+  s.eqI32("\\xNN is the Latin-1 scalar re-encoded as UTF-8", 2, latin.len());
+  s.eqBool("the two bytes equal the spelled scalar", true, latin == "ÿ");
 
   let u4 = "é";
-  let s = test.eqStr(s, "\\uXXXX spells a scalar in four hex digits", "é", u4);
+  s.eqStr("\\uXXXX spells a scalar in four hex digits", "é", u4);
   let braced = "😀";
-  let s = test.eqI32(s, "\\u{...} spells one to six hex digits", 4, braced.len());
+  s.eqI32("\\u{...} spells one to six hex digits", 4, braced.len());
 
   let nul = "a\0b";
-  let s = test.eqI32(s, "\\0 is the zero byte's spelling", 3, nul.len());
+  s.eqI32("\\0 is the zero byte's spelling", 3, nul.len());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

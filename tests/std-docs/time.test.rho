@@ -10,18 +10,17 @@ import "std/test";
 import "std/time";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 fn exClockBetween() -> string {
   let mut out = "";
   let a = clock.atMs(1000.0);
   let b = clock.atMs(2500.0);
-  out += "${clock.betweenMs(a, b)}\n";
-  out += "${clock.betweenMs(b, a)}\n";
+  out += "${a.betweenMs(b)}\n";
+  out += "${b.betweenMs(a)}\n";
   out
 }
 
@@ -37,7 +36,7 @@ fn exClockSleep() -> string {
   let mut out = "";
   let start = clock.now();
   let waited = clock.sleep(20);
-  let ran = clock.sinceMs(start);
+  let ran = start.sinceMs();
   let answered = match waited {
     Result.Ok(_) => true,
     Result.Err(_) => false,
@@ -50,16 +49,16 @@ fn exTimeCivil() -> string {
   let mut out = "";
   let c = time.civilUtc(1797156672);
   out += "${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}\n";
-  out += "${time.fromCivil(c)}\n";
+  out += "${c.toUnixSeconds()}\n";
   out
 }
 
 fn exTimeCivilFormat() -> string {
   let mut out = "";
   let c = time.civilUtc(1797156672);
-  out += time.formatDate(c) + "\n";
-  out += time.formatTimeOfDay(c) + "\n";
-  out += time.formatCivil(c) + "\n";
+  out += c.formatDate() + "\n";
+  out += c.formatTimeOfDay() + "\n";
+  out += c.formatCivil() + "\n";
   out
 }
 
@@ -67,7 +66,7 @@ fn exTimeDuration() -> string {
   let mut out = "";
   let d = time.ofMillis(0 - 1500);
   out += "${d.seconds} ${d.nanos}\n";
-  let parts = time.divModBy(d, 2);
+  let parts = d.divModBy(2);
   out += "${parts.0} ${parts.1.seconds} ${parts.1.nanos}\n";
   out
 }
@@ -96,31 +95,31 @@ fn exTimeRfc3339() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(s, "clock.betweenMs", "1500.0\n-1500.0\n", exClockBetween());
-  let s = check(
+  let mut s = test.suite();
+  check(s, "Instant.betweenMs", "1500.0\n-1500.0\n", exClockBetween());
+  check(
     s,
     "clock.epochRfc3339",
     "1970-01-01T00:00:00Z\n2026-12-13T10:11:12Z\n2026-12-13T10:11:12.456Z\n",
     exClockStamp(),
   );
-  let s = check(s, "clock.sleep", "true true\n", exClockSleep());
-  let s = check(s, "time.civilUtc", "2026-12-13 10:11:12\n1797156672\n", exTimeCivil());
-  let s = check(s, "time.ofMillis", "-2 500000000\n-1 0 500000000\n", exTimeDuration());
-  let s = check(
+  check(s, "clock.sleep", "true true\n", exClockSleep());
+  check(s, "time.civilUtc", "2026-12-13 10:11:12\n1797156672\n", exTimeCivil());
+  check(s, "time.ofMillis", "-2 500000000\n-1 0 500000000\n", exTimeDuration());
+  check(
     s,
     "time.formatRfc3339",
     "2026-12-13T10:11:12Z\n2026-12-13T10:11:12.500Z\n1797156672 500\nerr at 8: bad day\n",
     exTimeRfc3339(),
   );
-  let s = check(
+  check(
     s,
     "time civil spellings",
     "2026-12-13\n10:11:12\n2026-12-13 10:11:12\n",
     exTimeCivilFormat(),
   );
-  if test.failed(s) {
-    println(test.report(s));
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

@@ -275,6 +275,8 @@ function iterProducerLines() {
     for (let i = 0; i < xs.length && i < ys.length; i++) out.push([xs[i], ys[i]]);
     return out;
   };
+  const zipped = zip(evens, names);
+  const deep = zip(zipped, zip(lxs, names));
   return [
     `lazyenum=${showPairs(enumed(evens))}`, // survivor indices, not raw slots
     `lazyenum-eager=${showPairs(enumed(evens))}`,
@@ -310,6 +312,21 @@ function iterProducerLines() {
     `lazyflat-take=${show(rows.slice(0, 2).flat())}`, // take bounds the PIECES
     "lazyflat-empty=0",
     `lazyflat-filter=${show(rows.filter((p) => p.length > 1).flat())}`,
+    // The free producers' inference shapes: every type parameter unifies
+    // from the call alone — mapped views (U from the closure's answer, the
+    // closure's parameter unannotated), tuple elements (the product
+    // re-enters lazy), a tuple-typed ys side, the pieces' type inside the
+    // nested Array[W] argument, and the generic bodies — no annotation at
+    // any call site.
+    `zipinfer-map=${showZip(zip(lxs.map((v) => v * 10), names))}`,
+    `zipinfer-relazy=${show(zipped.map(([v]) => v + 1))}`,
+    `zipinfer-nested=${showPairs(zip(zipped.map(([v]) => v), tail))}`,
+    `zipinfer-deep=${deep.length} ${deep[0][1][0]} ${deep[0][1][1]}`,
+    `zipinfer-generic=${showPairs(zip(evens, [1, 2]))}`,
+    `flatinfer-map=${show(lxs.map((v) => [v, v + 1]).flat())}`,
+    `flatinfer-chain=${show(lxs.filter(isEven).map((v) => [v, v + 1]).slice(0, 2).flat())}`,
+    `flatinfer-zip=${show(zipped.map(([v, name]) => [v, name.length]).flat())}`,
+    `flatinfer-generic=${show([[10, 20], [30]].flat())}`,
     `producer-input=${show(lxs)}`, // the root untouched by every producer
   ];
 }
@@ -604,7 +621,7 @@ gatedDescribe("std/bitset", () => {
     const rnd = makeRandom(20261216);
     const mirror = new Set();
     const expected = [];
-    let src = 'import "collections/bitset";\n\nfn main() -> i32 {\n  let s = bitset.new();\n';
+    let src = 'import "collections/bitset";\n\nfn main() -> i32 {\n  let mut s = bitset.new();\n';
     const pick = () => {
       const roll = rnd();
       if (roll < 0.75) return Math.floor(rnd() * 512);
@@ -614,21 +631,21 @@ gatedDescribe("std/bitset", () => {
       const roll = rnd();
       const i = pick();
       if (roll < 0.4) {
-        src += `  let s = bitset.set(s, ${i});\n`;
+        src += `  s[${i}] = true;\n`;
         mirror.add(i);
       } else if (roll < 0.6) {
-        src += `  let s = bitset.clear(s, ${i});\n`;
+        src += `  s[${i}] = false;\n`;
         mirror.delete(i);
       } else if (roll < 0.8) {
-        src += `  let s = bitset.flip(s, ${i});\n`;
+        src += `  s.flip(${i});\n`;
         if (mirror.has(i)) mirror.delete(i);
         else mirror.add(i);
       } else {
-        src += `  println(bitset.test(s, ${i}));\n`;
+        src += `  println(s.test(${i}));\n`;
         expected.push(mirror.has(i) ? "true" : "false");
       }
       if (op % 10 === 9) {
-        src += "  println(bitset.count(s));\n";
+        src += "  println(s.count());\n";
         expected.push(String(mirror.size));
       }
     }
@@ -637,19 +654,19 @@ gatedDescribe("std/bitset", () => {
     for (let op = 0; op < 50; op++) {
       mirrorT.add(Math.floor(rnd() * 512));
     }
-    src += "  let t = bitset.new();\n";
+    src += "  let mut t = bitset.new();\n";
     for (const v of mirrorT) {
-      src += `  let t = bitset.set(t, ${v});\n`;
+      src += `  t[${v}] = true;\n`;
     }
     const u = new Set([...mirror, ...mirrorT]);
     const inter = [...mirror].filter((v) => mirrorT.has(v));
     const diff = [...mirror].filter((v) => !mirrorT.has(v));
     const sorted = [...mirror].sort((a, b) => a - b);
-    src += "  println(bitset.count(bitset.union(s, t)));\n";
-    src += "  println(bitset.count(bitset.intersection(s, t)));\n";
-    src += "  println(bitset.count(bitset.difference(s, t)));\n";
-    src += "  println(bitset.union(s, t) == bitset.union(t, s));\n";
-    src += "  let arr = bitset.bits(s);\n  println(arr.len());\n";
+    src += "  println(s.union(t).count());\n";
+    src += "  println(s.intersection(t).count());\n";
+    src += "  println(s.difference(t).count());\n";
+    src += "  println(s.union(t) == t.union(s));\n";
+    src += "  let arr = s.bits();\n  println(arr.len());\n";
     expected.push(String(u.size), String(inter.length), String(diff.length), "true", String(mirror.size));
     // Keep every get provably in range: only ask for the last bit when the
     // mirror says the set is non-empty.
@@ -880,7 +897,7 @@ gatedDescribe("std/omap", () => {
     const mirror = new Map();
     const expected = [];
     let src =
-      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = omap.omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = omap.omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap.omapNew(0i64, less);\n';
+      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = m.keys();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = m.pairs();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let mut m = omap.new(0i64, less);\n';
     const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     let vcounter = 0;
     for (let op = 0; op < 2000; op++) {
@@ -892,18 +909,18 @@ gatedDescribe("std/omap", () => {
         vcounter += 1;
         const value = BigInt(vcounter * 7 + 1);
         mirror.set(key, value);
-        src += `  let m = omap.omapInsert(m, ${key}i64, ${value}i64);\n  println("s=\${showOpt(omap.omapGet(m, ${key}i64))}");\n`;
+        src += `  m = m.insert(${key}i64, ${value}i64);\n  println("s=\${showOpt(m.get(${key}i64))}");\n`;
         expected.push(`s=${mirror.get(key)}`);
       } else if (roll < 0.7) {
         // remove: a hit shortens the map by one; an absent key leaves the
         // length untouched (the no-op law — a get-after-remove would print
         // "-" for both cases, so the observable is the length).
         mirror.delete(key);
-        src += `  let m = omap.omapRemove(m, ${key}i64);\n  println("r=\${omap.omapLen(m)}");\n`;
+        src += `  m = m.remove(${key}i64);\n  println("r=\${m.len()}");\n`;
         expected.push(`r=${mirror.size}`);
       } else {
         const had = mirror.get(key);
-        src += `  println("g=\${showOpt(omap.omapGet(m, ${key}i64))}");\n`;
+        src += `  println("g=\${showOpt(m.get(${key}i64))}");\n`;
         expected.push(`g=${had === undefined ? "-" : had}`);
       }
       if (op % 250 === 249) {
@@ -980,10 +997,10 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
   // must produce.
   const CASES = [
     ["bytesio", "bytesio.remaining(Bytes.new(), 0)", 400, 1000],
-    ["bits", "let w = bits.putBits64MSB(bits.writerMSB(), 7, 3);\n  if bits.bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
+    ["bits", "let mut w = bits.writerMSB();\n  w.put64(7, 3);\n  if w.tell() == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
     ["collections/deque", "deque.new(0).capacity()", 400, 1000],
     ["collections/pqueue", "if pqueue.new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
-    ["collections/bitset", "if bitset.isEmpty(bitset.new()) {\n  1\n} else {\n  0\n}", 400, 1000],
+    ["collections/bitset", "if bitset.new().isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
     // The bound moved 400 -> 700 when fmt grew its text import edge (the
     // string spec cuts through text.substring now): an unused fmt import
     // drags text's retained message literals through the edge too
@@ -1000,7 +1017,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     // unused at the move — the sibling sort edge retains nothing, where
     // the old dependency-routed spelling paid the import machinery — and
     // the calling row still pulls the unit in (measured ~4000).
-    ["omap", "omap.omapLen(omap.omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
+    ["omap", "let mut m = omap.new(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n});\n  m.len()", 400, 1000],
     ["text", "text.compare(\"a\", \"b\")", 400, 1000],
     // The bound moved 2000 -> 2400 when inflate grew its bytesio import
     // edge (extendFrom): an unused inflate import now drags bytesio's
@@ -1026,12 +1043,12 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     // clamp all drop), and even the calling row's draw is the clamp arm
     // (n = 0), which never names the import in a live program path.
     ["securerandom", "securerandom.secureBytes(0).len()", 100, 1000],
-    // decimal's unused edge carries fmt's retained literals (decimal
-    // imports fmt for toF64, and fmt itself imports text) plus the unit's
-    // own parse-refusal messages — measured 924. A calling program pulls
-    // the digit-array engine and the decimal spellings (measured 11939
-    // for this row's one toDecimalString call).
-    ["decimal/decimal", "decimal.toDecimalString(decimal.fromI64(1)).len()", 1200, 10000],
+    // decimal's unused edge carries nothing retained (measured 0: the
+    // tree-shake keeps an unmentioned decimal import free of fmt's
+    // literals). A calling program pulls the digit-array engine and the
+    // decimal spellings (measured 12549 for this row's one
+    // toDecimalString call).
+    ["decimal/decimal", "decimal.fromI64(1).toDecimalString().len()", 1200, 10000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "tools", "main.rho"),

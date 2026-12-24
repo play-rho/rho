@@ -628,6 +628,91 @@ describe("user-defined generics: inherent impls and methods", () => {
     assert.equal(live, 0);
   });
 
+  it("calls a concrete type's method that declares its own type parameter", async () => {
+    const { value, live } = await runMain(`
+      struct Tagged { n: i32 }
+      struct Named { name: string }
+
+      impl Show for Named {
+        fn show(self) -> string { return self.name; }
+      }
+
+      impl Tagged {
+        fn first[T](self, x: T, y: T) -> T { return x; }
+        fn rendered[T: Show](self, v: T) -> string { return "\${v}"; }
+      }
+
+      fn main() -> i32 {
+        let t = Tagged { n: 1 };
+        let a = t.first(3, 4);
+        let s = t.first("x", "y");
+        if t.rendered(Named { name: "x" }) != "x" { return 1; }
+        if a != 3 { return 2; }
+        return 0;
+      }
+    `);
+    assert.equal(value, 0);
+    assert.equal(live, 0);
+  });
+
+  it("a second call on the same concrete method binds its type arguments fresh", async () => {
+    const { value, live } = await runMain(`
+      struct Id { n: i32 }
+
+      impl Id {
+        fn same[T](self, x: T) -> T { return x; }
+      }
+
+      fn main() -> i32 {
+        let i = Id { n: 7 };
+        let a: i32 = i.same(3);
+        let s: string = i.same("str");
+        let b: i32 = i.same(4);
+        return a + b + s.len() as i32;
+      }
+    `);
+    assert.equal(value, 10);
+    assert.equal(live, 0);
+  });
+
+  it("an ext block on a concrete type carries a method with its own type parameter", async () => {
+    const { value, live } = await runMain(`
+      struct Meter { n: i32 }
+
+      ext Meter {
+        fn dup[T](self, x: T) -> T { return x; }
+      }
+
+      fn main() -> i32 {
+        let m = Meter { n: 1 };
+        if m.dup(2) != 2 { return 1; }
+        if m.dup("go") != "go" { return 2; }
+        return 0;
+      }
+    `);
+    assert.equal(value, 0);
+    assert.equal(live, 0);
+  });
+
+  it("refuses a concrete type's generic method call whose arguments disagree", () => {
+    expectError(
+      `
+      struct Tagged { n: i32 }
+
+      impl Tagged {
+        fn first[T](self, x: T, y: T) -> T { return x; }
+      }
+
+      fn main() -> i32 {
+        let t = Tagged { n: 1 };
+        let v = t.first(3, "x");
+        return 0;
+      }
+      `,
+      "type parameter 'T' cannot be both",
+    );
+  });
+
   it("gives a generic enum an inherent impl and calls it through the instantiation", async () => {
     const { value, live } = await runMain(`
       enum Tree[T] {

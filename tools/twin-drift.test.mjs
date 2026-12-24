@@ -102,22 +102,22 @@ describe("fn signature drift: rho doc vs the language server", () => {
     }
     // A unit-returning fn: the absent return stays absent (no invented
     // `-> unit` — the author never wrote one).
-    const growTo = byName.get("bitset#growTo");
-    assert.ok(growTo !== undefined, "collections/bitset lost fn growTo");
-    // growTo writes through its `s` parameter, so the one mutability law
-    // spells it `mut s` — and both printers carry the modifier.
-    assert.equal(fnSignature(growTo), "fn growTo(mut s: Bitset, w: i32)");
-    assert.equal(formatFnSignature(growTo), "fn growTo(mut s: Bitset, w: i32)");
+    const extendFrom = byName.get("bytesio#extendFrom");
+    assert.ok(extendFrom !== undefined, "std/bytesio lost fn extendFrom");
+    // extendFrom writes through its `dst` parameter, so the one mutability
+    // law spells it `mut dst` — and both printers carry the modifier.
+    assert.equal(fnSignature(extendFrom), "pub fn extendFrom(mut dst: Bytes, src: Bytes)");
+    assert.equal(formatFnSignature(extendFrom), "pub fn extendFrom(mut dst: Bytes, src: Bytes)");
     // A generic fn: the written `[K, V]` list is kept.
-    const omapInsert = byName.get("omap#omapInsert");
-    assert.ok(omapInsert !== undefined, "std/omap lost fn omapInsert");
+    const omapNew = byName.get("omap#new");
+    assert.ok(omapNew !== undefined, "std/omap lost fn new");
     assert.equal(
-      fnSignature(omapInsert),
-      "pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V]",
+      fnSignature(omapNew),
+      "pub fn new[K, V](sample: V, less: (K, K) -> bool) -> Omap[K, V]",
     );
     assert.equal(
-      formatFnSignature(omapInsert),
-      "pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V]",
+      formatFnSignature(omapNew),
+      "pub fn new[K, V](sample: V, less: (K, K) -> bool) -> Omap[K, V]",
     );
   });
 });

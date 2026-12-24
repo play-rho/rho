@@ -928,7 +928,7 @@ fixed-memory = true
 dts = true
 
 [profiles.compat]
-simd = false`,
+features = []`,
           },
           { kind: "table", key: "guide.profiles.matrix" },
           { kind: "p", key: "guide.profiles.body3" },

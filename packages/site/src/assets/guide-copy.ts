@@ -155,7 +155,7 @@ export const GUIDE_COPY: Copy = {
     "guide.testing.body":
       "A file named <code>*.test.rho</code> is a test program. <code>rho test</code> discovers those files — under the current directory, or across the project a directory argument names, compiled with that project's <code>[build]</code> options and <code>[dependencies]</code> (a test file named directly stays single-file) — compiles and runs each one, and judges it by its run's exit status: 0 passes, anything nonzero fails, and a compile error or a trap is a failed test rather than a crashed runner; <code>rho test</code>'s own exit status is 0 only when every test passed. A test states its expectations in code, as checks — never in comment headers, which stay prose; the optional <code>// title:</code> comment only names the test, in the results and in <code>--filter</code>. When a test fails, the output it printed — its suite's failure report — is shown under the failing line.",
     "guide.testing.body2":
-      "For suites that must continue past a failure and report every one, <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks: a check never stops the run, the report names every failure, and <code>main</code> returns <code>test.exitCode(s)</code> — 0 when every check passed, 1 otherwise — which is the test's verdict.",
+      "For suites that must continue past a failure and report every one, <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks: a check never stops the run, the report names every failure, and <code>main</code> returns <code>s.exitCode()</code> — 0 when every check passed, 1 otherwise — which is the test's verdict.",
 
     "guide.together.title": "Putting it together",
     "guide.together.body":
@@ -170,9 +170,9 @@ export const GUIDE_COPY: Copy = {
     "guide.profiles.mode":
       "The host's mode decides debug: <code>rho run</code> and <code>rho test</code> select <code>[profiles.dev]</code> when the manifest defines it, <code>rho build</code> and <code>rho package</code> select <code>[profiles.release]</code> — and every automatic decision logs one line naming its mode, its signal and its profile. A release build with <code>debug</code> (or <code>alloc-log</code>, or <code>coverage</code>) on warns, naming the cost and the fix; <code>RHO_STRICT=1</code> fails the build instead; a dev build with <code>debug = false</code> logs an INFO line; and <code>debug = \"full\"</code> is a debugger's request (the DAP adapter), never a mode's. The build integrations detect the same way — vite keys on <code>NODE_ENV</code>, then <code>config.command</code>; webpack on <code>compiler.options.mode</code>; esbuild and the Node loader on <code>NODE_ENV</code>.",
     "guide.profiles.body2":
-      "Not every combination is safe to enable together, and the compatibility matrix rejects the unsafe ones where they can be seen: <code>fixed-memory</code> against an explicit <code>max-pages</code> (in one table, or across <code>[build]</code> and a profile); <code>oom = \"hook\"</code> under <code>--wasmtime</code>, which cannot provide the host hook; and <code>simd = false</code> against a program that calls a SIMD builtin — every call site fails with <code>E0213</code>, pointing at the line. Set <code>max-pages</code> deliberately: an unset maximum pins nothing, and a program that allocates in a loop runs until it exhausts wasm32's whole 4 GiB (65,536-page) space. When a capped build does run out, the report names the diagnosis — the refused size, the allocating expression's <code>file:line:col</code> where one exists, and <code>(pages X/Y)</code>, the pages the run reached against the maximum — and a debug build adds the call stack under it.",
+      "Not every combination is safe to enable together, and the compatibility matrix rejects the unsafe ones where they can be seen: <code>fixed-memory</code> against an explicit <code>max-pages</code> (in one table, or across <code>[build]</code> and a profile); <code>oom = \"hook\"</code> under <code>--wasmtime</code>, which cannot provide the host hook; and <code>features = []</code> against a program that calls a SIMD builtin — every call site fails with <code>E0213</code>, pointing at the line. Set <code>max-pages</code> deliberately: an unset maximum pins nothing, and a program that allocates in a loop runs until it exhausts wasm32's whole 4 GiB (65,536-page) space. When a capped build does run out, the report names the diagnosis — the refused size, the allocating expression's <code>file:line:col</code> where one exists, and <code>(pages X/Y)</code>, the pages the run reached against the maximum — and a debug build adds the call stack under it.",
     "guide.profiles.body3":
-      "The last row is a deployment law: a module carrying SIMD instructions does not even load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9. In a vite app, @play-rho/vite-plugin reads the project's browserslist (a <code>.browserslistrc</code> file or the package.json field) and maps it onto that gate: a target that can predate wasm SIMD compiles with <code>simd = false</code>, with an INFO log naming the deciding query — and explicit plugin configuration always wins.",
+      "The last row is a deployment law: a module carrying SIMD instructions does not even load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9. In a vite app, @play-rho/vite-plugin reads the project's browserslist (a <code>.browserslistrc</code> file or the package.json field) and maps it onto that gate: a target that can predate wasm SIMD compiles with a features list that omits <code>simd</code>, with an INFO log naming the deciding query — and explicit plugin configuration always wins.",
     "guide.profiles.readme":
       "The full key reference is the CLI's own: <code>rho help build</code> spells every <code>[build]</code> key and the profile law on the command line.",
     "guide.profiles.matrix":
@@ -184,7 +184,7 @@ export const GUIDE_COPY: Copy = {
         "<tbody>",
         "<tr><td><code>fixed-memory</code></td><td><code>max-pages</code></td><td>at manifest parse, or profile activation</td></tr>",
         "<tr><td><code>oom = \"hook\"</code></td><td><code>--wasmtime</code></td><td>at run selection</td></tr>",
-        "<tr><td><code>simd = false</code></td><td>SIMD builtin calls</td><td>at compile — <code>E0213</code> at each call</td></tr>",
+        "<tr><td><code>features = []</code></td><td>SIMD builtin calls</td><td>at compile — <code>E0213</code> at each call</td></tr>",
         "<tr><td><code>simd</code> (default on)</td><td>engines without wasm SIMD</td><td>by the browser's browserslist (below)</td></tr>",
         "</tbody>",
         "</table>",
@@ -382,7 +382,7 @@ export const GUIDE_COPY: Copy = {
     "guide.testing.body":
       "名为 <code>*.test.rho</code> 的文件是测试程序。<code>rho test</code> 会发现这些文件——当前目录之下，或目录参数点名的整个项目，并用该项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 编译（直接点名测试文件仍是单文件命令）——逐一编译并运行，以它运行的退出状态作裁决：0 通过，非零即失败，编译错误或陷阱是“测试失败”，而不是测试器崩溃；只有全部通过时 <code>rho test</code> 自己的退出状态才是 0。测试的期望写在代码里，以检查的形式存在——绝不写在注释头里，注释只是注释；可选的 <code>// title:</code> 注释只为测试命名，用在结果行与 <code>--filter</code> 里。测试失败时，它自己打印的输出——套件的失败报告——会显示在失败行之下。",
     "guide.testing.body2":
-      "要让测试套件在失败之后继续跑完并报告每一处，<code>std/test.rho</code> 让一个会记录的 <code>Suite</code> 在检查之间传递：单条检查从不停下运行，报告写明每一处失败，<code>main</code> 返回 <code>test.exitCode(s)</code>——全部通过为 0，否则为 1——这就是测试的裁决。",
+      "要让测试套件在失败之后继续跑完并报告每一处，<code>std/test.rho</code> 让一个会记录的 <code>Suite</code> 在检查之间传递：单条检查从不停下运行，报告写明每一处失败，<code>main</code> 返回 <code>s.exitCode()</code>——全部通过为 0，否则为 1——这就是测试的裁决。",
 
     "guide.together.title": "合在一起",
     "guide.together.body":
@@ -396,9 +396,9 @@ export const GUIDE_COPY: Copy = {
     "guide.profiles.mode":
       "宿主的模式决定 debug：<code>rho run</code> 与 <code>rho test</code> 会在清单定义了 <code>[profiles.dev]</code> 时选中它，<code>rho build</code> 与 <code>rho package</code> 选中 <code>[profiles.release]</code>——每次自动决策都会打印一行日志，写明模式、来源信号与所用配置档。release 构建带着 <code>debug</code>（或 <code>alloc-log</code>、<code>coverage</code>）打开会发出警告，点名代价与修法；<code>RHO_STRICT=1</code> 则直接判失败；dev 构建带 <code>debug = false</code> 会打一条 INFO；<code>debug = \"full\"</code> 是调试器（DAP 适配器）的请求，从来不是模式的。各构建集成以同样的方式检测——vite 先看 <code>NODE_ENV</code>，再看 <code>config.command</code>；webpack 看 <code>compiler.options.mode</code>；esbuild 与 Node 加载器看 <code>NODE_ENV</code>。",
     "guide.profiles.body2":
-      "并非所有特性组合都能安全地一起打开，兼容性矩阵会在能被看见的地方拒绝不安全的组合：<code>fixed-memory</code> 对上显式的 <code>max-pages</code>（同一张表内，或横跨 <code>[build]</code> 与某个配置档）；<code>oom = \"hook\"</code> 对上无法提供宿主钩子的 <code>--wasmtime</code>；以及 <code>simd = false</code> 对上调用了 SIMD 内建的程序——每个调用点都以 <code>E0213</code> 指行报错。",
+      "并非所有特性组合都能安全地一起打开，兼容性矩阵会在能被看见的地方拒绝不安全的组合：<code>fixed-memory</code> 对上显式的 <code>max-pages</code>（同一张表内，或横跨 <code>[build]</code> 与某个配置档）；<code>oom = \"hook\"</code> 对上无法提供宿主钩子的 <code>--wasmtime</code>；以及 <code>features = []</code> 对上调用了 SIMD 内建的程序——每个调用点都以 <code>E0213</code> 指行报错。",
     "guide.profiles.body3":
-      "最后一行是部署法则：携带 SIMD 指令的模块在 Chrome/Edge 91、Opera 77、Firefox 89、Safari/iOS 16.4、Samsung Internet 16、Node 16.4 或 Deno 1.9 之前的引擎里根本无法加载。在 vite 应用里，@play-rho/vite-plugin 会读取项目的 browserslist（<code>.browserslistrc</code> 文件或 package.json 字段）并把它映射到这道开关上：可能早于 wasm SIMD 的目标会以 <code>simd = false</code> 编译，并有 INFO 日志点名起决定作用的那条查询——而显式的插件配置永远优先。",
+      "最后一行是部署法则：携带 SIMD 指令的模块在 Chrome/Edge 91、Opera 77、Firefox 89、Safari/iOS 16.4、Samsung Internet 16、Node 16.4 或 Deno 1.9 之前的引擎里根本无法加载。在 vite 应用里，@play-rho/vite-plugin 会读取项目的 browserslist（<code>.browserslistrc</code> 文件或 package.json 字段）并把它映射到这道开关上：可能早于 wasm SIMD 的目标会以省略 <code>simd</code> 的特性列表编译，并有 INFO 日志点名起决定作用的那条查询——而显式的插件配置永远优先。",
     "guide.profiles.readme":
       "完整的键参考是 CLI 自己的：<code>rho help build</code> 在命令行上写明每个 <code>[build]</code> 键与配置档法则。",
     "guide.profiles.matrix":
@@ -410,7 +410,7 @@ export const GUIDE_COPY: Copy = {
         "<tbody>",
         "<tr><td><code>fixed-memory</code></td><td><code>max-pages</code></td><td>清单解析时，或配置档激活时</td></tr>",
         "<tr><td><code>oom = \"hook\"</code></td><td><code>--wasmtime</code></td><td>运行方式选择时</td></tr>",
-        "<tr><td><code>simd = false</code></td><td>SIMD 内建调用</td><td>编译时——每个调用点一个 <code>E0213</code></td></tr>",
+        "<tr><td><code>features = []</code></td><td>SIMD 内建调用</td><td>编译时——每个调用点一个 <code>E0213</code></td></tr>",
         "<tr><td><code>simd</code>（默认开）</td><td>不支持 wasm SIMD 的引擎</td><td>由浏览器的 browserslist 决定（见下）</td></tr>",
         "</tbody>",
         "</table>",

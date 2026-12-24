@@ -264,7 +264,8 @@
         </div>
         <p class="lab-note muted" data-i18n-html="lab.engines.legend">
           <strong>required</strong> — the module does not instantiate without it;
-          <strong>optional</strong> — a build-time gate (a <code>simd: false</code> profile
+          <strong>optional</strong> — a build-time gate (a profile whose features
+          list omits <code>simd</code>
           refuses the SIMD surface at check time, so the module runs on engines below the floor);
           <strong>not used</strong> — the compiler never emits it today. The SIMD floor is the
           compiler's own documented one (fixed-width SIMD reached Chrome/Edge 91, Firefox 89,

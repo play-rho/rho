@@ -22,6 +22,8 @@ import {
   reviveCheckResult,
   type CheckResult,
   type Diagnostic,
+  type ParsedModuleCache,
+  type ParsedModuleEntry,
   type ProjectCheck,
   type ProjectOptions,
   type ProjectScope,
@@ -83,6 +85,21 @@ export interface AnalysisIo {
    */
   onServe: (path: string, serve: ServedEntry) => void;
   /**
+   * The host's parsed-module supply (the compiler's `parsedModules` option):
+   * the per-session cache of imported units' parse results. The loader
+   * consults it before it parses and records its own fresh parses into it,
+   * so a unit whose text has not moved between analyses is re-checked but
+   * never re-lexed or re-parsed — the remaining per-keystroke cost after the
+   * CheckResult reuse below. The cache lives with the thread that runs the
+   * analyses (the worker's own, the inline server's own — never across the
+   * worker boundary, whose structured clone would flatten nothing the cache
+   * needs but whose objects the other thread could never reach); it is
+   * bounded (`createParsedModuleCache`'s capacity law) and the loader
+   * validates every entry against the served text, so a stale entry costs a
+   * fresh parse, never a wrong one. Absent: every unit parses fresh.
+   */
+  parsedModules?: ParsedModuleCache;
+  /**
    * The cancellation checkpoint: the analysis abandons itself when this
    * throws (a superseding change landed, or the request that awaited this
    * run was cancelled). Called at the phase boundaries — before the project
@@ -102,8 +119,6 @@ export type ServedEntry =
 export interface ImportedGroup {
   /** The module's absolute path; the caller maps it to a URI. */
   path: string;
-  /** The module's own source (the coordinates the diagnostics address). */
-  source: string;
   diagnostics: LspDiagnostic[];
 }
 
@@ -154,8 +169,11 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
     let projectCheckThrew = false;
     // The project check, held past the try when it ran: the query analysis
     // below reuses its result instead of re-running the same load, and the
-    // project tables are cut from it.
+    // project tables are cut from it. The check result the queries ride is
+    // the slimmed one (see `slimCheckResultForQueries`), so neither the
+    // document state nor a worker post ever carries the lowerer-only tables.
     let projectCheck: ProjectCheck | undefined;
+    let queryCheck: CheckResult | undefined;
 
     try {
       projectCheck = checkProject(spec.rootText, {
@@ -166,11 +184,16 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
           ? { dependencyUnits: spec.dependencyUnits }
           : {}),
         ...(spec.target !== undefined ? { build: { target: spec.target } } : {}),
+        // The parsed-module supply: unchanged imports enter the check
+        // pre-parsed (validated against the served text by the loader), and
+        // the check's own fresh parses of moved units refill the cache.
+        ...(io.parsedModules !== undefined ? { parsedModules: io.parsedModules } : {}),
         // The open buffer is the lint target here too, matching the
         // single-file analysis below: the documentation and style lints
         // publish with the checker's own diagnostics.
         lints: { targets: [spec.rootPath] },
       });
+      queryCheck = slimCheckResultForQueries(projectCheck.check);
       published = projectCheck.diagnostics.filter(
         (d) => d.file === undefined || d.file === spec.rootPath,
       );
@@ -181,12 +204,12 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       // locateDiagnostic maps the composite span back into the module's
       // file, and the group publishes under that file's own URI (the caller
       // maps `path` to it).
-      const importedByPath = new Map<string, { source: string; diagnostics: LspDiagnostic[] }>();
+      const importedByPath = new Map<string, LspDiagnostic[]>();
       for (const d of imported) {
         const { module, local } = locateDiagnostic(d, projectCheck.modules);
         if (module.rootImportSpan !== undefined) {
-          // The remap moves the span to the root's import line, so the
-          // note spans (module-local offsets) cannot travel — the notes
+          // The remap moves the span to the root's import line, so the note
+          // spans (module-local offsets) cannot travel — the notes
           // stay on the module file's own grouped diagnostic below. The
           // span-free voice does travel: the help footer, the structured
           // did-you-mean and the quick-fix payload.
@@ -205,18 +228,14 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
         if (module === projectCheck.modules[0]) continue;
         const group = importedByPath.get(module.path);
         if (group !== undefined) {
-          group.diagnostics.push(diagnosticToLsp(module.source, local));
+          group.push(diagnosticToLsp(module.source, local));
         } else {
-          importedByPath.set(module.path, {
-            source: module.source,
-            diagnostics: [diagnosticToLsp(module.source, local)],
-          });
+          importedByPath.set(module.path, [diagnosticToLsp(module.source, local)]);
         }
       }
-      importedGroups = [...importedByPath].map(([path, group]) => ({
+      importedGroups = [...importedByPath].map(([path, diagnostics]) => ({
         path,
-        source: group.source,
-        diagnostics: group.diagnostics.sort(
+        diagnostics: diagnostics.sort(
           (a, b) =>
             a.range.start.line - b.range.start.line ||
             a.range.start.character - b.range.start.character,
@@ -224,10 +243,10 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       }));
       project = {
         modules: projectCheck.modules,
-        functions: projectCheck.check.functions,
-        overloads: projectCheck.check.overloads,
-        consts: projectCheck.check.consts,
-        ctx: projectCheck.check.ctx,
+        functions: queryCheck.functions,
+        overloads: queryCheck.overloads,
+        consts: queryCheck.consts,
+        ctx: queryCheck.ctx,
       };
     } catch {
       // A check that threw is not memoized: the fresh path reruns it until
@@ -260,7 +279,7 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
     // through: the standalone call is the single-file fallback whose
     // diagnostics the publish path reads, and its own catch keeps the
     // parse-only shape.
-    const reuseProjectCheck = projectCheck !== undefined && spec.lintAll !== true;
+    const reuseProjectCheck = queryCheck !== undefined && spec.lintAll !== true;
     const state = createAnalysisDoc(COMPILER, spec.rootText, {
       path: spec.rootPath,
       resolve: io.resolve,
@@ -268,8 +287,16 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       ...(spec.dependencyUnits !== undefined && spec.dependencyUnits.size > 0
         ? { dependencyUnits: spec.dependencyUnits }
         : {}),
+      // The supply rides the standalone call too: the reuse path below
+      // assembles from the project check and loads nothing, but a thrown
+      // check falls through to this call — its own load then feeds on the
+      // same cache the failed check filled, instead of re-parsing every
+      // unchanged import the project check had already parsed once.
+      ...(io.parsedModules !== undefined && !reuseProjectCheck
+        ? { parsedModules: io.parsedModules }
+        : {}),
       lints: spec.lintAll === true ? { all: true } : { targets: [spec.rootPath] },
-      ...(reuseProjectCheck && projectCheck !== undefined ? { analysis: projectCheck.check } : {}),
+      ...(reuseProjectCheck && queryCheck !== undefined ? { analysis: queryCheck } : {}),
     });
 
     // The language server's own lints (W0202 camelCase, W0203 discarded
@@ -324,6 +351,70 @@ export class AnalysisAborted extends Error {
 }
 
 /**
+ * The check-result fields no query reads. The compiler's tables serve two
+ * consumers — the editor queries and the code generator — and the fields
+ * below exist only for the generator (lowering records: resolved calls,
+ * casts, frames, widening decisions). A document state holds its tables for
+ * the server's whole query life and, in worker mode, carries them across
+ * the thread boundary per keystroke, so the generator-only fields never
+ * enter either: the slim result keeps the query surface (name-keyed tables,
+ * node-keyed resolutions, the flow and context records the hover,
+ * completion, references, rename and highlight walks read) and drops the
+ * rest. Every dropped field is dead weight by construction — the analysis
+ * modules read none of them — and the compiler's own interfaces are
+ * untouched.
+ */
+const QUERY_UNREAD_CHECK_FIELDS: readonly string[] = [
+  "fnOrder",
+  "constUses",
+  "loopValueTypes",
+  "externClasses",
+  "handleCalls",
+  "handlePropReads",
+  "handlePropWrites",
+  "viewCreations",
+  "indexSites",
+  "userIndexCalls",
+  "userIndexAssignCalls",
+  "castCalls",
+  "dynamicAsCasts",
+  "labelTargets",
+  "forIndexNames",
+  "tryInfos",
+  "closureSites",
+  "fnValues",
+  "boxedLocals",
+  "asyncFrames",
+  "futureStructs",
+  "legalAwaits",
+  "awaitInfos",
+  "dynUpcasts",
+  "dynReboxes",
+  "operatorCalls",
+  "collectionEqs",
+  "collectionCmps",
+  "showCalls",
+  "keyHelpers",
+  "mainErrShow",
+  "compoundAssignCalls",
+  "defaultArgs",
+  "widenings",
+  "redundantCasts",
+  "unwrapOrMatches",
+];
+
+/**
+ * `check` with the lowering-only tables removed (see the field list above).
+ * The surviving table references are shared, not copied — the slimming
+ * costs one object spread and never duplicates a map.
+ */
+export function slimCheckResultForQueries(check: CheckResult): CheckResult {
+  const slim: Record<string, unknown> = { ...check };
+  for (const field of QUERY_UNREAD_CHECK_FIELDS) delete slim[field];
+  return slim as unknown as CheckResult;
+}
+
+/**
  * Rebuild the two class instances a structured clone flattens after the
  * state crossed the worker boundary: the checker context and the
  * definite-assignment table. The clone preserves cross-references (the
@@ -339,4 +430,49 @@ export function reviveAnalysisState(state: AnalysisDoc): AnalysisDoc {
     state.project.ctx = revived.ctx;
   }
   return state;
+}
+
+/**
+ * The parsed-module supply's capacity: the same bound every session cache
+ * here carries (the project file text cache, the directory listings, the
+ * analysis memo) — a big project's whole import closure fits many times
+ * over, and a hostile session evicts by insertion order instead of growing
+ * without one.
+ */
+export const PARSED_MODULE_CACHE_CAPACITY = 256;
+
+/**
+ * The bounded parsed-module cache the two analysis runners hold: one entry
+ * per display path (a re-parsed unit overwrites its own entry), insertion
+ * order evicting past the capacity — the same law the server's other caps
+ * spell. The entries are the loader's own objects, stored verbatim and
+ * never mutated (the loader hands a fresh parse over on exactly that law,
+ * and every consumed AST enters a run as a structural copy). `size` is the
+ * tests' and ops' observability over the bound; the compiler's
+ * `ParsedModuleCache` interface needs only the two verbs, so the extra
+ * member rides harmlessly.
+ */
+export function createParsedModuleCache(
+  capacity: number = PARSED_MODULE_CACHE_CAPACITY,
+): ParsedModuleCache & { readonly size: number } {
+  const entries = new Map<string, ParsedModuleEntry>();
+  return {
+    get(path: string): ParsedModuleEntry | undefined {
+      return entries.get(path);
+    },
+    put(path: string, entry: ParsedModuleEntry): void {
+      // Re-inserting moves the path to the end of the eviction order: the
+      // entry a keystroke just refreshed is the one still wanted.
+      entries.delete(path);
+      entries.set(path, entry);
+      while (entries.size > capacity) {
+        const oldest = entries.keys().next();
+        if (oldest.done) break;
+        entries.delete(oldest.value);
+      }
+    },
+    get size(): number {
+      return entries.size;
+    },
+  };
 }

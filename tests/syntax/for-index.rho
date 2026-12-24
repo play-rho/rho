@@ -3,7 +3,7 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let mut positions = 0;
   let mut elements = 0;
@@ -11,8 +11,8 @@ fn main() -> i32 {
     positions += i;
     elements += v;
   }
-  let s = test.eqI32(s, "the index counts iterations from 0", 3, positions);
-  let s = test.eqI32(s, "the element rides beside the index", 60, elements);
+  s.eqI32("the index counts iterations from 0", 3, positions);
+  s.eqI32("the element rides beside the index", 60, elements);
 
   let mut visits = 0;
   let mut values = 0;
@@ -21,15 +21,15 @@ fn main() -> i32 {
     visits += i + 1;
     values += v;
   }
-  let s = test.eqI32(s, "the index composes with pair destructuring", 3, visits);
-  let s = test.eqI32(s, "the pairs' values ride beside their positions", 3, values);
+  s.eqI32("the index composes with pair destructuring", 3, visits);
+  s.eqI32("the pairs' values ride beside their positions", 3, values);
 
   let mut text = "";
   for _, c in "xy" {
     text += c as string;
   }
-  let s = test.eqStr(s, "the index may be _ when only the element is wanted", "xy", text);
+  s.eqStr("the index may be _ when only the element is wanted", "xy", text);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

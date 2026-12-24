@@ -51,19 +51,19 @@ fn take(xs: Array[i32]) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let mut sum = 0;
   for v in TABLE {
     sum += v;
   }
-  let s = test.eqI32(s, "an array const iterates without rebuilding", 60, sum);
-  let s = test.eqI32(s, "the same object crosses a call boundary", 60, take(TABLE));
-  let s = test.eqStr(s, "string elements ride the string pool", "beta", WORDS[1]);
-  let s = test.eqI32(s, "a struct const's fields read back", 3, SPAN.lo + SPAN.hi);
-  let s = test.eqI32(s, "a tuple const is a real tuple value", 7, PAIR.0);
-  let s = test.eqStr(s, "the tuple's string member rides too", "tup", PAIR.1);
-  let s = test.eqI32(s, "an enum const matches with its payload", 42, match MARK {
+  s.eqI32("an array const iterates without rebuilding", 60, sum);
+  s.eqI32("the same object crosses a call boundary", 60, take(TABLE));
+  s.eqStr("string elements ride the string pool", "beta", WORDS[1]);
+  s.eqI32("a struct const's fields read back", 3, SPAN.lo + SPAN.hi);
+  s.eqI32("a tuple const is a real tuple value", 7, PAIR.0);
+  s.eqStr("the tuple's string member rides too", "tup", PAIR.1);
+  s.eqI32("an enum const matches with its payload", 42, match MARK {
     Mark.Word(n) => n,
     Mark.Sep => 0,
   });
@@ -73,31 +73,30 @@ fn main() -> i32 {
       flat += v;
     }
   }
-  let s = test.eqI32(s, "nested literals iterate depth-first", 15, flat);
-  let s = test.eqI32(s, "a fixed-array const rides its group", 9, ROW[0] + ROW[1]);
+  s.eqI32("nested literals iterate depth-first", 15, flat);
+  s.eqI32("a fixed-array const rides its group", 9, ROW[0] + ROW[1]);
 
-  let s = test.eqI32(s, "a constant expression evaluates once", 11, M);
-  let s = test.eqI32(s, "negation folds", -5, NEG);
-  let s = test.eqI32(s, "bitwise operators fold", 7, MASK);
-  let s = test.eqI32(s, "a cast folds like the runtime's wrap", 44, WRAP as i32);
+  s.eqI32("a constant expression evaluates once", 11, M);
+  s.eqI32("negation folds", -5, NEG);
+  s.eqI32("bitwise operators fold", 7, MASK);
+  s.eqI32("a cast folds like the runtime's wrap", 44, WRAP as i32);
 
   // Another module's aggregate constant reads through the qualified name,
   // and its constant expression folds the same way the local ones do.
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "an imported aggregate const reads qualified",
     12,
     syntaxlib.LIB_TABLE[0] + syntaxlib.LIB_TABLE[2],
   );
-  let s = test.eqI32(s, "an imported constant expression folds", 20, syntaxlib.LIB_SPAN);
+  s.eqI32("an imported constant expression folds", 20, syntaxlib.LIB_SPAN);
 
   // A closure body mentions the constants: the hoisted body reads the same
   // static object, no per-closure copy exists.
   let f = fn(x: i32) -> i32 {
     x + TABLE[2] + M
   };
-  let s = test.eqI32(s, "a closure body reads the constant's static object", 51, f(10));
+  s.eqI32("a closure body reads the constant's static object", 51, f(10));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

@@ -67,7 +67,7 @@ program's tests do. The scaffold declares no dependency, so its checks are
 plain code; once a project declares the standard library
 (`std = { package = "@play-rho/std", version = "^0.1.0" }` in
 `[dependencies]`, installed with `npm install @play-rho/std`), the std/test
-suite is the shape:
+suite is the shape. As scaffolded, the checks are plain code:
 
 ```rho
 // title: sample — the scaffold's test suite

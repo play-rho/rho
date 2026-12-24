@@ -104,20 +104,20 @@ fn showDuration(d: time.Duration) -> string {
 fn main() -> i32 {
   let t0 = clock.now();
   let t1 = clock.now();
-  let ordered = clock.betweenMs(t0, t1) >= 0.0;
+  let ordered = t0.betweenMs(t1) >= 0.0;
   println("mono ordered: ${ordered}");
-  let antisym = clock.betweenMs(t0, t1) + clock.betweenMs(t1, t0) == 0.0;
+  let antisym = t0.betweenMs(t1) + t1.betweenMs(t0) == 0.0;
   println("mono antisymmetric: ${antisym}");
   let t2 = clock.now();
   let acc = busy(50000);
-  let elapsed = clock.sinceMs(t2);
+  let elapsed = t2.sinceMs();
   println("mono elapsed positive: ${elapsed > 0.0} sum=${acc}");
   let mut monotone = true;
   let mut prev = clock.now();
   let mut k = 1;
   while k < 500 {
     let cur = clock.now();
-    if clock.betweenMs(prev, cur) < 0.0 {
+    if prev.betweenMs(cur) < 0.0 {
       monotone = false;
     }
     prev = cur;
@@ -127,9 +127,9 @@ fn main() -> i32 {
   println("duration of 1500ms: ${showDuration(clock.toDuration(1500.0))}");
   println("duration of -1500ms: ${showDuration(clock.toDuration(-1500.0))}");
   println("duration of 0.5ms: ${showDuration(clock.toDuration(0.5))}");
-  let timeline = clock.betweenMs(clock.atMs(-1000000.0), clock.atMs(0.0)) == 1000000.0;
+  let timeline = clock.atMs(-1000000.0).betweenMs(clock.atMs(0.0)) == 1000000.0;
   println("instant timeline independent: ${timeline}");
-  let sinceNonNegative = time.isNegative(clock.since(t2)) == false;
+  let sinceNonNegative = t2.since().isNegative() == false;
   println("since nonnegative: ${sinceNonNegative}");
   println("wall floor: ${clock.epochMs() > 1577836800000i64}");
   println("wall seconds floor: ${clock.epochSeconds() > 1577836800i64}");
@@ -186,14 +186,14 @@ fn main() -> i32 {
   let sleepStart = clock.now();
   let waited = clock.sleep(20);
   let sleepFloor = match waited {
-    Result.Ok(_) => clock.sinceMs(sleepStart) >= 20.0,
+    Result.Ok(_) => sleepStart.sinceMs() >= 20.0,
     Result.Err(_) => false,
   };
   println("sleep floor: ${sleepFloor}");
   let negStart = clock.now();
   let negWaited = clock.sleep(-5);
   let negOk = match negWaited {
-    Result.Ok(_) => clock.sinceMs(negStart) >= 0.0,
+    Result.Ok(_) => negStart.sinceMs() >= 0.0,
     Result.Err(_) => false,
   };
   println("sleep negative ok: ${negOk}");

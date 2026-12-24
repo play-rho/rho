@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-24",
+  "old_ref": "1e03f14fb",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64",
+    "cores": 12,
+    "load_1m_start": 112.2,
+    "load_1m_end": 112.2
+  },
+  "method": "The completion auto-import tier's dependency walk: before, every completion request walked every dependency root depth-first and consulted each walked .rho file (one readdir per directory, one existsSync ambiguity check plus one statSync per file, a full parse past the 256-entry FIFO parse cache); a 2k-file vendored dependency paid that per keystroke. The change builds a pub-export name index (lowercased name -> files, in walk order) once per dependency-tree version; a request consults it by prefix and routes only the matched files through the same per-file checks and the same mtime-validated parse cache, so the surfaced candidates stay the files' current parse. Invalidation rides a directory-mtime snapshot: a structural change moves its containing directory's mtime, so one statSync per known directory per request detects it; a routed file whose mtime moved since the build (a content-only edit) rebuilds too. Legs: the pre-index handlers.ts (git show of the pinned ref, transpiled beside the built dist — the lsp-parsecache-ab pattern) against the built handlers.js, both driven through textDocument/completion in one process over one fixture: a project whose rho.toml declares a vendored dependency of 2000 units (100 directories x 20 files, six pub declarations each). Sets: a prefix nothing exports (the old leg pays the whole walk and answers nothing), a prefix ~110 units match (the keystroke case), and a prefix every unit matches (the index's worst routing cost, named honestly). Each set rides its own open document; warm-up absorbs the index build and the parse-cache warm-in. The legs are allocation-asymmetric — the old leg's per-request parses are exactly the mass the optimization removes — so the pairing is phase-shaped: each repetition runs an old-only phase then a new-only phase (every leg collects and pays for its own allocations; a gc between phases keeps one leg's garbage out of the other's clock), the phase order flips across repetitions, and the median of the per-repetition paired phase ratios is the verdict, which cancels uniform external load exactly as paired requests would. Honesty gates: both legs answer identical completion items per set (labels, details, kinds, sort texts); after the timed rounds a vendored unit is added on disk and the next new-leg completion must surface its export — the directory-mtime stamp's invalidation proven live.",
+  "fixture": "tmp project: rho.toml declaring vend = vendor/vend, 2000 units (100 dirs x 20 files, six pub declarations each), root importing std/json only",
+  "sets": [
+    {
+      "label": "none",
+      "prefix": "zzq",
+      "candidates": 0,
+      "old_median_ms": 761.8207505,
+      "new_median_ms": 6.3031245000020135,
+      "old_min_ms": 286.6450000000041,
+      "new_min_ms": 4.242249999995693,
+      "median_pair_ratio": 0.008584071793493506,
+      "mean_pair_ratio": 0.011435155107958995,
+      "rounds": 20
+    },
+    {
+      "label": "narrow",
+      "prefix": "vf17",
+      "candidates": 222,
+      "old_median_ms": 538.732207999994,
+      "new_median_ms": 6.3929169999973965,
+      "old_min_ms": 362.7395839999954,
+      "new_min_ms": 4.811792000007699,
+      "median_pair_ratio": 0.013564341433897504,
+      "mean_pair_ratio": 0.018201927608471644,
+      "rounds": 20
+    },
+    {
+      "label": "broad",
+      "prefix": "vf",
+      "candidates": 4000,
+      "old_median_ms": 904.5903330000001,
+      "new_median_ms": 451.58354099999997,
+      "old_min_ms": 597.5160420000029,
+      "new_min_ms": 118.44224999999278,
+      "median_pair_ratio": 0.5297650260164085,
+      "mean_pair_ratio": 0.5301428963595272,
+      "rounds": 10
+    }
+  ],
+  "verdict": "the per-keystroke dependency walk leaves the completion tier: a no-match prefix runs at 0.0086x the old wall (the pure walk replaced by the directory-mtime stamp), the narrow prefix (222 candidates over ~110 routed units) at 0.0136x, and the broad prefix (4000 candidates, every unit routed) at 0.5298x — the index's routing cost at its worst, still below the walk it replaced (median paired ratios; the legs answer identical item fingerprints per set, and a unit added on disk surfaces on the next completion)."
+}

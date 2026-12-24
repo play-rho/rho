@@ -253,14 +253,13 @@ export interface RhoPluginOptions {
   debug?: boolean | "full";
   /**
   /**
-   * The wasm feature tiers the build declares, spelled exactly — the
-   * generalization of the old `simd` option. The list is handed to the
-   * compiler as `build.features`: omitting `"simd"` rejects every SIMD
-   * call at its site with a pointed E0213 diagnostic (the baseline build
-   * for engines without wasm SIMD — a module carrying v128 instructions
-   * does not even load in one); naming a reserved tier records it into
-   * every compiled module's `rho_abi` section so hosts probe for it.
-   * Unknown names are a build error naming the known set
+   * The wasm feature tiers the build declares, spelled exactly. The list
+   * is handed to the compiler as `build.features`: omitting `"simd"`
+   * rejects every SIMD call at its site with a pointed E0213 diagnostic
+   * (the baseline build for engines without wasm SIMD — a module carrying
+   * v128 instructions does not even load in one); naming a reserved tier
+   * records it into every compiled module's `rho_abi` section so hosts
+   * probe for it. Unknown names are a build error naming the known set
    * (`WASM_FEATURES`).
    *
    * Three states:
@@ -286,14 +285,6 @@ export interface RhoPluginOptions {
    *   targets.
    */
   features?: string[];
-  /**
-   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
-   * `features` instead (`simd: false` is `features: []`, `simd: true` is
-   * `features: ["simd"]`). The deprecated spelling feeds the same gate and
-   * logs the same INFO lines, plus one pointing at the new spelling. When
-   * both options appear, `features` wins (the alias is ignored).
-   */
-  simd?: boolean;
   /**
    * Overrides the manifest's `[link]` table (the separate-wasm
    * linking the application build grows into). Validated here, carried for
@@ -350,7 +341,6 @@ const KNOWN_KEYS = [
   "mode",
   "debug",
   "features",
-  "simd",
   "link",
   "define",
   "strict",
@@ -804,9 +794,24 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   }
   // Unknown keys are refused by name — a misspelled option must not
   // silently fall back to defaults, the same law every rho tool applies.
-  // Unknown keys are refused by name — a misspelled option must not
-  // silently fall back to defaults, the same law every rho tool applies.
+  // The removed spellings are refused with their cure named: `stdRoot`
+  // is refused (std is a dependency declared in rho.toml, npm or path),
+  // and `simd` was the features list's deprecated spelling — the features
+  // option is its replacement, spelled the same way the manifest's
+  // `[build].features` is.
   for (const key of Object.keys(options)) {
+    if (key === "stdRoot") {
+      throw new Error(
+        "unknown rhoPlugin option 'stdRoot' — removed: std is a dependency declared in rho.toml " +
+          "(`std = { package = \"@play-rho/std\", version = \"^0.1.0\" }`, or a path dependency); declare it there",
+      );
+    }
+    if (key === "simd") {
+      throw new Error(
+        "unknown rhoPlugin option 'simd' — removed: it was the deprecated spelling of 'features'; " +
+          'pass rhoPlugin({ features }) instead (simd: false is features: [], simd: true is features: ["simd"])',
+      );
+    }
     if (!KNOWN_KEYS.includes(key)) {
       throw new Error(`unknown rhoPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);
     }
@@ -901,7 +906,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       ...(options.config !== undefined ? { config: options.config } : {}),
       ...(options.debug !== undefined ? { debug: options.debug } : {}),
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
-      ...(options.simd !== undefined ? { simd: options.simd } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
     });
   }
@@ -1028,7 +1032,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         const project = compileProject(source, {
           path: file,
           // One incremental-lowering cache per entry file (see reuseCaches).
+          // A cache whose entry file is gone — renamed, deleted, or its dev
+          // session ended — records lowering state no build will reach
+          // again: it drops here, one existence check per held cache.
           reuse: (() => {
+            for (const held of reuseCaches.keys()) {
+              if (held !== file && !existsSync(held)) reuseCaches.delete(held);
+            }
             let cache = reuseCaches.get(file);
             if (cache === undefined) {
               cache = new FunctionReuseCache();
@@ -1343,6 +1353,14 @@ interface LoadContext {
         res.setHeader("Cache-Control", "no-store");
         res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
       });
+      // The dev server's end is the caches' end: the recorded lowering
+      // states answer this server's files, and a server that closed never
+      // rebuilds through them again. (A middleware-mode server carries no
+      // http server to hear the close from; its caches ride the plugin
+      // instance's own lifetime.)
+      server.httpServer?.once("close", () => {
+        reuseCaches.clear();
+      });
     },
 
     // Hot reload: a `.rho` edit (the edited root or an imported unit)
@@ -1460,19 +1478,8 @@ interface LoadContext {
       // manifest's [build] features — or the compiler's default — stands.
       // Features never vary by mode.
       const source = browserslistForRoot(root);
-      if (options.features !== undefined || options.simd !== undefined) {
-        let decided: string[];
-        if (options.features !== undefined) {
-          decided = options.features;
-        } else {
-          // The deprecated `simd` alias, mapped onto the features list and
-          // named as such in the log.
-          decided = options.simd ? ["simd"] : [];
-          config.logger.info(
-            "rho: rhoPlugin({ simd }) is deprecated — spell rhoPlugin({ features }) " +
-              `(simd: false is features: [], simd: true is features: ["simd"]); the option stops being accepted in a later release`,
-          );
-        }
+      if (options.features !== undefined) {
+        const decided = options.features;
         for (const feature of decided) {
           if (!isWasmFeatureName(feature)) {
             throw new Error(

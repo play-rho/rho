@@ -325,7 +325,7 @@ describe("@play-rho/webpack-plugin", () => {
   it("unknown options are refused by name, in the plugin and in the loader", async () => {
     assert.throws(
       () => rhoWebpackPlugin({ featurz: ["simd"] }),
-      /unknown rhoWebpackPlugin option 'featurz' — known keys: externs, dts, config, mode, debug, features, simd, link, define, strict/,
+      /unknown rhoWebpackPlugin option 'featurz' — known keys: externs, dts, config, mode, debug, features, link, define, strict/,
     );
     const out = outDir("loader-unknown");
     try {

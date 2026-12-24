@@ -106,35 +106,31 @@ fn simdEx53() -> i32 {
 // --- 54-bits.rho: 3+12+1 bit fields, both bit orders ---
 
 fn msbAtEx54(b: Bytes, pos: i32, n: i32) -> i32 {
-  match bits.readBitsMSB(b, pos, n) {
-    Result.Ok((v, _)) => v,
-    Result.Err(_) => -1,
-  }
+  let mut r = bits.readerMSBat(b, pos);
+  r.read(n).unwrapOr(-1)
 }
 
 fn lsbAtEx54(b: Bytes, pos: i32, n: i32) -> i32 {
-  match bits.readBitsLSB(b, pos, n) {
-    Result.Ok((v, _)) => v,
-    Result.Err(_) => -1,
-  }
+  let mut r = bits.readerLSBat(b, pos);
+  r.read(n).unwrapOr(-1)
 }
 
 // The example's exact printed lines, built the same way its main builds them.
 fn bitsLinesEx54() -> string {
   let mut w = bits.writerMSB();
-  w = bits.putBitsMSB(w, 5, 3);
-  w = bits.putBitsMSB(w, 300, 12);
-  w = bits.putBitsMSB(w, 1, 1);
-  let msb = bits.flushBits(w);
+  w.put(5, 3);
+  w.put(300, 12);
+  w.put(1, 1);
+  let msb = w.flush();
   let mut out = "msb wire: ${msb[0] as i32} ${msb[1] as i32} (${msb.len()} bytes)";
   out += "\nmsb reads at 0, 3, 15: ${msbAtEx54(msb, 0, 3)} ${msbAtEx54(msb, 3, 12)} ${msbAtEx54(msb, 15, 1)}";
   let gone = msbAtEx54(msb, 16, 1);
   out += "\nread past the end: ${gone}, ${bits.bitRemaining(msb, 8)} bits left at position 8";
   let mut l = bits.writerLSB();
-  l = bits.putBitsLSB(l, 5, 3);
-  l = bits.putBitsLSB(l, 300, 12);
-  l = bits.putBitsLSB(l, 1, 1);
-  let lsb = bits.flushBits(l);
+  l.put(5, 3);
+  l.put(300, 12);
+  l.put(1, 1);
+  let lsb = l.flush();
   out += "\nlsb wire: ${lsb[0] as i32} ${lsb[1] as i32} (${lsb.len()} bytes)";
   out += "\nlsb reads at 0, 3, 15: ${lsbAtEx54(lsb, 0, 3)} ${lsbAtEx54(lsb, 3, 12)} ${lsbAtEx54(lsb, 15, 1)}";
   out
@@ -142,10 +138,10 @@ fn bitsLinesEx54() -> string {
 
 fn bitsEx54() -> i32 {
   let mut w = bits.writerMSB();
-  w = bits.putBitsMSB(w, 5, 3);
-  w = bits.putBitsMSB(w, 300, 12);
-  w = bits.putBitsMSB(w, 1, 1);
-  let msb = bits.flushBits(w);
+  w.put(5, 3);
+  w.put(300, 12);
+  w.put(1, 1);
+  let msb = w.flush();
   let gone = msbAtEx54(msb, 16, 1);
   let ok = gone == -1 && msbAtEx54(msb, 0, 3) == 5 && msbAtEx54(msb, 3, 12) == 300 &&
     msbAtEx54(msb, 15, 1) == 1 &&
@@ -160,54 +156,52 @@ fn bitsEx54() -> i32 {
 // --- 55-bitset.rho: the sieve and its set algebra ---
 
 // The example's exact printed lines, built the same way its main builds them.
-fn bitsetLinesEx55() -> string {
+fn sieveEx55() -> bitset.Bitset {
   let mut comp = bitset.new();
-  comp = bitset.set(comp, 0);
-  comp = bitset.set(comp, 1);
+  comp[0] = true;
+  comp[1] = true;
   let mut d = 2;
   while d * d < 50 {
-    if !bitset.test(comp, d) {
+    if !comp.test(d) {
       let mut m = d * d;
       while m < 50 {
-        comp = bitset.set(comp, m);
+        comp[m] = true;
         m += d;
       }
     }
     d += 1;
   }
-  let wide = bitset.complement(comp);
-  let primes = bitset.intersection(wide, bitset.setRange(bitset.new(), 0, 50));
-  let listed = bitset.bits(primes);
+  comp
+}
+
+fn bitsetLinesEx55() -> string {
+  let comp = sieveEx55();
+  let wide = comp.complement();
+  let mut range = bitset.new();
+  range.setRange(0, 50);
+  let primes = wide.intersection(range);
+  let listed = primes.bits();
   let line = text.join(iter.map(listed, fn(p) => "${p}"), " ");
-  let all = bitset.union(comp, primes);
-  let again = bitset.difference(bitset.setRange(bitset.new(), 0, 50), comp);
-  let mut out = "composites below 50: ${bitset.count(comp)}";
-  out += "\ncomplement over the allocated span: ${bitset.count(wide)} bits";
-  out += "\nprimes below 50: ${bitset.count(primes)}";
+  let all = comp.union(primes);
+  let again = range.difference(comp);
+  let mut out = "composites below 50: ${comp.count()}";
+  out += "\ncomplement over the allocated span: ${wide.count()} bits";
+  out += "\nprimes below 50: ${primes.count()}";
   out += "\nprimes: ${line}";
-  out += "\nunion covers 0..49 and == is structural: ${bitset.count(all) == 50} ${again == primes}";
+  out += "\nunion covers 0..49 and == is structural: ${all.count() == 50} ${again == primes}";
   out
 }
 
 fn bitsetEx55() -> i32 {
-  let mut comp = bitset.new();
-  comp = bitset.set(comp, 0);
-  comp = bitset.set(comp, 1);
-  let mut d = 2;
-  while d * d < 50 {
-    if !bitset.test(comp, d) {
-      let mut m = d * d;
-      while m < 50 {
-        comp = bitset.set(comp, m);
-        m += d;
-      }
-    }
-    d += 1;
-  }
-  let wide = bitset.complement(comp);
-  let primes = bitset.intersection(wide, bitset.setRange(bitset.new(), 0, 50));
-  let listed = bitset.bits(primes);
-  bitset.count(primes) * 10 + listed[1]
+  let comp = sieveEx55();
+  let primes = comp.complement().intersection(sieveRange());
+  primes.count() * 10 + primes.bits()[1]
+}
+
+fn sieveRange() -> bitset.Bitset {
+  let mut range = bitset.new();
+  range.setRange(0, 50);
+  range
 }
 
 // --- 56-checked.rho: overflow as a value, wrap and saturate twins ---
@@ -331,16 +325,16 @@ fn decimalMoneyEx94() -> (i32, string) {
   let mug = decimal.fromString("4.25").0;
   let beans = decimal.fromString("3.30").0;
   let subtotal = coffee + mug + beans;
-  out += "\nsubtotal ${decimal.toDecimalString(subtotal)}";
+  out += "\nsubtotal ${subtotal.toDecimalString()}";
   let rate = decimal.fromI64Scaled(15, 2);
-  let discount = decimal.quantize(subtotal * rate, 2, decimal.Round.HalfAway);
+  let discount = (subtotal * rate).quantize(2, decimal.Round.HalfAway);
   let total = subtotal - discount;
-  out += "\n15% off: ${decimal.toDecimalString(discount)}, total ${decimal.toDecimalString(total)}";
+  out += "\n15% off: ${discount.toDecimalString()}, total ${total.toDecimalString()}";
   let tie = decimal.fromString("2.725").0;
-  out += "\n2.725 to cents \u2014 HalfAway ${decimal.toDecimalString(decimal.quantize(tie, 2, decimal.Round.HalfAway))}, Banker ${decimal.toDecimalString(decimal.quantize(tie, 2, decimal.Round.Banker))}";
+  out += "\n2.725 to cents \u2014 HalfAway ${tie.quantize(2, decimal.Round.HalfAway).toDecimalString()}, Banker ${tie.quantize(2, decimal.Round.Banker).toDecimalString()}";
   let fifty = decimal.fromString("5.50").0;
-  out += "\n\"5.50\" prints ${decimal.toDecimalString(fifty)} and reparses equal: ${decimal.fromString(decimal.toDecimalString(fifty)).0 == fifty}";
-  let parts = decimal.fmtParts(decimal.fromString("1234567.50").0, true);
+  out += "\n\"5.50\" prints ${fifty.toDecimalString()} and reparses equal: ${decimal.fromString(fifty.toDecimalString()).0 == fifty}";
+  let parts = decimal.fromString("1234567.50").0.fmtParts(true);
   out += "\nbudget EUR ${parts.0}${parts.1}.${parts.2}";
   match decimal.fromString("12.3.4").1 {
     Option.Some(e) => {
@@ -348,8 +342,8 @@ fn decimalMoneyEx94() -> (i32, string) {
     },
     Option.None => return (0 - 1, "garbage parsed?!"),
   }
-  let cents = decimal.quantize(total * decimal.fromI64(100), 0, decimal.Round.HalfAway);
-  (decimal.toF64(cents) as i32, out)
+  let cents = (total * decimal.fromI64(100)).quantize(0, decimal.Round.HalfAway);
+  (cents.toF64() as i32, out)
 }
 
 // --- 98-primitive-methods.rho: the scalars' method seam ---

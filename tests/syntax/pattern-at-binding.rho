@@ -95,52 +95,36 @@ fn gated() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "the sub-pattern's range arms the bind", 7, classify(Opt.Some(7)));
-  let s = test.eqI32(
-    s,
-    "outside the sub-pattern the arm falls through",
-    4200,
-    classify(Opt.Some(42)),
-  );
-  let s = test.eqI32(s, "no variant means no binding at all", 0 - 1, classify(Opt.None));
+  s.eqI32("the sub-pattern's range arms the bind", 7, classify(Opt.Some(7)));
+  s.eqI32("outside the sub-pattern the arm falls through", 4200, classify(Opt.Some(42)));
+  s.eqI32("no variant means no binding at all", 0 - 1, classify(Opt.None));
 
-  let s = test.eqI32(s, "a literal sub-pattern checks a heap payload", 1, word(Heap.Str("hi")));
-  let s = test.eqI32(
-    s,
-    "the at-binding carries the whole matched string",
-    40,
-    word(Heap.Str("abcd")),
-  );
-  let s = test.eqI32(s, "a range sub-pattern binds its whole value", 6, word(Heap.Num(6)));
-  let s = test.eqI32(s, "outside the range the next arm rebinds", 0 - 2, word(Heap.Num(2)));
+  s.eqI32("a literal sub-pattern checks a heap payload", 1, word(Heap.Str("hi")));
+  s.eqI32("the at-binding carries the whole matched string", 40, word(Heap.Str("abcd")));
+  s.eqI32("a range sub-pattern binds its whole value", 6, word(Heap.Num(6)));
+  s.eqI32("outside the range the next arm rebinds", 0 - 2, word(Heap.Num(2)));
 
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "at-bindings nest, the outer name beside the inner one",
     303,
     dig(Outer.Hold(Inner.V(3))),
   );
-  let s = test.eqI32(
-    s,
-    "the inner range falls the whole alternative",
-    0 - 2,
-    dig(Outer.Hold(Inner.V(9))),
-  );
-  let s = test.eqI32(s, "a different variant answers its own arm", 0 - 3, dig(Outer.Empty));
+  s.eqI32("the inner range falls the whole alternative", 0 - 2, dig(Outer.Hold(Inner.V(9))));
+  s.eqI32("a different variant answers its own arm", 0 - 3, dig(Outer.Empty));
 
-  let s = test.eqI32(s, "or-alternatives share the at-binding's name", 10, pick(Opt.Some(1)));
-  let s = test.eqI32(s, "the second alternative rebinds the shared name", 30, pick(Opt.Some(3)));
-  let s = test.eqI32(s, "neither alternative matched rebinds plainly", 5, pick(Opt.Some(5)));
+  s.eqI32("or-alternatives share the at-binding's name", 10, pick(Opt.Some(1)));
+  s.eqI32("the second alternative rebinds the shared name", 30, pick(Opt.Some(3)));
+  s.eqI32("neither alternative matched rebinds plainly", 5, pick(Opt.Some(5)));
 
-  let s = test.eqI32(s, "the whole scrutinee binds beside the variant test", 8, total(Opt.Some(4)));
-  let s = test.eqI32(s, "the top-level at rides its variant arm only", 0 - 7, total(Opt.None));
+  s.eqI32("the whole scrutinee binds beside the variant test", 8, total(Opt.Some(4)));
+  s.eqI32("the top-level at rides its variant arm only", 0 - 7, total(Opt.None));
 
-  let s = test.eqI32(s, "the whole collection binds beside the slice pieces", 324, wrap([3, 4, 5]));
+  s.eqI32("the whole collection binds beside the slice pieces", 324, wrap([3, 4, 5]));
 
-  let s = test.eqI32(s, "a refutable at-binding rides if let", 3, gated());
+  s.eqI32("a refutable at-binding rides if let", 3, gated());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

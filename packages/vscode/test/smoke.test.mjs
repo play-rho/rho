@@ -215,12 +215,12 @@ const TEST_SUITE_SOURCE = [
   'import "std/test";',
   "",
   "fn main() -> i32 {",
-  "  let s = test.suiteNew();",
-  '  let s = test.eqI32(s, "two", 1 + 1, 2);',
-  "  if test.failed(s) {",
-  "    println(test.report(s));",
+  "  let mut s = test.suite();",
+  '  s.eqI32( "two", 1 + 1, 2);',
+  "  if s.failed() {",
+  "    println(s.report());",
   "  }",
-  "  test.exitCode(s)",
+  "  s.exitCode()",
   "}",
 ].join("\n");
 

@@ -1544,6 +1544,18 @@ describe("readLine (stdin)", () => {
       ),
       ["rho.oom", "wasi_snapshot_preview1.proc_exit"],
     );
+    // Allocation-reachable reaches past the allocators themselves: a string
+    // print drops its borrow, so the disposal walk's stack push rides in — a
+    // bump-path body — and hook mode owes it the rho.oom import even though
+    // the literal print allocates nothing.
+    const hookPrint = compile(`fn main() -> i32 { println("hi"); 0 }`, { build: { oom: "hook" } });
+    assert.equal(hookPrint.ok, true, JSON.stringify(hookPrint.diagnostics));
+    assert.deepEqual(
+      WebAssembly.Module.imports(new WebAssembly.Module(hookPrint.wasm!.slice())).map(
+        (i) => `${i.module}.${i.name}`,
+      ),
+      ["rho.oom", "wasi_snapshot_preview1.fd_write", "wasi_snapshot_preview1.proc_exit"],
+    );
 
     // And the both module runs: the line is printed, main returns 0.
     let printed = "";

@@ -24,7 +24,7 @@ fn lessStr(a: string, b: string) -> bool {
 }
 
 fn showKeys(m: omap.Omap[i32, string]) -> string {
-  let ks = omap.omapKeys(m);
+  let ks = m.keys();
   let mut out = "";
   for i in 0..ks.len() {
     if i > 0 {
@@ -36,7 +36,7 @@ fn showKeys(m: omap.Omap[i32, string]) -> string {
 }
 
 fn showValues(m: omap.Omap[i32, string]) -> string {
-  let vs = omap.omapValues(m);
+  let vs = m.values();
   let mut out = "";
   for i in 0..vs.len() {
     if i > 0 {
@@ -75,67 +75,73 @@ fn showPair(v: Option[(i32, string)]) -> string {
 
 fn main() -> i32 {
   // The empty laws: no lookups find anything, both bounds are 0, every
-  // snapshot is empty, and no function traps.
-  let m0 = omap.omapNew("", lessI32);
-  println("empty len=${omap.omapLen(m0)} get=${showGet(omap.omapGet(m0, 7))} min=${showPair(omap.omapMin(m0))} max=${showPair(omap.omapMax(m0))} lb=${omap.omapLowerBound(m0, 7)} ub=${omap.omapUpperBound(m0, 7)} keys=${showKeys(m0)} values=${showValues(m0)}");
+  // snapshot is empty, and no method traps.
+  let m0 = omap.new("", lessI32);
+  println("empty len=${m0.len()} get=${showGet(m0.get(7))} min=${showPair(m0.min())} max=${showPair(m0.max())} lb=${m0.lowerBound(7)} ub=${m0.upperBound(7)} keys=${showKeys(m0)} values=${showValues(m0)}");
 
   // Insert ascending: each fresh key appends at the top of the sorted
   // arrays; iteration is always key order.
-  let a1 = omap.omapInsert(m0, 1, "one");
-  let a2 = omap.omapInsert(a1, 2, "two");
-  let a3 = omap.omapInsert(a2, 3, "three");
-  println("asc keys=${showKeys(a3)} values=${showValues(a3)} min=${showPair(omap.omapMin(a3))} max=${showPair(omap.omapMax(a3))}");
+  let mut a3 = m0;
+  a3 = a3.insert(1, "one");
+  a3 = a3.insert(2, "two");
+  a3 = a3.insert(3, "three");
+  println("asc keys=${showKeys(a3)} values=${showValues(a3)} min=${showPair(a3.min())} max=${showPair(a3.max())}");
 
   // Insert descending: every insert lands at the FRONT (lowerBound 0), the
   // result is still key order.
-  let d1 = omap.omapInsert(m0, 3, "three");
-  let d2 = omap.omapInsert(d1, 2, "two");
-  let d3 = omap.omapInsert(d2, 1, "one");
+  let mut d3 = m0;
+  d3 = d3.insert(3, "three");
+  d3 = d3.insert(2, "two");
+  d3 = d3.insert(1, "one");
   println("desc keys=${showKeys(d3)} values=${showValues(d3)}");
 
   // THE DUPLICATE LAW: re-inserting an equivalent key replaces the value
   // and keeps the position - same key order, same length, new value.
-  let r3 = omap.omapInsert(a3, 2, "TWO");
-  println("dup keys=${showKeys(r3)} values=${showValues(r3)} len=${omap.omapLen(r3)} get=${showGet(omap.omapGet(r3, 2))}");
+  let mut r3 = a3;
+  r3 = r3.insert(2, "TWO");
+  println(
+    "dup keys=${showKeys(r3)} values=${showValues(r3)} len=${r3.len()} get=${showGet(r3.get(2))}",
+  );
 
   // THE STORAGE LAW: a fresh-key insert copies the arrays, so the OLD map
   // value keeps its old content; a duplicate insert replaces IN PLACE in
   // the shared array, so the old value sees the replacement (module
   // header's one-storage-two-views law).
-  println("snap old keys=${showKeys(a3)} old get=${showGet(omap.omapGet(a3, 2))}");
+  println("snap old keys=${showKeys(a3)} old get=${showGet(a3.get(2))}");
 
   // Lookups: hits at both ends and the middle; misses below, between, above.
-  println("get1=${showGet(omap.omapGet(a3, 1))} get3=${showGet(omap.omapGet(a3, 3))} get2=${showGet(omap.omapGet(a3, 2))} get0=${showGet(omap.omapGet(a3, 0))} get25=${showGet(omap.omapGet(a3, 25))} get9=${showGet(omap.omapGet(a3, 9))}");
+  println("get1=${showGet(a3.get(1))} get3=${showGet(a3.get(3))} get2=${showGet(a3.get(2))} get0=${showGet(a3.get(0))} get25=${showGet(a3.get(25))} get9=${showGet(a3.get(9))}");
 
   // Bounds on every class of key: present (both agree at the key's slot),
   // absent (both agree at the insertion slot).
-  println("bounds lb1=${omap.omapLowerBound(a3, 1)} ub1=${omap.omapUpperBound(a3, 1)} lb2=${omap.omapLowerBound(a3, 2)} ub2=${omap.omapUpperBound(a3, 2)} lb0=${omap.omapLowerBound(a3, 0)} ub0=${omap.omapUpperBound(a3, 0)} lb25=${omap.omapLowerBound(a3, 25)} ub25=${omap.omapUpperBound(a3, 25)} lb9=${omap.omapLowerBound(a3, 9)} ub9=${omap.omapUpperBound(a3, 9)}");
+  println("bounds lb1=${a3.lowerBound(1)} ub1=${a3.upperBound(1)} lb2=${a3.lowerBound(2)} ub2=${a3.upperBound(2)} lb0=${a3.lowerBound(0)} ub0=${a3.upperBound(0)} lb25=${a3.lowerBound(25)} ub25=${a3.upperBound(25)} lb9=${a3.lowerBound(9)} ub9=${a3.upperBound(9)}");
 
   // Removals: head, middle, tail keep the rest in key order; an absent key
   // (below, between, above, and on the empty map) is the documented no-op.
-  let h = omap.omapRemove(a3, 1);
-  let mid = omap.omapRemove(a3, 2);
-  let t = omap.omapRemove(a3, 3);
+  let h = a3.remove(1);
+  let mid = a3.remove(2);
+  let t = a3.remove(3);
   println("rm keys=${showKeys(h)}/${showKeys(mid)}/${showKeys(t)}");
-  let n1 = omap.omapRemove(a3, 0);
-  let n2 = omap.omapRemove(a3, 25);
-  println("rmAbs len=${omap.omapLen(n1)}/${omap.omapLen(n2)} keys=${showKeys(n1)}");
-  let n3 = omap.omapRemove(m0, 5);
-  println("rmEmpty len=${omap.omapLen(n3)}");
+  let n1 = a3.remove(0);
+  let n2 = a3.remove(25);
+  println("rmAbs len=${n1.len()}/${n2.len()} keys=${showKeys(n1)}");
+  let n3 = m0.remove(5);
+  println("rmEmpty len=${n3.len()}");
 
   // Min/max track every change; the single-entry map's min is its max.
-  let s1 = omap.omapInsert(m0, 42, "a");
-  println("single min=${showPair(omap.omapMin(s1))} max=${showPair(omap.omapMax(s1))}");
-  println("afterRm min=${showPair(omap.omapMin(mid))} max=${showPair(omap.omapMax(mid))}");
+  let mut s1 = m0;
+  s1 = s1.insert(42, "a");
+  println("single min=${showPair(s1.min())} max=${showPair(s1.max())}");
+  println("afterRm min=${showPair(mid.min())} max=${showPair(mid.max())}");
 
   // String keys ordered by std/text's code-point compare (the module law:
   // byte order for well-formed UTF-8), values keep their alignment.
-  let t1 = omap.omapNew("", lessStr);
-  let t2 = omap.omapInsert(t1, "pear", "3");
-  let t3 = omap.omapInsert(t2, "apple", "1");
-  let t4 = omap.omapInsert(t3, "banana", "2");
-  let t5 = omap.omapInsert(t4, "Apple", "0");
-  let pairs = omap.omapPairs(t5);
+  let mut t5 = omap.new("", lessStr);
+  t5 = t5.insert("pear", "3");
+  t5 = t5.insert("apple", "1");
+  t5 = t5.insert("banana", "2");
+  t5 = t5.insert("Apple", "0");
+  let pairs = t5.pairs();
   let mut acc = "";
   let mut i = 0;
   while i < pairs.len() {
@@ -148,14 +154,14 @@ fn main() -> i32 {
   println("str ${acc}");
 
   // Negative and boundary i64 keys sort numerically, not lexically.
-  let b1 = omap.omapNew(0i64, lessI64);
-  let b2 = omap.omapInsert(b1, -1i64, 10i64);
+  let mut b5 = omap.new(0i64, lessI64);
+  b5 = b5.insert(-1i64, 10i64);
   // i64.MIN has no direct literal (9223372036854775808 overflows), so the
   // boundary key is spelled as its arithmetic form.
-  let b3 = omap.omapInsert(b2, -9223372036854775807i64 - 1i64, 20i64);
-  let b4 = omap.omapInsert(b3, 9223372036854775807i64, 30i64);
-  let b5 = omap.omapInsert(b4, 0i64, 40i64);
-  let bp = omap.omapPairs(b5);
+  b5 = b5.insert(-9223372036854775807i64 - 1i64, 20i64);
+  b5 = b5.insert(9223372036854775807i64, 30i64);
+  b5 = b5.insert(0i64, 40i64);
+  let bp = b5.pairs();
   let mut acc2 = "";
   let mut j = 0;
   while j < bp.len() {
@@ -165,26 +171,26 @@ fn main() -> i32 {
     acc2 += "${bp[j].0}=${bp[j].1}";
     j += 1;
   }
-  println("i64 ${acc2} min=${showI64Pair(omap.omapMin(b5))}");
+  println("i64 ${acc2} min=${showI64Pair(b5.min())}");
 
-  // omapGetOr: the fallback read — a hit answers the stored value, a miss
+  // getOr: the fallback read — a hit answers the stored value, a miss
   // the caller's fallback (the counting read the showcases spell per
   // line), one call per sighting through the insert-returns-the-map law.
-  let mut tally = omap.omapNew(0, lessI32);
+  let mut tally = omap.new(0, lessI32);
   for id in [7, 2, 7, 5, 7] {
-    tally = omap.omapInsert(tally, id, omap.omapGetOr(tally, id, 0) + 1);
+    tally = tally.insert(id, tally.getOr(id, 0) + 1);
   }
-  println("or7=${omap.omapGetOr(tally, 7, 0 - 1)} or2=${omap.omapGetOr(tally, 2, 0 - 1)} or5=${omap.omapGetOr(tally, 5, 0 - 1)}");
-  println("orMiss=${omap.omapGetOr(tally, 9, 0 - 1)} orEmpty=${omap.omapGetOr(omap.omapNew(0, lessI32), 1, 0 - 1)}");
+  println("or7=${tally.getOr(7, 0 - 1)} or2=${tally.getOr(2, 0 - 1)} or5=${tally.getOr(5, 0 - 1)}");
+  println("orMiss=${tally.getOr(9, 0 - 1)} orEmpty=${omap.new(0, lessI32).getOr(1, 0 - 1)}");
 
-  // omapHas: the presence test without carrying the value out — hits at
+  // has: the presence test without carrying the value out — hits at
   // both ends and the middle, misses below and above, and the empty map.
-  println("has1=${omap.omapHas(a3, 1)} has2=${omap.omapHas(a3, 2)} has3=${omap.omapHas(a3, 3)} has0=${omap.omapHas(a3, 0)} has9=${omap.omapHas(a3, 9)} hasEmpty=${omap.omapHas(m0, 1)}");
+  println("has1=${a3.has(1)} has2=${a3.has(2)} has3=${a3.has(3)} has0=${a3.has(0)} has9=${a3.has(9)} hasEmpty=${m0.has(1)}");
 
-  // omapAt: the slot read — slot 0 is the least key, slot len-1 the
+  // at: the slot read — slot 0 is the least key, slot len-1 the
   // greatest; len, a negative slot and the empty map answer None (never
   // a trap).
-  println("at0=${showPair(omap.omapAt(a3, 0))} at2=${showPair(omap.omapAt(a3, 2))} at3=${showPair(omap.omapAt(a3, 3))} atNeg=${showPair(omap.omapAt(a3, 0 - 1))} atEmpty=${showPair(omap.omapAt(m0, 0))}");
+  println("at0=${showPair(a3.at(0))} at2=${showPair(a3.at(2))} at3=${showPair(a3.at(3))} atNeg=${showPair(a3.at(0 - 1))} atEmpty=${showPair(m0.at(0))}");
 
   // The unordered map's sorted reads: the builtin table iterates in
   // hash-table slot order, so the sorted twins answer the stated order —

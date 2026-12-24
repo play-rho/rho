@@ -272,84 +272,70 @@ fn emptyStats() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the ladder buckets, the error/fatal totals, the rate, the verdict",
     "total=7 t=0 d=1 i=2 w=1 e=2 f=1 err=2 fatal=1 rate=42.857142857142854 healthy=false",
     ladderAndVerdict(),
   );
 
-  let s = test.eqStr(s, "the budget is met-or-exceeded: 5.0% fails, 4.76% passes, a lone fatal fails at 1%", "at20 rate=5.0 healthy=false at21 rate=4.761904761904762 healthy=true fatal rate=1.0 healthy=false", budgetBoundary());
+  s.eqStr("the budget is met-or-exceeded: 5.0% fails, 4.76% passes, a lone fatal fails at 1%", "at20 rate=5.0 healthy=false at21 rate=4.761904761904762 healthy=true fatal rate=1.0 healthy=false", budgetBoundary());
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "services: worst first, ties in dictionary order",
     "alpha:2/1 beta:4/1 zeta:1/1 ",
     serviceOrder(),
   );
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "durations over the events that carry one: nearest-rank p50/p95/p99",
     "n=4 min=1 p50=2 p95=4 p99=4 max=4 mean=2.5 any=true",
     durationsText(),
   );
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "twenty durations: the ranks land on 10, 19, 20",
     "p50=10 p95=19 p99=20",
     twentyDurations(),
   );
 
-  let s = test.eqStr(s, "patterns: digit-runs collapse, singles drop, count desc then text asc, capped at five", "8ee0549e x7 \"ccc seven\" 9a54b3ce x6 \"bbb six\" 66db81df x5 \"mmm five\" d86e5cfb x3 \"aaa later tie\" 2d38dbab x3 \"zzz later tie\" ", patternsText());
+  s.eqStr("patterns: digit-runs collapse, singles drop, count desc then text asc, capped at five", "8ee0549e x7 \"ccc seven\" 9a54b3ce x6 \"bbb six\" 66db81df x5 \"mmm five\" d86e5cfb x3 \"aaa later tie\" 2d38dbab x3 \"zzz later tie\" ", patternsText());
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the fingerprint is the normalized text's xxHash64, first eight hex digits",
     "28f1f3eb x2 \"conn to #.#.#.#:# dropped\" 28f1f3eb ",
     fingerprintStable(),
   );
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "codes: the UPPERCASE-digits shape only, ERROR and FATAL only",
     "NET-1042 x2 AB12-34 x1 ",
     codesText(),
   );
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "minutes: floors to the minute, peak at the count, ascending",
     "peak=120x2 120:2 180:1 240:2 ",
     minutesText(),
   );
 
-  let s = test.eqStr(s, "a peak tie: the earliest bucket wins", "peak=60x2", peakTie());
+  s.eqStr("a peak tie: the earliest bucket wins", "peak=60x2", peakTie());
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the window: first and last timestamps, the span between them",
     "from=90 to=100 span=10",
     windowText(),
   );
 
-  let s = test.eqStr(
-    s,
-    "pre-1970 timestamps bucket into their own minutes",
-    "-120:1 -60:2 ",
-    negativeBucket(),
-  );
+  s.eqStr("pre-1970 timestamps bucket into their own minutes", "-120:1 -60:2 ", negativeBucket());
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the empty run: zero everything, healthy",
     "total=0 rate=0.0 healthy=true any=false svc=0 min=0 pat=0 code=0",
     emptyStats(),
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

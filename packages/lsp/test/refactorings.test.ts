@@ -400,6 +400,7 @@ describe("organize imports", () => {
         "std/json.rho": stdUnit("json"),
         "bigint.rho": stdUnit("bigint"),
         "bytesio.rho": stdUnit("bytesio"),
+        "math.rho": stdUnit("math"),
         "text.rho": stdUnit("text"),
       };
       const recheck = checkProject(organized, {

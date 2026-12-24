@@ -30,28 +30,23 @@ fn depth[T](s: Stack[T]) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "a generic function instantiates per call site", 5, id(5));
-  let s = test.eqStr(s, "the same name is its own copy per type", "five", id("five"));
+  s.eqI32("a generic function instantiates per call site", 5, id(5));
+  s.eqStr("the same name is its own copy per type", "five", id("five"));
 
   let p = Pair[bool] { first: true, second: false };
-  let s = test.eqBool(
-    s,
-    "a generic inherent impl method returns its own type",
-    false,
-    p.swapped().first,
-  );
+  s.eqBool("a generic inherent impl method returns its own type", false, p.swapped().first);
 
   let deep: Stack[i32] = Stack.Top(3, Stack.Top(2, Stack.Top(1, Stack.Bottom)));
-  let s = test.eqI32(s, "generic enums recurse like any enum", 3, depth(deep));
+  s.eqI32("generic enums recurse like any enum", 3, depth(deep));
 
   let deeper: Stack[string] = Stack.Top(
     "a",
     Stack.Top("b", Stack.Top("c", Stack.Top("d", Stack.Bottom))),
   );
-  let s = test.eqI32(s, "monomorphic self-recursion compiles per instantiation", 4, depth(deeper));
+  s.eqI32("monomorphic self-recursion compiles per instantiation", 4, depth(deeper));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

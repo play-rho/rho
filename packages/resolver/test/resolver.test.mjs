@@ -135,6 +135,14 @@ describe("the authoring grammar", () => {
       () => normalizePackageSource("rho.toml", "../out"),
       (err) => err instanceof ManifestError && /must not climb out of the package/.test(err.message),
     );
+    // The empty spelling: the refusal's cure names the default.
+    assert.throws(
+      () => normalizePackageSource("rho.toml", ""),
+      (err) =>
+        err instanceof ManifestError &&
+        err.message ===
+          'rho.toml: invalid source \'\' — the source root is a directory inside the package, relative to rho.toml (the default is "src")',
+    );
     assert.throws(
       () => normalizePackageSource("rho.toml", 5),
       (err) => err instanceof ManifestError && /must be a quoted relative directory/.test(err.message),
@@ -161,6 +169,9 @@ describe("the authoring grammar", () => {
           "",
         ].join("\n"),
       );
+      // The manifest is well-formed: the configured source root exists as
+      // the directory the entry names.
+      put(dir, "rho/main.rho", "fn main() -> i32 { 0 }\n");
       const manifest = loadAuthoringManifest(join(dir, "rho.toml"));
       assert.equal(manifest.pkg.name, "app");
       assert.equal(manifest.pkg.version, "0.2.0");
@@ -223,6 +234,36 @@ describe("route resolution", () => {
       // The source root hangs off `root` — the spelling the consuming host
       // passes to the compiler — while the canonical root is the identity.
       assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/app/node_modules/lib/lib-src`);
+      assert.equal(resolved.readonly, true);
+    }));
+
+  it("a workspace link onto a manifest-less tree keeps the root as its source root, off the link's spelling", () =>
+    inScratch((dir) => {
+      // The authored tree the link points at is a plain source tree: no
+      // rho.toml — the files are their own declaration.
+      const authored = join(dir, "packages", "plain");
+      put(authored, "unit.rho", "pub fn two() -> i32 { 2 }\n");
+      mkdirSync(join(dir, "app", "node_modules"), { recursive: true });
+      symlinkSync(authored, join(dir, "app", "node_modules", "plain"), "dir");
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+
+      const resolved = resolveDependency(join(dir, "app"), {
+        key: "plain",
+        route: "plain",
+        kind: "registry",
+        spelling: "package",
+        packageName: "plain",
+        version: "^1.0.0",
+      });
+      const authoredReal = realpathSync(authored).split("\\").join("/");
+      assert.equal(resolved.origin, "workspace");
+      assert.equal(resolved.canonicalRoot, authoredReal);
+      // The two laws compose: the manifest-less tree's root is its source
+      // root, and that root hangs off `root` — the link's spelling, the
+      // one the consuming host passes to the compiler — while the
+      // canonical root stays the identity the origin law compares against.
+      assert.equal(resolved.source, ".");
+      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/app/node_modules/plain`);
       assert.equal(resolved.readonly, true);
     }));
 
@@ -534,6 +575,40 @@ describe("the publication projection", () => {
       // rho.toml name; without a manifest the files are their own
       // declaration and the route stands in.
       assert.deepEqual(fields.dependencies, { "geometry-kit": "file:vendor/kit", plain: "file:vendor/plain" });
+    }));
+
+  it("a vendored target's quoted [package] header publishes under the name it spells, as the parser reads it", () =>
+    inScratch((dir) => {
+      // TOML allows a quoted key wherever a bare key stands, and the full
+      // manifest parser accepts this spelling — the narrow scan must read
+      // the header the same way, or the same manifest would answer two
+      // identities: the authored name where the build runs, the route where
+      // the publication is staged.
+      put(dir, "vendor/kit/rho.toml", '["package"]\nname = "geometry-kit"\nversion = "1.0.0"\n');
+      const { fields } = publicationProjection({
+        name: "app",
+        version: "0.1.0",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [
+          { key: "kit", route: "kit", kind: "path", spelling: "path", path: "vendor/kit", root: join(dir, "vendor", "kit") },
+        ],
+      });
+      assert.deepEqual(fields.dependencies, { "geometry-kit": "file:vendor/kit" });
+      // The literal-quoted header the parser refuses is broken TOML: the
+      // scan answers null there too, and the route stands in — one grammar,
+      // one acceptance boundary, no spelling that reads differently twice.
+      put(dir, "vendor/lit/rho.toml", "['package']\nname = \"literal-kit\"\nversion = \"1.0.0\"\n");
+      const refused = publicationProjection({
+        name: "app",
+        version: "0.1.0",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [
+          { key: "lit", route: "lit", kind: "path", spelling: "path", path: "vendor/lit", root: join(dir, "vendor", "lit") },
+        ],
+      });
+      assert.deepEqual(refused.fields.dependencies, { lit: "file:vendor/lit" });
     }));
 
   it("refuses a path target outside the package, and names a vendored package by its rho.toml name", () =>

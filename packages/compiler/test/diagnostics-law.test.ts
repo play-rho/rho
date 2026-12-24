@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0216 for warnings, E0255 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0216 for warnings, E0256 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -143,7 +143,9 @@ describe("diagnostics numbering law", () => {
     // handle is a capability: no clone, no export-side mark) and E0254
     // the extern class member law (one host door per declared shape),
     // and E0255 the async marks' laws (the await and registration laws
-    // the async surface spells) — so the next family takes E0256 —
+    // the async surface spells), E0256 the shared region's build contract
+    // (a shared-region-bytes build without the threads tier) — so the next
+    // family takes E0257 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -170,7 +172,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0217");
-    assert.equal(documented.get("E02"), "E0256");
+    assert.equal(documented.get("E02"), "E0257");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

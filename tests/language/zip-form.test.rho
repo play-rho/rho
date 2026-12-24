@@ -94,49 +94,33 @@ fn zipWindowIsEntryLength() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(
-    s,
-    "the zip runs position-wise over both sequences",
-    20,
-    zipDot([1, 2, 3], [2, 3, 4]),
-  );
+  s.eqI32("the zip runs position-wise over both sequences", 20, zipDot([1, 2, 3], [2, 3, 4]));
 
-  let s = test.eqI32(s, "the zip runs to the SHORTER side", 50, zipDot([10, 20, 30], [1, 2]));
+  s.eqI32("the zip runs to the SHORTER side", 50, zipDot([10, 20, 30], [1, 2]));
 
-  let s = test.eqI32(
-    s,
-    "the shorter side's count is the iteration count",
-    2,
-    zipCount([1, 2, 3, 4], [1, 2]),
-  );
+  s.eqI32("the shorter side's count is the iteration count", 2, zipCount([1, 2, 3, 4], [1, 2]));
 
-  let s = test.eqI32(s, "an empty side zips zero times", 0, zipCount([1, 2, 3], []));
+  s.eqI32("an empty side zips zero times", 0, zipCount([1, 2, 3], []));
 
-  let s = test.eqStr(s, "both sequences evaluate once, in order", "12.", zipEvalOrder());
+  s.eqStr("both sequences evaluate once, in order", "12.", zipEvalOrder());
 
-  let s = test.eqI32(
-    s,
-    "a Map side rides the live table walk beside the array side",
-    44,
-    zipTableSide(),
-  );
+  s.eqI32("a Map side rides the live table walk beside the array side", 44, zipTableSide());
 
-  let s = test.eqI32(s, "a string side decodes in place to the shorter side", 3, zipStringSide());
+  s.eqI32("a string side decodes in place to the shorter side", 3, zipStringSide());
 
-  let s = test.eqI32(s, "a Bytes side reads its entry length", 300, zipBytesSide());
+  s.eqI32("a Bytes side reads its entry length", 300, zipBytesSide());
 
-  let s = test.eqI32(s, "a Set side walks its live slots to the shorter side", 12, zipSetSide());
+  s.eqI32("a Set side walks its live slots to the shorter side", 12, zipSetSide());
 
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "the window is each array's entry length (two-entry arrays zip twice)",
     2,
     zipWindowIsEntryLength(),
   );
 
-  let s = test.eqI32(s, "the zip composes with a label and a labeled continue", 43, {
+  s.eqI32("the zip composes with a label and a labeled continue", 43, {
     let xs = [1, 2, 3];
     let ys = [10, 20, 30];
     let mut acc = 0;
@@ -151,7 +135,7 @@ fn main() -> i32 {
     acc + passes
   });
 
-  let s = test.eqI32(s, "the zip composes with a labeled break from a nested block", 20, {
+  s.eqI32("the zip composes with a labeled break from a nested block", 20, {
     let xs = [1, 2, 3];
     let ys = [10, 20, 30];
     let mut firstBig = 0;
@@ -164,21 +148,16 @@ fn main() -> i32 {
     firstBig
   });
 
-  let s = test.eqI32(
-    s,
-    "the header's one mut relaxes both element bindings (writes through them)",
-    22,
-    {
-      let rows = [[1], [2]];
-      let ys = [10, 20];
-      for mut a, b in rows, ys {
-        a.push(b);
-      }
-      rows[0].len() * 10 + rows[1].len()
-    },
-  );
+  s.eqI32("the header's one mut relaxes both element bindings (writes through them)", 22, {
+    let rows = [[1], [2]];
+    let ys = [10, 20];
+    for mut a, b in rows, ys {
+      a.push(b);
+    }
+    rows[0].len() * 10 + rows[1].len()
+  });
 
-  let s = test.eqI32(s, "the zip's `_` bindings read nothing they do not name", 3, {
+  s.eqI32("the zip's `_` bindings read nothing they do not name", 3, {
     let xs = [1, 2];
     let ys = [5, 6];
     let mut n = 0;
@@ -188,6 +167,6 @@ fn main() -> i32 {
     n
   });
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

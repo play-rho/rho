@@ -22,17 +22,12 @@ fn indexOfFirstEven(xs: Array[i32]) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "recursion answers fib(10)", 55, fib(10));
-  let s = test.eqI32(
-    s,
-    "an early return answers before the loop ends",
-    2,
-    indexOfFirstEven([7, 3, 4, 9]),
-  );
-  let s = test.eqI32(s, "a tail value is the return value", -1, indexOfFirstEven([7, 3, 9]));
+  s.eqI32("recursion answers fib(10)", 55, fib(10));
+  s.eqI32("an early return answers before the loop ends", 2, indexOfFirstEven([7, 3, 4, 9]));
+  s.eqI32("a tail value is the return value", -1, indexOfFirstEven([7, 3, 9]));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

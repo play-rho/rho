@@ -134,62 +134,50 @@ impl Cell {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // The one-slot law: every spelling names the binding's own cell.
   let mut c = Cell { n: 0 };
   c.bump();
-  let s = test.eqI32(s, "the binding receiver", 1, c.value());
+  s.eqI32("the binding receiver", 1, c.value());
 
   let mut boxed = Cell { n: 5 };
   let mut holder = [boxed, boxed];
   holder[1].bump();
-  let s = test.eqI32(s, "an index step writes the element in place", 6, holder[1].value());
+  s.eqI32("an index step writes the element in place", 6, holder[1].value());
 
   let mut items = [Cell { n: 10 }, Cell { n: 20 }, Cell { n: 30 }];
   items.get(2).bump();
-  let s = test.eqI32(s, "a get step writes the element in place", 31, items.get(2).value());
+  s.eqI32("a get step writes the element in place", 31, items.get(2).value());
 
   let mut row = Row { cells: [Cell { n: 1 }, Cell { n: 2 }] };
   row.bumpFirst();
   row.bumpGet(1);
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "a field path then an index step, and a field path then a get step",
     2,
     row.cells[0].value(),
   );
-  let s = test.eqI32(s, "the second step landed too", 3, row.cells.get(1).value());
+  s.eqI32("the second step landed too", 3, row.cells.get(1).value());
 
   let mut grid = Grid { rows: [Row { cells: [Cell { n: 0 }, Cell { n: 0 }] }] };
   grid.bumpDeep(0, 1);
   grid.bumpDeepGet(0);
-  let s = test.eqI32(
-    s,
-    "a chain through field, index and get steps",
-    2,
-    grid.rows[0].cells[1].value(),
-  );
-  let s = test.eqI32(
-    s,
-    "the same slot through the get spelling",
-    2,
-    grid.rows.get(0).cells.get(1).value(),
-  );
-  let s = test.eqI32(s, "the chain's untouched leg", 0, grid.rows[0].cells[0].value());
+  s.eqI32("a chain through field, index and get steps", 2, grid.rows[0].cells[1].value());
+  s.eqI32("the same slot through the get spelling", 2, grid.rows.get(0).cells.get(1).value());
+  s.eqI32("the chain's untouched leg", 0, grid.rows[0].cells[0].value());
 
   // Two places over one slot observe each other's writes.
   let mut a = [Cell { n: 4 }];
   let b = a;
   a[0].bump();
-  let s = test.eqI32(s, "an alias sees the mutation through its own place", 5, b[0].value());
+  s.eqI32("an alias sees the mutation through its own place", 5, b[0].value());
 
   // A chain stays live across an intervening write to a sibling.
   let mut row2 = Row { cells: [Cell { n: 8 }, Cell { n: 9 }] };
   row2.bumpGet(0);
   row2.cells[1].bump();
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "a second place on the same root after a write",
     19,
     row2.cells[0].value() + row2.cells[1].value(),
@@ -198,66 +186,46 @@ fn main() -> i32 {
   // Value struct: the writes come back out through the place.
   let mut p = Pair { x: 3, y: 5 };
   p.scale(4);
-  let s = test.eqI32(s, "a value struct's mut self writes back member-wise", 32, p.x + p.y);
+  s.eqI32("a value struct's mut self writes back member-wise", 32, p.x + p.y);
 
   // The const law's pointed fix: a mut call on a value-typed constant
   // refuses, so the constant is bound first and the binding's place takes
   // the write. The constant's own reads stay at its static value.
   let mut fromConst = PAIR_AT;
   fromConst.scale(4);
-  let s = test.eqI32(
-    s,
-    "a constant bound into a let mut takes the write",
-    12,
-    fromConst.x + fromConst.y,
-  );
-  let s = test.eqI32(
-    s,
-    "the constant's own reads stay at its static value",
-    3,
-    PAIR_AT.x + PAIR_AT.y,
-  );
+  s.eqI32("a constant bound into a let mut takes the write", 12, fromConst.x + fromConst.y);
+  s.eqI32("the constant's own reads stay at its static value", 3, PAIR_AT.x + PAIR_AT.y);
 
   // Enum: the whole-variant replace through the borrowed receiver.
   let mut lamp = Lamp.Off;
   lamp.turn(true);
-  let s = test.eqI32(s, "an enum's mut self switches to a carried variant", 7, lamp.level());
+  s.eqI32("an enum's mut self switches to a carried variant", 7, lamp.level());
   lamp.turn(false);
-  let s = test.eqI32(s, "and back to a bare variant", -1, lamp.level());
+  s.eqI32("and back to a bare variant", -1, lamp.level());
 
   // Trait bound: static dispatch through the bound's mutating requirement.
   let mut bc = Cell { n: 3 };
   stampTwice(bc);
-  let s = test.eqI32(s, "a bound's mut dispatch hands the impl the place", 7, bc.value());
+  s.eqI32("a bound's mut dispatch hands the impl the place", 7, bc.value());
 
   // dyn: the borrowed dispatch keeps the box the binding owns.
   let mut l = Log { lines: ["a"] };
   let mut d: dyn Writer = l;
   d.write("b");
-  let s = test.eqI32(
-    s,
-    "a dyn dispatch of a mut requirement mutates the box in place",
-    2,
-    l.lines.len(),
-  );
+  s.eqI32("a dyn dispatch of a mut requirement mutates the box in place", 2, l.lines.len());
 
   // Method value of a mut method: a closure over the binding's cell.
   let mut mc = Cell { n: 9 };
   let m = mc.bump;
   m();
   m();
-  let s = test.eqI32(s, "the method value writes the binding's own cell", 11, mc.value());
+  s.eqI32("the method value writes the binding's own cell", 11, mc.value());
 
   // A read-only user call inside a mut body.
   let mut rc = Cell { n: 2 };
   let out = rc.bumpReport();
-  let s = test.eqI32(
-    s,
-    "self.report() inside a mut body reads in place and the write lands",
-    22,
-    out,
-  );
+  s.eqI32("self.report() inside a mut body reads in place and the write lands", 22, out);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

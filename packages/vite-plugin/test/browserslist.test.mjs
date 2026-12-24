@@ -267,28 +267,35 @@ describe("browserslist auto-config in a vite build", () => {
     }
   });
 
-  it("the deprecated simd option still decides the gate, with the pointed deprecation log", async () => {
+  it("the removed simd option is refused with the cure named", async () => {
     const dir = makeApp({ ".browserslistrc": "safari < 16.4\n" });
     try {
-      const logger = await buildFixture(dir, { simd: true });
-      assert.match(
-        captured(logger),
-        /rhoPlugin\(\{ simd \}\) is deprecated — spell rhoPlugin\(\{ features \}\)/,
+      await assert.rejects(
+        () => buildFixture(dir, { simd: true }),
+        /unknown rhoPlugin option 'simd' — removed: it was the deprecated spelling of 'features'/,
+        "the refusal precedes any browserslist decision",
       );
-      assert.match(captured(logger), /the explicit feature list overrides the project's browserslist/);
-      const out = await import(new URL(`file://${join(dir, "out", "index.js")}`).href);
-      assert.equal(out.status, 0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+    const noBrowserslist = makeApp();
+    try {
+      await assert.rejects(
+        () => buildFixture(noBrowserslist, { simd: false }),
+        /simd: false is features: \[\], simd: true is features: \["simd"\]/,
+        "the refusal spells both mappings of the old value",
+      );
+    } finally {
+      rmSync(noBrowserslist, { recursive: true, force: true });
+    }
   });
 
-  it("explicit simd: false turns the surface off without any browserslist in play", async () => {
+  it("explicit features: [] turns the surface off without any browserslist in play", async () => {
     const dir = makeApp();
     try {
       const logger = captureLogger();
       await assert.rejects(
-        () => buildFixture(dir, { simd: false }, logger),
+        () => buildFixture(dir, { features: [] }, logger),
         /E0213/,
         "the explicit gate must reject the SIMD call",
       );

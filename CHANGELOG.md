@@ -8,6 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`math.pow10` — the float parsers' one exact power-of-ten table** —
+  the literal match table 10^0..10^22 beside `pow2`, every entry a
+  binary64 value (5^22 fits the 53-bit significand), exact for
+  0 <= k <= 22 and stepping in ten-rounding steps outside the window.
+  fmt's, json's and parse's decimal fast paths all read this one table
+  for their Clinger-bound multiply/divide; the std/math driver pins the
+  table element for element (the product law 10^k * 10^m = 10^(k+m) and
+  its division mirror over the whole exact window, the entries equal to
+  their literal spellings, 10^9 and 10^18 exact as integers), and json's
+  bignum digit packing keeps its own exact i64 helper — the integer
+  domain the float table does not serve.
+- **graphics/tex's measure conversions become one stated pair**
+  (`spOf`/`ptOf`, plus `spOfUnits` for the font-units crossing) — the
+  round-half-up quantization lived in two byte-identical helper bodies
+  (`spOf` and the private `scaledBy`) and the inverse sp -> pt direction
+  had no helper at all, spelled as an inline division by `spPerPt()` at
+  eight call sites; the rounding now lives once in the private `roundSp`
+  that `spOf` and `spOfUnits` share, `ptOf` is the quantum's published
+  exact inverse view every `Laid` geometry crosses back through, and
+  `scaledBy` is renamed `spOfUnits` and published (the conversion a
+  caller composing raw node runs needs for a face's own `advance`/`kern`
+  numbers). The line-content window's offset law — a line's content
+  starts past the node it breaks at — had three hand-copied spellings
+  (`measureLine`, `layoutLine`, `breakPara`'s width recomputation) and
+  now has one (`windowStart`), with the end-disc guard named once
+  (`hangsPre`). Behavior is unchanged; the std-docs graphics suite pins
+  the conversions' edges (the half-quantum tie, its negative direction,
+  the just-under case, zero, the exact inverse decimals and the
+  half-quantum round-trip budget).
+
 - **The compiler's implementation vocabulary becomes the reserved
   `core/raw` intrinsic module, and the std tree becomes an ordinary
   package** (item 139's slices a+c) — one composite, because they are
@@ -1386,7 +1416,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   coefficients pinned against the exact doubles the formulas answer),
   the FFT convolution (`fftConvolve`, the direct walk's answer at
   O(n log n), the two routes pinned within 1e-9) and the STFT
-  (`stftForward`/`stftInverse`, the weighted overlap-add that
+  (`stftForward` and the analysis's `inverse`, the weighted overlap-add that
   reconstructs within the transforms' f64 rounding, the zero-energy
   boundary answering silence); `audio/audio` grows the PolyBLEP
   band-limited saw/square/triangle (pure +-*/ over f64 — bit-exact
@@ -1400,7 +1430,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   interface (the chunk-to-block adapter answering whole blocks in
   arrival order, `finish` the zero-padded tail), the stateful processors
   (gain, the streaming biquad whose answers are the whole-clip
-  `biquadApply` walk sample for sample across arbitrary block cuts, the
+  `apply` walk sample for sample across arbitrary block cuts, the
   two-stage chain) and the ADSR envelope generator (the state machine
   whose retrigger restarts from the level the voice sits at, its
   segments the clip-domain curve's own linear laws one frame behind);
@@ -1989,7 +2019,199 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kind (F11: the leaf-conversion door cut, not shipped broken; F12: the
   export-result shell drop fixed).
 
+### Changed
+
+- **the LSP's worker universe lives across its jobs and every analysis
+  state is cut to the query surface** — the worker dispatch re-cloned
+  the whole project file universe per attempt (the initial post and
+  every `need` round), and the ok answer carried the full
+  checker tables plus a second copy of every imported diagnostic
+  group's source. The universe now lives in the worker thread for its
+  life: the server keeps a mirror of what the thread holds, revalidates
+  the live set per dispatch (every path an open document's last check
+  served, through the overlay and the mtime-keyed read cache — the
+  same walk the memo gate runs), and posts only the delta — moved
+  buffers, moved disk files, need-round fills, and the paths no open
+  document serves anymore. The freshness law is unchanged: text
+  reaches the worker only through a read the server validated at post
+  time, and a fresh thread repopulates through the existing need loop.
+  The analysis job's returned state keeps exactly the tables the
+  editor queries read (name-keyed and node-keyed resolutions, flow,
+  context) and drops the lowering-only tables in inline and worker
+  mode alike. Over a 31-file root importing five std units the
+  per-keystroke outbound clone falls 919 KiB -> 3 KiB (a cold thread's
+  one-time first dispatch posts the whole live set once), the inbound
+  answer sheds its generator tables, and the full round's wall moves
+  to 1.005x the old (median paired ratio; the analysis dominates) —
+  the record `lab/results/lsp-worker-universe.json`.
+
+- **the references walk's candidate memo retains the rows the walks
+  read, not the whole check** — the reverse walk (references, rename,
+  call hierarchy's disk documents) memoized each candidate importer's
+  full `ProjectCheck`: the composite source string, the root file's
+  second unshifted parse, and every checker table. The memo now
+  retains the module list (paths, bases, sources, per-file ASTs) and
+  the merged program's query-surface tables; cap and validity laws
+  unchanged. A references walk over eight importers whose checks load
+  the 31-file std closure holds the memo at 0.82x its old mass (50.9
+  -> 41.7 MB, ten entries — the mass that left is, per entry, roughly
+  the closure's own text; the AST and node-keyed tables remain because
+  the walk's occurrence resolution genuinely reads them — the record
+  `lab/results/lsp-candidatecheck.json`).
+
+- **a revived worker state shares its served text with the session** —
+  each document state arrived over the thread boundary carrying its
+  own clone of every served file's text, so K open documents of one
+  project held K equal copies of the closure's sources. Revival routes
+  each module's source through a session intern table keyed by path
+  (and the document's own text through the live layer's string), so a
+  path's text is retained once. Six open documents retain 102.5 ->
+  97.2 MiB (the closure's ~0.9 MB of text held once instead of six
+  times, plus the slimming above); the graphs themselves stay per
+  root by construction — the merged program is the root's own items
+  plus its import closure, and every query answers from that program —
+  so the store's comment states the boundary: what shares soundly is
+  the parse supply per thread, the served text per session, the
+  query-surface tables per state (the record
+  `lab/results/lsp-documents.json`).
+
+- **std/bits carries the reader its writer always mirrored, and both
+  surfaces move onto impl methods** — the writer's free puts retire into
+  `impl BitW`: `put`/`put64` write in the writer's own order (the mask
+  law and the one-bit-at-a-time equivalence unchanged), `tell`/`spill`
+  read the accounting, `flush` pads the final partial byte on the order's
+  pad side; the receiver roots in a `let mut` binding and one home per
+  operation (the stdalias law the deque stateful surface set). The new
+  `BitR` gives reads the same object shape, mirroring the writer's
+  register law (pending bits, whole-byte fill): built by
+  `readerMSB`/`readerLSB` — with `At` twins taking the free reader's
+  cursor spelling for mid-buffer starts, a negative start clamping to
+  bit 0 — advanced in place by `read`/`read64` (0..=32 / 0..=64, masked,
+  n = 0 reads 0, a 32-bit read the full two's-complement pattern),
+  `align` skipping to the byte edge, `tell`/`remaining` the cursor
+  laws; every failed read leaves the cursor untouched and names it
+  ("exhausted" or "bit width out of range" at the cursor the read was
+  asked at), and `read(n)` of what `put(n)` wrote returns the same
+  value. The former free reader spellings (`readBitsMSB`/`readBitsLSB`/
+  `readBits64MSB`/`readBits64LSB`) and free puts retire in the same
+  minor. The DEFLATE codec keeps its private register loops, each site
+  naming the measured reason: the fold onto the public objects was
+  built, run and measured — the decoder's puff walk reads one bit per
+  step and the public read's call boundary and Result cost it 3.7x
+  decompression (median 316.5 -> 1156.4 ms over 60 decompressions of
+  the 60,005-byte prose fixture, 24 interleaved pairs, the calibration
+  kernel flat), the encoder's one-to-three narrow puts per symbol
+  1.14x compression — so `BitR`/`BitW` stay inflate-private with the
+  numbers beside them (the record
+  `lab/results/inflate-bitreader.json`). The seeded grids (520 reads
+  per order against the JS BitReader, 520 write/read round trips
+  against the JS BitWriter) and the boundary driver ride the new
+  spellings, empty input and the max-width splits included.
+
 ### Fixed
+
+- **`rho build` answers the shared region's orphan build shape with the
+  E0256 diagnostic instead of a raw stack** — the manifest loader accepts
+  `[build].shared-region-bytes` without the `threads` tier on purpose (a
+  profile may layer the feature in), but the pairing was judged only at
+  emit time, by a thrown internal error no CLI layer caught: the build
+  command died printing a JavaScript stack, with no diagnostic, no
+  positioned output and a nonzero exit by accident. The pairing is now
+  the compile's own contract at the check stage in both drivers (the
+  single-file path and the project driver), refusing with the build
+  feature gates' new E0256 (`shared-region-contract`) whose message names
+  the cure — add `"threads"` to the build's features list, or drop the
+  key — and pointing at the module like every other gate; the emitter's
+  refusal stays as the direct-API backstop, and the value-shape backstop
+  (an unaligned or tiny region byte count) keeps its throw because no
+  host path can reach it (the manifest loader refuses those itself). The
+  registry, the spec's diagnostics page and the site's spec page carry
+  the new code; the code census's repro pins it, and the build-gates
+  suite pins the orphan, the paired build and the project path.
+- **A panic-unwind build's boundary wrapper carries the wrapped runtime
+  body's result type** — the wrapper a `panic = "unwind"` build puts
+  around the plumbing exports (`rho_drop`, the boundary allocators, the
+  table doors, `rho_abi_reset`, `rho_gc_collect`) typed its outermost
+  block and its handler region void, but a fixed runtime body ends with
+  its result ON the stack (no trailing `return`, unlike a lowered rho
+  body), so the normal-completion branch handed the value to a block
+  whose end expected none: every wrapped body that answers a value
+  failed wasm validation at instantiate. `rho build` with
+  `cycle-collector = true` (or `heap-reset = true`, or the ABI boundary
+  allocators) beside `panic = "unwind"` produced a module no engine
+  accepted — `Compiling function "rho_gc_collect" failed: expected 0
+  elements on the stack for fallthru, found 1`. The wrapper now types
+  those blocks with the body's result valtype straight off the runtime
+  defs table; a void body keeps the bytes it always had (the abort
+  build's output is unchanged — the wrapper runs in an unwind build
+  only), and a future multi-result wrapped body has no spelling and
+  fails loudly at emit instead of shipping invalid bytes. The
+  cycle-collector suite pins the collector's and the reset's own laws
+  through an unwind build (the exact counts the abort builds answer,
+  instantiation included).
+- **The `[package].source` root answers its filesystem law at the
+  manifest load** — a source root that names a file, or names nothing,
+  now refuses where every consumer reads rho.toml, with the same
+  pointed discipline as the absolute-path and `..`-climb refusals: the
+  message names the manifest and the key and states the directory law.
+  The misfires this closes: `source = "main.rho"` compiled nothing yet
+  `rho pack` staged the file as the source tree, and
+  `source = "nosuch"` let `rho sync` materialize a projection whose
+  `files` named a directory that is not there — both exiting 0. The
+  pack staging's own source-root check remains the backstop for the
+  default root's absence (a manifest with no `source` key and no `src/`
+  tree still serves `rho test`'s files and refuses at the staging,
+  whose check is pinned now), and the empty spelling's refusal — the
+  one that names the default in its cure — is pinned beside its
+  siblings at both the shared grammar and the CLI.
+
+- **The dependency walk's identity is the canonical realpath, and a
+  symlink or a self-named package can no longer walk past the cycle
+  guard** — the guard compared lexical spellings, and every path edge
+  points strictly down the tree as spelled, so two shapes reached the
+  walk and never the guard: a symlinked path dependency whose target
+  lies back up the tree (`geom = "vendor/loop"`, `vendor/loop` pointing
+  at the project root) descended one nested spelling per level until
+  the kernel's symlink limit answered "does not exist" at a
+  32-deep path, and an npm package that depends on its own name resolved the
+  nearest `node_modules/<name>` walking up — itself — which the guard
+  did catch but no test pinned. The walk now keys its visiting and seen
+  sets on the canonical realpath: one directory on disk is one scope,
+  answered once, however many names or spellings reach it, and any
+  dependency whose canonical root lies on the current path is the
+  `circular dependency` error naming the chain (`circular dependency:
+  . -> vendor/loop`). A path dependency through a symlink to a plain
+  directory still answers as one plain scope and compiles; the false
+  "cannot cycle by construction" claims in the manifest comments now
+  state the real law (the spelling points edges down; the guard guards
+  by identity). Pinned in the CLI's dependency suite: the npm
+  self-dependency's circular error, the symlink self-cycle's circular
+  error, and two routes through two spellings of one directory
+  answering one scope.
+
+- **A vendored target whose rho.toml spells the `[package]` header
+  quoted publishes under its authored name** — the publication
+  projection's narrow scan compared the raw header text, while the full
+  manifest parser accepts a quoted key wherever a bare key stands, so
+  `["package"]` read as the `[package]` table where the build runs but
+  as no table at all where the projection staged the npm name, and the
+  published identity silently fell back to the route. The scan now
+  reads a quoted header key as one basic string — the same grammar the
+  parser applies — so both readers answer one identity; the
+  literal-quoted `'...'` key spelling the parser refuses stays
+  unwrapped (broken TOML answers the route fallback there, exactly
+  where the full loader refuses the manifest). Pinned beside the
+  vendored-name test in the resolver suite, both spellings.
+
+- **The parsed-module supply's trust law is pinned at both faces** —
+  the loader validates a supplied entry against the served text and the
+  build's cfg vocabulary and nothing more (the host only records
+  loader-produced pairs), so an entry whose recorded AST carries spans
+  past the file's end, or diagnostics the served text never produced,
+  serves as-is: the recorded spans shift by the module's base exactly
+  as a fresh parse's do, and the published file is the span's composite
+  position, never the record's stamp. The test exists so a future
+  defensive validation cannot silently change replay behavior.
 
 - **The vite plugin's hot-reload leg failed for three real plugin
   defects, none environmental** — the failure the per-flavor
@@ -2329,6 +2551,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the Duration and Instant helpers become the impl methods their
+  call sites already read as** — `divModBy`, `isNegative`, `addChecked`,
+  `subChecked`, `addSat` and `mulChecked` move from `std/time` free
+  functions onto `impl Duration`, `betweenMs`, `sinceMs` and `since`
+  move onto `impl Instant` (inherent impls live in the type's own
+  module, the module law's own shape), the free spellings leave, and
+  every in-repo caller — the std drivers and the property suites, the
+  claims and claimcheck probes, the examples and their pins, the demo,
+  the CLI's clock and WASI suites, the lab probes — spells the method;
+  the printed lines and the pinned outputs are unchanged, and nothing
+  is published, so no compatibility window.
+
+- **the std/test checks spell the method form** — the free-function
+  wrappers over the `Suite` methods leave (`suiteNew` died as the alias
+  it was; `failed`/`checked`/`report`/`exitCode`/`isTrue`/`eqBool`/
+  `eqI32`/`eqI64`/`eqStr`/`eqBytes`/`eqF64`/`approx` were wrappers the
+  receiver spelling answers better), every in-repo caller migrates to
+  `s.eqI32(...)` and friends, and the suite-threading helpers in the
+  demo tools and the std-docs harnesses become verbs (`mut s`, no
+  return, statement calls). The per-view counter law the wrappers
+  answered leaves with them: one suite, one counter, the shared
+  failures array. The two generic checks stay module functions with
+  the true reason stated at each — their failure lines interpolate the
+  values themselves, and the interpolated composite text cannot ride a
+  `mut self` call's argument yet, while the free form records in place
+  through the language's receiver-first ride (`s.eq("label", want,
+  got)` reads and counts exactly like a method call).
+- **the bitset's operations become the `Bitset`'s methods** — the
+  sixteen module functions move into an inherent `impl Bitset` beside
+  the `Index`/`Eq` impls: `test`/`has`/`count`/`isEmpty`/
+  `allocatedWords`/`bits` read through `self`, `flip`/`setRange`/
+  `clearRange` mutate through `mut self`, and `union`/`intersection`/
+  `difference`/`complement` answer NEW sets. The free `set`/`clear`
+  die onto the write surface that already carried their walks —
+  `s[i] = true` sets and grows, `s[i] = false` clears and trims, one
+  home per walk — and `new()` stays the free constructor the sibling
+  containers spell.
+- **the ordered map's operations become `Omap`'s methods** — the
+  sixteen `omap`-prefixed module functions move into an inherent
+  `impl Omap[K, V]` (`len`/`get`/`getOr`/`has`/`keys`/`values`/
+  `pairs`/`lowerBound`/`upperBound`/`at`/`min`/`max` read through
+  `self`; `insert` rides `mut self` and answers the map to keep using,
+  `m = m.insert(k, v)`, with the storage law's two halves exactly —
+  the in-place replace seen through every alias, the fresh-key copy
+  the old value survives; `remove` answers a fresh map and chains).
+  The constructor drops the `omap` prefix it only carried for
+  qualification and spells `omap.new(sample, less)`, the sibling
+  containers' constructor law; `sortedKeys`/`sortedEntries` stay
+  module functions with the reason stated at each — their receiver is
+  the builtin `Map`, a type the module does not own.
+
 - **the LSP stops compiling the import closure twice per keystroke** —
   the analysis job ran the import closure through the compiler twice:
   the project check, then the query analysis' resolved check — the same
@@ -2345,6 +2618,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `lab/results/lsp-analysis-reuse.json`) — with the overlay-edit pin
   proving an imported unit's diagnostics and hover tables refresh
   without a server restart.
+
+- **the per-keystroke re-check stops re-parsing the unchanged import
+  closure** — after the reuse above a keystroke still paid one full
+  load of the import closure: every imported unit whose text had not
+  moved was re-lexed and re-parsed each time. The project driver takes
+  a `parsedModules` supply (`ProjectOptions.parsedModules`): a bounded
+  host cache of units' parse results — module, parse diagnostics, the
+  exact source text, the declared cfg vocabulary — the loader consults
+  before it parses and refills with its own fresh parses. A validated
+  hit replays the recorded parse exactly as a fresh one (spans, doc
+  runs, parse diagnostics included); a moved unit invalidates exactly
+  itself; a stale entry costs a fresh parse, never a wrong one; and
+  every consumed AST enters the run as a structural copy of the
+  recorded object, so the cache stays pristine across compiles and
+  threads. The LSP holds one cache per analysis thread — the worker's
+  for its life, the inline server's for its own — and the reuse above
+  composes with it (when the check result is reused, nothing loads at
+  all). Interleaved A/B over the reuse record's keystroke shape reads
+  0.718x the remaining wall (median of 24 paired ratios), the parse
+  sweep holds 0.703/0.731/0.739/0.739x at 4/12/24/48 unchanged units,
+  and the dependents shape (one import edited per round) 0.757x with
+  exactly one parse per round — the record
+  `lab/results/lsp-parsecache-ab.json`, ratios only, the session's
+  load named; six open documents retain 2.46 MiB more on the supply
+  side, the bounded cache's own mass (1.88 MiB for a 45-entry closure,
+  the cap 256).
 
 - **the served-shape story states the per-flavor law everywhere the old
   single shape survived** — `docs/hosts.md` documents the standalone

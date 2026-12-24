@@ -73,6 +73,9 @@ fn bigFromDigits(dd: Array[byte]) -> Array[i64] {
   n
 }
 
+// Exact i64 powers of ten (callers keep cnt in 0..9) for the digit
+// packing — the integer domain math.pow10's exact float table (10^0..10^22
+// as f64) deliberately does not serve.
 fn pow10i(cnt: i32) -> i64 {
   let mut x: i64 = 1;
   let mut i = 0;

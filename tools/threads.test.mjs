@@ -162,10 +162,17 @@ describe("threads tier: the build shapes", () => {
       64 - 4096,
       "a smaller region moves the heap start down by the same delta",
     );
-    assert.throws(
-      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { sharedRegionBytes: 8192 }),
-      /sharedRegionBytes needs the threads feature/,
-      "the knob without the tier refuses",
+    // The knob without the tier refuses at the check stage (E0256): the
+    // manifest loader passes the key through on purpose — a profile may
+    // layer the feature in — so the pairing is the compile's own contract,
+    // answered as the build gate's diagnostic naming the cure. The
+    // value-shape backstops keep their emit-time throws (no host path
+    // reaches them; the manifest loader refuses the shapes itself).
+    const orphan = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { sharedRegionBytes: 8192 });
+    assert.equal(orphan.result.ok, false, "the knob without the tier refuses");
+    assert.ok(
+      orphan.result.diagnostics.some((d) => d.code === "E0256"),
+      `the orphan refuses with the E0256 diagnostic, got: ${JSON.stringify(orphan.result.diagnostics.map((d) => d.code))}`,
     );
     assert.throws(
       () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"], sharedRegionBytes: 12 }),

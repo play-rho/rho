@@ -39,7 +39,7 @@ fn main() -> i32 {
   // Durations are canonical (0 <= nanos < 1e9, sign in the seconds):
   // 90500 ms splits into whole minutes plus a clean remainder.
   let lesson = time.ofMillis(90500);
-  let (whole, rest) = time.divModBy(lesson, 60);
+  let (whole, rest) = lesson.divModBy(60);
   println("a 90500 ms lesson: ${whole} min + a ${rest.seconds} s remainder");
 
   // Arithmetic stays a value: negative durations are fine, and the

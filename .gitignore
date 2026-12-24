@@ -26,3 +26,10 @@ backup/
 scratch/
 .scratch/
 worktrees/
+
+# Era build snapshots the lab A/B drivers compare against (the perfhot,
+# cachestat, packcrc and methodscan recipes; each driver's header carries the rebuild recipe)
+lab/.cachestat-old-dist/
+lab/.methodold-dist/
+lab/.packcrc-old-dist/
+lab/.perfhot-old-dist/

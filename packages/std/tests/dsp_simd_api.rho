@@ -84,14 +84,14 @@ fn firstDiff(want: Array[f64], got: Array[f64]) -> i32 {
 
 // Pin convolve against the reference on one recorded vector: the lengths,
 // the no-diff walk, and three spot elements named for the failure report.
-fn pinPair(s: test.Suite, label: string, a: Array[f64], b: Array[f64]) {
+fn pinPair(mut s: test.Suite, label: string, a: Array[f64], b: Array[f64]) {
   let want = refConvolve(a, b);
   let got = dsp.convolve(a, b);
-  test.eqI32(s, "${label} length", want.len(), got.len());
-  test.eqI32(s, "${label} bits", -1, firstDiff(want, got));
+  s.eqI32("${label} length", want.len(), got.len());
+  s.eqI32("${label} bits", -1, firstDiff(want, got));
   if want.len() > 0 {
-    test.eqF64(s, "${label} first", want[0], got[0]);
-    test.eqF64(s, "${label} last", want[want.len() - 1], got[got.len() - 1]);
+    s.eqF64("${label} first", want[0], got[0]);
+    s.eqF64("${label} last", want[want.len() - 1], got[got.len() - 1]);
   }
 }
 
@@ -102,7 +102,7 @@ fn isPosZero(v: f64) -> bool {
 }
 
 fn main() -> i32 {
-  let s = test.suite();
+  let mut s = test.suite();
 
   // --- the recorded vectors: every edge shape the walk has ---
   pinPair(s, "empty signal", [], [1.0, 2.0]);
@@ -114,11 +114,11 @@ fn main() -> i32 {
   // The documented example: [1,2] convolved with [3,4,5] answers
   // [3, 10, 13, 10] — pinned element-wise, exact.
   let doc = dsp.convolve([1.0, 2.0], [3.0, 4.0, 5.0]);
-  test.eqI32(s, "doc length", 4, doc.len());
-  test.eqF64(s, "doc [0]", 3.0, doc[0]);
-  test.eqF64(s, "doc [1]", 10.0, doc[1]);
-  test.eqF64(s, "doc [2]", 13.0, doc[2]);
-  test.eqF64(s, "doc [3]", 10.0, doc[3]);
+  s.eqI32("doc length", 4, doc.len());
+  s.eqF64("doc [0]", 3.0, doc[0]);
+  s.eqF64("doc [1]", 10.0, doc[1]);
+  s.eqF64("doc [2]", 13.0, doc[2]);
+  s.eqF64("doc [3]", 10.0, doc[3]);
 
   // The tails: output lengths that put 1..3 cells past the 4-cell blocks
   // (11 = 2 blocks + 3; 9 = 2 blocks + 1; 5 = 1 block + 1), and the exact
@@ -143,26 +143,25 @@ fn main() -> i32 {
   // Every product -0.0 (negative tap times zero sample): the walk starts
   // at +0.0 and round-to-nearest keeps it there.
   let negZeros = dsp.convolve([0.0 - 1.0, 0.0 - 2.0], [0.0, 0.0]);
-  test.eqI32(s, "neg zeros length", 3, negZeros.len());
-  test.isTrue(
-    s,
+  s.eqI32("neg zeros length", 3, negZeros.len());
+  s.isTrue(
     "neg zeros all +0",
     isPosZero(negZeros[0]) && isPosZero(negZeros[1]) && isPosZero(negZeros[2]),
   );
   // The one-sided -0.0 product at the edge cells (a single -0.0 tap on
   // zero samples) answers the same +0.0 the scalar walk answers.
   let edgeZero = dsp.convolve([0.0 - 1.0], [0.0]);
-  test.isTrue(s, "edge zero +0", isPosZero(edgeZero[0]));
+  s.isTrue("edge zero +0", isPosZero(edgeZero[0]));
   // Exact cancellation sums to +0.0 in round-to-nearest from a +0.0
   // start: cell 1 is 1.0 + (-1.0).
   let cancel = dsp.convolve([1.0, 0.0 - 1.0], [1.0, 1.0]);
-  test.eqF64(s, "cancel [0]", 1.0, cancel[0]);
-  test.isTrue(s, "cancel [1] +0", isPosZero(cancel[1]));
-  test.eqF64(s, "cancel [2]", 0.0 - 1.0, cancel[2]);
+  s.eqF64("cancel [0]", 1.0, cancel[0]);
+  s.isTrue("cancel [1] +0", isPosZero(cancel[1]));
+  s.eqF64("cancel [2]", 0.0 - 1.0, cancel[2]);
 
-  let code = test.exitCode(s);
+  let code = s.exitCode();
   if code != 0 {
-    println(test.report(s));
+    println(s.report());
   }
   code
 }

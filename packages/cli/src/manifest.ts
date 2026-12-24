@@ -17,18 +17,20 @@
  * (`words = { npm = "^4.0.0" }`) naming an npm package the project installed
  * (or will install with `npm install`; the compiler never fetches). Path
  * dependencies must stay strictly inside their declaring project (no
- * absolute paths, no `..`, not the project directory itself), which keeps
- * the path-dependency graph acyclic by construction; an npm dependency
- * resolves to the nearest `node_modules/<name>` walking up from the project
- * (npm decides where that sits — inside the project, or in a parent
- * workspace). There is no registry resolution, no git resolution and no
- * lockfile here: installing is npm's job, and the manifest only routes
- * imports onto what the install laid down. `loadDependencyScopes` walks the
- * graph — each dependency may declare its own rho.toml with its own table —
- * and hands the compiler one scope per project.
+ * absolute paths, no `..`, not the project directory itself) — as spelled;
+ * a symlink target may still point back up, so `loadDependencyScopes`
+ * guards the walk by canonical identity instead of trusting the spelling.
+ * An npm dependency resolves to the nearest `node_modules/<name>` walking
+ * up from the project (npm decides where that sits — inside the project, or
+ * in a parent workspace). There is no registry resolution, no git
+ * resolution and no lockfile here: installing is npm's job, and the
+ * manifest only routes imports onto what the install laid down.
+ * `loadDependencyScopes` walks the graph — each dependency may declare its
+ * own rho.toml with its own table — and hands the compiler one scope per
+ * project.
  */
 
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 // The manifest reader's compiler faces are the light entries only: reading
 // a manifest must never load the compile pipeline.
@@ -46,6 +48,7 @@ import {
   resolveDependency,
   routeName,
   validateEntryPath,
+  validatePackageSourceRoot,
   type ParsedDependency,
   type PublicationProjection,
 } from "@play-rho/resolver";
@@ -116,10 +119,7 @@ export interface BuildConfig {
    * probes the recorded features before instantiating and refuses naming
    * the missing ones (the reserved tiers have no codegen yet; the docs mark
    * them "reserved"). Absent: the compiler's default applies (the SIMD
-   * surface available, everything else baseline). The old bare `simd = …`
-   * key is a deprecated alias for one release: `simd = false` is
-   * `features = []`, `simd = true` is `features = ["simd"]`, with a
-   * deprecation warning printed at load.
+   * surface available, everything else baseline).
    */
   features?: string[];
   /**
@@ -625,8 +625,9 @@ export function findManifest(from: string): string | null {
  * a complete, user-facing message for every malformed case: bad TOML syntax
  * (with line and column), an unknown table or key, a value of the wrong type,
  * a name/version that cannot be used in file names, an entry that escapes
- * the project directory, or a `[dependencies]` entry that is neither a bare
- * relative path strictly inside the project nor an `{ npm = "…" }` table.
+ * the project directory, a source root that is not a directory under the
+ * manifest, or a `[dependencies]` entry that is neither a bare relative path
+ * strictly inside the project nor an `{ npm = "…" }` table.
  */
 export function loadManifest(filePath: string): Manifest {
   let text: string;
@@ -683,7 +684,14 @@ export function loadManifest(filePath: string): Manifest {
     } else if (key === "source") {
       // The source root: the directory inside the package the project's own
       // sources live under, and the root every route import resolves under.
-      source = sharedManifest(() => normalizePackageSource(disp(filePath), value));
+      // The filesystem law answers on the same load: a root that is not
+      // there, or names a file, refuses before any command compiles, packs
+      // or publishes it.
+      source = sharedManifest(() => {
+        const normalized = normalizePackageSource(disp(filePath), value);
+        validatePackageSourceRoot(disp(filePath), dir, normalized);
+        return normalized;
+      });
     } else {
       throw new ManifestError(
         `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, source, entry, namespace, description, license`,
@@ -1077,11 +1085,6 @@ function parseBuildTable(
   const build: BuildConfig = { oom: "trap", fixedMemory: false };
   const spelled: string[] = [];
   let maxPages: number | undefined;
-  // The deprecated `simd = …` key, held until the table ends: a table that
-  // also spells `features` is refused (spell one), and the deprecation
-  // warning prints only for a table that maps cleanly.
-  let simdAlias: boolean | undefined;
-  let featuresKey: string[] | undefined;
   for (const key of Object.keys(table)) {
     const value = table[key];
     spelled.push(key);
@@ -1180,19 +1183,15 @@ function parseBuildTable(
         }
         seen.add(name);
       }
-      featuresKey = names;
       build.features = names;
     } else if (key === "simd") {
-      if (typeof value !== "boolean") {
-        throw new ManifestError(
-          `${disp(filePath)}: 'simd' must be true or false, found ${typeName(value)}`,
-        );
-      }
-      // The deprecated alias for the features list, kept one release: the
-      // value maps onto the same gate (`false` is the baseline build, `true`
-      // is the default), with the pointed deprecation warning printed at
-      // the end of the table so a conflict below silences it.
-      simdAlias = value;
+      // The bare boolean key is refused with the features-list cure named.
+      // The parse runs on the light face, so the refusal fires before any
+      // compiler graph loads; a retired spelling has no accepted form.
+      throw new ManifestError(
+        `${disp(filePath)}: 'simd' was the deprecated spelling of 'features' and the alias is gone — ` +
+          `spell the features list instead (simd = false is features = [], simd = true is features = ["simd"])`,
+      );
     } else if (key === "debug") {
       if (typeof value !== "boolean" && value !== "full") {
         throw new ManifestError(
@@ -1341,26 +1340,9 @@ function parseBuildTable(
       }
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
       );
     }
-  }
-  // The `simd`/`features` pair: one build, one spelling. A table that spells
-  // both is refused (the alias never overrides the real key); a table that
-  // spells only the alias maps onto the features list and prints the
-  // deprecation warning once.
-  if (simdAlias !== undefined && featuresKey !== undefined) {
-    throw new ManifestError(
-      `${disp(filePath)}: 'simd' is the deprecated spelling of 'features' — spell one, not both: drop the 'simd' key from ${where} and keep features = ${JSON.stringify(featuresKey)}`,
-    );
-  }
-  if (simdAlias !== undefined) {
-    build.features = simdAlias ? ["simd"] : [];
-    console.error(
-      `${disp(filePath)}: warning: 'simd' is deprecated — spell 'features' instead ` +
-        `(simd = false is features = [], simd = true is features = ["simd"]); ` +
-        `the bare key stops being accepted in a later release`,
-    );
   }
   // With no explicit initial-pages the compiler auto-fits and validates the
   // maximum against the effective initial itself; these cross-key laws only
@@ -1500,6 +1482,20 @@ function entryExists(path: string): boolean {
   }
 }
 
+/**
+ * The walk's identity spelling of a directory: its canonical realpath when
+ * the path resolves, the given spelling when it does not. A symlink and its
+ * target answer the same spelling — the dependency graph's nodes are
+ * physical directories, not the paths that reach them.
+ */
+function canonicalDir(dir: string): string {
+  try {
+    return realpathSync(dir).split("\\").join("/");
+  } catch {
+    return dir;
+  }
+}
+
 /** One project of the dependency graph, as the walk discovered it. */
 export interface DependencyScope {
   /**
@@ -1531,27 +1527,31 @@ export interface DependencyScope {
  * resolve; without one it is a plain source directory whose files are their
  * own declaration — its route imports answer at its root.
  *
- * Containment (every path dependency root lies strictly inside its
- * declaring project) keeps the path-dependency graph acyclic by
- * construction; an npm dependency legitimately escapes the declaring
- * project (npm decides where node_modules sits), but an npm tree is acyclic
- * in the same direction — a package's own dependencies install under
- * node_modules again, never around it. The visited-set guard turns any
- * violation of the invariant into a `circular dependency` error naming the
- * chain instead of a loop, and keeps one scope per project however many
- * names reach it.
+ * The walk's identity is the canonical realpath of a directory: one
+ * directory on disk is one scope, answered once, however many names or
+ * spellings reach it. The path spelling's lexical laws (a dependency root
+ * strictly inside its declaring project) point every path edge down the
+ * directory tree as spelled, but a symlink target may still lie back up it,
+ * and an npm dependency legitimately escapes the declaring project (npm
+ * decides where node_modules sits) — the nearest-match walk answers a
+ * package's own name with the nearest install, which may be one already on
+ * the current path. The visiting set turns any dependency whose canonical
+ * root lies on the current path into a `circular dependency` error naming
+ * the chain instead of a loop; the seen set keeps the rest of the graph to
+ * one scope per physical project.
  */
 export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
   const scopes: DependencyScope[] = [];
-  /** Directories on the current walk path, for the cycle guard. */
+  /** Canonical dirs on the current walk path, for the cycle guard. */
   const visiting = new Set<string>();
-  /** Every directory ever visited: one scope per project, however reached. */
+  /** Every canonical dir ever visited: one scope per project, however reached. */
   const seen = new Set<string>();
 
   const visit = (m: Manifest): void => {
-    if (seen.has(m.dir)) return;
-    seen.add(m.dir);
-    visiting.add(m.dir);
+    const dirKey = canonicalDir(m.dir);
+    if (seen.has(dirKey)) return;
+    seen.add(dirKey);
+    visiting.add(dirKey);
     // Each dependency, resolved once through the shared resolver: the
     // physical package root (the walk's node), and the source root its
     // route imports answer under. The resolver's errors ride the declaring
@@ -1576,10 +1576,10 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
     });
     for (const dep of resolved) {
       const packageRoot = dep.one.root;
-      if (visiting.has(packageRoot)) {
+      if (visiting.has(dep.one.canonicalRoot)) {
         const chain = [...visiting, packageRoot]
           .map((dir) =>
-            dir === manifest.dir ? "." : relative(manifest.dir, dir).split(sep).join("/"),
+            dir === canonicalDir(manifest.dir) ? "." : relative(manifest.dir, dir).split(sep).join("/"),
           )
           .join(" -> ");
         throw new ManifestError(`${disp(m.filePath)}: circular dependency: ${chain}`);
@@ -1597,12 +1597,12 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       }
       if (depHasManifest) {
         visit(loadManifest(depManifestPath));
-      } else if (!seen.has(packageRoot)) {
-        seen.add(packageRoot);
+      } else if (!seen.has(dep.one.canonicalRoot)) {
+        seen.add(dep.one.canonicalRoot);
         scopes.push({ dir: packageRoot.split("\\").join("/"), manifestPath: null, dependencies: [] });
       }
       // Backtrack: the guard set mirrors the current path only.
-      visiting.delete(packageRoot);
+      visiting.delete(dep.one.canonicalRoot);
     }
   };
 

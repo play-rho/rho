@@ -96,3 +96,49 @@ describe("build gates: the SIMD tier off", () => {
     );
   });
 });
+
+describe("build gates: the shared region's build contract (E0256)", () => {
+  const SOURCE = `fn main() -> i32 { 0 }`;
+
+  it("the manifest's reachable orphan answers as the E0256 diagnostic naming the cure", () => {
+    // The manifest loader accepts `shared-region-bytes` without the
+    // feature on purpose (a profile may layer the feature in), so this
+    // shape reaches the compile — where it must be the build gate's
+    // diagnostic, never an emit-time throw with a raw stack.
+    const orphan = compile(SOURCE, { build: { sharedRegionBytes: 4096 } });
+    assert.equal(orphan.ok, false, "the orphan build must fail");
+    const diag = orphan.diagnostics.find((d) => d.code === "E0256");
+    assert.ok(diag, `expected an E0256, got: ${orphan.diagnostics.map((d) => d.code).join(", ")}`);
+    assert.match(diag.message, /shared region/);
+    assert.match(diag.message, /add "threads" to the build's \[build\]\.features list, or drop shared-region-bytes/);
+  });
+
+  it("the project path answers the same diagnostic", () => {
+    const orphan = compileProject(SOURCE, { path: "main.rho", resolve: () => null, build: { sharedRegionBytes: 16 } });
+    assert.equal(orphan.result.ok, false, "the orphan project must fail");
+    const diag = orphan.result.diagnostics.find((d) => d.code === "E0256");
+    assert.ok(diag, `expected an E0256, got: ${orphan.result.diagnostics.map((d) => d.code).join(", ")}`);
+  });
+
+  it("the paired build compiles", () => {
+    const paired = compile(SOURCE, { build: { features: ["threads"], sharedRegionBytes: 4096 } });
+    assert.equal(paired.ok, true, `paired compile failed: ${paired.diagnostics.map((d) => d.message).join("; ")}`);
+    assert.ok(paired.wasm, "wasm emitted");
+  });
+
+  it("a profile layering the feature in compiles (the shape the manifest loader keeps the door open for)", () => {
+    const layered = compile(SOURCE, { build: { features: ["threads"], sharedRegionBytes: 8192 } });
+    assert.equal(layered.ok, true);
+  });
+
+  it("the emitter's shape refusal stays as the direct-API backstop", () => {
+    // The manifest loader refuses unaligned and tiny values itself, so no
+    // host path reaches the emitter with one; the throw remains for a
+    // direct API caller.
+    assert.throws(
+      () => compile(SOURCE, { build: { features: ["threads"], sharedRegionBytes: 12 } }),
+      /8-aligned integer of at least 16 bytes/,
+    );
+  });
+});
+

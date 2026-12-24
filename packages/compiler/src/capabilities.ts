@@ -391,6 +391,17 @@ export function hostGroupLabel(name: string): string {
 }
 
 /**
+ * The shared region's build contract (E0256): the manifest loader accepts
+ * `shared-region-bytes` without the feature on purpose (a profile may layer
+ * the `threads` feature in), so the pairing is the compile's own contract
+ * to judge — the check stage refuses with this message naming the cure, in
+ * both drivers. The emitter keeps its own refusal as the direct-API
+ * backstop.
+ */
+export const SHARED_REGION_ORPHAN_MESSAGE =
+  'this build spells a shared region (the manifest\'s shared-region-bytes) without the threads tier — the region exists only where a shared memory does; add "threads" to the build\'s [build].features list, or drop shared-region-bytes';
+
+/**
  * The build's enabled feature set: the `[build].features` list spelled
  * exactly, the deprecated `simd` alias folded onto it (`false` is the empty
  * list, `true` the single-tier list), and the default surface (`simd` on,

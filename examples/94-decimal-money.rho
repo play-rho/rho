@@ -27,30 +27,30 @@ fn main() -> i32 {
   let mug = decimal.fromString("4.25").0;
   let beans = decimal.fromString("3.30").0;
   let subtotal = coffee + mug + beans;
-  println("subtotal ${decimal.toDecimalString(subtotal)}");
+  println("subtotal ${subtotal.toDecimalString()}");
 
   // Fifteen percent off, rounded once to cents: mul answers at the sum
   // of the operand scales (4 here, every digit exact), quantize cuts
   // to 2 with the ties named.
   let rate = decimal.fromI64Scaled(15, 2);
-  let discount = decimal.quantize(subtotal * rate, 2, decimal.Round.HalfAway);
+  let discount = (subtotal * rate).quantize(2, decimal.Round.HalfAway);
   let total = subtotal - discount;
-  println("15% off: ${decimal.toDecimalString(discount)}, total ${decimal.toDecimalString(total)}");
+  println("15% off: ${discount.toDecimalString()}, total ${total.toDecimalString()}");
 
   // The tie the two modes disagree on: 2.725 sits exactly halfway, so
   // the commercial default rounds up and the statistician's rounds to
   // the even cent.
   let tie = decimal.fromString("2.725").0;
-  println("2.725 to cents — HalfAway ${decimal.toDecimalString(decimal.quantize(tie, 2, decimal.Round.HalfAway))}, Banker ${decimal.toDecimalString(decimal.quantize(tie, 2, decimal.Round.Banker))}");
+  println("2.725 to cents — HalfAway ${tie.quantize(2, decimal.Round.HalfAway).toDecimalString()}, Banker ${tie.quantize(2, decimal.Round.Banker).toDecimalString()}");
 
   // Scale is part of the value: 5.50 prints and reparses with its
   // trailing zero, the string round trip a fixed point.
   let fifty = decimal.fromString("5.50").0;
-  println("\"5.50\" prints ${decimal.toDecimalString(fifty)} and reparses equal: ${decimal.fromString(decimal.toDecimalString(fifty)).0 == fifty}");
+  println("\"5.50\" prints ${fifty.toDecimalString()} and reparses equal: ${decimal.fromString(fifty.toDecimalString()).0 == fifty}");
 
   // Currency text goes through fmtParts — sign, grouped integer part,
   // fraction digits — the pieces a caller assembles around its symbol.
-  let parts = decimal.fmtParts(decimal.fromString("1234567.50").0, true);
+  let parts = decimal.fromString("1234567.50").0.fmtParts(true);
   println("budget EUR ${parts.0}${parts.1}.${parts.2}");
 
   // The one failure surface: garbage refuses positioned, never parses
@@ -60,5 +60,5 @@ fn main() -> i32 {
     Option.None => println("garbage parsed?!"),
   }
 
-  decimal.toF64(decimal.quantize(total * decimal.fromI64(100), 0, decimal.Round.HalfAway)) as i32
+  (total * decimal.fromI64(100)).quantize(0, decimal.Round.HalfAway).toF64() as i32
 }

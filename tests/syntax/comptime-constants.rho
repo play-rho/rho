@@ -77,16 +77,16 @@ fn halfValue() -> f64 {
 const HALF: f64 = comptime halfValue();
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let mut sum = 0;
   for v in SQUARES {
     sum += v;
   }
-  let s = test.eqI32(s, "the comptime table iterates without rebuilding", 1240, sum);
-  let s = test.eqI32(s, "an element reads back", 25, SQUARES[5]);
+  s.eqI32("the comptime table iterates without rebuilding", 1240, sum);
+  s.eqI32("an element reads back", 25, SQUARES[5]);
 
-  let s = test.eqI64(s, "a comptime recursion answers its value", 6765, F20);
+  s.eqI64("a comptime recursion answers its value", 6765, F20);
 
   // The bit-for-bit law: the same source function builds the second table at
   // runtime, and every entry agrees exactly.
@@ -97,25 +97,20 @@ fn main() -> i32 {
       mismatches += 1;
     }
   }
-  let s = test.eqI32(
-    s,
-    "the comptime sine table equals the runtime-built one bit for bit",
-    0,
-    mismatches,
-  );
+  s.eqI32("the comptime sine table equals the runtime-built one bit for bit", 0, mismatches);
 
   let mut weights = 0.0;
   for c in CELLS {
     weights += c.weight;
   }
-  let s = test.eqF64(s, "a comptime struct array's fields read back", 18.0, weights);
-  let s = test.eqI32(s, "a struct field's payload matches", 1, CELLS[4].flag);
+  s.eqF64("a comptime struct array's fields read back", 18.0, weights);
+  s.eqI32("a struct field's payload matches", 1, CELLS[4].flag);
 
-  let s = test.eqI32(s, "a comptime argument folds the constant expression", 1240, sumOf(SCALED));
-  let s = test.eqF64(s, "a scalar comptime result adapts to the declared type", 1.0, HALF);
+  s.eqI32("a comptime argument folds the constant expression", 1240, sumOf(SCALED));
+  s.eqF64("a scalar comptime result adapts to the declared type", 1.0, HALF);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }
 
 fn sumOf(xs: Array[i32]) -> i32 {

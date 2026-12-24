@@ -1,0 +1,16 @@
+// The pending-request table as a bench kernel: the conversation mix
+// kernels.protocolSession spells, timed the way std/bench speaks and the
+// runner guards. The table's own allocations are the timed work.
+import "kernels";
+import "std/bench";
+
+fn main() -> i32 {
+  let r = bench.bench("protocol-session", 3, fn() -> unit {
+    let acc = kernels.protocolSession(1000, 384, 8);
+    if acc == 0 - 1 {
+      print("impossible");
+    }
+  });
+  println(bench.summarize(r));
+  0
+}

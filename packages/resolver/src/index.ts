@@ -20,6 +20,7 @@ export {
   routeName,
   typeName,
   validateEntryPath,
+  validatePackageSourceRoot,
 } from "./manifest.js";
 export type { AuthoringManifest, AuthoringPackage, ParsedDependency } from "./manifest.js";
 export { nodeModulesPackageRoot, resolveDependency } from "./resolve.js";

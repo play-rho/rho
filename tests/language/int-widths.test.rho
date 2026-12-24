@@ -32,121 +32,103 @@ fn takeU64(v: u64) -> u64 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // u32 wraps modulo 2^32: all ones + 1 is 0, the min-style corners
   // cannot fault, and the word prints as its UNSIGNED decimal.
   let mut w: u32 = 4294967295u32;
   w += 1;
-  let s = test.eqI32(s, "u32 all ones + 1 wraps to 0", 0, w as i32);
+  s.eqI32("u32 all ones + 1 wraps to 0", 0, w as i32);
   let mut back: u32 = 0u32;
   back -= 1u32;
-  let s = test.eqI32(s, "0u32 - 1u32 wraps to all ones", -1, back as i32);
+  s.eqI32("0u32 - 1u32 wraps to all ones", -1, back as i32);
   let big: u32 = 4294967295u32;
-  let s = test.eqI32(s, "u32 all ones prints 4294967295, never -1", 0 - 1, 4294967295u32 as i32);
-  let s = test.isTrue(s, "the all-ones u32 word is ABOVE zero unsigned", big > 0u32);
-  let s = test.isTrue(s, "u32 division reads both operands unsigned", big / 3u32 == 1431655765u32);
-  let s = test.isTrue(s, "u32 remainder reads both operands unsigned", big % 10u32 == 5u32);
-  let s = test.isTrue(s, "u32 >> shifts zeros in", big >> 31 == 1u32);
+  s.eqI32("u32 all ones prints 4294967295, never -1", 0 - 1, 4294967295u32 as i32);
+  s.isTrue("the all-ones u32 word is ABOVE zero unsigned", big > 0u32);
+  s.isTrue("u32 division reads both operands unsigned", big / 3u32 == 1431655765u32);
+  s.isTrue("u32 remainder reads both operands unsigned", big % 10u32 == 5u32);
+  s.isTrue("u32 >> shifts zeros in", big >> 31 == 1u32);
 
   // u64: the same laws over the 64-bit word, the boundary literal spells
   // directly, and the boundary crossing carries the value.
   let q: u64 = 18446744073709551615u64;
-  let s = test.isTrue(
-    s,
-    "u64 all ones / 3 is the unsigned quotient",
-    q / 3u64 == 6148914691236517205u64,
-  );
-  let s = test.isTrue(s, "u64 all ones >> 60 is 15", q >> 60 == 15u64);
-  let s = test.isTrue(s, "u64 all ones is ABOVE zero unsigned", q > 0u64);
-  let s = test.isTrue(s, "u64 takes an i64 word under as", takeU64((0 - 1i64) as u64) == q);
+  s.isTrue("u64 all ones / 3 is the unsigned quotient", q / 3u64 == 6148914691236517205u64);
+  s.isTrue("u64 all ones >> 60 is 15", q >> 60 == 15u64);
+  s.isTrue("u64 all ones is ABOVE zero unsigned", q > 0u64);
+  s.isTrue("u64 takes an i64 word under as", takeU64((0 - 1i64) as u64) == q);
   let n: i32 = 0 - 5;
-  let s = test.isTrue(
-    s,
-    "i32 as u64 sign-extends the pattern",
-    n as u64 == 18446744073709551611u64,
-  );
+  s.isTrue("i32 as u64 sign-extends the pattern", n as u64 == 18446744073709551611u64);
   let f: f64 = q as f64;
-  let s = test.eqF64(s, "u64 as f64 rides the UNSIGNED conversion", 18446744073709551616.0, f);
+  s.eqF64("u64 as f64 rides the UNSIGNED conversion", 18446744073709551616.0, f);
   let low: u32 = q as u32;
-  let s = test.eqI32(s, "u64 as u32 wraps to the low 32 bits", -1, low as i32);
+  s.eqI32("u64 as u32 wraps to the low 32 bits", -1, low as i32);
 
   // The widening lattice: u32 -> i64 and u16 -> i32 ride implicitly, the
   // zero-extended value crossing losslessly.
-  let s = test.eqI64(
-    s,
-    "a u32 widens into an i64 slot zero-extended",
-    4294967295i64,
-    widenU32(4294967295u32),
-  );
-  let s = test.eqI32(s, "a u16 widens into an i32 slot", 65535, widenU16(65535u16));
+  s.eqI64("a u32 widens into an i64 slot zero-extended", 4294967295i64, widenU32(4294967295u32));
+  s.eqI32("a u16 widens into an i32 slot", 65535, widenU16(65535u16));
 
   // u16 masks to 16 bits where the result is produced; i8/i16
   // sign-extend — wrap, negation, field write, compound assignment.
   let mut a: u16 = 65535u16;
   a += 1;
-  let s = test.eqI32(s, "u16 all ones + 1 masks to 0", 0, a as i32);
+  s.eqI32("u16 all ones + 1 masks to 0", 0, a as i32);
   let mut b: i8 = 127i8;
   b += 1;
-  let s = test.eqI32(s, "i8 max + 1 wraps to the minimum", -128, b as i32);
+  s.eqI32("i8 max + 1 wraps to the minimum", -128, b as i32);
   let mut c: i16 = 32767i16;
   c += 1;
-  let s = test.eqI32(s, "i16 max + 1 wraps to the minimum", -32768, c as i32);
+  s.eqI32("i16 max + 1 wraps to the minimum", -32768, c as i32);
   let y: i8 = -128i8;
-  let s = test.eqI32(s, "negating the i8 minimum stays the minimum", -128, (-y) as i32);
+  s.eqI32("negating the i8 minimum stays the minimum", -128, (-y) as i32);
   let cell = Cell { w: 60000u32, narrow: 100i8 };
   let mut mutCell = cell;
   mutCell.narrow += 40i8;
-  let s = test.eqI32(s, "an i8 field write sign-extends", -116, mutCell.narrow as i32);
+  s.eqI32("an i8 field write sign-extends", -116, mutCell.narrow as i32);
 
   // Shifts: the signed narrow propagates the sign, the unsigned narrow
   // shifts zeros in; both stay in their own width.
   let sn: i8 = -1i8;
-  let s = test.eqI32(s, "i8 >> 1 propagates the sign", -1, (sn >> 1i8) as i32);
+  s.eqI32("i8 >> 1 propagates the sign", -1, (sn >> 1i8) as i32);
   let tn: i16 = -32768i16;
-  let s = test.eqI32(s, "i16 >> 8 propagates the sign", -128, (tn >> 8i16) as i32);
+  s.eqI32("i16 >> 8 propagates the sign", -128, (tn >> 8i16) as i32);
   let un: u16 = 32768u16;
-  let s = test.eqI32(s, "u16 >> 8 shifts zeros in", 128, (un >> 8u16) as i32);
+  s.eqI32("u16 >> 8 shifts zeros in", 128, (un >> 8u16) as i32);
 
   // Comparisons run at the canonical value: the signed pair orders
   // negative, u16 stays non-negative, i8 division truncates signed.
-  let s = test.isTrue(s, "i8 -1 < 0 orders signed", sn < 0i8);
-  let s = test.isTrue(s, "u16 all ones is ABOVE zero", 65535u16 > 0u16);
-  let s = test.eqI32(s, "i8 division truncates toward zero", -3, (-7i8 / 2i8) as i32);
-  let s = test.eqI32(s, "i8 remainder keeps the dividend's sign", -1, (-7i8 % 2i8) as i32);
+  s.isTrue("i8 -1 < 0 orders signed", sn < 0i8);
+  s.isTrue("u16 all ones is ABOVE zero", 65535u16 > 0u16);
+  s.eqI32("i8 division truncates toward zero", -3, (-7i8 / 2i8) as i32);
+  s.eqI32("i8 remainder keeps the dividend's sign", -1, (-7i8 % 2i8) as i32);
 
   // Conversions: the signed narrow sign-extends into i64 and float, the
   // unsigned narrow zero-extends; the bit-pattern wraps are explicit.
-  let s = test.eqI64(s, "i8 -1 as i64 sign-extends", -1i64, sn as i64);
-  let s = test.eqF64(s, "i8 -1 as f64 rides the SIGNED conversion", -1.0, sn as f64);
-  let s = test.eqI64(s, "u16 all ones as i64 zero-extends", 65535i64, 65535u16 as i64);
-  let s = test.eqI32(s, "i8 -1 as byte wraps to 255", 255, sn as byte);
-  let s = test.eqI32(s, "byte 255 as i8 wraps to -1", -1, 255 as i8 as i32);
-  let s = test.eqI32(s, "u16 40000 as i16 wraps to -25536", -25536, 40000u16 as i16 as i32);
-  let s = test.eqI32(s, "i16 -1 as u16 wraps to all ones", 65535, (0 - 1i16) as u16 as i32);
+  s.eqI64("i8 -1 as i64 sign-extends", -1i64, sn as i64);
+  s.eqF64("i8 -1 as f64 rides the SIGNED conversion", -1.0, sn as f64);
+  s.eqI64("u16 all ones as i64 zero-extends", 65535i64, 65535u16 as i64);
+  s.eqI32("i8 -1 as byte wraps to 255", 255, sn as byte);
+  s.eqI32("byte 255 as i8 wraps to -1", -1, 255 as i8 as i32);
+  s.eqI32("u16 40000 as i16 wraps to -25536", -25536, 40000u16 as i16 as i32);
+  s.eqI32("i16 -1 as u16 wraps to all ones", 65535, (0 - 1i16) as u16 as i32);
 
   // Float -> narrow saturates at each narrow domain (the byte clamp law
   // generalized): 300.9 as i8 clamps to 127, 70000.0 as u16 to 65535.
-  let s = test.eqI32(s, "300.9 as i8 saturates at 127", 127, 300.9 as i8 as i32);
-  let s = test.eqI32(s, "1e30 as i16 saturates at the max", 32767, 1e30 as i16 as i32);
-  let s = test.eqI32(s, "70000.0 as u16 saturates at 65535", 65535, 70000.0 as u16 as i32);
-  let s = test.eqI32(s, "0.5 as u16 truncates to 0", 0, 0.5 as u16 as i32);
+  s.eqI32("300.9 as i8 saturates at 127", 127, 300.9 as i8 as i32);
+  s.eqI32("1e30 as i16 saturates at the max", 32767, 1e30 as i16 as i32);
+  s.eqI32("70000.0 as u16 saturates at 65535", 65535, 70000.0 as u16 as i32);
+  s.eqI32("0.5 as u16 truncates to 0", 0, 0.5 as u16 as i32);
 
   // The interpolation prints the canonical decimal: i8/i16 carry the
   // sign, the unsigned pair prints its non-negative reading, u64 its
   // full 64-bit unsigned decimal.
   let texts = "${sn} ${un} ${tn}";
-  let s = test.eqStr(
-    s,
-    "the narrow words format as their canonical decimal",
-    "-1 32768 -32768",
-    texts,
-  );
-  let s = test.eqStr(s, "u64 all ones prints 18446744073709551615", "18446744073709551615", "${q}");
+  s.eqStr("the narrow words format as their canonical decimal", "-1 32768 -32768", texts);
+  s.eqStr("u64 all ones prints 18446744073709551615", "18446744073709551615", "${q}");
 
   // The lossless edges i8 -> i64: the sign crosses whole.
-  let s = test.eqI64(s, "i8 -5 widens into an i64 slot sign-extended", -5i64, widenI8(-5i8));
+  s.eqI64("i8 -5 widens into an i64 slot sign-extended", -5i64, widenI8(-5i8));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

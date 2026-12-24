@@ -169,7 +169,7 @@ function loadCompiler(): Promise<typeof import("@play-rho/compiler")> {
 import { ComponentError, buildComponentFromDir, componentIdentity, embedComponent, resolveWasmToolsBinary } from "./component.js";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
-import { rhoCacheLookup, rhoCachedProjectCompile, rhoSourcesUnderRoot, type TypeTagRecord } from "./cache.js";
+import { rhoCacheLookup, rhoCachedProjectCompile, rhoSourcesUnderRoot, type RhoCacheResult, type TypeTagRecord } from "./cache.js";
 import type { CapabilitiesUnit } from "./doc.js";
 import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
 import { manifestTextOf, writeStandaloneDeclarations, type StandaloneDeclarationsOptions } from "./embed.js";
@@ -1951,7 +1951,9 @@ function writeLibPackage(
   // core version pair riding the section. A consumer reads it without
   // parsing the wasm.
   const abiJson = generateAbiJson(wasm, {
-    ...(moduleTsName !== undefined ? { moduleName: moduleTsName } : {}),
+    // A module is named or the artifact refuses: the manifest's
+    // `module-name`, else the output artifact's basename (moduleTsName).
+    moduleName: moduleTsName,
     ...(!standalone
       ? { dynamic: { staticDataBase: DYNAMIC_POOL_BASE, heapStart: report!.heapStart } }
       : {}),
@@ -2276,15 +2278,62 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
  * reader past this point touches them.
  */
 function unitsToModules(units: Array<{ path: string; base: number; source: string }>): ProjectModuleInfo[] {
-  return units.map((unit) => ({
-    name: "",
-    stem: "",
-    path: unit.path,
-    base: unit.base,
-    source: unit.source,
-    imports: [],
-    ast: undefined as never,
-  })) as unknown as ProjectModuleInfo[];
+  return units.map((unit) => {
+    const module = {
+      name: "",
+      stem: "",
+      path: unit.path,
+      base: unit.base,
+      source: "",
+      imports: [],
+      ast: undefined as never,
+    };
+    // The cache hit's unit sources materialize on first access (the stat
+    // fast path trusts the file without reading it); forward the laziness
+    // so the consumers that read only paths and offsets — the watch graph,
+    // the report's unit table, the per-unit declaration pass — never pay
+    // the read, while the ones that name text (a debug build's source
+    // table, a trap report's line rendering) get it transparently.
+    Object.defineProperty(module, "source", {
+      enumerable: true,
+      get() {
+        return unit.source;
+      },
+    });
+    return module as unknown as ProjectModuleInfo;
+  });
+}
+
+/**
+ * The project-shaped answer a cache hit rebuilds for the run paths: the
+ * stored wasm, the hit's unit list as modules, and a composite source
+ * assembled lazily — the trap reports are its only readers, and a clean
+ * run never names the text, so the hit serves without reading the closure
+ * the stat fast path just validated.
+ */
+function cachedRunProject(
+  outcome: Extract<RhoCacheResult, { ok: true }>,
+  typeTags: TypeTagRecord[] | undefined,
+): ProjectCompileResult {
+  const project = {
+    result: {
+      ok: true,
+      wasm: outcome.wasm,
+      diagnostics: [],
+      ...(typeTags !== undefined ? { ir: tagsToIr(typeTags) } : {}),
+    },
+    composite: "",
+    modules: unitsToModules(outcome.units),
+  } as ProjectCompileResult;
+  let composite: string | undefined;
+  Object.defineProperty(project, "composite", {
+    enumerable: true,
+    get() {
+      if (composite === undefined) composite = outcome.units.map((unit) => unit.source).join("\n");
+      return composite;
+    },
+  });
+  return project;
 }
 
 /**
@@ -7108,18 +7157,11 @@ async function runCommand(): Promise<void> {
         } else {
           // A hit rebuilds what the run reads off the compile: the composite
           // source (the units in load order, root first, one newline between
-          // neighbors — the text the hit just re-read and re-hashed) for the
+          // neighbors — the text the stat fast path just validated) for the
           // trap reports, and the naming tables' stub for the leak report.
-          project = {
-            result: {
-              ok: true,
-              wasm: outcome.wasm,
-              diagnostics: [],
-              ...(outcome.typeTags !== undefined ? { ir: tagsToIr(outcome.typeTags) } : {}),
-            },
-            composite: outcome.units.map((unit) => unit.source).join("\n"),
-            modules: unitsToModules(outcome.units),
-          };
+          // The composite assembles lazily: the trap reports are its only
+          // readers, so a clean run names no source text at all.
+          project = cachedRunProject(outcome, outcome.typeTags);
         }
         logStep(
           outcome.hit
@@ -7328,18 +7370,11 @@ async function runCommand(): Promise<void> {
         } else {
           // A hit rebuilds what the run reads off the compile: the composite
           // source (the units in load order, root first, one newline between
-          // neighbors — the text the hit just re-read and re-hashed) for the
+          // neighbors — the text the stat fast path just validated) for the
           // trap reports, and the naming tables' stub for the leak report.
-          project = {
-            result: {
-              ok: true,
-              wasm: outcome.wasm,
-              diagnostics: [],
-              ...(outcome.typeTags !== undefined ? { ir: tagsToIr(outcome.typeTags) } : {}),
-            },
-            composite: outcome.units.map((unit) => unit.source).join("\n"),
-            modules: unitsToModules(outcome.units),
-          };
+          // The composite assembles lazily: the trap reports are its only
+          // readers, so a clean run names no source text at all.
+          project = cachedRunProject(outcome, outcome.typeTags);
         }
         logStep(
           outcome.hit

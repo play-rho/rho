@@ -1118,10 +1118,20 @@ export class ReuseSession {
   /**
    * Close the build: fold this session's recorded dependency sets into the
    * cache, and record every loaded file's content hash plus the compile-wide
-   * digest the next build's dirty law compares against. `lowerModule` calls
-   * this once, after every unit has lowered or replayed; a lowering that
-   * throws before it leaves the cache at the previous build's state — the
-   * conservative side.
+   * digest the next build's dirty law compares against. The recorded entries
+   * prune down to this build's own function set — a function the build no
+   * longer declares (renamed, deleted, or in a file that left the build)
+   * holds lowering state nothing will ever read again. A checkout move keeps
+   * every function name, so a moved tree keeps every entry. A pruned
+   * function re-records on its next appearance — one fresh lowering, never a
+   * mis-replay: the fingerprint still gates every admission. `lowerModule`
+   * calls this once, after every unit has lowered or replayed; a lowering
+   * that throws before it leaves the cache at the previous build's state —
+   * the conservative side. What the build leaves behind is the summary: the
+   * session's own inputs (the checked program, the resolution index, the
+   * memo, the per-build maps) die with the compile that built them, so a
+   * host holding the cache across a watch session pins only the state the
+   * next build actually reads.
    */
   finishBuild(): void {
     for (const [owner, deps] of this.depsByFile) {
@@ -1132,7 +1142,11 @@ export class ReuseSession {
     for (const file of this.files) {
       this.cache.fileHashes.set(fileKeyOf(file, rootDir), fileHashOf(file, rootDir));
     }
+    for (const name of [...this.cache.entries.keys()]) {
+      if (!this.check.functions.has(name)) this.cache.entries.delete(name);
+    }
     this.cache.recordedGlobalDigest = this.index.globalDigest;
+    this.cache.last = { stats: this.stats, names: this.names };
   }
 
   /**
@@ -1563,6 +1577,18 @@ function shiftFnSpans(root: unknown, delta: number): void {
  * ------------------------------------------------------------------ */
 
 /**
+ * What a finished build leaves on the cache: its counters and its name
+ * trace — everything the incremental debug trace and the reuse tests read,
+ * and nothing else. The session object itself (the checked program, the
+ * resolution index, the fingerprint memo, the per-build closure maps) dies
+ * with the compile that built it: the next build reads none of it.
+ */
+export interface ReuseBuildSummary {
+  readonly stats: ReuseStats;
+  readonly names: ReuseNameTrace;
+}
+
+/**
  * The host-held function-reuse cache: one per project context, living across
  * rebuilds (the watch loop, a dev server's recompiles). Create it once, pass
  * it as `ProjectOptions.reuse` on every compile of that project, and the
@@ -1593,8 +1619,8 @@ export class FunctionReuseCache {
    * dirties every file — it is one input every fingerprint folds.
    */
   recordedGlobalDigest: string | null = null;
-  /** The session of the most recent compile (its stats and name trace). */
-  last: ReuseSession | null = null;
+  /** The finished build's stats and name trace (null until one completes). */
+  last: ReuseBuildSummary | null = null;
   private collect = false;
 
   /** Entries held (the pins' sanity check). */
@@ -1613,7 +1639,8 @@ export class FunctionReuseCache {
    * every body, and drops every entry when the options key moved (the
    * flag-change invalidation) — the recorded file hashes, dependency graph
    * and digest drop with them, so the next build dirties every file and
-   * re-records the lot under the new key.
+   * re-records the lot under the new key. The session lives for exactly this
+   * compile; what survives it is the summary `finishBuild` records.
    */
   open(check: CheckResult, files: ReuseFile[], options: ReuseLowerOptions): ReuseSession | null {
     if (options.debug === "full") return null;
@@ -1625,7 +1652,6 @@ export class FunctionReuseCache {
       this.fileDeps.clear();
       this.recordedGlobalDigest = null;
     }
-    this.last = new ReuseSession(this, check, files, key, this.collect);
-    return this.last;
+    return new ReuseSession(this, check, files, key, this.collect);
   }
 }

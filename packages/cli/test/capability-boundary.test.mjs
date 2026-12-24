@@ -8,9 +8,15 @@
  * module is the only door the vocabulary needs, in a manifest project and
  * in a manifest-less single file alike. The seam unit compiles alone. A
  * threads-off build refuses a direct atomic call with the pointed
- * diagnostic. The exit intrinsic's cleanup survives a user wrapper around
- * it in an unwind build. The std profile's module-example lint (W0208)
- * runs only under the lint command's explicit `--std-profile` flag.
+ * diagnostic, and a vendored atomic unit whose cfg gates are stripped
+ * refuses at its own internal sites — the diagnostic naming the dependency
+ * file, never the caller's line. The exit intrinsic's cleanup survives a
+ * user wrapper around it in an unwind build. A declared route named `core`
+ * serves `core/other` while `core/raw` still binds the intrinsics: the
+ * reserved spelling is answered before any dependency lookup, so the
+ * route's own raw.rho never loads. The std profile's
+ * module-example lint (W0208) runs only under the lint command's explicit
+ * `--std-profile` flag.
  * Each run starts the built CLI as a new process, exactly the way a user does.
  */
 
@@ -182,7 +188,7 @@ describe("the capability boundary: no name, route or filename grants anything", 
           "  println(scratch.len() >= 0);",
           "",
           "  let start = clock.now();",
-          "  println(clock.betweenMs(start, start) >= 0.0);",
+          "  println(start.betweenMs(start) >= 0.0);",
           "",
           "  // The atomics under the copied unit: a threads build answers the",
           "  // same fetch-add and cas laws the official unit documents.",
@@ -218,6 +224,45 @@ describe("the capability boundary: no name, route or filename grants anything", 
         lines.filter((l) => !l.startsWith("seam")),
         ["725", "true", "true", "true", "true"],
       );
+    });
+  });
+
+  it("a declared route named `core` serves core/other, and core/raw still binds the intrinsics", async () => {
+    await inScratch(async (dir) => {
+      // A user route that happens to be named `core`, vendored with its own
+      // raw.rho decoy: the reserved spelling must never reach it. The
+      // loader answers `core/raw` from the compiler before any dependency
+      // lookup — the route's raw.rho is unreachable and gains nothing —
+      // while `core/other` resolves through the route like any import.
+      put(dir, "rho.toml", '[package]\nname = "core-route"\nversion = "0.1.0"\n\n[dependencies]\ncore = "vendor/core"\n');
+      put(dir, "vendor/core/rho.toml", '[package]\nname = "core"\nversion = "0.1.0"\nsource = "."\n');
+      put(dir, "vendor/core/other.rho", 'pub fn mark() -> string { return "route-other"; }\n');
+      put(dir, "vendor/core/raw.rho", 'pub fn mark() -> string { return "decoy-raw"; }\n');
+      put(
+        dir,
+        "src/main.rho",
+        [
+          'import "core/raw" as raw;',
+          'import "core/other" as other;',
+          "",
+          "fn main() -> i32 {",
+          "  // The intrinsic module's own words: the store/load pair the",
+          "  // route's decoy does not carry. Had the route answered, this",
+          "  // compile would refuse; the intrinsics answering is the proof",
+          "  // the interception precedes the lookup.",
+          "  raw.store32(1088, 41);",
+          "  let round = raw.load32(1088) == 41;",
+          "  println(other.mark());",
+          "  println(round);",
+          "  0",
+          "}",
+        ].join("\n"),
+      );
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, `the core-route project must run:\n${run.stdout}\n${run.stderr}`);
+      assert.ok(run.stdout.includes("route-other"), `core/other answered through the route:\n${run.stdout}`);
+      assert.ok(run.stdout.includes("true"), `core/raw bound the intrinsics:\n${run.stdout}`);
+      assert.ok(!run.stdout.includes("decoy-raw"), `the route's raw.rho never served the import:\n${run.stdout}`);
     });
   });
 
@@ -303,6 +348,65 @@ describe("the capability boundary: no name, route or filename grants anything", 
         `the threads-on build must run:\n${on.stdout}\n${on.stderr}`,
       );
       assert.ok(on.stdout.includes("1"), on.stdout);
+    });
+  });
+
+  it("a vendored atomic unit without its cfg gates refuses at its own internal sites, naming the dependency file", async () => {
+    await inScratch(async (dir) => {
+      put(
+        dir,
+        "rho.toml",
+        '[package]\nname = "gate"\nversion = "0.1.0"\n\n[dependencies]\nmylibs = "vendor/mylibs"\n',
+      );
+      vendorStd(dir, "mylibs");
+      // The vendored tree is authored material: this variant strips the
+      // copied unit's own cfg gates, so the unit's bodies stay in every
+      // build — the tier gate must answer at the internal sites themselves,
+      // inside the dependency file, wherever a caller lives.
+      const atomicUnit = join(dir, "vendor", "mylibs", "atomic.rho");
+      writeFileSync(atomicUnit, readFileSync(atomicUnit, "utf8").replaceAll("#[cfg(threads)]\n", ""));
+      put(
+        dir,
+        "src/main.rho",
+        [
+          'import "mylibs/atomic" as atomic;',
+          "",
+          "fn main() -> i32 {",
+          "  let base = atomic.regionBase();",
+          "  let old = atomic.addI32(base, 5);",
+          "  println(old);",
+          "  0",
+          "}",
+        ].join("\n"),
+      );
+      const off = rhoIn(dir, "build");
+      assert.equal(
+        off.status,
+        1,
+        `the threads-off build must refuse:\n${off.stdout}\n${off.stderr}`,
+      );
+      // The refusal sits at the unit's own intrinsic sites — lines of the
+      // dependency file — with the same pointed feature and cure, and the
+      // caller's line in the root file stays clean.
+      assert.match(off.stderr, /vendor\/mylibs\/atomic\.rho:\d+:\d+: error\[E0213\]/);
+      assert.match(off.stderr, /atomic primitive 'atomic_region_base' is disabled/);
+      assert.match(off.stderr, /'threads' feature is off/);
+      assert.match(off.stderr, /add 'threads' to the build's features/);
+      assert.doesNotMatch(off.stderr, /src\/main\.rho:\d+:\d+: error/);
+      // The feature is the one cure here too: the same tree under the tier
+      // runs, and the wrapper answers the fresh cell's old value.
+      put(
+        dir,
+        "rho.toml",
+        '[package]\nname = "gate"\nversion = "0.1.0"\n\n[dependencies]\nmylibs = "vendor/mylibs"\n\n[build]\nfeatures = ["threads"]\n',
+      );
+      const on = rhoIn(dir, "run");
+      assert.equal(
+        on.status,
+        0,
+        `the threads-on build must run:\n${on.stdout}\n${on.stderr}`,
+      );
+      assert.ok(on.stdout.includes("0"), on.stdout);
     });
   });
 

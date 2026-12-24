@@ -3,7 +3,7 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let mut grid = 0;
   outer: for row in 0..4 {
@@ -17,7 +17,7 @@ fn main() -> i32 {
       grid += 1;
     }
   }
-  let s = test.eqI32(s, "continue outer restarts the labeled loop", 9, grid);
+  s.eqI32("continue outer restarts the labeled loop", 9, grid);
 
   let mut passes = 0;
   outerWhile: while passes < 10 {
@@ -29,7 +29,7 @@ fn main() -> i32 {
       break outerWhile;
     }
   }
-  let s = test.eqI32(s, "break outer leaves the labeled loop from any depth", 2, passes);
+  s.eqI32("break outer leaves the labeled loop from any depth", 2, passes);
 
   let mut spun = 0;
   spin: loop {
@@ -38,8 +38,8 @@ fn main() -> i32 {
       break spin;
     }
   }
-  let s = test.eqI32(s, "a label names a loop the same way on loop", 4, spun);
+  s.eqI32("a label names a loop the same way on loop", 4, spun);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

@@ -70,42 +70,42 @@ fn main() -> i32 {
   println("sec=${showDur(time.ofSeconds(42))}");
   println("day=${showDur(time.ofDays(2))}");
   // Floor div/mod with a negative duration.
-  let dm = time.divModBy(time.ofSeconds(-90), 60);
+  let dm = time.ofSeconds(-90).divModBy(60);
   println("dm=${dm.0} ${showDur(dm.1)}");
-  let dm0 = time.divModBy(time.ofSeconds(5), 0);
+  let dm0 = time.ofSeconds(5).divModBy(0);
   println("dm0=${dm0.0} ${showDur(dm0.1)}");
   // Checked addition: the nanos carry, then overflow.
   let a = time.Duration { seconds: 2, nanos: 500000000 };
   let b = time.Duration { seconds: 2, nanos: 600000000 };
-  println("add=${showAdd(time.addChecked(a, b))}");
+  println("add=${showAdd(a.addChecked(b))}");
+  println("addMax=${showAdd(time.ofSeconds(9223372036854775807).addChecked(time.ofSeconds(1)))}");
   println(
-    "addMax=${showAdd(time.addChecked(time.ofSeconds(9223372036854775807), time.ofSeconds(1)))}",
+    "addMin=${showAdd(time.ofSeconds(-9223372036854775807 - 1).addChecked(time.ofSeconds(-1)))}",
   );
-  println("addMin=${showAdd(time.addChecked(time.ofSeconds(-9223372036854775807 - 1), time.ofSeconds(-1)))}");
   // Checked subtraction: the borrow, then overflow.
   let c = time.Duration { seconds: 5, nanos: 100000000 };
   let d = time.Duration { seconds: 2, nanos: 600000000 };
-  println("sub=${showAdd(time.subChecked(c, d))}");
-  println("subMax=${showAdd(time.subChecked(time.ofSeconds(-9223372036854775807 - 1), time.ofSeconds(1)))}");
-  // Saturating addition at both ends.
+  println("sub=${showAdd(c.subChecked(d))}");
   println(
-    "satPos=${showDur(time.addSat(time.ofSeconds(9223372036854775807), time.ofSeconds(10)))}",
+    "subMax=${showAdd(time.ofSeconds(-9223372036854775807 - 1).subChecked(time.ofSeconds(1)))}",
   );
+  // Saturating addition at both ends.
+  println("satPos=${showDur(time.ofSeconds(9223372036854775807).addSat(time.ofSeconds(10)))}");
   println(
-    "satNeg=${showDur(time.addSat(time.ofSeconds(-9223372036854775807 - 1), time.ofSeconds(-10)))}",
+    "satNeg=${showDur(time.ofSeconds(-9223372036854775807 - 1).addSat(time.ofSeconds(-10)))}",
   );
   // Checked multiplication: exact, sub-second carry, the bound.
-  println("mul=${showAdd(time.mulChecked(time.ofSeconds(2), 3))}");
-  println("mulFrac=${showAdd(time.mulChecked(time.Duration { seconds: 0, nanos: 500000000 }, 4))}");
-  println("mulNeg=${showAdd(time.mulChecked(time.ofSeconds(2), -3))}");
-  println("mulBound=${showAdd(time.mulChecked(time.ofSeconds(5), 1000000001))}");
+  println("mul=${showAdd(time.ofSeconds(2).mulChecked(3))}");
+  println("mulFrac=${showAdd(time.Duration { seconds: 0, nanos: 500000000 }.mulChecked(4))}");
+  println("mulNeg=${showAdd(time.ofSeconds(2).mulChecked(-3))}");
+  println("mulBound=${showAdd(time.ofSeconds(5).mulChecked(1000000001))}");
   // The sign law: negative strictly before zero, the canonical sign living
   // in seconds alone. The middle case is the one that matters — 0s + 1ns is
   // a POSITIVE sub-second duration, never negative (a negative answer
   // would make std/clock's since(t2) read negative whenever the measured
   // span falls in [1ms, 1s)); 999ms is the same
   // corner in its millisecond form, -1ms the canonical negative edge.
-  println("neg=${time.isNegative(time.ofSeconds(-1))}${time.isNegative(time.Duration { seconds: 0, nanos: 1 })}${time.isNegative(time.zero())}${time.isNegative(time.ofMillis(999))}${time.isNegative(time.ofMillis(0 - 1))}");
+  println("neg=${time.ofSeconds(-1).isNegative()}${time.Duration { seconds: 0, nanos: 1 }.isNegative()}${time.zero().isNegative()}${time.ofMillis(999).isNegative()}${time.ofMillis(0 - 1).isNegative()}");
   // RFC 3339 format vectors.
   println(time.formatRfc3339(0, 0));
   println(time.formatRfc3339(-1, 0));
