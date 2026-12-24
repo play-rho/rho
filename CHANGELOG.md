@@ -1592,24 +1592,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   addition over the async face's 1.8),
   materialized through the same object table and released through the same
   `rho.js_release` law, and the module drives it through the synthesized
-  `rho_extern_js` doors — `get`, `has`, `index`, `set.<V>`, `call.<tok>`,
-  one import per value shape, implemented by the generated web glue's own
-  bridge (never a user binding; the declarations name no host group and
+  `rho_extern_js` doors — `get`, `has`, `index`, `set.<V>`, `call.<tok>`
+  (one import per value shape), the JSON form's `json`, and the `for`
+  walk's `iter`/`next`/`doneOf` — implemented by the generated web glue's
+  own bridge (never a user binding; the declarations name no host group and
   spell the type `unknown`). The slice's cheaper answer is recorded first:
   `lab/results/jsonvalue-boundary.json` states what the `JsonValue`
   boundary answers (flat homogeneous documents through the element-walking
   kinds, any document through text + `json.parse`) and what only a dynamic
   answers (identity, behavior, non-JSON values, live iteration, the result
-  side). The doors keep the value opaque — a leaf conversion (`to`), `for`
-  iteration, `Show`'s JSON form and rho values as JS iterables are later
-  slices — and the checker holds the surface: clone refuses with the
+  side). `Show` prints the JSON form: the `json()` door answers
+  `JSON.stringify`'s own face — a value stringify declines (a function, a
+  symbol, a top-level `undefined`) spells its bounded `(<typeof>)` form,
+  one it refuses (a cycle, a BigInt) raises the host's own `TypeError`
+  uncaptured — and the synthesized `Show` impl prints exactly that string,
+  the print gates and a written `.show()` alike. A `for` over a dynamic
+  streams the host iterable through the iterator protocol's own doors: the
+  loop binds the iterator once, pulls one `{ value, done }` wrapper per
+  step, ends on its done flag, and the loop variable is the yielded
+  element held opaque — no index binding, no destructure, no zip form
+  beside it. The doors keep the leaf read closed still — a cast off a
+  dynamic refuses with the surface voice, the leaf conversion and rho
+  values exposed as JS iterables the remaining slices — and the checker
+  holds the surface: clone refuses with the
   capability law (E0253), composites refuse with the member law (E0228),
   non-boundary set values with the boundary voice (E0202). The section
   records the `dynamic` build policy; a module that never writes the type
   compiles byte-identical. The boundary fuzz's dynamic battery rides the
   kind's type tests (any value materializes, identity intact, no trap,
-  200 seeds) and the 2026-12-24 security-review extension names the kind
-  (F11: the leaf-conversion door cut, not shipped broken; F12: the
+  200 seeds; the walk's opaque elements and the JSON form's edges pinned
+  beside) and the recorded-host web legs answer the nested read, the
+  method call, the array iteration and the printed form, each ending at
+  the zero-live pin; the 2026-12-24 security-review extension names the
+  kind (F11: the leaf-conversion door cut, not shipped broken; F12: the
   export-result shell drop fixed).
 
 ### Fixed
