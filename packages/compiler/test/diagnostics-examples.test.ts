@@ -28,11 +28,7 @@ import type { ProjectScope } from "../src/project.js";
 
 /** Compile a repro exactly the way the drift census (diagnostics-codes) does. */
 function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreDiagnostic[] } {
-  const gate = repro.features !== undefined
-    ? { features: repro.features }
-    : repro.simd !== undefined
-      ? { simd: repro.simd }
-      : {};
+  const gate = repro.features !== undefined ? { features: repro.features } : {};
   const build = {
     ...gate,
     ...(repro.define !== undefined ? { define: repro.define } : {}),
