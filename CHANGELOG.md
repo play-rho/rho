@@ -1984,6 +1984,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kind (F11: the leaf-conversion door cut, not shipped broken; F12: the
   export-result shell drop fixed).
 
+### Changed
+
+- **std/bits carries the reader its writer always mirrored, and both
+  surfaces move onto impl methods** — the writer's free puts retire into
+  `impl BitW`: `put`/`put64` write in the writer's own order (the mask
+  law and the one-bit-at-a-time equivalence unchanged), `tell`/`spill`
+  read the accounting, `flush` pads the final partial byte on the order's
+  pad side; the receiver roots in a `let mut` binding and one home per
+  operation (the stdalias law the deque stateful surface set). The new
+  `BitR` gives reads the same object shape, mirroring the writer's
+  register law (pending bits, whole-byte fill): built by
+  `readerMSB`/`readerLSB` — with `At` twins taking the free reader's
+  cursor spelling for mid-buffer starts, a negative start clamping to
+  bit 0 — advanced in place by `read`/`read64` (0..=32 / 0..=64, masked,
+  n = 0 reads 0, a 32-bit read the full two's-complement pattern),
+  `align` skipping to the byte edge, `tell`/`remaining` the cursor
+  laws; every failed read leaves the cursor untouched and names it
+  ("exhausted" or "bit width out of range" at the cursor the read was
+  asked at), and `read(n)` of what `put(n)` wrote returns the same
+  value. The former free reader spellings (`readBitsMSB`/`readBitsLSB`/
+  `readBits64MSB`/`readBits64LSB`) and free puts retire in the same
+  minor. The DEFLATE codec keeps its private register loops, each site
+  naming the measured reason: the fold onto the public objects was
+  built, run and measured — the decoder's puff walk reads one bit per
+  step and the public read's call boundary and Result cost it 3.7x
+  decompression (median 316.5 -> 1156.4 ms over 60 decompressions of
+  the 60,005-byte prose fixture, 24 interleaved pairs, the calibration
+  kernel flat), the encoder's one-to-three narrow puts per symbol
+  1.14x compression — so `BitR`/`BitW` stay inflate-private with the
+  numbers beside them (the record
+  `lab/results/inflate-bitreader.json`). The seeded grids (520 reads
+  per order against the JS BitReader, 520 write/read round trips
+  against the JS BitWriter) and the boundary driver ride the new
+  spellings, empty input and the max-width splits included.
+
 ### Fixed
 
 - **The vite plugin's hot-reload leg failed for three real plugin

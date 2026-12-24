@@ -569,86 +569,104 @@ fn main() -> i32 {
 
   // std/bits' bit-order law: MSB-first walks bit 7 first and flush
   // zero-pads the LOW bits of the final byte; LSB-first walks bit 0
-  // first and pads the HIGH bits; putBits writes v's LOW n bits (the
-  // mask law, n = 0 writes nothing); a wide put produces exactly the
+  // first and pads the HIGH bits; put writes v's LOW n bits (the mask
+  // law, n = 0 writes nothing); a wide put produces exactly the
   // one-bit-at-a-time sequence; 33..64-bit fields ride the 64-bit
-  // spellings; and a read past the end — or at a negative cursor —
-  // fails "exhausted" at the cursor it was asked at, never a trap.
+  // spellings; a read past the end fails "exhausted" at the cursor it
+  // was asked at, never a trap; and a negative START clamps to bit 0.
   ["std-law/bits-msb-lsb-orders", "STDDEP " + `import "std/bits";
 
 fn main() -> i32 {
-  // MSB-first: 101 then 11111111 packs as A0 FF.
-  let w2 = bits.putBitsMSB(bits.putBitsMSB(bits.writerMSB(), 5, 3), 255, 8);
-  if bits.bitTell(w2) != 11 { return 1; }
-  let out = bits.flushBits(w2);
+  // MSB-first: 101 then 11111111 packs as BF E0.
+  let mut w2 = bits.writerMSB();
+  w2.put(5, 3);
+  w2.put(255, 8);
+  if w2.tell() != 11 { return 1; }
+  let out = w2.flush();
   if out.len() != 2 || out[0] != 0xBF || out[1] != 0xE0 { return 2; }
   // Reading walks the same order, cursor advancing with the value.
-  match bits.readBitsMSB(out, 0, 3) {
+  let mut r = bits.readerMSB(out);
+  match r.read(3) {
     Result.Ok(t) => {
-      if t.0 != 5 || t.1 != 3 { return 3; }
+      if t != 5 || r.tell() != 3 { return 3; }
     },
     Result.Err(_) => { return 4; },
   }
-  match bits.readBitsMSB(out, 3, 8) {
+  match r.read(8) {
     Result.Ok(t) => {
-      if t.0 != 255 || t.1 != 11 { return 5; }
+      if t != 255 || r.tell() != 11 { return 5; }
     },
     Result.Err(_) => { return 6; },
   }
   // LSB-first: the same value lands mirrored, flush pads the HIGH bits.
-  let lout = bits.flushBits(bits.putBitsLSB(bits.writerLSB(), 5, 3));
+  let mut lw = bits.writerLSB();
+  lw.put(5, 3);
+  let lout = lw.flush();
   if lout.len() != 1 || lout[0] != 0x05 { return 7; }
-  match bits.readBitsLSB(lout, 0, 3) {
+  let mut lr = bits.readerLSB(lout);
+  match lr.read(3) {
     Result.Ok(t) => {
-      if t.0 != 5 { return 8; }
+      if t != 5 { return 8; }
     },
     Result.Err(_) => { return 9; },
   }
   // The mask law: only v's low 4 bits reach the buffer (0xDF -> F0).
-  let mout = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), 0xDF, 4));
+  let mut mw = bits.writerMSB();
+  mw.put(0xDF, 4);
+  let mout = mw.flush();
   if mout.len() != 1 || mout[0] != 0xF0 { return 10; }
   // n = 0 writes nothing at all.
-  let z = bits.putBitsMSB(bits.writerMSB(), 255, 0);
-  if bits.bitTell(z) != 0 || bits.flushBits(z).len() != 0 { return 11; }
+  let mut zw = bits.writerMSB();
+  zw.put(255, 0);
+  if zw.tell() != 0 || zw.flush().len() != 0 { return 11; }
   // A 12-bit put IS the one-bit-at-a-time sequence (the spill law).
-  let wout = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), 0x9DE, 12));
+  let mut ww = bits.writerMSB();
+  ww.put(0x9DE, 12);
+  let wout = ww.flush();
   if wout.len() != 2 || wout[0] != 0x9D || wout[1] != 0xE0 { return 12; }
   let mut bitByBit = bits.writerMSB();
   let mut k = 11;
   while k >= 0 {
-    bitByBit = bits.putBitsMSB(bitByBit, (0x9DE >> k) & 1, 1);
+    bitByBit.put((0x9DE >> k) & 1, 1);
     k -= 1;
   }
-  let bout = bits.flushBits(bitByBit);
+  let bout = bitByBit.flush();
   if bout.len() != 2 || bout[0] != wout[0] || bout[1] != wout[1] { return 13; }
   // 33..64 bits ride the 64-bit spellings, masked to their width.
-  let qout = bits.flushBits(bits.putBits64MSB(bits.writerMSB(), 0x123456789Ai64, 36));
+  let mut qw = bits.writerMSB();
+  qw.put64(0x123456789Ai64, 36);
+  let qout = qw.flush();
   if qout.len() != 5 { return 14; }
-  match bits.readBits64MSB(qout, 0, 36) {
+  let mut qr = bits.readerMSB(qout);
+  match qr.read64(36) {
     Result.Ok(t) => {
-      if t.0 != 0x23456789Ai64 || t.1 != 36 { return 15; }
+      if t != 0x23456789Ai64 || qr.tell() != 36 { return 15; }
     },
     Result.Err(_) => { return 16; },
   }
-  match bits.readBitsMSB(qout, 0, 32) {
+  let mut qr2 = bits.readerMSB(qout);
+  match qr2.read(32) {
     Result.Ok(t) => {
-      if t.0 != 0x23456789 { return 17; }
+      if t != 0x23456789 { return 17; }
     },
     Result.Err(_) => { return 18; },
   }
-  // No function traps: a read past the end — or at a negative cursor —
-  // fails "exhausted" at the bitPos it was asked at.
-  match bits.readBitsMSB(out, 16, 1) {
+  // No function traps: a read past the end fails "exhausted" at the
+  // cursor it was asked at; a negative START clamps to bit 0, so its
+  // read lands on the buffer's first bit.
+  let mut er = bits.readerMSBat(out, 16);
+  match er.read(1) {
     Result.Ok(_) => { return 19; },
     Result.Err(e) => {
       if e.msg != "exhausted" || e.pos != 16 { return 20; }
     },
   }
-  match bits.readBitsMSB(out, -1, 1) {
-    Result.Ok(_) => { return 21; },
-    Result.Err(e) => {
-      if e.msg != "exhausted" { return 22; }
+  let mut nr = bits.readerMSBat(out, 0 - 1);
+  match nr.read(1) {
+    Result.Ok(t) => {
+      if t != 1 { return 21; }
     },
+    Result.Err(_) => { return 22; },
   }
   // The helpers: remaining bits to the buffer end, next byte boundary.
   if bits.bitRemaining(qout, 5) != 35 { return 23; }
@@ -657,9 +675,12 @@ fn main() -> i32 {
   let mut i = 0;
   let mut sum = 0;
   while i < 300 {
-    let ob = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), i, 16));
-    match bits.readBitsMSB(ob, 0, 16) {
-      Result.Ok(t) => { sum += t.0; },
+    let mut cw = bits.writerMSB();
+    cw.put(i, 16);
+    let ob = cw.flush();
+    let mut cr = bits.readerMSB(ob);
+    match cr.read(16) {
+      Result.Ok(t) => { sum += t; },
       Result.Err(_) => { return 25; },
     }
     i += 1;

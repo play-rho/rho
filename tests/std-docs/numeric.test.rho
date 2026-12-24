@@ -49,11 +49,55 @@ fn exBigintSub() -> string {
   out
 }
 
+fn exBitsRound() -> string {
+  let mut out = "";
+  let mut w = bits.writerMSB();
+  w.put(5, 3);
+  w.put(19, 5);
+  w.put(200, 8);
+  let b = w.flush();
+  let mut r = bits.readerMSB(b);
+  match r.read(3) {
+    Result.Ok(a) => {
+      match r.read(5) {
+        Result.Ok(b2) => {
+          match r.read(8) {
+            Result.Ok(c) => {
+              out += "${a} ${b2} ${c} at ${r.tell()}\n";
+            },
+            Result.Err(e) => {
+              out += "${e.msg}\n";
+            },
+          }
+        },
+        Result.Err(e) => {
+          out += "${e.msg}\n";
+        },
+      }
+    },
+    Result.Err(e) => {
+      out += "${e.msg}\n";
+    },
+  }
+  out
+}
+
 fn exBitsPack() -> string {
   let mut out = "";
-  let w = bits.putBitsLSB(bits.putBitsLSB(bits.writerLSB(), 3, 3), 31, 5);
-  out += "${bits.bitTell(w)}\n";
-  let b = bits.flushBits(w);
+  let mut w = bits.writerLSB();
+  w.put(3, 3);
+  w.put(31, 5);
+  out += "${w.tell()}\n";
+  let b = w.flush();
+  out += "${b[0]}\n";
+  out
+}
+
+fn exBitsFlush() -> string {
+  let mut out = "";
+  let mut w = bits.writerMSB();
+  w.put(0b10110, 5);
+  let b = w.flush();
   out += "${b[0]}\n";
   out
 }
@@ -62,14 +106,30 @@ fn exBitsRead() -> string {
   let mut out = "";
   let mut b = Bytes.new();
   b.push(0xB4);
-  if let Result.Ok((v, next)) = bits.readBitsMSB(b, 0, 3) {
-    out += "${v} at ${next}\n";
-    if let Result.Ok((v2, next2)) = bits.readBitsMSB(b, next, 5) {
-      out += "${v2} at ${next2}\n";
-    }
+  let mut r = bits.readerMSB(b);
+  match r.read(3) {
+    Result.Ok(v) => {
+      out += "${v} at ${r.tell()}\n";
+    },
+    Result.Err(e) => {
+      out += "${e.msg} at ${e.pos}\n";
+    },
   }
-  if let Result.Err(e) = bits.readBitsMSB(b, 5, 4) {
-    out += "${e.msg} at ${e.pos}\n";
+  match r.read(5) {
+    Result.Ok(v) => {
+      out += "${v} at ${r.tell()}\n";
+    },
+    Result.Err(e) => {
+      out += "${e.msg} at ${e.pos}\n";
+    },
+  }
+  match r.read(4) {
+    Result.Ok(v) => {
+      out += "ok ${v} at ${r.tell()}\n";
+    },
+    Result.Err(e) => {
+      out += "${e.msg} at ${e.pos} after ${r.tell()}\n";
+    },
   }
   out
 }
@@ -1169,8 +1229,10 @@ fn main() -> i32 {
     exBigintShift(),
   );
   let s = check(s, "bigint.sub", "0\n2\n", exBigintSub());
-  let s = check(s, "bits.putBitsLSB", "8\n251\n", exBitsPack());
-  let s = check(s, "bits.readBitsMSB", "5 at 3\n20 at 8\nexhausted at 5\n", exBitsRead());
+  let s = check(s, "bits round trip", "5 19 200 at 16\n", exBitsRound());
+  let s = check(s, "bits pack (LSB)", "8\n251\n", exBitsPack());
+  let s = check(s, "bits flush pads low", "176\n", exBitsFlush());
+  let s = check(s, "bits read (MSB)", "5 at 3\n20 at 8\nexhausted at 8 after 8\n", exBitsRead());
   let s = check(s, "bits.u32Decimal", "4294967295\n18446744073709551615\n", exBitsUnsigned());
   let s = check(s, "checked.add", "2147483647\nnone\n", exCheckedAdd());
   let s = check(s, "checked.div", "7\nnone\nnone\n", exCheckedDiv());

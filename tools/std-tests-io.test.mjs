@@ -355,7 +355,7 @@ function jsBitsFlush(out, msb, acc, n) {
   }
 }
 
-// Reader mirroring readBits64*: returns the unsigned field value.
+// Reader mirroring BitR.read64: returns the unsigned field value.
 function jsBitsRead(bytes, msb, bitPos, n) {
   if (n === 0) return 0n;
   if (n > 39) {
@@ -1484,10 +1484,14 @@ gatedDescribe("std/bits", () => {
       "mexh=err exhausted@57",
       "mexh64=err exhausted@1",
       "lexh=err exhausted@64",
-      "mneg=err exhausted@-1",
+      "mneg=ok 0@4",
       "mwide=err bit width out of range@0",
       "mwide64=err bit width out of range@0",
       "mwide0=err bit width out of range@0",
+      "e1=err exhausted@0",
+      "e64=err exhausted@0",
+      "e0=ok 0@0",
+      "etell=0 erem=0",
       "tell0=0 spill0=0",
       "tell4=4 spill4=4",
       "tell8=8 spill8=0",
@@ -1530,15 +1534,15 @@ gatedDescribe("std/bits", () => {
         const bitPos = Math.floor(rnd() * (total - n));
         cases.push([bitPos, n]);
       }
-      let src = 'import "std/bits";\nimport "std/bytesio";\n\nfn show64(r: Result[(i64, i32), bytesio.BioErr]) -> string {\n  match r {\n    Result.Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio.BioErr]) -> string {\n  match r {\n    Result.Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
+      let src = 'import "std/bits";\nimport "std/bytesio";\n\nfn show64(b: Bytes, pos: i32, n: i32) -> string {\n  let mut r = bits.reader' + order + 'at(b, pos);\n  match r.read64(n) {\n    Result.Ok(v) => {\n      let out = "ok ${v}@${r.tell()}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(b: Bytes, pos: i32, n: i32) -> string {\n  let mut r = bits.reader' + order + 'at(b, pos);\n  match r.read(n) {\n    Result.Ok(v) => {\n      let out = "ok ${v}@${r.tell()}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
       for (const byte of bytes) src += `  b.push(${byte});\n`;
       const expected = [];
       for (const [bitPos, n] of cases) {
         if (n <= 32) {
-          src += `  println(show32(bits.readBits${order}(b, ${bitPos}, ${n})));\n`;
+          src += `  println(show32(b, ${bitPos}, ${n}));\n`;
           expected.push(`ok ${signedBits(jsBitsRead(bytes, msb, bitPos, n), 32)}@${bitPos + n}`);
         } else {
-          src += `  println(show64(bits.readBits64${order}(b, ${bitPos}, ${n})));\n`;
+          src += `  println(show64(b, ${bitPos}, ${n}));\n`;
           expected.push(`ok ${signedBits(jsBitsRead(bytes, msb, bitPos, n), 64)}@${bitPos + n}`);
         }
       }
@@ -1573,12 +1577,12 @@ gatedDescribe("std/bits", () => {
       // stream is order-sensitive, so no narrow/wide regrouping.
       for (const [n, v] of cases) {
         if (n <= 32) {
-          src += `  w = bits.putBits${order}(w, ${BigInt.asIntN(32, v)}, ${n});\n`;
+          src += `  w.put(${BigInt.asIntN(32, v)}, ${n});\n`;
         } else {
-          src += `  w = bits.putBits64${order}(w, ${BigInt.asIntN(64, v)}, ${n});\n`;
+          src += `  w.put64(${BigInt.asIntN(64, v)}, ${n});\n`;
         }
       }
-      src += "  let b = bits.flushBits(w);\n  println(hex.encode(b, false));\n  let mut pos = 0;\n";
+      src += "  let b = w.flush();\n  println(hex.encode(b, false));\n  let mut r = bits.reader" + order + "(b);\n";
       const jsBytes = [];
       let acc = 0n;
       let nb = 0;
@@ -1590,7 +1594,7 @@ gatedDescribe("std/bits", () => {
       const expected = [jsHex];
       let rpos = 0;
       for (const [n, v] of cases) {
-        src += `  match bits.readBits64${order}(b, pos, ${n}) {\n    Result.Ok((v, next)) => {\n      println(v);\n      pos = next;\n    },\n    Result.Err(_) => {\n      println("err");\n    },\n  }\n`;
+        src += `  match r.read64(${n}) {\n    Result.Ok(v) => {\n      println(v);\n    },\n    Result.Err(_) => {\n      println("err");\n    },\n  }\n`;
         expected.push(signedBits(jsBitsRead(jsBytes, msb, rpos, n), 64));
         rpos += n;
       }

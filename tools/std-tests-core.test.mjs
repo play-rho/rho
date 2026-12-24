@@ -997,7 +997,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
   // must produce.
   const CASES = [
     ["bytesio", "bytesio.remaining(Bytes.new(), 0)", 400, 1000],
-    ["bits", "let w = bits.putBits64MSB(bits.writerMSB(), 7, 3);\n  if bits.bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
+    ["bits", "let mut w = bits.writerMSB();\n  w.put64(7, 3);\n  if w.tell() == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
     ["collections/deque", "deque.new(0).capacity()", 400, 1000],
     ["collections/pqueue", "if pqueue.new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
     ["collections/bitset", "if bitset.isEmpty(bitset.new()) {\n  1\n} else {\n  0\n}", 400, 1000],
