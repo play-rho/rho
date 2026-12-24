@@ -9,7 +9,7 @@ import { FnPlan, planFunc } from "./plan.js";
 import { FuncEmitter } from "./funcemitter.js";
 import { WithUnwind } from "./fe-unwind.js";
 import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENTRY_BYTES, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY, isOverflowCheckedBinop } from "../../ir.js";
-import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GE_U, OP_I32_LOAD, OP_I32_MUL, OP_I32_NE, OP_I32_STORE, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_SHR_U, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_RETURN, REFTYPE_FUNCREF } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_MUL, OP_I32_NE, OP_I32_STORE, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_CONST, OP_I64_SHR_U, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_RETURN, REFTYPE_FUNCREF } from "./ops.js";
 import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, groupTypeMembers, isWeak } from "../../types.js";
 import { CORE_GLOBAL_NAMES, CORE_PROVIDER_DATA_LIMIT, CORE_REGISTRY_COUNT_ADDR, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_ENTRY_BYTES, CORE_REGISTRY_EXPORT, CORE_REGISTRY_MAX_ENTRIES, CORE_TYPE_ID_BASE, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
 import { RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
@@ -2115,53 +2115,80 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       .byte(OP_END);
     bodies.push(versionBytes.bytes);
     // The registry intern's body (`__rho_core_register_type(hash: i64) ->
-    // i32`): a linear scan over the provider reserve's entry area — hash
-    // low word then high word at each entry — answering the stored canonical
-    // id on a hit, appending the shape and minting the next id on a miss,
-    // and answering 0 (the failure report) when the fixed capacity is full.
-    // Locals: 1 the scan index, 2 the count, 3 the entry's base address.
+    // i32`): the repo's slot-hash/probe law over the provider reserve's
+    // entry area. The key IS the structural content hash — nothing left to
+    // hash — so the start slot is its two halves folded with one xor under
+    // the power-of-two slot mask; the slot count equals
+    // CORE_REGISTRY_MAX_ENTRIES (one entry per slot, the documented
+    // capacity), and the probe steps one slot forward with a wrap. An
+    // entry's id word is the occupancy mark — ids mint from
+    // CORE_TYPE_ID_BASE = 16 and engine-zeroed memory reads 0 — and the
+    // registry is append-only, so no tombstone ever forms. The probe law at
+    // this loop: the slot and the step count advance BEFORE every branch
+    // back to the loop head, so the head never re-tests one slot; the head
+    // then refuses once SLOTS steps have joined — every slot tested exactly
+    // once, meaning a full region met a key it does not hold, the
+    // documented wall, and the 0 the loader's refusal names rides the outer
+    // block — while any slot the region holds still answers its id there,
+    // at the wall included. Ids
+    // mint from the count, never from a slot, so the first-registration
+    // order is untouched — only the lookup cost moved: the old append-order
+    // scan paid entries/2 checks per registration (~2M entry checks to fill
+    // the wall), the probe pays its run length, one to a few slots at every
+    // real fill. Locals: 1 the probe slot, 2 the count, 3 the entry's base
+    // address, 4 the probe steps taken.
     const registryBytes = new ByteWriter();
-    registryBytes.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+    registryBytes.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
     const w = registryBytes;
     // count = *COUNT_ADDR
     w.byte(OP_I32_CONST).s32(CORE_REGISTRY_COUNT_ADDR).byte(OP_I32_LOAD).u32(2).u32(0);
     w.byte(OP_LOCAL_SET).u32(2);
-    // block { loop { if i >= count br 1; entry = base(i); i++; miss -> br 0 } }
-    w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-    w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-    // base = ENTRIES + i * 12, then the index advances — every path below
-    // either continues the scan (br 0, the loop head, with i already
-    // incremented) or returns, so the head never re-reads one entry.
+    // slot = (low ^ high) & (SLOTS - 1) — the fold carries both halves of
+    // the u64 into the mask (locals zero at entry: steps starts at 0)
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_WRAP_I64);
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_I64_CONST).s64(32n).byte(OP_I64_SHR_U).byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_XOR);
+    w.byte(OP_I32_CONST).s32(CORE_REGISTRY_MAX_ENTRIES - 1).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(1);
+    // outer block answers i32 (the refusal's 0 rides it); the inner block's
+    // exit is the insert path at the walked slot
+    w.byte(OP_BLOCK).byte(ValType.I32);
+    w.byte(OP_BLOCK).byte(BLOCK_VOID);
+    w.byte(OP_LOOP).byte(BLOCK_VOID);
+    // SLOTS steps taken -> every slot tested once, no match, no empty:
+    // the walk is done and the region was full (br 2 carries the 0)
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(CORE_REGISTRY_MAX_ENTRIES).byte(OP_I32_GE_U);
+    w.byte(OP_BR_IF).u32(2);
+    // base = ENTRIES + slot * ENTRY_BYTES
     w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(CORE_REGISTRY_ENTRY_BYTES).byte(OP_I32_MUL);
     w.byte(OP_I32_CONST).s32(CORE_REGISTRY_ENTRIES_ADDR).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
-    w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(1);
-    // low word mismatch -> next entry
+    // the id word reads 0 -> empty slot: the key is absent, the walk won
+    // this slot (br 1 lands on the insert path with base addressing it)
+    w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(8).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+    // the slot and the step count join BEFORE the branches back — the loop
+    // head re-derives base from the advanced slot, so no slot is re-tested
+    w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(CORE_REGISTRY_MAX_ENTRIES - 1).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(1);
+    w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+    // low word mismatch -> loop head (the advanced slot)
     w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(0);
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_WRAP_I64);
     w.byte(OP_I32_NE).byte(OP_BR_IF).u32(0);
-    // high word mismatch -> next entry
+    // high word mismatch -> loop head
     w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(4);
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_I64_CONST).s64(32n).byte(OP_I64_SHR_U).byte(OP_I32_WRAP_I64);
     w.byte(OP_I32_NE).byte(OP_BR_IF).u32(0);
     // hit: the entry's canonical id is the answer
     w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(8).byte(OP_RETURN);
     w.byte(OP_END); // loop
-    w.byte(OP_END); // block
-    // capacity: a full registry answers 0 — the loader's refusal names it
-    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_REGISTRY_MAX_ENTRIES).byte(OP_I32_GE_U);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_I32_CONST).s32(0).byte(OP_RETURN);
-    w.byte(OP_END);
-    // base = ENTRIES + count * 12
-    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_REGISTRY_ENTRY_BYTES).byte(OP_I32_MUL);
-    w.byte(OP_I32_CONST).s32(CORE_REGISTRY_ENTRIES_ADDR).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
-    // *base = hash low word
+    w.byte(OP_END); // inner block
+    // insert at the walked slot: hash low word, hash high word, the minted
+    // id CORE_TYPE_ID_BASE + count; the answer stays on the stack for the
+    // outer block's end
     w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_WRAP_I64).byte(OP_I32_STORE).u32(2).u32(0);
-    // *(base+4) = hash high word
     w.byte(OP_LOCAL_GET).u32(3);
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_I64_CONST).s64(32n).byte(OP_I64_SHR_U).byte(OP_I32_WRAP_I64);
     w.byte(OP_I32_STORE).u32(2).u32(4);
-    // *(base+8) = the minted id: CORE_TYPE_ID_BASE + count
     w.byte(OP_LOCAL_GET).u32(3);
     w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_TYPE_ID_BASE).byte(OP_I32_ADD);
     w.byte(OP_I32_STORE).u32(2).u32(8);
@@ -2169,8 +2196,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     w.byte(OP_I32_CONST).s32(CORE_REGISTRY_COUNT_ADDR);
     w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
     w.byte(OP_I32_STORE).u32(2).u32(0);
-    // answer the minted id
-    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_TYPE_ID_BASE).byte(OP_I32_ADD).byte(OP_END);
+    // the minted id answers through the outer block's end
+    w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(CORE_TYPE_ID_BASE).byte(OP_I32_ADD);
+    w.byte(OP_END); // outer block
+    // the function answers whatever the outer block left (the id, or the
+    // refusal's 0)
+    w.byte(OP_END);
     bodies.push(registryBytes.bytes);
   }
   const codePayload = new ByteWriter();
