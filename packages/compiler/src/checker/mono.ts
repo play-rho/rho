@@ -1729,6 +1729,7 @@ return class extends Base {
         module: decl.module,
         name: decl.name,
         ...(decl.wasmName !== undefined ? { wasmName: decl.wasmName } : {}),
+        ...(decl.intrinsicExit === true ? { exitHandoff: true } : {}),
         ordinal,
         ...(decl.optional === true ? { optional: true } : {}),
         ...(decl.throws === true ? { throws: true } : {}),
@@ -2392,12 +2393,20 @@ return class extends Base {
     // extern is a host FUNCTION, and a JS function cannot cross postMessage.
     // The refusal names the externs, once per worker-marked export; an
     // `optional` extern stays legal (the worker leaves its slot null — the
-    // documented absent-binding law).
+    // documented absent-binding law). The exit handoff's import stays out
+    // of the enumeration: the compiler's own `core/raw` module carries it
+    // into every compile's module set whether the program exits or not,
+    // and the dead-extern elimination answers the worker case the law
+    // would name — an artifact whose reach includes the exit intrinsic
+    // carries the required import and a worker instance refuses to
+    // instantiate with the missing-import error naming the pair, exactly
+    // the loud refusal every extern gives.
     const requiredExterns: string[] = [];
     for (const [name, sig] of this.functions) {
-      if (sig.extern !== undefined && sig.extern.optional !== true) {
-        requiredExterns.push(`${sig.extern.module}.${sig.extern.wasmName ?? sig.extern.name}`);
+      if (sig.extern === undefined || sig.extern.optional === true || sig.extern.exitHandoff === true) {
+        continue;
       }
+      requiredExterns.push(`${sig.extern.module}.${sig.extern.wasmName ?? sig.extern.name}`);
     }
     if (requiredExterns.length > 0) {
       for (const [name, sig] of this.functions) {

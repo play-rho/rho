@@ -470,14 +470,15 @@ describe("strings: type checking", () => {
   });
 
   it("rejects str_chars on a non-string", () => {
-    // The bare primitive's argument contract, under the std-rooted compile;
-    // the surface voice for `a.chars()` on an Array is the no-method error.
+    // The gated vocabulary's free-call law: the bare primitive refuses with
+    // the twin named (the surface voice for `a.chars()` on an Array is the
+    // no-method error).
     rejectInStd(
       `fn main() -> i32 {
         let a: Array[i32] = Array.new();
         return str_chars(a).len();
       }`,
-      "str_chars argument",
+      "unknown function 'str_chars' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write 's.chars()'",
     );
   });
 });

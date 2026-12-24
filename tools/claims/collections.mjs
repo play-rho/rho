@@ -395,23 +395,24 @@ export const collections = [
   ["map/new-cap-hint-identity",
     'fn fold(hint: bool) -> i32 {\n  let mut m: Map[string, i32] = if hint { Map.new(256) } else { Map.new() };\n  let mut i = 0;\n  while i < 300 {\n    m.set("k${i}", i * 3);\n    i += 1;\n  }\n  let mut s = 0;\n  for k in m.keys() {\n    match m.get(k) {\n      Some(v) => { s += k.len() + v; }\n      None => { s += 1000000; }\n    }\n  }\n  return s;\n}\nfn main() -> i32 {\n  let p = fold(false);\n  let h = fold(true);\n  if p != h { return 1; }\n  return p;\n}\n',
     "", 135640],
-  // The std-only law: the snake_case runtime primitives refuse outside the
-  // standard library's own files, each refusal naming the camelCase surface
-  // that replaces it (E0205, the call-mismatch family's undefined-function
-  // voice). A red here means a primitive leaked back into user code's
-  // reachable surface, or the pointer lost its spelling.
+  // The naming law: the snake_case runtime primitives refuse in any
+  // source — nothing about a route or a file grants them — each refusal
+  // naming the camelCase surface that replaces it and the compiler's
+  // reserved core/raw module as the vocabulary's only door (E0205, the
+  // call-mismatch family's undefined-function voice). A red here means a
+  // primitive leaked back into user code's reachable surface, or the
+  // pointer lost its spelling.
   ["primitives/bare-weak-refuse",
     'struct S { x: i32 }\nfn main() -> i32 { let w = weak_new(S { x: 1 }); 0 }\n',
-    "COMPILE-REJECT unknown function 'weak_new' — the runtime primitives resolve only inside std; write 'Weak.new(v)'", 0],
+    "COMPILE-REJECT unknown function 'weak_new' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write 'Weak.new(v)'", 0],
   // The removed bare constructors refuse everywhere — std included — with
-  // the removal named and the Type.new() sugar as the fix (the other bare
-  // primitives above keep the std-only law).
+  // the removal named and the Type.new() sugar as the fix.
   ["primitives/bare-array-refuse",
     'fn main() -> i32 { let a = array_new(); 0 }\n',
     "COMPILE-REJECT unknown function 'array_new' — the bare constructor spelling was removed; write 'Array.new()'", 0],
   ["primitives/qualified-snake-refuse",
     'fn main() -> i32 { let o = string.from_bytes("hi".into_bytes()); 0 }\n',
-    "COMPILE-REJECT unknown function 'string.from_bytes' — the runtime primitives resolve only inside std; write 'string.fromBytes(b)'", 0],
+    "COMPILE-REJECT unknown function 'string.from_bytes' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write 'string.fromBytes(b)'", 0],
   // The lowercase weak type: Weak[T] is the only spelling, and the pointed
   // error names it.
   ["primitives/weak-type-refuse",

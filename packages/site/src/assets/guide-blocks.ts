@@ -1076,8 +1076,13 @@ export const GUIDE_FACTS: GuideFact[] = [
   },
   {
     id: "modules.processExterns",
+    want: 2,
+    claim: "std/process through two scalar externs in the rho_process namespace — the exit handoff rides the compiler's core/raw intrinsic module",
+  },
+  {
+    id: "modules.processHostSurface",
     want: 3,
-    claim: "std/process through three scalar externs in the rho_process namespace",
+    claim: "a program reaching std/process's whole host surface imports three rho_process functions (the intrinsic module's exit handoff included)",
   },
 ];
 

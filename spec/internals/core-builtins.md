@@ -138,22 +138,24 @@ and the rest synthesize a trap record (`Option.unwrap`) or a v128 window.
 
 ## What the raw vocabulary gives rho (the no_core bootstrap)
 
-The landing supplied three vocabulary groups as core-route-only
-primitives — the checker resolves them (`CORE_ONLY_PRIMITIVES` behind
-`coreRanges`, the std-only law's mechanism with no user-surface twin to
-name) only inside the runtime's own rho source — each the minimum that
-makes the remaining ~71 methods expressible, and each testable alone:
+The compiler's reserved intrinsic module `core/raw`
+(`packages/core/raw/mod.rho`, embedded beside core.builtins and resolved
+only through the reserved `import "core/raw"` spelling — no manifest
+entry, no route, no file) carries the raw vocabulary as named wrappers,
+each group the minimum that makes the remaining ~71 methods expressible,
+and each testable alone:
 
-1. **Address primitives** — `raw_load32`/`raw_load64`/`raw_load8` and the
-   `raw_store` twins take a raw i32 address each; `raw_mem_size` and
-   `raw_mem_grow` are `memory.size`/`memory.grow`. Each expands to its one
-   wasm instruction at the site (the atomic inlines' law, plain opcodes);
-   the object header law reads and writes these at the documented offsets
-   (len at +12, cap at +16, data at +20 on the containers).
-2. **Allocator-entry primitives** — `rho_alloc`, `rho_raw_alloc`,
-   `rho_dup`, `rho_drop`: the RC layer's own entry points, callable where
+1. **Address wrappers** — `raw.load32`/`raw.load64`/`raw.load8` and the
+   `raw.store` twins take a raw i32 address each; `raw.memSize` and
+   `raw.memGrow` are `memory.size`/`memory.grow`. Each expands to its one
+   wasm instruction at the wrapper's site (the atomic inlines' law, plain
+   opcodes); the object header law reads and writes these at the
+   documented offsets (len at +12, cap at +16, data at +20 on the
+   containers).
+2. **Allocator-entry wrappers** — `raw.alloc`, `raw.rawAlloc`,
+   `raw.dup`, `raw.drop`: the RC layer's own entry points, callable where
    the RC pass will not insert them (the bootstrap allocator's law).
-3. **The trap vocabulary** — `raw_trap(kind, index, length, offset)`
+3. **The trap vocabulary** — `raw.trap(kind, index, length, offset)`
    stages the record's first four words with the caller's operands and
    traps (zero message words; the message kinds stay the emitted bodies',
    which name the CALL SITE — the honest part the flip's contract must

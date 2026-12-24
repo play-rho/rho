@@ -55,6 +55,7 @@ import {
   type ProjectOptions,
   type ProjectScope,
   CORE_BUILTINS_ENTRY,
+  CORE_RAW_ENTRY,
 } from "@play-rho/compiler";
 import { dependencyUnitsFor, resolvedStdDependency, withBuiltinStd, withBuiltinPackages } from "./std.js";
 import {
@@ -553,10 +554,10 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
       stdRoots.some((root) => p === root || p.startsWith(root + sep));
     const next = new Set<string>(manifestPaths);
     for (const module of modules) {
-      // core.builtins rides the compiler embedded — no file backs it, and a
-      // phantom entry in the watch set would watch a path that never
-      // changes.
-      if (module.path === CORE_BUILTINS_ENTRY) continue;
+      // core.builtins and the core/raw intrinsic module ride the compiler
+      // embedded — no file backs either, and a phantom entry in the watch
+      // set would watch a path that never changes.
+      if (module.path === CORE_BUILTINS_ENTRY || module.path === CORE_RAW_ENTRY) continue;
       const abs = realOf(resolve(target.cwd, module.path));
       if (!underStd(abs)) next.add(abs);
     }

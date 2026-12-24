@@ -10,8 +10,7 @@
  * comments back with `scanComments` and pattern-matches the AST the parser
  * already built. The pass runs only where a voice asks for it —
  * `ProjectOptions.lints` names the modules under the lint command's or the
- * language server's eye, and a std unit carries the doc lints wherever it
- * compiles as the linted file — so `rho check` and `rho build` keep
+ * language server's eye — so `rho check` and `rho build` keep
  * reporting exactly the warnings they always did and the lints never flood
  * a program that merely compiles.
  *
@@ -39,7 +38,7 @@ import { makeWarning, type Diagnostic } from "./span.js";
 /** The missing-doc lint: a `pub` item with no `///` paragraph above it. */
 export const MISSING_DOC_LINT_CODE = "W0207";
 
-/** The missing-module-example lint: a std unit with no fenced rho example. */
+/** The missing-module-example lint: a std-profile unit with no fenced rho example. */
 export const MISSING_MODULE_EXAMPLE_LINT_CODE = "W0208";
 
 /** The manual-index-loop lint: the `let mut i = 0; while i < xs.len()` shape. */
@@ -67,23 +66,21 @@ export interface LintOptions {
    */
   targets?: readonly string[];
   /**
-   * Display-path roots whose files are std units for the doc lints, beyond
-   * the ones the compile's own `std` dependency root prefixes. `rho lint`
-   * passes the std tree the user is developing (a linted directory named
-   * `std` — the toolchain's own tree or a vendored copy), whose files load
-   * locally and would otherwise sit outside every registered root; the std
-   * suite passes its own tree the same way.
+   * The std profile's display-path roots — the units whose module-example
+   * law (W0208) this run judges. Set ONLY by the lint command's explicit
+   * `--std-profile` flag (std's CI and release tooling passes it); no
+   * directory or route name selects the profile by itself, and a compile
+   * without it never runs W0208. W0207 and the style lints stay general:
+   * they follow the eye the caller asked for, profile or not.
    */
-  stdRoots?: readonly string[];
+  stdProfile?: readonly string[];
 }
 
 /** Which of the lint voices run over one module of a compile. */
 export interface LintVoice {
   /**
-   * The doc lints (W0207 missing pub-item paragraphs, W0208 the std unit's
-   * missing module example). A std unit carries them wherever it compiles
-   * as the linted file, so `rho check std/text.rho` and the lint command
-   * see the same state.
+   * The missing-doc lint (W0207, the pub item's `///` paragraph). General:
+   * any module in the lint eye carries it, whatever its path or route.
    */
   doc: boolean;
   /** The style lints (W0209) — strictly the lint voice, never a plain compile. */
@@ -93,23 +90,21 @@ export interface LintVoice {
 }
 
 /**
- * The voices for one module of a compile, under `options`. A std unit is
- * doc-linted in every voice (a compile whose root IS a std unit is a
- * std-facing compile); the other lints follow exactly the eye the caller
- * asked for. Dependency modules never lint: their pub surface is their
- * authors' contract, not this compile's business.
+ * The voices for one module of a compile, under `options`: exactly the eye
+ * the caller asked for. No path, route or directory name turns a voice on
+ * by itself — the std profile's module-example lint rides the explicit
+ * profile roots (the W0208 input's `isProfiledUnit`), never the voice.
  */
 export function lintVoiceFor(
   options: LintOptions | undefined,
   mod: { path: string; isRoot: boolean; isDependency: boolean },
-  isStdUnit: boolean,
 ): LintVoice {
-  let inEye = isStdUnit && mod.isRoot;
+  let inEye = false;
   if (options !== undefined) {
-    if (options.targets !== undefined) inEye = inEye || options.targets.includes(mod.path);
-    else if (options.all === true) inEye = inEye || mod.isRoot || !mod.isDependency;
+    if (options.targets !== undefined) inEye = options.targets.includes(mod.path);
+    else if (options.all === true) inEye = mod.isRoot || !mod.isDependency;
   }
-  const doc = isStdUnit ? mod.isRoot || !mod.isDependency || inEye : inEye;
+  const doc = inEye;
   const indexLoop = options !== undefined && inEye;
   return { doc, indexLoop, unwrapOr: indexLoop };
 }
@@ -124,15 +119,16 @@ export interface LintModuleInput {
   base: number;
   /** The module's display path (the W0208 message names its stem). */
   path: string;
-  /** True when the module sits under the std dependency root (a std unit). */
-  isStdUnit: boolean;
+  /** True when the module sits under a std-profile root (see LintOptions.stdProfile). */
+  isProfiledUnit: boolean;
   /**
-   * True when the module is one of the std tree's own documented units — a
-   * file directly inside a std root (`std/<unit>.rho`). The tree's nested
-   * drivers (`std/tests/*.rho`) are programs, not documentation surface,
-   * so the module-example law (W0208) is theirs alone to satisfy.
+   * True when the module is one of the profiled tree's own documented
+   * units — a file directly inside a profile root (`<root>/<unit>.rho`).
+   * The tree's nested drivers (`<root>/tests/*.rho`) are programs, not
+   * documentation surface, so the module-example law (W0208) is theirs
+   * alone to satisfy.
    */
-  isTopLevelStdUnit: boolean;
+  isTopLevelProfiledUnit: boolean;
   /** The voices the caller resolved for this module (see `lintVoiceFor`). */
   voice: LintVoice;
 }
@@ -515,7 +511,7 @@ function withData(diag: Diagnostic, data: NonNullable<Diagnostic["data"]>): Diag
   return diag;
 }
 
-/** The doc-coverage lints over one module: W0207 per undocumented pub item, W0208 for a std unit. */
+/** The doc-coverage lints over one module: W0207 per undocumented pub item, W0208 for a profiled unit. */
 function missingDocLints(input: LintModuleInput): Diagnostic[] {
   const { source, module, base } = input;
   // The module arrives in the driver's composite coordinates (its spans
@@ -556,7 +552,7 @@ function missingDocLints(input: LintModuleInput): Diagnostic[] {
     );
   }
 
-  if (input.isTopLevelStdUnit) {
+  if (input.isTopLevelProfiledUnit) {
     const firstItem = module.items[0];
     const header = fileHeaderDocRun(source, comments, firstItem === undefined ? undefined : firstItem.span.start - base);
     const hasExample =
@@ -568,7 +564,7 @@ function missingDocLints(input: LintModuleInput): Diagnostic[] {
       const unitStem = stemOf(input.path) === "mod" ? input.path.split(/[\\/]/).slice(-2, -1)[0] ?? "mod" : stemOf(input.path);
       out.push(
         makeWarning(
-          `std unit '${unitStem}' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a \`\`\`rho block; the tested-examples law compiles and runs it)`,
+          `std-profile unit '${unitStem}' documents no example — a std-profile unit's header /// run carries a fenced rho example (add a '# Example' section with a \`\`\`rho block; the tested-examples law compiles and runs it)`,
           { start: base, end: base },
           MISSING_MODULE_EXAMPLE_LINT_CODE,
         ),

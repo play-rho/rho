@@ -41,7 +41,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Dirent } from "node:fs";
 import path from "node:path";
 
-import { CORE_BUILTINS_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler";
+import { CORE_BUILTINS_ENTRY, CORE_RAW_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler";
 import type { EmitOptions, ProjectModuleInfo } from "@play-rho/compiler";
 
 /** The cache directory's name, created beside a manifest or a source file. */
@@ -324,10 +324,11 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
       key,
       toolchain: VERSION,
       units: project.modules.map((module) =>
-        // The compiler's own runtime core is a module with a synthetic
-        // display path (no file answers it); its source rides the entry so
-        // the composite reconstruction and the validation both see it.
-        module.path === CORE_BUILTINS_ENTRY
+        // The compiler's own runtime modules (core.builtins and the
+        // core/raw intrinsic module) answer synthetic display paths — no
+        // file backs either; their sources ride the entry so the composite
+        // reconstruction and the validation both see them.
+        module.path === CORE_BUILTINS_ENTRY || module.path === CORE_RAW_ENTRY
           ? { path: module.path, sha: sha256(module.source), source: module.source }
           : { path: module.path, sha: sha256(module.source) },
       ),

@@ -21,7 +21,7 @@ import type { CheckerCtor } from "./core.js";
 import { staticStringLiteral } from "./diverges.js";
 import { unescapeStringLiteral } from "../lexer.js";
 import { valueStructFieldSpan } from "../types.js";
-import { CORE_ONLY_PRIMITIVES, REMOVED_BARE_CONSTRUCTORS, STD_ONLY_PRIMITIVES } from "./naming-lints.js";
+import { ATOMIC_PRIMITIVES, RAW_PRIMITIVES, REMOVED_BARE_CONSTRUCTORS } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
 
 export function WithBuiltinCalls<TBase extends CheckerCtor>(Base: TBase) {
@@ -699,45 +699,61 @@ return class extends Base {
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
     }
-    // The std-only law: the snake_case runtime primitives resolve only inside
-    // the files the project loader resolved under the `std` dependency.
-    // Everywhere else the name is undefined (E0205) with the camelCase
-    // surface named — every primitive has a user-surface twin (the
-    // constructor sugar, a method or static spelling, or the qualified
-    // namespace form), so the refusal is also the migration pointer. The
-    // gate keys on the spelling the site wrote: the bare names (shadowKey
-    // === name) and the snake spellings of the two string decoders refuse,
-    // while the camelCase statics (`f64.fromBits`, `string.fromBytes`, …)
-    // reach this dispatch AS the twins and never gate. A user declaration
-    // shadowing the name answered above and keeps the spelling.
-    const primitiveTwin = STD_ONLY_PRIMITIVES.get(name);
+    // The raw vocabulary's law: the snake_case primitives are the emitter's
+    // own vocabulary, and the checker resolves them ONLY inside the
+    // compiler's reserved intrinsic module (core.raw — the module the
+    // reserved `core/raw` import binds). No route, directory, file name or
+    // package grants them anywhere else. The gate keys on the spelling the
+    // site wrote: the twin-carrying names refuse bare (and in the snake
+    // static spellings of the two string decoders) with the camelCase
+    // surface named — the refusal is also the migration pointer — while the
+    // camelCase statics (`f64.fromBits`, `string.fromBytes`, …) reach this
+    // dispatch AS the twins and never gate. The raw memory, allocator, trap
+    // and seam operations have no twin: they refuse everywhere outside the
+    // intrinsic module's own bodies, naming the `core/raw` import as the
+    // only route. A user declaration shadowing the name answered above and
+    // keeps the spelling.
+    const rawGated = RAW_PRIMITIVES.has(name);
+    const rawTwin = RAW_PRIMITIVES.get(name);
     const writtenSnake =
       shadowKey === name || shadowKey === "string.from_bytes" || shadowKey === "string.from_bytes_lossy";
-    if (primitiveTwin !== undefined && writtenSnake && !this.isStdSite(expr.span)) {
-      this.error(
-        `unknown function '${shadowKey}' — the runtime primitives resolve only inside std; write '${primitiveTwin}'`,
-        expr.callee.span,
-        "E0205",
-      );
-      for (const arg of expr.args) this.checkExpr(arg, undefined);
-      return { kind: "error" };
+    if (rawGated && !this.isIntrinsicSite(expr.span)) {
+      if (rawTwin !== undefined) {
+        if (writtenSnake) {
+          this.error(
+            `unknown function '${shadowKey}' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write '${rawTwin}'`,
+            expr.callee.span,
+            "E0205",
+          );
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+      } else {
+        this.error(
+          `unknown function '${shadowKey}' — the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module; import "core/raw" and call it qualified ('raw.load32', 'raw.bytesPtr', 'raw.alloc', ...)`,
+          expr.callee.span,
+          "E0205",
+        );
+        for (const arg of expr.args) this.checkExpr(arg, undefined);
+        return { kind: "error" };
+      }
     }
-    // The core-only law: the raw bootstrap vocabulary (address loads and
-    // stores, the trap record's writer, the RC layer's own entry points,
-    // and the seam's address primitive) resolves at a site inside the core
-    // route — the runtime's own rho source — or at a WASI-seam site: the
-    // std units whose sources declare the host seam's raw functions
-    // (std/stream and std/fs's fd and path functions, std/clock's blocking
-    // wait, std/net's socket spans; the seam units). Everywhere else
-    // there is no user-surface twin to name: these are implementer
-    // primitives, the vocabulary the bootstrap core and the seam units are
-    // spelled over, and the refusal is the plain unknown-name voice with
-    // the route named.
-    if (CORE_ONLY_PRIMITIVES.has(name) && !this.isCoreSite(expr.span) && !this.isSeamSite(expr.span)) {
+    // The atomics' threads gate: the atomic primitives are public core
+    // builtins, and the one gate on them is the build's `threads` feature —
+    // a build whose features list omits it refuses every direct call at its
+    // site (E0213, the same voice the SIMD surface's off build answers),
+    // the arguments still checked so the report keeps flowing. Nothing
+    // about a route or a module name gates them: std/atomic's wrappers
+    // carry the same `#[cfg(threads)]` selection as before, and a
+    // threads-on build answers the bare calls directly.
+    if (ATOMIC_PRIMITIVES.has(name) && !this.enabledFeatureSet().includes("threads")) {
       this.error(
-        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/) and the WASI seam units (std/stream, std/fs, std/clock, std/net)`,
-        expr.callee.span,
-        "E0205",
+        `atomic primitive '${name}' is disabled by this build (the 'threads' feature is off) — a build whose [build] 'features' list omits 'threads' rejects every direct atomic call; drop the call, or add 'threads' to the build's features`,
+        expr.span,
+        "E0213",
+        {
+          help: "the [build].features list lives in rho.toml ([build] features = [\"threads\"]), a profile's features key, or the host's EmitOptions",
+        },
       );
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
@@ -814,18 +830,18 @@ return class extends Base {
         });
         return optType;
       }
-      // The threads tier's atomic primitives (std/atomic is their only
-      // home — the std-only gate above refuses them everywhere else, and
-      // the unit's own #[cfg(threads)] wrappers are the feature gate, the
-      // same law std/simd keeps). Every address is a raw i32 into the
-      // shared region; every op lowers to ONE wasm atomic instruction at
-      // the site (plan.ts's atomic inlines). The rmw ops answer the OLD
-      // value; cas answers the pre-swap value whether or not it swapped;
-      // poll is memory.atomic.wait32 with the infinite timeout (0 = woken
-      // by a notify, 1 = the value already differed); notify answers how
-      // many waiting agents it woke. No gate here beyond the std-only law:
-      // a threads-off build drops std/atomic whole, so no call site can
-      // reach these names through the ordinary surface.
+      // The threads tier's atomic primitives — public core builtins (the
+      // threads gate above refused a threads-off build's direct call), one
+      // raw i32 address into the shared region each, and every op lowering
+      // to ONE wasm atomic instruction at the site (plan.ts's atomic
+      // inlines). The rmw ops answer the OLD value; cas answers the
+      // pre-swap value whether or not it swapped; poll is
+      // memory.atomic.wait32 with the infinite timeout (0 = woken by a
+      // notify, 1 = the value already differed); notify answers how many
+      // waiting agents it woke. std/atomic's wrappers carry the same
+      // #[cfg(threads)] selection as before — the feature gate, the same
+      // law std/simd keeps — and any source may call the bare names
+      // directly under a threads-on build.
       case "atomic_region_base": {
         if (expr.args.length !== 0) {
           this.error(`atomic_region_base expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
@@ -917,9 +933,9 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i32;
       }
-      // The memory statistics' primitives (std/memory is their only home —
-      // the std-only gate above refuses the raw names everywhere else, and
-      // the unit's wrappers are the user surface). Each lowers to the call
+      // The memory statistics' primitives — public core builtins, callable
+      // bare in any source with no gate (std/memory's wrappers are the
+      // comfortable user surface over the same names). Each lowers to the call
       // of the fixed-runtime getter it is named for — the same
       // specification exports the host's `--mem-report` reads — so the std
       // surface and any host answer one number by construction. The reads
@@ -958,8 +974,8 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i32;
       }
-      // The core route's raw bootstrap vocabulary (the core-only law gated
-      // the spelling above): the address group lowers to one wasm memory
+      // The intrinsic module's raw vocabulary (the gate above resolves the
+      // bare spellings inside core.raw's own bodies alone): the address group lowers to one wasm memory
       // instruction each, the trap vocabulary stages the record and traps,
       // and the allocator-entry group calls the RC layer's own bodies. The
       // addresses are raw i32 — the caller's discipline, no bounds check,
@@ -1092,15 +1108,16 @@ return class extends Base {
       // function value (a closure literal or a named function). The lowering
       // hands the closure object to the runtime's set helper, which moves it
       // into the hook slot and releases the previous registration. The
-      // registration resolves only where the compile carries the core route
-      // (the fire path the trap body dispatches is the composite's own rho
-      // source) — a single-file compile carries no core route, so the
-      // registration refuses there with the move-into-a-project fix, the
-      // same voice the unresolved-import law speaks.
+      // registration resolves only where the compile carries the composite's
+      // embedded modules (the fire path the trap body dispatches is the
+      // intrinsic module's own rho source) — a bare single-file compile
+      // carries no composite, so the registration refuses there with the
+      // move-into-a-project fix, the same voice the unresolved-import law
+      // speaks.
       case "setPanicHook": {
-        if (this.coreRanges === undefined) {
+        if (this.rawRanges === undefined) {
           this.error(
-            "`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration",
+            "`setPanicHook` resolves where the compile carries the compiler's 'core/raw' intrinsic module — every project build does, and a lone file that imports \"core/raw\" does too; move the sources into a project (a rho.toml naming the files), import \"core/raw\", or drop the registration",
             expr.span,
             "E0235",
           );

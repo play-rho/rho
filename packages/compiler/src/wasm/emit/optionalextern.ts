@@ -212,6 +212,19 @@ export function optionalExternHelperDef(
   return wanted ? [{ name: OPTIONAL_EXTERN_HELPER, params: [ValType.I32, ValType.I32], results: [ValType.I32] }] : [];
 }
 
+/**
+ * The exit landing's import index: the kept exit intrinsic's slot (its
+ * extern carries the merge's exitHandoff mark), -1 when no kept extern
+ * carries it. The mark rides the stub from the merge — intrinsic
+ * identity, never an import field a source spelling derives.
+ */
+export function exitHandoffIndex(
+  keptExterns: readonly IrFunc[],
+  funcIndices: Map<string, number>,
+): number {
+  const stub = keptExterns.find((fn) => fn.extern?.exitHandoff === true);
+  return stub !== undefined ? (funcIndices.get(stub.name) ?? -1) : -1;
+}
 
 /**
  * The extern boundary's import-section assembly, kept whole here because

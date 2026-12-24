@@ -1,24 +1,27 @@
 /**
- * The std library's lint gate: `rho lint packages/std` walks @play-rho/std's
- * source root and every @rho-libs package's, and `rho lint std/tests` walks
- * the std test drivers where they live. Every style finding the lints raise
- * is either rewritten by the tool (the 2026-12 sweep's hand-verified
- * rewrites, the redundant-cast singles, the unwrap-or matches W0212
- * rewrote) or recorded as a deliberate keep — the units' keeps in
- * `packages/std/lint-keeps.toml`, each @rho-libs package's in its own
- * `lint-keeps.toml` at the package root, and the drivers' in
- * `std/lint-keeps.toml` (one keep home per tree). The runs honor the keep
- * files and refuse a stale entry (one whose finding moved or was fixed), so
- * the lists stay every keep's honest home and the exit status is the
- * whole-library verdict.
+ * The std library's lint gate: `rho lint --std-profile packages/std` walks
+ * @play-rho/std's source root and every @rho-libs package's under the
+ * module-example profile, and `rho lint std/tests` walks the std test
+ * drivers where they live. Every style finding the lints raise is either
+ * rewritten by the tool (the 2026-12 sweep's hand-verified rewrites, the
+ * redundant-cast singles, the unwrap-or matches W0212 rewrote) or recorded
+ * as a deliberate keep — the units' keeps in `packages/std/lint-keeps.toml`,
+ * each @rho-libs package's in its own `lint-keeps.toml` at the package
+ * root, and the drivers' in `std/lint-keeps.toml` (one keep home per tree).
+ * The runs honor the keep files and refuse a stale entry (one whose finding
+ * moved or was fixed), so the lists stay every keep's honest home and the
+ * exit status is the whole-library verdict.
  *
- * Each run is the command a maintainer types from the repository root: the
- * files lint as the modules they ship as, under the std root the command
- * detects (the `std`-named package directory), so the W0208 law applies to
- * the units. The tests read the same reports the human sees and pin the doc
- * lints to zero, the style lints to their keep-backed state, and the keep
- * counts non-empty (so the lints' coverage is proven, never assumed); the
- * counts print on every run without the suite pinning a moving number.
+ * The profile is the capability boundary's explicit selection: the run is
+ * `rho lint --std-profile packages/std` from the repository root, and no
+ * directory, route or package name grants compiler behavior — the same
+ * tree under a plain `rho lint packages/std` runs the general lints and no
+ * W0208, which this suite pins beside the gate. The profiled files lint as
+ * the modules they ship as, so the W0208 law applies to the units. This
+ * test reads the same reports the human sees and pins the doc lints to
+ * zero, the style lints to their keep-backed state, and the keep counts
+ * non-empty (so the lints' coverage is proven, never assumed); the counts
+ * print on every run without the suite pinning a moving number.
  */
 
 import { describe, it } from "node:test";
@@ -40,20 +43,38 @@ function rhoLint(...args) {
 }
 
 describe("the std library's lint gate", () => {
-  const run = rhoLint("packages/std");
+  const run = rhoLint("--std-profile", "packages/std");
+  const unprofiled = rhoLint("packages/std");
   const drivers = rhoLint("std/tests");
 
-  it("rho lint packages/std exits 0: every finding is rewritten or a named keep", () => {
+  it("the profiled gate exits 0: every finding is rewritten or a named keep", () => {
     assert.equal(
       run.status,
       0,
-      `rho lint packages/std must pass:\n${run.stdout}\n${run.stderr}`,
+      `rho lint --std-profile packages/std must pass:\n${run.stdout}\n${run.stderr}`,
     );
     assert.match(
       run.stdout,
       /clean \(\d+ files?\)|\d+ keeps? honored/,
       `the lint summary is missing:\n${run.stdout}\n${run.stderr}`,
     );
+  });
+
+  it("the same tree without the profile runs no W0208 and no stale W0208 keep", () => {
+    // No directory or route name selects the profile: `rho lint
+    // packages/std` runs the general lints, and the W0208 keeps are out of
+    // that run's scope.
+    assert.equal(
+      unprofiled.status,
+      0,
+      `rho lint packages/std must pass:\n${unprofiled.stdout}\n${unprofiled.stderr}`,
+    );
+    assert.deepEqual(
+      unprofiled.stderr.split("\n").filter((line) => line.includes("warning[W0208]")),
+      [],
+      "the unprofiled run must raise no W0208",
+    );
+    assert.doesNotMatch(unprofiled.stderr, /stale keep.*W0208/);
   });
 
   it("every pub item of every unit carries a /// paragraph (W0207: zero)", () => {

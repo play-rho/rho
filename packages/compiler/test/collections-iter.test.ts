@@ -966,8 +966,9 @@ describe("collections: iteration rejections", () => {
   });
 
   it("rejects map_keys over a non-map", () => {
-    // The bare primitive's receiver contract, under the std-rooted compile;
-    // the surface voice for `s.keys()` on a Set is the no-method error.
+    // The gated vocabulary's free-call law: the bare primitive refuses with
+    // the twin named (the surface voice for `s.keys()` on a Set is the
+    // no-method error).
     rejectInStd(
       `
       fn main() -> i32 {
@@ -976,7 +977,7 @@ describe("collections: iteration rejections", () => {
         0
       }
     `,
-      "map_keys expects Map[K, V], found 'Set[i32]'",
+      "unknown function 'map_keys' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write 'm.keys()'",
     );
   });
 });

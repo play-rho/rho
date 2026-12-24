@@ -70,31 +70,23 @@ describe("Map.getOr: the checker's resolution law", () => {
     );
   });
 
-  it("the bare primitive pins its shape under the std-rooted compile", () => {
-    // The std-only law: the snake spelling resolves only under a std path,
-    // and its arity, receiver and fallback contracts carry the primitive's
-    // own voice there.
-    const errorsInStd = (source: string): string[] =>
-      check(source, {
-        path: "/toolchain/std/unit.rho",
-        scopes: [
-          {
-            dir: "/toolchain",
-            dependencies: [{ name: "std", root: "/toolchain/std" }],
-          },
-        ],
-      }).diagnostics.map((d) => d.message);
+  it("the bare primitive refuses; the qualified wrapper carries the shape laws", () => {
+    // The vocabulary law: the snake spelling refuses with the twin named,
+    // std route or not. The wrapper's own signature carries the arity and
+    // type-parameter laws at the qualified call.
+    const messagesOf = (source: string): string[] =>
+      check(source).diagnostics.map((d) => d.message);
     assert.match(
-      errorsInStd('fn main() { let m: Map[string, i32] = Map.new(); let _ = map_get_or(m, "a"); }')[0]!,
-      /map_get_or expects 3 arguments, found 2/,
+      messagesOf('fn main() { let m: Map[string, i32] = Map.new(); let _ = map_get_or(m, "a"); }')[0]!,
+      /resolve only through the compiler's 'core\/raw' intrinsic module/,
     );
     assert.match(
-      errorsInStd("fn main() { let _ = map_get_or(5, 1, 0); }")[0]!,
-      /map_get_or expects Map\[K, V\], found 'i32'/,
+      messagesOf('import "core/raw";\nfn main() { let m: Map[string, i32] = Map.new(); let _ = raw.mapGetOr(m, "a"); }')[0]!,
+      /'raw.mapGetOr' expects 3 argument\(s\), found 2/,
     );
     assert.match(
-      errorsInStd('fn main() { let m: Map[string, i32] = Map.new(); let _ = map_get_or(m, "a", "x"); }')[0]!,
-      /map_get_or fallback: expected 'i32', found 'string'/,
+      messagesOf('import "core/raw";\nfn main() { let m: Map[string, i32] = Map.new(); let _ = raw.mapGetOr(m, "a", "x"); }')[0]!,
+      /type parameter 'V' cannot be both 'i32' and 'string'/,
     );
   });
 

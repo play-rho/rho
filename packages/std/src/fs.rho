@@ -16,7 +16,7 @@
 /// move.
 ///
 /// THE RAW SPELLING. Addresses compose through the seam's one address
-/// primitive (`raw_bytes_ptr`) over scratch buffers the caller owns, and
+/// primitive (`raw.bytesPtr`) over scratch buffers the caller owns, and
 /// every raw call's answer is consumed DIRECTLY — the seam's spelling
 /// discipline (see std/stream's header). Results land in scratch cells the
 /// callers read back through the raw loads; every errno crosses negated
@@ -52,6 +52,7 @@
 ///
 
 // The traits' file answer: every function here speaks std/io's shapes.
+import "core/raw";
 import "io";
 import "std/stream";
 
@@ -228,7 +229,7 @@ fn rootFd() -> i32 {
   let cells = io.buffer(8);
   let mut fd = 3;
   while fd < 8 {
-    let err = fd_prestat_get(fd, raw_bytes_ptr(cells));
+    let err = fd_prestat_get(fd, raw.bytesPtr(cells));
     if err == 0 {
       return fd;
     }
@@ -278,18 +279,18 @@ fn openRaw(path: string, opts: OpenOpts, mut scratch: Bytes) -> i32 {
   let err = path_open(
     root,
     0,
-    raw_bytes_ptr(bytes),
+    raw.bytesPtr(bytes),
     bytes.len(),
     oflags,
     base,
     inheriting,
     fdflags,
-    raw_bytes_ptr(scratch),
+    raw.bytesPtr(scratch),
   );
   if err != 0 {
     return -err;
   }
-  raw_load32(raw_bytes_ptr(scratch))
+  raw.load32(raw.bytesPtr(scratch))
 }
 
 // The directory rights an open carries when the caller opens a directory
@@ -304,18 +305,18 @@ fn openDirRaw(path: string, mut scratch: Bytes) -> i32 {
   let err = path_open(
     root,
     0,
-    raw_bytes_ptr(bytes),
+    raw.bytesPtr(bytes),
     bytes.len(),
     2,
     base,
     base,
     0,
-    raw_bytes_ptr(scratch),
+    raw.bytesPtr(scratch),
   );
   if err != 0 {
     return -err;
   }
-  raw_load32(raw_bytes_ptr(scratch))
+  raw.load32(raw.bytesPtr(scratch))
 }
 
 // The path helpers share one shape: the path's bytes under the root fd,
@@ -326,7 +327,7 @@ fn pathCall1(path: string, f: (i32, i32, i32) -> i32) -> i32 {
     return -8;
   }
   let bytes = string.intoBytes(path);
-  -f(root, raw_bytes_ptr(bytes), bytes.len())
+  -f(root, raw.bytesPtr(bytes), bytes.len())
 }
 
 fn pathErr(path: string, f: (i32, i32, i32) -> i32) -> Result[unit, io.IoError] {
@@ -359,14 +360,14 @@ pub fn canonicalPath(path: string) -> Result[string, io.IoError] {
   // The root's name: the prestat struct's length cell (u32@4) first, then
   // the name's bytes (UTF-8, the lossy decode — the shim's own spelling).
   let cells = io.buffer(8);
-  let err = fd_prestat_get(root, raw_bytes_ptr(cells));
+  let err = fd_prestat_get(root, raw.bytesPtr(cells));
   if err != 0 {
     return Result.Err(io.ofErrno(err));
   }
-  let nameLen = raw_load32(raw_bytes_ptr(cells) + 4);
+  let nameLen = raw.load32(raw.bytesPtr(cells) + 4);
   let want = if nameLen < 1 { 1 } else { nameLen };
   let nameBuf = io.buffer(want);
-  let err2 = fd_prestat_dir_name(root, raw_bytes_ptr(nameBuf), nameBuf.len());
+  let err2 = fd_prestat_dir_name(root, raw.bytesPtr(nameBuf), nameBuf.len());
   if err2 != 0 {
     return Result.Err(io.ofErrno(err2));
   }
@@ -506,12 +507,12 @@ impl io.Seek for File {
     self.fill = 0;
     self.pos = 0;
     self.eof = false;
-    let err = fd_seek(self.fd, pos, 0, raw_bytes_ptr(self.scratch));
+    let err = fd_seek(self.fd, pos, 0, raw.bytesPtr(self.scratch));
     if err != 0 {
       return Result.Err(io.ofErrno(err));
     }
     Result.Ok(
-      raw_load64(raw_bytes_ptr(self.scratch)) + (raw_load64(raw_bytes_ptr(self.scratch) + 4) << 32),
+      raw.load64(raw.bytesPtr(self.scratch)) + (raw.load64(raw.bytesPtr(self.scratch) + 4) << 32),
     )
   }
 }
@@ -574,11 +575,11 @@ pub fn appendFile(path: string, data: Bytes) -> Result[i32, io.IoError] {
 impl File {
   /// The file's own stat (one host call into the scratch).
   pub fn stat(mut self) -> Result[FileStat, io.IoError] {
-    let err = fd_filestat_get(self.fd, raw_bytes_ptr(self.scratch));
+    let err = fd_filestat_get(self.fd, raw.bytesPtr(self.scratch));
     if err != 0 {
       return Result.Err(io.ofErrno(err));
     }
-    Result.Ok(statAt(raw_bytes_ptr(self.scratch)))
+    Result.Ok(statAt(raw.bytesPtr(self.scratch)))
   }
 }
 
@@ -588,7 +589,7 @@ impl File {
 fn statAt(at: i32) -> FileStat {
   FileStat {
     size: word64(at + 32),
-    kind: kindOf(raw_load8(at + 16)),
+    kind: kindOf(raw.load8(at + 16)),
     accessedNs: word64(at + 40),
     modifiedNs: word64(at + 48),
     createdNs: word64(at + 56),
@@ -596,7 +597,7 @@ fn statAt(at: i32) -> FileStat {
 }
 
 fn word64(at: i32) -> i64 {
-  raw_load64(at) + (raw_load64(at + 4) << 32)
+  raw.load64(at) + (raw.load64(at + 4) << 32)
 }
 
 /// The path's stat through the root, symlinks NOT followed (preview1's
@@ -611,11 +612,11 @@ pub fn stat(path: string) -> Result[FileStat, io.IoError] {
   }
   let cells = io.buffer(72);
   let bytes = string.intoBytes(path);
-  let err = path_filestat_get(root, 0, raw_bytes_ptr(bytes), bytes.len(), raw_bytes_ptr(cells));
+  let err = path_filestat_get(root, 0, raw.bytesPtr(bytes), bytes.len(), raw.bytesPtr(cells));
   if err != 0 {
     return Result.Err(io.ofErrno(err));
   }
-  Result.Ok(statAt(raw_bytes_ptr(cells)))
+  Result.Ok(statAt(raw.bytesPtr(cells)))
 }
 
 /// Whether the path exists (a stat that answers anything at all).
@@ -697,12 +698,12 @@ pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
   let buf = io.buffer(4096);
   let mut cookie: i64 = 0;
   while true {
-    let err = fd_readdir(fd, raw_bytes_ptr(buf), buf.len(), cookie, raw_bytes_ptr(scratch) + 8);
+    let err = fd_readdir(fd, raw.bytesPtr(buf), buf.len(), cookie, raw.bytesPtr(scratch) + 8);
     if err != 0 {
       fd_close(fd);
       return Result.Err(io.ofErrno(err));
     }
-    let used = raw_load32(raw_bytes_ptr(scratch) + 8);
+    let used = raw.load32(raw.bytesPtr(scratch) + 8);
     if used == 0 {
       break;
     }
@@ -715,18 +716,18 @@ pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
       if used - i < 24 {
         break;
       }
-      let nameLen = raw_load32(raw_bytes_ptr(buf) + i + 16);
+      let nameLen = raw.load32(raw.bytesPtr(buf) + i + 16);
       if i + 24 + nameLen > used {
         break;
       }
-      let kind = kindOf(raw_load8(raw_bytes_ptr(buf) + i + 20));
+      let kind = kindOf(raw.load8(raw.bytesPtr(buf) + i + 20));
       let name = string.fromBytesLossy(sliceOf(buf, i + 24, nameLen));
       if name != "." && name != ".." {
         out.push(DirEntry { name, kind });
       }
       // d_next names the FIRST entry not yet taken; that is the cookie the
       // next batch resumes at.
-      cookie = word64(raw_bytes_ptr(buf) + i);
+      cookie = word64(raw.bytesPtr(buf) + i);
       i += 24 + nameLen;
     }
   }
@@ -742,7 +743,7 @@ pub fn rename(oldPath: string, newPath: string) -> Result[unit, io.IoError] {
   }
   let a = string.intoBytes(oldPath);
   let b = string.intoBytes(newPath);
-  let err = path_rename(root, raw_bytes_ptr(a), a.len(), root, raw_bytes_ptr(b), b.len());
+  let err = path_rename(root, raw.bytesPtr(a), a.len(), root, raw.bytesPtr(b), b.len());
   if err != 0 {
     return Result.Err(io.ofErrno(err));
   }

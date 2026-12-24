@@ -196,8 +196,12 @@ describe("incremental lowering: the re-emitted set", () => {
       const cache = new FunctionReuseCache();
       cache.collectNames();
       compileOk({ ...v1.opts, reuse: cache });
-      // The cold compile lowers everything: the program's five functions.
-      assert.equal(cache.last?.stats.lowered, 5);
+      // The cold compile lowers everything: the program's five functions,
+      // plus the intrinsic module's wrappers (core.builtins imports
+      // core.raw, and the wrappers are plain concrete functions, so the
+      // lowering carries them beside the program's; the reach walk emits
+      // none of them — the emitted bytes stay the program's own).
+      assert.equal(cache.last?.stats.lowered, 35);
       compileOk({ ...v2.opts, reuse: cache });
       // The edit moves leaf, its caller, and main (the caller's caller). The
       // unrelated side module and the core hook replay.
@@ -241,10 +245,11 @@ describe("incremental lowering: the re-emitted set", () => {
       const cache = new FunctionReuseCache();
       compileOk({ ...v1.opts, reuse: cache });
       const coldFps = cache.last?.stats.fingerprintsComputed ?? 0;
-      // Cold: every function with a body fingerprints — the program's four
-      // plus the core hook, exactly the set that lowered.
+      // Cold: every function with a body fingerprints — the program's four,
+      // the core hook, and the intrinsic module's wrappers, exactly the set
+      // that lowered.
       assert.equal(coldFps, cache.last?.stats.lowered);
-      assert.equal(coldFps, 5);
+      assert.equal(coldFps, 35);
       compileOk({ ...v2.opts, reuse: cache });
       assert.equal(cache.last?.stats.fingerprintsComputed, 3, `the edit must fingerprint chain.leaf, chain.caller and main only; lowered ${JSON.stringify(cache.last?.names.lowered)}`);
       assert.equal(cache.last?.stats.fingerprintsComputed, cache.last?.stats.lowered);
@@ -460,13 +465,13 @@ fn main() -> i32 {
       const cache = new FunctionReuseCache();
       cache.collectNames();
       compileOk({ ...tree.opts, reuse: cache });
-      assert.equal(cache.last?.stats.lowered, 5);
+      assert.equal(cache.last?.stats.lowered, 35);
       // The unwind build allocates the defer pads and records the landing
       // pads in the LOWERING: the options key must move, or a flipped rebuild
       // would replay the abort-mode bodies.
       const panicOpts = { ...tree.opts, reuse: cache, build: { panic: "unwind" as const } };
       const warm = compileOk(panicOpts);
-      assert.equal(cache.last?.stats.lowered, 5);
+      assert.equal(cache.last?.stats.lowered, 35);
       const fresh = compileOk({ ...tree.opts, build: { panic: "unwind" as const } });
       assert.ok(Buffer.from(warm).equals(Buffer.from(fresh)));
     } finally {
@@ -482,11 +487,11 @@ describe("incremental lowering: the invalidation laws", () => {
       const cache = new FunctionReuseCache();
       cache.collectNames();
       compileOk({ ...tree.opts, reuse: cache });
-      assert.equal(cache.last?.stats.lowered, 5);
+      assert.equal(cache.last?.stats.lowered, 35);
       // The same sources under a changed lowering flag: the options key
       // moved, the cache dropped itself, and everything lowered again.
       compileOk({ ...tree.opts, reuse: cache, build: { debug: true } });
-      assert.equal(cache.last?.stats.lowered, 5);
+      assert.equal(cache.last?.stats.lowered, 35);
       // The options key itself answers a stable hash per flag set.
       assert.notEqual(reuseOptionsKey({}), reuseOptionsKey({ debug: true }));
       assert.equal(reuseOptionsKey({}), reuseOptionsKey({}));
