@@ -8,15 +8,14 @@
  * leaves it:
  *
  * - the installed `@play-rho/std` answers `import "std/x";` — a project
- *   that installed the package (a pinned older version, say) compiles
+ *   that installed the package (a pinned version, say) compiles
  *   against it, not against a std the toolchain would bundle (which this
  *   suite registers nowhere: the only std in play is the installed one);
  * - the precedence law around it: an explicit manifest std entry still
  *   outranks the installed package, and the nearest node_modules wins;
  * - `installedStdRoot` answers the installed package root (the units ship
- *   at the package root, the npm layout law; the pre-package-law layout —
- *   units under `std/` — still answers), and is null without the package
- *   or its units;
+ *   at the package root, the npm layout law), and is null without the
+ *   package or its units;
  * - a third-party rho npm package — packed with `npm pack`, installed with
  *   `npm install` from the tarball — resolves `pkg/module` and
  *   `pkg/sub/module` under the installed package root and compiles;
@@ -163,22 +162,11 @@ describe("node_modules resolution: the installed std", () => {
   it("installedStdRoot is null without the package, and without its units", () => {
     return inScratch((dir) => {
       assert.equal(installedStdRoot(dir), null);
-      // The package present but without any units — neither at the root
-      // nor under the legacy std/ directory: the layout law is not met,
-      // the leg does not answer.
+      // The package present but without any units: the npm layout law is
+      // not met, the leg does not answer — the hosts fall back to the std
+      // they bundle.
       put(dir, join("node_modules", "@play-rho", "std", "package.json"), '{"name":"@play-rho/std"}');
       assert.equal(installedStdRoot(dir), null);
-    });
-  });
-
-  it("the pre-package-law layout (units under std/) still answers", async () => {
-    await inScratch(async (dir) => {
-      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 6 }\n");
-      const entry = put(dir, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
-      const root = installedStdRoot(dir);
-      assert.ok(root !== null && root.endsWith("node_modules/@play-rho/std/std"), root ?? "null");
-      const { value } = await run(entry, [stdScope(dir)]);
-      assert.equal(value, 6, "the legacy layout's unit answered");
     });
   });
 });
